@@ -9,11 +9,11 @@ mod cuda_forward_pass;
 #[cfg(feature = "cuda")]
 pub mod cuda_model_weights;
 #[cfg(feature = "cuda")]
+mod cuda_readout_widths;
+#[cfg(feature = "cuda")]
 mod delta_net_shape;
 #[cfg(feature = "cuda")]
 mod encoded_weight_upload;
-#[cfg(feature = "cuda")]
-mod lm_head_weight;
 #[cfg(feature = "cuda")]
 mod offset_save;
 #[cfg(feature = "cuda")]

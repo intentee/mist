@@ -14,7 +14,7 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::gather_embedding_rows::GatherEmbeddingRows;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
-use mist_cuda_memory_layout::cuda_lm_head_region::CudaLmHeadRegion;
+use mist_cuda_memory_layout::cuda_lm_head_rows::CudaLmHeadRows;
 use mist_cuda_memory_layout::cuda_logit_regions::CudaLogitRegions;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::region_copy::RegionCopy;
@@ -30,8 +30,8 @@ use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_forward_pass::CudaForwardPass;
 use crate::cuda_model_weights::CudaModelWeights;
+use crate::cuda_readout_widths::CudaReadoutWidths;
 use crate::encoded_weight_upload::encoded_weight_upload;
-use crate::lm_head_weight::LmHeadWeight;
 use crate::planned_sequence::PlannedSequence;
 use crate::readout_key::ReadoutKey;
 use crate::reserved_cuda_backend::ReservedCudaBackend;
@@ -49,8 +49,7 @@ pub struct CudaBackend {
     memory: CudaMemoryLayout,
     limits: StepLimits,
     profile: BackendProfile,
-    hidden_width: usize,
-    vocabulary_width: usize,
+    readout_widths: CudaReadoutWidths,
 }
 
 impl CudaBackend {
@@ -99,18 +98,19 @@ impl CudaBackend {
                             .map(|()| memory)
                     })
                     .and_then(|memory| {
-                        Self::widths(&memory).map(|[hidden_width, vocabulary_width]| Self {
-                            kernels,
-                            arena,
-                            memory,
-                            limits,
-                            profile: BackendProfile {
-                                state_slot_count: capacity_plan.state_slot_count,
-                                ..profile
+                        CudaReadoutWidths::of_embedding(&memory.embedding.layout).map(
+                            |readout_widths| Self {
+                                kernels,
+                                arena,
+                                memory,
+                                limits,
+                                profile: BackendProfile {
+                                    state_slot_count: capacity_plan.state_slot_count,
+                                    ..profile
+                                },
+                                readout_widths,
                             },
-                            hidden_width,
-                            vocabulary_width,
-                        })
+                        )
                     })
             })
     }
@@ -306,7 +306,11 @@ impl CudaBackend {
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
         let embedding_layout = &self.memory.embedding.layout;
-        let row_byte_count = self.hidden_width.saturating_mul(size_of::<u16>());
+        let CudaReadoutWidths {
+            hidden_width,
+            hidden_row_byte_count,
+            ..
+        } = self.readout_widths;
         let readout_count = logit_readouts
             .len()
             .saturating_add(hidden_state_readouts.len());
@@ -331,12 +335,14 @@ impl CudaBackend {
             .and_then(|()| {
                 self.downloaded(
                     &workspace.readout_rows,
-                    logit_readouts.len().saturating_mul(row_byte_count),
-                    hidden_state_readouts.len().saturating_mul(row_byte_count),
+                    logit_readouts.len().saturating_mul(hidden_row_byte_count),
+                    hidden_state_readouts
+                        .len()
+                        .saturating_mul(hidden_row_byte_count),
                     &Bf16Dtype,
                 )
                 .map(|values| {
-                    Self::insert_rows(readouts, hidden_state_readouts, &values, self.hidden_width);
+                    Self::insert_rows(readouts, hidden_state_readouts, &values, hidden_width);
                 })
             })
     }
@@ -347,19 +353,11 @@ impl CudaBackend {
         readouts: &mut BTreeMap<ReadoutKey, Vec<f64>>,
     ) -> Result<(), CudaBackendError> {
         match self.memory.logit_regions {
-            CudaLogitRegions::LaidOut { lm_head, logits } => {
+            CudaLogitRegions::LaidOut {
+                lm_head: CudaLmHeadRows { rows, dtype },
+                logits,
+            } => {
                 let embedding_layout = &self.memory.embedding.layout;
-                let lm_head = match lm_head {
-                    CudaLmHeadRegion::TiedToEmbedding => LmHeadWeight {
-                        rows: self.memory.embedding.rows,
-                        dtype: embedding_layout.dtype,
-                    },
-                    CudaLmHeadRegion::Untied(region) => LmHeadWeight {
-                        rows: region,
-                        dtype: SafetensorsDtype::Bf16,
-                    },
-                };
-                let row_byte_count = self.hidden_width.saturating_mul(size_of::<u16>());
 
                 logit_readouts
                     .chunks(self.limits.batch_row_capacity.get())
@@ -376,21 +374,25 @@ impl CudaBackend {
                                     .workspace
                                     .readout_rows
                                     .sub_region(
-                                        first_row.saturating_mul(row_byte_count),
-                                        chunk.len().saturating_mul(row_byte_count),
+                                        first_row.saturating_mul(
+                                            self.readout_widths.hidden_row_byte_count,
+                                        ),
+                                        chunk.len().saturating_mul(
+                                            self.readout_widths.hidden_row_byte_count,
+                                        ),
                                     )
                                     .map_err(CudaBackendError::DeviceRegionNotAddressable)
                                     .and_then(|input_rows| {
                                         let logit_rows = LinearRows {
                                             input_rows: &input_rows,
-                                            weight: &lm_head.rows,
+                                            weight: &rows,
                                             row_count,
                                             input_column_count: embedding_layout.width,
                                             output_column_count: embedding_layout.row_count,
                                             output_rows: &logits,
                                         };
 
-                                        match lm_head.dtype {
+                                        match dtype {
                                             SafetensorsDtype::Bf16 => {
                                                 self.kernels.logit_rows(logit_rows)
                                             }
@@ -407,13 +409,17 @@ impl CudaBackend {
                                     0,
                                     chunk
                                         .len()
-                                        .saturating_mul(self.vocabulary_width)
-                                        .saturating_mul(size_of::<f32>()),
+                                        .saturating_mul(self.readout_widths.logit_row_byte_count),
                                     &F32Dtype,
                                 )
                             })
                             .map(|values| {
-                                Self::insert_rows(readouts, chunk, &values, self.vocabulary_width);
+                                Self::insert_rows(
+                                    readouts,
+                                    chunk,
+                                    &values,
+                                    self.readout_widths.vocabulary_width,
+                                );
                             })
                     })
             }
@@ -545,17 +551,6 @@ impl CudaBackend {
                         })
                     })
             })
-    }
-
-    fn widths(
-        CudaMemoryLayout { embedding, .. }: &CudaMemoryLayout,
-    ) -> Result<[usize; 2], CudaBackendError> {
-        usize::try_from(embedding.layout.width.get())
-            .and_then(|hidden_width| {
-                usize::try_from(embedding.layout.row_count.get())
-                    .map(|vocabulary_width| [hidden_width, vocabulary_width])
-            })
-            .map_err(CudaBackendError::WidthExceedsUsize)
     }
 }
 

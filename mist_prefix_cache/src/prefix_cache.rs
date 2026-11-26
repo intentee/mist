@@ -69,7 +69,8 @@ impl PrefixCache {
         let mut parent = PrefixParent::Root;
         let mut node_path = Vec::new();
         let mut kv_page_table = Vec::new();
-        let mut resumable_prefix = ResumablePrefix::default();
+        let mut resumable_page_count = 0;
+        let mut resume_state_pages: &[u32] = &[];
 
         for page_token_ids in tokens_before_the_last.chunks_exact(self.tokens_per_kv_page.get()) {
             let Some((&node_id, node)) = self
@@ -88,18 +89,20 @@ impl PrefixCache {
             kv_page_table.push(node.kv_page);
 
             if let StateSnapshot::Saved { state_pages } = &node.state_snapshot {
-                resumable_prefix = ResumablePrefix {
-                    token_count: kv_page_table
-                        .len()
-                        .saturating_mul(self.tokens_per_kv_page.get()),
-                    node_path: node_path.clone(),
-                    kv_page_table: kv_page_table.clone(),
-                    resume_state_pages: state_pages.clone(),
-                };
+                resumable_page_count = kv_page_table.len();
+                resume_state_pages = state_pages;
             }
         }
 
-        resumable_prefix
+        node_path.truncate(resumable_page_count);
+        kv_page_table.truncate(resumable_page_count);
+
+        ResumablePrefix {
+            token_count: resumable_page_count.saturating_mul(self.tokens_per_kv_page.get()),
+            node_path,
+            kv_page_table,
+            resume_state_pages: resume_state_pages.to_vec(),
+        }
     }
 
     pub fn reclaim_pages(&mut self, min_page_count: u64) -> Vec<u32> {

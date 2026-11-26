@@ -36,7 +36,7 @@ use crate::cuda_hybrid_token_mixer_regions::CudaHybridTokenMixerRegions;
 use crate::cuda_key_value_regions::CudaKeyValueRegions;
 use crate::cuda_layer_regions::CudaLayerRegions;
 use crate::cuda_layers_regions::CudaLayersRegions;
-use crate::cuda_lm_head_region::CudaLmHeadRegion;
+use crate::cuda_lm_head_rows::CudaLmHeadRows;
 use crate::cuda_logit_readout::CudaLogitReadout;
 use crate::cuda_logit_regions::CudaLogitRegions;
 use crate::cuda_low_rank_update::CudaLowRankUpdate;
@@ -188,25 +188,36 @@ impl MemoryLayoutBuilder {
         &mut self,
         logit_readout: CudaLogitReadout,
         lm_head: &LmHeadLayout,
-        EmbeddingLayout {
-            row_count, width, ..
-        }: &EmbeddingLayout,
+        CudaEmbeddingRegions {
+            layout:
+                EmbeddingLayout {
+                    row_count,
+                    width,
+                    dtype,
+                    ..
+                },
+            rows,
+        }: &CudaEmbeddingRegions,
         batch_row_capacity: NonZeroU32,
     ) -> CudaLogitRegions {
         match logit_readout {
             CudaLogitReadout::Enabled => CudaLogitRegions::LaidOut {
                 lm_head: match lm_head {
-                    LmHeadLayout::TiedToEmbedding => CudaLmHeadRegion::TiedToEmbedding,
-                    LmHeadLayout::Untied { tensor_name } => {
-                        CudaLmHeadRegion::Untied(self.bf16_rows(
+                    LmHeadLayout::TiedToEmbedding => CudaLmHeadRows {
+                        rows: *rows,
+                        dtype: *dtype,
+                    },
+                    LmHeadLayout::Untied { tensor_name } => CudaLmHeadRows {
+                        rows: self.bf16_rows(
                             tensor_name,
                             *width,
                             vec![RowRange {
                                 first_row: 0,
                                 row_count: row_count.get(),
                             }],
-                        ))
-                    }
+                        ),
+                        dtype: SafetensorsDtype::Bf16,
+                    },
                 },
                 logits: self.fixed_cursor.region_of_elements(
                     &[batch_row_capacity.get(), row_count.get()],

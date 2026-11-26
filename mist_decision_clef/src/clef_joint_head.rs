@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
@@ -224,10 +226,17 @@ impl ClefJointHead {
             .map(|normalized_state| self.memory_projection.apply(normalized_state))
             .collect();
         let global = normalized.last().ok_or(ClefError::HiddenStatesMissing)?;
+        let mut decoded_output_embedding_rows = BTreeMap::new();
         let question_vectors = questions
             .iter()
             .map(|question_spans| {
-                self.question_vectors(&normalized, token_ids, question_spans, output_embeddings)
+                self.question_vectors(
+                    &normalized,
+                    token_ids,
+                    question_spans,
+                    output_embeddings,
+                    &mut decoded_output_embedding_rows,
+                )
             })
             .collect::<Result<Vec<ClefQuestionVectors>, ClefError>>()?;
         let routed_options = self.evidence_routing_layers.iter().fold(
@@ -363,6 +372,7 @@ impl ClefJointHead {
             ..
         }: &ClefQuestionSpans,
         output_embeddings: &ClefOutputEmbeddings,
+        decoded_output_embedding_rows: &mut BTreeMap<u32, Vec<f64>>,
     ) -> Result<ClefQuestionVectors, ClefError> {
         Self::span_mean(normalized, *question_span).and_then(|question| {
             let option_question = self.option_question_projection.apply(&question);
@@ -381,7 +391,14 @@ impl ClefJointHead {
                             .and_then(|span_token_ids| {
                                 span_token_ids
                                     .iter()
-                                    .map(|&token_id| output_embeddings.row(token_id))
+                                    .map(|&token_id| {
+                                        match decoded_output_embedding_rows.entry(token_id) {
+                                            Entry::Occupied(entry) => Ok(entry.get().clone()),
+                                            Entry::Vacant(entry) => output_embeddings
+                                                .row(token_id)
+                                                .map(|row| entry.insert(row).clone()),
+                                        }
+                                    })
                                     .collect::<Result<Vec<Vec<f64>>, ClefError>>()
                             })
                             .and_then(|rows| vector_mean(&rows))

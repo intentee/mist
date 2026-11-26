@@ -5,7 +5,6 @@ use mist_chat_prompt::chat_message::ChatMessage;
 use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
 use mist_chat_prompt::thinking_mode::ThinkingMode;
 use mist_chat_prompt_qwen3_5::qwen3_5_chat_prompt_renderer::Qwen3_5ChatPromptRenderer;
-use mist_decision::choice_option::ChoiceOption;
 use mist_decision::decision_codec::DecisionCodec;
 use mist_decision::decision_progress::DecisionProgress;
 use mist_decision::decision_question::DecisionQuestion;
@@ -28,6 +27,7 @@ use crate::openjev_error::OpenJevError;
 use crate::openjev_label::OpenJevLabel;
 use crate::openjev_option::OpenJevOption;
 use crate::openjev_pending_round::OpenJevPendingRound;
+use crate::openjev_question_prompt::OpenJevQuestionPrompt;
 use crate::openjev_row::OpenJevRow;
 use crate::openjev_row_outcome::OpenJevRowOutcome;
 use crate::openjev_row_purpose::OpenJevRowPurpose;
@@ -116,8 +116,9 @@ impl OpenJevDecisionCodec {
         &self,
         question_index: usize,
         DecisionQuestion { name, kind, .. }: &DecisionQuestion,
+        OpenJevQuestionPrompt { options, .. }: &OpenJevQuestionPrompt,
     ) -> Result<Vec<OpenJevRow>, OpenJevError> {
-        let option_count = Self::question_options(kind).len();
+        let option_count = options.len();
         let min_option_count = match kind {
             DecisionQuestionKind::Choice { .. } => 1,
             DecisionQuestionKind::Score { .. } | DecisionQuestionKind::YesOrNo { .. } => 2,
@@ -153,7 +154,8 @@ impl OpenJevDecisionCodec {
 
     fn progress(
         &self,
-        request: &DecisionRequest,
+        state: &str,
+        question_prompts: &[OpenJevQuestionPrompt],
         scored_questions: BTreeMap<usize, QuestionScores>,
         outcomes: Vec<OpenJevRowOutcome>,
     ) -> Result<DecisionProgress<OpenJevPendingRound>, OpenJevError> {
@@ -185,7 +187,8 @@ impl OpenJevDecisionCodec {
         }
 
         self.rendered_rows(
-            request,
+            state,
+            question_prompts.to_vec(),
             chunked_questions
                 .into_iter()
                 .map(|(question_index, chunk_scores)| OpenJevRow {
@@ -207,63 +210,15 @@ impl OpenJevDecisionCodec {
         .map(|next_round| DecisionProgress::Continued { next_round })
     }
 
-    fn question_options(kind: &DecisionQuestionKind) -> Vec<OpenJevOption> {
-        match kind {
-            DecisionQuestionKind::Choice { options } => options
-                .iter()
-                .map(|ChoiceOption { key, description }| OpenJevOption {
-                    key: key.clone(),
-                    description: description.as_ref().map_or_else(String::new, Clone::clone),
-                })
-                .collect(),
-            DecisionQuestionKind::Score { levels } => levels
-                .iter()
-                .enumerate()
-                .map(|(level_index, level)| OpenJevOption {
-                    key: level_index.to_string(),
-                    description: level.clone(),
-                })
-                .collect(),
-            DecisionQuestionKind::YesOrNo {
-                no_description,
-                yes_description,
-            } => vec![
-                OpenJevOption {
-                    key: "yes".to_owned(),
-                    description: Self::yes_or_no_description(
-                        yes_description.as_deref(),
-                        "The statement is true.",
-                    ),
-                },
-                OpenJevOption {
-                    key: "no".to_owned(),
-                    description: Self::yes_or_no_description(
-                        no_description.as_deref(),
-                        "The statement is false.",
-                    ),
-                },
-            ],
-        }
-    }
-
     fn question_row(
         &self,
         state: &str,
-        DecisionQuestion {
-            instructions, kind, ..
-        }: &DecisionQuestion,
+        OpenJevQuestionPrompt {
+            question_text,
+            options,
+        }: &OpenJevQuestionPrompt,
         option_indices: &[usize],
     ) -> Result<WholeDecisionRow, OpenJevError> {
-        let options = Self::question_options(kind);
-        let question = match kind {
-            DecisionQuestionKind::Score { .. } => {
-                format!("{instructions} Rate along the ordered levels below (lowest first).")
-            }
-            DecisionQuestionKind::Choice { .. } | DecisionQuestionKind::YesOrNo { .. } => {
-                instructions.clone()
-            }
-        };
-
         option_indices
             .iter()
             .zip(&self.labels)
@@ -281,7 +236,7 @@ impl OpenJevDecisionCodec {
                     .render_with_generation_prompt(
                         &[ChatMessage::User {
                             content: format!(
-                                "State:\n{state}\n\nQuestion: {question}\nOptions:\n{}\n\nAnswer with the letter of the best option only.",
+                                "State:\n{state}\n\nQuestion: {question_text}\nOptions:\n{}\n\nAnswer with the letter of the best option only.",
                                 option_lines.join("\n")
                             ),
                         }],
@@ -304,7 +259,8 @@ impl OpenJevDecisionCodec {
 
     fn rendered_rows(
         &self,
-        DecisionRequest { state, questions }: &DecisionRequest,
+        state: &str,
+        question_prompts: Vec<OpenJevQuestionPrompt>,
         rows: Vec<OpenJevRow>,
         scored_questions: BTreeMap<usize, QuestionScores>,
     ) -> Result<RenderedRound<OpenJevPendingRound>, OpenJevError> {
@@ -315,12 +271,14 @@ impl OpenJevDecisionCodec {
                      option_indices,
                      ..
                  }| {
-                    questions
+                    question_prompts
                         .get(*question_index)
                         .ok_or(OpenJevError::QuestionIndexOutsideRequest {
                             question_index: *question_index,
                         })
-                        .and_then(|question| self.question_row(state, question, option_indices))
+                        .and_then(|question_prompt| {
+                            self.question_row(state, question_prompt, option_indices)
+                        })
                 },
             )
             .collect::<Result<Vec<WholeDecisionRow>, OpenJevError>>()
@@ -337,6 +295,7 @@ impl OpenJevDecisionCodec {
                         ),
                         pending_round: OpenJevPendingRound {
                             rows,
+                            question_prompts,
                             scored_questions,
                         },
                     })
@@ -432,13 +391,6 @@ impl OpenJevDecisionCodec {
         }
     }
 
-    fn yes_or_no_description(description: Option<&str>, unstated_description: &str) -> String {
-        match description {
-            Some(description) if !description.is_empty() => description.to_owned(),
-            Some(_) | None => unstated_description.to_owned(),
-        }
-    }
-
     fn yes_or_no_scores(
         &self,
         question_name: &str,
@@ -484,6 +436,7 @@ impl DecisionCodec for OpenJevDecisionCodec {
         request: &DecisionRequest,
         OpenJevPendingRound {
             rows,
+            question_prompts,
             scored_questions,
         }: &Self::PendingRound,
         row_readout_vectors: &[DecisionRowReadoutVectors],
@@ -499,7 +452,14 @@ impl DecisionCodec for OpenJevDecisionCodec {
             .zip(row_readout_vectors)
             .map(|(row, row_readout)| self.row_outcome(request, row, row_readout))
             .collect::<Result<Vec<OpenJevRowOutcome>, OpenJevError>>()
-            .and_then(|outcomes| self.progress(request, scored_questions.clone(), outcomes))
+            .and_then(|outcomes| {
+                self.progress(
+                    &request.state,
+                    question_prompts,
+                    scored_questions.clone(),
+                    outcomes,
+                )
+            })
     }
 
     fn render_decision_rows(
@@ -510,20 +470,28 @@ impl DecisionCodec for OpenJevDecisionCodec {
             .validated_questions()
             .map_err(OpenJevError::DecisionRequestInvalid)
             .and_then(|ValidatedQuestions { first, later }| {
-                iter::once(first)
-                    .chain(later)
+                let questions: Vec<&DecisionQuestion> = iter::once(first).chain(later).collect();
+                let question_prompts: Vec<OpenJevQuestionPrompt> = questions
+                    .iter()
+                    .map(|question| OpenJevQuestionPrompt::of_question(question))
+                    .collect();
+
+                questions
+                    .iter()
+                    .zip(&question_prompts)
                     .zip(0_usize..)
-                    .map(|(question, question_index)| {
-                        self.first_round_rows(question_index, question)
+                    .map(|((question, question_prompt), question_index)| {
+                        self.first_round_rows(question_index, question, question_prompt)
                     })
                     .collect::<Result<Vec<Vec<OpenJevRow>>, OpenJevError>>()
-            })
-            .and_then(|rows| {
-                self.rendered_rows(
-                    request,
-                    rows.into_iter().flatten().collect(),
-                    BTreeMap::new(),
-                )
+                    .and_then(|rows| {
+                        self.rendered_rows(
+                            &request.state,
+                            question_prompts,
+                            rows.into_iter().flatten().collect(),
+                            BTreeMap::new(),
+                        )
+                    })
             })
     }
 }

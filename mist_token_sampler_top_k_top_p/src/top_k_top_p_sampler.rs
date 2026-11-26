@@ -1,3 +1,4 @@
+use std::iter;
 use std::num::NonZeroUsize;
 
 use mist_philox::philox4x32_10::Philox4x32_10;
@@ -65,7 +66,6 @@ impl TokenSampler for TopKTopPSampler {
         let TopKTopPParameters {
             temperature, top_p, ..
         } = self.parameters;
-        let highest = logits.highest().logit / temperature;
         let ranking = |TokenLogit {
                            token_id: left_token_id,
                            logit: left_logit,
@@ -88,8 +88,10 @@ impl TokenSampler for TopKTopPSampler {
 
         ranked.sort_by(ranking);
 
-        let weighted: Vec<WeightedToken> = ranked
-            .into_iter()
+        let highest_ranked = ranked.remove(0);
+        let highest = highest_ranked.logit / temperature;
+        let weighted: Vec<WeightedToken> = iter::once(highest_ranked)
+            .chain(ranked)
             .map(|token_logit| WeightedToken {
                 token_logit,
                 weight: (token_logit.logit / temperature - highest).exp(),

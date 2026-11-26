@@ -72,7 +72,7 @@ impl CudaMemoryLayout<UnplacedArenaArray> {
         let logit_regions = builder.logit_regions(
             logit_readout,
             lm_head,
-            embedding,
+            &embedding_regions,
             step_capacity.batch_row_capacity,
         );
         let workspace = builder.workspace_regions(decoder_layout, step_capacity);

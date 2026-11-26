@@ -6,6 +6,7 @@ pub mod openjev_error;
 pub mod openjev_label;
 mod openjev_option;
 pub mod openjev_pending_round;
+pub mod openjev_question_prompt;
 pub mod openjev_row;
 mod openjev_row_outcome;
 pub mod openjev_row_purpose;
