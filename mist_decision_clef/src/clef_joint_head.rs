@@ -68,9 +68,9 @@ pub struct ClefJointHead {
     field_norm: LayerNorm,
     option_norm: LayerNorm,
     residual_scorer: ClefFeedforward,
-    prior_logit_scale: f64,
-    joint_logit_scale: f64,
-    residual_gate: f64,
+    prior_scale: f64,
+    joint_scale: f64,
+    residual_gate_weight: f64,
     routing_score_divisor: f64,
 }
 
@@ -195,9 +195,9 @@ impl ClefJointHead {
                         input_width: width_size,
                     },
                 },
-                prior_logit_scale: prior_logit_scale.iter().sum(),
-                joint_logit_scale: joint_logit_scale.iter().sum(),
-                residual_gate: residual_gate.iter().sum(),
+                prior_scale: capped_exponential(prior_logit_scale.iter().sum()),
+                joint_scale: capped_exponential(joint_logit_scale.iter().sum()),
+                residual_gate_weight: sigmoid(residual_gate.iter().sum()),
                 routing_score_divisor: f64::from(width.get()).sqrt(),
             },
         )
@@ -317,9 +317,6 @@ impl ClefJointHead {
         global: &[f64],
     ) -> Vec<f64> {
         let anchor = l2_normalized(&elementwise_sum(question, global));
-        let prior_scale = capped_exponential(self.prior_logit_scale);
-        let joint_scale = capped_exponential(self.joint_logit_scale);
-        let gate = sigmoid(self.residual_gate);
 
         options
             .iter()
@@ -344,11 +341,13 @@ impl ClefJointHead {
                     )
                     .collect();
                 let residual: f64 = self.residual_scorer.apply(&features).iter().sum();
-                let joint = joint_scale.mul_add(cosine_similarity(field, &option), residual);
+                let joint = self
+                    .joint_scale
+                    .mul_add(cosine_similarity(field, &option), residual);
 
-                gate.mul_add(
+                self.residual_gate_weight.mul_add(
                     joint,
-                    prior_scale * dot_product(&l2_normalized(lexical), &anchor),
+                    self.prior_scale * dot_product(&l2_normalized(lexical), &anchor),
                 )
             })
             .collect()
