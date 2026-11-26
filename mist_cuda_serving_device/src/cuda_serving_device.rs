@@ -21,11 +21,11 @@ pub struct CudaServingDevice<'devices> {
 impl<'devices> CudaServingDevice<'devices> {
     /// # Errors
     ///
-    /// Returns the [`CudaServingDeviceError`] of a device that cannot be opened or queried, that is not supported, whose driver is older than the kernels, or that cannot load them.
+    /// Returns the [`CudaServingDeviceError`] of a device that cannot be opened or queried or is not the only visible one, that is not supported, whose driver is older than the kernels, or that cannot load them.
     pub fn open(
         supported_devices: &'devices SupportedDevices,
     ) -> Result<Self, CudaServingDeviceError> {
-        CudaDevice::open(0)
+        CudaDevice::open_only_visible()
             .map_err(CudaServingDeviceError::DeviceNotOpenable)
             .and_then(|device| {
                 device

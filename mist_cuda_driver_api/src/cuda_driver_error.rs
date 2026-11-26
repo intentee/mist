@@ -70,4 +70,10 @@ pub enum CudaDriverError {
     PrimaryContextNotRetained(CudaStatus),
     #[error("the total memory of the device cannot be queried: CUDA status {}", .0.code)]
     TotalMemoryNotQueried(CudaStatus),
+    #[error(
+        "{device_count} CUDA devices are visible, not exactly one; select the device with CUDA_VISIBLE_DEVICES"
+    )]
+    VisibleDeviceCountNotOne { device_count: i32 },
+    #[error("the visible CUDA devices cannot be counted: CUDA status {}", .0.code)]
+    VisibleDeviceCountNotQueried(CudaStatus),
 }

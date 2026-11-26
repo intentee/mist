@@ -24,6 +24,8 @@ unsafe extern "C" {
     fn cu_ctx_set_current(context: *mut c_void) -> c_uint;
     #[link_name = "cuDeviceGet"]
     fn cu_device_get(device: *mut c_int, ordinal: c_int) -> c_uint;
+    #[link_name = "cuDeviceGetCount"]
+    fn cu_device_get_count(count: *mut c_int) -> c_uint;
     #[link_name = "cuDeviceGetAttribute"]
     fn cu_device_get_attribute(value: *mut c_int, attribute: c_int, device: c_int) -> c_uint;
     #[link_name = "cuDeviceGetName"]
@@ -76,25 +78,48 @@ impl CudaDevice {
     /// Returns the [`CudaDriverError`] of a driver that cannot be initialized, of an ordinal that names no device, or of a primary context that cannot be retained or made current.
     pub fn open(ordinal: i32) -> Result<Self, CudaDriverError> {
         CudaStatus::result_of(unsafe { cu_init(0) }, CudaDriverError::DriverNotInitialized)
+            .and_then(|()| Self::retained(ordinal))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaDriverError`] of a driver that cannot be initialized or count its devices, of a visible device count other than one, or of a primary context that cannot be retained or made current.
+    pub fn open_only_visible() -> Result<Self, CudaDriverError> {
+        CudaStatus::result_of(unsafe { cu_init(0) }, CudaDriverError::DriverNotInitialized)
             .and_then(|()| {
-                let mut device: c_int = 0;
+                let mut device_count: c_int = 0;
 
                 CudaStatus::result_of(
-                    unsafe { cu_device_get(&raw mut device, ordinal) },
-                    |status| CudaDriverError::DeviceNotOpenable { ordinal, status },
+                    unsafe { cu_device_get_count(&raw mut device_count) },
+                    CudaDriverError::VisibleDeviceCountNotQueried,
                 )
-                .map(|()| device)
+                .map(|()| device_count)
             })
-            .and_then(|device| {
-                let mut context: *mut c_void = ptr::null_mut();
+            .and_then(|device_count| {
+                (device_count == 1)
+                    .then_some(0)
+                    .ok_or(CudaDriverError::VisibleDeviceCountNotOne { device_count })
+            })
+            .and_then(Self::retained)
+    }
 
-                CudaStatus::result_of(
-                    unsafe { cu_device_primary_ctx_retain(&raw mut context, device) },
-                    CudaDriverError::PrimaryContextNotRetained,
-                )
-                .map(|()| Self { device, context })
-            })
-            .and_then(|cuda_device| cuda_device.make_current().map(|()| cuda_device))
+    fn retained(ordinal: i32) -> Result<Self, CudaDriverError> {
+        let mut device: c_int = 0;
+
+        CudaStatus::result_of(
+            unsafe { cu_device_get(&raw mut device, ordinal) },
+            |status| CudaDriverError::DeviceNotOpenable { ordinal, status },
+        )
+        .and_then(|()| {
+            let mut context: *mut c_void = ptr::null_mut();
+
+            CudaStatus::result_of(
+                unsafe { cu_device_primary_ctx_retain(&raw mut context, device) },
+                CudaDriverError::PrimaryContextNotRetained,
+            )
+            .map(|()| Self { device, context })
+        })
+        .and_then(|cuda_device| cuda_device.make_current().map(|()| cuda_device))
     }
 
     /// # Errors
