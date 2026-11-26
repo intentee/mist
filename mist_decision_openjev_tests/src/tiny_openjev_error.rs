@@ -3,7 +3,7 @@ use thiserror::Error;
 use mist_decision_openjev::openjev_error::OpenJevError;
 use mist_engine_driver_tests::tiny_engine_driver_error::TinyEngineDriverError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
-use mist_tokenizer_document::tokenizer_document_error::TokenizerDocumentError;
+use mist_tokenizer_json::tokenizer_json_error::TokenizerJsonError;
 
 #[derive(Debug, Error)]
 pub enum TinyOpenJevError {
@@ -14,7 +14,7 @@ pub enum TinyOpenJevError {
     #[error("the byte-level tokenizer fixture is not a JSON object")]
     TokenizerFixtureNotAnObject,
     #[error("the byte-level tokenizer fixture cannot be read")]
-    TokenizerFixtureNotReadable(#[source] TokenizerDocumentError),
+    TokenizerFixtureNotReadable(#[source] TokenizerJsonError),
     #[error("the tokenizer cannot be opened")]
     TokenizerNotOpenable(#[source] TokenizerError),
 }

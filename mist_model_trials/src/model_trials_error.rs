@@ -8,7 +8,7 @@ use mist_checkpoint_file_paths::checkpoint_file_paths_error::CheckpointFilePaths
 use mist_cuda_model_server_tests::served_model_error::ServedModelError;
 use mist_huggingface_download::huggingface_download_error::HuggingFaceDownloadError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
-use mist_tokenizer_document::tokenizer_document_error::TokenizerDocumentError;
+use mist_tokenizer_json::tokenizer_json_error::TokenizerJsonError;
 
 use crate::failed_trial::FailedTrial;
 
@@ -27,7 +27,7 @@ pub enum ModelTrialsError {
     },
     #[cfg(feature = "cuda")]
     #[error("the asynchronous runtime of the served trials of {served_model_id} cannot be built")]
-    RuntimeNotBuilt {
+    RuntimeNotBuildable {
         served_model_id: &'static str,
         #[source]
         source: io::Error,
@@ -52,10 +52,10 @@ pub enum ModelTrialsError {
     #[error("supported model {served_model_id} has no served trial")]
     SupportedModelWithoutServedTrial { served_model_id: &'static str },
     #[error("the tokenizer file of {served_model_id} cannot be read")]
-    TokenizerDocumentNotRead {
+    TokenizerJsonNotRead {
         served_model_id: &'static str,
         #[source]
-        source: TokenizerDocumentError,
+        source: TokenizerJsonError,
     },
     #[error("the tokenizer of {served_model_id} cannot be opened")]
     TokenizerNotOpened {
@@ -64,7 +64,7 @@ pub enum ModelTrialsError {
         source: TokenizerError,
     },
     #[error("the checkpoint of {served_model_id} does not hold exactly one tokenizer")]
-    TokenizerNotSingleFile {
+    TokenizerNotExactlyOneFile {
         served_model_id: &'static str,
         #[source]
         source: CheckpointFilePathsError,

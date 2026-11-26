@@ -12,7 +12,7 @@ pub enum ToolCallStream {
 }
 
 impl ToolCallStream {
-    pub fn collect(&mut self, completed_grammar_captures: Vec<GrammarCapture>) {
+    pub fn accept_grammar_captures(&mut self, completed_grammar_captures: Vec<GrammarCapture>) {
         if let Self::Enabled {
             pending_grammar_captures,
             ..

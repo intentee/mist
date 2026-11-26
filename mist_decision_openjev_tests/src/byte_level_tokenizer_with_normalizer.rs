@@ -2,7 +2,7 @@ use serde_json::Value;
 
 use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
-use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
+use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
 use crate::tiny_openjev_error::TinyOpenJevError;
 
@@ -12,23 +12,24 @@ use crate::tiny_openjev_error::TinyOpenJevError;
 pub fn byte_level_tokenizer_with_normalizer(
     normalizer: Value,
 ) -> Result<ModelTokenizer, TinyOpenJevError> {
-    TokenizerDocument::read(&tiny_byte_level_tokenizer_path())
+    TokenizerJson::read(&tiny_byte_level_tokenizer_path())
         .map_err(TinyOpenJevError::TokenizerFixtureNotReadable)
         .and_then(
-            |TokenizerDocument {
+            |TokenizerJson {
                  tokenizer_path,
-                 mut json,
+                 mut value,
              }| {
-                json.as_object_mut()
+                value
+                    .as_object_mut()
                     .ok_or(TinyOpenJevError::TokenizerFixtureNotAnObject)
                     .map(|fields| fields.insert("normalizer".to_owned(), normalizer))
-                    .map(|_replaced_normalizer| TokenizerDocument {
+                    .map(|_replaced_normalizer| TokenizerJson {
                         tokenizer_path,
-                        json,
+                        value,
                     })
             },
         )
-        .and_then(|tokenizer_document| {
-            ModelTokenizer::new(&tokenizer_document).map_err(TinyOpenJevError::TokenizerNotOpenable)
+        .and_then(|tokenizer_json| {
+            ModelTokenizer::new(&tokenizer_json).map_err(TinyOpenJevError::TokenizerNotOpenable)
         })
 }

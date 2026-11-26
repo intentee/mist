@@ -109,7 +109,7 @@ impl CudaGenerationServer<'_> {
         } = self;
 
         let OpenedTokenizer {
-            tokenizer_document,
+            tokenizer_json,
             model_tokenizer,
         } = OpenedTokenizer::open(&checkpoint_files.tokenizer_path)?;
 
@@ -133,7 +133,7 @@ impl CudaGenerationServer<'_> {
                                 variant,
                                 device_profile,
                                 &model_weights,
-                                &tokenizer_document,
+                                &tokenizer_json,
                                 kernels,
                             )
                         })

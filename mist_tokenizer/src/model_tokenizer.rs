@@ -4,7 +4,7 @@ use tokenizers::NormalizedString;
 use tokenizers::Normalizer;
 use tokenizers::Tokenizer;
 
-use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
+use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
 use crate::tokenizer_error::TokenizerError;
 
@@ -16,14 +16,14 @@ pub struct ModelTokenizer {
 impl ModelTokenizer {
     /// # Errors
     ///
-    /// Returns [`TokenizerError::TokenizerNotDeserializable`] when the document is not a tokenizer definition.
+    /// Returns [`TokenizerError::TokenizerNotDeserializable`] when the JSON is not a tokenizer definition.
     pub fn new(
-        TokenizerDocument {
+        TokenizerJson {
             tokenizer_path,
-            json,
-        }: &TokenizerDocument,
+            value,
+        }: &TokenizerJson,
     ) -> Result<Self, TokenizerError> {
-        Tokenizer::deserialize(json)
+        Tokenizer::deserialize(value)
             .map(|tokenizer| Self { tokenizer })
             .map_err(|source| TokenizerError::TokenizerNotDeserializable {
                 tokenizer_path: tokenizer_path.clone(),
@@ -129,17 +129,17 @@ mod tests {
     use serde_json::json;
 
     use mist_token_byte_table_tests::tiny_tokenizer_path::tiny_tokenizer_path;
-    use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
+    use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
     use super::ModelTokenizer;
     use crate::tokenizer_error::TokenizerError;
 
     #[test]
-    fn document_that_is_not_a_tokenizer_is_not_deserializable() {
+    fn json_that_is_not_a_tokenizer_is_not_deserializable() {
         assert!(matches!(
-            ModelTokenizer::new(&TokenizerDocument {
+            ModelTokenizer::new(&TokenizerJson {
                 tokenizer_path: PathBuf::from("not_a_tokenizer.json"),
-                json: json!({"model": "absent"}),
+                value: json!({"model": "absent"}),
             }),
             Err(TokenizerError::TokenizerNotDeserializable { .. })
         ));
@@ -148,7 +148,7 @@ mod tests {
     #[test]
     fn text_the_vocabulary_cannot_represent_is_rejected() {
         assert!(matches!(
-            ModelTokenizer::new(&TokenizerDocument::read(&tiny_tokenizer_path()).unwrap())
+            ModelTokenizer::new(&TokenizerJson::read(&tiny_tokenizer_path()).unwrap())
                 .unwrap()
                 .encode("a<b"),
             Err(TokenizerError::TextNotRepresentable { text }) if text == "a<b"

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
-pub enum TokenizerDocumentError {
+pub enum TokenizerJsonError {
     #[error("the tokenizer file {} cannot be read", tokenizer_path.display())]
     TokenizerFileUnreadable {
         tokenizer_path: PathBuf,

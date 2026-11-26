@@ -1,5 +1,5 @@
 [package]
-name = "mist_tokenizer_document"
+name = "mist_tokenizer_json"
 edition.workspace = true
 repository.workspace = true
 rust-version.workspace = true

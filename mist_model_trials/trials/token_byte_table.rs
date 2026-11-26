@@ -7,12 +7,10 @@ use mist_token_byte_table::token_bytes::TokenBytes;
 
 #[model_trial(models = [Qwen3_5_0_8b], fixture = Checkpoint)]
 fn added_tokens_are_control_tokens_and_padding_is_unassigned(
-    ProvisionedCheckpoint {
-        tokenizer_document, ..
-    }: &ProvisionedCheckpoint,
+    ProvisionedCheckpoint { tokenizer_json, .. }: &ProvisionedCheckpoint,
 ) {
     let token_bytes =
-        TokenByteTable::new(tokenizer_document, 248_320).map(|TokenByteTable { entries }| {
+        TokenByteTable::new(tokenizer_json, 248_320).map(|TokenByteTable { entries }| {
             [248_045_usize, 248_068, 248_319].map(|token_id| entries.get(token_id).cloned())
         });
 
@@ -35,11 +33,9 @@ fn added_tokens_are_control_tokens_and_padding_is_unassigned(
 
 #[model_trial(models = [Qwen3_5_0_8b], fixture = Checkpoint)]
 fn byte_level_tokens_are_text_with_their_bytes(
-    ProvisionedCheckpoint {
-        tokenizer_document, ..
-    }: &ProvisionedCheckpoint,
+    ProvisionedCheckpoint { tokenizer_json, .. }: &ProvisionedCheckpoint,
 ) {
-    let newline_bytes = TokenByteTable::new(tokenizer_document, 248_320)
+    let newline_bytes = TokenByteTable::new(tokenizer_json, 248_320)
         .map(|TokenByteTable { entries }| entries.get(198).cloned());
 
     assert!(
@@ -53,12 +49,10 @@ fn byte_level_tokens_are_text_with_their_bytes(
 
 #[model_trial(models = [Qwen3_5_0_8b], fixture = Checkpoint)]
 fn tokenizer_with_more_tokens_than_logits_is_rejected(
-    ProvisionedCheckpoint {
-        tokenizer_document, ..
-    }: &ProvisionedCheckpoint,
+    ProvisionedCheckpoint { tokenizer_json, .. }: &ProvisionedCheckpoint,
 ) {
     assert!(matches!(
-        TokenByteTable::new(tokenizer_document, 10),
+        TokenByteTable::new(tokenizer_json, 10),
         Err(TokenByteTableError::VocabularyExceedsLogitCount {
             logit_count: 10,
             ..

@@ -132,7 +132,7 @@ impl CudaModelServer<'_> {
              }| {
                 OpenedTokenizer::open(&tokenizer_path).and_then(
                     |OpenedTokenizer {
-                         tokenizer_document,
+                         tokenizer_json,
                          model_tokenizer,
                      }| {
                         decision_codec_of(&weight_shard_paths, model_tokenizer).and_then(
@@ -147,7 +147,7 @@ impl CudaModelServer<'_> {
                                         variant,
                                         device_profile,
                                         model_weights,
-                                        tokenizer_document,
+                                        tokenizer_json,
                                         decision_codec,
                                     }
                                 })
@@ -204,7 +204,7 @@ impl CudaModelServer<'_> {
              }| {
                 OpenedTokenizer::open(&tokenizer_path).and_then(
                     |OpenedTokenizer {
-                         tokenizer_document,
+                         tokenizer_json,
                          model_tokenizer,
                      }| {
                         checkpoint_file_paths
@@ -233,7 +233,7 @@ impl CudaModelServer<'_> {
                                         },
                                     ],
                                 },
-                                tokenizer_document,
+                                tokenizer_json,
                                 decision_codec,
                             })
                     },

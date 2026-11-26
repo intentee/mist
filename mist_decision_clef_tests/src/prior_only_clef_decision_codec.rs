@@ -10,7 +10,7 @@ use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
-use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
+use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
 use crate::tiny_clef_error::TinyClefError;
 use crate::tiny_clef_head_layout::tiny_clef_head_layout;
@@ -61,10 +61,10 @@ pub fn prior_only_clef_decision_codec() -> Result<ClefDecisionCodec, TinyClefErr
     )
     .map_err(TinyClefError::ShardNotWritten)?;
 
-    let tokenizer = TokenizerDocument::read(&tiny_byte_level_tokenizer_path())
-        .map_err(TinyClefError::TokenizerDocumentNotReadable)
-        .and_then(|tokenizer_document| {
-            ModelTokenizer::new(&tokenizer_document).map_err(TinyClefError::TokenizerNotOpenable)
+    let tokenizer = TokenizerJson::read(&tiny_byte_level_tokenizer_path())
+        .map_err(TinyClefError::TokenizerJsonNotReadable)
+        .and_then(|tokenizer_json| {
+            ModelTokenizer::new(&tokenizer_json).map_err(TinyClefError::TokenizerNotOpenable)
         })?;
 
     ClefJointHead::read(slice::from_ref(&head_shard.path), head_layout)

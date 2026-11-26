@@ -4,7 +4,7 @@ use llguidance::token_bytes_from_tokenizer_json;
 use serde::Deserialize;
 
 use mist_token_constraint::allowed_token_id_set::AllowedTokenIdSet;
-use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
+use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
 use crate::added_token::AddedToken;
 use crate::token_byte_table_error::TokenByteTableError;
@@ -19,20 +19,20 @@ pub struct TokenByteTable {
 impl TokenByteTable {
     /// # Errors
     ///
-    /// Returns the [`TokenByteTableError`] of a tokenizer document that cannot be read as byte-level tokens fitting the model's logits.
+    /// Returns the [`TokenByteTableError`] of a tokenizer JSON that cannot be read as byte-level tokens fitting the model's logits.
     pub fn new(
-        TokenizerDocument {
+        TokenizerJson {
             tokenizer_path,
-            json,
-        }: &TokenizerDocument,
+            value,
+        }: &TokenizerJson,
         logit_count: usize,
     ) -> Result<Self, TokenByteTableError> {
-        let TokenizerAddedTokens { added_tokens } = TokenizerAddedTokens::deserialize(json)
+        let TokenizerAddedTokens { added_tokens } = TokenizerAddedTokens::deserialize(value)
             .map_err(|source| TokenByteTableError::AddedTokensUnparsable {
                 tokenizer_path: tokenizer_path.clone(),
                 source,
             })?;
-        let vocabulary_token_bytes = token_bytes_from_tokenizer_json(json).map_err(|source| {
+        let vocabulary_token_bytes = token_bytes_from_tokenizer_json(value).map_err(|source| {
             TokenByteTableError::TokenBytesNotExtractable {
                 tokenizer_path: tokenizer_path.clone(),
                 source: source.into(),
@@ -124,14 +124,14 @@ impl TokenByteTable {
 mod tests {
     use std::path::Path;
 
-    use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
+    use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
     use super::TokenByteTable;
     use crate::token_byte_table_error::TokenByteTableError;
     use crate::token_bytes::TokenBytes;
 
-    fn fixture_document(file_name: &str) -> TokenizerDocument {
-        TokenizerDocument::read(
+    fn fixture_tokenizer_json(file_name: &str) -> TokenizerJson {
+        TokenizerJson::read(
             &Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("fixtures")
                 .join(file_name),
@@ -142,7 +142,10 @@ mod tests {
     #[test]
     fn tokenizer_without_added_tokens_is_rejected() {
         assert!(matches!(
-            TokenByteTable::new(&fixture_document("tokenizer_without_added_tokens.json"), 1),
+            TokenByteTable::new(
+                &fixture_tokenizer_json("tokenizer_without_added_tokens.json"),
+                1
+            ),
             Err(TokenByteTableError::AddedTokensUnparsable { .. })
         ));
     }
@@ -151,7 +154,7 @@ mod tests {
     fn tokenizer_that_is_not_byte_level_is_rejected() {
         assert!(matches!(
             TokenByteTable::new(
-                &fixture_document("tokenizer_with_word_piece_decoder.json"),
+                &fixture_tokenizer_json("tokenizer_with_word_piece_decoder.json"),
                 1
             ),
             Err(TokenByteTableError::TokenBytesNotExtractable { .. })

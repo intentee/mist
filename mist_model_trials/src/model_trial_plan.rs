@@ -24,14 +24,14 @@ use mist_huggingface_download::huggingface_downloader::HuggingFaceDownloader;
 use mist_huggingface_hub_client::local_checkpoint_files::LocalCheckpointFiles;
 use mist_supported_models::supported_model::SupportedModel;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
-use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
+use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
 use crate::failed_trial::FailedTrial;
 use crate::model_trials_error::ModelTrialsError;
 use crate::named_trial::NamedTrial;
 use crate::provisioned_checkpoint::ProvisionedCheckpoint;
 #[cfg(feature = "cuda")]
-use crate::served_trial_run::ServedTrialRun;
+use crate::served_trial_fn::ServedTrialFn;
 use crate::trial_outcome::TrialOutcome;
 
 const TRIAL_TIME_LIMIT: Duration = Duration::from_secs(20);
@@ -40,11 +40,11 @@ pub struct ModelTrialPlan<'models> {
     pub supported_model: &'models SupportedModel,
     pub checkpoint_trials: Vec<NamedTrial<fn(&ProvisionedCheckpoint)>>,
     #[cfg(feature = "cuda")]
-    pub served_trials: Vec<NamedTrial<ServedTrialRun>>,
+    pub served_trials: Vec<NamedTrial<ServedTrialFn>>,
 }
 
 impl<'models> ModelTrialPlan<'models> {
-    pub const fn without_trials(supported_model: &'models SupportedModel) -> Self {
+    pub const fn empty(supported_model: &'models SupportedModel) -> Self {
         Self {
             supported_model,
             checkpoint_trials: Vec::new(),
@@ -151,21 +151,21 @@ impl<'models> ModelTrialPlan<'models> {
                 served_model_id,
                 source,
             })?;
-        let tokenizer_document = file_paths
+        let tokenizer_json = file_paths
             .single_path_for_role(CheckpointFileRole::Tokenizer)
-            .map_err(|source| ModelTrialsError::TokenizerNotSingleFile {
+            .map_err(|source| ModelTrialsError::TokenizerNotExactlyOneFile {
                 served_model_id,
                 source,
             })
             .and_then(|tokenizer_path| {
-                TokenizerDocument::read(&tokenizer_path).map_err(|source| {
-                    ModelTrialsError::TokenizerDocumentNotRead {
+                TokenizerJson::read(&tokenizer_path).map_err(|source| {
+                    ModelTrialsError::TokenizerJsonNotRead {
                         served_model_id,
                         source,
                     }
                 })
             })?;
-        let tokenizer = ModelTokenizer::new(&tokenizer_document).map_err(|source| {
+        let tokenizer = ModelTokenizer::new(&tokenizer_json).map_err(|source| {
             ModelTrialsError::TokenizerNotOpened {
                 served_model_id,
                 source,
@@ -180,7 +180,7 @@ impl<'models> ModelTrialPlan<'models> {
         Ok(ProvisionedCheckpoint {
             served_model_id,
             file_paths,
-            tokenizer_document,
+            tokenizer_json,
             tokenizer,
         })
     }
@@ -223,7 +223,7 @@ impl<'models> ModelTrialPlan<'models> {
         let runtime = Builder::new_multi_thread()
             .enable_all()
             .build()
-            .map_err(|source| ModelTrialsError::RuntimeNotBuilt {
+            .map_err(|source| ModelTrialsError::RuntimeNotBuildable {
                 served_model_id,
                 source,
             })?;

@@ -255,7 +255,7 @@ where
                          decoded_token,
                          completed_grammar_captures,
                      }| {
-                        tool_call_stream.collect(completed_grammar_captures);
+                        tool_call_stream.accept_grammar_captures(completed_grammar_captures);
 
                         chat_output_splitter
                             .push(decoded_token)

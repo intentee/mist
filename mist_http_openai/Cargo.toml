@@ -35,7 +35,7 @@ mist_backend_reference = { workspace = true }
 mist_chat_prompt_qwen3_5 = { workspace = true }
 mist_token_byte_table_tests = { workspace = true }
 mist_token_constraint_llguidance = { workspace = true }
-mist_tokenizer_document = { workspace = true }
+mist_tokenizer_json = { workspace = true }
 
 [lints]
 workspace = true

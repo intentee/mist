@@ -7,7 +7,7 @@ use mist_reference_model_qwen3_5::qwen3_5_reference_model::Qwen3_5ReferenceModel
 use mist_serving_capacity_plan_tests::tiny_byte_level_capacity_plan::tiny_byte_level_capacity_plan;
 use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
-use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
+use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
 use crate::tiny_clef::TinyClef;
 use crate::tiny_clef_checkpoint::TinyClefCheckpoint;
@@ -34,11 +34,10 @@ pub fn tiny_clef_decision_engine() -> Result<TinyDecisionEngine<ClefDecisionCode
         )
         .and_then(TinyEngineDriverParts::into_engine)
         .map_err(TinyClefError::EngineNotBuildable)?,
-        decision_codec: TokenizerDocument::read(&tiny_byte_level_tokenizer_path())
-            .map_err(TinyClefError::TokenizerDocumentNotReadable)
-            .and_then(|tokenizer_document| {
-                ModelTokenizer::new(&tokenizer_document)
-                    .map_err(TinyClefError::TokenizerNotOpenable)
+        decision_codec: TokenizerJson::read(&tiny_byte_level_tokenizer_path())
+            .map_err(TinyClefError::TokenizerJsonNotReadable)
+            .and_then(|tokenizer_json| {
+                ModelTokenizer::new(&tokenizer_json).map_err(TinyClefError::TokenizerNotOpenable)
             })
             .and_then(|tokenizer| {
                 ClefDecisionCodec::read(

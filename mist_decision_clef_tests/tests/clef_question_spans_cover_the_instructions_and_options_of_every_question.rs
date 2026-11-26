@@ -6,13 +6,13 @@ use mist_decision_clef_tests::request_with_every_question_kind::request_with_eve
 use mist_decision_clef_tests::tiny_clef_decision_engine::tiny_clef_decision_engine;
 use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
-use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
+use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
 #[test]
 fn clef_question_spans_cover_the_instructions_and_options_of_every_question() {
     let tiny_clef = tiny_clef_decision_engine().unwrap();
     let tokenizer =
-        &ModelTokenizer::new(&TokenizerDocument::read(&tiny_byte_level_tokenizer_path()).unwrap())
+        &ModelTokenizer::new(&TokenizerJson::read(&tiny_byte_level_tokenizer_path()).unwrap())
             .unwrap();
     let RenderedRound { pending_round, .. } = tiny_clef
         .decision_codec

@@ -106,7 +106,7 @@ members = [
   "mist_token_sampler_greedy",
   "mist_token_sampler_top_k_top_p",
   "mist_tokenizer",
-  "mist_tokenizer_document",
+  "mist_tokenizer_json",
   "mist_tool_call",
   "mist_tool_call_format_qwen_xml",
   "mist_torch_checkpoint",
@@ -233,7 +233,7 @@ mist_token_sampler = { path = "mist_token_sampler" }
 mist_token_sampler_greedy = { path = "mist_token_sampler_greedy" }
 mist_token_sampler_top_k_top_p = { path = "mist_token_sampler_top_k_top_p" }
 mist_tokenizer = { path = "mist_tokenizer" }
-mist_tokenizer_document = { path = "mist_tokenizer_document" }
+mist_tokenizer_json = { path = "mist_tokenizer_json" }
 mist_tool_call = { path = "mist_tool_call" }
 mist_tool_call_format_qwen_xml = { path = "mist_tool_call_format_qwen_xml" }
 mist_torch_checkpoint = { path = "mist_torch_checkpoint" }

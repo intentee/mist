@@ -15,7 +15,7 @@ use mist_model_variant::model_variant::ModelVariant;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_token_byte_table::token_byte_table::TokenByteTable;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
-use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
+use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
 use crate::cuda_model_server_error::CudaModelServerError;
 use crate::ready_cuda_engine::ReadyCudaEngine;
@@ -31,7 +31,7 @@ impl LoadedCudaEngine {
         variant: &dyn ModelVariant,
         device_profile: &dyn DeviceProfile,
         model_weights: &CudaModelWeights<'_>,
-        tokenizer_document: &TokenizerDocument,
+        tokenizer_json: &TokenizerJson,
         kernels: CudaKernels,
     ) -> Result<Self, CudaModelServerError> {
         CudaBackend::backend_profile(
@@ -51,7 +51,7 @@ impl LoadedCudaEngine {
                     usize::try_from(backend.embedding_row_count())
                         .map_err(CudaModelServerError::EmbeddingRowsExceedUsize)
                         .and_then(|logit_count| {
-                            TokenByteTable::new(tokenizer_document, logit_count)
+                            TokenByteTable::new(tokenizer_json, logit_count)
                                 .map_err(CudaModelServerError::TokenByteTableNotReadable)
                         })
                         .map(|token_byte_table| Self {

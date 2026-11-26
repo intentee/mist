@@ -7,12 +7,12 @@ use mist_decision_kev_tests::tiny_kev_prompt::tiny_kev_prompt;
 use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 use mist_tokenizer::tokenizer_error::TokenizerError;
-use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
+use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
 #[test]
 fn question_text_spelling_a_control_token_is_rejected() {
     let tokenizer =
-        ModelTokenizer::new(&TokenizerDocument::read(&tiny_byte_level_tokenizer_path()).unwrap())
+        ModelTokenizer::new(&TokenizerJson::read(&tiny_byte_level_tokenizer_path()).unwrap())
             .unwrap();
 
     assert!(matches!(

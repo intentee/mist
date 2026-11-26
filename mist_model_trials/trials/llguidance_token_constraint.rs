@@ -11,13 +11,11 @@ use mist_token_constraint_llguidance::llguidance_token_constraint_factory::Llgui
 
 #[model_trial(models = [Qwen3_5_0_8b], fixture = Checkpoint)]
 fn non_special_added_tokens_are_never_generated_as_text(
-    ProvisionedCheckpoint {
-        tokenizer_document, ..
-    }: &ProvisionedCheckpoint,
+    ProvisionedCheckpoint { tokenizer_json, .. }: &ProvisionedCheckpoint,
 ) {
     let think_start_token_id = 248_068;
     let think_start_allowed =
-        TokenByteTable::new(tokenizer_document, 248_320).map(|token_byte_table| {
+        TokenByteTable::new(tokenizer_json, 248_320).map(|token_byte_table| {
             LlguidanceTokenConstraintFactory::new(&token_byte_table, &BTreeSet::from([248_046]))
                 .map(|factory| {
                     factory

@@ -15,7 +15,7 @@ use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
 use mist_token_byte_table::token_byte_table_error::TokenByteTableError;
 use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
-use mist_tokenizer_document::tokenizer_document_error::TokenizerDocumentError;
+use mist_tokenizer_json::tokenizer_json_error::TokenizerJsonError;
 
 #[derive(Debug, Error)]
 pub enum CudaModelServerError {
@@ -54,7 +54,7 @@ pub enum CudaModelServerError {
     #[error("the token byte table cannot be read from the tokenizer")]
     TokenByteTableNotReadable(#[source] TokenByteTableError),
     #[error("the tokenizer file cannot be read")]
-    TokenizerDocumentNotReadable(#[source] TokenizerDocumentError),
+    TokenizerJsonNotReadable(#[source] TokenizerJsonError),
     #[error("the tokenizer cannot be opened")]
     TokenizerNotOpenable(#[source] TokenizerError),
     #[error("the vocabulary holds no token to warm the engine up with")]

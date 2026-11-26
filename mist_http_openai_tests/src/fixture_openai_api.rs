@@ -8,7 +8,7 @@ use mist_generation_gateway::generation_gateway::GenerationGateway;
 use mist_http_openai::openai_api::OpenAiApi;
 use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
-use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
+use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
 use crate::tiny_openai_api_router_error::TinyOpenAiApiRouterError;
 use crate::tiny_served_model_id::tiny_served_model_id;
@@ -24,10 +24,10 @@ pub fn fixture_openai_api(
     OpenAiApi<ReferenceBackend, LlguidanceTokenConstraintFactory, Qwen3_5ChatPromptRenderer>,
     TinyOpenAiApiRouterError,
 > {
-    TokenizerDocument::read(tokenizer_path)
-        .map_err(TinyOpenAiApiRouterError::TokenizerDocumentNotReadable)
-        .and_then(|tokenizer_document| {
-            ModelTokenizer::new(&tokenizer_document)
+    TokenizerJson::read(tokenizer_path)
+        .map_err(TinyOpenAiApiRouterError::TokenizerJsonNotReadable)
+        .and_then(|tokenizer_json| {
+            ModelTokenizer::new(&tokenizer_json)
                 .map_err(TinyOpenAiApiRouterError::TokenizerNotOpenable)
         })
         .map(|model_tokenizer| OpenAiApi {

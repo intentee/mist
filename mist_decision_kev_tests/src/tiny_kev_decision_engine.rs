@@ -16,7 +16,7 @@ use mist_serving_capacity_plan_tests::tiny_byte_level_capacity_plan::tiny_byte_l
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
 use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
-use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
+use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
 use crate::tiny_kev_error::TinyKevError;
 use crate::tiny_kev_head_entries::tiny_kev_head_entries;
@@ -78,11 +78,10 @@ pub fn tiny_kev_decision_engine() -> Result<TinyDecisionEngine<KevDecisionCodec>
         decision_codec: KevDecisionCodec {
             prompt: tiny_kev_prompt(),
             pointer_head,
-            tokenizer: TokenizerDocument::read(&tiny_byte_level_tokenizer_path())
-                .map_err(TinyKevError::TokenizerDocumentNotReadable)
-                .and_then(|tokenizer_document| {
-                    ModelTokenizer::new(&tokenizer_document)
-                        .map_err(TinyKevError::TokenizerNotOpenable)
+            tokenizer: TokenizerJson::read(&tiny_byte_level_tokenizer_path())
+                .map_err(TinyKevError::TokenizerJsonNotReadable)
+                .and_then(|tokenizer_json| {
+                    ModelTokenizer::new(&tokenizer_json).map_err(TinyKevError::TokenizerNotOpenable)
                 })?,
         },
     })

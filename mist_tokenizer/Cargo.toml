@@ -9,7 +9,7 @@ version.workspace = true
 doctest = false
 
 [dependencies]
-mist_tokenizer_document = { workspace = true }
+mist_tokenizer_json = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

@@ -2,12 +2,12 @@ use crate::finite_logits::FiniteLogits;
 use crate::token_log_probability::TokenLogProbability;
 use crate::token_logit::TokenLogit;
 
-pub struct NormalizedLogits<'logits> {
+pub struct LogitsWithLogNormalizer<'logits> {
     pub logits: &'logits FiniteLogits,
     pub log_normalizer: f64,
 }
 
-impl<'logits> NormalizedLogits<'logits> {
+impl<'logits> LogitsWithLogNormalizer<'logits> {
     #[must_use]
     pub fn new(logits: &'logits FiniteLogits) -> Self {
         let highest_logit = logits.highest().logit;
@@ -69,14 +69,14 @@ impl<'logits> NormalizedLogits<'logits> {
 
 #[cfg(test)]
 mod tests {
-    use super::NormalizedLogits;
+    use super::LogitsWithLogNormalizer;
     use crate::finite_logits::FiniteLogits;
     use crate::token_log_probability::TokenLogProbability;
 
     #[test]
     fn equal_logits_share_their_probability() {
         assert_eq!(
-            NormalizedLogits::new(&FiniteLogits::new(vec![0.0, 0.0]).unwrap())
+            LogitsWithLogNormalizer::new(&FiniteLogits::new(vec![0.0, 0.0]).unwrap())
                 .log_probabilities()
                 .map(
                     |TokenLogProbability {
@@ -91,7 +91,7 @@ mod tests {
     #[test]
     fn top_log_probabilities_of_more_tokens_than_exist_rank_every_token() {
         assert_eq!(
-            NormalizedLogits::new(&FiniteLogits::new(vec![1.0, 3.0, 3.0]).unwrap())
+            LogitsWithLogNormalizer::new(&FiniteLogits::new(vec![1.0, 3.0, 3.0]).unwrap())
                 .top_log_probabilities(5)
                 .into_iter()
                 .map(|TokenLogProbability { token_id, .. }| token_id)
@@ -103,7 +103,7 @@ mod tests {
     #[test]
     fn top_log_probabilities_are_ordered_from_the_most_likely() {
         assert_eq!(
-            NormalizedLogits::new(&FiniteLogits::new(vec![1.0, 3.0, 2.0]).unwrap())
+            LogitsWithLogNormalizer::new(&FiniteLogits::new(vec![1.0, 3.0, 2.0]).unwrap())
                 .top_log_probabilities(2)
                 .into_iter()
                 .map(|TokenLogProbability { token_id, .. }| token_id)

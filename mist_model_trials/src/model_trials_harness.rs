@@ -23,7 +23,7 @@ impl ModelTrialsHarness {
             .supported_models
             .models
             .iter()
-            .map(ModelTrialPlan::without_trials)
+            .map(ModelTrialPlan::empty)
             .collect::<Vec<ModelTrialPlan>>();
 
         for ModelTrial {

@@ -3,7 +3,7 @@ use std::num::TryFromIntError;
 use thiserror::Error;
 
 use mist_token_byte_table::token_byte_table_error::TokenByteTableError;
-use mist_tokenizer_document::tokenizer_document_error::TokenizerDocumentError;
+use mist_tokenizer_json::tokenizer_json_error::TokenizerJsonError;
 
 #[derive(Debug, Error)]
 pub enum TinyTokenByteTableError {
@@ -12,5 +12,5 @@ pub enum TinyTokenByteTableError {
     #[error("the tiny tokenizer fixture cannot be read as byte-level tokens")]
     TokenByteTableNotLoadable(#[source] TokenByteTableError),
     #[error("the tiny tokenizer fixture cannot be read")]
-    TokenizerDocumentNotReadable(#[source] TokenizerDocumentError),
+    TokenizerJsonNotReadable(#[source] TokenizerJsonError),
 }

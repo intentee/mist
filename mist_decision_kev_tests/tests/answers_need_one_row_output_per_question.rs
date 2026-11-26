@@ -14,7 +14,7 @@ use mist_decision_kev_tests::tiny_kev_prompt::tiny_kev_prompt;
 use mist_decision_kev_tests::written_kev_head::WrittenKevHead;
 use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
-use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
+use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
 const LAYOUT: KevPointerHeadLayout = KevPointerHeadLayout {
     record_directory: "head",
@@ -32,7 +32,7 @@ fn answers_need_one_row_output_per_question() {
             prompt: tiny_kev_prompt(),
             pointer_head: KevPointerHead::read(&head.path, &LAYOUT).unwrap(),
             tokenizer: ModelTokenizer::new(
-                &TokenizerDocument::read(&tiny_byte_level_tokenizer_path()).unwrap()
+                &TokenizerJson::read(&tiny_byte_level_tokenizer_path()).unwrap()
             )
             .unwrap(),
         }
