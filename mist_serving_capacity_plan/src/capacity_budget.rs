@@ -17,7 +17,7 @@ impl CapacityBudget {
         variant: &dyn ModelVariant,
         device: &dyn DeviceProfile,
         &BackendProfile {
-            tokens_per_kv_page,
+            max_kv_pages_per_sequence,
             memory_footprint,
             ..
         }: &BackendProfile,
@@ -43,9 +43,7 @@ impl CapacityBudget {
                 served_model_id,
                 memory_footprint,
                 remaining_bytes,
-                max_kv_pages_per_sequence: variant
-                    .max_context_tokens()
-                    .div_ceil(tokens_per_kv_page.get()),
+                max_kv_pages_per_sequence,
             })
     }
 

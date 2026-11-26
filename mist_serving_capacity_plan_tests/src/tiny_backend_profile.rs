@@ -7,6 +7,7 @@ use mist_backend::backend_profile::BackendProfile;
 pub const fn tiny_backend_profile() -> BackendProfile {
     BackendProfile {
         tokens_per_kv_page: NonZeroU64::MIN.saturating_add(1),
+        max_kv_pages_per_sequence: 3,
         step_token_budget: NonZeroU64::MIN.saturating_add(1),
         state_slot_count: 2,
         memory_footprint: BackendMemoryFootprint {

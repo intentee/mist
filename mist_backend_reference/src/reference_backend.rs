@@ -338,6 +338,7 @@ mod tests {
             transformer,
             BackendProfile {
                 tokens_per_kv_page: NonZeroU64::MIN,
+                max_kv_pages_per_sequence: 1,
                 step_token_budget: NonZeroU64::MIN,
                 state_slot_count: 2,
                 memory_footprint: BackendMemoryFootprint {

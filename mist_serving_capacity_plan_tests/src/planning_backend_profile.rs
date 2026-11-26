@@ -22,6 +22,9 @@ pub fn planning_backend_profile(
              bytes_per_state_slot,
          }| BackendProfile {
             tokens_per_kv_page,
+            max_kv_pages_per_sequence: variant
+                .max_context_tokens()
+                .div_ceil(tokens_per_kv_page.get()),
             step_token_budget: NonZeroU64::MIN.saturating_add(63),
             state_slot_count,
             memory_footprint: BackendMemoryFootprint {

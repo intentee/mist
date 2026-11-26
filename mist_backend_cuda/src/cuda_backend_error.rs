@@ -87,9 +87,13 @@ pub enum CudaBackendError {
         "the {max_kv_pages_per_sequence} KV pages of one sequence times {batch_row_capacity} batch rows do not fit 32 bits"
     )]
     PageTableCapacityExceedsU32 {
-        max_kv_pages_per_sequence: u64,
+        max_kv_pages_per_sequence: u32,
         batch_row_capacity: u32,
     },
+    #[error("the KV pages of one sequence of the maximum context do not fit 32 bits")]
+    MaxKvPagesPerSequenceExceedsU32(#[source] TryFromIntError),
+    #[error("the maximum context of the model fills no KV page")]
+    MaxContextWithoutKvPages,
     #[error(
         "the memory laid out for the capacity plan takes {laid_out_byte_count} bytes, past the {reserved_byte_count} bytes reserved"
     )]
