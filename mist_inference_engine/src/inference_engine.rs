@@ -17,7 +17,6 @@ use mist_step_scheduler::step_scheduler::StepScheduler;
 use mist_token_constraint::allowed_token_id_set::AllowedTokenIdSet;
 use mist_token_constraint::token_constraint::TokenConstraint;
 
-use crate::admitted_decision::AdmittedDecision;
 use crate::admitted_sequence::AdmittedSequence;
 use crate::decision_id::DecisionId;
 use crate::engine_event::EngineEvent;
@@ -27,8 +26,8 @@ use crate::generation_id::GenerationId;
 use crate::generation_request::GenerationRequest;
 use crate::inference_engine_error::InferenceEngineError;
 use crate::pending_sequence::PendingSequence;
+use crate::planned_decision_fork::PlannedDecisionFork;
 use crate::sequence_advance::SequenceAdvance;
-use crate::sequence_step_commit::SequenceStepCommit;
 use crate::sequence_step_plan::SequenceStepPlan;
 use crate::step_participation::StepParticipation;
 
@@ -145,6 +144,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         );
         let state_snapshot_interval_tokens = self.state_snapshot_interval_tokens;
         let kv_memory = &mut self.admission_controller.kv_memory;
+        let mut sequences = Vec::new();
 
         self.admitted_sequences
             .iter()
@@ -153,26 +153,20 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 0 => Ok(StepParticipation::Idle),
                 _ => admitted_sequence
                     .plan_step(token_count, state_snapshot_interval_tokens, kv_memory)
-                    .map(StepParticipation::Scheduled),
-            })
-            .collect::<Result<Vec<StepParticipation<SequenceStepPlan>>, _>>()
-            .map_err(InferenceEngineError::SequencePositionExceedsU32)
-            .and_then(|planned_assignments| {
-                let mut sequences = Vec::new();
-                let assignments: Vec<StepParticipation<SequenceStepCommit>> = planned_assignments
-                    .into_iter()
-                    .map(|planned_assignment| match planned_assignment {
-                        StepParticipation::Idle => StepParticipation::Idle,
-                        StepParticipation::Scheduled(SequenceStepPlan {
-                            scheduled_sequence,
-                            commit,
-                        }) => {
+                    .map(
+                        |SequenceStepPlan {
+                             scheduled_sequence,
+                             commit,
+                         }| {
                             sequences.push(scheduled_sequence);
 
                             StepParticipation::Scheduled(commit)
-                        }
-                    })
-                    .collect();
+                        },
+                    ),
+            })
+            .collect::<Result<Vec<StepParticipation>, _>>()
+            .map_err(InferenceEngineError::SequencePositionExceedsU32)
+            .and_then(|assignments| {
                 let scheduled_sequence_count = sequences.len();
 
                 self.backend
@@ -223,13 +217,11 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         let decision_id = DecisionId {
             arrival_index: self.next_arrival_index,
         };
-        let fork_token_count =
-            if AdmittedDecision::forks(shared_prefix_token_ids.len(), later_rows.len()) {
-                self.fork_kv_page_count
-                    .saturating_mul(self.tokens_per_kv_page.get())
-            } else {
-                0
-            };
+        let fork = PlannedDecisionFork::of_rows(
+            shared_prefix_token_ids.len(),
+            later_rows.len(),
+            self.fork_kv_page_count,
+        );
         let worst_case_token_count = later_rows
             .iter()
             .map(
@@ -240,12 +232,16 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             )
             .fold(first_row.suffix_token_ids.len(), usize::max)
             .saturating_add(shared_prefix_token_ids.len())
-            .saturating_add(fork_token_count);
+            .saturating_add(
+                fork.fork_kv_page_count()
+                    .saturating_mul(self.tokens_per_kv_page.get()),
+            );
 
         self.admit(
             PendingSequence::Decision {
                 decision_id,
                 request,
+                fork,
             },
             worst_case_token_count,
         )
@@ -305,7 +301,6 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                     self.admitted_sequences.push(AdmittedSequence::new(
                         admitted_request,
                         &self.vocabulary_token_ids,
-                        self.fork_kv_page_count,
                     ));
                 }
 
@@ -315,7 +310,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 
     fn advance_sequences(
         &mut self,
-        assignments: Vec<StepParticipation<SequenceStepCommit>>,
+        assignments: Vec<StepParticipation>,
         BackendStepOutput { sequences }: BackendStepOutput,
     ) -> Vec<EngineEvent<TTokenConstraint::Error>> {
         let mut events = Vec::new();
@@ -362,11 +357,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                     .finish_sequence(private_reservation, &referenced_node_path)
                     .into_iter()
                     .map(|admitted_request| {
-                        AdmittedSequence::new(
-                            admitted_request,
-                            &self.vocabulary_token_ids,
-                            self.fork_kv_page_count,
-                        )
+                        AdmittedSequence::new(admitted_request, &self.vocabulary_token_ids)
                     }),
             );
         }

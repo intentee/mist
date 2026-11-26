@@ -4,11 +4,13 @@ use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use crate::decision_id::DecisionId;
 use crate::generation_id::GenerationId;
 use crate::generation_request::GenerationRequest;
+use crate::planned_decision_fork::PlannedDecisionFork;
 
 pub enum PendingSequence<TTokenConstraint> {
     Decision {
         decision_id: DecisionId,
         request: DecisionRowsRequest,
+        fork: PlannedDecisionFork,
     },
     Generation {
         generation_id: GenerationId,

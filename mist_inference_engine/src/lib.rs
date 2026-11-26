@@ -18,6 +18,7 @@ pub mod inference_engine_error;
 pub mod log_probability_request;
 pub mod output_constraint;
 mod pending_sequence;
+mod planned_decision_fork;
 mod planned_state_snapshot;
 mod resident_sequence;
 mod resident_sequence_step;

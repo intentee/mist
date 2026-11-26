@@ -19,6 +19,7 @@ use crate::decision_fork::DecisionFork;
 use crate::decision_id::DecisionId;
 use crate::engine_event::EngineEvent;
 use crate::finished_sequence_memory::FinishedSequenceMemory;
+use crate::planned_decision_fork::PlannedDecisionFork;
 use crate::resident_sequence::ResidentSequence;
 use crate::resident_sequence_step::ResidentSequenceStep;
 use crate::sequence_advance::SequenceAdvance;
@@ -57,17 +58,10 @@ impl AdmittedDecision {
                 },
             resumable_prefix,
         }: SequenceMemory,
-        fork_kv_page_count: usize,
+        planned_fork: PlannedDecisionFork,
     ) -> Self {
         let shared_prefix_token_count = shared_prefix_token_ids.len();
-        let fork = if Self::forks(shared_prefix_token_count, later_rows.len()) {
-            DecisionFork::Forked {
-                fork_kv_pages: kv_pages
-                    .split_off(kv_pages.len().saturating_sub(fork_kv_page_count)),
-            }
-        } else {
-            DecisionFork::Unforked
-        };
+        let fork = DecisionFork::carved_from(planned_fork, &mut kv_pages);
 
         Self {
             decision_id,
@@ -144,10 +138,6 @@ impl AdmittedDecision {
 
             SequenceAdvance::Ended(self.end())
         }
-    }
-
-    pub const fn forks(shared_prefix_token_count: usize, later_row_count: usize) -> bool {
-        shared_prefix_token_count > 0 && later_row_count > 0
     }
 
     pub fn plan_step(

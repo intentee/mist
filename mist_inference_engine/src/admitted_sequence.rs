@@ -29,17 +29,17 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
             sequence_memory,
         }: AdmittedRequest<PendingSequence<TTokenConstraint>>,
         vocabulary_token_ids: &Arc<AllowedTokenIdSet>,
-        fork_kv_page_count: usize,
     ) -> Self {
         match request {
             PendingSequence::Decision {
                 decision_id,
                 request,
+                fork,
             } => Self::Decision(AdmittedDecision::new(
                 decision_id,
                 request,
                 sequence_memory,
-                fork_kv_page_count,
+                fork,
             )),
             PendingSequence::Generation {
                 generation_id,
