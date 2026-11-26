@@ -12,6 +12,7 @@ pub mod grouped_query_attention;
 pub mod inverse_root_mean_square;
 pub mod l2_normalize;
 pub mod reference_attention_heads;
+pub mod reference_delta_rule_heads;
 pub mod reference_dimension;
 pub mod reference_tensor_values;
 pub mod reference_transformer;

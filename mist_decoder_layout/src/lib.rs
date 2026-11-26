@@ -1,13 +1,16 @@
 pub mod attention_heads_layout;
 pub mod attention_layout;
 pub mod checked_layout_dimensions;
-pub mod convolution_kernel_layout;
 pub mod decoder_layer_layout;
+pub mod decoder_layers_layout;
 pub mod decoder_layout;
+pub mod delta_net_layout;
 pub mod delta_rule_heads_layout;
 pub mod embedding_layout;
 pub mod full_attention_layout;
 pub mod gated_delta_net_layout;
+pub mod hybrid_layers_layout;
+pub mod hybrid_token_mixer_layout;
 pub mod lm_head_layout;
 pub mod low_rank_adaptation;
 pub mod projection_adaptation;

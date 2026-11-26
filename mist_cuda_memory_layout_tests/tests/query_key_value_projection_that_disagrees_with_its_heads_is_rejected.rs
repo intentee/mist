@@ -7,16 +7,19 @@ use mist_cuda_memory_layout_tests::tiny_qwen3_5_decoder_layout::tiny_qwen3_5_dec
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_memory_layout_tests::tiny_tokens_per_kv_page::tiny_tokens_per_kv_page;
 use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
-use mist_decoder_layout::token_mixer_layout::TokenMixerLayout;
+use mist_decoder_layout::decoder_layers_layout::DecoderLayersLayout;
+use mist_decoder_layout::hybrid_layers_layout::HybridLayersLayout;
+use mist_decoder_layout::hybrid_token_mixer_layout::HybridTokenMixerLayout;
 
 #[test]
 fn query_key_value_projection_that_disagrees_with_its_heads_is_rejected() {
     let mut decoder_layout = tiny_qwen3_5_decoder_layout().unwrap();
 
-    if let Some(TokenMixerLayout::GatedDeltaNet(delta_net)) = decoder_layout
-        .layers
-        .first_mut()
-        .map(|DecoderLayerLayout { token_mixer, .. }| token_mixer)
+    if let DecoderLayersLayout::Hybrid(HybridLayersLayout { layers, .. }) =
+        &mut decoder_layout.layers
+        && let Some(HybridTokenMixerLayout::GatedDeltaNet(delta_net)) = layers
+            .first_mut()
+            .map(|DecoderLayerLayout { token_mixer, .. }| token_mixer)
     {
         delta_net.query_key_value_projection.shape.output_width = NonZeroU32::new(15).unwrap();
     }

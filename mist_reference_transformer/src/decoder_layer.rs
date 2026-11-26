@@ -1,7 +1,6 @@
 use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
 use mist_vector_operations::elementwise_sum::elementwise_sum;
 
-use crate::reference_attention_heads::ReferenceAttentionHeads;
 use crate::reference_tensor_values::ReferenceTensorValues;
 use crate::reference_transformer_error::ReferenceTransformerError;
 use crate::rms_norm::RmsNorm;
@@ -20,19 +19,22 @@ impl DecoderLayer {
     /// # Errors
     ///
     /// Returns the [`ReferenceTransformerError`] of a tensor that is missing, or of a dimension that does not fit `usize`.
-    pub fn read(
+    pub fn read<TTokenMixer>(
         DecoderLayerLayout {
             input_norm,
             token_mixer,
             post_attention_norm,
             mlp,
-        }: &DecoderLayerLayout,
-        attention_heads: &ReferenceAttentionHeads,
+        }: &DecoderLayerLayout<TTokenMixer>,
+        read_token_mixer: &dyn Fn(
+            &TTokenMixer,
+            &mut ReferenceTensorValues,
+        ) -> Result<TokenMixer, ReferenceTransformerError>,
         tensor_values: &mut ReferenceTensorValues,
     ) -> Result<Self, ReferenceTransformerError> {
         Ok(Self {
             input_layernorm: tensor_values.take_rms_norm(input_norm)?,
-            token_mixer: TokenMixer::read(token_mixer, attention_heads, tensor_values)?,
+            token_mixer: read_token_mixer(token_mixer, tensor_values)?,
             post_attention_layernorm: tensor_values.take_rms_norm(post_attention_norm)?,
             mlp: SwiGluMlp::read(mlp, tensor_values)?,
         })

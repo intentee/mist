@@ -4,6 +4,7 @@ use mist_decoder_layout::attention_heads_layout::AttentionHeadsLayout;
 use mist_decoder_layout::attention_layout::AttentionLayout;
 use mist_decoder_layout::checked_layout_dimensions::checked_layout_dimensions;
 use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
+use mist_decoder_layout::decoder_layers_layout::DecoderLayersLayout;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
 use mist_decoder_layout::full_attention_layout::FullAttentionLayout;
@@ -15,7 +16,6 @@ use mist_decoder_layout::rms_norm_layout::RmsNormLayout;
 use mist_decoder_layout::rms_norm_weight_form::RmsNormWeightForm;
 use mist_decoder_layout::rotary_position_embedding_layout::RotaryPositionEmbeddingLayout;
 use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
-use mist_decoder_layout::token_mixer_layout::TokenMixerLayout;
 
 use mist_dtype::dtype::Dtype;
 use mist_model_architecture::model_architecture::ModelArchitecture;
@@ -53,7 +53,7 @@ impl Qwen3Architecture {
             ..
         }: &Qwen3DecoderShapes,
         layer_index: usize,
-    ) -> DecoderLayerLayout {
+    ) -> DecoderLayerLayout<FullAttentionLayout> {
         let projection = |tensor, shape| ProjectionLayout {
             tensor_name: Qwen3TensorName::Layer {
                 layer_index,
@@ -72,7 +72,7 @@ impl Qwen3Architecture {
 
         DecoderLayerLayout {
             input_norm: norm(Qwen3LayerTensor::InputLayernorm),
-            token_mixer: TokenMixerLayout::FullAttention(FullAttentionLayout {
+            token_mixer: FullAttentionLayout {
                 query_projection: projection(Qwen3LayerTensor::SelfAttnQProj, attention_query),
                 key_projection: projection(Qwen3LayerTensor::SelfAttnKProj, attention_key_or_value),
                 value_projection: projection(
@@ -82,7 +82,7 @@ impl Qwen3Architecture {
                 output_projection: projection(Qwen3LayerTensor::SelfAttnOProj, attention_output),
                 query_norm: norm(Qwen3LayerTensor::SelfAttnQNorm),
                 key_norm: norm(Qwen3LayerTensor::SelfAttnKNorm),
-            }),
+            },
             post_attention_norm: norm(Qwen3LayerTensor::PostAttentionLayernorm),
             mlp: SwigluMlpLayout {
                 gate: projection(Qwen3LayerTensor::MlpGateProj, mlp_expansion),
@@ -256,9 +256,11 @@ impl ModelArchitecture for Qwen3Architecture {
                 heads: shapes.attention_heads,
                 rotary_position_embedding: shapes.rotary_position_embedding,
             },
-            layers: (0..self.layer_count)
-                .map(|layer_index| self.decoder_layer_layout(&shapes, layer_index))
-                .collect(),
+            layers: DecoderLayersLayout::FullAttention(
+                (0..self.layer_count)
+                    .map(|layer_index| self.decoder_layer_layout(&shapes, layer_index))
+                    .collect(),
+            ),
             final_norm: self.rms_norm_layout(Qwen3TensorName::Norm),
             lm_head: LmHeadLayout::TiedToEmbedding,
         })

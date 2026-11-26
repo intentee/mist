@@ -4,14 +4,14 @@ use crate::swiglu_mlp_layout::SwigluMlpLayout;
 use crate::token_mixer_layout::TokenMixerLayout;
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct DecoderLayerLayout {
+pub struct DecoderLayerLayout<TTokenMixer> {
     pub input_norm: RmsNormLayout,
-    pub token_mixer: TokenMixerLayout,
+    pub token_mixer: TTokenMixer,
     pub post_attention_norm: RmsNormLayout,
     pub mlp: SwigluMlpLayout,
 }
 
-impl DecoderLayerLayout {
+impl<TTokenMixer: TokenMixerLayout> DecoderLayerLayout<TTokenMixer> {
     #[must_use]
     pub fn projections(&self) -> Vec<&ProjectionLayout> {
         let mut projections = self.token_mixer.projections();

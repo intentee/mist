@@ -25,10 +25,15 @@ use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
 use mist_cuda_kernels::write_key_value_slots::WriteKeyValueSlots;
 use mist_cuda_memory_layout::cuda_attention_regions::CudaAttentionRegions;
 use mist_cuda_memory_layout::cuda_attention_weight_regions::CudaAttentionWeightRegions;
+use mist_cuda_memory_layout::cuda_delta_net_regions::CudaDeltaNetRegions;
 use mist_cuda_memory_layout::cuda_delta_net_weight_regions::CudaDeltaNetWeightRegions;
 use mist_cuda_memory_layout::cuda_embedding_regions::CudaEmbeddingRegions;
+use mist_cuda_memory_layout::cuda_full_attention_regions::CudaFullAttentionRegions;
+use mist_cuda_memory_layout::cuda_hybrid_layers_regions::CudaHybridLayersRegions;
+use mist_cuda_memory_layout::cuda_hybrid_token_mixer_regions::CudaHybridTokenMixerRegions;
 use mist_cuda_memory_layout::cuda_key_value_regions::CudaKeyValueRegions;
 use mist_cuda_memory_layout::cuda_layer_regions::CudaLayerRegions;
+use mist_cuda_memory_layout::cuda_layers_regions::CudaLayersRegions;
 use mist_cuda_memory_layout::cuda_low_rank_update::CudaLowRankUpdate;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_mlp_regions::CudaMlpRegions;
@@ -37,9 +42,9 @@ use mist_cuda_memory_layout::cuda_projection_adaptation::CudaProjectionAdaptatio
 use mist_cuda_memory_layout::cuda_projection_weights::CudaProjectionWeights;
 use mist_cuda_memory_layout::cuda_recurrent_state_regions::CudaRecurrentStateRegions;
 use mist_cuda_memory_layout::cuda_rms_norm_regions::CudaRmsNormRegions;
-use mist_cuda_memory_layout::cuda_token_mixer_regions::CudaTokenMixerRegions;
 use mist_decoder_layout::attention_heads_layout::AttentionHeadsLayout;
 use mist_decoder_layout::attention_layout::AttentionLayout;
+use mist_decoder_layout::delta_net_layout::DeltaNetLayout;
 use mist_decoder_layout::delta_rule_heads_layout::DeltaRuleHeadsLayout;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
 use mist_decoder_layout::full_attention_layout::FullAttentionLayout;
@@ -115,9 +120,9 @@ impl CudaForwardPass<'_> {
                 .map(|()| attention_shape)
             })
             .and_then(|attention_shape| {
-                layers
-                    .iter()
-                    .try_for_each(|layer| self.run_layer(layer, round, *width, attention_shape))
+                Self::element_count(round.token_count, *width).and_then(|hidden_elements| {
+                    self.run_layers(layers, round, *width, hidden_elements, attention_shape)
+                })
             })
             .and_then(|()| {
                 self.rms_norm(
@@ -197,9 +202,15 @@ impl CudaForwardPass<'_> {
 
     fn convolve_delta_net_inputs(
         &self,
-        GatedDeltaNetLayout {
-            convolution_kernel, ..
-        }: &GatedDeltaNetLayout,
+        CudaDeltaNetRegions {
+            layout:
+                DeltaNetLayout {
+                    convolution_kernel_size,
+                    ..
+                },
+            workspace: delta_net,
+            ..
+        }: &CudaDeltaNetRegions,
         CudaDeltaNetWeightRegions {
             query_convolution_kernels,
             key_convolution_kernels,
@@ -223,7 +234,6 @@ impl CudaForwardPass<'_> {
             ..
         }: DeltaNetShape,
     ) -> Result<(), CudaBackendError> {
-        let delta_net = &self.memory.workspace.delta_net;
         let convolve = |inputs: &CudaDeviceRegion,
                         channel_kernels: &CudaDeviceRegion,
                         states: &CudaDeviceRegion,
@@ -239,7 +249,7 @@ impl CudaForwardPass<'_> {
                         states,
                         state_slot_count: self.limits.state_slot_count,
                         channel_count,
-                        kernel_size: convolution_kernel.kernel_size,
+                        kernel_size: *convolution_kernel_size,
                     },
                     outputs,
                 })
@@ -274,7 +284,7 @@ impl CudaForwardPass<'_> {
     }
 
     fn delta_net_shape(
-        GatedDeltaNetLayout {
+        DeltaNetLayout {
             heads:
                 DeltaRuleHeadsLayout {
                     query_key_head_count,
@@ -283,7 +293,7 @@ impl CudaForwardPass<'_> {
                     value_head_dimension,
                 },
             ..
-        }: &GatedDeltaNetLayout,
+        }: &DeltaNetLayout,
         token_count: NonZeroU32,
     ) -> Result<DeltaNetShape, CudaBackendError> {
         Self::element_count(*query_key_head_count, *query_key_head_dimension).and_then(
@@ -320,27 +330,14 @@ impl CudaForwardPass<'_> {
         rows.checked_mul(columns).ok_or(element_count_overflow)
     }
 
-    fn mix_delta_net(
+    fn mix_full_attention(
         &self,
-        layout: &GatedDeltaNetLayout,
-        weights: &CudaDeltaNetWeightRegions,
-        cache: &CudaRecurrentStateRegions,
-        round: &RoundBatch<'_, '_>,
-        hidden_width: NonZeroU32,
-    ) -> Result<(), CudaBackendError> {
-        Self::delta_net_shape(layout, round.token_count).and_then(|shape| {
-            self.project_delta_net_inputs(layout, weights, round.token_count, hidden_width, shape)
-                .and_then(|()| self.convolve_delta_net_inputs(layout, weights, cache, round, shape))
-                .and_then(|()| self.run_delta_rule(layout, weights, cache, round, shape))
-                .and_then(|()| {
-                    self.project_delta_net_outputs(layout, weights, round.token_count, shape)
-                })
-        })
-    }
-
-    fn mix_tokens(
-        &self,
-        token_mixer: &CudaTokenMixerRegions,
+        CudaFullAttentionRegions {
+            layout,
+            query,
+            weights,
+            cache,
+        }: &CudaFullAttentionRegions,
         round: &RoundBatch<'_, '_>,
         hidden_width: NonZeroU32,
         attention_shape: AttentionShape,
@@ -348,41 +345,75 @@ impl CudaForwardPass<'_> {
         let workspace = &self.memory.workspace;
         let attention = &workspace.attention;
 
+        self.project(
+            &workspace.normalized,
+            query,
+            round.token_count,
+            hidden_width,
+            [ProjectionOutput {
+                output_width: attention_shape.query_width,
+                output_rows: &attention.queries,
+            }],
+        )
+        .and_then(|()| self.attend(layout, weights, cache, round, hidden_width, attention_shape))
+        .and_then(|()| {
+            self.project_layout(
+                &attention.attended,
+                &weights.output,
+                &layout.output_projection,
+                round.token_count,
+                &workspace.mixed,
+            )
+        })
+    }
+
+    fn mix_hybrid_token_mixer(
+        &self,
+        token_mixer: &CudaHybridTokenMixerRegions,
+        round: &RoundBatch<'_, '_>,
+        hidden_width: NonZeroU32,
+        attention_shape: AttentionShape,
+        delta_net: &CudaDeltaNetRegions,
+        delta_net_shape: DeltaNetShape,
+    ) -> Result<(), CudaBackendError> {
+        let workspace = &self.memory.workspace;
+        let attention = &workspace.attention;
+
         match token_mixer {
-            CudaTokenMixerRegions::FullAttention {
+            CudaHybridTokenMixerRegions::GatedDeltaNet {
                 layout,
-                query,
                 weights,
                 cache,
             } => self
-                .project(
-                    &workspace.normalized,
-                    query,
+                .project_delta_net_inputs(
+                    delta_net,
+                    weights,
                     round.token_count,
                     hidden_width,
-                    [ProjectionOutput {
-                        output_width: attention_shape.query_width,
-                        output_rows: &attention.queries,
-                    }],
+                    delta_net_shape,
                 )
                 .and_then(|()| {
-                    self.attend(layout, weights, cache, round, hidden_width, attention_shape)
+                    self.convolve_delta_net_inputs(
+                        delta_net,
+                        weights,
+                        cache,
+                        round,
+                        delta_net_shape,
+                    )
                 })
                 .and_then(|()| {
-                    self.project_layout(
-                        &attention.attended,
-                        &weights.output,
-                        &layout.output_projection,
+                    self.run_delta_rule(delta_net, weights, cache, round, delta_net_shape)
+                })
+                .and_then(|()| {
+                    self.project_delta_net_outputs(
+                        layout,
+                        delta_net,
+                        weights,
                         round.token_count,
-                        &workspace.mixed,
+                        delta_net_shape,
                     )
                 }),
-            CudaTokenMixerRegions::GatedDeltaNet {
-                layout,
-                weights,
-                cache,
-            } => self.mix_delta_net(layout, weights, cache, round, hidden_width),
-            CudaTokenMixerRegions::GatedFullAttention {
+            CudaHybridTokenMixerRegions::GatedFullAttention {
                 layout,
                 query_and_gate,
                 weights,
@@ -621,12 +652,18 @@ impl CudaForwardPass<'_> {
 
     fn project_delta_net_inputs(
         &self,
-        GatedDeltaNetLayout {
-            heads: DeltaRuleHeadsLayout {
-                value_head_count, ..
-            },
+        CudaDeltaNetRegions {
+            layout:
+                DeltaNetLayout {
+                    heads:
+                        DeltaRuleHeadsLayout {
+                            value_head_count, ..
+                        },
+                    ..
+                },
+            workspace: delta_net,
             ..
-        }: &GatedDeltaNetLayout,
+        }: &CudaDeltaNetRegions,
         CudaDeltaNetWeightRegions {
             query_key_value,
             output_gate,
@@ -643,7 +680,6 @@ impl CudaForwardPass<'_> {
         }: DeltaNetShape,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
-        let delta_net = &workspace.delta_net;
         let project = |weights: &CudaProjectionWeights<1>,
                        output_width: NonZeroU32,
                        output_rows: &CudaDeviceRegion| {
@@ -689,13 +725,21 @@ impl CudaForwardPass<'_> {
         GatedDeltaNetLayout {
             output_norm,
             output_projection,
-            heads:
-                DeltaRuleHeadsLayout {
-                    value_head_dimension,
-                    ..
-                },
             ..
         }: &GatedDeltaNetLayout,
+        CudaDeltaNetRegions {
+            layout:
+                DeltaNetLayout {
+                    heads:
+                        DeltaRuleHeadsLayout {
+                            value_head_dimension,
+                            ..
+                        },
+                    ..
+                },
+            workspace: delta_net,
+            ..
+        }: &CudaDeltaNetRegions,
         CudaDeltaNetWeightRegions {
             norm_scale, output, ..
         }: &CudaDeltaNetWeightRegions,
@@ -703,7 +747,6 @@ impl CudaForwardPass<'_> {
         DeltaNetShape { value_rows, .. }: DeltaNetShape,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
-        let delta_net = &workspace.delta_net;
 
         self.kernels
             .gated_rms_norm_rows(GatedRmsNormRows {
@@ -817,17 +860,22 @@ impl CudaForwardPass<'_> {
 
     fn run_delta_rule(
         &self,
-        GatedDeltaNetLayout {
-            heads:
-                heads @ DeltaRuleHeadsLayout {
-                    query_key_head_count,
-                    query_key_head_dimension,
-                    value_head_count,
-                    value_head_dimension,
+        CudaDeltaNetRegions {
+            layout:
+                DeltaNetLayout {
+                    heads:
+                        DeltaRuleHeadsLayout {
+                            query_key_head_count,
+                            query_key_head_dimension,
+                            value_head_count,
+                            value_head_dimension,
+                        },
+                    l2_norm_epsilon,
+                    ..
                 },
-            l2_norm_epsilon,
-            ..
-        }: &GatedDeltaNetLayout,
+            query_scale,
+            workspace: delta_net,
+        }: &CudaDeltaNetRegions,
         CudaDeltaNetWeightRegions {
             a_logs, dt_biases, ..
         }: &CudaDeltaNetWeightRegions,
@@ -839,7 +887,6 @@ impl CudaForwardPass<'_> {
         }: &RoundBatch<'_, '_>,
         DeltaNetShape { query_key_rows, .. }: DeltaNetShape,
     ) -> Result<(), CudaBackendError> {
-        let delta_net = &self.memory.workspace.delta_net;
         let normalize =
             |input_rows: &CudaDeviceRegion, scale: f64, output_rows: &CudaDeviceRegion| {
                 self.kernels.l2_normalize_rows(L2NormalizeRows {
@@ -854,7 +901,7 @@ impl CudaForwardPass<'_> {
 
         normalize(
             &delta_net.convolved_queries,
-            heads.query_scale(),
+            *query_scale,
             &delta_net.normalized_queries,
         )
         .and_then(|()| normalize(&delta_net.convolved_keys, 1.0, &delta_net.normalized_keys))
@@ -884,7 +931,7 @@ impl CudaForwardPass<'_> {
         .map_err(CudaBackendError::KernelFailed)
     }
 
-    fn run_layer(
+    fn run_layer<TTokenMixer>(
         &self,
         CudaLayerRegions {
             input_norm,
@@ -900,13 +947,13 @@ impl CudaForwardPass<'_> {
                             down: down_weight,
                         },
                 },
-        }: &CudaLayerRegions,
-        round: &RoundBatch<'_, '_>,
+        }: &CudaLayerRegions<TTokenMixer>,
+        &RoundBatch { token_count, .. }: &RoundBatch<'_, '_>,
         hidden_width: NonZeroU32,
-        attention_shape: AttentionShape,
+        hidden_elements: NonZeroU32,
+        mix_tokens: &dyn Fn(&TTokenMixer) -> Result<(), CudaBackendError>,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
-        let token_count = round.token_count;
         let intermediate_width = gate.shape.output_width;
 
         self.rms_norm(
@@ -916,9 +963,8 @@ impl CudaForwardPass<'_> {
             hidden_width,
             &workspace.normalized,
         )
-        .and_then(|()| self.mix_tokens(token_mixer, round, hidden_width, attention_shape))
-        .and_then(|()| Self::element_count(token_count, hidden_width))
-        .and_then(|hidden_elements| {
+        .and_then(|()| mix_tokens(token_mixer))
+        .and_then(|()| {
             self.kernels
                 .add_elements(AddElements {
                     left: &workspace.hidden,
@@ -991,6 +1037,53 @@ impl CudaForwardPass<'_> {
                         .map_err(CudaBackendError::KernelFailed)
                 })
         })
+    }
+
+    fn run_layers(
+        &self,
+        layers: &CudaLayersRegions,
+        round: &RoundBatch<'_, '_>,
+        hidden_width: NonZeroU32,
+        hidden_elements: NonZeroU32,
+        attention_shape: AttentionShape,
+    ) -> Result<(), CudaBackendError> {
+        match layers {
+            CudaLayersRegions::FullAttention(layers) => layers.iter().try_for_each(|layer| {
+                self.run_layer(
+                    layer,
+                    round,
+                    hidden_width,
+                    hidden_elements,
+                    &|token_mixer| {
+                        self.mix_full_attention(token_mixer, round, hidden_width, attention_shape)
+                    },
+                )
+            }),
+            CudaLayersRegions::Hybrid(CudaHybridLayersRegions { delta_net, layers }) => {
+                Self::delta_net_shape(&delta_net.layout, round.token_count).and_then(
+                    |delta_net_shape| {
+                        layers.iter().try_for_each(|layer| {
+                            self.run_layer(
+                                layer,
+                                round,
+                                hidden_width,
+                                hidden_elements,
+                                &|token_mixer| {
+                                    self.mix_hybrid_token_mixer(
+                                        token_mixer,
+                                        round,
+                                        hidden_width,
+                                        attention_shape,
+                                        delta_net,
+                                        delta_net_shape,
+                                    )
+                                },
+                            )
+                        })
+                    },
+                )
+            }
+        }
     }
 
     const fn state_slot_sequences(&self, sequence_count: NonZeroU32) -> StateSlotSequences<'_> {

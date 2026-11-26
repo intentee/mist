@@ -2,12 +2,15 @@ use std::iter;
 
 use mist_decoder_layout::attention_layout::AttentionLayout;
 use mist_decoder_layout::checked_layout_dimensions::checked_layout_dimensions;
-use mist_decoder_layout::convolution_kernel_layout::ConvolutionKernelLayout;
 use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
+use mist_decoder_layout::decoder_layers_layout::DecoderLayersLayout;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
+use mist_decoder_layout::delta_net_layout::DeltaNetLayout;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
 use mist_decoder_layout::full_attention_layout::FullAttentionLayout;
 use mist_decoder_layout::gated_delta_net_layout::GatedDeltaNetLayout;
+use mist_decoder_layout::hybrid_layers_layout::HybridLayersLayout;
+use mist_decoder_layout::hybrid_token_mixer_layout::HybridTokenMixerLayout;
 use mist_decoder_layout::lm_head_layout::LmHeadLayout;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
@@ -15,7 +18,6 @@ use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::rms_norm_layout::RmsNormLayout;
 use mist_decoder_layout::rms_norm_weight_form::RmsNormWeightForm;
 use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
-use mist_decoder_layout::token_mixer_layout::TokenMixerLayout;
 
 use mist_dtype::dtype::Dtype;
 use mist_model_architecture::model_architecture::ModelArchitecture;
@@ -75,19 +77,26 @@ impl Qwen3_5Architecture {
                 heads: shapes.attention.heads,
                 rotary_position_embedding: shapes.attention.rotary_position_embedding,
             },
-            layers: self
-                .layer_layout
-                .layer_kinds()
-                .enumerate()
-                .map(|(layer_index, layer_kind)| {
-                    self.decoder_layer_layout(
-                        &shapes,
-                        layer_index,
-                        layer_kind,
-                        adaptation_of_projection,
-                    )
-                })
-                .collect(),
+            layers: DecoderLayersLayout::Hybrid(HybridLayersLayout {
+                delta_net: DeltaNetLayout {
+                    heads: shapes.delta_net.heads,
+                    convolution_kernel_size: shapes.delta_net.convolution_kernel_size,
+                    l2_norm_epsilon: Qwen3_5LinearAttention::l2_norm_epsilon(),
+                },
+                layers: self
+                    .layer_layout
+                    .layer_kinds()
+                    .enumerate()
+                    .map(|(layer_index, layer_kind)| {
+                        self.decoder_layer_layout(
+                            &shapes,
+                            layer_index,
+                            layer_kind,
+                            adaptation_of_projection,
+                        )
+                    })
+                    .collect(),
+            }),
             final_norm: self.rms_norm_layout(
                 Qwen3_5TensorName::Norm.checkpoint_name(&self.checkpoint_layout),
                 RmsNormWeightForm::ZeroCentered,
@@ -145,7 +154,7 @@ impl Qwen3_5Architecture {
         layer_index: usize,
         layer_kind: Qwen3_5LayerKind,
         adaptation_of_projection: &dyn Fn(usize, Qwen3_5LayerTensor) -> ProjectionAdaptation,
-    ) -> DecoderLayerLayout {
+    ) -> DecoderLayerLayout<HybridTokenMixerLayout> {
         let projection_layout = |tensor, shape| {
             self.layer_projection_layout(layer_index, tensor, shape, adaptation_of_projection)
         };
@@ -157,10 +166,10 @@ impl Qwen3_5Architecture {
                 RmsNormWeightForm::ZeroCentered,
             ),
             token_mixer: match layer_kind {
-                Qwen3_5LayerKind::FullAttention => TokenMixerLayout::GatedFullAttention(
+                Qwen3_5LayerKind::FullAttention => HybridTokenMixerLayout::GatedFullAttention(
                     self.gated_full_attention_layout(attention, layer_index, &projection_layout),
                 ),
-                Qwen3_5LayerKind::LinearAttention => TokenMixerLayout::GatedDeltaNet(
+                Qwen3_5LayerKind::LinearAttention => HybridTokenMixerLayout::GatedDeltaNet(
                     self.gated_delta_net_layout(delta_net, layer_index, &projection_layout),
                 ),
             },
@@ -240,8 +249,7 @@ impl Qwen3_5Architecture {
             output_gate,
             per_value_head,
             output,
-            heads,
-            convolution_kernel_size,
+            ..
         }: &Qwen3_5DeltaNetShapes,
         layer_index: usize,
         projection_layout: &dyn Fn(Qwen3_5LayerTensor, ProjectionShape) -> ProjectionLayout,
@@ -266,10 +274,7 @@ impl Qwen3_5Architecture {
                 Qwen3_5LayerTensor::LinearAttnInProjA,
                 per_value_head,
             ),
-            convolution_kernel: ConvolutionKernelLayout {
-                tensor_name: tensor_name(Qwen3_5LayerTensor::LinearAttnConv1d),
-                kernel_size: convolution_kernel_size,
-            },
+            convolution_kernel_tensor_name: tensor_name(Qwen3_5LayerTensor::LinearAttnConv1d),
             a_log_tensor_name: tensor_name(Qwen3_5LayerTensor::LinearAttnALog),
             dt_bias_tensor_name: tensor_name(Qwen3_5LayerTensor::LinearAttnDtBias),
             output_norm: self.layer_rms_norm_layout(
@@ -278,8 +283,6 @@ impl Qwen3_5Architecture {
                 RmsNormWeightForm::Scale,
             ),
             output_projection: projection_layout(Qwen3_5LayerTensor::LinearAttnOutProj, output),
-            heads,
-            l2_norm_epsilon: Qwen3_5LinearAttention::l2_norm_epsilon(),
         }
     }
 

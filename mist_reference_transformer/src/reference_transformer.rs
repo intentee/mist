@@ -1,14 +1,18 @@
+use mist_decoder_layout::decoder_layers_layout::DecoderLayersLayout;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
+use mist_decoder_layout::hybrid_layers_layout::HybridLayersLayout;
 use mist_decoder_layout::lm_head_layout::LmHeadLayout;
 
 use crate::decoder_layer::DecoderLayer;
 use crate::dense_matrix::DenseMatrix;
 use crate::reference_attention_heads::ReferenceAttentionHeads;
+use crate::reference_delta_rule_heads::ReferenceDeltaRuleHeads;
 use crate::reference_dimension::reference_dimension;
 use crate::reference_tensor_values::ReferenceTensorValues;
 use crate::reference_transformer_error::ReferenceTransformerError;
 use crate::rms_norm::RmsNorm;
+use crate::token_mixer::TokenMixer;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReferenceTransformer {
@@ -43,10 +47,45 @@ impl ReferenceTransformer {
             }
         };
         let attention_heads = ReferenceAttentionHeads::new(attention)?;
-        let layers = layers
-            .iter()
-            .map(|layer| DecoderLayer::read(layer, &attention_heads, &mut tensor_values))
-            .collect::<Result<Vec<DecoderLayer>, ReferenceTransformerError>>()?;
+        let layers = match layers {
+            DecoderLayersLayout::FullAttention(layers) => layers
+                .iter()
+                .map(|layer| {
+                    DecoderLayer::read(
+                        layer,
+                        &|token_mixer, tensor_values| {
+                            TokenMixer::read_full_attention(
+                                token_mixer,
+                                &attention_heads,
+                                tensor_values,
+                            )
+                        },
+                        &mut tensor_values,
+                    )
+                })
+                .collect::<Result<Vec<DecoderLayer>, ReferenceTransformerError>>(),
+            DecoderLayersLayout::Hybrid(HybridLayersLayout { delta_net, layers }) => {
+                let delta_rule_heads = ReferenceDeltaRuleHeads::new(delta_net)?;
+
+                layers
+                    .iter()
+                    .map(|layer| {
+                        DecoderLayer::read(
+                            layer,
+                            &|token_mixer, tensor_values| {
+                                TokenMixer::read_hybrid(
+                                    token_mixer,
+                                    &attention_heads,
+                                    delta_rule_heads,
+                                    tensor_values,
+                                )
+                            },
+                            &mut tensor_values,
+                        )
+                    })
+                    .collect::<Result<Vec<DecoderLayer>, ReferenceTransformerError>>()
+            }
+        }?;
 
         Ok(Self {
             embed_tokens,

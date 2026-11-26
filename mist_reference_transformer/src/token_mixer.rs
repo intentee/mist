@@ -1,9 +1,11 @@
-use mist_decoder_layout::token_mixer_layout::TokenMixerLayout;
+use mist_decoder_layout::full_attention_layout::FullAttentionLayout;
+use mist_decoder_layout::hybrid_token_mixer_layout::HybridTokenMixerLayout;
 
 use crate::full_attention::FullAttention;
 use crate::gated_delta_net::GatedDeltaNet;
 use crate::gated_full_attention::GatedFullAttention;
 use crate::reference_attention_heads::ReferenceAttentionHeads;
+use crate::reference_delta_rule_heads::ReferenceDeltaRuleHeads;
 use crate::reference_tensor_values::ReferenceTensorValues;
 use crate::reference_transformer_error::ReferenceTransformerError;
 
@@ -18,20 +20,29 @@ impl TokenMixer {
     /// # Errors
     ///
     /// Returns the [`ReferenceTransformerError`] of a tensor that is missing, or of a dimension that does not fit `usize`.
-    pub fn read(
-        layout: &TokenMixerLayout,
+    pub fn read_full_attention(
+        layout: &FullAttentionLayout,
         attention_heads: &ReferenceAttentionHeads,
         tensor_values: &mut ReferenceTensorValues,
     ) -> Result<Self, ReferenceTransformerError> {
+        FullAttention::read(layout, attention_heads, tensor_values).map(Self::FullAttention)
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`ReferenceTransformerError`] of a tensor that is missing, or of a dimension that does not fit `usize`.
+    pub fn read_hybrid(
+        layout: &HybridTokenMixerLayout,
+        attention_heads: &ReferenceAttentionHeads,
+        delta_rule_heads: ReferenceDeltaRuleHeads,
+        tensor_values: &mut ReferenceTensorValues,
+    ) -> Result<Self, ReferenceTransformerError> {
         match layout {
-            TokenMixerLayout::FullAttention(attention) => {
-                FullAttention::read(attention, attention_heads, tensor_values)
-                    .map(Self::FullAttention)
+            HybridTokenMixerLayout::GatedDeltaNet(delta_net) => {
+                GatedDeltaNet::read(delta_net, delta_rule_heads, tensor_values)
+                    .map(Self::GatedDeltaNet)
             }
-            TokenMixerLayout::GatedDeltaNet(delta_net) => {
-                GatedDeltaNet::read(delta_net, tensor_values).map(Self::GatedDeltaNet)
-            }
-            TokenMixerLayout::GatedFullAttention(attention) => {
+            HybridTokenMixerLayout::GatedFullAttention(attention) => {
                 FullAttention::read(attention, attention_heads, tensor_values).map(
                     |FullAttention {
                          q_proj,

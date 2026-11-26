@@ -9,15 +9,18 @@ use crate::cache_layout_builder::CacheLayoutBuilder;
 use crate::cuda_attention_regions::CudaAttentionRegions;
 use crate::cuda_cache_capacity::CudaCacheCapacity;
 use crate::cuda_embedding_regions::CudaEmbeddingRegions;
+use crate::cuda_full_attention_regions::CudaFullAttentionRegions;
+use crate::cuda_hybrid_layers_regions::CudaHybridLayersRegions;
+use crate::cuda_hybrid_token_mixer_regions::CudaHybridTokenMixerRegions;
 use crate::cuda_key_value_regions::CudaKeyValueRegions;
 use crate::cuda_layer_regions::CudaLayerRegions;
+use crate::cuda_layers_regions::CudaLayersRegions;
 use crate::cuda_lm_head_region::CudaLmHeadRegion;
 use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
 use crate::cuda_recurrent_state_regions::CudaRecurrentStateRegions;
 use crate::cuda_rms_norm_regions::CudaRmsNormRegions;
 use crate::cuda_step_capacity::CudaStepCapacity;
 use crate::cuda_step_workspace_regions::CudaStepWorkspaceRegions;
-use crate::cuda_token_mixer_regions::CudaTokenMixerRegions;
 use crate::finished_memory_layout::FinishedMemoryLayout;
 use crate::memory_layout_builder::MemoryLayoutBuilder;
 use crate::weight_upload::WeightUpload;
@@ -26,7 +29,7 @@ use crate::weight_upload::WeightUpload;
 pub struct CudaMemoryLayout<TCacheArray = ArenaArray> {
     pub embedding: CudaEmbeddingRegions,
     pub attention: CudaAttentionRegions,
-    pub layers: Vec<CudaLayerRegions<TCacheArray>>,
+    pub layers: CudaLayersRegions<TCacheArray>,
     pub final_norm: CudaRmsNormRegions,
     pub lm_head: CudaLmHeadRegion,
     pub weight_uploads: Vec<WeightUpload>,
@@ -57,10 +60,12 @@ impl CudaMemoryLayout<ArenaUnit> {
         } = decoder_layout;
         let embedding_regions = builder.embedding_regions(embedding);
         let attention_regions = builder.attention_regions(attention);
-        let layer_regions = layers
-            .iter()
-            .map(|layer| builder.layer_regions(layer, attention, embedding.width))
-            .collect();
+        let layers_regions = builder.layers_regions(
+            layers,
+            attention,
+            embedding.width,
+            step_capacity.token_budget.get(),
+        );
         let final_norm_regions = builder.rms_norm_regions(final_norm, embedding.width);
         let lm_head_region = builder.lm_head_region(lm_head, embedding);
         let workspace = builder.workspace_regions(decoder_layout, step_capacity);
@@ -74,7 +79,7 @@ impl CudaMemoryLayout<ArenaUnit> {
              }| Self {
                 embedding: embedding_regions,
                 attention: attention_regions,
-                layers: layer_regions,
+                layers: layers_regions,
                 final_norm: final_norm_regions,
                 lm_head: lm_head_region,
                 weight_uploads,
@@ -108,10 +113,7 @@ impl CudaMemoryLayout<ArenaUnit> {
             end_device_pointer,
         } = self;
         let mut cache_builder = CacheLayoutBuilder::starting_at(end_device_pointer, cache_capacity);
-        let layers = layers
-            .into_iter()
-            .map(|layer| cache_builder.layer_regions(layer))
-            .collect();
+        let layers = cache_builder.layers_regions(layers);
 
         cache_builder
             .end_device_pointer()
@@ -153,47 +155,62 @@ impl CudaMemoryLayout {
 
     #[must_use]
     pub fn checked_kv_page_fragments(&self, kv_page: u32) -> Option<Vec<CudaDeviceRegion>> {
-        self.layers
-            .iter()
-            .flat_map(|CudaLayerRegions { token_mixer, .. }| match token_mixer {
-                CudaTokenMixerRegions::FullAttention {
-                    cache: CudaKeyValueRegions { keys, values },
-                    ..
-                }
-                | CudaTokenMixerRegions::GatedFullAttention {
-                    cache: CudaKeyValueRegions { keys, values },
-                    ..
-                } => vec![keys.checked_unit(kv_page), values.checked_unit(kv_page)],
-                CudaTokenMixerRegions::GatedDeltaNet { .. } => Vec::new(),
+        self.key_value_caches()
+            .into_iter()
+            .flat_map(|CudaKeyValueRegions { keys, values }| {
+                [keys.checked_unit(kv_page), values.checked_unit(kv_page)]
             })
             .collect()
     }
 
     #[must_use]
     pub fn checked_state_slot_fragments(&self, state_slot: u32) -> Option<Vec<CudaDeviceRegion>> {
-        self.layers
-            .iter()
-            .flat_map(|CudaLayerRegions { token_mixer, .. }| match token_mixer {
-                CudaTokenMixerRegions::FullAttention { .. }
-                | CudaTokenMixerRegions::GatedFullAttention { .. } => Vec::new(),
-                CudaTokenMixerRegions::GatedDeltaNet {
-                    cache:
-                        CudaRecurrentStateRegions {
-                            query_convolution,
-                            key_convolution,
-                            value_convolution,
-                            delta_rule,
-                        },
-                    ..
-                } => [
-                    query_convolution,
-                    key_convolution,
-                    value_convolution,
-                    delta_rule,
-                ]
-                .map(|array| array.checked_unit(state_slot))
-                .to_vec(),
-            })
-            .collect()
+        match &self.layers {
+            CudaLayersRegions::FullAttention(_) => Some(Vec::new()),
+            CudaLayersRegions::Hybrid(CudaHybridLayersRegions { layers, .. }) => layers
+                .iter()
+                .flat_map(|CudaLayerRegions { token_mixer, .. }| match token_mixer {
+                    CudaHybridTokenMixerRegions::GatedDeltaNet {
+                        cache:
+                            CudaRecurrentStateRegions {
+                                query_convolution,
+                                key_convolution,
+                                value_convolution,
+                                delta_rule,
+                            },
+                        ..
+                    } => [
+                        query_convolution,
+                        key_convolution,
+                        value_convolution,
+                        delta_rule,
+                    ]
+                    .map(|array| array.checked_unit(state_slot))
+                    .to_vec(),
+                    CudaHybridTokenMixerRegions::GatedFullAttention { .. } => Vec::new(),
+                })
+                .collect(),
+        }
+    }
+
+    fn key_value_caches(&self) -> Vec<&CudaKeyValueRegions> {
+        match &self.layers {
+            CudaLayersRegions::FullAttention(layers) => layers
+                .iter()
+                .map(
+                    |CudaLayerRegions {
+                         token_mixer: CudaFullAttentionRegions { cache, .. },
+                         ..
+                     }| cache,
+                )
+                .collect(),
+            CudaLayersRegions::Hybrid(CudaHybridLayersRegions { layers, .. }) => layers
+                .iter()
+                .flat_map(|CudaLayerRegions { token_mixer, .. }| match token_mixer {
+                    CudaHybridTokenMixerRegions::GatedDeltaNet { .. } => Vec::new(),
+                    CudaHybridTokenMixerRegions::GatedFullAttention { cache, .. } => vec![cache],
+                })
+                .collect(),
+        }
     }
 }

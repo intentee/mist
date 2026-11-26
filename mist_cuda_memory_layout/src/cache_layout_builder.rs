@@ -2,11 +2,14 @@ use crate::arena_array::ArenaArray;
 use crate::arena_cursor::ArenaCursor;
 use crate::arena_unit::ArenaUnit;
 use crate::cuda_cache_capacity::CudaCacheCapacity;
+use crate::cuda_full_attention_regions::CudaFullAttentionRegions;
+use crate::cuda_hybrid_layers_regions::CudaHybridLayersRegions;
+use crate::cuda_hybrid_token_mixer_regions::CudaHybridTokenMixerRegions;
 use crate::cuda_key_value_regions::CudaKeyValueRegions;
 use crate::cuda_layer_regions::CudaLayerRegions;
+use crate::cuda_layers_regions::CudaLayersRegions;
 use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
 use crate::cuda_recurrent_state_regions::CudaRecurrentStateRegions;
-use crate::cuda_token_mixer_regions::CudaTokenMixerRegions;
 
 pub struct CacheLayoutBuilder {
     cache_cursor: ArenaCursor,
@@ -28,52 +31,68 @@ impl CacheLayoutBuilder {
         self.cache_cursor.end_device_pointer()
     }
 
-    pub fn layer_regions(
+    pub fn layers_regions(&mut self, layers: CudaLayersRegions<ArenaUnit>) -> CudaLayersRegions {
+        match layers {
+            CudaLayersRegions::FullAttention(layers) => CudaLayersRegions::FullAttention(
+                layers
+                    .into_iter()
+                    .map(|layer| self.layer_regions(layer, Self::full_attention_regions))
+                    .collect(),
+            ),
+            CudaLayersRegions::Hybrid(CudaHybridLayersRegions { delta_net, layers }) => {
+                CudaLayersRegions::Hybrid(CudaHybridLayersRegions {
+                    delta_net,
+                    layers: layers
+                        .into_iter()
+                        .map(|layer| self.layer_regions(layer, Self::hybrid_token_mixer_regions))
+                        .collect(),
+                })
+            }
+        }
+    }
+
+    fn full_attention_regions(
         &mut self,
-        CudaLayerRegions {
-            input_norm,
-            token_mixer,
-            post_attention_norm,
-            mlp,
-        }: CudaLayerRegions<ArenaUnit>,
-    ) -> CudaLayerRegions {
-        CudaLayerRegions {
-            input_norm,
-            token_mixer: match token_mixer {
-                CudaTokenMixerRegions::FullAttention {
-                    layout,
-                    query,
-                    weights,
-                    cache,
-                } => CudaTokenMixerRegions::FullAttention {
-                    layout,
-                    query,
-                    weights,
-                    cache: self.key_value_regions(cache),
-                },
-                CudaTokenMixerRegions::GatedDeltaNet {
-                    layout,
-                    weights,
-                    cache,
-                } => CudaTokenMixerRegions::GatedDeltaNet {
-                    layout,
-                    weights,
-                    cache: self.recurrent_state_regions(cache),
-                },
-                CudaTokenMixerRegions::GatedFullAttention {
-                    layout,
-                    query_and_gate,
-                    weights,
-                    cache,
-                } => CudaTokenMixerRegions::GatedFullAttention {
-                    layout,
-                    query_and_gate,
-                    weights,
-                    cache: self.key_value_regions(cache),
-                },
+        CudaFullAttentionRegions {
+            layout,
+            query,
+            weights,
+            cache,
+        }: CudaFullAttentionRegions<ArenaUnit>,
+    ) -> CudaFullAttentionRegions {
+        CudaFullAttentionRegions {
+            layout,
+            query,
+            weights,
+            cache: self.key_value_regions(cache),
+        }
+    }
+
+    fn hybrid_token_mixer_regions(
+        &mut self,
+        token_mixer: CudaHybridTokenMixerRegions<ArenaUnit>,
+    ) -> CudaHybridTokenMixerRegions {
+        match token_mixer {
+            CudaHybridTokenMixerRegions::GatedDeltaNet {
+                layout,
+                weights,
+                cache,
+            } => CudaHybridTokenMixerRegions::GatedDeltaNet {
+                layout,
+                weights,
+                cache: self.recurrent_state_regions(cache),
             },
-            post_attention_norm,
-            mlp,
+            CudaHybridTokenMixerRegions::GatedFullAttention {
+                layout,
+                query_and_gate,
+                weights,
+                cache,
+            } => CudaHybridTokenMixerRegions::GatedFullAttention {
+                layout,
+                query_and_gate,
+                weights,
+                cache: self.key_value_regions(cache),
+            },
         }
     }
 
@@ -90,6 +109,24 @@ impl CacheLayoutBuilder {
     fn kv_page_array(&mut self, unit: ArenaUnit) -> ArenaArray {
         self.cache_cursor
             .array_of_units(self.cache_capacity.kv_page_count, unit)
+    }
+
+    fn layer_regions<TUnits, TArrays>(
+        &mut self,
+        CudaLayerRegions {
+            input_norm,
+            token_mixer,
+            post_attention_norm,
+            mlp,
+        }: CudaLayerRegions<TUnits>,
+        token_mixer_regions: fn(&mut Self, TUnits) -> TArrays,
+    ) -> CudaLayerRegions<TArrays> {
+        CudaLayerRegions {
+            input_norm,
+            token_mixer: token_mixer_regions(self, token_mixer),
+            post_attention_norm,
+            mlp,
+        }
     }
 
     fn recurrent_state_regions(

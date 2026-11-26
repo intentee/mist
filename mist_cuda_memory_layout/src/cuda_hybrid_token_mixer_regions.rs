@@ -9,13 +9,7 @@ use crate::cuda_projection_weights::CudaProjectionWeights;
 use crate::cuda_recurrent_state_regions::CudaRecurrentStateRegions;
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum CudaTokenMixerRegions<TCacheArray = ArenaArray> {
-    FullAttention {
-        layout: Box<FullAttentionLayout>,
-        query: CudaProjectionWeights<1>,
-        weights: CudaAttentionWeightRegions,
-        cache: CudaKeyValueRegions<TCacheArray>,
-    },
+pub enum CudaHybridTokenMixerRegions<TCacheArray = ArenaArray> {
     GatedDeltaNet {
         layout: Box<GatedDeltaNetLayout>,
         weights: CudaDeltaNetWeightRegions,
