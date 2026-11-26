@@ -16,19 +16,7 @@ impl QuestionScores {
     ///
     /// Returns [`DecisionError::OptionScoreNotFinite`] when a score is not finite, so the answer fails alone.
     pub fn from_scores(question_name: String, scores: &[f64]) -> Result<Self, DecisionError> {
-        if let Some((option_index, score)) = scores
-            .iter()
-            .enumerate()
-            .find(|(_, score)| !score.is_finite())
-        {
-            return Err(DecisionError::OptionScoreNotFinite {
-                question_name,
-                option_index,
-                score: *score,
-            });
-        }
-
-        Ok(Self {
+        Self::ensure_finite_scores(&question_name, scores).map(|()| Self {
             question_name,
             option_scores: scores
                 .iter()
@@ -39,6 +27,23 @@ impl QuestionScores {
                 })
                 .collect(),
         })
+    }
+
+    /// # Errors
+    ///
+    /// Returns [`DecisionError::OptionScoreNotFinite`] when a score is not finite, so the answer fails alone.
+    pub fn ensure_finite_scores(question_name: &str, scores: &[f64]) -> Result<(), DecisionError> {
+        scores
+            .iter()
+            .enumerate()
+            .find(|(_, score)| !score.is_finite())
+            .map_or(Ok(()), |(option_index, &score)| {
+                Err(DecisionError::OptionScoreNotFinite {
+                    question_name: question_name.to_owned(),
+                    option_index,
+                    score,
+                })
+            })
     }
 }
 

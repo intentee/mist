@@ -375,9 +375,9 @@ impl OpenJevDecisionCodec {
                                 question_scores,
                             }),
                         OpenJevRowPurpose::Chunk => {
-                            QuestionScores::from_scores(question.name.clone(), &scaled_logits)
+                            QuestionScores::ensure_finite_scores(&question.name, &scaled_logits)
                                 .map_err(OpenJevError::QuestionScoresInvalid)
-                                .map(|_| OpenJevRowOutcome::ChunkScored {
+                                .map(|()| OpenJevRowOutcome::ChunkScored {
                                     question_index,
                                     chunk_scores: Self::chunk_scores(
                                         option_indices,
