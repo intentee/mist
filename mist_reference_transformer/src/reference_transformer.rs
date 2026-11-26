@@ -4,6 +4,7 @@ use mist_decoder_layout::lm_head_layout::LmHeadLayout;
 
 use crate::decoder_layer::DecoderLayer;
 use crate::dense_matrix::DenseMatrix;
+use crate::reference_attention_heads::ReferenceAttentionHeads;
 use crate::reference_dimension::reference_dimension;
 use crate::reference_tensor_values::ReferenceTensorValues;
 use crate::reference_transformer_error::ReferenceTransformerError;
@@ -26,6 +27,7 @@ impl ReferenceTransformer {
             embedding: EmbeddingLayout {
                 tensor_name, width, ..
             },
+            attention,
             layers,
             final_norm,
             lm_head,
@@ -40,9 +42,10 @@ impl ReferenceTransformer {
                 tensor_values.take_matrix(tensor_name.clone(), width)?
             }
         };
+        let attention_heads = ReferenceAttentionHeads::new(attention)?;
         let layers = layers
             .iter()
-            .map(|layer| DecoderLayer::read(layer, &mut tensor_values))
+            .map(|layer| DecoderLayer::read(layer, &attention_heads, &mut tensor_values))
             .collect::<Result<Vec<DecoderLayer>, ReferenceTransformerError>>()?;
 
         Ok(Self {

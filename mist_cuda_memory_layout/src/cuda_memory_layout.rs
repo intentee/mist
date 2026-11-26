@@ -1,6 +1,7 @@
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
 
+use crate::cuda_attention_regions::CudaAttentionRegions;
 use crate::cuda_cache_capacity::CudaCacheCapacity;
 use crate::cuda_embedding_regions::CudaEmbeddingRegions;
 use crate::cuda_key_value_regions::CudaKeyValueRegions;
@@ -19,6 +20,7 @@ use crate::weight_upload::WeightUpload;
 #[derive(Clone, Debug, PartialEq)]
 pub struct CudaMemoryLayout {
     pub embedding: CudaEmbeddingRegions,
+    pub attention: CudaAttentionRegions,
     pub layers: Vec<CudaLayerRegions>,
     pub final_norm: CudaRmsNormRegions,
     pub lm_head: CudaLmHeadRegion,
@@ -83,14 +85,16 @@ impl CudaMemoryLayout {
         );
         let DecoderLayout {
             embedding,
+            attention,
             layers,
             final_norm,
             lm_head,
         } = decoder_layout;
         let embedding_regions = builder.embedding_regions(embedding);
+        let attention_regions = builder.attention_regions(attention);
         let layer_regions = layers
             .iter()
-            .map(|layer| builder.layer_regions(layer, embedding.width))
+            .map(|layer| builder.layer_regions(layer, attention, embedding.width))
             .collect();
         let final_norm_regions = builder.rms_norm_regions(final_norm, embedding.width);
         let lm_head_region = builder.lm_head_region(lm_head, embedding);
@@ -103,6 +107,7 @@ impl CudaMemoryLayout {
                  cache_end_device_pointer,
              }| Self {
                 embedding: embedding_regions,
+                attention: attention_regions,
                 layers: layer_regions,
                 final_norm: final_norm_regions,
                 lm_head: lm_head_region,

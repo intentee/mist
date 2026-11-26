@@ -1,4 +1,5 @@
 pub mod attention_heads_layout;
+pub mod attention_layout;
 pub mod checked_layout_dimensions;
 pub mod convolution_kernel_layout;
 pub mod decoder_layer_layout;

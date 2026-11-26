@@ -9,5 +9,4 @@ pub struct CudaAttentionWeightRegions {
     pub output: CudaProjectionWeights<1>,
     pub query_norm_scale: CudaDeviceRegion,
     pub key_norm_scale: CudaDeviceRegion,
-    pub rotary_inverse_frequencies: CudaDeviceRegion,
 }

@@ -13,7 +13,7 @@ pub struct GatedFullAttention {
 impl GatedFullAttention {
     #[must_use]
     pub fn mix_sequence(&self, hidden_states: &[Vec<f64>]) -> Vec<Vec<f64>> {
-        let query_and_gate_width = self.attention.head_dimension.saturating_mul(2);
+        let query_and_gate_width = self.attention.heads.head_dimension.saturating_mul(2);
         let queries_and_gates: Vec<Vec<f64>> = hidden_states
             .iter()
             .map(|hidden| self.q_proj.multiply_vector(hidden))
@@ -23,7 +23,7 @@ impl GatedFullAttention {
             .map(|query_and_gate| {
                 query_and_gate
                     .chunks_exact(query_and_gate_width)
-                    .flat_map(|head| head.split_at(self.attention.head_dimension).0)
+                    .flat_map(|head| head.split_at(self.attention.heads.head_dimension).0)
                     .copied()
                     .collect()
             })
@@ -39,7 +39,7 @@ impl GatedFullAttention {
                     .zip(
                         query_and_gate
                             .chunks_exact(query_and_gate_width)
-                            .flat_map(|head| head.split_at(self.attention.head_dimension).1),
+                            .flat_map(|head| head.split_at(self.attention.heads.head_dimension).1),
                     )
                     .map(|(output, gate)| output * sigmoid(*gate))
                     .collect();

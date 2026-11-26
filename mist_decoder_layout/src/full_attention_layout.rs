@@ -1,7 +1,5 @@
-use crate::attention_heads_layout::AttentionHeadsLayout;
 use crate::projection_layout::ProjectionLayout;
 use crate::rms_norm_layout::RmsNormLayout;
-use crate::rotary_position_embedding_layout::RotaryPositionEmbeddingLayout;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct FullAttentionLayout {
@@ -11,8 +9,6 @@ pub struct FullAttentionLayout {
     pub output_projection: ProjectionLayout,
     pub query_norm: RmsNormLayout,
     pub key_norm: RmsNormLayout,
-    pub heads: AttentionHeadsLayout,
-    pub rotary_position_embedding: RotaryPositionEmbeddingLayout,
 }
 
 impl FullAttentionLayout {
@@ -28,8 +24,6 @@ impl FullAttentionLayout {
             output_projection,
             query_norm,
             key_norm,
-            heads,
-            rotary_position_embedding,
         } = self;
 
         Self {
@@ -39,8 +33,6 @@ impl FullAttentionLayout {
             output_projection: map_projection(output_projection),
             query_norm,
             key_norm,
-            heads,
-            rotary_position_embedding,
         }
     }
 }

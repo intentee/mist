@@ -3,6 +3,7 @@ use mist_decoder_layout::token_mixer_layout::TokenMixerLayout;
 use crate::full_attention::FullAttention;
 use crate::gated_delta_net::GatedDeltaNet;
 use crate::gated_full_attention::GatedFullAttention;
+use crate::reference_attention_heads::ReferenceAttentionHeads;
 use crate::reference_tensor_values::ReferenceTensorValues;
 use crate::reference_transformer_error::ReferenceTransformerError;
 
@@ -19,17 +20,19 @@ impl TokenMixer {
     /// Returns the [`ReferenceTransformerError`] of a tensor that is missing, or of a dimension that does not fit `usize`.
     pub fn read(
         layout: &TokenMixerLayout,
+        attention_heads: &ReferenceAttentionHeads,
         tensor_values: &mut ReferenceTensorValues,
     ) -> Result<Self, ReferenceTransformerError> {
         match layout {
             TokenMixerLayout::FullAttention(attention) => {
-                FullAttention::read(attention, tensor_values).map(Self::FullAttention)
+                FullAttention::read(attention, attention_heads, tensor_values)
+                    .map(Self::FullAttention)
             }
             TokenMixerLayout::GatedDeltaNet(delta_net) => {
                 GatedDeltaNet::read(delta_net, tensor_values).map(Self::GatedDeltaNet)
             }
             TokenMixerLayout::GatedFullAttention(attention) => {
-                FullAttention::read(attention, tensor_values).map(
+                FullAttention::read(attention, attention_heads, tensor_values).map(
                     |FullAttention {
                          q_proj,
                          o_proj,

@@ -1,5 +1,6 @@
 use std::iter;
 
+use mist_decoder_layout::attention_layout::AttentionLayout;
 use mist_decoder_layout::checked_layout_dimensions::checked_layout_dimensions;
 use mist_decoder_layout::convolution_kernel_layout::ConvolutionKernelLayout;
 use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
@@ -258,8 +259,7 @@ impl Qwen3_5Architecture {
             query_and_gate,
             key_or_value,
             output,
-            heads,
-            rotary_position_embedding,
+            ..
         }: &Qwen3_5AttentionShapes,
         layer_index: usize,
     ) -> FullAttentionLayout {
@@ -294,8 +294,6 @@ impl Qwen3_5Architecture {
                 Qwen3_5LayerTensor::SelfAttnKNorm,
                 RmsNormWeightForm::ZeroCentered,
             ),
-            heads,
-            rotary_position_embedding,
         }
     }
 
@@ -783,6 +781,10 @@ impl ModelArchitecture for Qwen3_5Architecture {
                 row_count: shapes.embedding_row_count,
                 width: shapes.hidden_width,
                 dtype: self.checkpoint_weight_dtypes.embedding.safetensors_dtype(),
+            },
+            attention: AttentionLayout {
+                heads: shapes.attention.heads,
+                rotary_position_embedding: shapes.attention.rotary_position_embedding,
             },
             layers: self
                 .layer_layout

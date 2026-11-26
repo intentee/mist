@@ -1,6 +1,7 @@
 use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
 use mist_vector_operations::elementwise_sum::elementwise_sum;
 
+use crate::reference_attention_heads::ReferenceAttentionHeads;
 use crate::reference_tensor_values::ReferenceTensorValues;
 use crate::reference_transformer_error::ReferenceTransformerError;
 use crate::rms_norm::RmsNorm;
@@ -26,11 +27,12 @@ impl DecoderLayer {
             post_attention_norm,
             mlp,
         }: &DecoderLayerLayout,
+        attention_heads: &ReferenceAttentionHeads,
         tensor_values: &mut ReferenceTensorValues,
     ) -> Result<Self, ReferenceTransformerError> {
         Ok(Self {
             input_layernorm: tensor_values.take_rms_norm(input_norm)?,
-            token_mixer: TokenMixer::read(token_mixer, tensor_values)?,
+            token_mixer: TokenMixer::read(token_mixer, attention_heads, tensor_values)?,
             post_attention_layernorm: tensor_values.take_rms_norm(post_attention_norm)?,
             mlp: SwiGluMlp::read(mlp, tensor_values)?,
         })

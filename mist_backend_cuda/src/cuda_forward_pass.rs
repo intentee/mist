@@ -23,6 +23,7 @@ use mist_cuda_kernels::state_slot_sequences::StateSlotSequences;
 use mist_cuda_kernels::swiglu_elements::SwigluElements;
 use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
 use mist_cuda_kernels::write_key_value_slots::WriteKeyValueSlots;
+use mist_cuda_memory_layout::cuda_attention_regions::CudaAttentionRegions;
 use mist_cuda_memory_layout::cuda_attention_weight_regions::CudaAttentionWeightRegions;
 use mist_cuda_memory_layout::cuda_delta_net_weight_regions::CudaDeltaNetWeightRegions;
 use mist_cuda_memory_layout::cuda_embedding_regions::CudaEmbeddingRegions;
@@ -38,6 +39,7 @@ use mist_cuda_memory_layout::cuda_recurrent_state_regions::CudaRecurrentStateReg
 use mist_cuda_memory_layout::cuda_rms_norm_regions::CudaRmsNormRegions;
 use mist_cuda_memory_layout::cuda_token_mixer_regions::CudaTokenMixerRegions;
 use mist_decoder_layout::attention_heads_layout::AttentionHeadsLayout;
+use mist_decoder_layout::attention_layout::AttentionLayout;
 use mist_decoder_layout::delta_rule_heads_layout::DeltaRuleHeadsLayout;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
 use mist_decoder_layout::full_attention_layout::FullAttentionLayout;
@@ -78,6 +80,11 @@ impl CudaForwardPass<'_> {
                         },
                     rows,
                 },
+            attention:
+                CudaAttentionRegions {
+                    layout: attention_layout,
+                    ..
+                },
             layers,
             final_norm,
             workspace,
@@ -85,7 +92,8 @@ impl CudaForwardPass<'_> {
         } = self.memory;
 
         self.upload_metadata(round)
-            .and_then(|()| {
+            .and_then(|()| Self::attention_shape(attention_layout, round.token_count))
+            .and_then(|attention_shape| {
                 let gather_embedding_rows = GatherEmbeddingRows {
                     embedding_rows: rows,
                     embedding_row_count: row_count.get(),
@@ -104,11 +112,12 @@ impl CudaForwardPass<'_> {
                         .gather_f32_embedding_rows(gather_embedding_rows),
                 }
                 .map_err(CudaBackendError::KernelFailed)
+                .map(|()| attention_shape)
             })
-            .and_then(|()| {
+            .and_then(|attention_shape| {
                 layers
                     .iter()
-                    .try_for_each(|layer| self.run_layer(layer, round, *width))
+                    .try_for_each(|layer| self.run_layer(layer, round, *width, attention_shape))
             })
             .and_then(|()| {
                 self.rms_norm(
@@ -134,11 +143,11 @@ impl CudaForwardPass<'_> {
             .and_then(|()| {
                 self.normalize_and_rotate_heads(layout, weights, round.token_count, shape)
             })
-            .and_then(|()| self.write_and_attend(layout, cache, round))
+            .and_then(|()| self.write_and_attend(cache, round))
     }
 
     fn attention_shape(
-        FullAttentionLayout {
+        AttentionLayout {
             heads:
                 AttentionHeadsLayout {
                     query_head_count,
@@ -146,8 +155,7 @@ impl CudaForwardPass<'_> {
                     head_dimension,
                 },
             rotary_position_embedding,
-            ..
-        }: &FullAttentionLayout,
+        }: &AttentionLayout,
         token_count: NonZeroU32,
     ) -> Result<AttentionShape, CudaBackendError> {
         let rotary_pairs_absent = CudaBackendError::RotaryPairsAbsent;
@@ -335,6 +343,7 @@ impl CudaForwardPass<'_> {
         token_mixer: &CudaTokenMixerRegions,
         round: &RoundBatch<'_, '_>,
         hidden_width: NonZeroU32,
+        attention_shape: AttentionShape,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
         let attention = &workspace.attention;
@@ -345,19 +354,19 @@ impl CudaForwardPass<'_> {
                 query,
                 weights,
                 cache,
-            } => Self::attention_shape(layout, round.token_count)
-                .and_then(|shape| {
-                    self.project(
-                        &workspace.normalized,
-                        query,
-                        round.token_count,
-                        hidden_width,
-                        [ProjectionOutput {
-                            output_width: shape.query_width,
-                            output_rows: &attention.queries,
-                        }],
-                    )
-                    .and_then(|()| self.attend(layout, weights, cache, round, hidden_width, shape))
+            } => self
+                .project(
+                    &workspace.normalized,
+                    query,
+                    round.token_count,
+                    hidden_width,
+                    [ProjectionOutput {
+                        output_width: attention_shape.query_width,
+                        output_rows: &attention.queries,
+                    }],
+                )
+                .and_then(|()| {
+                    self.attend(layout, weights, cache, round, hidden_width, attention_shape)
                 })
                 .and_then(|()| {
                     self.project_layout(
@@ -378,35 +387,35 @@ impl CudaForwardPass<'_> {
                 query_and_gate,
                 weights,
                 cache,
-            } => Self::attention_shape(layout, round.token_count)
-                .and_then(|shape| {
-                    self.project(
-                        &workspace.normalized,
-                        query_and_gate,
-                        round.token_count,
-                        hidden_width,
-                        [
-                            ProjectionOutput {
-                                output_width: shape.query_width,
-                                output_rows: &attention.queries,
-                            },
-                            ProjectionOutput {
-                                output_width: shape.query_width,
-                                output_rows: &attention.gates,
-                            },
-                        ],
-                    )
-                    .and_then(|()| self.attend(layout, weights, cache, round, hidden_width, shape))
-                    .and_then(|()| {
-                        self.kernels
-                            .sigmoid_gate_elements(SigmoidGateElements {
-                                values: &attention.attended,
-                                gates: &attention.gates,
-                                element_count: shape.query_elements,
-                                output: &attention.gated,
-                            })
-                            .map_err(CudaBackendError::KernelFailed)
-                    })
+            } => self
+                .project(
+                    &workspace.normalized,
+                    query_and_gate,
+                    round.token_count,
+                    hidden_width,
+                    [
+                        ProjectionOutput {
+                            output_width: attention_shape.query_width,
+                            output_rows: &attention.queries,
+                        },
+                        ProjectionOutput {
+                            output_width: attention_shape.query_width,
+                            output_rows: &attention.gates,
+                        },
+                    ],
+                )
+                .and_then(|()| {
+                    self.attend(layout, weights, cache, round, hidden_width, attention_shape)
+                })
+                .and_then(|()| {
+                    self.kernels
+                        .sigmoid_gate_elements(SigmoidGateElements {
+                            values: &attention.attended,
+                            gates: &attention.gates,
+                            element_count: attention_shape.query_elements,
+                            output: &attention.gated,
+                        })
+                        .map_err(CudaBackendError::KernelFailed)
                 })
                 .and_then(|()| {
                     self.project_layout(
@@ -425,18 +434,11 @@ impl CudaForwardPass<'_> {
         FullAttentionLayout {
             query_norm,
             key_norm,
-            heads:
-                AttentionHeadsLayout {
-                    query_head_count,
-                    key_value_head_count,
-                    head_dimension,
-                },
             ..
         }: &FullAttentionLayout,
         CudaAttentionWeightRegions {
             query_norm_scale,
             key_norm_scale,
-            rotary_inverse_frequencies,
             ..
         }: &CudaAttentionWeightRegions,
         token_count: NonZeroU32,
@@ -448,6 +450,19 @@ impl CudaForwardPass<'_> {
         }: AttentionShape,
     ) -> Result<(), CudaBackendError> {
         let attention = &self.memory.workspace.attention;
+        let CudaAttentionRegions {
+            layout:
+                AttentionLayout {
+                    heads:
+                        AttentionHeadsLayout {
+                            query_head_count,
+                            key_value_head_count,
+                            head_dimension,
+                        },
+                    ..
+                },
+            rotary_inverse_frequencies,
+        } = &self.memory.attention;
 
         self.rms_norm_rows(
             &attention.queries,
@@ -887,6 +902,7 @@ impl CudaForwardPass<'_> {
         }: &CudaLayerRegions,
         round: &RoundBatch<'_, '_>,
         hidden_width: NonZeroU32,
+        attention_shape: AttentionShape,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
         let token_count = round.token_count;
@@ -899,7 +915,7 @@ impl CudaForwardPass<'_> {
             hidden_width,
             &workspace.normalized,
         )
-        .and_then(|()| self.mix_tokens(token_mixer, round, hidden_width))
+        .and_then(|()| self.mix_tokens(token_mixer, round, hidden_width, attention_shape))
         .and_then(|()| Self::element_count(token_count, hidden_width))
         .and_then(|hidden_elements| {
             self.kernels
@@ -1044,15 +1060,6 @@ impl CudaForwardPass<'_> {
 
     fn write_and_attend(
         &self,
-        FullAttentionLayout {
-            heads:
-                heads @ AttentionHeadsLayout {
-                    query_head_count,
-                    key_value_head_count,
-                    head_dimension,
-                },
-            ..
-        }: &FullAttentionLayout,
         CudaKeyValueRegions { keys, values }: &CudaKeyValueRegions,
         RoundBatch {
             token_count,
@@ -1063,6 +1070,11 @@ impl CudaForwardPass<'_> {
         let workspace = &self.memory.workspace;
         let attention = &workspace.attention;
         let metadata = &workspace.metadata;
+        let heads @ AttentionHeadsLayout {
+            query_head_count,
+            key_value_head_count,
+            head_dimension,
+        } = &self.memory.attention.layout.heads;
         let key_value_slots = KeyValueSlots {
             key_slots: &keys.region,
             value_slots: &values.region,

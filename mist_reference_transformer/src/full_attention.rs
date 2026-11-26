@@ -2,6 +2,7 @@ use mist_decoder_layout::full_attention_layout::FullAttentionLayout;
 
 use crate::dense_matrix::DenseMatrix;
 use crate::grouped_query_attention::GroupedQueryAttention;
+use crate::reference_attention_heads::ReferenceAttentionHeads;
 use crate::reference_tensor_values::ReferenceTensorValues;
 use crate::reference_transformer_error::ReferenceTransformerError;
 
@@ -18,12 +19,13 @@ impl FullAttention {
     /// Returns the [`ReferenceTransformerError`] of a projection or norm whose tensor is missing, or of a dimension that does not fit `usize`.
     pub fn read(
         layout: &FullAttentionLayout,
+        heads: &ReferenceAttentionHeads,
         tensor_values: &mut ReferenceTensorValues,
     ) -> Result<Self, ReferenceTransformerError> {
         Ok(Self {
             q_proj: tensor_values.take_projection(&layout.query_projection)?,
             o_proj: tensor_values.take_projection(&layout.output_projection)?,
-            attention: GroupedQueryAttention::read(layout, tensor_values)?,
+            attention: GroupedQueryAttention::read(layout, heads, tensor_values)?,
         })
     }
 

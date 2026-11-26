@@ -1,6 +1,7 @@
 use std::iter;
 
 use mist_decoder_layout::attention_heads_layout::AttentionHeadsLayout;
+use mist_decoder_layout::attention_layout::AttentionLayout;
 use mist_decoder_layout::checked_layout_dimensions::checked_layout_dimensions;
 use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
@@ -49,8 +50,6 @@ impl Qwen3Architecture {
             attention_query,
             attention_key_or_value,
             attention_output,
-            attention_heads,
-            rotary_position_embedding,
             ..
         }: &Qwen3DecoderShapes,
         layer_index: usize,
@@ -83,8 +82,6 @@ impl Qwen3Architecture {
                 output_projection: projection(Qwen3LayerTensor::SelfAttnOProj, attention_output),
                 query_norm: norm(Qwen3LayerTensor::SelfAttnQNorm),
                 key_norm: norm(Qwen3LayerTensor::SelfAttnKNorm),
-                heads: attention_heads,
-                rotary_position_embedding,
             }),
             post_attention_norm: norm(Qwen3LayerTensor::PostAttentionLayernorm),
             mlp: SwigluMlpLayout {
@@ -254,6 +251,10 @@ impl ModelArchitecture for Qwen3Architecture {
                 row_count: shapes.embedding_row_count,
                 width: shapes.hidden_width,
                 dtype: self.checkpoint_weight_dtypes.embedding.safetensors_dtype(),
+            },
+            attention: AttentionLayout {
+                heads: shapes.attention_heads,
+                rotary_position_embedding: shapes.rotary_position_embedding,
             },
             layers: (0..self.layer_count)
                 .map(|layer_index| self.decoder_layer_layout(&shapes, layer_index))
