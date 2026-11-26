@@ -22,8 +22,8 @@ use crate::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use crate::gated_rms_norm_rows::GatedRmsNormRows;
 use crate::gather_embedding_rows::GatherEmbeddingRows;
+use crate::gather_kernel::GatherKernel;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::kernel_error_variants::KernelErrorVariants;
 use crate::key_value_slots::KeyValueSlots;
 use crate::l2_normalize_rows::L2NormalizeRows;
 use crate::launch_shape::LaunchShape;
@@ -244,6 +244,26 @@ impl CudaKernels {
 
     /// # Errors
     ///
+    /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its rows, F32 weight or F32 logits, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn f32_weight_logit_rows(
+        &self,
+        f32_weight_logit_rows: LinearRows<'_>,
+    ) -> Result<(), CudaKernelsError> {
+        self.project_rows(
+            ProjectionKernel {
+                kernel: CudaKernel::F32WeightLogitRows,
+                weight_element_bytes: size_of::<f32>(),
+                output_element_bytes: size_of::<f32>(),
+                input_rows_argument: KernelBufferArgument::F32WeightLogitRowsInputRows,
+                weight_argument: KernelBufferArgument::F32WeightLogitRowsWeight,
+                output_rows_argument: KernelBufferArgument::F32WeightLogitRowsOutputRows,
+            },
+            f32_weight_logit_rows,
+        )
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`CudaKernelsError`] of a head shape the launch cannot take, of value heads that do not divide among the query-key heads, of a buffer too small for its tokens, heads, sequences or states, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a sequence's tokens or state slot past their buffers.
     pub fn gated_delta_rule_heads(
         &self,
@@ -324,63 +344,40 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a token id past the embedding rows.
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows or token ids, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a token id past the embedding rows.
     pub fn gather_embedding_rows(
         &self,
-        GatherEmbeddingRows {
-            embedding_rows,
-            embedding_row_count,
-            column_count,
-            token_ids,
-            token_count,
-            gathered_rows,
-        }: GatherEmbeddingRows<'_>,
+        gather_embedding_rows: GatherEmbeddingRows<'_>,
     ) -> Result<(), CudaKernelsError> {
-        Self::ensure_buffer_holds(
-            KernelBufferArgument::GatherEmbeddingRowsEmbeddingRows,
-            embedding_rows,
-            checked_region_byte_count(&[embedding_row_count, column_count.get()], size_of::<u16>()),
+        self.gather_rows(
+            GatherKernel {
+                kernel: CudaKernel::GatherEmbeddingRows,
+                embedding_element_bytes: size_of::<u16>(),
+                embedding_rows_argument: KernelBufferArgument::GatherEmbeddingRowsEmbeddingRows,
+                token_ids_argument: KernelBufferArgument::GatherEmbeddingRowsTokenIds,
+                gathered_rows_argument: KernelBufferArgument::GatherEmbeddingRowsGatheredRows,
+            },
+            gather_embedding_rows,
         )
-        .and_then(|()| {
-            Self::ensure_buffer_holds(
-                KernelBufferArgument::GatherEmbeddingRowsTokenIds,
-                token_ids,
-                checked_region_byte_count(&[token_count.get()], size_of::<u32>()),
-            )
-        })
-        .and_then(|()| {
-            Self::ensure_buffer_holds(
-                KernelBufferArgument::GatherEmbeddingRowsGatheredRows,
-                gathered_rows,
-                checked_region_byte_count(
-                    &[token_count.get(), column_count.get()],
-                    size_of::<u16>(),
-                ),
-            )
-        })
-        .and_then(|()| {
-            let mut embedding_rows_pointer = embedding_rows.device_pointer;
-            let mut embedding_row_count = embedding_row_count;
-            let mut column_count = column_count.get();
-            let mut token_ids_pointer = token_ids.device_pointer;
-            let mut gathered_rows_pointer = gathered_rows.device_pointer;
+    }
 
-            self.launch(
-                CudaKernel::GatherEmbeddingRows,
-                LaunchShape {
-                    block_count_x: token_count.get(),
-                    block_count_y: 1,
-                    threads_per_block: column_count.min(MAX_THREADS_PER_BLOCK),
-                },
-                &mut [
-                    (&raw mut embedding_rows_pointer).cast(),
-                    (&raw mut embedding_row_count).cast(),
-                    (&raw mut column_count).cast(),
-                    (&raw mut token_ids_pointer).cast(),
-                    (&raw mut gathered_rows_pointer).cast(),
-                ],
-            )
-        })
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its F32 rows or token ids, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a token id past the embedding rows.
+    pub fn gather_f32_embedding_rows(
+        &self,
+        gather_f32_embedding_rows: GatherEmbeddingRows<'_>,
+    ) -> Result<(), CudaKernelsError> {
+        self.gather_rows(
+            GatherKernel {
+                kernel: CudaKernel::GatherF32EmbeddingRows,
+                embedding_element_bytes: size_of::<f32>(),
+                embedding_rows_argument: KernelBufferArgument::GatherF32EmbeddingRowsEmbeddingRows,
+                token_ids_argument: KernelBufferArgument::GatherF32EmbeddingRowsTokenIds,
+                gathered_rows_argument: KernelBufferArgument::GatherF32EmbeddingRowsGatheredRows,
+            },
+            gather_f32_embedding_rows,
+        )
     }
 
     /// # Errors
@@ -445,6 +442,7 @@ impl CudaKernels {
         self.project_rows(
             ProjectionKernel {
                 kernel: CudaKernel::LinearRows,
+                weight_element_bytes: size_of::<u16>(),
                 output_element_bytes: size_of::<u16>(),
                 input_rows_argument: KernelBufferArgument::LinearRowsInputRows,
                 weight_argument: KernelBufferArgument::LinearRowsWeight,
@@ -461,6 +459,7 @@ impl CudaKernels {
         self.project_rows(
             ProjectionKernel {
                 kernel: CudaKernel::LogitRows,
+                weight_element_bytes: size_of::<u16>(),
                 output_element_bytes: size_of::<f32>(),
                 input_rows_argument: KernelBufferArgument::LogitRowsInputRows,
                 weight_argument: KernelBufferArgument::LogitRowsWeight,
@@ -1176,6 +1175,74 @@ impl CudaKernels {
             })
     }
 
+    fn gather_rows(
+        &self,
+        GatherKernel {
+            kernel,
+            embedding_element_bytes,
+            embedding_rows_argument,
+            token_ids_argument,
+            gathered_rows_argument,
+        }: GatherKernel,
+        GatherEmbeddingRows {
+            embedding_rows,
+            embedding_row_count,
+            column_count,
+            token_ids,
+            token_count,
+            gathered_rows,
+        }: GatherEmbeddingRows<'_>,
+    ) -> Result<(), CudaKernelsError> {
+        Self::ensure_buffer_holds(
+            embedding_rows_argument,
+            embedding_rows,
+            checked_region_byte_count(
+                &[embedding_row_count, column_count.get()],
+                embedding_element_bytes,
+            ),
+        )
+        .and_then(|()| {
+            Self::ensure_buffer_holds(
+                token_ids_argument,
+                token_ids,
+                checked_region_byte_count(&[token_count.get()], size_of::<u32>()),
+            )
+        })
+        .and_then(|()| {
+            Self::ensure_buffer_holds(
+                gathered_rows_argument,
+                gathered_rows,
+                checked_region_byte_count(
+                    &[token_count.get(), column_count.get()],
+                    size_of::<u16>(),
+                ),
+            )
+        })
+        .and_then(|()| {
+            let mut embedding_rows_pointer = embedding_rows.device_pointer;
+            let mut embedding_row_count = embedding_row_count;
+            let mut column_count = column_count.get();
+            let mut token_ids_pointer = token_ids.device_pointer;
+            let mut gathered_rows_pointer = gathered_rows.device_pointer;
+
+            self.launch(
+                kernel,
+                LaunchShape {
+                    block_count_x: token_count.get(),
+                    block_count_y: 1,
+                    threads_per_block: column_count.min(MAX_THREADS_PER_BLOCK),
+                },
+                &mut [
+                    (&raw mut embedding_rows_pointer).cast(),
+                    (&raw mut embedding_row_count).cast(),
+                    (&raw mut column_count).cast(),
+                    (&raw mut token_ids_pointer).cast(),
+                    (&raw mut gathered_rows_pointer).cast(),
+                ],
+            )
+        })
+    }
+
     fn launch(
         &self,
         kernel: CudaKernel,
@@ -1190,45 +1257,45 @@ impl CudaKernels {
             .iter()
             .find(|&&LoadedKernel { kernel: loaded, .. }| loaded == kernel)
             .ok_or(CudaKernelsError::KernelNotLoaded { kernel })
-            .and_then(
-                |&LoadedKernel {
-                     function,
-                     error_variants:
-                         KernelErrorVariants {
-                             not_launched,
-                             not_completed,
-                             ..
-                         },
-                     ..
-                 }| {
-                    self.device
-                        .make_current()
-                        .map_err(CudaKernelsError::ContextNotMadeCurrent)
-                        .and_then(|()| {
-                            CudaStatus::result_of(
-                                unsafe {
-                                    cu_launch_kernel(
-                                        function,
-                                        block_count_x,
-                                        block_count_y,
-                                        1,
-                                        threads_per_block,
-                                        1,
-                                        1,
-                                        0,
-                                        ptr::null_mut(),
-                                        kernel_parameters.as_mut_ptr(),
-                                        ptr::null_mut(),
-                                    )
-                                },
-                                not_launched,
-                            )
-                        })
-                        .and_then(|()| {
-                            CudaStatus::result_of(unsafe { cu_ctx_synchronize() }, not_completed)
-                        })
-                },
-            )
+            .and_then(|&LoadedKernel { function, .. }| {
+                self.device
+                    .make_current()
+                    .map_err(CudaKernelsError::ContextNotMadeCurrent)
+                    .and_then(|()| {
+                        let status = CudaStatus {
+                            code: unsafe {
+                                cu_launch_kernel(
+                                    function,
+                                    block_count_x,
+                                    block_count_y,
+                                    1,
+                                    threads_per_block,
+                                    1,
+                                    1,
+                                    0,
+                                    ptr::null_mut(),
+                                    kernel_parameters.as_mut_ptr(),
+                                    ptr::null_mut(),
+                                )
+                            },
+                        };
+
+                        status
+                            .is_success()
+                            .then_some(())
+                            .ok_or(CudaKernelsError::KernelNotLaunched { kernel, status })
+                    })
+                    .and_then(|()| {
+                        let status = CudaStatus {
+                            code: unsafe { cu_ctx_synchronize() },
+                        };
+
+                        status
+                            .is_success()
+                            .then_some(())
+                            .ok_or(CudaKernelsError::KernelNotCompleted { kernel, status })
+                    })
+            })
     }
 
     fn launch_attend_heads(
@@ -1479,39 +1546,49 @@ impl CudaKernels {
     }
 
     fn load_kernel(kernel: CudaKernel) -> Result<LoadedKernel, CudaKernelsError> {
-        let error_variants = KernelErrorVariants::of(kernel);
         let mut module: *mut c_void = ptr::null_mut();
+        let load_status = CudaStatus {
+            code: unsafe { cu_module_load_data(&raw mut module, kernel.cubin().as_ptr().cast()) },
+        };
 
-        CudaStatus::result_of(
-            unsafe { cu_module_load_data(&raw mut module, kernel.cubin().as_ptr().cast()) },
-            error_variants.module_not_loaded,
-        )
-        .and_then(|()| {
-            let mut function: *mut c_void = ptr::null_mut();
-
-            CudaStatus::result_of(
-                unsafe {
-                    cu_module_get_function(
-                        &raw mut function,
-                        module,
-                        kernel.function_name().as_ptr(),
-                    )
-                },
-                error_variants.function_not_found,
-            )
-            .map(|()| LoadedKernel {
+        load_status
+            .is_success()
+            .then_some(())
+            .ok_or(CudaKernelsError::KernelModuleNotLoaded {
                 kernel,
-                module,
-                function,
-                error_variants,
+                status: load_status,
             })
-        })
+            .and_then(|()| {
+                let mut function: *mut c_void = ptr::null_mut();
+                let function_status = CudaStatus {
+                    code: unsafe {
+                        cu_module_get_function(
+                            &raw mut function,
+                            module,
+                            kernel.function_name().as_ptr(),
+                        )
+                    },
+                };
+
+                function_status
+                    .is_success()
+                    .then_some(LoadedKernel {
+                        kernel,
+                        module,
+                        function,
+                    })
+                    .ok_or(CudaKernelsError::KernelFunctionNotFound {
+                        kernel,
+                        status: function_status,
+                    })
+            })
     }
 
     fn project_rows(
         &self,
         ProjectionKernel {
             kernel,
+            weight_element_bytes,
             output_element_bytes,
             input_rows_argument,
             weight_argument,
@@ -1558,7 +1635,7 @@ impl CudaKernels {
                         allocation: weight,
                         required_byte_count: checked_region_byte_count(
                             &[output_column_count, input_column_count],
-                            size_of::<u16>(),
+                            weight_element_bytes,
                         ),
                     },
                     BufferRequirement {
@@ -1597,17 +1674,16 @@ impl CudaKernels {
     }
 
     fn unload_kernel(
-        &LoadedKernel {
-            module,
-            error_variants:
-                KernelErrorVariants {
-                    module_not_unloaded,
-                    ..
-                },
-            ..
-        }: &LoadedKernel,
+        &LoadedKernel { kernel, module, .. }: &LoadedKernel,
     ) -> Result<(), CudaKernelsError> {
-        CudaStatus::result_of(unsafe { cu_module_unload(module) }, module_not_unloaded)
+        let status = CudaStatus {
+            code: unsafe { cu_module_unload(module) },
+        };
+
+        status
+            .is_success()
+            .then_some(())
+            .ok_or(CudaKernelsError::KernelModuleNotUnloaded { kernel, status })
     }
 
     const fn whole_warp_threads(column_count: c_uint) -> c_uint {

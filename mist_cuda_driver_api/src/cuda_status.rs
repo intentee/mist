@@ -6,6 +6,11 @@ pub struct CudaStatus {
 }
 
 impl CudaStatus {
+    #[must_use]
+    pub const fn is_success(self) -> bool {
+        self.code == 0
+    }
+
     /// # Errors
     ///
     /// Returns the error that `failure` makes of the status of a driver call that did not succeed.
@@ -13,10 +18,12 @@ impl CudaStatus {
         code: c_uint,
         failure: impl FnOnce(Self) -> TError,
     ) -> Result<(), TError> {
-        if code == 0 {
+        let status = Self { code };
+
+        if status.is_success() {
             Ok(())
         } else {
-            Err(failure(Self { code }))
+            Err(failure(status))
         }
     }
 }

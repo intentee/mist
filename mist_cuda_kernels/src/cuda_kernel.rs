@@ -5,9 +5,11 @@ pub enum CudaKernel {
     AddElements,
     AttendHeads,
     CausalConvolveChannels,
+    F32WeightLogitRows,
     GatedDeltaRuleHeads,
     GatedRmsNormRows,
     GatherEmbeddingRows,
+    GatherF32EmbeddingRows,
     L2NormalizeRows,
     LinearRows,
     LogitRows,
@@ -20,14 +22,16 @@ pub enum CudaKernel {
 
 impl CudaKernel {
     #[must_use]
-    pub const fn all() -> [Self; 14] {
+    pub const fn all() -> [Self; 16] {
         [
             Self::AddElements,
             Self::AttendHeads,
             Self::CausalConvolveChannels,
+            Self::F32WeightLogitRows,
             Self::GatedDeltaRuleHeads,
             Self::GatedRmsNormRows,
             Self::GatherEmbeddingRows,
+            Self::GatherF32EmbeddingRows,
             Self::L2NormalizeRows,
             Self::LinearRows,
             Self::LogitRows,
@@ -59,6 +63,12 @@ impl CudaKernel {
             Self::L2NormalizeRows => {
                 include_bytes!(concat!(env!("OUT_DIR"), "/l2_normalize_rows.cubin"))
             }
+            Self::F32WeightLogitRows => {
+                include_bytes!(concat!(env!("OUT_DIR"), "/f32_weight_logit_rows.cubin"))
+            }
+            Self::GatherF32EmbeddingRows => {
+                include_bytes!(concat!(env!("OUT_DIR"), "/gather_f32_embedding_rows.cubin"))
+            }
             Self::LinearRows => include_bytes!(concat!(env!("OUT_DIR"), "/linear_rows.cubin")),
             Self::LogitRows => include_bytes!(concat!(env!("OUT_DIR"), "/logit_rows.cubin")),
             Self::RmsNormRows => include_bytes!(concat!(env!("OUT_DIR"), "/rms_norm_rows.cubin")),
@@ -85,6 +95,8 @@ impl CudaKernel {
             Self::GatedRmsNormRows => c"gated_rms_norm_rows",
             Self::GatherEmbeddingRows => c"gather_embedding_rows",
             Self::L2NormalizeRows => c"l2_normalize_rows",
+            Self::F32WeightLogitRows => c"f32_weight_logit_rows",
+            Self::GatherF32EmbeddingRows => c"gather_f32_embedding_rows",
             Self::LinearRows => c"linear_rows",
             Self::LogitRows => c"logit_rows",
             Self::RmsNormRows => c"rms_norm_rows",

@@ -4,6 +4,7 @@ use crate::kernel_buffer_argument::KernelBufferArgument;
 #[derive(Clone, Copy, Debug)]
 pub struct ProjectionKernel {
     pub kernel: CudaKernel,
+    pub weight_element_bytes: usize,
     pub output_element_bytes: usize,
     pub input_rows_argument: KernelBufferArgument,
     pub weight_argument: KernelBufferArgument,

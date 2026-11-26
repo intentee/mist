@@ -5,6 +5,7 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::linear_rows_case::LinearRowsCase;
 use mist_cuda_kernels_tests::rounding_error_bound::RoundingErrorBound;
+use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 
 #[test]
@@ -16,6 +17,7 @@ fn logit_rows_match_the_reference_within_their_rounding_bound() {
                 f32::from(u16::try_from(index.wrapping_mul(7919) % 2001).unwrap()) / 1000.0 - 1.0
             })
             .collect(),
+        weight_dtype: &Bf16Dtype,
         weight: (0_u32..1_650_000)
             .map(|index| {
                 f32::from(u16::try_from(index.wrapping_mul(104_729) % 2003).unwrap()) / 2000.0 - 0.5

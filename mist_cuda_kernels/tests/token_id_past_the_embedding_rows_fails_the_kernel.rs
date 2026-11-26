@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_status::CudaStatus;
+use mist_cuda_kernels::cuda_kernel::CudaKernel;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels::gather_embedding_rows::GatherEmbeddingRows;
@@ -30,8 +31,9 @@ fn token_id_past_the_embedding_rows_fails_the_kernel() {
             token_count: NonZeroU32::MIN,
             gathered_rows: &gathered_rows_allocation,
         },),
-        Err(CudaKernelsError::GatherEmbeddingRowsNotCompleted(
-            CudaStatus { code: 719 }
-        ))
+        Err(CudaKernelsError::KernelNotCompleted {
+            kernel: CudaKernel::GatherEmbeddingRows,
+            status: CudaStatus { code: 719 }
+        })
     ));
 }

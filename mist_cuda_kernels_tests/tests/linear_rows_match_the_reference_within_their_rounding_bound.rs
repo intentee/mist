@@ -16,6 +16,7 @@ fn linear_rows_match_the_reference_within_their_rounding_bound() {
                 f32::from(u16::try_from(index.wrapping_mul(7919) % 2001).unwrap()) / 1000.0 - 1.0
             })
             .collect(),
+        weight_dtype: &Bf16Dtype,
         weight: (0_u32..1_650_000)
             .map(|index| {
                 f32::from(u16::try_from(index.wrapping_mul(104_729) % 2003).unwrap()) / 2000.0 - 0.5

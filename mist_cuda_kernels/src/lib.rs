@@ -27,9 +27,9 @@ pub mod gated_rms_norm_rows;
 #[cfg(feature = "cuda")]
 pub mod gather_embedding_rows;
 #[cfg(feature = "cuda")]
-pub mod kernel_buffer_argument;
+mod gather_kernel;
 #[cfg(feature = "cuda")]
-mod kernel_error_variants;
+pub mod kernel_buffer_argument;
 #[cfg(feature = "cuda")]
 pub mod key_value_slots;
 #[cfg(feature = "cuda")]

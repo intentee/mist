@@ -9,10 +9,11 @@ use mist_reference_transformer::dense_matrix::DenseMatrix;
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct LinearRowsCase {
     pub input_rows: Vec<f32>,
     pub weight: Vec<f32>,
+    pub weight_dtype: &'static dyn Dtype,
     pub row_count: NonZeroU32,
     pub input_column_count: NonZeroU32,
     pub output_column_count: NonZeroU32,
@@ -30,7 +31,8 @@ impl LinearRowsCase {
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         let input_rows =
             case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.input_rows))?;
-        let weight = case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.weight))?;
+        let weight =
+            case_device_memory.uploaded(&self.weight_dtype.encode_from_f32(&self.weight))?;
         let output_byte_count = u64::from(self.row_count.get())
             .checked_mul(u64::from(self.output_column_count.get()))
             .and_then(|output_count| output_dtype.checked_storage_bytes(output_count))
@@ -57,7 +59,7 @@ impl LinearRowsCase {
     ///
     /// Returns the [`CudaKernelsTestsError`] of inputs or weights that do not round trip through BF16, or of an input width that does not fit `usize`.
     pub fn reference_output_rows(&self) -> Result<Vec<f64>, CudaKernelsTestsError> {
-        self.bf16_operands()
+        self.rounded_operands()
             .and_then(|[input_rows, weight]| self.output_rows_of(&input_rows, &weight))
     }
 
@@ -65,7 +67,7 @@ impl LinearRowsCase {
     ///
     /// Returns the [`CudaKernelsTestsError`] of inputs or weights that do not round trip through BF16, or of an input width that does not fit `usize`.
     pub fn sums_of_absolute_products(&self) -> Result<Vec<f64>, CudaKernelsTestsError> {
-        self.bf16_operands().and_then(|[input_rows, weight]| {
+        self.rounded_operands().and_then(|[input_rows, weight]| {
             self.output_rows_of(
                 &input_rows
                     .iter()
@@ -76,12 +78,12 @@ impl LinearRowsCase {
         })
     }
 
-    fn bf16_operands(&self) -> Result<[Vec<f64>; 2], CudaKernelsTestsError> {
+    fn rounded_operands(&self) -> Result<[Vec<f64>; 2], CudaKernelsTestsError> {
         Bf16Dtype
             .decode_to_f64(&Bf16Dtype.encode_from_f32(&self.input_rows))
             .and_then(|input_rows| {
-                Bf16Dtype
-                    .decode_to_f64(&Bf16Dtype.encode_from_f32(&self.weight))
+                self.weight_dtype
+                    .decode_to_f64(&self.weight_dtype.encode_from_f32(&self.weight))
                     .map(|weight| [input_rows, weight])
             })
             .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotBf16Multiple)
