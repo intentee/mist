@@ -29,6 +29,7 @@ use crate::output_format::OutputFormat;
 use crate::output_validation::OutputValidation;
 use crate::prepared_generation::PreparedGeneration;
 use crate::token_sampling::TokenSampling;
+use crate::validated_output::ValidatedOutput;
 
 type GatewayError<TBackend, TCompiler> = GenerationGatewayError<
     TBackend,
@@ -54,17 +55,24 @@ where
 {
     /// # Errors
     ///
-    /// Returns [`GenerationGatewayError::OutputNotDecodable`] when the output, without its stop token, cannot be decoded into text and control tokens.
+    /// Returns [`GenerationGatewayError::OutputNotDecodable`] when unvalidated output, without its stop token, cannot be decoded into text and control tokens.
     pub fn decode_output(
         &self,
         generated_tokens: &[GeneratedToken],
         finish_reason: FinishReason,
+        validated_output: ValidatedOutput,
     ) -> Result<Vec<DecodedToken>, GatewayError<TBackend, TCompiler>> {
-        self.decoded_tokens(
-            generated_tokens,
-            finish_reason,
-            IncrementalTextDecoder::push_token_id,
-        )
+        match validated_output {
+            ValidatedOutput::JsonSchema { text_pieces } => Ok(text_pieces
+                .into_iter()
+                .map(|completed_text| DecodedToken::Text { completed_text })
+                .collect()),
+            ValidatedOutput::Unvalidated => self.decoded_tokens(
+                generated_tokens,
+                finish_reason,
+                IncrementalTextDecoder::push_token_id,
+            ),
+        }
     }
 
     /// # Errors
@@ -101,11 +109,12 @@ where
             .await
             .and_then(|finish_reason| {
                 self.validate_output(&generated_tokens, finish_reason, &output_validation)
-                    .map(|()| CompletedGeneration {
+                    .map(|validated_output| CompletedGeneration {
                         generation_id,
                         generated_tokens,
                         grammar_captures,
                         finish_reason,
+                        validated_output,
                     })
             })
     }
@@ -149,19 +158,6 @@ where
             .collect::<Result<Vec<TDecodedToken>, IncrementalTextDecoderError>>()
             .and_then(|decoded_tokens| text_decoder.finish().map(|()| decoded_tokens))
             .map_err(GenerationGatewayError::OutputNotDecodable)
-    }
-
-    fn output_text(
-        &self,
-        generated_tokens: &[GeneratedToken],
-        finish_reason: FinishReason,
-    ) -> Result<String, GatewayError<TBackend, TCompiler>> {
-        self.decoded_tokens(
-            generated_tokens,
-            finish_reason,
-            IncrementalTextDecoder::push_text_token_id,
-        )
-        .map(|text_pieces| text_pieces.concat())
     }
 
     fn output_tokens(
@@ -263,16 +259,21 @@ where
         generated_tokens: &[GeneratedToken],
         finish_reason: FinishReason,
         output_validation: &OutputValidation,
-    ) -> Result<(), GatewayError<TBackend, TCompiler>> {
+    ) -> Result<ValidatedOutput, GatewayError<TBackend, TCompiler>> {
         match output_validation {
             OutputValidation::JsonSchema { validator } => self
-                .output_text(generated_tokens, finish_reason)
-                .and_then(|output_text| {
+                .decoded_tokens(
+                    generated_tokens,
+                    finish_reason,
+                    IncrementalTextDecoder::push_text_token_id,
+                )
+                .and_then(|text_pieces| {
                     validator
-                        .validate(&output_text)
+                        .validate(&text_pieces.concat())
                         .map_err(GenerationGatewayError::OutputViolatesJsonSchema)
+                        .map(|()| ValidatedOutput::JsonSchema { text_pieces })
                 }),
-            OutputValidation::Unvalidated => Ok(()),
+            OutputValidation::Unvalidated => Ok(ValidatedOutput::Unvalidated),
         }
     }
 
