@@ -78,17 +78,6 @@ impl LinearRowsCase {
         })
     }
 
-    fn rounded_operands(&self) -> Result<[Vec<f64>; 2], CudaKernelsTestsError> {
-        Bf16Dtype
-            .decode_to_f64(&Bf16Dtype.encode_from_f32(&self.input_rows))
-            .and_then(|input_rows| {
-                self.weight_dtype
-                    .decode_to_f64(&self.weight_dtype.encode_from_f32(&self.weight))
-                    .map(|weight| [input_rows, weight])
-            })
-            .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotBf16Multiple)
-    }
-
     fn output_rows_of(
         &self,
         input_rows: &[f64],
@@ -104,5 +93,16 @@ impl LinearRowsCase {
                     .flat_map(|row| matrix.multiply_vector(row))
                     .collect()
             })
+    }
+
+    fn rounded_operands(&self) -> Result<[Vec<f64>; 2], CudaKernelsTestsError> {
+        Bf16Dtype
+            .decode_to_f64(&Bf16Dtype.encode_from_f32(&self.input_rows))
+            .and_then(|input_rows| {
+                self.weight_dtype
+                    .decode_to_f64(&self.weight_dtype.encode_from_f32(&self.weight))
+                    .map(|weight| [input_rows, weight])
+            })
+            .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotBf16Multiple)
     }
 }
