@@ -1,5 +1,6 @@
 pub mod arena_array;
 pub mod arena_cursor;
+mod cache_layout_builder;
 pub mod cuda_attention_regions;
 pub mod cuda_attention_weight_regions;
 pub mod cuda_attention_workspace_regions;

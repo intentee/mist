@@ -18,6 +18,8 @@ cuda = [
   "dep:mist_cuda_kernels",
   "dep:mist_cuda_kernels_tests",
   "dep:mist_decoder_layout",
+  "dep:mist_device_profile",
+  "dep:mist_device_profile_rtx_5090",
   "dep:mist_dtype_bf16",
   "dep:mist_model_architecture",
   "dep:mist_model_architecture_qwen3",
@@ -43,6 +45,8 @@ mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
 mist_cuda_kernels_tests = { workspace = true, optional = true }
 mist_decoder_layout = { workspace = true, optional = true }
+mist_device_profile = { workspace = true, optional = true }
+mist_device_profile_rtx_5090 = { workspace = true, optional = true }
 mist_dtype_bf16 = { workspace = true, optional = true }
 mist_model_architecture = { workspace = true, optional = true }
 mist_model_architecture_qwen3 = { workspace = true, optional = true }
@@ -57,7 +61,6 @@ mist_synthetic_safetensors_shard = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [dev-dependencies]
-mist_device_profile_rtx_5090 = { workspace = true }
 mist_dtype_f32 = { workspace = true }
 mist_model_variant = { workspace = true }
 mist_model_variant_qwen3_5_0_8b = { workspace = true }

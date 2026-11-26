@@ -29,6 +29,8 @@ mod readout_kind;
 #[cfg(feature = "cuda")]
 mod readout_request;
 #[cfg(feature = "cuda")]
+pub mod reserved_cuda_backend;
+#[cfg(feature = "cuda")]
 mod round_batch;
 #[cfg(feature = "cuda")]
 mod round_batch_builder;

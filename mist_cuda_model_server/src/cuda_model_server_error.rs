@@ -22,8 +22,8 @@ use mist_tokenizer_json::tokenizer_json_error::TokenizerJsonError;
 pub enum CudaModelServerError {
     #[error("the tokenizer lacks a marker that splits chat output")]
     ChatOutputMarkersNotInVocabulary(#[source] ChatOutputError),
-    #[error("the CUDA backend profile of the model cannot be computed")]
-    BackendProfileNotComputable(#[source] CudaBackendError),
+    #[error("the device memory of the CUDA backend cannot be reserved")]
+    BackendMemoryNotReserved(#[source] CudaBackendError),
     #[error("the CUDA backend cannot load the model")]
     BackendNotLoadable(#[source] CudaBackendError),
     #[error("the model does not fit the device")]

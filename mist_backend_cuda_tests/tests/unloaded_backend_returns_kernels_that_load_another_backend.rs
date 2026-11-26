@@ -1,8 +1,11 @@
 use mist_backend::backend::Backend;
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
+use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
+use mist_device_profile::device_profile::DeviceProfile;
+use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
@@ -19,10 +22,19 @@ fn unloaded_backend_returns_kernels_that_load_another_backend() {
     )
     .unwrap();
 
+    let weights = CudaModelWeights::of_architecture(&architecture, vec![shard.path]).unwrap();
+    let reserved_backend = ReservedCudaBackend::reserve(
+        backend.unload().unwrap(),
+        &weights,
+        Rtx5090.memory_budget_bytes(),
+        128,
+    )
+    .unwrap();
+
     assert_eq!(
         CudaBackend::load(
-            backend.unload().unwrap(),
-            &CudaModelWeights::of_architecture(&architecture, vec![shard.path]).unwrap(),
+            reserved_backend,
+            &weights,
             &CapacityPlan {
                 bytes_per_kv_page: 8192,
                 kv_page_count: 8,

@@ -1,6 +1,7 @@
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
 
+use crate::cache_layout_builder::CacheLayoutBuilder;
 use crate::cuda_attention_regions::CudaAttentionRegions;
 use crate::cuda_cache_capacity::CudaCacheCapacity;
 use crate::cuda_embedding_regions::CudaEmbeddingRegions;
@@ -18,10 +19,13 @@ use crate::memory_layout_builder::MemoryLayoutBuilder;
 use crate::weight_upload::WeightUpload;
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct CudaMemoryLayout {
+pub struct CudaMemoryLayout<
+    TKeyValueCache = CudaKeyValueRegions,
+    TRecurrentStateCache = CudaRecurrentStateRegions,
+> {
     pub embedding: CudaEmbeddingRegions,
     pub attention: CudaAttentionRegions,
-    pub layers: Vec<CudaLayerRegions>,
+    pub layers: Vec<CudaLayerRegions<TKeyValueCache, TRecurrentStateCache>>,
     pub final_norm: CudaRmsNormRegions,
     pub lm_head: CudaLmHeadRegion,
     pub weight_uploads: Vec<WeightUpload>,
@@ -30,59 +34,16 @@ pub struct CudaMemoryLayout {
     pub end_device_pointer: u64,
 }
 
-impl CudaMemoryLayout {
+impl CudaMemoryLayout<(), ()> {
     /// # Errors
     ///
     /// Returns the [`CudaMemoryLayoutError`] of a decoder whose widths disagree with its heads, or whose regions overflow.
-    pub fn new(
+    pub fn fixed(
         decoder_layout: &DecoderLayout,
         step_capacity: CudaStepCapacity,
-        cache_capacity: CudaCacheCapacity,
         base_device_pointer: u64,
     ) -> Result<Self, CudaMemoryLayoutError> {
-        Self::laid_out(
-            decoder_layout,
-            step_capacity,
-            CudaCacheCapacity {
-                kv_page_count: 0,
-                state_slot_count: 0,
-                ..cache_capacity
-            },
-            base_device_pointer,
-            base_device_pointer,
-        )
-        .and_then(
-            |Self {
-                 fixed_byte_count, ..
-             }| {
-                base_device_pointer
-                    .checked_add(fixed_byte_count)
-                    .ok_or(CudaMemoryLayoutError::ArenaByteCountOverflow)
-            },
-        )
-        .and_then(|cache_start_device_pointer| {
-            Self::laid_out(
-                decoder_layout,
-                step_capacity,
-                cache_capacity,
-                base_device_pointer,
-                cache_start_device_pointer,
-            )
-        })
-    }
-
-    fn laid_out(
-        decoder_layout: &DecoderLayout,
-        step_capacity: CudaStepCapacity,
-        cache_capacity: CudaCacheCapacity,
-        base_device_pointer: u64,
-        cache_start_device_pointer: u64,
-    ) -> Result<Self, CudaMemoryLayoutError> {
-        let mut builder = MemoryLayoutBuilder::starting_at(
-            base_device_pointer,
-            cache_start_device_pointer,
-            cache_capacity,
-        );
+        let mut builder = MemoryLayoutBuilder::starting_at(base_device_pointer);
         let DecoderLayout {
             embedding,
             attention,
@@ -104,7 +65,6 @@ impl CudaMemoryLayout {
             |FinishedMemoryLayout {
                  weight_uploads,
                  fixed_end_device_pointer,
-                 cache_end_device_pointer,
              }| Self {
                 embedding: embedding_regions,
                 attention: attention_regions,
@@ -114,9 +74,63 @@ impl CudaMemoryLayout {
                 weight_uploads,
                 workspace,
                 fixed_byte_count: fixed_end_device_pointer.saturating_sub(base_device_pointer),
-                end_device_pointer: fixed_end_device_pointer.max(cache_end_device_pointer),
+                end_device_pointer: fixed_end_device_pointer,
             },
         )
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaMemoryLayoutError`] of caches whose regions overflow.
+    pub fn with_caches(
+        self,
+        cache_capacity: CudaCacheCapacity,
+    ) -> Result<CudaMemoryLayout, CudaMemoryLayoutError> {
+        let Self {
+            embedding,
+            attention,
+            layers,
+            final_norm,
+            lm_head,
+            weight_uploads,
+            workspace,
+            fixed_byte_count,
+            end_device_pointer,
+        } = self;
+        let mut cache_builder = CacheLayoutBuilder::starting_at(end_device_pointer, cache_capacity);
+        let layers = layers
+            .into_iter()
+            .map(|layer| cache_builder.layer_regions(layer, &attention.layout.heads))
+            .collect();
+
+        cache_builder
+            .end_device_pointer()
+            .map(|end_device_pointer| CudaMemoryLayout {
+                embedding,
+                attention,
+                layers,
+                final_norm,
+                lm_head,
+                weight_uploads,
+                workspace,
+                fixed_byte_count,
+                end_device_pointer,
+            })
+    }
+}
+
+impl CudaMemoryLayout {
+    /// # Errors
+    ///
+    /// Returns the [`CudaMemoryLayoutError`] of a decoder whose widths disagree with its heads, or whose regions overflow.
+    pub fn new(
+        decoder_layout: &DecoderLayout,
+        step_capacity: CudaStepCapacity,
+        cache_capacity: CudaCacheCapacity,
+        base_device_pointer: u64,
+    ) -> Result<Self, CudaMemoryLayoutError> {
+        CudaMemoryLayout::fixed(decoder_layout, step_capacity, base_device_pointer)
+            .and_then(|fixed_layout| fixed_layout.with_caches(cache_capacity))
     }
 
     #[must_use]

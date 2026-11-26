@@ -23,13 +23,8 @@ pub enum CudaBackendError {
     ArenaNotFreed(#[source] CudaDriverError),
     #[error("the byte count of the device arena does not fit usize")]
     ArenaByteCountExceedsUsize(#[source] TryFromIntError),
-    #[error(
-        "the memory laid out at the arena's device pointer ends {laid_out_byte_count} bytes past it, not the {arena_byte_count} bytes measured"
-    )]
-    ArenaLayoutDependsOnItsDevicePointer {
-        arena_byte_count: u64,
-        laid_out_byte_count: u64,
-    },
+    #[error("the byte count of the device arena does not fit 64 bits")]
+    ArenaByteCountExceedsU64(#[source] TryFromIntError),
     #[error(
         "the cache laid out for the capacity plan takes {laid_out_byte_count} bytes, not the {planned_byte_count} bytes the plan reserves"
     )]
@@ -107,6 +102,13 @@ pub enum CudaBackendError {
     PageTableCapacityExceedsU32 {
         max_kv_pages_per_sequence: u64,
         batch_row_capacity: u32,
+    },
+    #[error(
+        "the memory laid out for the capacity plan takes {laid_out_byte_count} bytes, past the {reserved_byte_count} bytes reserved"
+    )]
+    MemoryPastReservation {
+        laid_out_byte_count: u64,
+        reserved_byte_count: u64,
     },
     #[error("the memory footprint of the model cannot be computed")]
     MemoryFootprintNotComputable(#[source] ModelMemoryFootprintError),
