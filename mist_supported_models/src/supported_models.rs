@@ -10,7 +10,7 @@ use crate::supported_models_error::SupportedModelsError;
 
 #[derive(Debug)]
 pub struct SupportedModels {
-    models: Vec<SupportedModel>,
+    pub models: Vec<SupportedModel>,
 }
 
 impl Default for SupportedModels {

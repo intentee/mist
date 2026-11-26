@@ -102,6 +102,11 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
     }
 
     #[must_use]
+    pub fn into_backend(self) -> TBackend {
+        self.backend
+    }
+
+    #[must_use]
     pub fn occupancy(&self) -> EngineOccupancy {
         let admitted_decisions = self
             .admitted_sequences

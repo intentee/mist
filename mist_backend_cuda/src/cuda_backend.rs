@@ -159,6 +159,18 @@ impl CudaBackend {
 
     /// # Errors
     ///
+    /// Returns the [`CudaBackendError`] of an arena the device does not free, of kernels that cannot be unloaded, or of a device that cannot be closed.
+    pub fn close(self) -> Result<(), CudaBackendError> {
+        self.unload().and_then(|kernels| {
+            kernels
+                .unload()
+                .map_err(CudaBackendError::KernelsNotUnloaded)
+                .and_then(|device| device.close().map_err(CudaBackendError::DeviceNotClosed))
+        })
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`CudaBackendError`] of an arena the device does not free.
     pub fn unload(self) -> Result<CudaKernels, CudaBackendError> {
         let Self { kernels, arena, .. } = self;

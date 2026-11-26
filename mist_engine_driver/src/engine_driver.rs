@@ -17,7 +17,7 @@ use crate::engine_warmup::EngineWarmup;
 
 pub struct EngineDriver<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint> {
     engine_client: EngineClient<TBackend, TTokenConstraint>,
-    engine_thread: JoinHandle<Result<(), EngineDriverError<TBackend>>>,
+    engine_thread: JoinHandle<Result<TBackend, EngineDriverError<TBackend>>>,
 }
 
 impl<TBackend, TTokenConstraint> EngineDriver<TBackend, TTokenConstraint>
@@ -62,7 +62,7 @@ where
     /// # Errors
     ///
     /// Returns [`EngineDriverError::InferenceEngineFailed`] when the engine stopped on a failure, or [`EngineDriverError::ThreadPanicked`] when its thread panicked.
-    pub fn shutdown(self) -> Result<(), EngineDriverError<TBackend>> {
+    pub fn shutdown(self) -> Result<TBackend, EngineDriverError<TBackend>> {
         let Self {
             engine_client,
             engine_thread,

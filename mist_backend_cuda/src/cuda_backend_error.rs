@@ -53,6 +53,8 @@ pub enum CudaBackendError {
     DecoderLayoutNotDerivable,
     #[error("the device memory of the backend cannot be laid out")]
     DeviceMemoryNotLaidOut(#[source] CudaMemoryLayoutError),
+    #[error("the device of the backend cannot be closed")]
+    DeviceNotClosed(#[source] CudaDriverError),
     #[error("a region of the device arena cannot be addressed")]
     DeviceRegionNotAddressable(#[source] CudaDeviceRegionError),
     #[error("{rows} rows of {columns} elements exceed 32-bit element counts")]

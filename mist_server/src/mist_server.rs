@@ -27,7 +27,7 @@ where
         self,
         listener: TcpListener,
         shutdown_signal: impl Future<Output = ()> + Send + 'static,
-    ) -> Result<(), MistServerError<TBackend>> {
+    ) -> Result<TBackend, MistServerError<TBackend>> {
         let Self {
             engine_driver,
             router,

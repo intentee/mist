@@ -1531,6 +1531,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "inventory"
+version = "0.3.25"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6928282826c822ad91bf1c9a1cb90a30ba1c26770749929b4656cd6be829cd7c"
+dependencies = [
+ "rustversion",
+]
+
+[[package]]
 name = "ipnet"
 version = "2.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1866,14 +1875,11 @@ dependencies = [
  "clap",
  "futures-util",
  "mist_backend_cuda",
+ "mist_checkpoint_file_paths",
  "mist_cuda_model_server",
  "mist_cuda_serving_device",
  "mist_huggingface_download",
  "mist_model_variant",
- "mist_model_variant_clef_flash",
- "mist_model_variant_decision2_eos_0_8b",
- "mist_model_variant_decision2_kai_0_6b",
- "mist_model_variant_kev_0_8b",
  "mist_model_variant_qwen3_5_0_8b",
  "mist_server",
  "mist_supported_devices",
@@ -1978,7 +1984,6 @@ name = "mist_chat_prompt"
 version = "0.1.0"
 dependencies = [
  "mist_tokenizer",
- "mist_tokenizer_tests",
  "mist_tool_call",
  "thiserror",
 ]
@@ -1988,9 +1993,20 @@ name = "mist_chat_prompt_qwen3_5"
 version = "0.1.0"
 dependencies = [
  "mist_chat_prompt",
- "mist_tokenizer_tests",
  "mist_tool_call",
  "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_checkpoint_file_paths"
+version = "0.1.0"
+dependencies = [
+ "mist_huggingface_cache_lookup",
+ "mist_huggingface_checkpoint_pin",
+ "mist_huggingface_download",
+ "mist_huggingface_hub_client",
+ "mist_model_variant_qwen3_5_0_8b_tests",
  "thiserror",
 ]
 
@@ -2078,6 +2094,7 @@ dependencies = [
  "mist_backend",
  "mist_backend_cuda",
  "mist_chat_prompt_qwen3_5",
+ "mist_checkpoint_file_paths",
  "mist_cuda_kernels",
  "mist_decision",
  "mist_decision_clef",
@@ -2093,9 +2110,7 @@ dependencies = [
  "mist_http_native_decision",
  "mist_http_native_generation",
  "mist_http_openai",
- "mist_huggingface_cache_lookup",
  "mist_huggingface_checkpoint_pin",
- "mist_huggingface_hub_client",
  "mist_inference_engine",
  "mist_model_variant",
  "mist_server",
@@ -2114,18 +2129,13 @@ version = "0.1.0"
 dependencies = [
  "mist_backend_cuda",
  "mist_backend_cuda_tests",
+ "mist_checkpoint_file_paths",
  "mist_cuda_model_server",
  "mist_cuda_serving_device",
  "mist_decision_clef_tests",
  "mist_http_test_client",
- "mist_huggingface_cache_lookup",
- "mist_huggingface_cache_lookup_tests",
  "mist_huggingface_checkpoint_pin",
  "mist_model_architecture_qwen3_5",
- "mist_model_variant",
- "mist_model_variant_decision2_eos_0_8b",
- "mist_model_variant_decision2_kai_0_6b",
- "mist_model_variant_kev_0_8b",
  "mist_model_variant_qwen3_5_0_8b",
  "mist_server",
  "mist_supported_devices",
@@ -2187,15 +2197,12 @@ dependencies = [
  "mist_decision_tests",
  "mist_dtype_f32",
  "mist_engine_driver_tests",
- "mist_huggingface_cache_lookup_tests",
  "mist_huggingface_checkpoint_pin",
  "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
  "mist_model_architecture_qwen3_5_tests",
  "mist_model_variant",
- "mist_model_variant_clef_flash",
  "mist_reference_model_qwen3_5",
- "mist_safetensors_checkpoint",
  "mist_safetensors_checkpoint_tests",
  "mist_serving_capacity_plan_tests",
  "mist_synthetic_safetensors_shard",
@@ -2234,11 +2241,6 @@ dependencies = [
  "mist_decision_tests",
  "mist_dtype_f32",
  "mist_engine_driver_tests",
- "mist_huggingface_cache_lookup_tests",
- "mist_huggingface_checkpoint_pin",
- "mist_model_variant_decision2_eos_0_8b",
- "mist_model_variant_decision2_kai_0_6b",
- "mist_safetensors_checkpoint",
  "mist_safetensors_checkpoint_tests",
  "mist_synthetic_safetensors_shard",
  "mist_token_byte_table_tests",
@@ -2315,14 +2317,11 @@ dependencies = [
  "mist_decoder_layout",
  "mist_dtype_f32",
  "mist_engine_driver_tests",
- "mist_huggingface_cache_lookup_tests",
- "mist_huggingface_checkpoint_pin",
  "mist_lora_adapter",
  "mist_model_architecture_qwen3_5",
  "mist_model_architecture_qwen3_5_tests",
  "mist_model_variant_kev_0_8b",
  "mist_reference_model_qwen3_5",
- "mist_safetensors_checkpoint",
  "mist_safetensors_checkpoint_tests",
  "mist_serving_capacity_plan_tests",
  "mist_synthetic_safetensors_shard",
@@ -2354,9 +2353,6 @@ dependencies = [
  "mist_decision_rows",
  "mist_decision_tests",
  "mist_engine_driver_tests",
- "mist_huggingface_cache_lookup_tests",
- "mist_huggingface_checkpoint_pin",
- "mist_model_variant_kev_0_8b",
  "mist_token_byte_table_tests",
  "mist_tokenizer",
  "mist_written_temporary_file",
@@ -2669,16 +2665,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mist_huggingface_cache_lookup_tests"
-version = "0.1.0"
-dependencies = [
- "mist_huggingface_cache_lookup",
- "mist_huggingface_checkpoint_pin",
- "mist_model_variant_qwen3_5_0_8b",
- "thiserror",
-]
-
-[[package]]
 name = "mist_huggingface_checkpoint_pin"
 version = "0.1.0"
 
@@ -2817,6 +2803,58 @@ dependencies = [
  "mist_model_architecture_qwen3_5_tests",
  "mist_model_variant",
  "mist_model_variant_qwen3_5_0_8b",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_model_trials"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "inventory",
+ "mist",
+ "mist_chat_prompt",
+ "mist_chat_prompt_qwen3_5",
+ "mist_checkpoint_file_paths",
+ "mist_cuda_model_server_tests",
+ "mist_decision",
+ "mist_decision_clef",
+ "mist_decision_clef_tests",
+ "mist_decision_decision2",
+ "mist_decision_kev",
+ "mist_decision_openjev",
+ "mist_error_chain_message",
+ "mist_http_test_client",
+ "mist_huggingface_checkpoint_pin",
+ "mist_huggingface_download",
+ "mist_huggingface_hub_client",
+ "mist_model_trials_macros",
+ "mist_model_variant",
+ "mist_model_variant_clef_flash",
+ "mist_model_variant_decision2_eos_0_8b",
+ "mist_model_variant_decision2_kai_0_6b",
+ "mist_model_variant_kev_0_8b",
+ "mist_model_variant_qwen3_5_0_8b",
+ "mist_safetensors_checkpoint",
+ "mist_supported_models",
+ "mist_tensor_schema",
+ "mist_token_byte_table",
+ "mist_token_constraint",
+ "mist_token_constraint_llguidance",
+ "mist_tokenizer",
+ "mist_tool_call",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "mist_model_trials_macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
  "thiserror",
 ]
 
@@ -2979,11 +3017,8 @@ dependencies = [
 name = "mist_safetensors_checkpoint_tests"
 version = "0.1.0"
 dependencies = [
- "mist_huggingface_cache_lookup_tests",
- "mist_huggingface_checkpoint_pin",
  "mist_model_architecture_qwen3_5",
  "mist_model_architecture_qwen3_5_tests",
- "mist_model_variant",
  "mist_model_variant_qwen3_5_0_8b",
  "mist_safetensors_checkpoint",
  "mist_synthetic_safetensors_shard",
@@ -3116,8 +3151,6 @@ name = "mist_token_byte_table"
 version = "0.1.0"
 dependencies = [
  "llguidance",
- "mist_huggingface_cache_lookup_tests",
- "mist_huggingface_checkpoint_pin",
  "mist_token_constraint",
  "serde",
  "serde_json",
@@ -3156,8 +3189,6 @@ dependencies = [
 name = "mist_token_constraint_llguidance_tests"
 version = "0.1.0"
 dependencies = [
- "mist_huggingface_cache_lookup_tests",
- "mist_huggingface_checkpoint_pin",
  "mist_token_byte_table",
  "mist_token_constraint",
  "mist_token_constraint_llguidance",
@@ -3193,21 +3224,9 @@ dependencies = [
 name = "mist_tokenizer"
 version = "0.1.0"
 dependencies = [
+ "mist_token_byte_table_tests",
  "thiserror",
  "tokenizers",
-]
-
-[[package]]
-name = "mist_tokenizer_tests"
-version = "0.1.0"
-dependencies = [
- "mist_huggingface_cache_lookup_tests",
- "mist_huggingface_checkpoint_pin",
- "mist_model_variant",
- "mist_model_variant_qwen3_5_0_8b",
- "mist_token_byte_table_tests",
- "mist_tokenizer",
- "thiserror",
 ]
 
 [[package]]

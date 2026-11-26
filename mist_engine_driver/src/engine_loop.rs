@@ -35,14 +35,14 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
     pub fn run(
         mut self,
         engine_warmup: EngineWarmup<TTokenConstraint>,
-    ) -> Result<(), EngineDriverError<TBackend>> {
+    ) -> Result<TBackend, EngineDriverError<TBackend>> {
         let outcome = self
             .warm_up(engine_warmup)
             .and_then(|()| self.serve_commands());
 
         self.readiness.send_replace(EngineReadiness::Stopped);
 
-        outcome
+        outcome.map(|()| self.engine.into_backend())
     }
 
     fn handle_command(&mut self, command: EngineCommand<TBackend, TTokenConstraint>) {

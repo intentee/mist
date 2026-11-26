@@ -251,12 +251,13 @@ impl ClefJointHead {
                     .collect()
             })
             .collect();
+        let projected_global = self.global_projection.apply(global);
         let fields: Vec<Vec<f64>> = question_vectors
             .iter()
             .zip(questions)
             .zip(&routed_options_per_question)
             .map(|((vectors, ClefQuestionSpans { kind, .. }), routed)| {
-                self.initial_field(vectors, *kind, routed, global)
+                self.initial_field(vectors, *kind, routed, &projected_global)
             })
             .collect();
 
@@ -276,7 +277,7 @@ impl ClefJointHead {
         ClefQuestionVectors { question, .. }: &ClefQuestionVectors,
         kind: ClefQuestionKind,
         routed_options: &[Vec<f64>],
-        global: &[f64],
+        projected_global: &[f64],
     ) -> Vec<f64> {
         let base_field = self.question_projection.apply(question);
         let routing_weights = softmax(
@@ -302,7 +303,7 @@ impl ClefJointHead {
                     &base_field,
                     &self.option_summary_norm.normalize(&option_summary),
                 ),
-                &self.global_projection.apply(global),
+                projected_global,
             ),
             self.question_kind_embeddings.embedding(kind),
         )

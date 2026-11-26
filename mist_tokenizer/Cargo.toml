@@ -12,5 +12,8 @@ doctest = false
 thiserror = { workspace = true }
 tokenizers = { workspace = true }
 
+[dev-dependencies]
+mist_token_byte_table_tests = { workspace = true }
+
 [lints]
 workspace = true

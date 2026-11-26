@@ -1,8 +1,8 @@
 use serde_json::Value;
 use serde_json::json;
 
-use mist_cuda_model_server::checkpoint_file_path::CheckpointFilePath;
-use mist_cuda_model_server::checkpoint_file_paths::CheckpointFilePaths;
+use mist_checkpoint_file_paths::checkpoint_file_path::CheckpointFilePath;
+use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
 use mist_cuda_model_server_tests::served_model::ServedModel;
 use mist_cuda_model_server_tests::tiny_cuda_clef::tiny_cuda_clef;
 use mist_decision_clef_tests::tiny_clef_checkpoint::TinyClefCheckpoint;

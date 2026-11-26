@@ -40,39 +40,3 @@ impl ChatPrompt {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use mist_tokenizer_tests::cached_qwen3_5_0_8b_tokenizer::cached_qwen3_5_0_8b_tokenizer;
-
-    use super::ChatPrompt;
-    use crate::chat_marker::ChatMarker;
-
-    #[test]
-    fn marker_encodes_to_its_single_vocabulary_id() {
-        let mut prompt = ChatPrompt::default();
-
-        prompt.push_marker(ChatMarker::MessageStart);
-
-        assert_eq!(
-            prompt
-                .encode(&cached_qwen3_5_0_8b_tokenizer().unwrap())
-                .unwrap(),
-            [248_045]
-        );
-    }
-
-    #[test]
-    fn adjacent_text_pushes_encode_as_one_text() {
-        let tokenizer = cached_qwen3_5_0_8b_tokenizer().unwrap();
-        let mut prompt = ChatPrompt::default();
-
-        prompt.push_text("\n");
-        prompt.push_text("\n");
-
-        assert_eq!(
-            prompt.encode(&tokenizer).unwrap(),
-            tokenizer.encode("\n\n").unwrap()
-        );
-    }
-}

@@ -6,5 +6,5 @@ async fn idle_driver_shuts_down_cleanly() {
 
     driver.client().until_ready().await;
 
-    assert!(matches!(driver.shutdown(), Ok(())));
+    assert!(matches!(driver.shutdown(), Ok(_backend)));
 }

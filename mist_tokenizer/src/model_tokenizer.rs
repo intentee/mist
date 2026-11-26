@@ -120,6 +120,8 @@ impl ModelTokenizer {
 mod tests {
     use std::path::Path;
 
+    use mist_token_byte_table_tests::tiny_tokenizer_path::tiny_tokenizer_path;
+
     use super::ModelTokenizer;
     use crate::tokenizer_error::TokenizerError;
 
@@ -128,6 +130,16 @@ mod tests {
         assert!(matches!(
             ModelTokenizer::open(Path::new("/nonexistent/tokenizer.json")),
             Err(TokenizerError::TokenizerUnloadable { .. })
+        ));
+    }
+
+    #[test]
+    fn text_the_vocabulary_cannot_represent_is_rejected() {
+        assert!(matches!(
+            ModelTokenizer::open(&tiny_tokenizer_path())
+                .unwrap()
+                .encode("a<b"),
+            Err(TokenizerError::TextNotRepresentable { text }) if text == "a<b"
         ));
     }
 }

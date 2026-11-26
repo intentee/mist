@@ -23,9 +23,6 @@ thiserror = { workspace = true }
 [dev-dependencies]
 mist_decision_rows = { workspace = true }
 mist_decision_tests = { workspace = true }
-mist_huggingface_cache_lookup_tests = { workspace = true }
-mist_huggingface_checkpoint_pin = { workspace = true }
-mist_model_variant_kev_0_8b = { workspace = true }
 
 [[test]]
 name = "mist_decision_openjev_tests"

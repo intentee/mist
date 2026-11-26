@@ -17,8 +17,6 @@ mist_token_constraint_llguidance = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
-mist_huggingface_cache_lookup_tests = { workspace = true }
-mist_huggingface_checkpoint_pin = { workspace = true }
 serde_json = { workspace = true }
 
 [[test]]

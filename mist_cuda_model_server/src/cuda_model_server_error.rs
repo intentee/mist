@@ -4,13 +4,12 @@ use thiserror::Error;
 
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
+use mist_checkpoint_file_paths::checkpoint_file_paths_error::CheckpointFilePathsError;
 use mist_decision_clef::clef_error::ClefError;
 use mist_decision_decision2::decision2_error::Decision2Error;
 use mist_decision_kev::kev_error::KevError;
 use mist_engine_client::engine_readiness::EngineReadiness;
 use mist_engine_driver::engine_driver_error::EngineDriverError;
-use mist_huggingface_cache_lookup::huggingface_cache_lookup_error::HuggingFaceCacheLookupError;
-use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_inference_engine::inference_engine_error::InferenceEngineError;
 use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
 use mist_token_byte_table::token_byte_table_error::TokenByteTableError;
@@ -25,13 +24,8 @@ pub enum CudaModelServerError {
     BackendNotLoadable(#[source] CudaBackendError),
     #[error("the model does not fit the device")]
     CapacityPlanNotFitting(#[source] CapacityPlanError),
-    #[error("the checkpoint of the model is not in the Hugging Face cache; run `mist fetch` first")]
-    CheckpointNotCached(#[source] HuggingFaceCacheLookupError),
-    #[error("the checkpoint holds {file_count} files of role {role:?}, not exactly one")]
-    CheckpointRoleNotExactlyOneFile {
-        role: CheckpointFileRole,
-        file_count: usize,
-    },
+    #[error("a checkpoint file role the server reads is not held by exactly one file")]
+    CheckpointRoleNotExactlyOneFile(#[source] CheckpointFilePathsError),
     #[error("the Clef decision codec cannot be read from the checkpoint")]
     ClefCodecNotReadable(#[source] ClefError),
     #[error("the Decision-2.0 decision codec cannot be read from the checkpoint")]

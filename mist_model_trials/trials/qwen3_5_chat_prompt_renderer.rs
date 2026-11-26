@@ -1,0 +1,220 @@
+use serde_json::Map;
+use serde_json::Value;
+use serde_json::json;
+
+use mist_chat_prompt::chat_message::ChatMessage;
+use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
+use mist_chat_prompt::thinking_mode::ThinkingMode;
+use mist_chat_prompt_qwen3_5::qwen3_5_chat_prompt_renderer::Qwen3_5ChatPromptRenderer;
+use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
+use mist_model_trials_macros::model_trial;
+use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
+use mist_tokenizer::model_tokenizer::ModelTokenizer;
+use mist_tool_call::tool_call::ToolCall;
+use mist_tool_call::tool_declaration::ToolDeclaration;
+
+fn assert_decoded_prompt(
+    tokenizer: &ModelTokenizer,
+    messages: &[ChatMessage],
+    tool_declarations: &[ToolDeclaration],
+    thinking_mode: ThinkingMode,
+    expected_prompt: &str,
+) {
+    let decoded_prompt = Qwen3_5ChatPromptRenderer
+        .render_with_generation_prompt(messages, tool_declarations, thinking_mode)
+        .map(|prompt| {
+            prompt
+                .encode(tokenizer)
+                .map(|token_ids| tokenizer.decode(&token_ids))
+        });
+
+    assert!(
+        matches!(&decoded_prompt, Ok(Ok(Ok(decoded))) if decoded == expected_prompt),
+        "{decoded_prompt:?}"
+    );
+}
+
+fn assistant(content: &str, reasoning: &str) -> ChatMessage {
+    ChatMessage::Assistant {
+        content: content.to_owned(),
+        reasoning: reasoning.to_owned(),
+        tool_calls: Vec::new(),
+    }
+}
+
+fn city_arguments(city: &str) -> Map<String, Value> {
+    let mut arguments = Map::new();
+
+    arguments.insert("city".to_owned(), Value::from(city));
+
+    arguments
+}
+
+fn system(content: &str) -> ChatMessage {
+    ChatMessage::System {
+        content: content.to_owned(),
+    }
+}
+
+fn tool_response(content: &str) -> ChatMessage {
+    ChatMessage::ToolResponse {
+        content: content.to_owned(),
+    }
+}
+
+fn user(content: &str) -> ChatMessage {
+    ChatMessage::User {
+        content: content.to_owned(),
+    }
+}
+
+fn weather_tool_call(arguments: Map<String, Value>) -> ToolCall {
+    ToolCall {
+        name: "get_weather".to_owned(),
+        arguments,
+    }
+}
+
+fn weather_tool_declaration() -> ToolDeclaration {
+    ToolDeclaration {
+        name: "get_weather".to_owned(),
+        description: Some("Weather of a city.".to_owned()),
+        parameters_schema: json!({"type": "object", "properties": {"city": {"type": "string"}}}),
+    }
+}
+
+#[model_trial(models = [Qwen3_5_0_8b], fixture = Checkpoint)]
+fn consecutive_tool_calls_are_separated_by_a_newline(
+    ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
+) {
+    assert_decoded_prompt(
+        tokenizer,
+        &[
+            user("Weather?"),
+            ChatMessage::Assistant {
+                content: String::new(),
+                reasoning: String::new(),
+                tool_calls: vec![
+                    weather_tool_call(city_arguments("Paris")),
+                    weather_tool_call(city_arguments("Rome")),
+                ],
+            },
+        ],
+        &[],
+        ThinkingMode::Disabled,
+        "<|im_start|>user\nWeather?<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>\n<tool_call>\n<function=get_weather>\n<parameter=city>\nRome\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+    );
+}
+
+#[model_trial(models = [Qwen3_5_0_8b], fixture = Checkpoint)]
+fn consecutive_tool_responses_share_one_user_turn(
+    ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
+) {
+    assert_decoded_prompt(
+        tokenizer,
+        &[
+            user("Weather?"),
+            assistant("", "Ask both tools."),
+            tool_response("Sunny"),
+            tool_response("Warm"),
+            assistant("Sunny and warm.", "Both answered."),
+            tool_response("Logged"),
+        ],
+        &[],
+        ThinkingMode::Enabled,
+        "<|im_start|>user\nWeather?<|im_end|>\n<|im_start|>assistant\n<think>\nAsk both tools.\n</think>\n\n<|im_end|>\n<|im_start|>user\n<tool_response>\nSunny\n</tool_response>\n<tool_response>\nWarm\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\nBoth answered.\n</think>\n\nSunny and warm.<|im_end|>\n<|im_start|>user\n<tool_response>\nLogged\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+    );
+}
+
+#[model_trial(models = [Qwen3_5_0_8b], fixture = Checkpoint)]
+fn enabled_thinking_leaves_the_think_block_open(
+    ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
+) {
+    assert_decoded_prompt(
+        tokenizer,
+        &[user("Hello")],
+        &[],
+        ThinkingMode::Enabled,
+        "<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>\n",
+    );
+}
+
+#[model_trial(models = [Qwen3_5_0_8b], fixture = Checkpoint)]
+fn message_text_is_rendered_verbatim(
+    ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
+) {
+    assert_decoded_prompt(
+        tokenizer,
+        &[user(" Hello \n")],
+        &[],
+        ThinkingMode::Disabled,
+        "<|im_start|>user\n Hello \n<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+    );
+}
+
+#[model_trial(models = [Qwen3_5_0_8b], fixture = Checkpoint)]
+fn reasoning_before_the_last_user_message_is_dropped(
+    ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
+) {
+    assert_decoded_prompt(
+        tokenizer,
+        &[user("2+2?"), assistant("4", "Add."), user("3+3?")],
+        &[],
+        ThinkingMode::Enabled,
+        "<|im_start|>user\n2+2?<|im_end|>\n<|im_start|>assistant\n4<|im_end|>\n<|im_start|>user\n3+3?<|im_end|>\n<|im_start|>assistant\n<think>\n",
+    );
+}
+
+#[model_trial(models = [Qwen3_5_0_8b], fixture = Checkpoint)]
+fn system_message_opens_the_prompt(
+    ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
+) {
+    assert_decoded_prompt(
+        tokenizer,
+        &[system("Be brief."), user("Hello")],
+        &[],
+        ThinkingMode::Enabled,
+        "<|im_start|>system\nBe brief.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>\n",
+    );
+}
+
+#[model_trial(models = [Qwen3_5_0_8b], fixture = Checkpoint)]
+fn tool_calls_follow_the_assistant_content(
+    ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
+) {
+    let mut paris_for_three_days = city_arguments("Paris");
+
+    paris_for_three_days.insert("days".to_owned(), Value::from(3));
+
+    assert_decoded_prompt(
+        tokenizer,
+        &[
+            user("Weather?"),
+            ChatMessage::Assistant {
+                content: "Checking.".to_owned(),
+                reasoning: String::new(),
+                tool_calls: vec![weather_tool_call(paris_for_three_days)],
+            },
+        ],
+        &[],
+        ThinkingMode::Disabled,
+        "<|im_start|>user\nWeather?<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\nChecking.\n\n<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n<parameter=days>\n3\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+    );
+}
+
+#[model_trial(models = [Qwen3_5_0_8b], fixture = Checkpoint)]
+fn tools_are_declared_before_the_system_message_content(
+    ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
+) {
+    assert_decoded_prompt(
+        tokenizer,
+        &[system("Be brief."), user("Hello")],
+        &[weather_tool_declaration()],
+        ThinkingMode::Enabled,
+        concat!(
+            "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n",
+            r#"{"type":"function","function":{"name":"get_weather","description":"Weather of a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}}"#,
+            "\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>\n\nBe brief.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>\n"
+        ),
+    );
+}

@@ -15,6 +15,7 @@ cuda = [
   "dep:futures-util",
   "dep:mist_backend_cuda",
   "dep:mist_chat_prompt_qwen3_5",
+  "dep:mist_checkpoint_file_paths",
   "dep:mist_cuda_kernels",
   "dep:mist_decision",
   "dep:mist_decision_clef",
@@ -30,9 +31,7 @@ cuda = [
   "dep:mist_http_native_decision",
   "dep:mist_http_native_generation",
   "dep:mist_http_openai",
-  "dep:mist_huggingface_cache_lookup",
   "dep:mist_huggingface_checkpoint_pin",
-  "dep:mist_huggingface_hub_client",
   "dep:mist_inference_engine",
   "dep:mist_model_variant",
   "dep:mist_server",
@@ -53,6 +52,7 @@ mist_backend = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
 mist_backend_cuda = { workspace = true, optional = true }
 mist_chat_prompt_qwen3_5 = { workspace = true, optional = true }
+mist_checkpoint_file_paths = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
 mist_decision = { workspace = true, optional = true }
 mist_decision_clef = { workspace = true, optional = true }
@@ -68,9 +68,7 @@ mist_http_native = { workspace = true, optional = true }
 mist_http_native_decision = { workspace = true, optional = true }
 mist_http_native_generation = { workspace = true, optional = true }
 mist_http_openai = { workspace = true, optional = true }
-mist_huggingface_cache_lookup = { workspace = true, optional = true }
 mist_huggingface_checkpoint_pin = { workspace = true, optional = true }
-mist_huggingface_hub_client = { workspace = true, optional = true }
 mist_inference_engine = { workspace = true, optional = true }
 mist_model_variant = { workspace = true, optional = true }
 mist_server = { workspace = true, optional = true }

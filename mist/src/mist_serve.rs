@@ -8,7 +8,8 @@ use tokio::net::TcpListener;
 use tokio::runtime::Builder;
 use tokio::signal;
 
-use mist_cuda_model_server::checkpoint_file_paths::CheckpointFilePaths;
+use mist_backend_cuda::cuda_backend::CudaBackend;
+use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
 use mist_cuda_model_server::cuda_model_server::CudaModelServer;
 use mist_cuda_serving_device::cuda_serving_device::CudaServingDevice;
 use mist_supported_devices::supported_devices::SupportedDevices;
@@ -35,7 +36,7 @@ impl MistServe<'_> {
             .model(self.served_model_id)
             .map_err(|source| MistCommandError::ModelLookup { source })
             .and_then(|supported_model| {
-                CheckpointFilePaths::find_cached(supported_model.variant())
+                CheckpointFilePaths::find_cached(&supported_model.variant().checkpoint_pins())
                     .map_err(MistCommandError::CheckpointNotLocated)
                     .and_then(|checkpoint_file_paths| {
                         CudaServingDevice::open(&supported_devices)
@@ -97,6 +98,11 @@ impl MistServe<'_> {
                             drop(signal::ctrl_c().await);
                         })
                         .map_err(MistCommandError::ServingFailed)
+                })
+                .and_then(|backend| {
+                    future::ready(
+                        CudaBackend::close(backend).map_err(MistCommandError::BackendNotClosed),
+                    )
                 })
         })
         .await

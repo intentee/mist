@@ -1,8 +1,4 @@
 #[cfg(feature = "cuda")]
-pub mod checkpoint_file_path;
-#[cfg(feature = "cuda")]
-pub mod checkpoint_file_paths;
-#[cfg(feature = "cuda")]
 pub mod cuda_decision_server;
 #[cfg(feature = "cuda")]
 pub mod cuda_generation_server;

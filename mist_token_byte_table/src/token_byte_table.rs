@@ -140,9 +140,6 @@ mod tests {
     use std::path::Path;
     use std::path::PathBuf;
 
-    use mist_huggingface_cache_lookup_tests::cached_qwen3_5_0_8b_file_path::cached_qwen3_5_0_8b_file_path;
-    use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-
     use super::TokenByteTable;
     use crate::token_byte_table_error::TokenByteTableError;
     use crate::token_bytes::TokenBytes;
@@ -151,58 +148,6 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("fixtures")
             .join(file_name)
-    }
-
-    #[test]
-    fn added_tokens_are_control_tokens_and_padding_is_unassigned() {
-        let TokenByteTable { entries } = TokenByteTable::from_tokenizer_file(
-            &cached_qwen3_5_0_8b_file_path(CheckpointFileRole::Tokenizer).unwrap(),
-            248_320,
-        )
-        .unwrap();
-
-        assert_eq!(
-            [248_045_usize, 248_068, 248_319].map(|token_id| entries.get(token_id).cloned()),
-            [
-                Some(TokenBytes::Control {
-                    bytes: b"<|im_start|>".to_vec()
-                }),
-                Some(TokenBytes::Control {
-                    bytes: b"<think>".to_vec()
-                }),
-                Some(TokenBytes::Unassigned),
-            ]
-        );
-    }
-
-    #[test]
-    fn byte_level_tokens_are_text_with_their_bytes() {
-        let TokenByteTable { entries } = TokenByteTable::from_tokenizer_file(
-            &cached_qwen3_5_0_8b_file_path(CheckpointFileRole::Tokenizer).unwrap(),
-            248_320,
-        )
-        .unwrap();
-
-        assert_eq!(
-            entries.get(198).cloned(),
-            Some(TokenBytes::Text {
-                bytes: b"\n".to_vec()
-            })
-        );
-    }
-
-    #[test]
-    fn tokenizer_with_more_tokens_than_logits_is_rejected() {
-        assert!(matches!(
-            TokenByteTable::from_tokenizer_file(
-                &cached_qwen3_5_0_8b_file_path(CheckpointFileRole::Tokenizer).unwrap(),
-                10
-            ),
-            Err(TokenByteTableError::VocabularyExceedsLogitCount {
-                logit_count: 10,
-                ..
-            })
-        ));
     }
 
     #[test]
