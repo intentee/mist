@@ -1,4 +1,5 @@
 mod declared_tools;
+mod included_token_log_probabilities;
 pub mod openai_api;
 pub mod openai_api_error;
 pub mod openai_assistant_message;
