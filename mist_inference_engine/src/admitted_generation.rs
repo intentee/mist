@@ -112,23 +112,28 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
 
                 SequenceAdvance::Ended(self.resident_sequence.end())
             }
-            TokenSamplingOutcome::Sampled {
-                token_generation:
-                    token_generation @ TokenGeneration {
-                        generated_token: GeneratedToken { token_id, .. },
-                        ..
-                    },
-            } => {
-                self.known_token_ids.push(token_id);
-                self.reported_grammar_capture_count = self
-                    .reported_grammar_capture_count
-                    .saturating_add(token_generation.completed_grammar_captures.len());
+            TokenSamplingOutcome::Sampled { token_generation } => {
+                self.known_token_ids
+                    .push(token_generation.generated_token().token_id);
+
+                if let TokenGeneration::Output {
+                    completed_grammar_captures,
+                    ..
+                } = &token_generation
+                {
+                    self.reported_grammar_capture_count = self
+                        .reported_grammar_capture_count
+                        .saturating_add(completed_grammar_captures.len());
+                }
+
+                let finish_reason = self.finish_reason(&token_generation);
+
                 events.push(EngineEvent::TokenGenerated {
                     generation_id,
                     token_generation,
                 });
 
-                match self.finish_reason(token_id) {
+                match finish_reason {
                     Some(finish_reason) => {
                         events.push(EngineEvent::Ended {
                             generation_id,
@@ -179,13 +184,12 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         }
     }
 
-    fn finish_reason(&self, token_id: u32) -> Option<FinishReason> {
-        if self.stop_token_ids.contains(&token_id) {
-            Some(FinishReason::StopTokenGenerated)
-        } else if self.generated_token_count() >= self.max_generated_token_count.get() {
-            Some(FinishReason::MaxGeneratedTokenCountReached)
-        } else {
-            None
+    fn finish_reason(&self, token_generation: &TokenGeneration) -> Option<FinishReason> {
+        match token_generation {
+            TokenGeneration::Stop { .. } => Some(FinishReason::StopTokenGenerated),
+            TokenGeneration::Output { .. } => (self.generated_token_count()
+                >= self.max_generated_token_count.get())
+            .then_some(FinishReason::MaxGeneratedTokenCountReached),
         }
     }
 
@@ -249,24 +253,24 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
                         }
                     })
             })
-            .and_then(|generated_token| match &mut self.output_constraint {
-                OutputConstraint::Constrained { token_constraint }
-                    if !self.stop_token_ids.contains(&generated_token.token_id) =>
-                {
-                    token_constraint
+            .and_then(|generated_token| {
+                if self.stop_token_ids.contains(&generated_token.token_id) {
+                    return Ok(TokenGeneration::Stop { generated_token });
+                }
+
+                match &mut self.output_constraint {
+                    OutputConstraint::Constrained { token_constraint } => token_constraint
                         .consume_token_id(generated_token.token_id)
-                        .map(|()| TokenGeneration {
+                        .map(|()| TokenGeneration::Output {
                             generated_token,
                             completed_grammar_captures: token_constraint
                                 .captures_after(self.reported_grammar_capture_count),
                         })
-                        .map_err(GenerationFailure::TokenConstraint)
-                }
-                OutputConstraint::Unconstrained | OutputConstraint::Constrained { .. } => {
-                    Ok(TokenGeneration {
+                        .map_err(GenerationFailure::TokenConstraint),
+                    OutputConstraint::Unconstrained => Ok(TokenGeneration::Output {
                         generated_token,
                         completed_grammar_captures: Vec::new(),
-                    })
+                    }),
                 }
             })
             .map_or_else(TokenSamplingOutcome::Failed, |token_generation| {

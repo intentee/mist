@@ -91,17 +91,22 @@ where
         let mut generated_tokens = Vec::new();
         let mut grammar_captures = Vec::new();
 
-        while let Some(TokenGeneration {
-            generated_token,
-            completed_grammar_captures,
-        }) = generation_stream
+        while let Some(token_generation) = generation_stream
             .generation_receiver
             .token_generations
             .recv()
             .await
         {
-            generated_tokens.push(generated_token);
-            grammar_captures.extend(completed_grammar_captures);
+            match token_generation {
+                TokenGeneration::Output {
+                    generated_token,
+                    completed_grammar_captures,
+                } => {
+                    generated_tokens.push(generated_token);
+                    grammar_captures.extend(completed_grammar_captures);
+                }
+                TokenGeneration::Stop { generated_token } => generated_tokens.push(generated_token),
+            }
         }
 
         generation_stream
@@ -234,14 +239,11 @@ where
         GenerationStream<<TCompiler::TokenConstraint as TokenConstraint>::Error>,
         GatewayError<TBackend, TCompiler>,
     > {
-        let stop_token_ids = generation_request.stop_token_ids.clone();
-
         self.engine_client
             .submit_generation(generation_request)
             .await
             .map(|generation_receiver| GenerationStream {
                 generation_receiver,
-                stop_token_ids,
                 text_decoder: IncrementalTextDecoder::new(Arc::clone(&self.token_byte_table)),
             })
             .map_err(|engine_client_error| match engine_client_error {

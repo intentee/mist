@@ -1,11 +1,9 @@
-use std::collections::BTreeSet;
 use std::error::Error;
 
 use mist_backend::backend::Backend;
 use mist_engine_client::generation_receiver::GenerationReceiver;
 use mist_incremental_text_decoder::incremental_text_decoder::IncrementalTextDecoder;
 use mist_inference_engine::finish_reason::FinishReason;
-use mist_inference_engine::generated_token::GeneratedToken;
 use mist_inference_engine::generation_outcome::GenerationOutcome;
 use mist_inference_engine::token_generation::TokenGeneration;
 
@@ -14,7 +12,6 @@ use crate::streamed_token::StreamedToken;
 
 pub struct GenerationStream<TTokenConstraintError> {
     pub generation_receiver: GenerationReceiver<TTokenConstraintError>,
-    pub stop_token_ids: BTreeSet<u32>,
     pub text_decoder: IncrementalTextDecoder,
 }
 
@@ -60,24 +57,17 @@ impl<TTokenConstraintError: Error> GenerationStream<TTokenConstraintError> {
             GenerationGatewayError<TBackend, TCompilerError, TTokenConstraintError>,
         >,
     > {
-        let stop_token_ids = &self.stop_token_ids;
         let text_decoder = &mut self.text_decoder;
 
         self.generation_receiver
             .token_generations
             .recv()
             .await
-            .filter(
-                |TokenGeneration {
-                     generated_token: GeneratedToken { token_id, .. },
-                     ..
-                 }| !stop_token_ids.contains(token_id),
-            )
-            .map(
-                |TokenGeneration {
-                     generated_token,
-                     completed_grammar_captures,
-                 }| {
+            .and_then(|token_generation| match token_generation {
+                TokenGeneration::Output {
+                    generated_token,
+                    completed_grammar_captures,
+                } => Some(
                     text_decoder
                         .push_token_id(generated_token.token_id)
                         .map(|decoded_token| StreamedToken {
@@ -85,8 +75,9 @@ impl<TTokenConstraintError: Error> GenerationStream<TTokenConstraintError> {
                             decoded_token,
                             completed_grammar_captures,
                         })
-                        .map_err(GenerationGatewayError::OutputNotDecodable)
-                },
-            )
+                        .map_err(GenerationGatewayError::OutputNotDecodable),
+                ),
+                TokenGeneration::Stop { .. } => None,
+            })
     }
 }

@@ -643,12 +643,10 @@ mod tests {
             .filter_map(|event| match event {
                 EngineEvent::TokenGenerated {
                     generation_id: event_generation_id,
-                    token_generation:
-                        TokenGeneration {
-                            generated_token: GeneratedToken { token_id, .. },
-                            ..
-                        },
-                } if *event_generation_id == generation_id => Some(*token_id),
+                    token_generation,
+                } if *event_generation_id == generation_id => {
+                    Some(token_generation.generated_token().token_id)
+                }
                 _ => None,
             })
             .collect()
@@ -727,9 +725,8 @@ mod tests {
             [
                 EngineEvent::TokenGenerated {
                     token_generation:
-                        TokenGeneration {
+                        TokenGeneration::Stop {
                             generated_token: GeneratedToken { token_id, .. },
-                            ..
                         },
                     ..
                 },
@@ -1181,7 +1178,7 @@ mod tests {
             events_until_generations_end(&mut engine, 1).first(),
             Some(EngineEvent::TokenGenerated {
                 token_generation:
-                    TokenGeneration {
+                    TokenGeneration::Output {
                         generated_token:
                             GeneratedToken {
                                 log_probabilities:
