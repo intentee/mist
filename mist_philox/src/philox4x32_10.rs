@@ -1,21 +1,29 @@
-use std::iter;
+use std::array;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Philox4x32_10 {
-    key: [u32; 2],
+    round_keys: [[u32; 2]; 10],
 }
 
 impl Philox4x32_10 {
     #[must_use]
-    pub const fn new(key: [u32; 2]) -> Self {
-        Self { key }
+    pub fn new(key: [u32; 2]) -> Self {
+        let mut round_key = key;
+
+        Self {
+            round_keys: array::from_fn(|_| {
+                let current_round_key = round_key;
+
+                round_key = Self::bump(round_key);
+
+                current_round_key
+            }),
+        }
     }
 
     #[must_use]
     pub fn block(self, counter: [u32; 4]) -> [u32; 4] {
-        iter::successors(Some(self.key), |&key| Some(Self::bump(key)))
-            .take(10)
-            .fold(counter, Self::round)
+        self.round_keys.into_iter().fold(counter, Self::round)
     }
 
     const fn bump([low, high]: [u32; 2]) -> [u32; 2] {

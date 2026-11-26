@@ -1,3 +1,5 @@
+use std::num::NonZeroUsize;
+
 use mist_philox::philox4x32_10::Philox4x32_10;
 use mist_token_sampler::finite_logits::FiniteLogits;
 use mist_token_sampler::token_logit::TokenLogit;
@@ -15,6 +17,8 @@ struct WeightedToken {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TopKTopPSampler {
     parameters: TopKTopPParameters,
+    kept_token_count: NonZeroUsize,
+    generator: Philox4x32_10,
 }
 
 impl TopKTopPSampler {
@@ -34,17 +38,23 @@ impl TopKTopPSampler {
             return Err(TopKTopPSamplerError::TopPOutOfRange { top_p });
         }
 
-        Ok(Self { parameters })
+        let [first, second, third, fourth, fifth, sixth, seventh, eighth] =
+            parameters.seed.to_le_bytes();
+
+        NonZeroUsize::try_from(parameters.top_k)
+            .map(|kept_token_count| Self {
+                parameters,
+                kept_token_count,
+                generator: Philox4x32_10::new([
+                    u32::from_le_bytes([first, second, third, fourth]),
+                    u32::from_le_bytes([fifth, sixth, seventh, eighth]),
+                ]),
+            })
+            .map_err(TopKTopPSamplerError::TopKExceedsUsize)
     }
 
     fn uniform_draw(&self, sequence_position: u32) -> f64 {
-        let [first, second, third, fourth, fifth, sixth, seventh, eighth] =
-            self.parameters.seed.to_le_bytes();
-        let generator = Philox4x32_10::new([
-            u32::from_le_bytes([first, second, third, fourth]),
-            u32::from_le_bytes([fifth, sixth, seventh, eighth]),
-        ]);
-        let [draw, ..] = generator.block([sequence_position, 0, 0, 0]);
+        let [draw, ..] = self.generator.block([sequence_position, 0, 0, 0]);
 
         f64::from(draw) / (f64::from(u32::MAX) + 1.0)
     }
@@ -53,33 +63,34 @@ impl TopKTopPSampler {
 impl TokenSampler for TopKTopPSampler {
     fn sample(&self, logits: &FiniteLogits, sequence_position: u32) -> TokenLogit {
         let TopKTopPParameters {
-            temperature,
-            top_k,
-            top_p,
-            ..
+            temperature, top_p, ..
         } = self.parameters;
         let highest = logits.highest().logit / temperature;
+        let ranking = |TokenLogit {
+                           token_id: left_token_id,
+                           logit: left_logit,
+                       }: &TokenLogit,
+                       TokenLogit {
+                           token_id: right_token_id,
+                           logit: right_logit,
+                       }: &TokenLogit| {
+            right_logit
+                .total_cmp(left_logit)
+                .then(left_token_id.cmp(right_token_id))
+        };
         let mut ranked: Vec<TokenLogit> = logits.token_logits().collect();
+        let kept_token_count = self.kept_token_count.get();
 
-        ranked.sort_by(
-            |TokenLogit {
-                 token_id: left_token_id,
-                 logit: left_logit,
-             },
-             TokenLogit {
-                 token_id: right_token_id,
-                 logit: right_logit,
-             }| {
-                right_logit
-                    .total_cmp(left_logit)
-                    .then(left_token_id.cmp(right_token_id))
-            },
-        );
+        if kept_token_count < ranked.len() {
+            ranked.select_nth_unstable_by(kept_token_count, ranking);
+            ranked.truncate(kept_token_count);
+        }
+
+        ranked.sort_by(ranking);
 
         let weighted: Vec<WeightedToken> = ranked
             .into_iter()
-            .zip(0..top_k.get())
-            .map(|(token_logit, _)| WeightedToken {
+            .map(|token_logit| WeightedToken {
                 token_logit,
                 weight: (token_logit.logit / temperature - highest).exp(),
             })

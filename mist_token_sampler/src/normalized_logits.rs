@@ -42,23 +42,26 @@ impl<'logits> NormalizedLogits<'logits> {
 
     #[must_use]
     pub fn top_log_probabilities(&self, count: usize) -> Vec<TokenLogProbability> {
+        let ranking = |TokenLogProbability {
+                           token_id: left_token_id,
+                           log_probability: left_log_probability,
+                       }: &TokenLogProbability,
+                       TokenLogProbability {
+                           token_id: right_token_id,
+                           log_probability: right_log_probability,
+                       }: &TokenLogProbability| {
+            right_log_probability
+                .total_cmp(left_log_probability)
+                .then(left_token_id.cmp(right_token_id))
+        };
         let mut log_probabilities: Vec<TokenLogProbability> = self.log_probabilities().collect();
 
-        log_probabilities.sort_by(
-            |TokenLogProbability {
-                 token_id: left_token_id,
-                 log_probability: left_log_probability,
-             },
-             TokenLogProbability {
-                 token_id: right_token_id,
-                 log_probability: right_log_probability,
-             }| {
-                right_log_probability
-                    .total_cmp(left_log_probability)
-                    .then(left_token_id.cmp(right_token_id))
-            },
-        );
-        log_probabilities.truncate(count);
+        if count < log_probabilities.len() {
+            log_probabilities.select_nth_unstable_by(count, ranking);
+            log_probabilities.truncate(count);
+        }
+
+        log_probabilities.sort_by(ranking);
 
         log_probabilities
     }
@@ -82,6 +85,18 @@ mod tests {
                 )
                 .collect::<Vec<f64>>(),
             [-(2.0_f64.ln()), -(2.0_f64.ln())]
+        );
+    }
+
+    #[test]
+    fn top_log_probabilities_of_more_tokens_than_exist_rank_every_token() {
+        assert_eq!(
+            NormalizedLogits::new(&FiniteLogits::new(vec![1.0, 3.0, 3.0]).unwrap())
+                .top_log_probabilities(5)
+                .into_iter()
+                .map(|TokenLogProbability { token_id, .. }| token_id)
+                .collect::<Vec<u32>>(),
+            [1, 2, 0]
         );
     }
 
