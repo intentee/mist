@@ -15,6 +15,7 @@ use mist_cuda_kernels::gather_embedding_rows::GatherEmbeddingRows;
 use mist_cuda_kernels::key_value_slots::KeyValueSlots;
 use mist_cuda_kernels::l2_normalize_rows::L2NormalizeRows;
 use mist_cuda_kernels::linear_rows::LinearRows;
+use mist_cuda_kernels::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
 use mist_cuda_kernels::rms_norm_rows::RmsNormRows;
 use mist_cuda_kernels::rotate_heads::RotateHeads;
 use mist_cuda_kernels::sigmoid_gate_elements::SigmoidGateElements;
@@ -27,9 +28,12 @@ use mist_cuda_memory_layout::cuda_delta_net_weight_regions::CudaDeltaNetWeightRe
 use mist_cuda_memory_layout::cuda_embedding_regions::CudaEmbeddingRegions;
 use mist_cuda_memory_layout::cuda_key_value_regions::CudaKeyValueRegions;
 use mist_cuda_memory_layout::cuda_layer_regions::CudaLayerRegions;
+use mist_cuda_memory_layout::cuda_low_rank_update::CudaLowRankUpdate;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_mlp_regions::CudaMlpRegions;
 use mist_cuda_memory_layout::cuda_mlp_weight_regions::CudaMlpWeightRegions;
+use mist_cuda_memory_layout::cuda_projection_adaptation::CudaProjectionAdaptation;
+use mist_cuda_memory_layout::cuda_projection_weights::CudaProjectionWeights;
 use mist_cuda_memory_layout::cuda_recurrent_state_regions::CudaRecurrentStateRegions;
 use mist_cuda_memory_layout::cuda_rms_norm_regions::CudaRmsNormRegions;
 use mist_cuda_memory_layout::cuda_token_mixer_regions::CudaTokenMixerRegions;
@@ -46,6 +50,7 @@ use mist_dtype::safetensors_dtype::SafetensorsDtype;
 use crate::attention_shape::AttentionShape;
 use crate::cuda_backend_error::CudaBackendError;
 use crate::delta_net_shape::DeltaNetShape;
+use crate::projection_output::ProjectionOutput;
 use crate::round_batch::RoundBatch;
 use crate::step_limits::StepLimits;
 
@@ -123,14 +128,13 @@ impl CudaForwardPass<'_> {
         cache: &CudaKeyValueRegions,
         round: &RoundBatch<'_, '_>,
         hidden_width: NonZeroU32,
+        shape: AttentionShape,
     ) -> Result<(), CudaBackendError> {
-        Self::attention_shape(layout, round.token_count).and_then(|shape| {
-            self.project_attention_inputs(weights, round.token_count, hidden_width, shape)
-                .and_then(|()| {
-                    self.normalize_and_rotate_heads(layout, weights, round.token_count, shape)
-                })
-                .and_then(|()| self.write_and_attend(layout, cache, round))
-        })
+        self.project_attention_inputs(weights, round.token_count, hidden_width, shape)
+            .and_then(|()| {
+                self.normalize_and_rotate_heads(layout, weights, round.token_count, shape)
+            })
+            .and_then(|()| self.write_and_attend(layout, cache, round))
     }
 
     fn attention_shape(
@@ -338,14 +342,27 @@ impl CudaForwardPass<'_> {
         match token_mixer {
             CudaTokenMixerRegions::FullAttention {
                 layout,
+                query,
                 weights,
                 cache,
-            } => self
-                .attend(layout, weights, cache, round, hidden_width)
+            } => Self::attention_shape(layout, round.token_count)
+                .and_then(|shape| {
+                    self.project(
+                        &workspace.normalized,
+                        query,
+                        round.token_count,
+                        hidden_width,
+                        [ProjectionOutput {
+                            output_width: shape.query_width,
+                            output_rows: &attention.queries,
+                        }],
+                    )
+                    .and_then(|()| self.attend(layout, weights, cache, round, hidden_width, shape))
+                })
                 .and_then(|()| {
                     self.project_layout(
                         &attention.attended,
-                        weights.output,
+                        &weights.output,
                         &layout.output_projection,
                         round.token_count,
                         &workspace.mixed,
@@ -358,42 +375,43 @@ impl CudaForwardPass<'_> {
             } => self.mix_delta_net(layout, weights, cache, round, hidden_width),
             CudaTokenMixerRegions::GatedFullAttention {
                 layout,
+                query_and_gate,
                 weights,
-                gate,
                 cache,
-            } => self
-                .attend(layout, weights, cache, round, hidden_width)
-                .and_then(|()| Self::attention_shape(layout, round.token_count))
-                .and_then(
-                    |AttentionShape {
-                         query_width,
-                         query_elements,
-                         ..
-                     }| {
-                        self.project(
-                            &workspace.normalized,
-                            gate,
-                            round.token_count,
-                            hidden_width,
-                            query_width,
-                            &attention.gates,
-                        )
-                        .and_then(|()| {
-                            self.kernels
-                                .sigmoid_gate_elements(SigmoidGateElements {
-                                    values: &attention.attended,
-                                    gates: &attention.gates,
-                                    element_count: query_elements,
-                                    output: &attention.gated,
-                                })
-                                .map_err(CudaBackendError::KernelFailed)
-                        })
-                    },
-                )
+            } => Self::attention_shape(layout, round.token_count)
+                .and_then(|shape| {
+                    self.project(
+                        &workspace.normalized,
+                        query_and_gate,
+                        round.token_count,
+                        hidden_width,
+                        [
+                            ProjectionOutput {
+                                output_width: shape.query_width,
+                                output_rows: &attention.queries,
+                            },
+                            ProjectionOutput {
+                                output_width: shape.query_width,
+                                output_rows: &attention.gates,
+                            },
+                        ],
+                    )
+                    .and_then(|()| self.attend(layout, weights, cache, round, hidden_width, shape))
+                    .and_then(|()| {
+                        self.kernels
+                            .sigmoid_gate_elements(SigmoidGateElements {
+                                values: &attention.attended,
+                                gates: &attention.gates,
+                                element_count: shape.query_elements,
+                                output: &attention.gated,
+                            })
+                            .map_err(CudaBackendError::KernelFailed)
+                    })
+                })
                 .and_then(|()| {
                     self.project_layout(
                         &attention.gated,
-                        weights.output,
+                        &weights.output,
                         &layout.output_projection,
                         round.token_count,
                         &workspace.mixed,
@@ -471,38 +489,91 @@ impl CudaForwardPass<'_> {
         })
     }
 
-    fn project(
+    fn project<const PIECE_COUNT: usize>(
         &self,
         input_rows: &CudaDeviceRegion,
-        weight: &CudaDeviceRegion,
+        CudaProjectionWeights { pieces, adaptation }: &CudaProjectionWeights<PIECE_COUNT>,
         row_count: NonZeroU32,
         input_column_count: NonZeroU32,
-        output_column_count: NonZeroU32,
-        output_rows: &CudaDeviceRegion,
+        outputs: [ProjectionOutput<'_>; PIECE_COUNT],
     ) -> Result<(), CudaBackendError> {
-        self.kernels
-            .linear_rows(LinearRows {
-                input_rows,
-                weight,
-                row_count,
-                input_column_count,
-                output_column_count,
-                output_rows,
-            })
-            .map_err(CudaBackendError::KernelFailed)
+        match adaptation {
+            CudaProjectionAdaptation::LowRank(low_rank_update) => {
+                let CudaLowRankUpdate {
+                    down,
+                    up_pieces,
+                    rank,
+                    scale,
+                } = low_rank_update.as_ref();
+                let low_rank_rows = &self.memory.workspace.low_rank_rows;
+
+                self.kernels
+                    .f32_weight_logit_rows(LinearRows {
+                        input_rows,
+                        weight: down,
+                        row_count,
+                        input_column_count,
+                        output_column_count: *rank,
+                        output_rows: low_rank_rows,
+                    })
+                    .and_then(|()| {
+                        pieces.iter().zip(up_pieces).zip(outputs).try_for_each(
+                            |(
+                                (piece, up_piece),
+                                ProjectionOutput {
+                                    output_width,
+                                    output_rows,
+                                },
+                            )| {
+                                self.kernels.low_rank_updated_linear_rows(
+                                    LowRankUpdatedLinearRows {
+                                        linear_rows: LinearRows {
+                                            input_rows,
+                                            weight: piece,
+                                            row_count,
+                                            input_column_count,
+                                            output_column_count: output_width,
+                                            output_rows,
+                                        },
+                                        low_rank_rows,
+                                        up_weight: up_piece,
+                                        rank: *rank,
+                                        scale: *scale,
+                                    },
+                                )
+                            },
+                        )
+                    })
+            }
+            CudaProjectionAdaptation::Unadapted => pieces.iter().zip(outputs).try_for_each(
+                |(
+                    piece,
+                    ProjectionOutput {
+                        output_width,
+                        output_rows,
+                    },
+                )| {
+                    self.kernels.linear_rows(LinearRows {
+                        input_rows,
+                        weight: piece,
+                        row_count,
+                        input_column_count,
+                        output_column_count: output_width,
+                        output_rows,
+                    })
+                },
+            ),
+        }
+        .map_err(CudaBackendError::KernelFailed)
     }
 
     fn project_attention_inputs(
         &self,
-        CudaAttentionWeightRegions {
-            query, key, value, ..
-        }: &CudaAttentionWeightRegions,
+        CudaAttentionWeightRegions { key, value, .. }: &CudaAttentionWeightRegions,
         token_count: NonZeroU32,
         hidden_width: NonZeroU32,
         AttentionShape {
-            query_width,
-            key_value_width,
-            ..
+            key_value_width, ..
         }: AttentionShape,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
@@ -510,30 +581,24 @@ impl CudaForwardPass<'_> {
 
         self.project(
             &workspace.normalized,
-            query,
+            key,
             token_count,
             hidden_width,
-            query_width,
-            &attention.queries,
+            [ProjectionOutput {
+                output_width: key_value_width,
+                output_rows: &attention.keys,
+            }],
         )
-        .and_then(|()| {
-            self.project(
-                &workspace.normalized,
-                key,
-                token_count,
-                hidden_width,
-                key_value_width,
-                &attention.keys,
-            )
-        })
         .and_then(|()| {
             self.project(
                 &workspace.normalized,
                 value,
                 token_count,
                 hidden_width,
-                key_value_width,
-                &attention.values,
+                [ProjectionOutput {
+                    output_width: key_value_width,
+                    output_rows: &attention.values,
+                }],
             )
         })
     }
@@ -547,9 +612,7 @@ impl CudaForwardPass<'_> {
             ..
         }: &GatedDeltaNetLayout,
         CudaDeltaNetWeightRegions {
-            query,
-            key,
-            value,
+            query_key_value,
             output_gate,
             beta,
             decay,
@@ -565,25 +628,44 @@ impl CudaForwardPass<'_> {
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
         let delta_net = &workspace.delta_net;
-        let project = |weight: &CudaDeviceRegion,
+        let project = |weights: &CudaProjectionWeights<1>,
                        output_width: NonZeroU32,
                        output_rows: &CudaDeviceRegion| {
             self.project(
                 &workspace.normalized,
-                weight,
+                weights,
                 token_count,
                 hidden_width,
-                output_width,
-                output_rows,
+                [ProjectionOutput {
+                    output_width,
+                    output_rows,
+                }],
             )
         };
 
-        project(query, query_key_width, &delta_net.queries)
-            .and_then(|()| project(key, query_key_width, &delta_net.keys))
-            .and_then(|()| project(value, value_width, &delta_net.values))
-            .and_then(|()| project(output_gate, value_width, &delta_net.output_gates))
-            .and_then(|()| project(beta, *value_head_count, &delta_net.beta_inputs))
-            .and_then(|()| project(decay, *value_head_count, &delta_net.decay_inputs))
+        self.project(
+            &workspace.normalized,
+            query_key_value,
+            token_count,
+            hidden_width,
+            [
+                ProjectionOutput {
+                    output_width: query_key_width,
+                    output_rows: &delta_net.queries,
+                },
+                ProjectionOutput {
+                    output_width: query_key_width,
+                    output_rows: &delta_net.keys,
+                },
+                ProjectionOutput {
+                    output_width: value_width,
+                    output_rows: &delta_net.values,
+                },
+            ],
+        )
+        .and_then(|()| project(output_gate, value_width, &delta_net.output_gates))
+        .and_then(|()| project(beta, *value_head_count, &delta_net.beta_inputs))
+        .and_then(|()| project(decay, *value_head_count, &delta_net.decay_inputs))
     }
 
     fn project_delta_net_outputs(
@@ -621,7 +703,7 @@ impl CudaForwardPass<'_> {
             .and_then(|()| {
                 self.project_layout(
                     &delta_net.normalized_outputs,
-                    *output,
+                    output,
                     output_projection,
                     token_count,
                     &workspace.mixed,
@@ -632,7 +714,7 @@ impl CudaForwardPass<'_> {
     fn project_layout(
         &self,
         input_rows: &CudaDeviceRegion,
-        weight: CudaDeviceRegion,
+        weights: &CudaProjectionWeights<1>,
         ProjectionLayout {
             shape:
                 ProjectionShape {
@@ -646,11 +728,13 @@ impl CudaForwardPass<'_> {
     ) -> Result<(), CudaBackendError> {
         self.project(
             input_rows,
-            &weight,
+            weights,
             row_count,
             *input_width,
-            *output_width,
-            output_rows,
+            [ProjectionOutput {
+                output_width: *output_width,
+                output_rows,
+            }],
         )
     }
 
@@ -841,8 +925,10 @@ impl CudaForwardPass<'_> {
                         gate_weight,
                         token_count,
                         hidden_width,
-                        intermediate_width,
-                        &workspace.mlp.gates,
+                        [ProjectionOutput {
+                            output_width: intermediate_width,
+                            output_rows: &workspace.mlp.gates,
+                        }],
                     )
                 })
                 .and_then(|()| {
@@ -851,8 +937,10 @@ impl CudaForwardPass<'_> {
                         up_weight,
                         token_count,
                         hidden_width,
-                        intermediate_width,
-                        &workspace.mlp.ups,
+                        [ProjectionOutput {
+                            output_width: intermediate_width,
+                            output_rows: &workspace.mlp.ups,
+                        }],
                     )
                 })
                 .and_then(|()| Self::element_count(token_count, intermediate_width))
@@ -869,7 +957,7 @@ impl CudaForwardPass<'_> {
                 .and_then(|()| {
                     self.project_layout(
                         &workspace.mlp.activated,
-                        *down_weight,
+                        down_weight,
                         down,
                         token_count,
                         &workspace.mixed,

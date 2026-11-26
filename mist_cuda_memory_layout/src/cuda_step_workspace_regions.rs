@@ -16,6 +16,7 @@ pub struct CudaStepWorkspaceRegions {
     pub attention: CudaAttentionWorkspaceRegions,
     pub delta_net: CudaDeltaNetWorkspaceRegions,
     pub mlp: CudaMlpWorkspaceRegions,
+    pub low_rank_rows: CudaDeviceRegion,
     pub readout_rows: CudaDeviceRegion,
     pub logits: CudaDeviceRegion,
 }

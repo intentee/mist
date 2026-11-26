@@ -8,14 +8,14 @@
 
 namespace mist {
 
-__device__ inline float widened_weight(const __nv_bfloat16 weight)
+__device__ inline float widened(const __nv_bfloat16 value)
 {
-    return __bfloat162float(weight);
+    return __bfloat162float(value);
 }
 
-__device__ inline float widened_weight(const float weight)
+__device__ inline float widened(const float value)
 {
-    return weight;
+    return value;
 }
 
 __device__ inline std::uint32_t warp_output_column()
@@ -28,9 +28,9 @@ __device__ inline bool first_lane_of_warp()
     return threadIdx.x % threads_per_warp == 0;
 }
 
-template <typename Weight>
+template <typename Input, typename Weight>
 __device__ inline float linear_dot(
-    const __nv_bfloat16* const input_row,
+    const Input* const input_row,
     const Weight* const weight_row,
     const std::uint32_t input_column_count)
 {
@@ -40,8 +40,8 @@ __device__ inline float linear_dot(
          input_column < input_column_count;
          input_column += threads_per_warp) {
         lane_sum = __fmaf_rn(
-            __bfloat162float(input_row[input_column]),
-            widened_weight(weight_row[input_column]),
+            widened(input_row[input_column]),
+            widened(weight_row[input_column]),
             lane_sum);
     }
 

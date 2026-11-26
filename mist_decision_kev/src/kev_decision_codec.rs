@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use mist_decision::decision_codec::DecisionCodec;
 use mist_decision::decision_progress::DecisionProgress;
 use mist_decision::decision_question::DecisionQuestion;
@@ -8,14 +10,44 @@ use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 
 use crate::kev_error::KevError;
+use crate::kev_model_variant::KevModelVariant;
 use crate::kev_pointer_head::KevPointerHead;
 use crate::kev_prompt_format::KevPromptFormat;
+use crate::kev_prompt_markers::KevPromptMarkers;
 
 #[derive(Clone, Debug)]
 pub struct KevDecisionCodec {
     pub prompt: KevPromptFormat,
     pub pointer_head: KevPointerHead,
     pub tokenizer: ModelTokenizer,
+}
+
+impl KevDecisionCodec {
+    /// # Errors
+    ///
+    /// Returns the [`KevError`] of a tokenizer that cannot be opened or lacks a prompt marker, or of a pointer head that cannot be read from its checkpoint file.
+    pub fn read(
+        variant: &dyn KevModelVariant,
+        head_path: &Path,
+        tokenizer_path: &Path,
+    ) -> Result<Self, KevError> {
+        ModelTokenizer::open(tokenizer_path)
+            .map_err(KevError::TokenizerNotOpenable)
+            .and_then(|tokenizer| {
+                KevPromptMarkers::from_tokenizer(&tokenizer).and_then(|markers| {
+                    KevPointerHead::read(head_path, variant.pointer_head_layout()).map(
+                        |pointer_head| Self {
+                            prompt: KevPromptFormat {
+                                markers,
+                                max_option_count: variant.max_option_count(),
+                            },
+                            pointer_head,
+                            tokenizer,
+                        },
+                    )
+                })
+            })
+    }
 }
 
 impl DecisionCodec for KevDecisionCodec {

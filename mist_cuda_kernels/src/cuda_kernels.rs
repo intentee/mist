@@ -29,6 +29,7 @@ use crate::l2_normalize_rows::L2NormalizeRows;
 use crate::launch_shape::LaunchShape;
 use crate::linear_rows::LinearRows;
 use crate::loaded_kernel::LoadedKernel;
+use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
 use crate::projection_kernel::ProjectionKernel;
 use crate::rms_norm_rows::RmsNormRows;
 use crate::rotate_heads::RotateHeads;
@@ -467,6 +468,110 @@ impl CudaKernels {
             },
             logit_rows,
         )
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of output columns past the grid limit, of a buffer smaller than its rows, or of a kernel that cannot be launched or does not complete.
+    pub fn low_rank_updated_linear_rows(
+        &self,
+        LowRankUpdatedLinearRows {
+            linear_rows:
+                LinearRows {
+                    input_rows,
+                    weight,
+                    row_count,
+                    input_column_count,
+                    output_column_count,
+                    output_rows,
+                },
+            low_rank_rows,
+            up_weight,
+            rank,
+            scale,
+        }: LowRankUpdatedLinearRows<'_>,
+    ) -> Result<(), CudaKernelsError> {
+        let kernel = CudaKernel::LowRankUpdatedLinearRows;
+        let [row_count, input_column_count, output_column_count, rank] = [
+            row_count.get(),
+            input_column_count.get(),
+            output_column_count.get(),
+            rank.get(),
+        ];
+
+        Self::projection_launch_shape(kernel, row_count, output_column_count)
+            .and_then(|launch_shape| {
+                Self::ensure_buffers_hold(&[
+                    BufferRequirement {
+                        argument: KernelBufferArgument::LowRankUpdatedLinearRowsInputRows,
+                        allocation: input_rows,
+                        required_byte_count: checked_region_byte_count(
+                            &[row_count, input_column_count],
+                            size_of::<u16>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::LowRankUpdatedLinearRowsWeight,
+                        allocation: weight,
+                        required_byte_count: checked_region_byte_count(
+                            &[output_column_count, input_column_count],
+                            size_of::<u16>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::LowRankUpdatedLinearRowsLowRankRows,
+                        allocation: low_rank_rows,
+                        required_byte_count: checked_region_byte_count(
+                            &[row_count, rank],
+                            size_of::<f32>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::LowRankUpdatedLinearRowsUpWeight,
+                        allocation: up_weight,
+                        required_byte_count: checked_region_byte_count(
+                            &[output_column_count, rank],
+                            size_of::<f32>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::LowRankUpdatedLinearRowsOutputRows,
+                        allocation: output_rows,
+                        required_byte_count: checked_region_byte_count(
+                            &[row_count, output_column_count],
+                            size_of::<u16>(),
+                        ),
+                    },
+                ])
+                .map(|()| launch_shape)
+            })
+            .and_then(|launch_shape| {
+                let mut input_rows_pointer = input_rows.device_pointer;
+                let mut weight_pointer = weight.device_pointer;
+                let mut low_rank_rows_pointer = low_rank_rows.device_pointer;
+                let mut up_weight_pointer = up_weight.device_pointer;
+                let mut scale_argument = scale;
+                let mut input_column_count_argument = input_column_count;
+                let mut output_column_count_argument = output_column_count;
+                let mut rank_argument = rank;
+                let mut output_rows_pointer = output_rows.device_pointer;
+
+                self.launch(
+                    kernel,
+                    launch_shape,
+                    &mut [
+                        (&raw mut input_rows_pointer).cast(),
+                        (&raw mut weight_pointer).cast(),
+                        (&raw mut low_rank_rows_pointer).cast(),
+                        (&raw mut up_weight_pointer).cast(),
+                        (&raw mut scale_argument).cast(),
+                        (&raw mut input_column_count_argument).cast(),
+                        (&raw mut output_column_count_argument).cast(),
+                        (&raw mut rank_argument).cast(),
+                        (&raw mut output_rows_pointer).cast(),
+                    ],
+                )
+            })
     }
 
     /// # Errors
@@ -1608,20 +1713,9 @@ impl CudaKernels {
             input_column_count.get(),
             output_column_count.get(),
         ];
-        let output_columns_per_block =
-            output_column_count.min(MAX_THREADS_PER_BLOCK / THREADS_PER_WARP);
-        let output_column_block_count = output_column_count.div_ceil(output_columns_per_block);
 
-        (output_column_block_count <= MAX_GRID_BLOCK_COUNT_Y)
-            .then_some(())
-            .ok_or(
-                CudaKernelsError::ProjectionOutputColumnBlocksPastGridLimit {
-                    kernel,
-                    output_column_block_count,
-                    max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
-                },
-            )
-            .and_then(|()| {
+        Self::projection_launch_shape(kernel, row_count, output_column_count)
+            .and_then(|launch_shape| {
                 Self::ensure_buffers_hold(&[
                     BufferRequirement {
                         argument: input_rows_argument,
@@ -1648,8 +1742,9 @@ impl CudaKernels {
                         ),
                     },
                 ])
+                .map(|()| launch_shape)
             })
-            .and_then(|()| {
+            .and_then(|launch_shape| {
                 let mut input_rows_pointer = input_rows.device_pointer;
                 let mut weight_pointer = weight.device_pointer;
                 let mut input_column_count_argument = input_column_count;
@@ -1658,12 +1753,7 @@ impl CudaKernels {
 
                 self.launch(
                     kernel,
-                    LaunchShape {
-                        block_count_x: row_count,
-                        block_count_y: output_column_block_count,
-                        threads_per_block: output_columns_per_block
-                            .saturating_mul(THREADS_PER_WARP),
-                    },
+                    launch_shape,
                     &mut [
                         (&raw mut input_rows_pointer).cast(),
                         (&raw mut weight_pointer).cast(),
@@ -1673,6 +1763,30 @@ impl CudaKernels {
                     ],
                 )
             })
+    }
+
+    fn projection_launch_shape(
+        kernel: CudaKernel,
+        row_count: c_uint,
+        output_column_count: c_uint,
+    ) -> Result<LaunchShape, CudaKernelsError> {
+        let output_columns_per_block =
+            output_column_count.min(MAX_THREADS_PER_BLOCK / THREADS_PER_WARP);
+        let output_column_block_count = output_column_count.div_ceil(output_columns_per_block);
+
+        (output_column_block_count <= MAX_GRID_BLOCK_COUNT_Y)
+            .then_some(LaunchShape {
+                block_count_x: row_count,
+                block_count_y: output_column_block_count,
+                threads_per_block: output_columns_per_block.saturating_mul(THREADS_PER_WARP),
+            })
+            .ok_or(
+                CudaKernelsError::ProjectionOutputColumnBlocksPastGridLimit {
+                    kernel,
+                    output_column_block_count,
+                    max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
+                },
+            )
     }
 
     fn unload_kernel(

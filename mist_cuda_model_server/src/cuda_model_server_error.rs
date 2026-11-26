@@ -6,6 +6,7 @@ use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
 use mist_decision_clef::clef_error::ClefError;
 use mist_decision_decision2::decision2_error::Decision2Error;
+use mist_decision_kev::kev_error::KevError;
 use mist_engine_client::engine_readiness::EngineReadiness;
 use mist_engine_driver::engine_driver_error::EngineDriverError;
 use mist_huggingface_cache_lookup::huggingface_cache_lookup_error::HuggingFaceCacheLookupError;
@@ -35,8 +36,6 @@ pub enum CudaModelServerError {
     ClefCodecNotReadable(#[source] ClefError),
     #[error("the Decision-2.0 decision codec cannot be read from the checkpoint")]
     Decision2CodecNotReadable(#[source] Decision2Error),
-    #[error("the decision family of {served_model_id} cannot be served on CUDA")]
-    DecisionFamilyNotServable { served_model_id: &'static str },
     #[error("an end-of-generation token of the model is not one token of its vocabulary")]
     EndOfGenerationTokenNotInVocabulary(#[source] TokenizerError),
     #[error("the inference engine cannot be built")]
@@ -47,6 +46,12 @@ pub enum CudaModelServerError {
     EngineNotStartable(#[source] EngineDriverError<CudaBackend>),
     #[error("the model's embedding rows do not fit usize")]
     EmbeddingRowsExceedUsize(#[source] TryFromIntError),
+    #[error("the Kev backbone and its adapter cannot be laid out")]
+    KevBackboneNotLaidOut(#[source] KevError),
+    #[error("the Kev decision codec cannot be read from the checkpoint")]
+    KevCodecNotReadable(#[source] KevError),
+    #[error("the weights of the model cannot be described to the CUDA backend")]
+    ModelWeightsNotDescribable(#[source] CudaBackendError),
     #[error("the grammar compiler cannot be created for the vocabulary")]
     GrammarCompilerNotCreatable(#[source] LlguidanceTokenConstraintError),
     #[error("the model states no end-of-generation token")]

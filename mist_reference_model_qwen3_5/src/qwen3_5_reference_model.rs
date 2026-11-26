@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::slice;
 
+use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
@@ -29,7 +30,11 @@ impl Qwen3_5ReferenceModel {
     ) -> Result<Self, Qwen3_5ReferenceModelError> {
         ReferenceTensorValues::read(architecture, shard_paths)
             .map_err(Qwen3_5ReferenceModelError::ReferenceTransformer)
-            .and_then(|tensor_values| Self::from_tensor_values(architecture, tensor_values))
+            .and_then(|tensor_values| {
+                Self::decoder_layout(architecture).and_then(|decoder_layout| {
+                    Self::from_tensor_values(&decoder_layout, tensor_values)
+                })
+            })
     }
 
     /// # Errors
@@ -40,7 +45,11 @@ impl Qwen3_5ReferenceModel {
     ) -> Result<Self, Qwen3_5ReferenceModelError> {
         ReferenceTensorValues::read_synthetic_shard(architecture)
             .map_err(Qwen3_5ReferenceModelError::ReferenceTransformer)
-            .and_then(|tensor_values| Self::from_tensor_values(architecture, tensor_values))
+            .and_then(|tensor_values| {
+                Self::decoder_layout(architecture).and_then(|decoder_layout| {
+                    Self::from_tensor_values(&decoder_layout, tensor_values)
+                })
+            })
     }
 
     /// # Errors
@@ -107,7 +116,7 @@ impl Qwen3_5ReferenceModel {
 
     /// # Errors
     ///
-    /// Returns the [`Qwen3_5ReferenceModelError`] of a base checkpoint or adapter that cannot be loaded, or of an adapter that cannot be merged into the base weights.
+    /// Returns the [`Qwen3_5ReferenceModelError`] of a base checkpoint or adapter that cannot be loaded, or of an adapter whose targets are not projections of the decoder.
     pub fn load_with_lora_adapter(
         architecture: &Qwen3_5Architecture,
         shard_paths: &[PathBuf],
@@ -116,33 +125,37 @@ impl Qwen3_5ReferenceModel {
     ) -> Result<Self, Qwen3_5ReferenceModelError> {
         let mut tensor_values = ReferenceTensorValues::read(architecture, shard_paths)
             .map_err(Qwen3_5ReferenceModelError::ReferenceTransformer)?;
+        let ReferenceTensorValues {
+            values: adapter_values,
+        } = ReferenceTensorValues::read(lora_adapter_layout, adapter_shard_paths)
+            .map_err(Qwen3_5ReferenceModelError::ReferenceTransformer)?;
 
-        ReferenceTensorValues::read(lora_adapter_layout, adapter_shard_paths)
-            .map_err(Qwen3_5ReferenceModelError::ReferenceTransformer)
-            .and_then(
-                |ReferenceTensorValues {
-                     values: adapter_values,
-                 }| {
-                    lora_adapter_layout
-                        .merge_into(&mut tensor_values.values, &adapter_values)
-                        .map_err(Qwen3_5ReferenceModelError::LoraAdapterNotMergeable)
-                },
-            )
-            .and_then(|()| Self::from_tensor_values(architecture, tensor_values))
+        tensor_values.values.extend(adapter_values);
+
+        Self::decoder_layout(architecture)
+            .and_then(|decoder_layout| {
+                lora_adapter_layout
+                    .adapted_decoder_layout(decoder_layout)
+                    .map_err(Qwen3_5ReferenceModelError::LoraAdapterNotApplicable)
+            })
+            .and_then(|decoder_layout| Self::from_tensor_values(&decoder_layout, tensor_values))
     }
 
     fn from_tensor_values(
-        architecture: &Qwen3_5Architecture,
+        decoder_layout: &DecoderLayout,
         tensor_values: ReferenceTensorValues,
     ) -> Result<Self, Qwen3_5ReferenceModelError> {
+        ReferenceTransformer::from_decoder_layout(decoder_layout, tensor_values)
+            .map_err(Qwen3_5ReferenceModelError::ReferenceTransformer)
+            .map(|transformer| Self { transformer })
+    }
+
+    fn decoder_layout(
+        architecture: &Qwen3_5Architecture,
+    ) -> Result<DecoderLayout, Qwen3_5ReferenceModelError> {
         architecture
             .checked_decoder_layout()
             .ok_or(Qwen3_5ReferenceModelError::DecoderLayoutNotDerivable)
-            .and_then(|decoder_layout| {
-                ReferenceTransformer::from_decoder_layout(&decoder_layout, tensor_values)
-                    .map_err(Qwen3_5ReferenceModelError::ReferenceTransformer)
-            })
-            .map(|transformer| Self { transformer })
     }
 
     fn usize_dimension(dimension: u64) -> Result<usize, Qwen3_5ReferenceModelError> {
@@ -255,9 +268,9 @@ mod tests {
     fn adapter_targeting_a_tensor_outside_the_checkpoint_is_rejected() {
         assert!(matches!(
             load_with_adapter(&gate_projection_adapter(2.0, "absent.weight".to_owned())),
-            Err(Qwen3_5ReferenceModelError::LoraAdapterNotMergeable(
-                LoraAdapterError::BaseTensorMissing { name }
-            )) if name == "absent.weight"
+            Err(Qwen3_5ReferenceModelError::LoraAdapterNotApplicable(
+                LoraAdapterError::TargetWithoutProjection { base_tensor_name }
+            )) if base_tensor_name == "absent.weight"
         ));
     }
 

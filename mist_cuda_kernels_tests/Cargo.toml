@@ -16,6 +16,7 @@ cuda = [
   "dep:mist_cuda_kernels",
   "dep:mist_dtype",
   "dep:mist_dtype_bf16",
+  "dep:mist_dtype_f32",
   "dep:mist_reference_transformer",
   "dep:mist_rotary_inverse_frequencies",
   "dep:mist_vector_operations",
@@ -29,13 +30,11 @@ mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
 mist_dtype = { workspace = true, optional = true }
 mist_dtype_bf16 = { workspace = true, optional = true }
+mist_dtype_f32 = { workspace = true, optional = true }
 mist_reference_transformer = { workspace = true, optional = true }
 mist_rotary_inverse_frequencies = { workspace = true, optional = true }
 mist_vector_operations = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
-
-[dev-dependencies]
-mist_dtype_f32 = { workspace = true }
 
 [[test]]
 name = "mist_cuda_kernels_tests"

@@ -1921,6 +1921,7 @@ dependencies = [
  "mist_rotary_inverse_frequencies",
  "mist_safetensors_checkpoint",
  "mist_serving_capacity_plan",
+ "mist_tensor_schema",
  "thiserror",
 ]
 
@@ -2060,6 +2061,8 @@ dependencies = [
  "mist_cuda_device_region",
  "mist_cuda_memory_layout",
  "mist_decoder_layout",
+ "mist_dtype_f32",
+ "mist_lora_adapter",
  "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
  "mist_model_architecture_qwen3_5_tests",
@@ -2080,6 +2083,7 @@ dependencies = [
  "mist_decision_clef",
  "mist_decision_decision2",
  "mist_decision_gateway",
+ "mist_decision_kev",
  "mist_decision_rows",
  "mist_device_profile",
  "mist_engine_client",
@@ -2121,6 +2125,7 @@ dependencies = [
  "mist_model_variant",
  "mist_model_variant_decision2_eos_0_8b",
  "mist_model_variant_decision2_kai_0_6b",
+ "mist_model_variant_kev_0_8b",
  "mist_model_variant_qwen3_5_0_8b",
  "mist_server",
  "mist_supported_devices",
@@ -2286,9 +2291,12 @@ dependencies = [
  "mist_affine_map",
  "mist_decision",
  "mist_decision_rows",
+ "mist_decoder_layout",
  "mist_dtype",
  "mist_lora_adapter",
+ "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
+ "mist_model_variant",
  "mist_tensor_schema",
  "mist_tokenizer",
  "mist_torch_checkpoint",
@@ -2304,6 +2312,7 @@ dependencies = [
  "mist_decision_kev",
  "mist_decision_rows",
  "mist_decision_tests",
+ "mist_decoder_layout",
  "mist_dtype_f32",
  "mist_engine_driver_tests",
  "mist_huggingface_cache_lookup_tests",
@@ -2742,8 +2751,12 @@ dependencies = [
 name = "mist_lora_adapter"
 version = "0.1.0"
 dependencies = [
+ "mist_decoder_layout",
  "mist_dtype",
  "mist_dtype_f32",
+ "mist_model_architecture",
+ "mist_model_architecture_qwen3_5_tests",
+ "mist_model_architecture_qwen3_tests",
  "mist_tensor_schema",
  "thiserror",
 ]
@@ -2920,6 +2933,7 @@ dependencies = [
 name = "mist_reference_model_qwen3_5"
 version = "0.1.0"
 dependencies = [
+ "mist_decoder_layout",
  "mist_dtype_f32",
  "mist_lora_adapter",
  "mist_model_architecture",
@@ -3069,6 +3083,7 @@ version = "0.1.0"
 dependencies = [
  "mist_decision_clef",
  "mist_decision_decision2",
+ "mist_decision_kev",
  "mist_model_variant",
  "mist_model_variant_clef_flash",
  "mist_model_variant_decision2_eos_0_8b",

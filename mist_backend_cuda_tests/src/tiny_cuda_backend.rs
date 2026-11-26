@@ -1,7 +1,7 @@
 use std::num::NonZeroU64;
-use std::slice;
 
 use mist_backend_cuda::cuda_backend::CudaBackend;
+use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_model_architecture::model_architecture::ModelArchitecture;
@@ -38,10 +38,12 @@ pub fn tiny_cuda_backend(
             CudaKernels::load(device).map_err(TinyCudaBackendError::KernelsNotLoaded)
         })?;
 
+    let weights = CudaModelWeights::of_architecture(architecture, vec![shard.path])
+        .map_err(TinyCudaBackendError::ModelWeightsNotDescribable)?;
+
     CudaBackend::load(
         kernels,
-        architecture,
-        slice::from_ref(&shard.path),
+        &weights,
         &CapacityPlan {
             bytes_per_kv_page: bytes_per_kv_page.get(),
             kv_page_count,

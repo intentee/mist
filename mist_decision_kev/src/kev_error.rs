@@ -1,11 +1,16 @@
 use thiserror::Error;
 
 use mist_decision::decision_error::DecisionError;
+use mist_lora_adapter::lora_adapter_error::LoraAdapterError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
 use mist_torch_checkpoint::torch_checkpoint_error::TorchCheckpointError;
 
 #[derive(Debug, Error)]
 pub enum KevError {
+    #[error("the Kev backbone has no decoder layout")]
+    DecoderLayoutNotDerivable,
+    #[error("the Kev adapter cannot be applied to the decoder of its backbone")]
+    LoraAdapterNotApplicable(#[source] LoraAdapterError),
     #[error(
         "the LoRA targets of the adapter cannot be derived from the architecture's tensor schema"
     )]
@@ -55,4 +60,6 @@ pub enum KevError {
     },
     #[error("the text of the decision request cannot be encoded")]
     TextNotEncodable(#[source] TokenizerError),
+    #[error("the tokenizer of the checkpoint cannot be opened")]
+    TokenizerNotOpenable(#[source] TokenizerError),
 }

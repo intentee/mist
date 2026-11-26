@@ -23,8 +23,8 @@ pub enum Qwen3_5ReferenceModelError {
     EmbeddingHeaderEntryUnparsable(#[source] serde_json::Error),
     #[error("the embedding row of the token {token_id} lies outside the synthetic shard data")]
     EmbeddingRowOutsideShardData { token_id: usize },
-    #[error("the LoRA adapter cannot be merged into the base weights")]
-    LoraAdapterNotMergeable(#[source] LoraAdapterError),
+    #[error("the LoRA adapter cannot be applied to the decoder")]
+    LoraAdapterNotApplicable(#[source] LoraAdapterError),
     #[error("the reference transformer cannot be built from the checkpoint")]
     ReferenceTransformer(#[source] ReferenceTransformerError),
     #[error("the synthetic shard contents cannot be generated")]

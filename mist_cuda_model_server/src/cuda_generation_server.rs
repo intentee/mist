@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use mist_backend_cuda::cuda_backend::CudaBackend;
+use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_chat_prompt_qwen3_5::qwen3_5_chat_prompt_renderer::Qwen3_5ChatPromptRenderer;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_device_profile::device_profile::DeviceProfile;
@@ -117,21 +118,34 @@ impl CudaGenerationServer<'_> {
                     .copied()
                     .ok_or(CudaModelServerError::NoEndOfGenerationToken)
                     .and_then(|warmup_token_id| {
-                        LoadedCudaEngine::load(variant, device_profile, &checkpoint_files, kernels)
-                            .and_then(|loaded_engine| {
-                                LlguidanceTokenConstraintFactory::new(
-                                    &loaded_engine.token_byte_table,
-                                    &end_of_generation_token_ids,
-                                )
-                                .map_err(CudaModelServerError::GrammarCompilerNotCreatable)
-                                .map(|token_constraint_compiler| PreparedGenerationServer {
-                                    loaded_engine,
-                                    model_tokenizer,
-                                    end_of_generation_token_ids,
-                                    warmup_token_id,
-                                    token_constraint_compiler,
-                                })
+                        CudaModelWeights::of_architecture(
+                            variant.architecture(),
+                            checkpoint_files.weight_shard_paths.clone(),
+                        )
+                        .map_err(CudaModelServerError::ModelWeightsNotDescribable)
+                        .and_then(|model_weights| {
+                            LoadedCudaEngine::load(
+                                variant,
+                                device_profile,
+                                &model_weights,
+                                &checkpoint_files.tokenizer_path,
+                                kernels,
+                            )
+                        })
+                        .and_then(|loaded_engine| {
+                            LlguidanceTokenConstraintFactory::new(
+                                &loaded_engine.token_byte_table,
+                                &end_of_generation_token_ids,
+                            )
+                            .map_err(CudaModelServerError::GrammarCompilerNotCreatable)
+                            .map(|token_constraint_compiler| PreparedGenerationServer {
+                                loaded_engine,
+                                model_tokenizer,
+                                end_of_generation_token_ids,
+                                warmup_token_id,
+                                token_constraint_compiler,
                             })
+                        })
                     })
             },
         )

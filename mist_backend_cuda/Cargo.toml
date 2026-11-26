@@ -24,6 +24,7 @@ cuda = [
   "dep:mist_rotary_inverse_frequencies",
   "dep:mist_safetensors_checkpoint",
   "dep:mist_serving_capacity_plan",
+  "dep:mist_tensor_schema",
   "dep:thiserror",
   "mist_cuda_driver_api/cuda",
   "mist_cuda_kernels/cuda",
@@ -44,6 +45,7 @@ mist_model_memory_footprint = { workspace = true, optional = true }
 mist_rotary_inverse_frequencies = { workspace = true, optional = true }
 mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_serving_capacity_plan = { workspace = true, optional = true }
+mist_tensor_schema = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [lints]

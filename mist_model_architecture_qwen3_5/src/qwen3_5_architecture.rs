@@ -8,6 +8,7 @@ use mist_decoder_layout::embedding_layout::EmbeddingLayout;
 use mist_decoder_layout::full_attention_layout::FullAttentionLayout;
 use mist_decoder_layout::gated_delta_net_layout::GatedDeltaNetLayout;
 use mist_decoder_layout::lm_head_layout::LmHeadLayout;
+use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::rms_norm_layout::RmsNormLayout;
@@ -367,6 +368,7 @@ impl Qwen3_5Architecture {
                 tensor,
             ),
             shape,
+            adaptation: ProjectionAdaptation::Unadapted,
         }
     }
 

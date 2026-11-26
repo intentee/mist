@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::num::NonZeroU64;
-use std::path::PathBuf;
 
 use mist_backend::backend::Backend;
 use mist_backend::backend_profile::BackendProfile;
@@ -35,6 +34,8 @@ use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 
 use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_forward_pass::CudaForwardPass;
+use crate::cuda_model_weights::CudaModelWeights;
+use crate::cuda_weight_checkpoint::CudaWeightCheckpoint;
 use crate::encoded_weight_upload::encoded_weight_upload;
 use crate::lm_head_weight::LmHeadWeight;
 use crate::planned_sequence::PlannedSequence;
@@ -65,93 +66,93 @@ pub struct CudaBackend {
 impl CudaBackend {
     /// # Errors
     ///
-    /// Returns the [`CudaBackendError`] of an architecture without a decoder layout, of a layout that overflows, of a capacity plan that disagrees with the layout or does not fit 32-bit indices, of an arena the device cannot hold, or of a checkpoint whose weights cannot be uploaded exactly.
+    /// Returns the [`CudaBackendError`] of a layout that overflows, of a capacity plan that disagrees with the layout or does not fit 32-bit indices, of an arena the device cannot hold, or of checkpoints whose weights cannot be uploaded exactly.
     pub fn load(
         kernels: CudaKernels,
-        architecture: &dyn ModelArchitecture,
-        weight_shard_paths: &[PathBuf],
+        weights: &CudaModelWeights<'_>,
         capacity_plan: &CapacityPlan,
     ) -> Result<Self, CudaBackendError> {
         let profile = Self::profile_for_kv_pages_per_sequence(
-            architecture,
+            weights.architecture,
+            &weights.decoder_layout,
             capacity_plan.max_kv_pages_per_sequence,
         );
-        let limits = Self::step_limits(architecture, capacity_plan);
+        let limits = Self::step_limits(&weights.decoder_layout, capacity_plan);
 
         profile.and_then(|profile| {
             limits.and_then(|limits| {
-                Self::memory_layout(architecture, capacity_plan, &limits, 0).and_then(|measured| {
-                    Self::checked_cache_bytes(architecture, capacity_plan, &measured)
-                        .and_then(|()| {
-                            usize::try_from(measured.end_device_pointer)
-                                .map_err(CudaBackendError::ArenaByteCountExceedsUsize)
-                        })
-                        .and_then(|arena_byte_count| {
-                            kernels
-                                .device()
-                                .allocate_memory(arena_byte_count)
-                                .map_err(|source| CudaBackendError::ArenaNotAllocated {
-                                    arena_byte_count,
-                                    source,
-                                })
-                        })
-                        .and_then(|arena| {
-                            Self::memory_layout(
-                                architecture,
-                                capacity_plan,
-                                &limits,
-                                arena.device_pointer,
-                            )
-                            .and_then(|memory| {
-                                let laid_out_byte_count = memory
-                                    .end_device_pointer
-                                    .saturating_sub(arena.device_pointer);
+                Self::memory_layout(&weights.decoder_layout, capacity_plan, &limits, 0).and_then(
+                    |measured| {
+                        Self::checked_cache_bytes(weights.architecture, capacity_plan, &measured)
+                            .and_then(|()| {
+                                usize::try_from(measured.end_device_pointer)
+                                    .map_err(CudaBackendError::ArenaByteCountExceedsUsize)
+                            })
+                            .and_then(|arena_byte_count| {
+                                kernels.device().allocate_memory(arena_byte_count).map_err(
+                                    |source| CudaBackendError::ArenaNotAllocated {
+                                        arena_byte_count,
+                                        source,
+                                    },
+                                )
+                            })
+                            .and_then(|arena| {
+                                Self::memory_layout(
+                                    &weights.decoder_layout,
+                                    capacity_plan,
+                                    &limits,
+                                    arena.device_pointer,
+                                )
+                                .and_then(|memory| {
+                                    let laid_out_byte_count = memory
+                                        .end_device_pointer
+                                        .saturating_sub(arena.device_pointer);
 
-                                (laid_out_byte_count == measured.end_device_pointer)
+                                    (laid_out_byte_count == measured.end_device_pointer)
                                     .then_some(memory)
                                     .ok_or(CudaBackendError::ArenaLayoutDependsOnItsDevicePointer {
                                         arena_byte_count: measured.end_device_pointer,
                                         laid_out_byte_count,
                                     })
-                            })
-                            .and_then(|memory| {
-                                Self::upload_weights(
-                                    &kernels,
-                                    architecture,
-                                    weight_shard_paths,
-                                    &memory.weight_uploads,
-                                )
-                                .map(|()| memory)
-                            })
-                            .and_then(|memory| {
-                                Self::widths(&memory).map(|[hidden_width, vocabulary_width]| Self {
-                                    kernels,
-                                    arena,
-                                    memory,
-                                    limits,
-                                    profile: BackendProfile {
-                                        state_slot_count: capacity_plan.state_slot_count,
-                                        ..profile
-                                    },
-                                    hidden_width,
-                                    vocabulary_width,
+                                })
+                                .and_then(|memory| {
+                                    Self::upload_weights(&kernels, weights, &memory.weight_uploads)
+                                        .map(|()| memory)
+                                })
+                                .and_then(|memory| {
+                                    Self::widths(&memory).map(|[hidden_width, vocabulary_width]| {
+                                        Self {
+                                            kernels,
+                                            arena,
+                                            memory,
+                                            limits,
+                                            profile: BackendProfile {
+                                                state_slot_count: capacity_plan.state_slot_count,
+                                                ..profile
+                                            },
+                                            hidden_width,
+                                            vocabulary_width,
+                                        }
+                                    })
                                 })
                             })
-                        })
-                })
+                    },
+                )
             })
         })
     }
 
     /// # Errors
     ///
-    /// Returns the [`CudaBackendError`] of an architecture without a decoder layout, of a layout that overflows, or of fixed device memory smaller than the checkpoint's weights.
+    /// Returns the [`CudaBackendError`] of a layout that overflows, or of fixed device memory smaller than the checkpoint's weights.
     pub fn backend_profile(
         architecture: &dyn ModelArchitecture,
+        decoder_layout: &DecoderLayout,
         max_context_tokens: u64,
     ) -> Result<BackendProfile, CudaBackendError> {
         Self::profile_for_kv_pages_per_sequence(
             architecture,
+            decoder_layout,
             max_context_tokens.div_ceil(u64::from(TOKENS_PER_KV_PAGE.get())),
         )
     }
@@ -314,7 +315,7 @@ impl CudaBackend {
     }
 
     fn memory_layout(
-        architecture: &dyn ModelArchitecture,
+        decoder_layout: &DecoderLayout,
         &CapacityPlan {
             max_kv_pages_per_sequence,
             ..
@@ -327,24 +328,19 @@ impl CudaBackend {
         }: &StepLimits,
         base_device_pointer: u64,
     ) -> Result<CudaMemoryLayout, CudaBackendError> {
-        architecture
-            .checked_decoder_layout()
-            .ok_or(CudaBackendError::DecoderLayoutNotDerivable)
-            .and_then(|decoder_layout| {
-                Self::step_capacity(max_kv_pages_per_sequence).and_then(|step_capacity| {
-                    CudaMemoryLayout::new(
-                        &decoder_layout,
-                        step_capacity,
-                        CudaCacheCapacity {
-                            kv_page_count,
-                            state_slot_count: state_slot_count.get(),
-                            tokens_per_kv_page,
-                        },
-                        base_device_pointer,
-                    )
-                    .map_err(CudaBackendError::DeviceMemoryNotLaidOut)
-                })
-            })
+        Self::step_capacity(max_kv_pages_per_sequence).and_then(|step_capacity| {
+            CudaMemoryLayout::new(
+                decoder_layout,
+                step_capacity,
+                CudaCacheCapacity {
+                    kv_page_count,
+                    state_slot_count: state_slot_count.get(),
+                    tokens_per_kv_page,
+                },
+                base_device_pointer,
+            )
+            .map_err(CudaBackendError::DeviceMemoryNotLaidOut)
+        })
     }
 
     fn page_fragments(
@@ -397,27 +393,24 @@ impl CudaBackend {
 
     fn profile_for_kv_pages_per_sequence(
         architecture: &dyn ModelArchitecture,
+        decoder_layout: &DecoderLayout,
         max_kv_pages_per_sequence: u64,
     ) -> Result<BackendProfile, CudaBackendError> {
         let tokens_per_kv_page = NonZeroU64::from(TOKENS_PER_KV_PAGE);
 
-        architecture
-            .checked_decoder_layout()
-            .ok_or(CudaBackendError::DecoderLayoutNotDerivable)
-            .and_then(|decoder_layout| {
-                Self::step_capacity(max_kv_pages_per_sequence).and_then(|step_capacity| {
-                    CudaMemoryLayout::new(
-                        &decoder_layout,
-                        step_capacity,
-                        CudaCacheCapacity {
-                            kv_page_count: 0,
-                            state_slot_count: 0,
-                            tokens_per_kv_page: TOKENS_PER_KV_PAGE,
-                        },
-                        0,
-                    )
-                    .map_err(CudaBackendError::DeviceMemoryNotLaidOut)
-                })
+        Self::step_capacity(max_kv_pages_per_sequence)
+            .and_then(|step_capacity| {
+                CudaMemoryLayout::new(
+                    decoder_layout,
+                    step_capacity,
+                    CudaCacheCapacity {
+                        kv_page_count: 0,
+                        state_slot_count: 0,
+                        tokens_per_kv_page: TOKENS_PER_KV_PAGE,
+                    },
+                    0,
+                )
+                .map_err(CudaBackendError::DeviceMemoryNotLaidOut)
             })
             .and_then(
                 |CudaMemoryLayout {
@@ -640,7 +633,10 @@ impl CudaBackend {
     }
 
     fn step_limits(
-        architecture: &dyn ModelArchitecture,
+        DecoderLayout {
+            embedding: EmbeddingLayout { row_count, .. },
+            ..
+        }: &DecoderLayout,
         &CapacityPlan {
             kv_page_count,
             state_slot_count,
@@ -648,71 +644,84 @@ impl CudaBackend {
             ..
         }: &CapacityPlan,
     ) -> Result<StepLimits, CudaBackendError> {
-        architecture
-            .checked_decoder_layout()
-            .ok_or(CudaBackendError::DecoderLayoutNotDerivable)
-            .and_then(
-                |DecoderLayout {
-                     embedding: EmbeddingLayout { row_count, .. },
-                     ..
-                 }| {
-                    Self::step_capacity(max_kv_pages_per_sequence).and_then(
-                        |CudaStepCapacity {
-                             token_budget,
-                             batch_row_capacity,
-                             page_table_entry_capacity,
-                         }| {
-                            u32::try_from(state_slot_count)
-                                .ok()
-                                .and_then(NonZeroU32::new)
-                                .ok_or(CudaBackendError::CapacityPlanStateSlotsExceedU32 {
-                                    state_slot_count,
-                                })
-                                .and_then(|state_slot_count| {
-                                    u32::try_from(kv_page_count)
-                                        .ok()
-                                        .and_then(|kv_pages| {
-                                            kv_pages
-                                                .checked_mul(TOKENS_PER_KV_PAGE.get())
-                                                .and_then(NonZeroU32::new)
-                                                .map(|key_value_slot_count| StepLimits {
-                                                    token_budget: token_budget.get(),
-                                                    batch_row_capacity: batch_row_capacity.get(),
-                                                    page_table_entry_capacity:
-                                                        page_table_entry_capacity.get(),
-                                                    state_slot_count,
-                                                    kv_page_count: kv_pages,
-                                                    key_value_slot_count,
-                                                    tokens_per_kv_page: TOKENS_PER_KV_PAGE,
-                                                    embedding_row_count: row_count.get(),
-                                                })
-                                        })
-                                        .ok_or(CudaBackendError::CapacityPlanKvSlotsExceedU32 {
-                                            kv_page_count,
-                                            tokens_per_kv_page: TOKENS_PER_KV_PAGE.get(),
-                                        })
-                                })
-                        },
-                    )
-                },
-            )
+        Self::step_capacity(max_kv_pages_per_sequence).and_then(
+            |CudaStepCapacity {
+                 token_budget,
+                 batch_row_capacity,
+                 page_table_entry_capacity,
+             }| {
+                u32::try_from(state_slot_count)
+                    .ok()
+                    .and_then(NonZeroU32::new)
+                    .ok_or(CudaBackendError::CapacityPlanStateSlotsExceedU32 { state_slot_count })
+                    .and_then(|state_slot_count| {
+                        u32::try_from(kv_page_count)
+                            .ok()
+                            .and_then(|kv_pages| {
+                                kv_pages
+                                    .checked_mul(TOKENS_PER_KV_PAGE.get())
+                                    .and_then(NonZeroU32::new)
+                                    .map(|key_value_slot_count| StepLimits {
+                                        token_budget: token_budget.get(),
+                                        batch_row_capacity: batch_row_capacity.get(),
+                                        page_table_entry_capacity: page_table_entry_capacity.get(),
+                                        state_slot_count,
+                                        kv_page_count: kv_pages,
+                                        key_value_slot_count,
+                                        tokens_per_kv_page: TOKENS_PER_KV_PAGE,
+                                        embedding_row_count: row_count.get(),
+                                    })
+                            })
+                            .ok_or(CudaBackendError::CapacityPlanKvSlotsExceedU32 {
+                                kv_page_count,
+                                tokens_per_kv_page: TOKENS_PER_KV_PAGE.get(),
+                            })
+                    })
+            },
+        )
     }
 
     fn upload_weights(
         kernels: &CudaKernels,
-        architecture: &dyn ModelArchitecture,
-        weight_shard_paths: &[PathBuf],
+        CudaModelWeights { checkpoints, .. }: &CudaModelWeights<'_>,
         weight_uploads: &[WeightUpload],
     ) -> Result<(), CudaBackendError> {
-        ValidatedSafetensorsCheckpoint::read_headers_and_validate(architecture, weight_shard_paths)
-            .map_err(CudaBackendError::CheckpointNotValidated)
-            .map(|ValidatedSafetensorsCheckpoint { tensors }| {
-                tensors
+        checkpoints
+            .iter()
+            .map(
+                |CudaWeightCheckpoint {
+                     tensor_schemas,
+                     shard_paths,
+                 }| {
+                    ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+                        *tensor_schemas,
+                        shard_paths,
+                    )
+                    .map_err(CudaBackendError::CheckpointNotValidated)
+                },
+            )
+            .collect::<Result<Vec<ValidatedSafetensorsCheckpoint>, CudaBackendError>>()
+            .and_then(|validated_checkpoints| {
+                let tensor_count = validated_checkpoints
+                    .iter()
+                    .map(|ValidatedSafetensorsCheckpoint { tensors }| tensors.len())
+                    .sum();
+                let located_tensors = validated_checkpoints
                     .into_iter()
+                    .flat_map(|ValidatedSafetensorsCheckpoint { tensors }| tensors)
                     .map(|located_tensor| {
                         (located_tensor.schema_entry.name.clone(), located_tensor)
                     })
-                    .collect::<BTreeMap<String, LocatedTensor>>()
+                    .collect::<BTreeMap<String, LocatedTensor>>();
+                let repeated_across_checkpoints =
+                    CudaBackendError::WeightTensorsRepeatedAcrossCheckpoints {
+                        tensor_count,
+                        distinct_tensor_count: located_tensors.len(),
+                    };
+
+                (located_tensors.len() == tensor_count)
+                    .then_some(located_tensors)
+                    .ok_or(repeated_across_checkpoints)
             })
             .and_then(|located_tensors| {
                 weight_uploads

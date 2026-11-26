@@ -2,12 +2,16 @@ use futures_util::TryFutureExt;
 use futures_util::future;
 
 use mist_backend_cuda::cuda_backend::CudaBackend;
+use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
+use mist_backend_cuda::cuda_weight_checkpoint::CudaWeightCheckpoint;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_decision::decision_codec::DecisionCodec;
 use mist_decision_clef::clef_decision_codec::ClefDecisionCodec;
 use mist_decision_clef::clef_model_variant::ClefModelVariant;
 use mist_decision_decision2::decision2_decision_codec::Decision2DecisionCodec;
 use mist_decision_decision2::decision2_model_variant::Decision2ModelVariant;
+use mist_decision_kev::kev_backbone_layout::KevBackboneLayout;
+use mist_decision_kev::kev_decision_codec::KevDecisionCodec;
+use mist_decision_kev::kev_model_variant::KevModelVariant;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_model_variant::model_variant::ModelVariant;
@@ -41,13 +45,94 @@ impl CudaModelServer<'_> {
             checkpoint_file_paths,
         } = self;
 
-        Self::started(
-            supported_model,
-            device_profile,
-            checkpoint_file_paths,
-            kernels,
-        )
-        .await
+        match supported_model {
+            SupportedModel::Clef(variant) => {
+                future::ready(Self::base_decision_server(
+                    variant.as_ref(),
+                    device_profile,
+                    &checkpoint_file_paths,
+                    |checkpoint_files| {
+                        Self::clef_codec(variant.as_ref(), &checkpoint_file_paths, checkpoint_files)
+                    },
+                ))
+                .and_then(|decision_server| decision_server.start(kernels))
+                .await
+            }
+            SupportedModel::Decision2(variant) => {
+                future::ready(Self::base_decision_server(
+                    variant.as_ref(),
+                    device_profile,
+                    &checkpoint_file_paths,
+                    |checkpoint_files| {
+                        Self::decision2_codec(
+                            variant.as_ref(),
+                            &checkpoint_file_paths,
+                            checkpoint_files,
+                        )
+                    },
+                ))
+                .and_then(|decision_server| decision_server.start(kernels))
+                .await
+            }
+            SupportedModel::Generation(variant) => {
+                future::ready(checkpoint_file_paths.engine_checkpoint_files().map(
+                    |checkpoint_files| CudaGenerationServer {
+                        variant: variant.as_ref(),
+                        device_profile,
+                        checkpoint_files,
+                    },
+                ))
+                .and_then(|generation_server| generation_server.start(kernels))
+                .await
+            }
+            SupportedModel::Kev(variant) => {
+                future::ready(
+                    KevBackboneLayout::of_variant(variant.as_ref())
+                        .map_err(CudaModelServerError::KevBackboneNotLaidOut),
+                )
+                .and_then(|kev_backbone_layout| async move {
+                    future::ready(Self::kev_decision_server(
+                        variant.as_ref(),
+                        device_profile,
+                        &checkpoint_file_paths,
+                        &kev_backbone_layout,
+                    ))
+                    .and_then(|decision_server| decision_server.start(kernels))
+                    .await
+                })
+                .await
+            }
+        }
+    }
+
+    fn base_decision_server<'variant, TDecisionCodec>(
+        variant: &'variant dyn ModelVariant,
+        device_profile: &'variant dyn DeviceProfile,
+        checkpoint_file_paths: &CheckpointFilePaths,
+        decision_codec_of: impl FnOnce(
+            &EngineCheckpointFiles,
+        ) -> Result<TDecisionCodec, CudaModelServerError>,
+    ) -> Result<CudaDecisionServer<'variant, TDecisionCodec>, CudaModelServerError> {
+        checkpoint_file_paths
+            .engine_checkpoint_files()
+            .and_then(|checkpoint_files| {
+                decision_codec_of(&checkpoint_files).and_then(|decision_codec| {
+                    let EngineCheckpointFiles {
+                        weight_shard_paths,
+                        tokenizer_path,
+                    } = checkpoint_files;
+
+                    CudaModelWeights::of_architecture(variant.architecture(), weight_shard_paths)
+                        .map_err(CudaModelServerError::ModelWeightsNotDescribable)
+                        .map(|model_weights| CudaDecisionServer {
+                            variant,
+                            device_profile,
+                            model_weights,
+                            tokenizer_path,
+                            decision_codec,
+                        })
+                })
+            })
     }
 
     fn clef_codec(
@@ -81,83 +166,48 @@ impl CudaModelServer<'_> {
         .map_err(CudaModelServerError::Decision2CodecNotReadable)
     }
 
-    async fn decision_started<TDecisionCodec>(
-        variant: &dyn ModelVariant,
-        device_profile: &dyn DeviceProfile,
+    fn kev_decision_server<'variant>(
+        variant: &'variant dyn KevModelVariant,
+        device_profile: &'variant dyn DeviceProfile,
         checkpoint_file_paths: &CheckpointFilePaths,
-        kernels: CudaKernels,
-        decision_codec_of: impl FnOnce(
-            &EngineCheckpointFiles,
-        ) -> Result<TDecisionCodec, CudaModelServerError>,
-    ) -> Result<MistServer<CudaBackend, LlguidanceTokenConstraint>, CudaModelServerError>
-    where
-        TDecisionCodec: DecisionCodec<Error: Send + Sync + 'static> + Send + Sync + 'static,
-    {
-        future::ready(checkpoint_file_paths.engine_checkpoint_files().and_then(
-            |checkpoint_files| {
-                decision_codec_of(&checkpoint_files).map(|decision_codec| CudaDecisionServer {
-                    variant,
-                    device_profile,
-                    checkpoint_files,
-                    decision_codec,
-                })
-            },
-        ))
-        .and_then(|decision_server| decision_server.start(kernels))
-        .await
-    }
-
-    async fn started(
-        supported_model: &SupportedModel,
-        device_profile: &dyn DeviceProfile,
-        checkpoint_file_paths: CheckpointFilePaths,
-        kernels: CudaKernels,
-    ) -> Result<MistServer<CudaBackend, LlguidanceTokenConstraint>, CudaModelServerError> {
-        match supported_model {
-            SupportedModel::Clef(variant) => {
-                Self::decision_started(
-                    variant.as_ref(),
-                    device_profile,
-                    &checkpoint_file_paths,
-                    kernels,
-                    |checkpoint_files| {
-                        Self::clef_codec(variant.as_ref(), &checkpoint_file_paths, checkpoint_files)
-                    },
-                )
-                .await
-            }
-            SupportedModel::Decision(variant) => {
-                Err(CudaModelServerError::DecisionFamilyNotServable {
-                    served_model_id: variant.served_model_id(),
-                })
-            }
-            SupportedModel::Decision2(variant) => {
-                Self::decision_started(
-                    variant.as_ref(),
-                    device_profile,
-                    &checkpoint_file_paths,
-                    kernels,
-                    |checkpoint_files| {
-                        Self::decision2_codec(
-                            variant.as_ref(),
-                            &checkpoint_file_paths,
-                            checkpoint_files,
-                        )
-                    },
-                )
-                .await
-            }
-            SupportedModel::Generation(variant) => {
-                future::ready(checkpoint_file_paths.engine_checkpoint_files().map(
-                    |checkpoint_files| CudaGenerationServer {
-                        variant: variant.as_ref(),
+        KevBackboneLayout {
+            lora_adapter_layout,
+            decoder_layout,
+        }: &'variant KevBackboneLayout,
+    ) -> Result<CudaDecisionServer<'variant, KevDecisionCodec>, CudaModelServerError> {
+        checkpoint_file_paths.engine_checkpoint_files().and_then(
+            |EngineCheckpointFiles {
+                 weight_shard_paths,
+                 tokenizer_path,
+             }| {
+                checkpoint_file_paths
+                    .single_path_for_role(CheckpointFileRole::DecisionHead)
+                    .and_then(|head_path| {
+                        KevDecisionCodec::read(variant, &head_path, &tokenizer_path)
+                            .map_err(CudaModelServerError::KevCodecNotReadable)
+                    })
+                    .map(|decision_codec| CudaDecisionServer {
+                        variant,
                         device_profile,
-                        checkpoint_files,
-                    },
-                ))
-                .and_then(|generation_server| generation_server.start(kernels))
-                .await
-            }
-        }
+                        model_weights: CudaModelWeights {
+                            architecture: variant.backbone_architecture(),
+                            decoder_layout: decoder_layout.clone(),
+                            checkpoints: vec![
+                                CudaWeightCheckpoint {
+                                    tensor_schemas: variant.backbone_architecture(),
+                                    shard_paths: weight_shard_paths,
+                                },
+                                CudaWeightCheckpoint {
+                                    tensor_schemas: lora_adapter_layout,
+                                    shard_paths: checkpoint_file_paths
+                                        .paths_for_role(CheckpointFileRole::LoraAdapterShard),
+                                },
+                            ],
+                        },
+                        tokenizer_path,
+                        decision_codec,
+                    })
+            },
+        )
     }
 }

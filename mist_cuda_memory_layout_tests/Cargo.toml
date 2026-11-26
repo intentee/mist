@@ -18,6 +18,8 @@ mist_decoder_layout = { workspace = true }
 mist_model_architecture_qwen3_5_tests = { workspace = true }
 
 [dev-dependencies]
+mist_dtype_f32 = { workspace = true }
+mist_lora_adapter = { workspace = true }
 mist_model_architecture_qwen3_5 = { workspace = true }
 mist_model_architecture_qwen3_tests = { workspace = true }
 

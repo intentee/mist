@@ -185,6 +185,13 @@ pub enum CudaBackendError {
         state_slot: u32,
         first_new_token_position: u32,
     },
+    #[error(
+        "the checkpoints hold {tensor_count} weight tensors but only {distinct_tensor_count} distinct names"
+    )]
+    WeightTensorsRepeatedAcrossCheckpoints {
+        tensor_count: usize,
+        distinct_tensor_count: usize,
+    },
     #[error("the weight tensor {tensor_name} is not in the checkpoint")]
     WeightTensorMissing { tensor_name: String },
     #[error("a weight tensor cannot be read")]

@@ -28,6 +28,7 @@ fn main() -> Result<(), KernelBuildScriptError> {
                 "l2_normalize_rows",
                 "linear_rows",
                 "logit_rows",
+                "low_rank_updated_linear_rows",
                 "rms_norm_rows",
                 "rotate_heads",
                 "sigmoid_gate_elements",

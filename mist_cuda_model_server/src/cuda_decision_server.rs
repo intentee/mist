@@ -1,7 +1,10 @@
+use std::path::PathBuf;
+
 use futures_util::TryFutureExt;
 use futures_util::future;
 
 use mist_backend_cuda::cuda_backend::CudaBackend;
+use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_decision::decision_codec::DecisionCodec;
 use mist_decision_gateway::decision_gateway::DecisionGateway;
@@ -17,14 +20,14 @@ use mist_token_byte_table::token_byte_table::TokenByteTable;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 
 use crate::cuda_model_server_error::CudaModelServerError;
-use crate::engine_checkpoint_files::EngineCheckpointFiles;
 use crate::loaded_cuda_engine::LoadedCudaEngine;
 use crate::ready_cuda_engine::ReadyCudaEngine;
 
 pub struct CudaDecisionServer<'variant, TDecisionCodec> {
     pub variant: &'variant dyn ModelVariant,
     pub device_profile: &'variant dyn DeviceProfile,
-    pub checkpoint_files: EngineCheckpointFiles,
+    pub model_weights: CudaModelWeights<'variant>,
+    pub tokenizer_path: PathBuf,
     pub decision_codec: TDecisionCodec,
 }
 
@@ -42,17 +45,23 @@ where
         let Self {
             variant,
             device_profile,
-            checkpoint_files,
+            model_weights,
+            tokenizer_path,
             decision_codec,
         } = self;
 
         future::ready(
-            LoadedCudaEngine::load(variant, device_profile, &checkpoint_files, kernels).and_then(
-                |loaded_engine| {
-                    Self::warmup(&loaded_engine.token_byte_table)
-                        .map(|warmup| loaded_engine.start(warmup))
-                },
-            ),
+            LoadedCudaEngine::load(
+                variant,
+                device_profile,
+                &model_weights,
+                &tokenizer_path,
+                kernels,
+            )
+            .and_then(|loaded_engine| {
+                Self::warmup(&loaded_engine.token_byte_table)
+                    .map(|warmup| loaded_engine.start(warmup))
+            }),
         )
         .and_then(|started_engine| started_engine)
         .map_ok(

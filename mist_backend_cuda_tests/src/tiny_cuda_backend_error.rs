@@ -10,6 +10,8 @@ use mist_synthetic_safetensors_shard::synthetic_safetensors_shard_error::Synthet
 
 #[derive(Debug, Error)]
 pub enum TinyCudaBackendError {
+    #[error("the tiny model's weights cannot be described to the backend")]
+    ModelWeightsNotDescribable(#[source] CudaBackendError),
     #[error("the tiny CUDA backend cannot be loaded")]
     BackendNotLoaded(#[source] CudaBackendError),
     #[error("the tiny architecture has no decoder layout")]

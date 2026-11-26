@@ -18,7 +18,7 @@ impl Default for SupportedModels {
         Self {
             models: vec![
                 SupportedModel::Generation(Box::new(Qwen3_5_0_8b::default())),
-                SupportedModel::Decision(Box::new(Kev0_8b::default())),
+                SupportedModel::Kev(Box::new(Kev0_8b::default())),
                 SupportedModel::Decision2(Box::new(Decision2Eos0_8b::default())),
                 SupportedModel::Decision2(Box::new(Decision2Kai0_6b::default())),
                 SupportedModel::Clef(Box::new(ClefFlash::default())),
@@ -77,7 +77,7 @@ mod tests {
             .map(|served_model_id| supported_models.model(served_model_id)),
             [
                 Ok(SupportedModel::Generation(_)),
-                Ok(SupportedModel::Decision(_)),
+                Ok(SupportedModel::Kev(_)),
                 Ok(SupportedModel::Decision2(_)),
                 Ok(SupportedModel::Decision2(_)),
                 Ok(SupportedModel::Clef(_)),

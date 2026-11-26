@@ -1,8 +1,8 @@
-use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use crate::cuda_projection_weights::CudaProjectionWeights;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CudaMlpWeightRegions {
-    pub gate: CudaDeviceRegion,
-    pub up: CudaDeviceRegion,
-    pub down: CudaDeviceRegion,
+    pub gate: CudaProjectionWeights<1>,
+    pub up: CudaProjectionWeights<1>,
+    pub down: CudaProjectionWeights<1>,
 }

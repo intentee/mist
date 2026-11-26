@@ -55,6 +55,7 @@ mist_http_test_client = { workspace = true }
 mist_model_variant = { workspace = true }
 mist_model_variant_decision2_eos_0_8b = { workspace = true }
 mist_model_variant_decision2_kai_0_6b = { workspace = true }
+mist_model_variant_kev_0_8b = { workspace = true }
 mist_model_variant_qwen3_5_0_8b = { workspace = true }
 mist_token_byte_table_tests = { workspace = true }
 

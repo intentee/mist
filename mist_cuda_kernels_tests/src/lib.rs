@@ -21,6 +21,8 @@ pub mod kernel_case_device_memory;
 #[cfg(feature = "cuda")]
 pub mod linear_rows_case;
 #[cfg(feature = "cuda")]
+pub mod low_rank_update_case;
+#[cfg(feature = "cuda")]
 pub mod rms_norm_rows_case;
 #[cfg(feature = "cuda")]
 pub mod rotate_heads_case;

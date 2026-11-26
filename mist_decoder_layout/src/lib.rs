@@ -8,6 +8,8 @@ pub mod embedding_layout;
 pub mod full_attention_layout;
 pub mod gated_delta_net_layout;
 pub mod lm_head_layout;
+pub mod low_rank_adaptation;
+pub mod projection_adaptation;
 pub mod projection_layout;
 pub mod projection_shape;
 pub mod rms_norm_layout;

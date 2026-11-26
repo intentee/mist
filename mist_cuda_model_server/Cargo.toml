@@ -19,6 +19,7 @@ cuda = [
   "dep:mist_decision",
   "dep:mist_decision_clef",
   "dep:mist_decision_decision2",
+  "dep:mist_decision_kev",
   "dep:mist_decision_gateway",
   "dep:mist_decision_rows",
   "dep:mist_device_profile",
@@ -56,6 +57,7 @@ mist_cuda_kernels = { workspace = true, optional = true }
 mist_decision = { workspace = true, optional = true }
 mist_decision_clef = { workspace = true, optional = true }
 mist_decision_decision2 = { workspace = true, optional = true }
+mist_decision_kev = { workspace = true, optional = true }
 mist_decision_gateway = { workspace = true, optional = true }
 mist_decision_rows = { workspace = true, optional = true }
 mist_device_profile = { workspace = true, optional = true }

@@ -7,6 +7,10 @@ pub mod cuda_backend_error;
 #[cfg(feature = "cuda")]
 mod cuda_forward_pass;
 #[cfg(feature = "cuda")]
+pub mod cuda_model_weights;
+#[cfg(feature = "cuda")]
+pub mod cuda_weight_checkpoint;
+#[cfg(feature = "cuda")]
 mod delta_net_shape;
 #[cfg(feature = "cuda")]
 mod encoded_weight_upload;
@@ -16,6 +20,8 @@ mod lm_head_weight;
 mod offset_save;
 #[cfg(feature = "cuda")]
 mod planned_sequence;
+#[cfg(feature = "cuda")]
+mod projection_output;
 #[cfg(feature = "cuda")]
 mod readout_key;
 #[cfg(feature = "cuda")]

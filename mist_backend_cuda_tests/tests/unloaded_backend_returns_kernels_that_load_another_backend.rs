@@ -1,7 +1,6 @@
-use std::slice;
-
 use mist_backend::backend::Backend;
 use mist_backend_cuda::cuda_backend::CudaBackend;
+use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
@@ -23,8 +22,7 @@ fn unloaded_backend_returns_kernels_that_load_another_backend() {
     assert_eq!(
         CudaBackend::load(
             backend.unload().unwrap(),
-            &architecture,
-            slice::from_ref(&shard.path),
+            &CudaModelWeights::of_architecture(&architecture, vec![shard.path]).unwrap(),
             &CapacityPlan {
                 bytes_per_kv_page: 8192,
                 kv_page_count: 8,

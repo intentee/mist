@@ -70,7 +70,10 @@ impl CheckpointFilePaths {
             .collect()
     }
 
-    fn single_path_for_role(
+    /// # Errors
+    ///
+    /// Returns [`CudaModelServerError::CheckpointRoleNotExactlyOneFile`] when the files hold no file of the role or more than one.
+    pub fn single_path_for_role(
         &self,
         role: CheckpointFileRole,
     ) -> Result<PathBuf, CudaModelServerError> {

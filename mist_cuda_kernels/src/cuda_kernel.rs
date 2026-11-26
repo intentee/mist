@@ -13,6 +13,7 @@ pub enum CudaKernel {
     L2NormalizeRows,
     LinearRows,
     LogitRows,
+    LowRankUpdatedLinearRows,
     RmsNormRows,
     RotateHeads,
     SigmoidGateElements,
@@ -22,7 +23,7 @@ pub enum CudaKernel {
 
 impl CudaKernel {
     #[must_use]
-    pub const fn all() -> [Self; 16] {
+    pub const fn all() -> [Self; 17] {
         [
             Self::AddElements,
             Self::AttendHeads,
@@ -35,6 +36,7 @@ impl CudaKernel {
             Self::L2NormalizeRows,
             Self::LinearRows,
             Self::LogitRows,
+            Self::LowRankUpdatedLinearRows,
             Self::RmsNormRows,
             Self::RotateHeads,
             Self::SigmoidGateElements,
@@ -71,6 +73,12 @@ impl CudaKernel {
             }
             Self::LinearRows => include_bytes!(concat!(env!("OUT_DIR"), "/linear_rows.cubin")),
             Self::LogitRows => include_bytes!(concat!(env!("OUT_DIR"), "/logit_rows.cubin")),
+            Self::LowRankUpdatedLinearRows => {
+                include_bytes!(concat!(
+                    env!("OUT_DIR"),
+                    "/low_rank_updated_linear_rows.cubin"
+                ))
+            }
             Self::RmsNormRows => include_bytes!(concat!(env!("OUT_DIR"), "/rms_norm_rows.cubin")),
             Self::RotateHeads => include_bytes!(concat!(env!("OUT_DIR"), "/rotate_heads.cubin")),
             Self::SigmoidGateElements => {
@@ -99,6 +107,7 @@ impl CudaKernel {
             Self::GatherF32EmbeddingRows => c"gather_f32_embedding_rows",
             Self::LinearRows => c"linear_rows",
             Self::LogitRows => c"logit_rows",
+            Self::LowRankUpdatedLinearRows => c"low_rank_updated_linear_rows",
             Self::RmsNormRows => c"rms_norm_rows",
             Self::RotateHeads => c"rotate_heads",
             Self::SigmoidGateElements => c"sigmoid_gate_elements",

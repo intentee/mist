@@ -1,5 +1,6 @@
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
+use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
@@ -12,8 +13,12 @@ fn qwen3_5_0_8b_cuda_plan_holds_256_state_slots_and_29140_kv_pages() {
         CapacityPlan::with_most_state_slots(
             &variant,
             &Rtx5090,
-            &CudaBackend::backend_profile(&variant.architecture, variant.max_context_tokens())
-                .unwrap()
+            &CudaBackend::backend_profile(
+                &variant.architecture,
+                &variant.architecture.checked_decoder_layout().unwrap(),
+                variant.max_context_tokens()
+            )
+            .unwrap()
         )
         .unwrap(),
         CapacityPlan {

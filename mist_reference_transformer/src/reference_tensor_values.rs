@@ -2,6 +2,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::slice;
 
+use mist_decoder_layout::low_rank_adaptation::LowRankAdaptation;
+use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::rms_norm_layout::RmsNormLayout;
@@ -86,16 +88,37 @@ impl ReferenceTensorValues {
 
     /// # Errors
     ///
-    /// Returns the [`ReferenceTransformerError`] of a projection whose tensor is missing or whose input width does not fit `usize`.
+    /// Returns the [`ReferenceTransformerError`] of a projection whose tensor or low-rank factor is missing, or whose input width or rank does not fit `usize`.
     pub fn take_projection(
         &mut self,
         ProjectionLayout {
             tensor_name,
             shape: ProjectionShape { input_width, .. },
+            adaptation,
         }: &ProjectionLayout,
     ) -> Result<DenseMatrix, ReferenceTransformerError> {
-        reference_dimension(*input_width)
-            .and_then(|column_count| self.take_matrix(tensor_name.clone(), column_count))
+        reference_dimension(*input_width).and_then(|column_count| {
+            self.take_matrix(tensor_name.clone(), column_count)
+                .and_then(|weight| match adaptation {
+                    ProjectionAdaptation::LowRank(low_rank_adaptation) => {
+                        let LowRankAdaptation {
+                            down_tensor_name,
+                            up_tensor_name,
+                            rank,
+                            scale,
+                        } = low_rank_adaptation.as_ref();
+
+                        reference_dimension(*rank).and_then(|rank| {
+                            self.take_matrix(down_tensor_name.clone(), column_count)
+                                .and_then(|down| {
+                                    self.take_matrix(up_tensor_name.clone(), rank)
+                                        .map(|up| weight.low_rank_updated(&up, &down, *scale))
+                                })
+                        })
+                    }
+                    ProjectionAdaptation::Unadapted => Ok(weight),
+                })
+        })
     }
 
     /// # Errors

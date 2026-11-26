@@ -2,6 +2,7 @@ use std::num::NonZeroU16;
 use std::num::NonZeroUsize;
 
 use mist_decision_kev::kev_lora_layout::KevLoraLayout;
+use mist_decision_kev::kev_model_variant::KevModelVariant;
 use mist_decision_kev::kev_pointer_head_layout::KevPointerHeadLayout;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
@@ -83,6 +84,24 @@ impl Default for Kev0_8b {
             },
             max_option_count: 255,
         }
+    }
+}
+
+impl KevModelVariant for Kev0_8b {
+    fn backbone_architecture(&self) -> &Qwen3_5Architecture {
+        &self.architecture
+    }
+
+    fn lora_layout(&self) -> &KevLoraLayout {
+        &self.lora_layout
+    }
+
+    fn max_option_count(&self) -> usize {
+        self.max_option_count
+    }
+
+    fn pointer_head_layout(&self) -> &KevPointerHeadLayout {
+        &self.pointer_head_layout
     }
 }
 
