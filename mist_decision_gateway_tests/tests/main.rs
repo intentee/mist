@@ -1,0 +1,6 @@
+#![cfg(test)]
+
+mod decision_gateway_continues_until_the_codec_completes;
+mod decision_gateway_scores_questions_as_the_engine_reads_them_out;
+mod decision_longer_than_one_sequence_is_rejected;
+mod decision_request_without_questions_is_not_renderable;

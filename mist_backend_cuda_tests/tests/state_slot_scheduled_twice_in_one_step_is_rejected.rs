@@ -1,0 +1,19 @@
+use mist_backend_cuda::cuda_backend_error::CudaBackendError;
+use mist_backend_cuda_tests::prefill_sequence::prefill_sequence;
+use mist_backend_cuda_tests::step_vectors::step_vectors;
+use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
+use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
+
+#[test]
+fn state_slot_scheduled_twice_in_one_step_is_rejected() {
+    assert!(matches!(
+        step_vectors(
+            &mut tiny_cuda_backend(&tiny_cuda_qwen3_5_architecture(), 8, 3).unwrap(),
+            vec![
+                prefill_sequence(1, vec![0], vec![3]),
+                prefill_sequence(1, vec![1], vec![7]),
+            ],
+        ),
+        Err(CudaBackendError::StateSlotScheduledTwice { state_slot: 1 })
+    ));
+}

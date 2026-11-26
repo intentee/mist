@@ -1,0 +1,16 @@
+[package]
+name = "mist_decision_tests"
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_decision = { workspace = true }
+
+[lints]
+workspace = true

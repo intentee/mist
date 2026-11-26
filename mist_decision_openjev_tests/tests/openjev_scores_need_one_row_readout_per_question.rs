@@ -1,0 +1,33 @@
+use mist_decision::decision_codec::DecisionCodec;
+use mist_decision::decision_question::DecisionQuestion;
+use mist_decision::decision_question_kind::DecisionQuestionKind;
+use mist_decision::decision_request::DecisionRequest;
+use mist_decision::rendered_round::RenderedRound;
+use mist_decision_openjev::openjev_error::OpenJevError;
+use mist_decision_openjev_tests::tiny_openjev_decision_engine::tiny_openjev_decision_engine;
+
+#[test]
+fn openjev_scores_need_one_row_readout_per_question() {
+    let decision_codec = tiny_openjev_decision_engine().unwrap().decision_codec;
+    let request = DecisionRequest {
+        state: "s".to_owned(),
+        questions: vec![DecisionQuestion {
+            name: "angry".to_owned(),
+            instructions: "Mad?".to_owned(),
+            kind: DecisionQuestionKind::YesOrNo {
+                no_description: None,
+                yes_description: None,
+            },
+        }],
+    };
+    let RenderedRound { pending_round, .. } =
+        decision_codec.render_decision_rows(&request).unwrap();
+
+    assert!(matches!(
+        decision_codec.advance(&request, &pending_round, &[]),
+        Err(OpenJevError::RowReadoutCountMismatch {
+            row_readout_count: 0,
+            row_count: 1
+        })
+    ));
+}

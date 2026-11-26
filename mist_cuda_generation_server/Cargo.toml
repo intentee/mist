@@ -1,0 +1,60 @@
+[package]
+name = "mist_cuda_generation_server"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+cuda = [
+  "dep:mist_backend",
+  "dep:mist_backend_cuda",
+  "dep:mist_chat_prompt_qwen3_5",
+  "dep:mist_cuda_kernels",
+  "dep:mist_device_profile",
+  "dep:mist_engine_client",
+  "dep:mist_engine_driver",
+  "dep:mist_generation_gateway",
+  "dep:mist_http_native",
+  "dep:mist_http_native_generation",
+  "dep:mist_http_openai",
+  "dep:mist_inference_engine",
+  "dep:mist_model_variant",
+  "dep:mist_server",
+  "dep:mist_serving_capacity_plan",
+  "dep:mist_token_byte_table",
+  "dep:mist_token_constraint_llguidance",
+  "dep:mist_token_sampler_greedy",
+  "dep:mist_tokenizer",
+  "dep:thiserror",
+  "mist_backend_cuda/cuda",
+  "mist_cuda_kernels/cuda",
+]
+
+[dependencies]
+mist_backend = { workspace = true, optional = true }
+mist_backend_cuda = { workspace = true, optional = true }
+mist_chat_prompt_qwen3_5 = { workspace = true, optional = true }
+mist_cuda_kernels = { workspace = true, optional = true }
+mist_device_profile = { workspace = true, optional = true }
+mist_engine_client = { workspace = true, optional = true }
+mist_engine_driver = { workspace = true, optional = true }
+mist_generation_gateway = { workspace = true, optional = true }
+mist_http_native = { workspace = true, optional = true }
+mist_http_native_generation = { workspace = true, optional = true }
+mist_http_openai = { workspace = true, optional = true }
+mist_inference_engine = { workspace = true, optional = true }
+mist_model_variant = { workspace = true, optional = true }
+mist_server = { workspace = true, optional = true }
+mist_serving_capacity_plan = { workspace = true, optional = true }
+mist_token_byte_table = { workspace = true, optional = true }
+mist_token_constraint_llguidance = { workspace = true, optional = true }
+mist_token_sampler_greedy = { workspace = true, optional = true }
+mist_tokenizer = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+
+[lints]
+workspace = true

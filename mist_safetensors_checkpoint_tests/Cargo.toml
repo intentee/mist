@@ -1,0 +1,35 @@
+[package]
+name = "mist_safetensors_checkpoint_tests"
+autotests = false
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_model_architecture_qwen3_5_tests = { workspace = true }
+mist_safetensors_checkpoint = { workspace = true }
+mist_synthetic_safetensors_shard = { workspace = true }
+mist_tensor_schema = { workspace = true }
+mist_written_temporary_file = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+mist_huggingface_cache_lookup_tests = { workspace = true }
+mist_huggingface_checkpoint_pin = { workspace = true }
+mist_model_architecture_qwen3_5 = { workspace = true }
+mist_model_variant = { workspace = true }
+mist_model_variant_qwen3_5_0_8b = { workspace = true }
+
+[[test]]
+name = "mist_safetensors_checkpoint_tests"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

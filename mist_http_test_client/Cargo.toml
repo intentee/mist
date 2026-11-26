@@ -1,0 +1,23 @@
+[package]
+name = "mist_http_test_client"
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+axum = { workspace = true }
+http-body-util = { workspace = true }
+hyper = { workspace = true, features = ["client", "http1"] }
+hyper-util = { workspace = true, features = ["tokio"] }
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["net", "rt"] }
+tower = { workspace = true, features = ["util"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,22 @@
+[package]
+name = "mist_synthetic_safetensors_shard"
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_safetensors_checkpoint = { workspace = true }
+mist_tensor_schema = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+mist_model_architecture_qwen3_5_tests = { workspace = true }
+
+[lints]
+workspace = true

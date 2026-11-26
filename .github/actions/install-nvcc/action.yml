@@ -1,0 +1,25 @@
+name: install-nvcc
+description: Install the CUDA 13.2 compiler, pinned to exact packages of NVIDIA's Ubuntu 24.04 repository
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        curl --fail --silent --show-error --location --output "$RUNNER_TEMP/cuda-keyring.deb" https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb
+        echo "d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba  $RUNNER_TEMP/cuda-keyring.deb" | sha256sum --check --strict
+        sudo dpkg --install "$RUNNER_TEMP/cuda-keyring.deb"
+        sudo apt-get update
+        sudo apt-get install --yes --no-install-recommends \
+          cuda-cccl-13-2=13.2.86-1 \
+          cuda-crt-13-2=13.2.86-1 \
+          cuda-cudart-13-2=13.2.86-1 \
+          cuda-cudart-dev-13-2=13.2.86-1 \
+          cuda-culibos-dev-13-2=13.2.86-1 \
+          cuda-driver-dev-13-2=13.2.86-1 \
+          cuda-nvcc-13-2=13.2.86-1 \
+          cuda-toolkit-13-2-config-common=13.2.86-1 \
+          cuda-toolkit-13-config-common=13.5.37-1 \
+          cuda-toolkit-config-common=13.5.37-1 \
+          libnvptxcompiler-13-2=13.2.86-1 \
+          libnvvm-13-2=13.2.86-1
+        echo "/usr/local/cuda-13.2/bin" >> "$GITHUB_PATH"

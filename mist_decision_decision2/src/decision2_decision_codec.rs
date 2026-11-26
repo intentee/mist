@@ -1,0 +1,79 @@
+use mist_decision::decision_codec::DecisionCodec;
+use mist_decision::decision_progress::DecisionProgress;
+use mist_decision::decision_question::DecisionQuestion;
+use mist_decision::decision_question_kind::DecisionQuestionKind;
+use mist_decision::decision_request::DecisionRequest;
+use mist_decision::question_scores::QuestionScores;
+use mist_decision::rendered_round::RenderedRound;
+use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
+use mist_tokenizer::model_tokenizer::ModelTokenizer;
+
+use crate::decision2_error::Decision2Error;
+use crate::decision2_head::Decision2Head;
+use crate::decision2_prompt_format::Decision2PromptFormat;
+use crate::decision2_score_bias::Decision2ScoreBias;
+
+pub struct Decision2DecisionCodec {
+    pub prompt_format: Decision2PromptFormat,
+    pub head: Decision2Head,
+    pub score_bias: Decision2ScoreBias,
+    pub readout_temperature: f64,
+    pub tokenizer: ModelTokenizer,
+}
+
+impl DecisionCodec for Decision2DecisionCodec {
+    type PendingRound = ();
+    type Error = Decision2Error;
+
+    fn advance(
+        &self,
+        DecisionRequest { questions, .. }: &DecisionRequest,
+        &(): &Self::PendingRound,
+        row_readout_vectors: &[DecisionRowReadoutVectors],
+    ) -> Result<DecisionProgress<Self::PendingRound>, Self::Error> {
+        if row_readout_vectors.len() != questions.len() {
+            return Err(Decision2Error::RowReadoutCountMismatch {
+                row_readout_count: row_readout_vectors.len(),
+                question_count: questions.len(),
+            });
+        }
+
+        questions
+            .iter()
+            .zip(row_readout_vectors)
+            .map(|(DecisionQuestion { name, kind, .. }, readout_vectors)| {
+                self.head.option_logits(readout_vectors).and_then(|logits| {
+                    let biased_logits = match kind {
+                        DecisionQuestionKind::Score { levels } => {
+                            self.score_bias.biased_logits(levels.len(), logits)
+                        }
+                        DecisionQuestionKind::Choice { .. }
+                        | DecisionQuestionKind::YesOrNo { .. } => logits,
+                    };
+
+                    QuestionScores::from_scores(
+                        name.clone(),
+                        &biased_logits
+                            .iter()
+                            .map(|logit| logit / self.readout_temperature)
+                            .collect::<Vec<f64>>(),
+                    )
+                    .map_err(Decision2Error::QuestionScoresInvalid)
+                })
+            })
+            .collect::<Result<Vec<QuestionScores>, Self::Error>>()
+            .map(|question_scores| DecisionProgress::Completed { question_scores })
+    }
+
+    fn render_decision_rows(
+        &self,
+        request: &DecisionRequest,
+    ) -> Result<RenderedRound<Self::PendingRound>, Self::Error> {
+        self.prompt_format
+            .render_decision_rows(&self.tokenizer, request)
+            .map(|rows_request| RenderedRound {
+                rows_request,
+                pending_round: (),
+            })
+    }
+}

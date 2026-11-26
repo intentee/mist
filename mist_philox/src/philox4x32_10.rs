@@ -1,0 +1,75 @@
+use std::iter;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Philox4x32_10 {
+    key: [u32; 2],
+}
+
+impl Philox4x32_10 {
+    #[must_use]
+    pub const fn new(key: [u32; 2]) -> Self {
+        Self { key }
+    }
+
+    #[must_use]
+    pub fn block(self, counter: [u32; 4]) -> [u32; 4] {
+        iter::successors(Some(self.key), |&key| Some(Self::bump(key)))
+            .take(10)
+            .fold(counter, Self::round)
+    }
+
+    const fn bump([low, high]: [u32; 2]) -> [u32; 2] {
+        [
+            low.wrapping_add(0x9e37_79b9),
+            high.wrapping_add(0xbb67_ae85),
+        ]
+    }
+
+    fn multiply_high_low(multiplier: u32, value: u32) -> [u32; 2] {
+        let product = u64::from(multiplier).wrapping_mul(u64::from(value));
+        let [first, second, third, fourth, fifth, sixth, seventh, eighth] = product.to_be_bytes();
+
+        [
+            u32::from_be_bytes([first, second, third, fourth]),
+            u32::from_be_bytes([fifth, sixth, seventh, eighth]),
+        ]
+    }
+
+    fn round([first, second, third, fourth]: [u32; 4], [low_key, high_key]: [u32; 2]) -> [u32; 4] {
+        let [first_high, first_low] = Self::multiply_high_low(0xd251_1f53, first);
+        let [third_high, third_low] = Self::multiply_high_low(0xcd9e_8d57, third);
+
+        [
+            third_high ^ second ^ low_key,
+            third_low,
+            first_high ^ fourth ^ high_key,
+            first_low,
+        ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Philox4x32_10;
+
+    #[test]
+    fn blocks_match_the_random123_known_answers() {
+        assert_eq!(
+            [
+                Philox4x32_10::new([0, 0]).block([0, 0, 0, 0]),
+                Philox4x32_10::new([u32::MAX, u32::MAX]).block([u32::MAX; 4]),
+                Philox4x32_10::new([0xa409_3822, 0x299f_31d0]).block([
+                    0x243f_6a88,
+                    0x85a3_08d3,
+                    0x1319_8a2e,
+                    0x0370_7344
+                ]),
+            ],
+            [
+                [0x6627_e8d5, 0xe169_c58d, 0xbc57_ac4c, 0x9b00_dbd8],
+                [0x408f_276d, 0x41c8_3b0e, 0xa20b_c7c6, 0x6d54_51fd],
+                [0xd16c_fe09, 0x94fd_cceb, 0x5001_e420, 0x2412_6ea1],
+            ]
+        );
+    }
+}

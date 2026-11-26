@@ -1,0 +1,21 @@
+[package]
+name = "mist_chat_prompt_qwen3_5"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_chat_prompt = { workspace = true }
+mist_tool_call = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+mist_tokenizer_tests = { workspace = true }
+
+[lints]
+workspace = true

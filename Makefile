@@ -1,0 +1,54 @@
+CARGO_HOME ?= $(HOME)/.cargo
+HEISENBERG ?= heisenberg
+RUST_SYSROOT := $(shell rustc --print sysroot)
+HEISENBERG_WORKSPACE_ARGUMENTS := --cargo-home "$(CARGO_HOME)" --sysroot "$(RUST_SYSROOT)" --workspace "$(CURDIR)"
+
+.DELETE_ON_ERROR:
+
+.PHONY: clippy
+clippy:
+	cargo clippy --workspace --all-targets -- --deny warnings
+
+.PHONY: clippy.cuda
+clippy.cuda:
+	cargo clippy --workspace --all-targets --features cuda -- --deny warnings
+
+.PHONY: coverage
+coverage:
+	cargo llvm-cov clean --workspace
+	cargo llvm-cov nextest --no-report --workspace --lib --bins --tests --examples
+	cargo llvm-cov report --json --include-build-script --output-path target/llvm-cov.json
+	cargo llvm-cov report --include-build-script
+	$(HEISENBERG) coverage-check --configuration default $(HEISENBERG_WORKSPACE_ARGUMENTS) --coverage-export "$(CURDIR)/target/llvm-cov.json"
+
+.PHONY: coverage.cuda
+coverage.cuda:
+	cargo llvm-cov clean --workspace
+	cargo llvm-cov nextest --no-report --workspace --features cuda --lib --bins --tests --examples
+	cargo llvm-cov report --json --include-build-script --output-path target/llvm-cov-cuda.json
+	cargo llvm-cov report --include-build-script
+	$(HEISENBERG) coverage-check --configuration cuda $(HEISENBERG_WORKSPACE_ARGUMENTS) --coverage-export "$(CURDIR)/target/llvm-cov-cuda.json"
+
+.PHONY: fetch
+fetch:
+	cargo fetch
+
+.PHONY: fmt
+fmt:
+	cargo fmt --all
+
+.PHONY: fmt.check
+fmt.check:
+	cargo fmt --all --check
+
+.PHONY: heisenberg.check
+heisenberg.check: fetch
+	$(HEISENBERG) check --configuration default --configuration cuda $(HEISENBERG_WORKSPACE_ARGUMENTS)
+
+.PHONY: test
+test:
+	cargo nextest run --workspace
+
+.PHONY: test.cuda
+test.cuda:
+	cargo nextest run --workspace --features cuda

@@ -1,0 +1,70 @@
+[package]
+name = "mist_backend_cuda_tests"
+autotests = false
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+cuda = [
+  "dep:mist_backend",
+  "dep:mist_backend_cuda",
+  "dep:mist_cuda_driver_api",
+  "dep:mist_cuda_kernels",
+  "dep:mist_cuda_kernels_tests",
+  "dep:mist_decoder_layout",
+  "dep:mist_dtype_bf16",
+  "dep:mist_model_architecture",
+  "dep:mist_model_architecture_qwen3",
+  "dep:mist_model_architecture_qwen3_5",
+  "dep:mist_model_architecture_qwen3_5_tests",
+  "dep:mist_model_architecture_qwen3_tests",
+  "dep:mist_model_memory_footprint",
+  "dep:mist_reference_transformer",
+  "dep:mist_safetensors_checkpoint_tests",
+  "dep:mist_serving_capacity_plan",
+  "dep:mist_synthetic_safetensors_shard",
+  "dep:thiserror",
+  "mist_backend_cuda/cuda",
+  "mist_cuda_driver_api/cuda",
+  "mist_cuda_kernels/cuda",
+  "mist_cuda_kernels_tests/cuda",
+]
+
+[dependencies]
+mist_backend = { workspace = true, optional = true }
+mist_backend_cuda = { workspace = true, optional = true }
+mist_cuda_driver_api = { workspace = true, optional = true }
+mist_cuda_kernels = { workspace = true, optional = true }
+mist_cuda_kernels_tests = { workspace = true, optional = true }
+mist_decoder_layout = { workspace = true, optional = true }
+mist_dtype_bf16 = { workspace = true, optional = true }
+mist_model_architecture = { workspace = true, optional = true }
+mist_model_architecture_qwen3 = { workspace = true, optional = true }
+mist_model_architecture_qwen3_5 = { workspace = true, optional = true }
+mist_model_architecture_qwen3_5_tests = { workspace = true, optional = true }
+mist_model_architecture_qwen3_tests = { workspace = true, optional = true }
+mist_model_memory_footprint = { workspace = true, optional = true }
+mist_reference_transformer = { workspace = true, optional = true }
+mist_safetensors_checkpoint_tests = { workspace = true, optional = true }
+mist_serving_capacity_plan = { workspace = true, optional = true }
+mist_synthetic_safetensors_shard = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+
+[dev-dependencies]
+mist_device_profile_rtx_5090 = { workspace = true }
+mist_dtype_f32 = { workspace = true }
+mist_model_variant = { workspace = true }
+mist_model_variant_qwen3_5_0_8b = { workspace = true }
+
+[[test]]
+name = "mist_backend_cuda_tests"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

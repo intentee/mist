@@ -1,0 +1,300 @@
+use std::collections::BTreeSet;
+use std::num::NonZeroU64;
+
+use mist_backend::backend_profile::BackendProfile;
+use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
+
+use crate::kv_page_demand::KvPageDemand;
+use crate::kv_pages_reservation_outcome::KvPagesReservationOutcome;
+use crate::reservation_outcome::ReservationOutcome;
+use crate::sequence_memory_reservations_error::SequenceMemoryReservationsError;
+use crate::sequence_reservation::SequenceReservation;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SequenceMemoryReservations {
+    unreserved_kv_pages: BTreeSet<u32>,
+    unreserved_state_slots: BTreeSet<u32>,
+    tokens_per_kv_page: NonZeroU64,
+    max_kv_pages_per_sequence: u64,
+}
+
+impl SequenceMemoryReservations {
+    /// # Errors
+    ///
+    /// Returns [`SequenceMemoryReservationsError::KvPageCountExceedsU32`] or [`SequenceMemoryReservationsError::StateSlotCountExceedsU32`] when a count does not fit the 32-bit indices.
+    pub fn new(
+        &CapacityPlan {
+            kv_page_count,
+            state_slot_count,
+            max_kv_pages_per_sequence,
+            ..
+        }: &CapacityPlan,
+        &BackendProfile {
+            tokens_per_kv_page, ..
+        }: &BackendProfile,
+    ) -> Result<Self, SequenceMemoryReservationsError> {
+        let kv_page_count = u32::try_from(kv_page_count)
+            .map_err(SequenceMemoryReservationsError::KvPageCountExceedsU32)?;
+        let state_slot_count = u32::try_from(state_slot_count)
+            .map_err(SequenceMemoryReservationsError::StateSlotCountExceedsU32)?;
+
+        Ok(Self {
+            unreserved_kv_pages: (0..kv_page_count).collect(),
+            unreserved_state_slots: (0..state_slot_count).collect(),
+            tokens_per_kv_page,
+            max_kv_pages_per_sequence,
+        })
+    }
+
+    /// # Errors
+    ///
+    /// Returns [`SequenceMemoryReservationsError::WorstCaseExceedsMaxKvPagesPerSequence`] when one sequence can never hold that many tokens.
+    pub const fn kv_page_demand(
+        &self,
+        worst_case_sequence_tokens: u64,
+    ) -> Result<KvPageDemand, SequenceMemoryReservationsError> {
+        let worst_case_kv_pages =
+            worst_case_sequence_tokens.div_ceil(self.tokens_per_kv_page.get());
+
+        if worst_case_kv_pages > self.max_kv_pages_per_sequence {
+            return Err(
+                SequenceMemoryReservationsError::WorstCaseExceedsMaxKvPagesPerSequence {
+                    worst_case_kv_pages,
+                    max_kv_pages_per_sequence: self.max_kv_pages_per_sequence,
+                },
+            );
+        }
+
+        Ok(KvPageDemand::new(worst_case_kv_pages))
+    }
+
+    pub fn release(
+        &mut self,
+        SequenceReservation {
+            state_slot,
+            kv_pages,
+        }: SequenceReservation,
+    ) {
+        self.unreserved_state_slots.insert(state_slot);
+        self.release_kv_pages(kv_pages);
+    }
+
+    pub fn release_kv_pages(&mut self, kv_pages: Vec<u32>) {
+        self.unreserved_kv_pages.extend(kv_pages);
+    }
+
+    pub fn reserve(&mut self, demand: KvPageDemand) -> ReservationOutcome {
+        let required = demand.kv_pages();
+        let unreserved = self.unreserved_kv_page_count();
+
+        if required > unreserved {
+            return ReservationOutcome::NotEnoughUnreservedKvPages {
+                required,
+                unreserved,
+            };
+        }
+
+        self.unreserved_state_slots.pop_first().map_or(
+            ReservationOutcome::NoUnreservedStateSlot,
+            |state_slot| {
+                ReservationOutcome::Reserved(SequenceReservation {
+                    state_slot,
+                    kv_pages: (0..required)
+                        .map_while(|_| self.unreserved_kv_pages.pop_first())
+                        .collect(),
+                })
+            },
+        )
+    }
+
+    pub fn reserve_kv_pages(&mut self, required: u64) -> KvPagesReservationOutcome {
+        let unreserved = self.unreserved_kv_page_count();
+
+        if required > unreserved {
+            return KvPagesReservationOutcome::NotEnoughUnreservedKvPages {
+                required,
+                unreserved,
+            };
+        }
+
+        KvPagesReservationOutcome::Reserved {
+            kv_pages: (0..required)
+                .map_while(|_| self.unreserved_kv_pages.pop_first())
+                .collect(),
+        }
+    }
+
+    #[must_use]
+    pub fn unreserved_kv_page_count(&self) -> u64 {
+        self.unreserved_kv_pages.len() as u64
+    }
+
+    #[must_use]
+    pub fn unreserved_state_slot_count(&self) -> u64 {
+        self.unreserved_state_slots.len() as u64
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
+    use mist_serving_capacity_plan_tests::tiny_backend_profile::tiny_backend_profile;
+    use mist_serving_capacity_plan_tests::tiny_capacity_plan::tiny_capacity_plan;
+
+    use super::SequenceMemoryReservations;
+    use crate::kv_pages_reservation_outcome::KvPagesReservationOutcome;
+    use crate::reservation_outcome::ReservationOutcome;
+    use crate::sequence_memory_reservations_error::SequenceMemoryReservationsError;
+    use crate::sequence_reservation::SequenceReservation;
+
+    fn reservations() -> SequenceMemoryReservations {
+        SequenceMemoryReservations::new(&tiny_capacity_plan(), &tiny_backend_profile()).unwrap()
+    }
+
+    fn reserve_tokens(
+        reservations: &mut SequenceMemoryReservations,
+        worst_case_sequence_tokens: u64,
+    ) -> ReservationOutcome {
+        let demand = reservations
+            .kv_page_demand(worst_case_sequence_tokens)
+            .unwrap();
+
+        reservations.reserve(demand)
+    }
+
+    #[test]
+    fn reservations_take_the_lowest_unreserved_pages_and_slot() {
+        let mut reservations = reservations();
+
+        assert_eq!(
+            [
+                reserve_tokens(&mut reservations, 3),
+                reserve_tokens(&mut reservations, 1),
+            ],
+            [
+                ReservationOutcome::Reserved(SequenceReservation {
+                    state_slot: 0,
+                    kv_pages: vec![0, 1],
+                }),
+                ReservationOutcome::Reserved(SequenceReservation {
+                    state_slot: 1,
+                    kv_pages: vec![2],
+                }),
+            ]
+        );
+    }
+
+    #[test]
+    fn released_reservation_makes_its_pages_and_slot_reservable_again() {
+        let mut reservations = reservations();
+        let outcome = reserve_tokens(&mut reservations, 3);
+        let while_reserved = (
+            reservations.unreserved_kv_page_count(),
+            reservations.unreserved_state_slot_count(),
+        );
+
+        if let ReservationOutcome::Reserved(reservation) = outcome {
+            reservations.release(reservation);
+        }
+
+        assert_eq!(
+            (
+                while_reserved,
+                (
+                    reservations.unreserved_kv_page_count(),
+                    reservations.unreserved_state_slot_count()
+                )
+            ),
+            ((2, 1), (4, 2))
+        );
+    }
+
+    #[test]
+    fn page_reservation_takes_the_lowest_unreserved_pages() {
+        let mut reservations = reservations();
+        let _first = reserve_tokens(&mut reservations, 2);
+
+        assert_eq!(
+            reservations.reserve_kv_pages(2),
+            KvPagesReservationOutcome::Reserved {
+                kv_pages: vec![1, 2]
+            }
+        );
+    }
+
+    #[test]
+    fn page_reservation_beyond_the_unreserved_pages_does_not_fit() {
+        assert_eq!(
+            reservations().reserve_kv_pages(5),
+            KvPagesReservationOutcome::NotEnoughUnreservedKvPages {
+                required: 5,
+                unreserved: 4,
+            }
+        );
+    }
+
+    #[test]
+    fn worst_case_beyond_the_kv_pages_of_one_sequence_is_rejected() {
+        assert!(matches!(
+            reservations().kv_page_demand(7),
+            Err(
+                SequenceMemoryReservationsError::WorstCaseExceedsMaxKvPagesPerSequence {
+                    worst_case_kv_pages: 4,
+                    max_kv_pages_per_sequence: 3,
+                }
+            )
+        ));
+    }
+
+    #[test]
+    fn worst_case_beyond_the_unreserved_pages_does_not_fit_yet() {
+        let mut reservations = reservations();
+        let _first = reserve_tokens(&mut reservations, 6);
+
+        assert_eq!(
+            reserve_tokens(&mut reservations, 6),
+            ReservationOutcome::NotEnoughUnreservedKvPages {
+                required: 3,
+                unreserved: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn reservation_does_not_fit_yet_when_every_state_slot_is_reserved() {
+        let mut reservations = reservations();
+        let _first = reserve_tokens(&mut reservations, 1);
+        let _second = reserve_tokens(&mut reservations, 1);
+
+        assert_eq!(
+            reserve_tokens(&mut reservations, 1),
+            ReservationOutcome::NoUnreservedStateSlot
+        );
+    }
+
+    #[test]
+    fn kv_page_count_beyond_the_32_bit_indices_is_rejected() {
+        let capacity_plan = CapacityPlan {
+            kv_page_count: u64::MAX,
+            ..tiny_capacity_plan()
+        };
+
+        assert!(matches!(
+            SequenceMemoryReservations::new(&capacity_plan, &tiny_backend_profile()),
+            Err(SequenceMemoryReservationsError::KvPageCountExceedsU32(_))
+        ));
+    }
+
+    #[test]
+    fn state_slot_count_beyond_the_32_bit_indices_is_rejected() {
+        let capacity_plan = CapacityPlan {
+            state_slot_count: u64::MAX,
+            ..tiny_capacity_plan()
+        };
+
+        assert!(matches!(
+            SequenceMemoryReservations::new(&capacity_plan, &tiny_backend_profile()),
+            Err(SequenceMemoryReservationsError::StateSlotCountExceedsU32(_))
+        ));
+    }
+}

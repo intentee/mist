@@ -1,0 +1,23 @@
+[package]
+name = "mist_kv_memory"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_backend = { workspace = true }
+mist_prefix_cache = { workspace = true }
+mist_sequence_memory_reservations = { workspace = true }
+mist_serving_capacity_plan = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+mist_serving_capacity_plan_tests = { workspace = true }
+
+[lints]
+workspace = true

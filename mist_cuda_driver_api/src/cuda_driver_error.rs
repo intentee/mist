@@ -1,0 +1,73 @@
+use std::ffi::FromBytesUntilNulError;
+use std::num::TryFromIntError;
+use std::str::Utf8Error;
+
+use thiserror::Error;
+
+use crate::cuda_status::CudaStatus;
+
+#[derive(Debug, Error)]
+pub enum CudaDriverError {
+    #[error("the compute capability of the device cannot be queried: CUDA status {}", .0.code)]
+    ComputeCapabilityNotQueried(CudaStatus),
+    #[error(
+        "reading {byte_count} bytes at offset {byte_offset} goes past the device allocation of {allocation_byte_count} bytes"
+    )]
+    CopyFromDeviceOutsideAllocation {
+        byte_offset: usize,
+        byte_count: usize,
+        allocation_byte_count: usize,
+    },
+    #[error(
+        "writing {byte_count} bytes at offset {byte_offset} goes past the device allocation of {allocation_byte_count} bytes"
+    )]
+    CopyToDeviceOutsideAllocation {
+        byte_offset: usize,
+        byte_count: usize,
+        allocation_byte_count: usize,
+    },
+    #[error(
+        "copying within the device needs regions of one size, not {source_byte_count} and {destination_byte_count} bytes"
+    )]
+    CopyWithinDeviceBetweenRegionsOfDifferentSizes {
+        source_byte_count: usize,
+        destination_byte_count: usize,
+    },
+    #[error("device memory cannot be copied within the device: CUDA status {}", .0.code)]
+    DeviceMemoryNotCopied(CudaStatus),
+    #[error("device memory cannot be zeroed: CUDA status {}", .0.code)]
+    DeviceMemoryNotZeroed(CudaStatus),
+    #[error("the device memory allocation cannot be freed: CUDA status {}", .0.code)]
+    DeviceMemoryNotFreed(CudaStatus),
+    #[error("the device memory allocation of {byte_count} bytes cannot be made: CUDA status {}", .status.code)]
+    DeviceMemoryNotAllocated {
+        byte_count: usize,
+        status: CudaStatus,
+    },
+    #[error("the device memory cannot be read: CUDA status {}", .0.code)]
+    DeviceMemoryNotRead(CudaStatus),
+    #[error("the device memory cannot be written: CUDA status {}", .0.code)]
+    DeviceMemoryNotWritten(CudaStatus),
+    #[error("the device name buffer length does not fit the driver's length type")]
+    DeviceNameCapacityExceedsCInt(#[source] TryFromIntError),
+    #[error("the device name cannot be queried: CUDA status {}", .0.code)]
+    DeviceNameNotQueried(CudaStatus),
+    #[error("the device name is not terminated")]
+    DeviceNameNotTerminated(#[source] FromBytesUntilNulError),
+    #[error("the device name is not UTF-8")]
+    DeviceNameNotUtf8(#[source] Utf8Error),
+    #[error("the device {ordinal} cannot be opened: CUDA status {}", .status.code)]
+    DeviceNotOpenable { ordinal: i32, status: CudaStatus },
+    #[error("the CUDA driver cannot be initialized: CUDA status {}", .0.code)]
+    DriverNotInitialized(CudaStatus),
+    #[error("the CUDA version the driver supports cannot be queried: CUDA status {}", .0.code)]
+    DriverCudaVersionNotQueried(CudaStatus),
+    #[error("the primary context of the device cannot be made current: CUDA status {}", .0.code)]
+    PrimaryContextNotMadeCurrent(CudaStatus),
+    #[error("the primary context of the device cannot be released: CUDA status {}", .0.code)]
+    PrimaryContextNotReleased(CudaStatus),
+    #[error("the primary context of the device cannot be retained: CUDA status {}", .0.code)]
+    PrimaryContextNotRetained(CudaStatus),
+    #[error("the total memory of the device cannot be queried: CUDA status {}", .0.code)]
+    TotalMemoryNotQueried(CudaStatus),
+}

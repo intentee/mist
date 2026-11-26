@@ -1,0 +1,78 @@
+use mist_backend_reference::reference_backend::ReferenceBackend;
+use mist_decision::decision_codec::DecisionCodec;
+use mist_decision::decision_progress::DecisionProgress;
+use mist_decision::decision_request::DecisionRequest;
+use mist_decision::question_scores::QuestionScores;
+use mist_decision::rendered_round::RenderedRound;
+use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
+use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
+use mist_inference_engine::engine_event::EngineEvent;
+use mist_inference_engine::inference_engine::InferenceEngine;
+use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
+
+use crate::tiny_decision_engine_error::TinyDecisionEngineError;
+
+pub struct TinyDecisionEngine<TDecisionCodec> {
+    pub engine: InferenceEngine<ReferenceBackend, LlguidanceTokenConstraint>,
+    pub decision_codec: TDecisionCodec,
+}
+
+impl<TDecisionCodec: DecisionCodec> TinyDecisionEngine<TDecisionCodec> {
+    /// # Errors
+    ///
+    /// Returns the [`TinyDecisionEngineError`] of a decision the codec or the tiny engine rejects.
+    pub fn decide(
+        &mut self,
+        request: &DecisionRequest,
+    ) -> Result<Vec<QuestionScores>, TinyDecisionEngineError<TDecisionCodec::Error>> {
+        let mut rendered_round = self
+            .decision_codec
+            .render_decision_rows(request)
+            .map_err(TinyDecisionEngineError::DecisionNotRenderable)?;
+
+        loop {
+            let RenderedRound {
+                rows_request,
+                pending_round,
+            } = rendered_round;
+            let row_readout_vectors = self.read_decision_rows(rows_request)?;
+
+            match self
+                .decision_codec
+                .advance(request, &pending_round, &row_readout_vectors)
+                .map_err(TinyDecisionEngineError::QuestionScoresNotComputable)?
+            {
+                DecisionProgress::Completed { question_scores } => return Ok(question_scores),
+                DecisionProgress::Continued { next_round } => rendered_round = next_round,
+            }
+        }
+    }
+
+    fn read_decision_rows(
+        &mut self,
+        rows_request: DecisionRowsRequest,
+    ) -> Result<Vec<DecisionRowReadoutVectors>, TinyDecisionEngineError<TDecisionCodec::Error>>
+    {
+        let decision_id = self
+            .engine
+            .submit_decision_rows(rows_request)
+            .map_err(TinyDecisionEngineError::SubmissionRejected)?;
+
+        loop {
+            for event in self
+                .engine
+                .step()
+                .map_err(TinyDecisionEngineError::EngineStepFailed)?
+            {
+                if let EngineEvent::DecisionRowsCompleted {
+                    decision_id: completed_decision_id,
+                    row_readout_vectors,
+                } = event
+                    && completed_decision_id == decision_id
+                {
+                    return Ok(row_readout_vectors);
+                }
+            }
+        }
+    }
+}

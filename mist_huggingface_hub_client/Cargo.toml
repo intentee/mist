@@ -1,0 +1,17 @@
+[package]
+name = "mist_huggingface_hub_client"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+hf-hub = { workspace = true }
+mist_huggingface_checkpoint_pin = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

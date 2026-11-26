@@ -1,0 +1,8 @@
+#![cfg(test)]
+
+mod query_heads_that_do_not_group_evenly_have_no_decoder_layout;
+mod text_model_checkpoint_ignores_no_tensor;
+mod text_model_checkpoint_names_tensors_without_the_language_model_prefix;
+mod untied_embeddings_require_an_output_head;
+mod value_heads_that_do_not_group_evenly_have_no_decoder_layout;
+mod vision_and_multi_token_prediction_tensors_are_ignored;

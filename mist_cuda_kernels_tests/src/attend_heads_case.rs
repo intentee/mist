@@ -1,0 +1,281 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
+use mist_cuda_kernels::attend_heads::AttendHeads;
+use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels::key_value_slots::KeyValueSlots;
+use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
+use mist_dtype::dtype::Dtype;
+use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
+use mist_reference_transformer::scaled_dot_product_attention::ScaledDotProductAttention;
+
+use crate::attend_heads_case_dimensions::AttendHeadsCaseDimensions;
+use crate::bf16_rounding::Bf16Rounding;
+use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
+use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AttendHeadsCase {
+    pub queries: Vec<f32>,
+    pub key_slots: Vec<f32>,
+    pub value_slots: Vec<f32>,
+    pub page_table: Vec<u32>,
+    pub token_page_table_offsets: Vec<u32>,
+    pub token_positions: Vec<u32>,
+    pub token_count: NonZeroU32,
+    pub slot_count: NonZeroU32,
+    pub page_table_entry_count: NonZeroU32,
+    pub tokens_per_page: NonZeroU32,
+    pub query_head_count: NonZeroU32,
+    pub key_value_head_count: NonZeroU32,
+    pub head_dimension: NonZeroU32,
+    pub scale: f64,
+}
+
+impl AttendHeadsCase {
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of device memory that cannot be allocated, written or read, or of a kernel that does not run.
+    pub fn kernel_output_heads(
+        &self,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+        kernels: &CudaKernels,
+    ) -> Result<Vec<f64>, CudaKernelsTestsError> {
+        let query_bytes = Bf16Dtype.encode_from_f32(&self.queries);
+        let uploaded = |bytes: &[u8]| case_device_memory.uploaded(bytes);
+
+        uploaded(&query_bytes).and_then(|queries| {
+            uploaded(&Bf16Dtype.encode_from_f32(&self.key_slots)).and_then(|key_slots| {
+                uploaded(&Bf16Dtype.encode_from_f32(&self.value_slots)).and_then(|value_slots| {
+                    uploaded(&Self::u32_bytes(&self.page_table)).and_then(|page_table| {
+                        uploaded(&Self::u32_bytes(&self.token_page_table_offsets)).and_then(
+                            |token_page_table_offsets| {
+                                uploaded(&Self::u32_bytes(&self.token_positions)).and_then(
+                                    |token_positions| {
+                                        case_device_memory.allocated(query_bytes.len()).and_then(
+                                            |output| {
+                                                self.attend(
+                                                    kernels,
+                                                    [
+                                                        &queries,
+                                                        &key_slots,
+                                                        &value_slots,
+                                                        &page_table,
+                                                        &token_page_table_offsets,
+                                                        &token_positions,
+                                                        &output,
+                                                    ],
+                                                )
+                                                .and_then(|()| {
+                                                    case_device_memory
+                                                        .downloaded(&output, &Bf16Dtype)
+                                                })
+                                            },
+                                        )
+                                    },
+                                )
+                            },
+                        )
+                    })
+                })
+            })
+        })
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of operands that are not whole BF16 values, of dimensions that do not fit `usize`, or of a page table or slot lookup past its data.
+    pub fn reference_output_heads(&self) -> Result<Vec<f64>, CudaKernelsTestsError> {
+        self.map_query_heads(ScaledDotProductAttention::attend)
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of operands that are not whole BF16 values, of dimensions that do not fit `usize`, or of a page table or slot lookup past its data.
+    pub fn sums_of_absolute_weighted_values(&self) -> Result<Vec<f64>, CudaKernelsTestsError> {
+        self.map_query_heads(|attention, query, keys, values| {
+            let absolute_values: Vec<Vec<f64>> = values
+                .iter()
+                .map(|value| value.iter().map(|element| element.abs()).collect())
+                .collect();
+
+            attention.attend(query, keys, &absolute_values)
+        })
+    }
+
+    fn attend(
+        &self,
+        kernels: &CudaKernels,
+        [
+            queries,
+            key_slots,
+            value_slots,
+            page_table,
+            token_page_table_offsets,
+            token_positions,
+            output,
+        ]: [&CudaDeviceAllocation; 7],
+    ) -> Result<(), CudaKernelsTestsError> {
+        kernels
+            .attend_heads(AttendHeads {
+                queries,
+                query_head_count: self.query_head_count,
+                token_count: self.token_count,
+                key_value_slots: KeyValueSlots {
+                    key_slots,
+                    value_slots,
+                    slot_count: self.slot_count,
+                    tokens_per_page: self.tokens_per_page,
+                    key_value_head_count: self.key_value_head_count,
+                    head_dimension: self.head_dimension,
+                },
+                token_key_ranges: TokenKeyRanges {
+                    page_table,
+                    page_table_entry_count: self.page_table_entry_count,
+                    token_page_table_offsets,
+                    token_positions,
+                },
+                scale: self.scale,
+                output,
+            })
+            .map_err(CudaKernelsTestsError::KernelNotRun)
+    }
+
+    fn key_value_slot(
+        &self,
+        &AttendHeadsCaseDimensions {
+            tokens_per_page, ..
+        }: &AttendHeadsCaseDimensions,
+        page_table_offset: u32,
+        key_position: u32,
+    ) -> Result<usize, CudaKernelsTestsError> {
+        usize::try_from(page_table_offset)
+            .and_then(|page_table_offset| {
+                usize::try_from(key_position).map(|key_position| [page_table_offset, key_position])
+            })
+            .map_err(CudaKernelsTestsError::DimensionExceedsUsize)
+            .and_then(|[page_table_offset, key_position]| {
+                key_position
+                    .checked_div(tokens_per_page)
+                    .and_then(|page_index| page_table_offset.checked_add(page_index))
+                    .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)
+                    .and_then(|entry| {
+                        self.page_table
+                            .get(entry)
+                            .ok_or(CudaKernelsTestsError::PageTableEntryMissing { entry })
+                    })
+                    .and_then(|&page| {
+                        usize::try_from(page).map_err(CudaKernelsTestsError::DimensionExceedsUsize)
+                    })
+                    .and_then(|page| {
+                        page.checked_mul(tokens_per_page)
+                            .and_then(|page_start| {
+                                key_position
+                                    .checked_rem(tokens_per_page)
+                                    .and_then(|page_offset| page_start.checked_add(page_offset))
+                            })
+                            .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)
+                    })
+            })
+    }
+
+    fn map_query_heads(
+        &self,
+        head_output: impl Fn(&ScaledDotProductAttention, &[f64], &[Vec<f64>], &[Vec<f64>]) -> Vec<f64>,
+    ) -> Result<Vec<f64>, CudaKernelsTestsError> {
+        AttendHeadsCaseDimensions::new(
+            self.head_dimension,
+            self.query_head_count,
+            self.key_value_head_count,
+            self.tokens_per_page,
+        )
+        .and_then(|dimensions| {
+            Bf16Rounding::rounded_values(&self.queries).and_then(|queries| {
+                Bf16Rounding::rounded_values(&self.key_slots).and_then(|key_slots| {
+                    Bf16Rounding::rounded_values(&self.value_slots).and_then(|value_slots| {
+                        let attention = ScaledDotProductAttention {
+                            scale: self.scale,
+                            head_dimension: dimensions.head_dimension,
+                        };
+
+                        queries
+                            .chunks_exact(dimensions.token_query_element_count)
+                            .zip(
+                                self.token_page_table_offsets
+                                    .iter()
+                                    .zip(&self.token_positions),
+                            )
+                            .map(|(token_queries, (&page_table_offset, &position))| {
+                                token_queries
+                                    .chunks_exact(dimensions.head_dimension)
+                                    .enumerate()
+                                    .map(|(query_head, query)| {
+                                        query_head
+                                            .checked_div(dimensions.query_heads_per_key_value_head)
+                                            .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)
+                                            .and_then(|key_value_head| {
+                                                (0..=position)
+                                                    .map(|key_position| {
+                                                        self.key_value_slot(
+                                                            &dimensions,
+                                                            page_table_offset,
+                                                            key_position,
+                                                        )
+                                                        .and_then(|slot| {
+                                                            dimensions
+                                                                .slot_head(
+                                                                    &key_slots,
+                                                                    slot,
+                                                                    key_value_head,
+                                                                )
+                                                                .and_then(|key| {
+                                                                    dimensions
+                                                                        .slot_head(
+                                                                            &value_slots,
+                                                                            slot,
+                                                                            key_value_head,
+                                                                        )
+                                                                        .map(|value| [key, value])
+                                                                })
+                                                        })
+                                                    })
+                                                    .collect::<Result<
+                                                        Vec<[Vec<f64>; 2]>,
+                                                        CudaKernelsTestsError,
+                                                    >>(
+                                                    )
+                                                    .map(|key_value_pairs| {
+                                                        let [keys, values]: [Vec<Vec<f64>>; 2] = [
+                                                            key_value_pairs
+                                                                .iter()
+                                                                .map(|[key, _]| key.clone())
+                                                                .collect(),
+                                                            key_value_pairs
+                                                                .iter()
+                                                                .map(|[_, value]| value.clone())
+                                                                .collect(),
+                                                        ];
+
+                                                        head_output(
+                                                            &attention, query, &keys, &values,
+                                                        )
+                                                    })
+                                            })
+                                    })
+                                    .collect::<Result<Vec<Vec<f64>>, CudaKernelsTestsError>>()
+                            })
+                            .collect::<Result<Vec<Vec<Vec<f64>>>, CudaKernelsTestsError>>()
+                            .map(|tokens| tokens.into_iter().flatten().flatten().collect())
+                    })
+                })
+            })
+        })
+    }
+
+    fn u32_bytes(values: &[u32]) -> Vec<u8> {
+        values
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect()
+    }
+}

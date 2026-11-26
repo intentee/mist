@@ -1,0 +1,20 @@
+use std::error::Error;
+
+use crate::allowed_token_id_set::AllowedTokenIdSet;
+use crate::grammar_capture::GrammarCapture;
+
+pub trait TokenConstraint {
+    type Error: Error;
+
+    fn captures(&self) -> Vec<GrammarCapture>;
+
+    /// # Errors
+    ///
+    /// Returns the constraint's error when it cannot decide which tokens may follow.
+    fn compute_allowed_token_ids(&mut self) -> Result<AllowedTokenIdSet, Self::Error>;
+
+    /// # Errors
+    ///
+    /// Returns the constraint's error when the token cannot continue the constrained output.
+    fn consume_token_id(&mut self, token_id: u32) -> Result<(), Self::Error>;
+}

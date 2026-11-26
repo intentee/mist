@@ -1,0 +1,30 @@
+[package]
+name = "mist_cuda_serving_device"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+cuda = [
+  "dep:mist_cuda_driver_api",
+  "dep:mist_cuda_kernels",
+  "dep:mist_device_profile",
+  "dep:mist_supported_devices",
+  "dep:thiserror",
+  "mist_cuda_driver_api/cuda",
+  "mist_cuda_kernels/cuda",
+]
+
+[dependencies]
+mist_cuda_driver_api = { workspace = true, optional = true }
+mist_cuda_kernels = { workspace = true, optional = true }
+mist_device_profile = { workspace = true, optional = true }
+mist_supported_devices = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+
+[lints]
+workspace = true

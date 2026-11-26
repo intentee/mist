@@ -1,0 +1,14 @@
+use mist_backend_cuda::cuda_backend_error::CudaBackendError;
+use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
+use mist_backend_cuda_tests::tiny_cuda_backend_error::TinyCudaBackendError;
+use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
+
+#[test]
+fn plan_larger_than_the_device_is_not_allocated() {
+    assert!(matches!(
+        tiny_cuda_backend(&tiny_cuda_qwen3_5_architecture(), 8_000_000, 3),
+        Err(TinyCudaBackendError::BackendNotLoaded(
+            CudaBackendError::ArenaNotAllocated { .. }
+        ))
+    ));
+}

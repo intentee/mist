@@ -1,0 +1,743 @@
+use std::iter;
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_decoder_layout::attention_heads_layout::AttentionHeadsLayout;
+use mist_decoder_layout::convolution_kernel_layout::ConvolutionKernelLayout;
+use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
+use mist_decoder_layout::decoder_layout::DecoderLayout;
+use mist_decoder_layout::delta_rule_heads_layout::DeltaRuleHeadsLayout;
+use mist_decoder_layout::embedding_layout::EmbeddingLayout;
+use mist_decoder_layout::full_attention_layout::FullAttentionLayout;
+use mist_decoder_layout::gated_delta_net_layout::GatedDeltaNetLayout;
+use mist_decoder_layout::lm_head_layout::LmHeadLayout;
+use mist_decoder_layout::projection_layout::ProjectionLayout;
+use mist_decoder_layout::projection_shape::ProjectionShape;
+use mist_decoder_layout::rms_norm_layout::RmsNormLayout;
+use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
+use mist_decoder_layout::token_mixer_layout::TokenMixerLayout;
+
+use crate::arena_cursor::ArenaCursor;
+use crate::cuda_attention_weight_regions::CudaAttentionWeightRegions;
+use crate::cuda_attention_workspace_regions::CudaAttentionWorkspaceRegions;
+use crate::cuda_cache_capacity::CudaCacheCapacity;
+use crate::cuda_delta_net_weight_regions::CudaDeltaNetWeightRegions;
+use crate::cuda_delta_net_workspace_regions::CudaDeltaNetWorkspaceRegions;
+use crate::cuda_embedding_regions::CudaEmbeddingRegions;
+use crate::cuda_key_value_regions::CudaKeyValueRegions;
+use crate::cuda_layer_regions::CudaLayerRegions;
+use crate::cuda_lm_head_region::CudaLmHeadRegion;
+use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
+use crate::cuda_mlp_regions::CudaMlpRegions;
+use crate::cuda_mlp_weight_regions::CudaMlpWeightRegions;
+use crate::cuda_mlp_workspace_regions::CudaMlpWorkspaceRegions;
+use crate::cuda_recurrent_state_regions::CudaRecurrentStateRegions;
+use crate::cuda_rms_norm_regions::CudaRmsNormRegions;
+use crate::cuda_step_capacity::CudaStepCapacity;
+use crate::cuda_step_metadata_regions::CudaStepMetadataRegions;
+use crate::cuda_step_workspace_regions::CudaStepWorkspaceRegions;
+use crate::cuda_token_mixer_regions::CudaTokenMixerRegions;
+use crate::device_weight_format::DeviceWeightFormat;
+use crate::finished_memory_layout::FinishedMemoryLayout;
+use crate::row_range::RowRange;
+use crate::weight_upload::WeightUpload;
+use crate::weight_upload_source::WeightUploadSource;
+
+const FIXED_REGION_ALIGNMENT: usize = 256;
+
+pub struct MemoryLayoutBuilder {
+    fixed_cursor: ArenaCursor,
+    cache_cursor: ArenaCursor,
+    cache_capacity: CudaCacheCapacity,
+    weight_uploads: Vec<WeightUpload>,
+}
+
+impl MemoryLayoutBuilder {
+    pub const fn starting_at(
+        base_device_pointer: u64,
+        cache_start_device_pointer: u64,
+        cache_capacity: CudaCacheCapacity,
+    ) -> Self {
+        Self {
+            fixed_cursor: ArenaCursor::starting_at(base_device_pointer),
+            cache_cursor: ArenaCursor::starting_at(cache_start_device_pointer),
+            cache_capacity,
+            weight_uploads: Vec::new(),
+        }
+    }
+
+    pub fn embedding_regions(&mut self, embedding: &EmbeddingLayout) -> CudaEmbeddingRegions {
+        CudaEmbeddingRegions {
+            layout: embedding.clone(),
+            rows: self.bf16_rows(
+                &embedding.tensor_name,
+                embedding.width,
+                vec![RowRange {
+                    first_row: 0,
+                    row_count: embedding.row_count.get(),
+                }],
+            ),
+        }
+    }
+
+    pub fn finish(self) -> Result<FinishedMemoryLayout, CudaMemoryLayoutError> {
+        let Self {
+            fixed_cursor,
+            cache_cursor,
+            weight_uploads,
+            ..
+        } = self;
+
+        fixed_cursor
+            .end_device_pointer()
+            .and_then(|fixed_end_device_pointer| {
+                cache_cursor
+                    .end_device_pointer()
+                    .map(|cache_end_device_pointer| FinishedMemoryLayout {
+                        weight_uploads,
+                        fixed_end_device_pointer,
+                        cache_end_device_pointer,
+                    })
+            })
+    }
+
+    pub fn layer_regions(
+        &mut self,
+        DecoderLayerLayout {
+            input_norm,
+            token_mixer,
+            post_attention_norm,
+            mlp,
+        }: &DecoderLayerLayout,
+        width: NonZeroU32,
+    ) -> CudaLayerRegions {
+        CudaLayerRegions {
+            input_norm: self.rms_norm_regions(input_norm, width),
+            token_mixer: match token_mixer {
+                TokenMixerLayout::FullAttention(attention) => {
+                    let query = self.projection(&attention.query_projection);
+
+                    CudaTokenMixerRegions::FullAttention {
+                        layout: attention.clone(),
+                        weights: self.attention_weight_regions(attention, query),
+                        cache: self.key_value_regions(attention),
+                    }
+                }
+                TokenMixerLayout::GatedDeltaNet(delta_net) => {
+                    CudaTokenMixerRegions::GatedDeltaNet {
+                        layout: delta_net.clone(),
+                        weights: self.delta_net_weight_regions(delta_net),
+                        cache: self.recurrent_state_regions(delta_net),
+                    }
+                }
+                TokenMixerLayout::GatedFullAttention(attention) => {
+                    let [query, gate] = self.gated_query_regions(attention);
+
+                    CudaTokenMixerRegions::GatedFullAttention {
+                        layout: attention.clone(),
+                        weights: self.attention_weight_regions(attention, query),
+                        gate,
+                        cache: self.key_value_regions(attention),
+                    }
+                }
+            },
+            post_attention_norm: self.rms_norm_regions(post_attention_norm, width),
+            mlp: CudaMlpRegions {
+                layout: mlp.clone(),
+                weights: CudaMlpWeightRegions {
+                    gate: self.projection(&mlp.gate),
+                    up: self.projection(&mlp.up),
+                    down: self.projection(&mlp.down),
+                },
+            },
+        }
+    }
+
+    pub fn lm_head_region(
+        &mut self,
+        lm_head: &LmHeadLayout,
+        EmbeddingLayout {
+            row_count, width, ..
+        }: &EmbeddingLayout,
+    ) -> CudaLmHeadRegion {
+        match lm_head {
+            LmHeadLayout::TiedToEmbedding => CudaLmHeadRegion::TiedToEmbedding,
+            LmHeadLayout::Untied { tensor_name } => CudaLmHeadRegion::Untied(self.bf16_rows(
+                tensor_name,
+                *width,
+                vec![RowRange {
+                    first_row: 0,
+                    row_count: row_count.get(),
+                }],
+            )),
+        }
+    }
+
+    pub fn rms_norm_regions(
+        &mut self,
+        norm: &RmsNormLayout,
+        width: NonZeroU32,
+    ) -> CudaRmsNormRegions {
+        CudaRmsNormRegions {
+            layout: norm.clone(),
+            scale: self.norm_scales(norm, width),
+        }
+    }
+
+    pub fn workspace_regions(
+        &mut self,
+        DecoderLayout {
+            embedding: EmbeddingLayout {
+                row_count, width, ..
+            },
+            layers,
+            ..
+        }: &DecoderLayout,
+        CudaStepCapacity {
+            token_budget,
+            batch_row_capacity,
+            page_table_entry_capacity,
+        }: CudaStepCapacity,
+    ) -> CudaStepWorkspaceRegions {
+        let tokens = token_budget.get();
+        let intermediate_width = layers
+            .iter()
+            .map(
+                |DecoderLayerLayout {
+                     mlp:
+                         SwigluMlpLayout {
+                             gate:
+                                 ProjectionLayout {
+                                     shape: ProjectionShape { output_width, .. },
+                                     ..
+                                 },
+                             ..
+                         },
+                     ..
+                 }| output_width.get(),
+            )
+            .fold(0, u32::max);
+
+        CudaStepWorkspaceRegions {
+            metadata: CudaStepMetadataRegions {
+                token_ids: self.u32_elements(tokens),
+                token_positions: self.u32_elements(tokens),
+                token_key_value_slots: self.u32_elements(tokens),
+                token_page_table_offsets: self.u32_elements(tokens),
+                readout_row_indices: self.u32_elements(tokens),
+                page_table: self.u32_elements(page_table_entry_capacity.get()),
+                sequence_token_starts: self.u32_elements(batch_row_capacity.get()),
+                sequence_token_counts: self.u32_elements(batch_row_capacity.get()),
+                sequence_state_slots: self.u32_elements(batch_row_capacity.get()),
+            },
+            hidden: self.bf16_activations(tokens, width.get()),
+            residual: self.bf16_activations(tokens, width.get()),
+            normalized: self.bf16_activations(tokens, width.get()),
+            mixed: self.bf16_activations(tokens, width.get()),
+            final_hidden: self.bf16_activations(tokens, width.get()),
+            attention: self.attention_workspace_regions(layers, tokens),
+            delta_net: self.delta_net_workspace_regions(layers, tokens),
+            mlp: CudaMlpWorkspaceRegions {
+                gates: self.bf16_activations(tokens, intermediate_width),
+                ups: self.bf16_activations(tokens, intermediate_width),
+                activated: self.bf16_activations(tokens, intermediate_width),
+            },
+            readout_rows: self.bf16_activations(tokens, width.get()),
+            logits: self.fixed_cursor.region_of_elements(
+                &[batch_row_capacity.get(), row_count.get()],
+                size_of::<f32>(),
+                FIXED_REGION_ALIGNMENT,
+            ),
+        }
+    }
+
+    fn attention_weight_regions(
+        &mut self,
+        FullAttentionLayout {
+            key_projection,
+            value_projection,
+            output_projection,
+            query_norm,
+            key_norm,
+            heads,
+            rotary_position_embedding,
+            ..
+        }: &FullAttentionLayout,
+        query: CudaDeviceRegion,
+    ) -> CudaAttentionWeightRegions {
+        let rotary_inverse_frequencies = self.fixed_cursor.region_of_elements(
+            &[rotary_position_embedding.rotated_dimensions_per_head.get() / 2],
+            size_of::<f64>(),
+            FIXED_REGION_ALIGNMENT,
+        );
+
+        self.weight_uploads.push(WeightUpload {
+            region: rotary_inverse_frequencies,
+            source: WeightUploadSource::RotaryInverseFrequencies(*rotary_position_embedding),
+        });
+
+        CudaAttentionWeightRegions {
+            query,
+            key: self.projection(key_projection),
+            value: self.projection(value_projection),
+            output: self.projection(output_projection),
+            query_norm_scale: self.norm_scales(query_norm, heads.head_dimension),
+            key_norm_scale: self.norm_scales(key_norm, heads.head_dimension),
+            rotary_inverse_frequencies,
+        }
+    }
+
+    fn attention_workspace_regions(
+        &mut self,
+        layers: &[DecoderLayerLayout],
+        tokens: u32,
+    ) -> CudaAttentionWorkspaceRegions {
+        let heads_width = |head_count_of: &dyn Fn(&AttentionHeadsLayout) -> u32| {
+            Self::widest(layers, &|token_mixer| match token_mixer {
+                TokenMixerLayout::FullAttention(FullAttentionLayout { heads, .. })
+                | TokenMixerLayout::GatedFullAttention(FullAttentionLayout { heads, .. }) => {
+                    head_count_of(heads).checked_mul(heads.head_dimension.get())
+                }
+                TokenMixerLayout::GatedDeltaNet(_) => Some(0),
+            })
+        };
+        let query_width = self.fixed_cursor.checked_width(heads_width(
+            &|&AttentionHeadsLayout {
+                  query_head_count, ..
+              }| query_head_count.get(),
+        ));
+        let key_value_width = self.fixed_cursor.checked_width(heads_width(
+            &|&AttentionHeadsLayout {
+                  key_value_head_count,
+                  ..
+              }| key_value_head_count.get(),
+        ));
+
+        CudaAttentionWorkspaceRegions {
+            queries: self.bf16_activations(tokens, query_width),
+            normalized_queries: self.bf16_activations(tokens, query_width),
+            gates: self.bf16_activations(tokens, query_width),
+            keys: self.bf16_activations(tokens, key_value_width),
+            normalized_keys: self.bf16_activations(tokens, key_value_width),
+            values: self.bf16_activations(tokens, key_value_width),
+            attended: self.bf16_activations(tokens, query_width),
+            gated: self.bf16_activations(tokens, query_width),
+        }
+    }
+
+    fn bf16_activations(&mut self, token_count: u32, width: u32) -> CudaDeviceRegion {
+        self.fixed_cursor.region_of_elements(
+            &[token_count, width],
+            size_of::<u16>(),
+            FIXED_REGION_ALIGNMENT,
+        )
+    }
+
+    fn bf16_rows(
+        &mut self,
+        tensor_name: &str,
+        row_width: NonZeroU32,
+        row_ranges: Vec<RowRange>,
+    ) -> CudaDeviceRegion {
+        self.tensor_rows(tensor_name, row_width, row_ranges, DeviceWeightFormat::Bf16)
+    }
+
+    fn delta_net_weight_regions(
+        &mut self,
+        GatedDeltaNetLayout {
+            query_key_value_projection:
+                ProjectionLayout {
+                    tensor_name: query_key_value_tensor_name,
+                    shape:
+                        ProjectionShape {
+                            input_width,
+                            output_width,
+                        },
+                },
+            output_gate_projection,
+            beta_projection,
+            decay_projection,
+            convolution_kernel,
+            a_log_tensor_name,
+            dt_bias_tensor_name,
+            output_norm,
+            output_projection,
+            heads,
+            ..
+        }: &GatedDeltaNetLayout,
+    ) -> CudaDeltaNetWeightRegions {
+        let query_key_width = self.fixed_cursor.checked_width(
+            heads
+                .query_key_head_count
+                .get()
+                .checked_mul(heads.query_key_head_dimension.get()),
+        );
+        let value_width = self.fixed_cursor.checked_width(
+            heads
+                .value_head_count
+                .get()
+                .checked_mul(heads.value_head_dimension.get()),
+        );
+        let query_key_value_width = u64::from(query_key_width)
+            .saturating_mul(2)
+            .saturating_add(u64::from(value_width));
+
+        if query_key_value_width != u64::from(output_width.get()) {
+            self.fixed_cursor
+                .reject(CudaMemoryLayoutError::QueryKeyValueWidthMismatch {
+                    tensor_name: query_key_value_tensor_name.clone(),
+                    output_width: output_width.get(),
+                    query_key_value_width,
+                });
+        }
+
+        let ranges = [
+            RowRange {
+                first_row: 0,
+                row_count: query_key_width,
+            },
+            RowRange {
+                first_row: query_key_width,
+                row_count: query_key_width,
+            },
+            RowRange {
+                first_row: query_key_width.saturating_mul(2),
+                row_count: value_width,
+            },
+        ];
+        let [query, key, value] = ranges
+            .map(|range| self.bf16_rows(query_key_value_tensor_name, *input_width, vec![range]));
+        let [
+            query_convolution_kernels,
+            key_convolution_kernels,
+            value_convolution_kernels,
+        ] = ranges.map(|range| {
+            self.tensor_rows(
+                &convolution_kernel.tensor_name,
+                convolution_kernel.kernel_size,
+                vec![range],
+                DeviceWeightFormat::F64,
+            )
+        });
+        let per_value_head = |builder: &mut Self, tensor_name: &str| {
+            builder.tensor_rows(
+                tensor_name,
+                NonZeroU32::MIN,
+                vec![RowRange {
+                    first_row: 0,
+                    row_count: heads.value_head_count.get(),
+                }],
+                DeviceWeightFormat::F64,
+            )
+        };
+
+        CudaDeltaNetWeightRegions {
+            query,
+            key,
+            value,
+            output_gate: self.projection(output_gate_projection),
+            beta: self.projection(beta_projection),
+            decay: self.projection(decay_projection),
+            query_convolution_kernels,
+            key_convolution_kernels,
+            value_convolution_kernels,
+            a_logs: per_value_head(self, a_log_tensor_name),
+            dt_biases: per_value_head(self, dt_bias_tensor_name),
+            norm_scale: self.norm_scales(output_norm, heads.value_head_dimension),
+            output: self.projection(output_projection),
+        }
+    }
+
+    fn delta_net_workspace_regions(
+        &mut self,
+        layers: &[DecoderLayerLayout],
+        tokens: u32,
+    ) -> CudaDeltaNetWorkspaceRegions {
+        let width = |width_of: &dyn Fn(&DeltaRuleHeadsLayout) -> Option<u32>| {
+            Self::widest(layers, &|token_mixer| match token_mixer {
+                TokenMixerLayout::GatedDeltaNet(GatedDeltaNetLayout { heads, .. }) => {
+                    width_of(heads)
+                }
+                TokenMixerLayout::FullAttention(_) | TokenMixerLayout::GatedFullAttention(_) => {
+                    Some(0)
+                }
+            })
+        };
+        let query_key_width = self.fixed_cursor.checked_width(width(
+            &|&DeltaRuleHeadsLayout {
+                  query_key_head_count,
+                  query_key_head_dimension,
+                  ..
+              }| {
+                query_key_head_count
+                    .get()
+                    .checked_mul(query_key_head_dimension.get())
+            },
+        ));
+        let value_width = self.fixed_cursor.checked_width(width(
+            &|&DeltaRuleHeadsLayout {
+                  value_head_count,
+                  value_head_dimension,
+                  ..
+              }| {
+                value_head_count
+                    .get()
+                    .checked_mul(value_head_dimension.get())
+            },
+        ));
+        let value_heads = self.fixed_cursor.checked_width(width(
+            &|&DeltaRuleHeadsLayout {
+                  value_head_count, ..
+              }| { Some(value_head_count.get()) },
+        ));
+
+        CudaDeltaNetWorkspaceRegions {
+            queries: self.bf16_activations(tokens, query_key_width),
+            keys: self.bf16_activations(tokens, query_key_width),
+            values: self.bf16_activations(tokens, value_width),
+            convolved_queries: self.bf16_activations(tokens, query_key_width),
+            convolved_keys: self.bf16_activations(tokens, query_key_width),
+            convolved_values: self.bf16_activations(tokens, value_width),
+            normalized_queries: self.bf16_activations(tokens, query_key_width),
+            normalized_keys: self.bf16_activations(tokens, query_key_width),
+            output_gates: self.bf16_activations(tokens, value_width),
+            beta_inputs: self.bf16_activations(tokens, value_heads),
+            decay_inputs: self.bf16_activations(tokens, value_heads),
+            delta_outputs: self.bf16_activations(tokens, value_width),
+            normalized_outputs: self.bf16_activations(tokens, value_width),
+        }
+    }
+
+    fn gated_query_regions(
+        &mut self,
+        FullAttentionLayout {
+            query_projection:
+                ProjectionLayout {
+                    tensor_name,
+                    shape:
+                        ProjectionShape {
+                            input_width,
+                            output_width,
+                        },
+                },
+            heads,
+            ..
+        }: &FullAttentionLayout,
+    ) -> [CudaDeviceRegion; 2] {
+        let head_dimension = heads.head_dimension.get();
+        let query_and_gate_width = u64::from(heads.query_head_count.get())
+            .saturating_mul(u64::from(head_dimension))
+            .saturating_mul(2);
+
+        if query_and_gate_width != u64::from(output_width.get()) {
+            self.fixed_cursor
+                .reject(CudaMemoryLayoutError::QueryAndGateWidthMismatch {
+                    tensor_name: tensor_name.clone(),
+                    output_width: output_width.get(),
+                    query_and_gate_width,
+                });
+        }
+
+        [0, head_dimension].map(|offset_in_head| {
+            let row_ranges = iter::successors(Some(offset_in_head), |first_row| {
+                first_row.checked_add(head_dimension.saturating_mul(2))
+            })
+            .take_while(|&first_row| first_row < output_width.get())
+            .map(|first_row| RowRange {
+                first_row,
+                row_count: head_dimension,
+            })
+            .collect();
+
+            self.bf16_rows(tensor_name, *input_width, row_ranges)
+        })
+    }
+
+    fn key_value_regions(
+        &mut self,
+        FullAttentionLayout {
+            heads:
+                AttentionHeadsLayout {
+                    key_value_head_count,
+                    head_dimension,
+                    ..
+                },
+            ..
+        }: &FullAttentionLayout,
+    ) -> CudaKeyValueRegions {
+        let unit = [
+            self.cache_capacity.tokens_per_kv_page.get(),
+            key_value_head_count.get(),
+            head_dimension.get(),
+        ];
+
+        CudaKeyValueRegions {
+            keys: self.cache_cursor.array_of_units(
+                self.cache_capacity.kv_page_count,
+                &unit,
+                size_of::<u16>(),
+            ),
+            values: self.cache_cursor.array_of_units(
+                self.cache_capacity.kv_page_count,
+                &unit,
+                size_of::<u16>(),
+            ),
+        }
+    }
+
+    fn norm_scales(
+        &mut self,
+        RmsNormLayout {
+            weight_tensor_name,
+            weight_form,
+            ..
+        }: &RmsNormLayout,
+        width: NonZeroU32,
+    ) -> CudaDeviceRegion {
+        let region = self.fixed_cursor.region_of_elements(
+            &[width.get()],
+            size_of::<f32>(),
+            FIXED_REGION_ALIGNMENT,
+        );
+
+        self.weight_uploads.push(WeightUpload {
+            region,
+            source: WeightUploadSource::NormScales {
+                tensor_name: weight_tensor_name.clone(),
+                weight_form: *weight_form,
+            },
+        });
+
+        region
+    }
+
+    fn projection(
+        &mut self,
+        ProjectionLayout {
+            tensor_name,
+            shape:
+                ProjectionShape {
+                    input_width,
+                    output_width,
+                },
+        }: &ProjectionLayout,
+    ) -> CudaDeviceRegion {
+        self.bf16_rows(
+            tensor_name,
+            *input_width,
+            vec![RowRange {
+                first_row: 0,
+                row_count: output_width.get(),
+            }],
+        )
+    }
+
+    fn recurrent_state_regions(
+        &mut self,
+        GatedDeltaNetLayout {
+            convolution_kernel: ConvolutionKernelLayout { kernel_size, .. },
+            heads:
+                DeltaRuleHeadsLayout {
+                    query_key_head_count,
+                    query_key_head_dimension,
+                    value_head_count,
+                    value_head_dimension,
+                },
+            ..
+        }: &GatedDeltaNetLayout,
+    ) -> CudaRecurrentStateRegions {
+        let history = kernel_size.get().saturating_sub(1);
+        let state_slot_count = self.cache_capacity.state_slot_count;
+        let query_key_width = self.cache_cursor.checked_width(
+            query_key_head_count
+                .get()
+                .checked_mul(query_key_head_dimension.get()),
+        );
+        let value_width = self.cache_cursor.checked_width(
+            value_head_count
+                .get()
+                .checked_mul(value_head_dimension.get()),
+        );
+
+        CudaRecurrentStateRegions {
+            query_convolution: self.cache_cursor.array_of_units(
+                state_slot_count,
+                &[history, query_key_width],
+                size_of::<f32>(),
+            ),
+            key_convolution: self.cache_cursor.array_of_units(
+                state_slot_count,
+                &[history, query_key_width],
+                size_of::<f32>(),
+            ),
+            value_convolution: self.cache_cursor.array_of_units(
+                state_slot_count,
+                &[history, value_width],
+                size_of::<f32>(),
+            ),
+            delta_rule: self.cache_cursor.array_of_units(
+                state_slot_count,
+                &[
+                    value_head_count.get(),
+                    query_key_head_dimension.get(),
+                    value_head_dimension.get(),
+                ],
+                size_of::<f32>(),
+            ),
+        }
+    }
+
+    fn tensor_rows(
+        &mut self,
+        tensor_name: &str,
+        row_width: NonZeroU32,
+        row_ranges: Vec<RowRange>,
+        device_format: DeviceWeightFormat,
+    ) -> CudaDeviceRegion {
+        let row_count = row_ranges.iter().try_fold(
+            0_u32,
+            |row_count,
+             &RowRange {
+                 row_count: range_row_count,
+                 ..
+             }| { row_count.checked_add(range_row_count) },
+        );
+        let row_count = self.fixed_cursor.checked_width(row_count);
+        let region = self.fixed_cursor.region_of_elements(
+            &[row_count, row_width.get()],
+            device_format.element_byte_count(),
+            FIXED_REGION_ALIGNMENT,
+        );
+
+        self.weight_uploads.push(WeightUpload {
+            region,
+            source: WeightUploadSource::TensorRows {
+                tensor_name: tensor_name.to_owned(),
+                row_width,
+                row_ranges,
+                device_format,
+            },
+        });
+
+        region
+    }
+
+    fn u32_elements(&mut self, element_count: u32) -> CudaDeviceRegion {
+        self.fixed_cursor.region_of_elements(
+            &[element_count],
+            size_of::<u32>(),
+            FIXED_REGION_ALIGNMENT,
+        )
+    }
+
+    fn widest(
+        layers: &[DecoderLayerLayout],
+        width_of: &dyn Fn(&TokenMixerLayout) -> Option<u32>,
+    ) -> Option<u32> {
+        layers
+            .iter()
+            .try_fold(0, |widest, DecoderLayerLayout { token_mixer, .. }| {
+                width_of(token_mixer).map(|width| widest.max(width))
+            })
+    }
+}

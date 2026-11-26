@@ -1,0 +1,21 @@
+[package]
+name = "mist_engine_driver"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_backend = { workspace = true }
+mist_decision_rows = { workspace = true }
+mist_engine_client = { workspace = true }
+mist_inference_engine = { workspace = true }
+mist_token_constraint = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["sync"] }
+
+[lints]
+workspace = true

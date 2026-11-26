@@ -1,0 +1,11 @@
+use crate::cuda_kernel::CudaKernel;
+use crate::kernel_buffer_argument::KernelBufferArgument;
+
+#[derive(Clone, Copy, Debug)]
+pub struct ProjectionKernel {
+    pub kernel: CudaKernel,
+    pub output_element_bytes: usize,
+    pub input_rows_argument: KernelBufferArgument,
+    pub weight_argument: KernelBufferArgument,
+    pub output_rows_argument: KernelBufferArgument,
+}

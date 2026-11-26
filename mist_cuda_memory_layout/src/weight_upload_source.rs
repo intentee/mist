@@ -1,0 +1,22 @@
+use std::num::NonZeroU32;
+
+use mist_decoder_layout::rms_norm_weight_form::RmsNormWeightForm;
+use mist_decoder_layout::rotary_position_embedding_layout::RotaryPositionEmbeddingLayout;
+
+use crate::device_weight_format::DeviceWeightFormat;
+use crate::row_range::RowRange;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum WeightUploadSource {
+    NormScales {
+        tensor_name: String,
+        weight_form: RmsNormWeightForm,
+    },
+    RotaryInverseFrequencies(RotaryPositionEmbeddingLayout),
+    TensorRows {
+        tensor_name: String,
+        row_width: NonZeroU32,
+        row_ranges: Vec<RowRange>,
+        device_format: DeviceWeightFormat,
+    },
+}

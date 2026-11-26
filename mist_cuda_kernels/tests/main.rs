@@ -1,0 +1,8 @@
+#![cfg(feature = "cuda")]
+
+mod gathered_rows_are_the_embedding_rows_of_the_token_ids;
+mod gathered_rows_buffer_too_small_is_rejected;
+mod linear_rows_output_column_blocks_past_the_grid_limit_are_rejected;
+mod rotated_columns_past_the_head_are_rejected;
+mod token_id_past_the_embedding_rows_fails_the_kernel;
+mod written_key_value_slots_hold_the_new_tokens;

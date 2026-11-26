@@ -1,0 +1,13 @@
+#![cfg(feature = "cuda")]
+
+mod bytes_copied_within_the_device_land_in_the_destination;
+mod bytes_written_at_an_offset_are_read_back_at_that_offset;
+mod bytes_written_through_a_sub_region_land_at_its_offset;
+mod copy_within_the_device_between_regions_of_different_sizes_is_rejected;
+mod device_budget_is_allocated_and_freed;
+mod device_ordinal_past_the_device_count_is_not_openable;
+mod memory_larger_than_the_device_is_not_allocated;
+mod read_past_the_allocation_is_rejected;
+mod rtx_5090_reports_its_name_and_compute_capability;
+mod write_past_the_allocation_is_rejected;
+mod zeroed_memory_reads_back_as_zero_bytes;

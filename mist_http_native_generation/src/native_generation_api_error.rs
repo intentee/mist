@@ -1,0 +1,58 @@
+use axum::extract::rejection::JsonRejection;
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::response::Response;
+use thiserror::Error;
+
+use mist_backend::backend::Backend;
+use mist_generation_gateway::generation_gateway_error::GenerationGatewayError;
+
+use mist_http_native::native_error_response::NativeErrorResponse;
+
+#[derive(Debug, Error)]
+pub enum NativeGenerationApiError<
+    TBackend: Backend<Error: 'static>,
+    TCompilerError,
+    TConstraintError,
+> {
+    #[error("the generation cannot be served")]
+    GenerationFailed(#[source] GenerationGatewayError<TBackend, TCompilerError, TConstraintError>),
+    #[error("the request body is not a generation request")]
+    RequestBodyRejected(#[source] JsonRejection),
+}
+
+impl<TBackend: Backend<Error: 'static>, TCompilerError, TConstraintError>
+    NativeGenerationApiError<TBackend, TCompilerError, TConstraintError>
+{
+    const fn kind(&self) -> &'static str {
+        match self {
+            Self::GenerationFailed(generation_gateway_error) => generation_gateway_error.kind(),
+            Self::RequestBodyRejected(_) => "request_body_rejected",
+        }
+    }
+
+    const fn status_code(&self) -> StatusCode {
+        match self {
+            Self::GenerationFailed(generation_gateway_error) => {
+                generation_gateway_error.status_code()
+            }
+            Self::RequestBodyRejected(_) => StatusCode::BAD_REQUEST,
+        }
+    }
+}
+
+impl<TBackend, TCompilerError, TConstraintError> IntoResponse
+    for NativeGenerationApiError<TBackend, TCompilerError, TConstraintError>
+where
+    TBackend: Backend<Error: 'static>,
+    Self: std::error::Error,
+{
+    fn into_response(self) -> Response {
+        NativeErrorResponse {
+            status_code: self.status_code(),
+            kind: self.kind(),
+            message: self.to_string(),
+        }
+        .into_response()
+    }
+}

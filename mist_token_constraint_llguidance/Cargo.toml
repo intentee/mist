@@ -1,0 +1,19 @@
+[package]
+name = "mist_token_constraint_llguidance"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+llguidance = { workspace = true }
+mist_token_byte_table = { workspace = true }
+mist_token_constraint = { workspace = true }
+thiserror = { workspace = true }
+toktrie = { workspace = true }
+
+[lints]
+workspace = true

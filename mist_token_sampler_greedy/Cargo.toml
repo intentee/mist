@@ -1,0 +1,15 @@
+[package]
+name = "mist_token_sampler_greedy"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_token_sampler = { workspace = true }
+
+[lints]
+workspace = true

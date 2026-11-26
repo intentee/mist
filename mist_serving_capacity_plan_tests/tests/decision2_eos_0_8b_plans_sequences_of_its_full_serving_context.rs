@@ -1,0 +1,23 @@
+use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
+use mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b::Decision2Eos0_8b;
+use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
+use mist_serving_capacity_plan_tests::planning_backend_profile::planning_backend_profile;
+
+#[test]
+fn decision2_eos_0_8b_plans_sequences_of_its_full_serving_context() {
+    assert_eq!(
+        CapacityPlan::new(
+            &Decision2Eos0_8b::default(),
+            &Rtx5090,
+            &planning_backend_profile(256)
+        )
+        .unwrap(),
+        CapacityPlan {
+            bytes_per_kv_page: 786_432,
+            kv_page_count: 27_043,
+            state_slot_count: 256,
+            max_kv_pages_per_sequence: 256,
+            kv_pages_per_state_snapshot: 26,
+        }
+    );
+}

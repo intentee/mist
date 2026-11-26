@@ -1,0 +1,23 @@
+[package]
+name = "mist_tool_call_format_qwen_xml"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_chat_prompt = { workspace = true }
+mist_token_constraint = { workspace = true }
+mist_tool_call = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+mist_token_constraint_llguidance = { workspace = true }
+mist_token_constraint_llguidance_tests = { workspace = true }
+
+[lints]
+workspace = true

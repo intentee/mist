@@ -1,0 +1,20 @@
+#![cfg(test)]
+
+mod capacity_reports_the_capacity_plan;
+mod generation_sampled_from_top_k_top_p_with_log_probabilities_succeeds;
+mod generation_with_non_finite_logits_fails;
+mod greedy_generation_returns_its_tokens_and_finish_reason;
+mod health_reports_ready_after_the_warmup;
+mod invalid_grammar_is_rejected;
+mod invalid_json_schema_is_rejected;
+mod json_schema_generation_returns_valid_output;
+mod json_schema_output_cut_by_the_token_limit_is_rejected;
+mod metrics_expose_the_occupancy_as_gauges;
+mod occupancy_reports_the_idle_engine;
+mod output_cut_inside_a_character_is_not_decodable;
+mod prompt_token_id_outside_the_token_byte_table_is_rejected;
+mod prompt_token_id_without_a_token_is_rejected;
+mod request_without_prompt_tokens_is_rejected;
+mod requests_to_a_stopped_engine_are_unavailable;
+mod sampling_without_a_distribution_is_rejected;
+mod unknown_request_field_is_rejected;

@@ -1,0 +1,15 @@
+[package]
+name = "mist_device_profile_rtx_5090"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_device_profile = { workspace = true }
+
+[lints]
+workspace = true

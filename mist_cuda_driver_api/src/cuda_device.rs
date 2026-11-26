@@ -1,0 +1,360 @@
+use std::ffi::CStr;
+use std::ffi::c_char;
+use std::ffi::c_int;
+use std::ffi::c_uint;
+use std::ffi::c_void;
+use std::ptr;
+
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+
+use crate::cuda_compute_capability::CudaComputeCapability;
+use crate::cuda_device_allocation::CudaDeviceAllocation;
+use crate::cuda_device_properties::CudaDeviceProperties;
+use crate::cuda_driver_error::CudaDriverError;
+use crate::cuda_status::CudaStatus;
+use crate::cuda_version::CudaVersion;
+
+const COMPUTE_CAPABILITY_MAJOR_ATTRIBUTE: c_int = 75;
+const COMPUTE_CAPABILITY_MINOR_ATTRIBUTE: c_int = 76;
+const DEVICE_NAME_CAPACITY: usize = 256;
+
+#[link(name = "cuda")]
+unsafe extern "C" {
+    #[link_name = "cuCtxSetCurrent"]
+    fn cu_ctx_set_current(context: *mut c_void) -> c_uint;
+    #[link_name = "cuDeviceGet"]
+    fn cu_device_get(device: *mut c_int, ordinal: c_int) -> c_uint;
+    #[link_name = "cuDeviceGetAttribute"]
+    fn cu_device_get_attribute(value: *mut c_int, attribute: c_int, device: c_int) -> c_uint;
+    #[link_name = "cuDeviceGetName"]
+    fn cu_device_get_name(name: *mut c_char, length: c_int, device: c_int) -> c_uint;
+    #[link_name = "cuDevicePrimaryCtxRelease_v2"]
+    fn cu_device_primary_ctx_release(device: c_int) -> c_uint;
+    #[link_name = "cuDevicePrimaryCtxRetain"]
+    fn cu_device_primary_ctx_retain(context: *mut *mut c_void, device: c_int) -> c_uint;
+    #[link_name = "cuDeviceTotalMem_v2"]
+    fn cu_device_total_mem(bytes: *mut usize, device: c_int) -> c_uint;
+    #[link_name = "cuDriverGetVersion"]
+    fn cu_driver_get_version(driver_cuda_version: *mut c_int) -> c_uint;
+    #[link_name = "cuInit"]
+    fn cu_init(flags: c_uint) -> c_uint;
+    #[link_name = "cuMemAlloc_v2"]
+    fn cu_mem_alloc(device_pointer: *mut u64, byte_count: usize) -> c_uint;
+    #[link_name = "cuMemFree_v2"]
+    fn cu_mem_free(device_pointer: u64) -> c_uint;
+    #[link_name = "cuMemcpyDtoD_v2"]
+    fn cu_memcpy_dtod(
+        destination_device_pointer: u64,
+        source_device_pointer: u64,
+        byte_count: usize,
+    ) -> c_uint;
+    #[link_name = "cuMemcpyDtoH_v2"]
+    fn cu_memcpy_dtoh(host_pointer: *mut c_void, device_pointer: u64, byte_count: usize) -> c_uint;
+    #[link_name = "cuMemcpyHtoD_v2"]
+    fn cu_memcpy_htod(
+        device_pointer: u64,
+        host_pointer: *const c_void,
+        byte_count: usize,
+    ) -> c_uint;
+    #[link_name = "cuMemsetD8_v2"]
+    fn cu_memset_d8(device_pointer: u64, value: u8, byte_count: usize) -> c_uint;
+}
+
+#[derive(Debug)]
+pub struct CudaDevice {
+    device: c_int,
+    context: *mut c_void,
+}
+
+unsafe impl Send for CudaDevice {}
+
+unsafe impl Sync for CudaDevice {}
+
+impl CudaDevice {
+    /// # Errors
+    ///
+    /// Returns the [`CudaDriverError`] of a driver that cannot be initialized, of an ordinal that names no device, or of a primary context that cannot be retained or made current.
+    pub fn open(ordinal: i32) -> Result<Self, CudaDriverError> {
+        CudaStatus::result_of(unsafe { cu_init(0) }, CudaDriverError::DriverNotInitialized)
+            .and_then(|()| {
+                let mut device: c_int = 0;
+
+                CudaStatus::result_of(
+                    unsafe { cu_device_get(&raw mut device, ordinal) },
+                    |status| CudaDriverError::DeviceNotOpenable { ordinal, status },
+                )
+                .map(|()| device)
+            })
+            .and_then(|device| {
+                let mut context: *mut c_void = ptr::null_mut();
+
+                CudaStatus::result_of(
+                    unsafe { cu_device_primary_ctx_retain(&raw mut context, device) },
+                    CudaDriverError::PrimaryContextNotRetained,
+                )
+                .map(|()| Self { device, context })
+            })
+            .and_then(|cuda_device| cuda_device.make_current().map(|()| cuda_device))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaDriverError`] of a context that cannot be made current or of memory the device cannot hold.
+    pub fn allocate_memory(
+        &self,
+        byte_count: usize,
+    ) -> Result<CudaDeviceAllocation, CudaDriverError> {
+        self.make_current().and_then(|()| {
+            let mut device_pointer: u64 = 0;
+
+            CudaStatus::result_of(
+                unsafe { cu_mem_alloc(&raw mut device_pointer, byte_count) },
+                |status| CudaDriverError::DeviceMemoryNotAllocated { byte_count, status },
+            )
+            .map(|()| CudaDeviceAllocation {
+                region: CudaDeviceRegion {
+                    device_pointer,
+                    byte_count,
+                },
+            })
+        })
+    }
+
+    /// # Errors
+    ///
+    /// Returns [`CudaDriverError::PrimaryContextNotReleased`] when the driver does not release the primary context.
+    pub fn close(self) -> Result<(), CudaDriverError> {
+        CudaStatus::result_of(
+            unsafe { cu_device_primary_ctx_release(self.device) },
+            CudaDriverError::PrimaryContextNotReleased,
+        )
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaDriverError`] of a range outside the allocation, of a context that cannot be made current or of device memory that cannot be read.
+    pub fn copy_from_device(
+        &self,
+        region: &CudaDeviceRegion,
+        byte_offset: usize,
+        bytes: &mut [u8],
+    ) -> Result<(), CudaDriverError> {
+        Self::device_address(region, byte_offset, bytes.len())
+            .ok_or(CudaDriverError::CopyFromDeviceOutsideAllocation {
+                byte_offset,
+                byte_count: bytes.len(),
+                allocation_byte_count: region.byte_count,
+            })
+            .and_then(|device_address| {
+                self.make_current().and_then(|()| {
+                    CudaStatus::result_of(
+                        unsafe {
+                            cu_memcpy_dtoh(bytes.as_mut_ptr().cast(), device_address, bytes.len())
+                        },
+                        CudaDriverError::DeviceMemoryNotRead,
+                    )
+                })
+            })
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaDriverError`] of a range outside the allocation, of a context that cannot be made current or of device memory that cannot be written.
+    pub fn copy_to_device(
+        &self,
+        region: &CudaDeviceRegion,
+        byte_offset: usize,
+        bytes: &[u8],
+    ) -> Result<(), CudaDriverError> {
+        Self::device_address(region, byte_offset, bytes.len())
+            .ok_or(CudaDriverError::CopyToDeviceOutsideAllocation {
+                byte_offset,
+                byte_count: bytes.len(),
+                allocation_byte_count: region.byte_count,
+            })
+            .and_then(|device_address| {
+                self.make_current().and_then(|()| {
+                    CudaStatus::result_of(
+                        unsafe {
+                            cu_memcpy_htod(device_address, bytes.as_ptr().cast(), bytes.len())
+                        },
+                        CudaDriverError::DeviceMemoryNotWritten,
+                    )
+                })
+            })
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaDriverError`] of regions of different sizes, of a context that cannot be made current or of device memory that cannot be copied.
+    pub fn copy_within_device(
+        &self,
+        &CudaDeviceRegion {
+            device_pointer: source_device_pointer,
+            byte_count: source_byte_count,
+        }: &CudaDeviceRegion,
+        &CudaDeviceRegion {
+            device_pointer: destination_device_pointer,
+            byte_count: destination_byte_count,
+        }: &CudaDeviceRegion,
+    ) -> Result<(), CudaDriverError> {
+        (source_byte_count == destination_byte_count)
+            .then_some(())
+            .ok_or(
+                CudaDriverError::CopyWithinDeviceBetweenRegionsOfDifferentSizes {
+                    source_byte_count,
+                    destination_byte_count,
+                },
+            )
+            .and_then(|()| self.make_current())
+            .and_then(|()| {
+                CudaStatus::result_of(
+                    unsafe {
+                        cu_memcpy_dtod(
+                            destination_device_pointer,
+                            source_device_pointer,
+                            source_byte_count,
+                        )
+                    },
+                    CudaDriverError::DeviceMemoryNotCopied,
+                )
+            })
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaDriverError`] of a context that cannot be made current or of memory that cannot be freed.
+    pub fn free_memory(
+        &self,
+        CudaDeviceAllocation {
+            region: CudaDeviceRegion { device_pointer, .. },
+        }: CudaDeviceAllocation,
+    ) -> Result<(), CudaDriverError> {
+        self.make_current().and_then(|()| {
+            CudaStatus::result_of(
+                unsafe { cu_mem_free(device_pointer) },
+                CudaDriverError::DeviceMemoryNotFreed,
+            )
+        })
+    }
+
+    /// # Errors
+    ///
+    /// Returns [`CudaDriverError::PrimaryContextNotMadeCurrent`] when the driver does not make the primary context current on this thread.
+    pub fn make_current(&self) -> Result<(), CudaDriverError> {
+        CudaStatus::result_of(
+            unsafe { cu_ctx_set_current(self.context) },
+            CudaDriverError::PrimaryContextNotMadeCurrent,
+        )
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaDriverError`] of a device name, compute capability, total memory or driver version the driver does not report.
+    pub fn properties(&self) -> Result<CudaDeviceProperties, CudaDriverError> {
+        self.name().and_then(|name| {
+            self.compute_capability().and_then(|compute_capability| {
+                self.total_memory_bytes().and_then(|total_memory_bytes| {
+                    Self::driver_cuda_version().map(|driver_cuda_version| CudaDeviceProperties {
+                        name,
+                        compute_capability,
+                        total_memory_bytes,
+                        driver_cuda_version,
+                    })
+                })
+            })
+        })
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaDriverError`] of a context that cannot be made current or of device memory that cannot be zeroed.
+    pub fn zero_memory(
+        &self,
+        &CudaDeviceRegion {
+            device_pointer,
+            byte_count,
+        }: &CudaDeviceRegion,
+    ) -> Result<(), CudaDriverError> {
+        self.make_current().and_then(|()| {
+            CudaStatus::result_of(
+                unsafe { cu_memset_d8(device_pointer, 0, byte_count) },
+                CudaDriverError::DeviceMemoryNotZeroed,
+            )
+        })
+    }
+
+    fn compute_capability(&self) -> Result<CudaComputeCapability, CudaDriverError> {
+        self.compute_capability_attribute(COMPUTE_CAPABILITY_MAJOR_ATTRIBUTE)
+            .and_then(|major| {
+                self.compute_capability_attribute(COMPUTE_CAPABILITY_MINOR_ATTRIBUTE)
+                    .map(|minor| CudaComputeCapability { major, minor })
+            })
+    }
+
+    fn compute_capability_attribute(&self, attribute: c_int) -> Result<c_int, CudaDriverError> {
+        let mut value: c_int = 0;
+
+        CudaStatus::result_of(
+            unsafe { cu_device_get_attribute(&raw mut value, attribute, self.device) },
+            CudaDriverError::ComputeCapabilityNotQueried,
+        )
+        .map(|()| value)
+    }
+
+    fn device_address(
+        CudaDeviceRegion {
+            device_pointer,
+            byte_count: allocation_byte_count,
+        }: &CudaDeviceRegion,
+        byte_offset: usize,
+        byte_count: usize,
+    ) -> Option<u64> {
+        byte_offset
+            .checked_add(byte_count)
+            .filter(|&byte_end| byte_end <= *allocation_byte_count)
+            .and_then(|_| u64::try_from(byte_offset).ok())
+            .and_then(|device_offset| device_pointer.checked_add(device_offset))
+    }
+
+    fn driver_cuda_version() -> Result<CudaVersion, CudaDriverError> {
+        let mut encoded_driver_cuda_version: c_int = 0;
+
+        CudaStatus::result_of(
+            unsafe { cu_driver_get_version(&raw mut encoded_driver_cuda_version) },
+            CudaDriverError::DriverCudaVersionNotQueried,
+        )
+        .map(|()| CudaVersion::from_driver_encoding(encoded_driver_cuda_version))
+    }
+
+    fn name(&self) -> Result<String, CudaDriverError> {
+        let mut name = [0_u8; DEVICE_NAME_CAPACITY];
+
+        c_int::try_from(name.len())
+            .map_err(CudaDriverError::DeviceNameCapacityExceedsCInt)
+            .and_then(|capacity| {
+                CudaStatus::result_of(
+                    unsafe { cu_device_get_name(name.as_mut_ptr().cast(), capacity, self.device) },
+                    CudaDriverError::DeviceNameNotQueried,
+                )
+            })
+            .and_then(|()| {
+                CStr::from_bytes_until_nul(&name).map_err(CudaDriverError::DeviceNameNotTerminated)
+            })
+            .and_then(|name| {
+                name.to_str()
+                    .map(str::to_owned)
+                    .map_err(CudaDriverError::DeviceNameNotUtf8)
+            })
+    }
+
+    fn total_memory_bytes(&self) -> Result<usize, CudaDriverError> {
+        let mut total_memory_bytes: usize = 0;
+
+        CudaStatus::result_of(
+            unsafe { cu_device_total_mem(&raw mut total_memory_bytes, self.device) },
+            CudaDriverError::TotalMemoryNotQueried,
+        )
+        .map(|()| total_memory_bytes)
+    }
+}

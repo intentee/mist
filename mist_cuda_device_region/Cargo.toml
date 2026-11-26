@@ -1,0 +1,15 @@
+[package]
+name = "mist_cuda_device_region"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

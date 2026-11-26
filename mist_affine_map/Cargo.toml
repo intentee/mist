@@ -1,0 +1,12 @@
+[package]
+name = "mist_affine_map"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true

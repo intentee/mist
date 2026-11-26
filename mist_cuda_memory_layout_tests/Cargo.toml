@@ -1,0 +1,29 @@
+[package]
+name = "mist_cuda_memory_layout_tests"
+autotests = false
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_model_architecture = { workspace = true }
+mist_cuda_device_region = { workspace = true }
+mist_cuda_memory_layout = { workspace = true }
+mist_decoder_layout = { workspace = true }
+mist_model_architecture_qwen3_5_tests = { workspace = true }
+
+[dev-dependencies]
+mist_model_architecture_qwen3_5 = { workspace = true }
+mist_model_architecture_qwen3_tests = { workspace = true }
+
+[[test]]
+name = "mist_cuda_memory_layout_tests"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

@@ -1,0 +1,6 @@
+#![cfg(test)]
+
+mod decide_body_with_an_unknown_field_is_rejected;
+mod decide_failure_reports_the_kind_of_the_decision_error;
+mod decide_scores_every_question_of_the_request;
+mod decision_node_reports_its_readiness;

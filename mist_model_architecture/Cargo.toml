@@ -1,0 +1,16 @@
+[package]
+name = "mist_model_architecture"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_decoder_layout = { workspace = true }
+mist_tensor_schema = { workspace = true }
+
+[lints]
+workspace = true

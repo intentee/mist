@@ -1,0 +1,24 @@
+[package]
+name = "mist_http_native"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+axum = { workspace = true, features = ["json"] }
+mist_backend = { workspace = true }
+mist_engine_client = { workspace = true }
+mist_inference_engine = { workspace = true }
+mist_kv_memory = { workspace = true }
+mist_serving_capacity_plan = { workspace = true }
+mist_token_constraint = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

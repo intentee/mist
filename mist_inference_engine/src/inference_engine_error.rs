@@ -1,0 +1,72 @@
+use std::num::NonZeroUsize;
+use std::num::TryFromIntError;
+
+use thiserror::Error;
+
+use mist_admission_controller::admission_controller_error::AdmissionControllerError;
+use mist_step_scheduler::step_scheduler_error::StepSchedulerError;
+
+#[derive(Debug, Error)]
+pub enum InferenceEngineError<TBackendError> {
+    #[error("the admission controller cannot be created from the capacity plan")]
+    AdmissionControllerNotCreatable(#[source] AdmissionControllerError),
+    #[error("the backend failed to run a step")]
+    BackendStepFailed(#[source] TBackendError),
+    #[error(
+        "the readout offset {row_token_offset} of decision row {row_index} is outside its {row_token_count} tokens"
+    )]
+    DecisionRowReadoutOffsetOutsideRow {
+        row_index: usize,
+        row_token_offset: usize,
+        row_token_count: usize,
+    },
+    #[error("the readout offsets of decision row {row_index} are not strictly increasing")]
+    DecisionRowReadoutOffsetsNotStrictlyIncreasing { row_index: usize },
+    #[error("decision row {row_index} has no tokens")]
+    DecisionRowWithoutTokens { row_index: usize },
+    #[error("the generation request has no prompt tokens")]
+    EmptyPrompt,
+    #[error(
+        "the prompt token id {token_id} is outside the {embedding_row_count} embedding rows of the model"
+    )]
+    PromptTokenIdOutsideEmbedding {
+        token_id: u32,
+        embedding_row_count: u32,
+    },
+    #[error("the KV pages of one state snapshot do not fit in memory-sized integers")]
+    KvPagesPerStateSnapshotExceedsUsize(#[source] TryFromIntError),
+    #[error("a sequence position does not fit the backend's 32-bit positions")]
+    SequencePositionExceedsU32(#[source] TryFromIntError),
+    #[error("the state snapshot interval in tokens overflows memory-sized integers")]
+    StateSnapshotIntervalOverflow,
+    #[error("the state snapshot interval in KV pages does not fit in memory-sized integers")]
+    StateSnapshotIntervalExceedsUsize(#[source] TryFromIntError),
+    #[error("the step scheduler cannot be created from the backend profile")]
+    StepSchedulerNotCreatable(#[source] StepSchedulerError),
+    #[error("the KV page size does not fit in memory-sized integers")]
+    TokensPerKvPageExceedsUsize(#[source] TryFromIntError),
+    #[error("the request was rejected by admission control")]
+    SubmissionRejected(#[source] AdmissionControllerError),
+    #[error("the worst case of the request does not fit in 64 bits")]
+    WorstCaseTokenCountExceedsU64(#[source] TryFromIntError),
+    #[error(
+        "{prompt_token_count} prompt tokens plus at most {max_generated_token_count} generated tokens overflow the token count"
+    )]
+    WorstCaseTokenCountOverflow {
+        prompt_token_count: usize,
+        max_generated_token_count: NonZeroUsize,
+    },
+}
+
+impl<TBackendError> InferenceEngineError<TBackendError> {
+    #[must_use]
+    pub const fn is_over_capacity(&self) -> bool {
+        matches!(
+            self,
+            Self::SubmissionRejected(
+                AdmissionControllerError::QueueOverCapacityKvPages { .. }
+                    | AdmissionControllerError::QueueOverCapacityStateSlots
+            )
+        )
+    }
+}

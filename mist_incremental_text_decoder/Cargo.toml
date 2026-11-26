@@ -1,0 +1,16 @@
+[package]
+name = "mist_incremental_text_decoder"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_token_byte_table = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,17 @@
+[package]
+name = "mist_model_variant_qwen3_5_0_8b_tests"
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_huggingface_checkpoint_pin = { workspace = true }
+mist_model_variant_qwen3_5_0_8b = { workspace = true }
+
+[lints]
+workspace = true

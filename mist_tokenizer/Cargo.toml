@@ -1,0 +1,16 @@
+[package]
+name = "mist_tokenizer"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+thiserror = { workspace = true }
+tokenizers = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,162 @@
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_decoder_layout::decoder_layout::DecoderLayout;
+
+use crate::cuda_cache_capacity::CudaCacheCapacity;
+use crate::cuda_embedding_regions::CudaEmbeddingRegions;
+use crate::cuda_key_value_regions::CudaKeyValueRegions;
+use crate::cuda_layer_regions::CudaLayerRegions;
+use crate::cuda_lm_head_region::CudaLmHeadRegion;
+use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
+use crate::cuda_recurrent_state_regions::CudaRecurrentStateRegions;
+use crate::cuda_rms_norm_regions::CudaRmsNormRegions;
+use crate::cuda_step_capacity::CudaStepCapacity;
+use crate::cuda_step_workspace_regions::CudaStepWorkspaceRegions;
+use crate::cuda_token_mixer_regions::CudaTokenMixerRegions;
+use crate::finished_memory_layout::FinishedMemoryLayout;
+use crate::memory_layout_builder::MemoryLayoutBuilder;
+use crate::weight_upload::WeightUpload;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CudaMemoryLayout {
+    pub embedding: CudaEmbeddingRegions,
+    pub layers: Vec<CudaLayerRegions>,
+    pub final_norm: CudaRmsNormRegions,
+    pub lm_head: CudaLmHeadRegion,
+    pub weight_uploads: Vec<WeightUpload>,
+    pub workspace: CudaStepWorkspaceRegions,
+    pub fixed_byte_count: u64,
+    pub end_device_pointer: u64,
+}
+
+impl CudaMemoryLayout {
+    /// # Errors
+    ///
+    /// Returns the [`CudaMemoryLayoutError`] of a decoder whose widths disagree with its heads, or whose regions overflow.
+    pub fn new(
+        decoder_layout: &DecoderLayout,
+        step_capacity: CudaStepCapacity,
+        cache_capacity: CudaCacheCapacity,
+        base_device_pointer: u64,
+    ) -> Result<Self, CudaMemoryLayoutError> {
+        Self::laid_out(
+            decoder_layout,
+            step_capacity,
+            CudaCacheCapacity {
+                kv_page_count: 0,
+                state_slot_count: 0,
+                ..cache_capacity
+            },
+            base_device_pointer,
+            base_device_pointer,
+        )
+        .and_then(
+            |Self {
+                 fixed_byte_count, ..
+             }| {
+                base_device_pointer
+                    .checked_add(fixed_byte_count)
+                    .ok_or(CudaMemoryLayoutError::ArenaByteCountOverflow)
+            },
+        )
+        .and_then(|cache_start_device_pointer| {
+            Self::laid_out(
+                decoder_layout,
+                step_capacity,
+                cache_capacity,
+                base_device_pointer,
+                cache_start_device_pointer,
+            )
+        })
+    }
+
+    fn laid_out(
+        decoder_layout: &DecoderLayout,
+        step_capacity: CudaStepCapacity,
+        cache_capacity: CudaCacheCapacity,
+        base_device_pointer: u64,
+        cache_start_device_pointer: u64,
+    ) -> Result<Self, CudaMemoryLayoutError> {
+        let mut builder = MemoryLayoutBuilder::starting_at(
+            base_device_pointer,
+            cache_start_device_pointer,
+            cache_capacity,
+        );
+        let DecoderLayout {
+            embedding,
+            layers,
+            final_norm,
+            lm_head,
+        } = decoder_layout;
+        let embedding_regions = builder.embedding_regions(embedding);
+        let layer_regions = layers
+            .iter()
+            .map(|layer| builder.layer_regions(layer, embedding.width))
+            .collect();
+        let final_norm_regions = builder.rms_norm_regions(final_norm, embedding.width);
+        let lm_head_region = builder.lm_head_region(lm_head, embedding);
+        let workspace = builder.workspace_regions(decoder_layout, step_capacity);
+
+        builder.finish().map(
+            |FinishedMemoryLayout {
+                 weight_uploads,
+                 fixed_end_device_pointer,
+                 cache_end_device_pointer,
+             }| Self {
+                embedding: embedding_regions,
+                layers: layer_regions,
+                final_norm: final_norm_regions,
+                lm_head: lm_head_region,
+                weight_uploads,
+                workspace,
+                fixed_byte_count: fixed_end_device_pointer.saturating_sub(base_device_pointer),
+                end_device_pointer: fixed_end_device_pointer.max(cache_end_device_pointer),
+            },
+        )
+    }
+
+    #[must_use]
+    pub fn checked_kv_page_fragments(&self, kv_page: u32) -> Option<Vec<CudaDeviceRegion>> {
+        self.layers
+            .iter()
+            .flat_map(|CudaLayerRegions { token_mixer, .. }| match token_mixer {
+                CudaTokenMixerRegions::FullAttention {
+                    cache: CudaKeyValueRegions { keys, values },
+                    ..
+                }
+                | CudaTokenMixerRegions::GatedFullAttention {
+                    cache: CudaKeyValueRegions { keys, values },
+                    ..
+                } => vec![keys.checked_unit(kv_page), values.checked_unit(kv_page)],
+                CudaTokenMixerRegions::GatedDeltaNet { .. } => Vec::new(),
+            })
+            .collect()
+    }
+
+    #[must_use]
+    pub fn checked_state_slot_fragments(&self, state_slot: u32) -> Option<Vec<CudaDeviceRegion>> {
+        self.layers
+            .iter()
+            .flat_map(|CudaLayerRegions { token_mixer, .. }| match token_mixer {
+                CudaTokenMixerRegions::FullAttention { .. }
+                | CudaTokenMixerRegions::GatedFullAttention { .. } => Vec::new(),
+                CudaTokenMixerRegions::GatedDeltaNet {
+                    cache:
+                        CudaRecurrentStateRegions {
+                            query_convolution,
+                            key_convolution,
+                            value_convolution,
+                            delta_rule,
+                        },
+                    ..
+                } => [
+                    query_convolution,
+                    key_convolution,
+                    value_convolution,
+                    delta_rule,
+                ]
+                .map(|array| array.checked_unit(state_slot))
+                .to_vec(),
+            })
+            .collect()
+    }
+}

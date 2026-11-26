@@ -1,0 +1,108 @@
+use std::num::NonZeroU16;
+use std::num::NonZeroUsize;
+
+use mist_decision_kev::kev_lora_layout::KevLoraLayout;
+use mist_decision_kev::kev_pointer_head_layout::KevPointerHeadLayout;
+use mist_dtype_f32::f32_dtype::F32Dtype;
+use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
+use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
+use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
+use mist_model_architecture::model_architecture::ModelArchitecture;
+use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
+use mist_model_variant::model_variant::ModelVariant;
+use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
+
+#[derive(Clone, Debug)]
+pub struct Kev0_8b {
+    pub served_model_id: &'static str,
+    pub base_checkpoint_pin: HuggingFaceCheckpointPin,
+    pub kev_checkpoint_pin: HuggingFaceCheckpointPin,
+    pub architecture: Qwen3_5Architecture,
+    pub lora_layout: KevLoraLayout,
+    pub pointer_head_layout: KevPointerHeadLayout,
+    pub max_option_count: usize,
+}
+
+impl Default for Kev0_8b {
+    fn default() -> Self {
+        Self {
+            served_model_id: "kev-0.8b",
+            base_checkpoint_pin: HuggingFaceCheckpointPin {
+                owner: "Qwen",
+                repository_name: "Qwen3.5-0.8B-Base",
+                commit_sha: "dc7cdfe2ee4154fa7e30f5b51ca41bfa40174e68",
+                files: vec![CheckpointFile {
+                    path_in_repository: "model.safetensors-00001-of-00001.safetensors",
+                    role: CheckpointFileRole::WeightsShard,
+                }],
+            },
+            kev_checkpoint_pin: HuggingFaceCheckpointPin {
+                owner: "jaredpalmer",
+                repository_name: "kev-0.8b",
+                commit_sha: "788ddbdd65715bb03a56788c822f6c632c9a551d",
+                files: vec![
+                    CheckpointFile {
+                        path_in_repository: "adapter_model.safetensors",
+                        role: CheckpointFileRole::LoraAdapterShard,
+                    },
+                    CheckpointFile {
+                        path_in_repository: "head.pt",
+                        role: CheckpointFileRole::DecisionHead,
+                    },
+                    CheckpointFile {
+                        path_in_repository: "tokenizer.json",
+                        role: CheckpointFileRole::Tokenizer,
+                    },
+                ],
+            },
+            architecture: Qwen3_5_0_8b::default().architecture,
+            lora_layout: KevLoraLayout {
+                rank: NonZeroU16::MIN.saturating_add(15),
+                alpha: 32.0,
+                dtype: &F32Dtype,
+            },
+            pointer_head_layout: KevPointerHeadLayout {
+                record_directory: "head",
+                hidden_dimension: NonZeroUsize::MIN.saturating_add(1023),
+                pointer_dimension: NonZeroU16::MIN.saturating_add(255),
+                ignored_entry_keys: &[
+                    "args",
+                    "base",
+                    "base_revision",
+                    "head_dim",
+                    "holdout",
+                    "init_source",
+                    "lora",
+                    "lora_placement",
+                    "option_isolation",
+                    "special_embeddings",
+                    "suite_sha256",
+                    "temperature_fit",
+                    "weights_dtype",
+                ],
+            },
+            max_option_count: 255,
+        }
+    }
+}
+
+impl ModelVariant for Kev0_8b {
+    fn architecture(&self) -> &dyn ModelArchitecture {
+        &self.architecture
+    }
+
+    fn checkpoint_pins(&self) -> Vec<HuggingFaceCheckpointPin> {
+        vec![
+            self.base_checkpoint_pin.clone(),
+            self.kev_checkpoint_pin.clone(),
+        ]
+    }
+
+    fn max_context_tokens(&self) -> u64 {
+        73_728
+    }
+
+    fn served_model_id(&self) -> &'static str {
+        self.served_model_id
+    }
+}

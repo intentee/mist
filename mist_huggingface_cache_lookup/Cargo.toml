@@ -1,0 +1,21 @@
+[package]
+name = "mist_huggingface_cache_lookup"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_huggingface_checkpoint_pin = { workspace = true }
+mist_huggingface_hub_client = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+mist_model_variant_qwen3_5_0_8b_tests = { workspace = true }
+mist_huggingface_download = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,36 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
+use mist_cuda_memory_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
+use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
+use mist_cuda_memory_layout_tests::tiny_qwen3_5_decoder_layout::tiny_qwen3_5_decoder_layout;
+use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
+use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
+use mist_decoder_layout::token_mixer_layout::TokenMixerLayout;
+
+#[test]
+fn query_projection_that_disagrees_with_its_query_and_gate_heads_is_rejected() {
+    let mut decoder_layout = tiny_qwen3_5_decoder_layout().unwrap();
+
+    if let Some(TokenMixerLayout::GatedFullAttention(attention)) = decoder_layout
+        .layers
+        .get_mut(3)
+        .map(|DecoderLayerLayout { token_mixer, .. }| token_mixer)
+    {
+        attention.query_projection.shape.output_width = NonZeroU32::new(12).unwrap();
+    }
+
+    assert_eq!(
+        CudaMemoryLayout::new(
+            &decoder_layout,
+            tiny_step_capacity(),
+            tiny_cache_capacity(),
+            0
+        ),
+        Err(CudaMemoryLayoutError::QueryAndGateWidthMismatch {
+            tensor_name: "model.language_model.layers.3.self_attn.q_proj.weight".to_owned(),
+            output_width: 12,
+            query_and_gate_width: 16,
+        })
+    );
+}

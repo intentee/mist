@@ -1,0 +1,17 @@
+[package]
+name = "mist_token_sampler_top_k_top_p"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_philox = { workspace = true }
+mist_token_sampler = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

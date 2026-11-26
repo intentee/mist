@@ -1,0 +1,29 @@
+use mist_backend_cuda::cuda_backend_error::CudaBackendError;
+use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
+use mist_backend_cuda_tests::tiny_cuda_backend_error::TinyCudaBackendError;
+use mist_backend_cuda_tests::tiny_cuda_qwen3_architecture::tiny_cuda_qwen3_architecture;
+use mist_dtype_f32::f32_dtype::F32Dtype;
+use mist_model_architecture_qwen3::qwen3_architecture::Qwen3Architecture;
+use mist_model_architecture_qwen3::qwen3_checkpoint_weight_dtypes::Qwen3CheckpointWeightDtypes;
+
+#[test]
+fn weight_not_exact_in_bf16_is_rejected_at_load() {
+    let architecture = tiny_cuda_qwen3_architecture();
+
+    assert!(matches!(
+        tiny_cuda_backend(
+            &Qwen3Architecture {
+                checkpoint_weight_dtypes: Qwen3CheckpointWeightDtypes {
+                    embedding: &F32Dtype,
+                    ..architecture.checkpoint_weight_dtypes
+                },
+                ..architecture
+            },
+            8,
+            3
+        ),
+        Err(TinyCudaBackendError::BackendNotLoaded(
+            CudaBackendError::WeightNotExactInBf16 { tensor_name }
+        )) if tensor_name == "embed_tokens.weight"
+    ));
+}

@@ -1,0 +1,34 @@
+use mist_torch_checkpoint::torch_checkpoint::TorchCheckpoint;
+use mist_torch_checkpoint::torch_checkpoint_error::TorchCheckpointError;
+use mist_torch_checkpoint_tests::pickle_bytes::PickleBytes;
+use mist_torch_checkpoint_tests::uncompressed_zip_bytes::UncompressedZipBytes;
+use mist_torch_checkpoint_tests::uncompressed_zip_entry::UncompressedZipEntry;
+use mist_torch_checkpoint_tests::written_torch_archive::WrittenTorchArchive;
+
+#[test]
+fn central_directory_entry_with_a_wrong_signature_is_rejected() {
+    let uncompressed_zip_bytes =
+        UncompressedZipBytes::encode(&UncompressedZipEntry::torch_checkpoint(
+            PickleBytes::default()
+                .opcode(0x80)
+                .raw(&[2])
+                .bin_int1(1)
+                .opcode(b'.')
+                .bytes
+                .unwrap(),
+            Vec::new(),
+        ))
+        .unwrap();
+    let central_directory_offset = uncompressed_zip_bytes.central_directory_offset;
+    let archive = WrittenTorchArchive::write(
+        &uncompressed_zip_bytes
+            .with_bytes_at(central_directory_offset, &[0])
+            .bytes,
+    )
+    .unwrap();
+
+    assert!(matches!(
+        TorchCheckpoint::read(&archive.path, "head"),
+        Err(TorchCheckpointError::ZipCentralDirectoryEntryMalformed { entry_index: 0 })
+    ));
+}

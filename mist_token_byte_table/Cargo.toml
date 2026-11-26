@@ -1,0 +1,23 @@
+[package]
+name = "mist_token_byte_table"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+llguidance = { workspace = true }
+mist_token_constraint = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+mist_huggingface_cache_lookup_tests = { workspace = true }
+mist_huggingface_checkpoint_pin = { workspace = true }
+
+[lints]
+workspace = true

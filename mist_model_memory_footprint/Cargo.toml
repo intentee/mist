@@ -1,0 +1,22 @@
+[package]
+name = "mist_model_memory_footprint"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_model_architecture = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+mist_model_architecture_qwen3_5 = { workspace = true }
+mist_model_architecture_qwen3_5_tests = { workspace = true }
+mist_model_variant = { workspace = true }
+mist_model_variant_qwen3_5_0_8b = { workspace = true }
+
+[lints]
+workspace = true

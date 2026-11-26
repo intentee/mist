@@ -1,0 +1,140 @@
+use std::collections::BTreeMap;
+
+use mist_cuda_memory_layout::device_weight_format::DeviceWeightFormat;
+use mist_cuda_memory_layout::row_range::RowRange;
+use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
+use mist_decoder_layout::rotary_position_embedding_layout::RotaryPositionEmbeddingLayout;
+use mist_dtype::dtype::Dtype;
+use mist_dtype_f32::f32_dtype::F32Dtype;
+use mist_rotary_inverse_frequencies::rotary_inverse_frequencies::RotaryInverseFrequencies;
+use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
+
+use crate::cuda_backend_error::CudaBackendError;
+
+fn located_tensor<'tensors>(
+    tensor_name: &str,
+    located_tensors: &'tensors BTreeMap<String, LocatedTensor>,
+) -> Result<&'tensors LocatedTensor, CudaBackendError> {
+    let tensor_missing = CudaBackendError::WeightTensorMissing {
+        tensor_name: tensor_name.to_owned(),
+    };
+
+    located_tensors.get(tensor_name).ok_or(tensor_missing)
+}
+
+fn decoded_values(
+    tensor_name: &str,
+    dtype: &dyn Dtype,
+    bytes: &[u8],
+) -> Result<Vec<f32>, CudaBackendError> {
+    let bytes_not_decodable = CudaBackendError::WeightBytesNotDecodable {
+        tensor_name: tensor_name.to_owned(),
+    };
+
+    dtype.decode_to_f32(bytes).ok_or(bytes_not_decodable)
+}
+
+fn selected_row_bytes(
+    tensor_name: &str,
+    dtype: &dyn Dtype,
+    bytes: &[u8],
+    row_width: u32,
+    row_ranges: &[RowRange],
+) -> Result<Vec<u8>, CudaBackendError> {
+    row_ranges
+        .iter()
+        .map(
+            |&RowRange {
+                 first_row,
+                 row_count,
+             }| {
+                let rows_outside_tensor = CudaBackendError::WeightRowsOutsideTensor {
+                    tensor_name: tensor_name.to_owned(),
+                    first_row,
+                    row_count,
+                };
+
+                dtype
+                    .checked_storage_bytes(u64::from(row_width))
+                    .and_then(|row_byte_count| usize::try_from(row_byte_count).ok())
+                    .zip(usize::try_from(first_row).ok())
+                    .zip(usize::try_from(row_count).ok())
+                    .and_then(|((row_byte_count, first_row), row_count)| {
+                        first_row.checked_mul(row_byte_count).zip(
+                            first_row
+                                .checked_add(row_count)
+                                .and_then(|end_row| end_row.checked_mul(row_byte_count)),
+                        )
+                    })
+                    .and_then(|(start, end)| bytes.get(start..end))
+                    .ok_or(rows_outside_tensor)
+            },
+        )
+        .collect::<Result<Vec<&[u8]>, CudaBackendError>>()
+        .map(|selected_rows| selected_rows.concat::<u8>())
+}
+
+/// # Errors
+///
+/// Returns the [`CudaBackendError`] of a tensor that is missing, unreadable or not decodable, of rows outside it, or of values BF16 cannot hold exactly.
+pub fn encoded_weight_upload(
+    source: &WeightUploadSource,
+    located_tensors: &BTreeMap<String, LocatedTensor>,
+) -> Result<Vec<u8>, CudaBackendError> {
+    match source {
+        WeightUploadSource::NormScales {
+            tensor_name,
+            weight_form,
+        } => located_tensor(tensor_name, located_tensors).and_then(|located_tensor| {
+            located_tensor
+                .read_bytes()
+                .map_err(CudaBackendError::WeightTensorNotReadable)
+                .and_then(|bytes| {
+                    decoded_values(tensor_name, located_tensor.schema_entry.dtype, &bytes)
+                })
+                .map(|weights| F32Dtype.encode_from_f32(&weight_form.scales(&weights)))
+        }),
+        WeightUploadSource::RotaryInverseFrequencies(RotaryPositionEmbeddingLayout {
+            base,
+            rotated_dimensions_per_head,
+        }) => Ok(
+            RotaryInverseFrequencies::new(*base, rotated_dimensions_per_head.get())
+                .values
+                .iter()
+                .flat_map(|value| value.to_le_bytes())
+                .collect(),
+        ),
+        WeightUploadSource::TensorRows {
+            tensor_name,
+            row_width,
+            row_ranges,
+            device_format,
+        } => located_tensor(tensor_name, located_tensors).and_then(|located_tensor| {
+            let dtype = &located_tensor.schema_entry.dtype;
+
+            located_tensor
+                .read_bytes()
+                .map_err(CudaBackendError::WeightTensorNotReadable)
+                .and_then(|bytes| {
+                    selected_row_bytes(tensor_name, *dtype, &bytes, row_width.get(), row_ranges)
+                })
+                .and_then(|row_bytes| match device_format {
+                    DeviceWeightFormat::Bf16 => {
+                        let not_exact_in_bf16 = CudaBackendError::WeightNotExactInBf16 {
+                            tensor_name: tensor_name.clone(),
+                        };
+
+                        dtype.exact_bf16_bytes(&row_bytes).ok_or(not_exact_in_bf16)
+                    }
+                    DeviceWeightFormat::F64 => {
+                        decoded_values(tensor_name, *dtype, &row_bytes).map(|values| {
+                            values
+                                .iter()
+                                .flat_map(|&value| f64::from(value).to_le_bytes())
+                                .collect()
+                        })
+                    }
+                })
+        }),
+    }
+}

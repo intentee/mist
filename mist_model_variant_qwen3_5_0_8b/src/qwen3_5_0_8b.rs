@@ -1,0 +1,142 @@
+use std::num::NonZeroUsize;
+
+use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
+use mist_dtype_f32::f32_dtype::F32Dtype;
+use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
+use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
+use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
+use mist_model_architecture::model_architecture::ModelArchitecture;
+use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
+use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_layout::Qwen3_5CheckpointLayout;
+use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_weight_dtypes::Qwen3_5CheckpointWeightDtypes;
+use mist_model_architecture_qwen3_5::qwen3_5_full_attention::Qwen3_5FullAttention;
+use mist_model_architecture_qwen3_5::qwen3_5_layer_layout::Qwen3_5LayerLayout;
+use mist_model_architecture_qwen3_5::qwen3_5_linear_attention::Qwen3_5LinearAttention;
+use mist_model_architecture_qwen3_5::qwen3_5_multi_token_prediction::Qwen3_5MultiTokenPrediction;
+use mist_model_architecture_qwen3_5::qwen3_5_rotary_position_embedding::Qwen3_5RotaryPositionEmbedding;
+use mist_model_architecture_qwen3_5::qwen3_5_runtime_cache_dtypes::Qwen3_5RuntimeCacheDtypes;
+use mist_model_architecture_qwen3_5::qwen3_5_vision_encoder::Qwen3_5VisionEncoder;
+use mist_model_variant::generation_model_variant::GenerationModelVariant;
+use mist_model_variant::model_variant::ModelVariant;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Qwen3_5_0_8b {
+    pub architecture: Qwen3_5Architecture,
+}
+
+impl Default for Qwen3_5_0_8b {
+    fn default() -> Self {
+        Self {
+            architecture: Qwen3_5Architecture {
+                hidden_size: 1_024,
+                intermediate_size: 3_584,
+                embedding_rows: 248_320,
+                tied_embeddings: true,
+                rms_norm_epsilon: 1e-6,
+                layer_layout: Qwen3_5LayerLayout {
+                    layer_count: 24,
+                    full_attention_interval: NonZeroUsize::MIN.saturating_add(3),
+                },
+                full_attention: Qwen3_5FullAttention {
+                    query_heads: 8,
+                    key_value_heads: 2,
+                    head_dimension: 256,
+                    rotary_position_embedding: Qwen3_5RotaryPositionEmbedding {
+                        base: 10_000_000.0,
+                        rotated_dimensions_per_head: 64,
+                    },
+                },
+                linear_attention: Qwen3_5LinearAttention {
+                    query_key_heads: 16,
+                    value_heads: 16,
+                    query_key_head_dimension: 128,
+                    value_head_dimension: 128,
+                    convolution_kernel_size: 4,
+                },
+                checkpoint_layout: Qwen3_5CheckpointLayout::ConditionalGeneration {
+                    vision_encoder: Self::vision_encoder(),
+                    multi_token_prediction: Self::multi_token_prediction(),
+                    ignored_tensor_dtype: &Bf16Dtype,
+                },
+                checkpoint_weight_dtypes: Qwen3_5CheckpointWeightDtypes {
+                    embedding: &Bf16Dtype,
+                    projections: &Bf16Dtype,
+                    norms: &Bf16Dtype,
+                    convolution: &Bf16Dtype,
+                    linear_attention_a_log: &F32Dtype,
+                    linear_attention_dt_bias: &Bf16Dtype,
+                    linear_attention_gated_norm: &F32Dtype,
+                },
+                runtime_cache_dtypes: Qwen3_5RuntimeCacheDtypes {
+                    kv_cache: &Bf16Dtype,
+                    convolution_state: &F32Dtype,
+                    delta_rule_state: &F32Dtype,
+                },
+            },
+        }
+    }
+}
+
+impl Qwen3_5_0_8b {
+    #[must_use]
+    pub fn checkpoint_pin() -> HuggingFaceCheckpointPin {
+        HuggingFaceCheckpointPin {
+            owner: "Qwen",
+            repository_name: "Qwen3.5-0.8B",
+            commit_sha: "2fc06364715b967f1860aea9cf38778875588b17",
+            files: vec![
+                CheckpointFile {
+                    path_in_repository: "model.safetensors-00001-of-00001.safetensors",
+                    role: CheckpointFileRole::WeightsShard,
+                },
+                CheckpointFile {
+                    path_in_repository: "tokenizer.json",
+                    role: CheckpointFileRole::Tokenizer,
+                },
+            ],
+        }
+    }
+
+    #[must_use]
+    pub const fn multi_token_prediction() -> Qwen3_5MultiTokenPrediction {
+        Qwen3_5MultiTokenPrediction { layer_count: 1 }
+    }
+
+    #[must_use]
+    pub const fn vision_encoder() -> Qwen3_5VisionEncoder {
+        Qwen3_5VisionEncoder {
+            block_count: 12,
+            hidden_size: 768,
+            intermediate_size: 3_072,
+            input_channels: 3,
+            temporal_patch_size: 2,
+            patch_size: 16,
+            position_embedding_count: 2_304,
+            spatial_merge_size: 2,
+        }
+    }
+}
+
+impl GenerationModelVariant for Qwen3_5_0_8b {
+    fn end_of_generation_token_texts(&self) -> &'static [&'static str] {
+        &["<|im_end|>", "<|endoftext|>"]
+    }
+}
+
+impl ModelVariant for Qwen3_5_0_8b {
+    fn architecture(&self) -> &dyn ModelArchitecture {
+        &self.architecture
+    }
+
+    fn checkpoint_pins(&self) -> Vec<HuggingFaceCheckpointPin> {
+        vec![Self::checkpoint_pin()]
+    }
+
+    fn max_context_tokens(&self) -> u64 {
+        262_144
+    }
+
+    fn served_model_id(&self) -> &'static str {
+        "qwen3.5-0.8b"
+    }
+}

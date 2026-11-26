@@ -1,0 +1,40 @@
+use std::slice;
+
+use mist_backend::backend::Backend;
+use mist_backend_cuda::cuda_backend::CudaBackend;
+use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
+use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
+use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
+use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
+use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
+
+#[test]
+fn unloaded_backend_returns_kernels_that_load_another_backend() {
+    let architecture = tiny_cuda_qwen3_5_architecture();
+    let backend = tiny_cuda_backend(&architecture, 8, 3).unwrap();
+    let profile = backend.profile();
+    let shard = WrittenShard::write(
+        &SyntheticSafetensorsShard { seed: 1 }
+            .generate_contents(&architecture)
+            .unwrap(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        CudaBackend::load(
+            backend.unload().unwrap(),
+            &architecture,
+            slice::from_ref(&shard.path),
+            &CapacityPlan {
+                bytes_per_kv_page: 8192,
+                kv_page_count: 8,
+                state_slot_count: 3,
+                max_kv_pages_per_sequence: 2,
+                kv_pages_per_state_snapshot: 1,
+            },
+        )
+        .unwrap()
+        .profile(),
+        profile
+    );
+}

@@ -1,0 +1,21 @@
+[package]
+name = "mist_model_variant_clef_flash"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_decision_clef = { workspace = true }
+mist_dtype_bf16 = { workspace = true }
+mist_huggingface_checkpoint_pin = { workspace = true }
+mist_model_architecture = { workspace = true }
+mist_model_architecture_qwen3_5 = { workspace = true }
+mist_model_variant = { workspace = true }
+mist_model_variant_qwen3_5_0_8b = { workspace = true }
+
+[lints]
+workspace = true

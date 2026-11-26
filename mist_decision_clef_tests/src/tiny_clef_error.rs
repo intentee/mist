@@ -1,0 +1,32 @@
+use thiserror::Error;
+
+use mist_decision_clef::clef_error::ClefError;
+use mist_engine_driver_tests::tiny_engine_driver_error::TinyEngineDriverError;
+use mist_reference_model_qwen3_5::qwen3_5_reference_model_error::Qwen3_5ReferenceModelError;
+use mist_safetensors_checkpoint_tests::written_shard_error::WrittenShardError;
+use mist_synthetic_safetensors_shard::synthetic_safetensors_shard_error::SyntheticSafetensorsShardError;
+use mist_tokenizer::tokenizer_error::TokenizerError;
+
+#[derive(Debug, Error)]
+pub enum TinyClefError {
+    #[error("the sizes of the tiny head's tensors do not fit in 64 bits")]
+    HeadSchemaArithmeticOverflow,
+    #[error("a tiny head tensor does not fit in memory")]
+    HeadTensorSizeExceedsUsize(#[source] std::num::TryFromIntError),
+    #[error("the tiny Clef model rejected its head, embeddings or markers")]
+    Clef(#[source] ClefError),
+    #[error("the tokens {start}..{end} lie outside the prompt")]
+    DecodedSpanOutsideTokens { start: usize, end: usize },
+    #[error("the tiny Clef engine cannot be built")]
+    EngineNotBuildable(#[source] TinyEngineDriverError),
+    #[error("the tiny Clef backbone cannot be loaded")]
+    ModelNotLoadable(#[source] Qwen3_5ReferenceModelError),
+    #[error("a tiny Clef shard cannot be generated")]
+    ShardNotGenerated(#[source] SyntheticSafetensorsShardError),
+    #[error("a tiny Clef shard cannot be written")]
+    ShardNotWritten(#[source] WrittenShardError),
+    #[error("a span of the prompt cannot be decoded")]
+    SpanNotDecodable(#[source] TokenizerError),
+    #[error("the tiny Clef tokenizer cannot be opened")]
+    TokenizerNotOpenable(#[source] TokenizerError),
+}

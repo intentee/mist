@@ -1,0 +1,43 @@
+[package]
+name = "mist_cuda_driver_api"
+autotests = false
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+cuda = ["dep:mist_cuda_device_region", "dep:thiserror"]
+
+[dependencies]
+mist_cuda_device_region = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+
+[dev-dependencies]
+mist_device_profile = { workspace = true }
+mist_device_profile_rtx_5090 = { workspace = true }
+
+[[test]]
+name = "mist_cuda_driver_api"
+path = "tests/main.rs"
+
+[lints.rust]
+warnings = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+arithmetic_side_effects = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+panic_in_result_fn = "deny"
+string_slice = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+unwrap_used = "deny"

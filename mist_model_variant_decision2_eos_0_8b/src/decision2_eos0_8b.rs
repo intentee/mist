@@ -1,0 +1,91 @@
+use std::num::NonZeroU16;
+
+use mist_decision_decision2::decision2_head_layout::Decision2HeadLayout;
+use mist_decision_decision2::decision2_prompt_format::Decision2PromptFormat;
+use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
+use mist_dtype_f32::f32_dtype::F32Dtype;
+use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
+use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
+use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
+use mist_model_architecture::model_architecture::ModelArchitecture;
+use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
+use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_layout::Qwen3_5CheckpointLayout;
+use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_weight_dtypes::Qwen3_5CheckpointWeightDtypes;
+use mist_model_variant::model_variant::ModelVariant;
+use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
+
+#[derive(Clone, Debug)]
+pub struct Decision2Eos0_8b {
+    pub served_model_id: &'static str,
+    pub checkpoint_pin: HuggingFaceCheckpointPin,
+    pub architecture: Qwen3_5Architecture,
+    pub prompt_format: Decision2PromptFormat,
+    pub head_layout: Decision2HeadLayout,
+    pub readout_temperature: f64,
+}
+
+impl Default for Decision2Eos0_8b {
+    fn default() -> Self {
+        Self {
+            served_model_id: "decision-2.0-eos-0.8b",
+            checkpoint_pin: HuggingFaceCheckpointPin {
+                owner: "vllm-sr",
+                repository_name: "Decision-2.0-Eos-0.8B",
+                commit_sha: "52cad37ef21f598302fe964cbfa164739cb965d5",
+                files: vec![
+                    CheckpointFile {
+                        path_in_repository: "backbone/model.safetensors",
+                        role: CheckpointFileRole::WeightsShard,
+                    },
+                    CheckpointFile {
+                        path_in_repository: "decision_head.safetensors",
+                        role: CheckpointFileRole::DecisionHead,
+                    },
+                    CheckpointFile {
+                        path_in_repository: "tokenizer.json",
+                        role: CheckpointFileRole::Tokenizer,
+                    },
+                ],
+            },
+            architecture: Qwen3_5Architecture {
+                checkpoint_layout: Qwen3_5CheckpointLayout::TextModel,
+                checkpoint_weight_dtypes: Qwen3_5CheckpointWeightDtypes {
+                    embedding: &F32Dtype,
+                    projections: &Bf16Dtype,
+                    norms: &F32Dtype,
+                    convolution: &F32Dtype,
+                    linear_attention_a_log: &F32Dtype,
+                    linear_attention_dt_bias: &F32Dtype,
+                    linear_attention_gated_norm: &F32Dtype,
+                },
+                ..Qwen3_5_0_8b::default().architecture
+            },
+            prompt_format: Decision2PromptFormat::default(),
+            head_layout: Decision2HeadLayout {
+                hidden_dimension: NonZeroU16::MIN.saturating_add(1_023),
+                head_dimension: NonZeroU16::MIN.saturating_add(255),
+                layer_norm_epsilon: 1e-5,
+                dtype: &F32Dtype,
+            },
+            readout_temperature: 1.0,
+        }
+    }
+}
+
+impl ModelVariant for Decision2Eos0_8b {
+    fn architecture(&self) -> &dyn ModelArchitecture {
+        &self.architecture
+    }
+
+    fn checkpoint_pins(&self) -> Vec<HuggingFaceCheckpointPin> {
+        vec![self.checkpoint_pin.clone()]
+    }
+
+    fn max_context_tokens(&self) -> u64 {
+        16_384
+    }
+
+    fn served_model_id(&self) -> &'static str {
+        self.served_model_id
+    }
+}

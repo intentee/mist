@@ -1,0 +1,39 @@
+[package]
+name = "mist_http_openai"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+axum = { workspace = true, features = ["json"] }
+futures-util = { workspace = true }
+mist_chat_output = { workspace = true }
+mist_chat_prompt = { workspace = true }
+mist_backend = { workspace = true }
+mist_inference_engine = { workspace = true }
+mist_generation_gateway = { workspace = true }
+mist_incremental_text_decoder = { workspace = true }
+mist_token_byte_table = { workspace = true }
+mist_token_constraint = { workspace = true }
+mist_token_sampler = { workspace = true }
+mist_token_sampler_top_k_top_p = { workspace = true }
+mist_tokenizer = { workspace = true }
+mist_tool_call = { workspace = true }
+mist_tool_call_format_qwen_xml = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["rt", "sync"] }
+
+[dev-dependencies]
+mist_backend_reference = { workspace = true }
+mist_chat_prompt_qwen3_5 = { workspace = true }
+mist_token_byte_table_tests = { workspace = true }
+mist_token_constraint_llguidance = { workspace = true }
+
+[lints]
+workspace = true

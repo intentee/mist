@@ -1,0 +1,27 @@
+use axum::http::StatusCode;
+use serde_json::json;
+
+use mist_http_native_tests::tiny_native_api_router::tiny_native_api_router;
+use mist_http_test_client::json_response::JsonResponse;
+
+#[tokio::test]
+async fn occupancy_reports_the_idle_engine() {
+    assert_eq!(
+        JsonResponse::get(tiny_native_api_router().await.unwrap(), "/v1/occupancy")
+            .await
+            .unwrap(),
+        JsonResponse {
+            status: StatusCode::OK,
+            body: json!({
+                "kv_memory": {
+                    "unreserved_kv_pages": 4,
+                    "evictable_kv_pages": 0,
+                    "unreserved_state_slots": 2
+                },
+                "queued_requests": 0,
+                "admitted_generations": 0,
+                "admitted_decisions": 0
+            }),
+        }
+    );
+}

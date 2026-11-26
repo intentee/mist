@@ -1,0 +1,33 @@
+use mist_backend::recurrent_state_source::RecurrentStateSource;
+use mist_backend::scheduled_sequence::ScheduledSequence;
+use mist_backend_cuda_tests::prefill_sequence::prefill_sequence;
+use mist_backend_cuda_tests::step_vectors::step_vectors;
+use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
+use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
+
+#[test]
+fn prefill_split_across_steps_gives_identical_logits() {
+    let architecture = tiny_cuda_qwen3_5_architecture();
+    let whole = step_vectors(
+        &mut tiny_cuda_backend(&architecture, 8, 3).unwrap(),
+        vec![prefill_sequence(0, vec![0], vec![3, 7, 11, 2, 5])],
+    )
+    .unwrap();
+    let mut split_backend = tiny_cuda_backend(&architecture, 8, 3).unwrap();
+    let first_part = step_vectors(
+        &mut split_backend,
+        vec![prefill_sequence(0, vec![0], vec![3, 7])],
+    )
+    .unwrap();
+    let second_part = step_vectors(
+        &mut split_backend,
+        vec![ScheduledSequence {
+            first_new_token_position: 2,
+            recurrent_state_source: RecurrentStateSource::Resident,
+            ..prefill_sequence(0, vec![0], vec![11, 2, 5])
+        }],
+    )
+    .unwrap();
+
+    assert_eq!([first_part, second_part].concat().concat(), whole.concat());
+}

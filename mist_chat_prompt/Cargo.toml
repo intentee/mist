@@ -1,0 +1,20 @@
+[package]
+name = "mist_chat_prompt"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_tokenizer = { workspace = true }
+mist_tool_call = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+mist_tokenizer_tests = { workspace = true }
+
+[lints]
+workspace = true

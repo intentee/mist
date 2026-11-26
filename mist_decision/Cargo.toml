@@ -1,0 +1,18 @@
+[package]
+name = "mist_decision"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_decision_rows = { workspace = true }
+mist_vector_operations = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

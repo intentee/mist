@@ -1,0 +1,418 @@
+use std::num::NonZeroUsize;
+use std::path::PathBuf;
+
+use mist_affine_map::affine_map::AffineMap;
+use mist_vector_operations::dot_product::dot_product;
+use mist_vector_operations::elementwise_sum::elementwise_sum;
+use mist_vector_operations::l2_normalized::l2_normalized;
+use mist_vector_operations::layer_norm::LayerNorm;
+use mist_vector_operations::sigmoid::sigmoid;
+use mist_vector_operations::softmax::softmax;
+
+use crate::clef_affine_parameter::ClefAffineParameter;
+use crate::clef_error::ClefError;
+use crate::clef_feedforward::ClefFeedforward;
+use crate::clef_head_layout::ClefHeadLayout;
+use crate::clef_head_tensor::ClefHeadTensor;
+use crate::clef_head_tensor_values::ClefHeadTensorValues;
+use crate::clef_option_vectors::ClefOptionVectors;
+use crate::clef_output_embeddings::ClefOutputEmbeddings;
+use crate::clef_pending_round::ClefPendingRound;
+use crate::clef_question_kind::ClefQuestionKind;
+use crate::clef_question_kind_embeddings::ClefQuestionKindEmbeddings;
+use crate::clef_question_spans::ClefQuestionSpans;
+use crate::clef_question_vectors::ClefQuestionVectors;
+use crate::evidence_routing_layer::EvidenceRoutingLayer;
+use crate::field_decoder_layer::FieldDecoderLayer;
+use crate::token_span::TokenSpan;
+
+fn capped_exponential(logit_scale: f64) -> f64 {
+    logit_scale.min(100.0_f64.ln()).exp()
+}
+
+fn cosine_similarity(left: &[f64], right: &[f64]) -> f64 {
+    dot_product(left, right)
+        / (dot_product(left, left).sqrt().max(1e-8) * dot_product(right, right).sqrt().max(1e-8))
+}
+
+fn vector_mean(vectors: &[Vec<f64>]) -> Result<Vec<f64>, ClefError> {
+    u32::try_from(vectors.len())
+        .map(f64::from)
+        .map_err(ClefError::SpanLengthExceedsU32)
+        .and_then(|count| {
+            vectors
+                .split_first()
+                .ok_or(ClefError::MeanOverNoVectors)
+                .map(|(first, rest)| {
+                    rest.iter()
+                        .fold(first.clone(), |sum, vector| elementwise_sum(&sum, vector))
+                        .iter()
+                        .map(|sum| sum / count)
+                        .collect()
+                })
+        })
+}
+
+pub struct ClefJointHead {
+    hidden_norm: LayerNorm,
+    memory_projection: AffineMap,
+    question_projection: AffineMap,
+    option_question_projection: AffineMap,
+    global_projection: AffineMap,
+    option_context_projection: AffineMap,
+    option_lexical_projection: AffineMap,
+    question_kind_embeddings: ClefQuestionKindEmbeddings,
+    evidence_routing_layers: Vec<EvidenceRoutingLayer>,
+    option_summary_norm: LayerNorm,
+    field_decoder_layers: Vec<FieldDecoderLayer>,
+    field_norm: LayerNorm,
+    option_norm: LayerNorm,
+    residual_scorer: ClefFeedforward,
+    prior_logit_scale: f64,
+    joint_logit_scale: f64,
+    residual_gate: f64,
+    routing_score_divisor: f64,
+}
+
+impl ClefJointHead {
+    /// # Errors
+    ///
+    /// Returns the [`ClefError`] of a head checkpoint that does not hold exactly the tensors of the layout, or whose width does not split into its attention heads.
+    pub fn read(shard_paths: &[PathBuf], layout: ClefHeadLayout) -> Result<Self, ClefError> {
+        ClefHeadTensorValues::read(shard_paths, layout).and_then(|mut values| {
+            let evidence_routing_layers = (0..layout.evidence_routing_layer_count)
+                .map(|layer_index| values.evidence_routing_layer(layer_index))
+                .collect::<Result<Vec<EvidenceRoutingLayer>, ClefError>>();
+            let field_decoder_layers = (0..layout.field_decoder_layer_count)
+                .map(|layer_index| values.field_decoder_layer(layer_index))
+                .collect::<Result<Vec<FieldDecoderLayer>, ClefError>>();
+            let remaining_tensors = values.take_all([
+                ClefHeadTensor::HiddenNorm(ClefAffineParameter::Weight),
+                ClefHeadTensor::HiddenNorm(ClefAffineParameter::Bias),
+                ClefHeadTensor::MemoryProjection,
+                ClefHeadTensor::QuestionProjection,
+                ClefHeadTensor::OptionQuestionProjection,
+                ClefHeadTensor::GlobalProjection,
+                ClefHeadTensor::OptionContextProjection,
+                ClefHeadTensor::OptionLexicalProjection,
+                ClefHeadTensor::TypeEmbedding,
+                ClefHeadTensor::OptionSummaryNorm(ClefAffineParameter::Weight),
+                ClefHeadTensor::OptionSummaryNorm(ClefAffineParameter::Bias),
+                ClefHeadTensor::FieldNorm(ClefAffineParameter::Weight),
+                ClefHeadTensor::FieldNorm(ClefAffineParameter::Bias),
+                ClefHeadTensor::OptionNorm(ClefAffineParameter::Weight),
+                ClefHeadTensor::OptionNorm(ClefAffineParameter::Bias),
+                ClefHeadTensor::ResidualScorerHidden(ClefAffineParameter::Weight),
+                ClefHeadTensor::ResidualScorerHidden(ClefAffineParameter::Bias),
+                ClefHeadTensor::ResidualScorerOutput(ClefAffineParameter::Weight),
+                ClefHeadTensor::ResidualScorerOutput(ClefAffineParameter::Bias),
+                ClefHeadTensor::PriorLogitScale,
+                ClefHeadTensor::JointLogitScale,
+                ClefHeadTensor::ResidualGate,
+            ]);
+
+            evidence_routing_layers.and_then(|evidence_routing_layers| {
+                field_decoder_layers.and_then(|field_decoder_layers| {
+                    remaining_tensors.and_then(|remaining_tensors| {
+                        Self::assembled(
+                            &values,
+                            evidence_routing_layers,
+                            field_decoder_layers,
+                            remaining_tensors,
+                        )
+                    })
+                })
+            })
+        })
+    }
+
+    fn assembled(
+        values: &ClefHeadTensorValues,
+        evidence_routing_layers: Vec<EvidenceRoutingLayer>,
+        field_decoder_layers: Vec<FieldDecoderLayer>,
+        [
+            hidden_norm_weight,
+            hidden_norm_bias,
+            memory_projection,
+            question_projection,
+            option_question_projection,
+            global_projection,
+            option_context_projection,
+            option_lexical_projection,
+            type_embedding,
+            option_summary_norm_weight,
+            option_summary_norm_bias,
+            field_norm_weight,
+            field_norm_bias,
+            option_norm_weight,
+            option_norm_bias,
+            residual_hidden_weight,
+            residual_hidden_bias,
+            residual_output_weight,
+            residual_output_bias,
+            prior_logit_scale,
+            joint_logit_scale,
+            residual_gate,
+        ]: [Vec<f64>; 22],
+    ) -> Result<Self, ClefError> {
+        let width = values.layout.width;
+        let width_size = NonZeroUsize::from(width);
+
+        ClefHeadTensorValues::three_blocks(&type_embedding, width_size.get()).map(
+            |[yes_or_no, choice, score]| Self {
+                hidden_norm: values.layer_norm(
+                    [hidden_norm_weight, hidden_norm_bias],
+                    values.layout.hidden_dimension.get(),
+                ),
+                memory_projection: values.linear(memory_projection),
+                question_projection: values.linear(question_projection),
+                option_question_projection: values.linear(option_question_projection),
+                global_projection: values.linear(global_projection),
+                option_context_projection: values.linear(option_context_projection),
+                option_lexical_projection: values.linear(option_lexical_projection),
+                question_kind_embeddings: ClefQuestionKindEmbeddings {
+                    yes_or_no,
+                    choice,
+                    score,
+                },
+                evidence_routing_layers,
+                option_summary_norm: values.layer_norm(
+                    [option_summary_norm_weight, option_summary_norm_bias],
+                    width.get(),
+                ),
+                field_decoder_layers,
+                field_norm: values.layer_norm([field_norm_weight, field_norm_bias], width.get()),
+                option_norm: values.layer_norm([option_norm_weight, option_norm_bias], width.get()),
+                residual_scorer: ClefFeedforward {
+                    input: AffineMap {
+                        weight: residual_hidden_weight,
+                        bias: residual_hidden_bias,
+                        input_width: width_size.saturating_mul(NonZeroUsize::MIN.saturating_add(3)),
+                    },
+                    output: AffineMap {
+                        weight: residual_output_weight,
+                        bias: residual_output_bias,
+                        input_width: width_size,
+                    },
+                },
+                prior_logit_scale: prior_logit_scale.iter().sum(),
+                joint_logit_scale: joint_logit_scale.iter().sum(),
+                residual_gate: residual_gate.iter().sum(),
+                routing_score_divisor: f64::from(width.get()).sqrt(),
+            },
+        )
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`ClefError`] of hidden states or prompt tokens that do not cover the spans of the pending round, or of a token without an output embedding row.
+    pub fn question_logits(
+        &self,
+        hidden_states: &[Vec<f64>],
+        ClefPendingRound {
+            token_ids,
+            questions,
+        }: &ClefPendingRound,
+        output_embeddings: &ClefOutputEmbeddings,
+    ) -> Result<Vec<Vec<f64>>, ClefError> {
+        let normalized: Vec<Vec<f64>> = hidden_states
+            .iter()
+            .map(|hidden_state| self.hidden_norm.normalize(hidden_state))
+            .collect();
+        let memory: Vec<Vec<f64>> = normalized
+            .iter()
+            .map(|normalized_state| self.memory_projection.apply(normalized_state))
+            .collect();
+        let global = normalized.last().ok_or(ClefError::HiddenStatesMissing)?;
+        let question_vectors = questions
+            .iter()
+            .map(|question_spans| {
+                self.question_vectors(&normalized, token_ids, question_spans, output_embeddings)
+            })
+            .collect::<Result<Vec<ClefQuestionVectors>, ClefError>>()?;
+        let routed_options = self.evidence_routing_layers.iter().fold(
+            question_vectors
+                .iter()
+                .flat_map(|ClefQuestionVectors { options, .. }| {
+                    options
+                        .iter()
+                        .map(|ClefOptionVectors { query, .. }| query.clone())
+                })
+                .collect::<Vec<Vec<f64>>>(),
+            |options, layer| layer.route(&options, &memory),
+        );
+        let mut routed_option_iterator = routed_options.into_iter();
+        let routed_options_per_question: Vec<Vec<Vec<f64>>> = question_vectors
+            .iter()
+            .map(|ClefQuestionVectors { options, .. }| {
+                routed_option_iterator
+                    .by_ref()
+                    .take(options.len())
+                    .collect()
+            })
+            .collect();
+        let fields: Vec<Vec<f64>> = question_vectors
+            .iter()
+            .zip(questions)
+            .zip(&routed_options_per_question)
+            .map(|((vectors, ClefQuestionSpans { kind, .. }), routed)| {
+                self.initial_field(vectors, *kind, routed, global)
+            })
+            .collect();
+
+        Ok(self
+            .field_decoder_layers
+            .iter()
+            .fold(fields, |fields, layer| layer.decode(&fields, &memory))
+            .iter()
+            .map(|field| self.field_norm.normalize(field))
+            .zip(question_vectors.iter().zip(&routed_options_per_question))
+            .map(|(field, (vectors, routed))| self.option_logits(&field, vectors, routed, global))
+            .collect())
+    }
+
+    fn initial_field(
+        &self,
+        ClefQuestionVectors { question, .. }: &ClefQuestionVectors,
+        kind: ClefQuestionKind,
+        routed_options: &[Vec<f64>],
+        global: &[f64],
+    ) -> Vec<f64> {
+        let base_field = self.question_projection.apply(question);
+        let routing_weights = softmax(
+            &routed_options
+                .iter()
+                .map(|option| dot_product(option, &base_field) / self.routing_score_divisor)
+                .collect::<Vec<f64>>(),
+        );
+        let option_summary = routed_options.iter().zip(routing_weights).fold(
+            vec![0.0; base_field.len()],
+            |summary, (option, weight)| {
+                summary
+                    .iter()
+                    .zip(option)
+                    .map(|(sum, value)| weight.mul_add(*value, *sum))
+                    .collect()
+            },
+        );
+
+        elementwise_sum(
+            &elementwise_sum(
+                &elementwise_sum(
+                    &base_field,
+                    &self.option_summary_norm.normalize(&option_summary),
+                ),
+                &self.global_projection.apply(global),
+            ),
+            self.question_kind_embeddings.embedding(kind),
+        )
+    }
+
+    fn option_logits(
+        &self,
+        field: &[f64],
+        ClefQuestionVectors { question, options }: &ClefQuestionVectors,
+        routed_options: &[Vec<f64>],
+        global: &[f64],
+    ) -> Vec<f64> {
+        let anchor = l2_normalized(&elementwise_sum(question, global));
+        let prior_scale = capped_exponential(self.prior_logit_scale);
+        let joint_scale = capped_exponential(self.joint_logit_scale);
+        let gate = sigmoid(self.residual_gate);
+
+        options
+            .iter()
+            .zip(routed_options)
+            .map(|(ClefOptionVectors { lexical, .. }, routed)| {
+                let option = self.option_norm.normalize(routed);
+                let features: Vec<f64> = field
+                    .iter()
+                    .copied()
+                    .chain(option.iter().copied())
+                    .chain(
+                        field
+                            .iter()
+                            .zip(&option)
+                            .map(|(field, option)| field * option),
+                    )
+                    .chain(
+                        field
+                            .iter()
+                            .zip(&option)
+                            .map(|(field, option)| (field - option).abs()),
+                    )
+                    .collect();
+                let residual: f64 = self.residual_scorer.apply(&features).iter().sum();
+                let joint = joint_scale.mul_add(cosine_similarity(field, &option), residual);
+
+                gate.mul_add(
+                    joint,
+                    prior_scale * dot_product(&l2_normalized(lexical), &anchor),
+                )
+            })
+            .collect()
+    }
+
+    fn question_vectors(
+        &self,
+        normalized: &[Vec<f64>],
+        token_ids: &[u32],
+        ClefQuestionSpans {
+            question_span,
+            option_spans,
+            ..
+        }: &ClefQuestionSpans,
+        output_embeddings: &ClefOutputEmbeddings,
+    ) -> Result<ClefQuestionVectors, ClefError> {
+        Self::span_mean(normalized, *question_span).and_then(|question| {
+            let option_question = self.option_question_projection.apply(&question);
+
+            option_spans
+                .iter()
+                .map(|&option_span| {
+                    Self::span_mean(normalized, option_span).and_then(|context| {
+                        token_ids
+                            .get(option_span.start..option_span.end)
+                            .ok_or(ClefError::SpanOutsideTokenIds {
+                                start: option_span.start,
+                                end: option_span.end,
+                                token_count: token_ids.len(),
+                            })
+                            .and_then(|span_token_ids| {
+                                span_token_ids
+                                    .iter()
+                                    .map(|&token_id| output_embeddings.row(token_id))
+                                    .collect::<Result<Vec<Vec<f64>>, ClefError>>()
+                            })
+                            .and_then(|rows| vector_mean(&rows))
+                            .map(|lexical| ClefOptionVectors {
+                                query: elementwise_sum(
+                                    &elementwise_sum(
+                                        &self.option_context_projection.apply(&context),
+                                        &self.option_lexical_projection.apply(&lexical),
+                                    ),
+                                    &option_question,
+                                ),
+                                lexical,
+                            })
+                    })
+                })
+                .collect::<Result<Vec<ClefOptionVectors>, ClefError>>()
+                .map(|options| ClefQuestionVectors { question, options })
+        })
+    }
+
+    fn span_mean(
+        normalized: &[Vec<f64>],
+        TokenSpan { start, end }: TokenSpan,
+    ) -> Result<Vec<f64>, ClefError> {
+        normalized
+            .get(start..end)
+            .ok_or(ClefError::SpanOutsideHiddenStates {
+                start,
+                end,
+                hidden_state_count: normalized.len(),
+            })
+            .and_then(vector_mean)
+    }
+}

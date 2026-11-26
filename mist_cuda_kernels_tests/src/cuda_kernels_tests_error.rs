@@ -1,0 +1,42 @@
+use std::num::TryFromIntError;
+
+use thiserror::Error;
+
+use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
+use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
+
+#[derive(Debug, Error)]
+pub enum CudaKernelsTestsError {
+    #[error("arithmetic on the dimensions of a kernel case overflows")]
+    CaseArithmeticOverflow,
+    #[error("a dimension of a kernel case does not fit usize")]
+    DimensionExceedsUsize(#[source] TryFromIntError),
+    #[error(
+        "an operand of a kernel case encodes to bytes that are not a whole number of BF16 values"
+    )]
+    EncodedOperandByteCountNotBf16Multiple,
+    #[error("the element count of a kernel case is zero or does not fit u32")]
+    ElementCountNotNonZeroU32,
+    #[error("device memory for a kernel case cannot be allocated")]
+    DeviceMemoryNotAllocated(#[source] CudaDriverError),
+    #[error("device memory of a kernel case cannot be read")]
+    DeviceMemoryNotRead(#[source] CudaDriverError),
+    #[error("device memory of a kernel case cannot be written")]
+    DeviceMemoryNotWritten(#[source] CudaDriverError),
+    #[error("a kernel case cannot be run")]
+    KernelNotRun(#[source] CudaKernelsError),
+    #[error("the rotated pairs of a kernel case double past u32")]
+    RotatedDimensionCountOverflow,
+    #[error("the token count of a kernel case is zero or does not fit u32")]
+    TokenCountNotNonZeroU32,
+    #[error("the page table of a kernel case has no entry {entry}")]
+    PageTableEntryMissing { entry: usize },
+    #[error("the slots of a kernel case have no head {slot_head}")]
+    SlotHeadMissing { slot_head: usize },
+    #[error("the output of a kernel case needs a byte count that overflows usize")]
+    OutputByteCountOverflow,
+    #[error(
+        "the bytes downloaded from a kernel case are not a whole number of values of its dtype"
+    )]
+    DownloadedByteCountNotDtypeMultiple,
+}

@@ -1,0 +1,31 @@
+use thiserror::Error;
+
+use mist_backend_cuda::cuda_backend_error::CudaBackendError;
+use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
+use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
+use mist_model_memory_footprint::model_memory_footprint_error::ModelMemoryFootprintError;
+use mist_reference_transformer::reference_transformer_error::ReferenceTransformerError;
+use mist_safetensors_checkpoint_tests::written_shard_error::WrittenShardError;
+use mist_synthetic_safetensors_shard::synthetic_safetensors_shard_error::SyntheticSafetensorsShardError;
+
+#[derive(Debug, Error)]
+pub enum TinyCudaBackendError {
+    #[error("the tiny CUDA backend cannot be loaded")]
+    BackendNotLoaded(#[source] CudaBackendError),
+    #[error("the tiny architecture has no decoder layout")]
+    DecoderLayoutNotDerivable,
+    #[error("the device cannot be opened")]
+    DeviceNotOpened(#[source] CudaDriverError),
+    #[error("the kernels cannot be loaded")]
+    KernelsNotLoaded(#[source] CudaKernelsError),
+    #[error("the memory footprint of the tiny architecture cannot be computed")]
+    MemoryFootprintNotComputable(#[source] ModelMemoryFootprintError),
+    #[error("the reference values of the tiny synthetic shard cannot be read")]
+    ReferenceValuesNotRead(#[source] ReferenceTransformerError),
+    #[error("the tiny synthetic shard cannot be generated")]
+    ShardNotGenerated(#[source] SyntheticSafetensorsShardError),
+    #[error("the tiny synthetic shard cannot be written")]
+    ShardNotWritten(#[source] WrittenShardError),
+    #[error("a step of the tiny CUDA backend cannot be run")]
+    StepNotRun(#[source] CudaBackendError),
+}

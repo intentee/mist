@@ -1,0 +1,39 @@
+use mist_admission_controller::prompt_token_ids::PromptTokenIds;
+use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
+
+use crate::decision_id::DecisionId;
+use crate::generation_id::GenerationId;
+use crate::generation_request::GenerationRequest;
+
+pub enum PendingSequence<TTokenConstraint> {
+    Decision {
+        decision_id: DecisionId,
+        request: DecisionRowsRequest,
+    },
+    Generation {
+        generation_id: GenerationId,
+        request: GenerationRequest<TTokenConstraint>,
+    },
+}
+
+impl<TTokenConstraint> PromptTokenIds for PendingSequence<TTokenConstraint> {
+    fn prompt_token_ids(&self) -> &[u32] {
+        match self {
+            Self::Decision {
+                request:
+                    DecisionRowsRequest {
+                        shared_prefix_token_ids,
+                        ..
+                    },
+                ..
+            } => shared_prefix_token_ids,
+            Self::Generation {
+                request:
+                    GenerationRequest {
+                        prompt_token_ids, ..
+                    },
+                ..
+            } => prompt_token_ids,
+        }
+    }
+}

@@ -1,0 +1,29 @@
+[package]
+name = "mist_token_constraint_llguidance_tests"
+autotests = false
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_token_byte_table = { workspace = true }
+mist_token_constraint = { workspace = true }
+mist_token_constraint_llguidance = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+mist_huggingface_cache_lookup_tests = { workspace = true }
+mist_huggingface_checkpoint_pin = { workspace = true }
+serde_json = { workspace = true }
+
+[[test]]
+name = "mist_token_constraint_llguidance_tests"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

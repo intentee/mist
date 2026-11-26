@@ -1,0 +1,33 @@
+[package]
+name = "mist_http_native_decision_tests"
+autotests = false
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+axum = { workspace = true }
+mist_decision_gateway_tests = { workspace = true }
+mist_decision_kev_tests = { workspace = true }
+mist_http_native = { workspace = true }
+mist_http_native_decision = { workspace = true }
+mist_serving_capacity_plan_tests = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+mist_decision = { workspace = true }
+mist_http_test_client = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[[test]]
+name = "mist_http_native_decision_tests"
+path = "tests/main.rs"
+
+[lints]
+workspace = true
