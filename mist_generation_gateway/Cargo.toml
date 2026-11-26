@@ -20,6 +20,7 @@ mist_token_constraint = { workspace = true }
 mist_token_sampler = { workspace = true }
 mist_token_sampler_greedy = { workspace = true }
 mist_token_sampler_top_k_top_p = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["sync"] }
 

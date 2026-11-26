@@ -27,9 +27,11 @@ pub async fn fixture_generation_gateway(
 
     engine_client.until_ready().await;
 
-    Ok(Arc::new(GenerationGateway {
+    GenerationGateway::new(
         engine_client,
         token_constraint_compiler,
-        token_byte_table: Arc::new(token_byte_table),
-    }))
+        Arc::new(token_byte_table),
+    )
+    .map(Arc::new)
+    .map_err(TinyGenerationGatewayError::GatewayNotCreatable)
 }

@@ -18,7 +18,6 @@ use axum::response::sse::Event;
 use axum::routing::post;
 use futures_util::stream;
 use serde_json::Value;
-use serde_json::json;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -119,8 +118,10 @@ pub struct OpenAiApi<
 impl<TBackend, TCompiler, TRenderer> OpenAiApi<TBackend, TCompiler, TRenderer>
 where
     TBackend: Backend<Error: Send + Sync + 'static> + Send + Sync + 'static,
-    TCompiler: TokenConstraintCompiler<TokenConstraint: Send + 'static, Error: Send + Sync + 'static>
-        + Send
+    TCompiler: TokenConstraintCompiler<
+            TokenConstraint: Send + Sync + 'static,
+            Error: Send + Sync + 'static,
+        > + Send
         + Sync
         + 'static,
     ConstraintError<TCompiler>: Send + Sync + 'static,
@@ -562,18 +563,6 @@ where
         }
     }
 
-    fn constrained_output_format(
-        schema: serde_json::Value,
-        thinking_mode: ThinkingMode,
-    ) -> Result<OutputFormat, ApiError<TBackend, TCompiler, TRenderer>> {
-        match thinking_mode {
-            ThinkingMode::Disabled => Ok(OutputFormat::Constrained {
-                output_grammar: OutputGrammar::JsonSchema { schema },
-            }),
-            ThinkingMode::Enabled => Err(OpenAiApiError::ResponseFormatWithThinking),
-        }
-    }
-
     fn conversation_tool_call(
         OpenAiToolCall::Function {
             id: _,
@@ -716,7 +705,7 @@ where
         match response_format {
             None | Some(OpenAiResponseFormat::Text) => Ok(OutputFormat::Unconstrained),
             Some(OpenAiResponseFormat::JsonObject) => {
-                Self::constrained_output_format(json!({"type": "object"}), thinking_mode)
+                Self::response_output_format(OutputFormat::JsonObject, thinking_mode)
             }
             Some(OpenAiResponseFormat::JsonSchema {
                 json_schema:
@@ -725,7 +714,12 @@ where
                         strict: true,
                         ..
                     },
-            }) => Self::constrained_output_format(schema, thinking_mode),
+            }) => Self::response_output_format(
+                OutputFormat::Constrained {
+                    output_grammar: OutputGrammar::JsonSchema { schema },
+                },
+                thinking_mode,
+            ),
             Some(OpenAiResponseFormat::JsonSchema {
                 json_schema: OpenAiJsonSchemaFormat { strict: false, .. },
             }) => Err(OpenAiApiError::JsonSchemaStrictFlagFalse),
@@ -833,6 +827,16 @@ where
             ),
             tool_calling,
         })
+    }
+
+    fn response_output_format(
+        output_format: OutputFormat,
+        thinking_mode: ThinkingMode,
+    ) -> Result<OutputFormat, ApiError<TBackend, TCompiler, TRenderer>> {
+        match thinking_mode {
+            ThinkingMode::Disabled => Ok(output_format),
+            ThinkingMode::Enabled => Err(OpenAiApiError::ResponseFormatWithThinking),
+        }
     }
 
     fn split_chat_output(

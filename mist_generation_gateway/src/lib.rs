@@ -1,3 +1,4 @@
+mod compiled_json_object_output;
 pub mod completed_generation;
 pub mod generation_gateway;
 pub mod generation_gateway_error;

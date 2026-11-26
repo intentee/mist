@@ -45,4 +45,10 @@ impl TokenConstraint for LlguidanceTokenConstraint {
             }
         })
     }
+
+    fn independent_copy(&self) -> Self {
+        Self {
+            matcher: self.matcher.deep_clone(),
+        }
+    }
 }

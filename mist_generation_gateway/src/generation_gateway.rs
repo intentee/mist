@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use serde_json::json;
+
 use mist_backend::backend::Backend;
 use mist_engine_client::engine_client::EngineClient;
 use mist_engine_client::engine_client_error::EngineClientError;
@@ -21,6 +23,7 @@ use mist_token_sampler::token_sampler::TokenSampler;
 use mist_token_sampler_greedy::greedy_sampler::GreedySampler;
 use mist_token_sampler_top_k_top_p::top_k_top_p_sampler::TopKTopPSampler;
 
+use crate::compiled_json_object_output::CompiledJsonObjectOutput;
 use crate::completed_generation::CompletedGeneration;
 use crate::generation_gateway_error::GenerationGatewayError;
 use crate::generation_specification::GenerationSpecification;
@@ -42,17 +45,51 @@ pub struct GenerationGateway<TBackend: Backend<Error: 'static>, TCompiler: Token
     pub engine_client: EngineClient<TBackend, TCompiler::TokenConstraint>,
     pub token_constraint_compiler: TCompiler,
     pub token_byte_table: Arc<TokenByteTable>,
+    json_object_output: CompiledJsonObjectOutput<TCompiler::TokenConstraint>,
 }
 
 impl<TBackend, TCompiler> GenerationGateway<TBackend, TCompiler>
 where
     TBackend: Backend<Error: Send + Sync + 'static> + Send + 'static,
-    TCompiler: TokenConstraintCompiler<TokenConstraint: Send + 'static, Error: Send + Sync + 'static>
-        + Send
+    TCompiler: TokenConstraintCompiler<
+            TokenConstraint: Send + Sync + 'static,
+            Error: Send + Sync + 'static,
+        > + Send
         + Sync
         + 'static,
     <TCompiler::TokenConstraint as TokenConstraint>::Error: Send + Sync + 'static,
 {
+    /// # Errors
+    ///
+    /// Returns [`GenerationGatewayError::JsonObjectValidatorNotCompilable`] or [`GenerationGatewayError::JsonObjectGrammarNotCompilable`] when the output format of JSON objects cannot be compiled.
+    pub fn new(
+        engine_client: EngineClient<TBackend, TCompiler::TokenConstraint>,
+        token_constraint_compiler: TCompiler,
+        token_byte_table: Arc<TokenByteTable>,
+    ) -> Result<Self, GatewayError<TBackend, TCompiler>> {
+        let json_object_schema = json!({"type": "object"});
+
+        JsonSchemaOutputValidator::new(&json_object_schema)
+            .map_err(GenerationGatewayError::JsonObjectValidatorNotCompilable)
+            .and_then(|validator| {
+                token_constraint_compiler
+                    .compile(&OutputGrammar::JsonSchema {
+                        schema: json_object_schema,
+                    })
+                    .map_err(GenerationGatewayError::JsonObjectGrammarNotCompilable)
+                    .map(|token_constraint| CompiledJsonObjectOutput {
+                        validator,
+                        token_constraint,
+                    })
+            })
+            .map(|json_object_output| Self {
+                engine_client,
+                token_constraint_compiler,
+                token_byte_table,
+                json_object_output,
+            })
+    }
+
     /// # Errors
     ///
     /// Returns [`GenerationGatewayError::OutputNotDecodable`] when unvalidated output, without its stop token, cannot be decoded into text and control tokens.
@@ -202,6 +239,9 @@ where
                 validator: JsonSchemaOutputValidator::new(schema)
                     .map_err(GenerationGatewayError::JsonSchemaValidatorNotCompilable)?,
             },
+            OutputFormat::JsonObject => OutputValidation::JsonSchema {
+                validator: self.json_object_output.validator.clone(),
+            },
             OutputFormat::Constrained {
                 output_grammar: OutputGrammar::Lark { .. } | OutputGrammar::RegularExpression { .. },
             }
@@ -213,6 +253,9 @@ where
                     .token_constraint_compiler
                     .compile(&output_grammar)
                     .map_err(GenerationGatewayError::OutputGrammarNotCompilable)?,
+            },
+            OutputFormat::JsonObject => OutputConstraint::Constrained {
+                token_constraint: self.json_object_output.token_constraint.independent_copy(),
             },
             OutputFormat::Unconstrained => OutputConstraint::Unconstrained,
         };

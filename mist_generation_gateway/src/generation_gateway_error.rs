@@ -20,6 +20,10 @@ pub enum GenerationGatewayError<TBackend: Backend<Error: 'static>, TCompilerErro
     GenerationFailed {
         failure: GenerationFailure<TConstraintError>,
     },
+    #[error("the grammar of JSON object output cannot be compiled into a token constraint")]
+    JsonObjectGrammarNotCompilable(#[source] TCompilerError),
+    #[error("the schema of JSON object output cannot be compiled into an output validator")]
+    JsonObjectValidatorNotCompilable(#[source] JsonSchemaOutputValidatorError),
     #[error(
         "output generated under a JSON Schema is validated before it is returned, so it cannot be streamed"
     )]
@@ -53,6 +57,8 @@ impl<TBackend: Backend<Error: 'static>, TCompilerError, TConstraintError>
             Self::EngineStoppedDuringGeneration(_) => "engine_stopped_during_generation",
             Self::EngineStoppedBeforeSubmission(_) => "engine_stopped_before_submission",
             Self::GenerationFailed { .. } => "generation_failed",
+            Self::JsonObjectGrammarNotCompilable(_) => "json_object_grammar_not_compilable",
+            Self::JsonObjectValidatorNotCompilable(_) => "json_object_validator_not_compilable",
             Self::JsonSchemaOutputNotStreamable => "json_schema_output_not_streamable",
             Self::JsonSchemaValidatorNotCompilable(_) => "json_schema_validator_not_compilable",
             Self::OutputGrammarNotCompilable(_) => "output_grammar_not_compilable",
@@ -88,7 +94,9 @@ impl<TBackend: Backend<Error: 'static>, TCompilerError, TConstraintError>
             Self::EngineStoppedDuringGeneration(_) | Self::EngineStoppedBeforeSubmission(_) => {
                 StatusCode::SERVICE_UNAVAILABLE
             }
-            Self::GenerationFailed { .. } => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::GenerationFailed { .. }
+            | Self::JsonObjectGrammarNotCompilable(_)
+            | Self::JsonObjectValidatorNotCompilable(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 }
@@ -96,13 +104,16 @@ impl<TBackend: Backend<Error: 'static>, TCompilerError, TConstraintError>
 #[cfg(test)]
 mod tests {
     use std::convert::Infallible;
+    use std::fmt;
 
     use axum::http::StatusCode;
+    use serde_json::json;
     use tokio::sync::oneshot;
 
     use mist_admission_controller::admission_controller_error::AdmissionControllerError;
     use mist_backend_reference::reference_backend::ReferenceBackend;
     use mist_inference_engine::inference_engine_error::InferenceEngineError;
+    use mist_output_validator_json_schema::json_schema_output_validator::JsonSchemaOutputValidator;
 
     use super::GenerationGatewayError;
 
@@ -138,6 +149,38 @@ mod tests {
         assert_eq!(
             (error.kind(), error.status_code()),
             ("submission_rejected", StatusCode::TOO_MANY_REQUESTS)
+        );
+    }
+
+    #[test]
+    fn json_object_grammar_that_does_not_compile_is_a_server_error() {
+        let error =
+            GenerationGatewayError::<ReferenceBackend, fmt::Error, Infallible>::JsonObjectGrammarNotCompilable(
+                fmt::Error,
+            );
+
+        assert_eq!(
+            (error.kind(), error.status_code()),
+            (
+                "json_object_grammar_not_compilable",
+                StatusCode::INTERNAL_SERVER_ERROR
+            )
+        );
+    }
+
+    #[test]
+    fn json_object_schema_that_does_not_compile_is_a_server_error() {
+        let error =
+            GenerationGatewayError::<ReferenceBackend, Infallible, Infallible>::JsonObjectValidatorNotCompilable(
+                JsonSchemaOutputValidator::new(&json!({"type": 5})).unwrap_err(),
+            );
+
+        assert_eq!(
+            (error.kind(), error.status_code()),
+            (
+                "json_object_validator_not_compilable",
+                StatusCode::INTERNAL_SERVER_ERROR
+            )
         );
     }
 }

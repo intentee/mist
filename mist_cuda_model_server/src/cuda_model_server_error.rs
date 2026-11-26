@@ -11,6 +11,7 @@ use mist_decision_decision2::decision2_error::Decision2Error;
 use mist_decision_kev::kev_error::KevError;
 use mist_engine_client::engine_readiness::EngineReadiness;
 use mist_engine_driver::engine_driver_error::EngineDriverError;
+use mist_generation_gateway::generation_gateway_error::GenerationGatewayError;
 use mist_inference_engine::inference_engine_error::InferenceEngineError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
@@ -45,6 +46,15 @@ pub enum CudaModelServerError {
     EngineNotStartable(#[source] EngineDriverError<CudaBackend>),
     #[error("the model's embedding rows do not fit usize")]
     EmbeddingRowsExceedUsize(#[source] TryFromIntError),
+    #[error("the generation gateway cannot be created")]
+    GenerationGatewayNotCreatable(
+        #[source]
+        GenerationGatewayError<
+            CudaBackend,
+            LlguidanceTokenConstraintError,
+            LlguidanceTokenConstraintError,
+        >,
+    ),
     #[error("the Kev backbone and its adapter cannot be laid out")]
     KevBackboneNotLaidOut(#[source] KevError),
     #[error("the Kev decision codec cannot be read from the checkpoint")]

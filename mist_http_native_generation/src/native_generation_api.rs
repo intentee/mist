@@ -32,8 +32,10 @@ pub struct NativeGenerationApi<
 impl<TBackend, TCompiler> NativeGenerationApi<TBackend, TCompiler>
 where
     TBackend: Backend<Error: Send + Sync + 'static> + Send + 'static,
-    TCompiler: TokenConstraintCompiler<TokenConstraint: Send + 'static, Error: Send + Sync + 'static>
-        + Send
+    TCompiler: TokenConstraintCompiler<
+            TokenConstraint: Send + Sync + 'static,
+            Error: Send + Sync + 'static,
+        > + Send
         + Sync
         + 'static,
     <TCompiler::TokenConstraint as TokenConstraint>::Error: Send + Sync + 'static,

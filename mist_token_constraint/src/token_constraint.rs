@@ -17,4 +17,9 @@ pub trait TokenConstraint {
     ///
     /// Returns the constraint's error when the token cannot continue the constrained output.
     fn consume_token_id(&mut self, token_id: u32) -> Result<(), Self::Error>;
+
+    #[must_use]
+    fn independent_copy(&self) -> Self
+    where
+        Self: Sized;
 }

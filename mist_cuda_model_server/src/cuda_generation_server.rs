@@ -68,40 +68,44 @@ impl CudaGenerationServer<'_> {
                 log_probability_request: LogProbabilityRequest::Omitted,
             }))
             .await
-            .map(
+            .and_then(
                 |ReadyCudaEngine {
                      status_router,
                      engine_driver,
                      token_byte_table,
                  }| {
-                    let generation_gateway = Arc::new(GenerationGateway {
-                        engine_client: engine_driver.client(),
+                    GenerationGateway::new(
+                        engine_driver.client(),
                         token_constraint_compiler,
-                        token_byte_table: Arc::new(token_byte_table),
-                    });
+                        Arc::new(token_byte_table),
+                    )
+                    .map_err(CudaModelServerError::GenerationGatewayNotCreatable)
+                    .map(|generation_gateway| {
+                        let generation_gateway = Arc::new(generation_gateway);
 
-                    MistServer {
-                        router: status_router
-                            .merge(
-                                NativeGenerationApi {
-                                    generation_gateway: Arc::clone(&generation_gateway),
-                                }
-                                .into_router(),
-                            )
-                            .merge(
-                                OpenAiApi {
-                                    generation_gateway,
-                                    served_model_id: served_model_id.to_owned(),
-                                    end_of_generation_token_ids,
-                                    chat_prompt_renderer: Qwen3_5ChatPromptRenderer,
-                                    model_tokenizer,
-                                    chat_marker_token_ids,
-                                    chat_output_marker_token_ids,
-                                }
-                                .into_router(),
-                            ),
-                        engine_driver,
-                    }
+                        MistServer {
+                            router: status_router
+                                .merge(
+                                    NativeGenerationApi {
+                                        generation_gateway: Arc::clone(&generation_gateway),
+                                    }
+                                    .into_router(),
+                                )
+                                .merge(
+                                    OpenAiApi {
+                                        generation_gateway,
+                                        served_model_id: served_model_id.to_owned(),
+                                        end_of_generation_token_ids,
+                                        chat_prompt_renderer: Qwen3_5ChatPromptRenderer,
+                                        model_tokenizer,
+                                        chat_marker_token_ids,
+                                        chat_output_marker_token_ids,
+                                    }
+                                    .into_router(),
+                                ),
+                            engine_driver,
+                        }
+                    })
                 },
             )
     }
