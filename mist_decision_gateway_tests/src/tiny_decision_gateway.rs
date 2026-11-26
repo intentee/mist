@@ -1,12 +1,12 @@
 use mist_backend_reference::reference_backend::ReferenceBackend;
 use mist_decision::decision_codec::DecisionCodec;
-use mist_decision_engine_tests::tiny_decision_engine::TinyDecisionEngine;
 use mist_decision_gateway::decision_gateway::DecisionGateway;
 use mist_decision_rows::decision_row::DecisionRow;
 use mist_decision_rows::decision_row_readout::DecisionRowReadout;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_engine_driver::engine_driver::EngineDriver;
 use mist_engine_driver::engine_warmup::EngineWarmup;
+use mist_tiny_decision_engine::tiny_decision_engine::TinyDecisionEngine;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 
 use crate::tiny_decision_gateway_error::TinyDecisionGatewayError;
