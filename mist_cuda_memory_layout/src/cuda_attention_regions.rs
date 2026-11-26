@@ -5,4 +5,5 @@ use mist_decoder_layout::attention_layout::AttentionLayout;
 pub struct CudaAttentionRegions {
     pub layout: AttentionLayout,
     pub rotary_inverse_frequencies: CudaDeviceRegion,
+    pub score_scale: f64,
 }

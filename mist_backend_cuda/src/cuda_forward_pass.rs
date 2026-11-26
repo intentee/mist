@@ -462,6 +462,7 @@ impl CudaForwardPass<'_> {
                     ..
                 },
             rotary_inverse_frequencies,
+            ..
         } = &self.memory.attention;
 
         self.rms_norm_rows(
@@ -1070,11 +1071,20 @@ impl CudaForwardPass<'_> {
         let workspace = &self.memory.workspace;
         let attention = &workspace.attention;
         let metadata = &workspace.metadata;
-        let heads @ AttentionHeadsLayout {
-            query_head_count,
-            key_value_head_count,
-            head_dimension,
-        } = &self.memory.attention.layout.heads;
+        let CudaAttentionRegions {
+            layout:
+                AttentionLayout {
+                    heads:
+                        AttentionHeadsLayout {
+                            query_head_count,
+                            key_value_head_count,
+                            head_dimension,
+                        },
+                    ..
+                },
+            score_scale,
+            ..
+        } = &self.memory.attention;
         let key_value_slots = KeyValueSlots {
             key_slots: &keys.region,
             value_slots: &values.region,
@@ -1104,7 +1114,7 @@ impl CudaForwardPass<'_> {
                         token_page_table_offsets: &metadata.token_page_table_offsets,
                         token_positions: &metadata.token_positions,
                     },
-                    scale: heads.score_scale(),
+                    scale: *score_scale,
                     output: &attention.attended,
                 })
             })

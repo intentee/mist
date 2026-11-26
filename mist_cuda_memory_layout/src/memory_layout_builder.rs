@@ -99,6 +99,7 @@ impl MemoryLayoutBuilder {
                 rotary_position_embedding,
             },
             rotary_inverse_frequencies,
+            score_scale: heads.score_scale(),
         }
     }
 
