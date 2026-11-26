@@ -48,12 +48,6 @@ impl PrefixCache {
             .filter(|PrefixNode { state_snapshot, .. }| *state_snapshot == StateSnapshot::Absent)
         {
             Some(node) => {
-                if node.retain_count == 0 {
-                    self.evictable_page_count = self
-                        .evictable_page_count
-                        .saturating_add(state_pages.len() as u64);
-                }
-
                 node.state_snapshot = StateSnapshot::Saved { state_pages };
 
                 StateSnapshotAttachment::Attached
@@ -67,60 +61,6 @@ impl PrefixCache {
     #[must_use]
     pub const fn evictable_page_count(&self) -> u64 {
         self.evictable_page_count
-    }
-
-    pub fn insert_kv_page(
-        &mut self,
-        parent: PrefixParent,
-        page_token_ids: Vec<u32>,
-        kv_page: u32,
-    ) -> KvPageInsertion {
-        let key = PrefixNodeKey {
-            parent,
-            page_token_ids,
-        };
-
-        if let Some(&node_id) = self.node_ids_by_key.get(&key) {
-            return KvPageInsertion::AlreadyCached { node_id };
-        }
-
-        let node_id = PrefixNodeId {
-            creation_serial: self.next_creation_serial,
-        };
-        let last_use = self.next_use();
-
-        self.next_creation_serial = self.next_creation_serial.saturating_add(1);
-
-        if let PrefixParent::Node {
-            node_id: parent_node_id,
-        } = parent
-            && let Some(parent_node) = self.nodes.get_mut(&parent_node_id)
-        {
-            self.eviction_candidates.remove(&EvictionCandidate {
-                last_use: parent_node.last_use,
-                node_id: parent_node_id,
-            });
-            parent_node.child_count = parent_node.child_count.saturating_add(1);
-        }
-
-        self.evictable_page_count = self.evictable_page_count.saturating_add(1);
-        self.eviction_candidates
-            .insert(EvictionCandidate { last_use, node_id });
-        self.node_ids_by_key.insert(key.clone(), node_id);
-        self.nodes.insert(
-            node_id,
-            PrefixNode {
-                node_id,
-                key,
-                kv_page,
-                state_snapshot: StateSnapshot::Absent,
-                retain_count: 0,
-                child_count: 0,
-                last_use,
-            },
-        );
-
-        KvPageInsertion::Inserted { node_id }
     }
 
     #[must_use]
@@ -251,6 +191,59 @@ impl PrefixCache {
         }
     }
 
+    pub fn retain_kv_page(
+        &mut self,
+        parent: PrefixParent,
+        page_token_ids: Vec<u32>,
+        kv_page: u32,
+    ) -> KvPageInsertion {
+        let key = PrefixNodeKey {
+            parent,
+            page_token_ids,
+        };
+
+        if let Some(&node_id) = self.node_ids_by_key.get(&key) {
+            self.retain(&[node_id]);
+
+            return KvPageInsertion::AlreadyCached { node_id };
+        }
+
+        let node_id = PrefixNodeId {
+            creation_serial: self.next_creation_serial,
+        };
+        let last_use = self.next_use();
+
+        self.next_creation_serial = self.next_creation_serial.saturating_add(1);
+
+        if let PrefixParent::Node {
+            node_id: parent_node_id,
+        } = parent
+            && let Some(parent_node) = self.nodes.get_mut(&parent_node_id)
+        {
+            self.eviction_candidates.remove(&EvictionCandidate {
+                last_use: parent_node.last_use,
+                node_id: parent_node_id,
+            });
+            parent_node.child_count = parent_node.child_count.saturating_add(1);
+        }
+
+        self.node_ids_by_key.insert(key.clone(), node_id);
+        self.nodes.insert(
+            node_id,
+            PrefixNode {
+                node_id,
+                key,
+                kv_page,
+                state_snapshot: StateSnapshot::Absent,
+                retain_count: 1,
+                child_count: 0,
+                last_use,
+            },
+        );
+
+        KvPageInsertion::Inserted { node_id }
+    }
+
     const fn next_use(&mut self) -> u64 {
         self.use_clock = self.use_clock.saturating_add(1);
 
@@ -279,7 +272,7 @@ mod tests {
         page_token_ids: Vec<u32>,
         kv_page: u32,
     ) -> PrefixNodeId {
-        match cache.insert_kv_page(parent, page_token_ids, kv_page) {
+        match cache.retain_kv_page(parent, page_token_ids, kv_page) {
             KvPageInsertion::Inserted { node_id } | KvPageInsertion::AlreadyCached { node_id } => {
                 node_id
             }
@@ -327,7 +320,7 @@ mod tests {
         let first = insert(&mut cache, PrefixParent::Root, vec![1, 2], 10);
 
         assert_eq!(
-            cache.insert_kv_page(PrefixParent::Root, vec![1, 2], 30),
+            cache.retain_kv_page(PrefixParent::Root, vec![1, 2], 30),
             KvPageInsertion::AlreadyCached { node_id: first }
         );
     }
@@ -354,7 +347,6 @@ mod tests {
         let second = insert(&mut cache, child_of(first), vec![3, 4], 11);
 
         cache.attach_snapshot(first, vec![20, 21]);
-        cache.retain(&[first, second]);
         cache.release(&[second]);
 
         assert_eq!(cache.evictable_page_count(), 1);
@@ -368,8 +360,6 @@ mod tests {
         let other = insert(&mut cache, PrefixParent::Root, vec![5, 6], 12);
 
         cache.attach_snapshot(first, vec![20]);
-        cache.retain(&[first, second]);
-        cache.retain(&[other]);
         cache.release(&[first, second]);
         cache.release(&[other]);
 
@@ -379,10 +369,11 @@ mod tests {
     #[test]
     fn retained_pages_are_never_reclaimed() {
         let mut cache = two_token_page_cache();
-        let first = insert(&mut cache, PrefixParent::Root, vec![1, 2], 10);
+        insert(&mut cache, PrefixParent::Root, vec![1, 2], 10);
 
-        insert(&mut cache, PrefixParent::Root, vec![5, 6], 12);
-        cache.retain(&[first]);
+        let other = insert(&mut cache, PrefixParent::Root, vec![5, 6], 12);
+
+        cache.release(&[other]);
 
         assert_eq!(cache.reclaim_pages(u64::MAX), [12]);
     }

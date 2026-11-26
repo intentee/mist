@@ -54,17 +54,8 @@ impl KvMemory {
         page_token_ids: Vec<u32>,
         kv_page: u32,
     ) -> KvPageInsertion {
-        let insertion = self
-            .prefix_cache
-            .insert_kv_page(parent, page_token_ids, kv_page);
-
-        match insertion {
-            KvPageInsertion::Inserted { node_id } | KvPageInsertion::AlreadyCached { node_id } => {
-                self.prefix_cache.retain(&[node_id]);
-            }
-        }
-
-        insertion
+        self.prefix_cache
+            .retain_kv_page(parent, page_token_ids, kv_page)
     }
 
     pub fn cache_state_snapshot(&mut self, node_id: PrefixNodeId, state_pages: Vec<u32>) {
