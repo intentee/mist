@@ -167,6 +167,16 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 self.backend
                     .run_step(&BackendStep { sequences })
                     .map_err(InferenceEngineError::BackendStepFailed)
+                    .and_then(|backend_step_output| {
+                        let output_sequence_count = backend_step_output.sequences.len();
+
+                        (output_sequence_count == commits.len())
+                            .then_some(backend_step_output)
+                            .ok_or(InferenceEngineError::BackendOutputCountMismatch {
+                                scheduled_sequence_count: commits.len(),
+                                output_sequence_count,
+                            })
+                    })
                     .map(|backend_step_output| {
                         self.advance_sequences(&token_counts, commits, backend_step_output)
                     })

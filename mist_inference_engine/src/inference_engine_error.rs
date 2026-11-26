@@ -10,6 +10,13 @@ use mist_step_scheduler::step_scheduler_error::StepSchedulerError;
 pub enum InferenceEngineError<TBackendError> {
     #[error("the admission controller cannot be created from the capacity plan")]
     AdmissionControllerNotCreatable(#[source] AdmissionControllerError),
+    #[error(
+        "the backend returned {output_sequence_count} sequence outputs for {scheduled_sequence_count} scheduled sequences"
+    )]
+    BackendOutputCountMismatch {
+        scheduled_sequence_count: usize,
+        output_sequence_count: usize,
+    },
     #[error("the backend failed to run a step")]
     BackendStepFailed(#[source] TBackendError),
     #[error(
