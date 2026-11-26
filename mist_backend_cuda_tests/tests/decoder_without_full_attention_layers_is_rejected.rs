@@ -10,7 +10,7 @@ use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_layer_layout::Qwen3_5LayerLayout;
 
 #[test]
-fn decoder_without_attention_layers_is_rejected() {
+fn decoder_without_full_attention_layers_is_rejected() {
     let tiny = tiny_cuda_qwen3_5_architecture();
     let architecture = Qwen3_5Architecture {
         layer_layout: Qwen3_5LayerLayout {
@@ -27,6 +27,6 @@ fn decoder_without_attention_layers_is_rejected() {
             Rtx5090.memory_budget_bytes(),
             128,
         ),
-        Err(CudaBackendError::KvPageWithoutBytes)
+        Err(CudaBackendError::DecoderWithoutFullAttentionLayers)
     ));
 }

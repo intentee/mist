@@ -2,9 +2,9 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::arena_array::ArenaArray;
-use crate::arena_unit::ArenaUnit;
 use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
 use crate::laid_out_region::LaidOutRegion;
+use crate::unplaced_arena_array::UnplacedArenaArray;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ArenaCursor {
@@ -22,14 +22,14 @@ impl ArenaCursor {
     pub fn array_of_units(
         &mut self,
         unit_count: u32,
-        ArenaUnit {
-            byte_count,
+        UnplacedArenaArray {
+            unit_byte_count,
             element_byte_count,
-        }: ArenaUnit,
+        }: UnplacedArenaArray,
     ) -> ArenaArray {
         ArenaArray {
-            region: self.region_of_elements(&[unit_count], byte_count, element_byte_count),
-            unit_byte_count: byte_count,
+            region: self.region_of_elements(&[unit_count], unit_byte_count, element_byte_count),
+            unit_byte_count,
         }
     }
 
@@ -115,9 +115,13 @@ impl ArenaCursor {
         self.next_device_pointer = self.next_device_pointer.clone().and(Err(error));
     }
 
-    pub fn unit(&mut self, element_counts: &[u32], element_byte_count: usize) -> ArenaUnit {
-        ArenaUnit {
-            byte_count: checked_region_byte_count(element_counts, element_byte_count)
+    pub fn unplaced_array(
+        &mut self,
+        unit_element_counts: &[u32],
+        element_byte_count: usize,
+    ) -> UnplacedArenaArray {
+        UnplacedArenaArray {
+            unit_byte_count: checked_region_byte_count(unit_element_counts, element_byte_count)
                 .unwrap_or_else(|| {
                     self.reject(CudaMemoryLayoutError::ArenaByteCountOverflow);
 
@@ -182,10 +186,10 @@ mod tests {
     }
 
     #[test]
-    fn unit_whose_size_overflows_fails_the_layout() {
+    fn unplaced_array_whose_unit_size_overflows_fails_the_layout() {
         let mut cursor = ArenaCursor::starting_at(0);
 
-        cursor.unit(&[u32::MAX, u32::MAX, u32::MAX], 8);
+        cursor.unplaced_array(&[u32::MAX, u32::MAX, u32::MAX], 8);
 
         assert_eq!(
             cursor.end_device_pointer(),

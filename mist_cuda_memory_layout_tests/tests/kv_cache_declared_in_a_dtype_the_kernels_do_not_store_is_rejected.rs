@@ -23,14 +23,15 @@ fn kv_cache_declared_in_a_dtype_the_kernels_do_not_store_is_rejected() {
     .unwrap();
 
     assert_eq!(
-        CudaMemoryLayout::fixed(
+        CudaMemoryLayout::of_fixed_part(
             &decoder_layout,
             tiny_step_capacity(),
             tiny_tokens_per_kv_page(),
             0
         ),
         Err(CudaMemoryLayoutError::KvCacheDtypeUnsupported {
-            declared_dtype: SafetensorsDtype::F32
+            declared_dtype: SafetensorsDtype::F32,
+            stored_dtype: SafetensorsDtype::Bf16,
         })
     );
 }

@@ -12,7 +12,7 @@ fn fixed_costs_above_the_device_budget_are_rejected() {
     let planning_profile = planning_backend_profile(&variant, 256).unwrap();
     let backend_profile = BackendProfile {
         memory_footprint: BackendMemoryFootprint {
-            fixed_bytes: 30_000_000_000,
+            weights_and_workspace_bytes: 30_000_000_000,
             ..planning_profile.memory_footprint
         },
         ..planning_profile
@@ -21,7 +21,7 @@ fn fixed_costs_above_the_device_budget_are_rejected() {
     assert!(matches!(
         CapacityPlan::new(&variant, &Rtx5090, &backend_profile),
         Err(CapacityPlanError::FixedCostsExceedBudget {
-            fixed_bytes: 30_000_000_000,
+            weights_and_workspace_bytes: 30_000_000_000,
             ..
         })
     ));

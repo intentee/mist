@@ -3,12 +3,12 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum CapacityPlanError {
     #[error(
-        "the fixed costs of {served_model_id} (weights and workspace {fixed_bytes} B, graph pool {graph_pool_bytes} B) exceed the device budget of {memory_budget_bytes} B"
+        "the fixed costs of {served_model_id} (weights and workspace {weights_and_workspace_bytes} B, graph pool {graph_pool_bytes} B) exceed the device budget of {memory_budget_bytes} B"
     )]
     FixedCostsExceedBudget {
         served_model_id: &'static str,
         memory_budget_bytes: u64,
-        fixed_bytes: u64,
+        weights_and_workspace_bytes: u64,
         graph_pool_bytes: u64,
     },
     #[error(

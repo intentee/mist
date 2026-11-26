@@ -1,6 +1,5 @@
 use crate::arena_array::ArenaArray;
 use crate::arena_cursor::ArenaCursor;
-use crate::arena_unit::ArenaUnit;
 use crate::cuda_cache_capacity::CudaCacheCapacity;
 use crate::cuda_full_attention_regions::CudaFullAttentionRegions;
 use crate::cuda_hybrid_layers_regions::CudaHybridLayersRegions;
@@ -10,6 +9,7 @@ use crate::cuda_layer_regions::CudaLayerRegions;
 use crate::cuda_layers_regions::CudaLayersRegions;
 use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
 use crate::cuda_recurrent_state_regions::CudaRecurrentStateRegions;
+use crate::unplaced_arena_array::UnplacedArenaArray;
 
 pub struct CacheLayoutBuilder {
     cache_cursor: ArenaCursor,
@@ -31,7 +31,10 @@ impl CacheLayoutBuilder {
         self.cache_cursor.end_device_pointer()
     }
 
-    pub fn layers_regions(&mut self, layers: CudaLayersRegions<ArenaUnit>) -> CudaLayersRegions {
+    pub fn layers_regions(
+        &mut self,
+        layers: CudaLayersRegions<UnplacedArenaArray>,
+    ) -> CudaLayersRegions {
         match layers {
             CudaLayersRegions::FullAttention(layers) => CudaLayersRegions::FullAttention(
                 layers
@@ -58,7 +61,7 @@ impl CacheLayoutBuilder {
             query,
             weights,
             cache,
-        }: CudaFullAttentionRegions<ArenaUnit>,
+        }: CudaFullAttentionRegions<UnplacedArenaArray>,
     ) -> CudaFullAttentionRegions {
         CudaFullAttentionRegions {
             layout,
@@ -70,7 +73,7 @@ impl CacheLayoutBuilder {
 
     fn hybrid_token_mixer_regions(
         &mut self,
-        token_mixer: CudaHybridTokenMixerRegions<ArenaUnit>,
+        token_mixer: CudaHybridTokenMixerRegions<UnplacedArenaArray>,
     ) -> CudaHybridTokenMixerRegions {
         match token_mixer {
             CudaHybridTokenMixerRegions::GatedDeltaNet {
@@ -98,7 +101,7 @@ impl CacheLayoutBuilder {
 
     fn key_value_regions(
         &mut self,
-        CudaKeyValueRegions { keys, values }: CudaKeyValueRegions<ArenaUnit>,
+        CudaKeyValueRegions { keys, values }: CudaKeyValueRegions<UnplacedArenaArray>,
     ) -> CudaKeyValueRegions {
         CudaKeyValueRegions {
             keys: self.kv_page_array(keys),
@@ -106,7 +109,7 @@ impl CacheLayoutBuilder {
         }
     }
 
-    fn kv_page_array(&mut self, unit: ArenaUnit) -> ArenaArray {
+    fn kv_page_array(&mut self, unit: UnplacedArenaArray) -> ArenaArray {
         self.cache_cursor
             .array_of_units(self.cache_capacity.kv_page_count, unit)
     }
@@ -136,7 +139,7 @@ impl CacheLayoutBuilder {
             key_convolution,
             value_convolution,
             delta_rule,
-        }: CudaRecurrentStateRegions<ArenaUnit>,
+        }: CudaRecurrentStateRegions<UnplacedArenaArray>,
     ) -> CudaRecurrentStateRegions {
         CudaRecurrentStateRegions {
             query_convolution: self.state_slot_array(query_convolution),
@@ -146,7 +149,7 @@ impl CacheLayoutBuilder {
         }
     }
 
-    fn state_slot_array(&mut self, unit: ArenaUnit) -> ArenaArray {
+    fn state_slot_array(&mut self, unit: UnplacedArenaArray) -> ArenaArray {
         self.cache_cursor
             .array_of_units(self.cache_capacity.state_slot_count, unit)
     }

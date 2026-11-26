@@ -6,9 +6,9 @@ use mist_backend::backend_memory_footprint::BackendMemoryFootprint;
 use mist_backend::backend_profile::BackendProfile;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_memory_layout::arena_unit::ArenaUnit;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_step_capacity::CudaStepCapacity;
+use mist_cuda_memory_layout::unplaced_arena_array::UnplacedArenaArray;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
@@ -24,7 +24,7 @@ const GRAPH_POOL_BYTES: u64 = 0;
 pub struct ReservedCudaBackend {
     pub kernels: CudaKernels,
     pub arena: CudaDeviceAllocation,
-    pub fixed_layout: CudaMemoryLayout<ArenaUnit>,
+    pub fixed_layout: CudaMemoryLayout<UnplacedArenaArray>,
     pub step_capacity: CudaStepCapacity,
     pub profile: BackendProfile,
 }
@@ -55,7 +55,7 @@ impl ReservedCudaBackend {
                             })
                     })
                     .and_then(|arena| {
-                        CudaMemoryLayout::fixed(
+                        CudaMemoryLayout::of_fixed_part(
                             decoder_layout,
                             step_capacity,
                             TOKENS_PER_KV_PAGE,
@@ -63,19 +63,19 @@ impl ReservedCudaBackend {
                         )
                         .map_err(CudaBackendError::DeviceMemoryNotLaidOut)
                         .and_then(|fixed_layout| {
-                            NonZeroU64::new(fixed_layout.kv_page_byte_count)
-                                .ok_or(CudaBackendError::KvPageWithoutBytes)
+                            NonZeroU64::new(fixed_layout.bytes_per_kv_page)
+                                .ok_or(CudaBackendError::DecoderWithoutFullAttentionLayers)
                                 .map(|bytes_per_kv_page| Self {
                                     profile: BackendProfile {
                                         tokens_per_kv_page,
                                         step_token_budget: NonZeroU64::from(STEP_TOKEN_BUDGET),
                                         state_slot_count: u64::from(MAX_BATCH_ROWS.get()),
                                         memory_footprint: BackendMemoryFootprint {
-                                            fixed_bytes: fixed_layout.fixed_byte_count,
+                                            weights_and_workspace_bytes: fixed_layout
+                                                .fixed_byte_count,
                                             graph_pool_bytes: GRAPH_POOL_BYTES,
                                             bytes_per_kv_page,
-                                            bytes_per_state_slot: fixed_layout
-                                                .state_slot_byte_count,
+                                            bytes_per_state_slot: fixed_layout.bytes_per_state_slot,
                                         },
                                     },
                                     kernels,

@@ -8,7 +8,7 @@ fn plan_larger_than_the_reserved_memory_is_rejected() {
     assert!(matches!(
         tiny_cuda_backend(&tiny_cuda_qwen3_5_architecture(), 8_000_000, 3),
         Err(TinyCudaBackendError::BackendNotLoaded(
-            CudaBackendError::MemoryPastReservation { .. }
+            CudaBackendError::LaidOutMemoryExceedsReservation { .. }
         ))
     ));
 }

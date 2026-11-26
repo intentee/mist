@@ -31,8 +31,8 @@ fn cache_fragments_hold_the_architecture_bytes_per_kv_page_and_state_slot() {
         [
             byte_count(layout.checked_kv_page_fragments(2).unwrap()),
             byte_count(layout.checked_state_slot_fragments(1).unwrap()),
-            layout.kv_page_byte_count,
-            layout.state_slot_byte_count,
+            layout.bytes_per_kv_page,
+            layout.bytes_per_state_slot,
             layout.end_device_pointer - 1024 - layout.fixed_byte_count,
         ],
         [

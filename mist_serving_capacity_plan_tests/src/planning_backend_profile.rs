@@ -25,7 +25,7 @@ pub fn planning_backend_profile(
             step_token_budget: NonZeroU64::MIN.saturating_add(63),
             state_slot_count,
             memory_footprint: BackendMemoryFootprint {
-                fixed_bytes: weight_bytes.saturating_add(1_073_741_824),
+                weights_and_workspace_bytes: weight_bytes.saturating_add(1_073_741_824),
                 graph_pool_bytes: 536_870_912,
                 bytes_per_kv_page,
                 bytes_per_state_slot,

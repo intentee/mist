@@ -4,7 +4,6 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
 
 use crate::arena_array::ArenaArray;
-use crate::arena_unit::ArenaUnit;
 use crate::cache_layout_builder::CacheLayoutBuilder;
 use crate::cuda_attention_regions::CudaAttentionRegions;
 use crate::cuda_cache_capacity::CudaCacheCapacity;
@@ -23,6 +22,7 @@ use crate::cuda_step_capacity::CudaStepCapacity;
 use crate::cuda_step_workspace_regions::CudaStepWorkspaceRegions;
 use crate::finished_memory_layout::FinishedMemoryLayout;
 use crate::memory_layout_builder::MemoryLayoutBuilder;
+use crate::unplaced_arena_array::UnplacedArenaArray;
 use crate::weight_upload::WeightUpload;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -35,16 +35,16 @@ pub struct CudaMemoryLayout<TCacheArray = ArenaArray> {
     pub weight_uploads: Vec<WeightUpload>,
     pub workspace: CudaStepWorkspaceRegions,
     pub fixed_byte_count: u64,
-    pub kv_page_byte_count: u64,
-    pub state_slot_byte_count: u64,
+    pub bytes_per_kv_page: u64,
+    pub bytes_per_state_slot: u64,
     pub end_device_pointer: u64,
 }
 
-impl CudaMemoryLayout<ArenaUnit> {
+impl CudaMemoryLayout<UnplacedArenaArray> {
     /// # Errors
     ///
     /// Returns the [`CudaMemoryLayoutError`] of a decoder whose widths disagree with its heads, or whose regions overflow.
-    pub fn fixed(
+    pub fn of_fixed_part(
         decoder_layout: &DecoderLayout,
         step_capacity: CudaStepCapacity,
         tokens_per_kv_page: NonZeroU32,
@@ -74,8 +74,8 @@ impl CudaMemoryLayout<ArenaUnit> {
             |FinishedMemoryLayout {
                  weight_uploads,
                  fixed_end_device_pointer,
-                 kv_page_byte_count,
-                 state_slot_byte_count,
+                 bytes_per_kv_page,
+                 bytes_per_state_slot,
              }| Self {
                 embedding: embedding_regions,
                 attention: attention_regions,
@@ -85,8 +85,8 @@ impl CudaMemoryLayout<ArenaUnit> {
                 weight_uploads,
                 workspace,
                 fixed_byte_count: fixed_end_device_pointer.saturating_sub(base_device_pointer),
-                kv_page_byte_count,
-                state_slot_byte_count,
+                bytes_per_kv_page,
+                bytes_per_state_slot,
                 end_device_pointer: fixed_end_device_pointer,
             },
         )
@@ -108,8 +108,8 @@ impl CudaMemoryLayout<ArenaUnit> {
             weight_uploads,
             workspace,
             fixed_byte_count,
-            kv_page_byte_count,
-            state_slot_byte_count,
+            bytes_per_kv_page,
+            bytes_per_state_slot,
             end_device_pointer,
         } = self;
         let mut cache_builder = CacheLayoutBuilder::starting_at(end_device_pointer, cache_capacity);
@@ -126,8 +126,8 @@ impl CudaMemoryLayout<ArenaUnit> {
                 weight_uploads,
                 workspace,
                 fixed_byte_count,
-                kv_page_byte_count,
-                state_slot_byte_count,
+                bytes_per_kv_page,
+                bytes_per_state_slot,
                 end_device_pointer,
             })
     }
@@ -144,7 +144,7 @@ impl CudaMemoryLayout {
         cache_capacity: CudaCacheCapacity,
         base_device_pointer: u64,
     ) -> Result<Self, CudaMemoryLayoutError> {
-        CudaMemoryLayout::fixed(
+        CudaMemoryLayout::of_fixed_part(
             decoder_layout,
             step_capacity,
             tokens_per_kv_page,

@@ -1067,7 +1067,7 @@ where
             generated_tokens,
             grammar_captures,
             finish_reason,
-            validated_output,
+            validation_outcome,
         } = self
             .generation_gateway
             .generate(specification)
@@ -1076,7 +1076,7 @@ where
         let generation_id_text = generation_id.arrival_index.to_string();
 
         self.generation_gateway
-            .decode_output(&generated_tokens, finish_reason, validated_output)
+            .decode_output(&generated_tokens, finish_reason, validation_outcome)
             .map_err(OpenAiApiError::Generation)
             .and_then(|decoded_tokens| {
                 Self::split_chat_output(chat_output_splitter, &generated_tokens, decoded_tokens)
@@ -1153,7 +1153,7 @@ where
             generation_id,
             generated_tokens,
             finish_reason,
-            validated_output,
+            validation_outcome,
             ..
         } = self
             .generation_gateway
@@ -1162,7 +1162,7 @@ where
             .map_err(OpenAiApiError::Generation)?;
 
         self.generation_gateway
-            .decode_output(&generated_tokens, finish_reason, validated_output)
+            .decode_output(&generated_tokens, finish_reason, validation_outcome)
             .map_err(OpenAiApiError::Generation)
             .and_then(|decoded_tokens| {
                 decoded_tokens

@@ -3,7 +3,7 @@ use mist_inference_engine::generated_token::GeneratedToken;
 use mist_inference_engine::generation_id::GenerationId;
 use mist_token_constraint::grammar_capture::GrammarCapture;
 
-use crate::validated_output::ValidatedOutput;
+use crate::validation_outcome::ValidationOutcome;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompletedGeneration {
@@ -11,5 +11,5 @@ pub struct CompletedGeneration {
     pub generated_tokens: Vec<GeneratedToken>,
     pub grammar_captures: Vec<GrammarCapture>,
     pub finish_reason: FinishReason,
-    pub validated_output: ValidatedOutput,
+    pub validation_outcome: ValidationOutcome,
 }

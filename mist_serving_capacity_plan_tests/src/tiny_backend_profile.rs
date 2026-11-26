@@ -10,7 +10,7 @@ pub const fn tiny_backend_profile() -> BackendProfile {
         step_token_budget: NonZeroU64::MIN.saturating_add(1),
         state_slot_count: 2,
         memory_footprint: BackendMemoryFootprint {
-            fixed_bytes: 0,
+            weights_and_workspace_bytes: 0,
             graph_pool_bytes: 0,
             bytes_per_kv_page: NonZeroU64::MIN,
             bytes_per_state_slot: 1,

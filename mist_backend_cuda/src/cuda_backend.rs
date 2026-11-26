@@ -87,7 +87,7 @@ impl CudaBackend {
                             .and_then(|reserved_byte_count| {
                                 (laid_out_byte_count <= reserved_byte_count)
                                     .then_some(memory)
-                                    .ok_or(CudaBackendError::MemoryPastReservation {
+                                    .ok_or(CudaBackendError::LaidOutMemoryExceedsReservation {
                                         laid_out_byte_count,
                                         reserved_byte_count,
                                     })

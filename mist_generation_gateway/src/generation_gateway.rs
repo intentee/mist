@@ -29,7 +29,7 @@ use crate::output_format::OutputFormat;
 use crate::output_validation::OutputValidation;
 use crate::prepared_generation::PreparedGeneration;
 use crate::token_sampling::TokenSampling;
-use crate::validated_output::ValidatedOutput;
+use crate::validation_outcome::ValidationOutcome;
 
 type GatewayError<TBackend, TCompiler> = GenerationGatewayError<
     TBackend,
@@ -60,14 +60,14 @@ where
         &self,
         generated_tokens: &[GeneratedToken],
         finish_reason: FinishReason,
-        validated_output: ValidatedOutput,
+        validation_outcome: ValidationOutcome,
     ) -> Result<Vec<DecodedToken>, GatewayError<TBackend, TCompiler>> {
-        match validated_output {
-            ValidatedOutput::JsonSchema { text_pieces } => Ok(text_pieces
+        match validation_outcome {
+            ValidationOutcome::JsonSchemaValidated { text_pieces } => Ok(text_pieces
                 .into_iter()
                 .map(|completed_text| DecodedToken::Text { completed_text })
                 .collect()),
-            ValidatedOutput::Unvalidated => self.decoded_tokens(
+            ValidationOutcome::NotValidated => self.decoded_tokens(
                 generated_tokens,
                 finish_reason,
                 IncrementalTextDecoder::push_token_id,
@@ -114,12 +114,12 @@ where
             .await
             .and_then(|finish_reason| {
                 self.validate_output(&generated_tokens, finish_reason, &output_validation)
-                    .map(|validated_output| CompletedGeneration {
+                    .map(|validation_outcome| CompletedGeneration {
                         generation_id,
                         generated_tokens,
                         grammar_captures,
                         finish_reason,
-                        validated_output,
+                        validation_outcome,
                     })
             })
     }
@@ -261,7 +261,7 @@ where
         generated_tokens: &[GeneratedToken],
         finish_reason: FinishReason,
         output_validation: &OutputValidation,
-    ) -> Result<ValidatedOutput, GatewayError<TBackend, TCompiler>> {
+    ) -> Result<ValidationOutcome, GatewayError<TBackend, TCompiler>> {
         match output_validation {
             OutputValidation::JsonSchema { validator } => self
                 .decoded_tokens(
@@ -273,9 +273,9 @@ where
                     validator
                         .validate(&text_pieces.concat())
                         .map_err(GenerationGatewayError::OutputViolatesJsonSchema)
-                        .map(|()| ValidatedOutput::JsonSchema { text_pieces })
+                        .map(|()| ValidationOutcome::JsonSchemaValidated { text_pieces })
                 }),
-            OutputValidation::Unvalidated => Ok(ValidatedOutput::Unvalidated),
+            OutputValidation::Unvalidated => Ok(ValidationOutcome::NotValidated),
         }
     }
 

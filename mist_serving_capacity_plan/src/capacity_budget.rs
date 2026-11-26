@@ -25,18 +25,18 @@ impl CapacityBudget {
         let served_model_id = variant.served_model_id();
         let memory_budget_bytes = device.memory_budget_bytes();
         let BackendMemoryFootprint {
-            fixed_bytes,
+            weights_and_workspace_bytes,
             graph_pool_bytes,
             ..
         } = memory_footprint;
 
-        fixed_bytes
+        weights_and_workspace_bytes
             .checked_add(graph_pool_bytes)
             .and_then(|fixed_costs| memory_budget_bytes.checked_sub(fixed_costs))
             .ok_or(CapacityPlanError::FixedCostsExceedBudget {
                 served_model_id,
                 memory_budget_bytes,
-                fixed_bytes,
+                weights_and_workspace_bytes,
                 graph_pool_bytes,
             })
             .map(|remaining_bytes| Self {

@@ -23,7 +23,6 @@ use mist_decoder_layout::rms_norm_layout::RmsNormLayout;
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
 
 use crate::arena_cursor::ArenaCursor;
-use crate::arena_unit::ArenaUnit;
 use crate::cuda_attention_regions::CudaAttentionRegions;
 use crate::cuda_attention_weight_regions::CudaAttentionWeightRegions;
 use crate::cuda_attention_workspace_regions::CudaAttentionWorkspaceRegions;
@@ -54,6 +53,7 @@ use crate::delta_net_widths::DeltaNetWidths;
 use crate::device_weight_format::DeviceWeightFormat;
 use crate::finished_memory_layout::FinishedMemoryLayout;
 use crate::row_range::RowRange;
+use crate::unplaced_arena_array::UnplacedArenaArray;
 use crate::weight_upload::WeightUpload;
 use crate::weight_upload_source::WeightUploadSource;
 
@@ -67,8 +67,8 @@ pub struct MemoryLayoutBuilder {
     weight_uploads: Vec<WeightUpload>,
     widest_low_rank: u32,
     widest_intermediate_width: u32,
-    kv_page_byte_count: u64,
-    state_slot_byte_count: u64,
+    bytes_per_kv_page: u64,
+    bytes_per_state_slot: u64,
 }
 
 impl MemoryLayoutBuilder {
@@ -79,8 +79,8 @@ impl MemoryLayoutBuilder {
             weight_uploads: Vec::new(),
             widest_low_rank: 0,
             widest_intermediate_width: 0,
-            kv_page_byte_count: 0,
-            state_slot_byte_count: 0,
+            bytes_per_kv_page: 0,
+            bytes_per_state_slot: 0,
         }
     }
 
@@ -127,8 +127,8 @@ impl MemoryLayoutBuilder {
         let Self {
             fixed_cursor,
             weight_uploads,
-            kv_page_byte_count,
-            state_slot_byte_count,
+            bytes_per_kv_page,
+            bytes_per_state_slot,
             ..
         } = self;
 
@@ -137,8 +137,8 @@ impl MemoryLayoutBuilder {
             .map(|fixed_end_device_pointer| FinishedMemoryLayout {
                 weight_uploads,
                 fixed_end_device_pointer,
-                kv_page_byte_count,
-                state_slot_byte_count,
+                bytes_per_kv_page,
+                bytes_per_state_slot,
             })
     }
 
@@ -148,7 +148,7 @@ impl MemoryLayoutBuilder {
         attention: &AttentionLayout,
         width: NonZeroU32,
         token_budget: u32,
-    ) -> CudaLayersRegions<ArenaUnit> {
+    ) -> CudaLayersRegions<UnplacedArenaArray> {
         let heads = &attention.heads;
         let key_value_units = self.key_value_units(attention);
 
@@ -270,10 +270,10 @@ impl MemoryLayoutBuilder {
 
     fn add_kv_page_units(
         &mut self,
-        CudaKeyValueRegions { keys, values }: CudaKeyValueRegions<ArenaUnit>,
+        CudaKeyValueRegions { keys, values }: CudaKeyValueRegions<UnplacedArenaArray>,
     ) {
-        self.kv_page_byte_count =
-            self.added_unit_byte_count(self.kv_page_byte_count, &[keys, values]);
+        self.bytes_per_kv_page =
+            self.added_unit_byte_count(self.bytes_per_kv_page, &[keys, values]);
     }
 
     fn add_state_slot_units(
@@ -283,10 +283,10 @@ impl MemoryLayoutBuilder {
             key_convolution,
             value_convolution,
             delta_rule,
-        }: CudaRecurrentStateRegions<ArenaUnit>,
+        }: CudaRecurrentStateRegions<UnplacedArenaArray>,
     ) {
-        self.state_slot_byte_count = self.added_unit_byte_count(
-            self.state_slot_byte_count,
+        self.bytes_per_state_slot = self.added_unit_byte_count(
+            self.bytes_per_state_slot,
             &[
                 query_convolution,
                 key_convolution,
@@ -296,13 +296,12 @@ impl MemoryLayoutBuilder {
         );
     }
 
-    fn added_unit_byte_count(&mut self, byte_count: u64, units: &[ArenaUnit]) -> u64 {
+    fn added_unit_byte_count(&mut self, byte_count: u64, units: &[UnplacedArenaArray]) -> u64 {
         let total = units.iter().try_fold(
             byte_count,
             |total,
-             &ArenaUnit {
-                 byte_count: unit_byte_count,
-                 ..
+             &UnplacedArenaArray {
+                 unit_byte_count, ..
              }| {
                 u64::try_from(unit_byte_count)
                     .ok()
@@ -377,6 +376,19 @@ impl MemoryLayoutBuilder {
         row_ranges: Vec<RowRange>,
     ) -> CudaDeviceRegion {
         self.tensor_rows(tensor_name, row_width, row_ranges, DeviceWeightFormat::Bf16)
+    }
+
+    fn checked_cache_element_byte_count(
+        &mut self,
+        declared_dtype: SafetensorsDtype,
+        stored_dtype: SafetensorsDtype,
+        declared_dtype_unsupported: CudaMemoryLayoutError,
+    ) -> usize {
+        if declared_dtype != stored_dtype {
+            self.fixed_cursor.reject(declared_dtype_unsupported);
+        }
+
+        stored_dtype.element_byte_count()
     }
 
     fn delta_net_weight_regions(
@@ -509,10 +521,10 @@ impl MemoryLayoutBuilder {
         &mut self,
         HybridLayersLayout { delta_net, layers }: &HybridLayersLayout,
         attention_heads: &AttentionHeadsLayout,
-        key_value_units: CudaKeyValueRegions<ArenaUnit>,
+        key_value_units: CudaKeyValueRegions<UnplacedArenaArray>,
         width: NonZeroU32,
         token_budget: u32,
-    ) -> CudaHybridLayersRegions<ArenaUnit> {
+    ) -> CudaHybridLayersRegions<UnplacedArenaArray> {
         let DeltaNetLayout {
             heads:
                 delta_rule_heads @ DeltaRuleHeadsLayout {
@@ -526,18 +538,20 @@ impl MemoryLayoutBuilder {
             delta_rule_state_dtype,
             ..
         } = delta_net;
-        let convolution_state_element_byte_count = self.stored_cache_element_byte_count(
+        let convolution_state_element_byte_count = self.checked_cache_element_byte_count(
             *convolution_state_dtype,
             STORED_RECURRENT_STATE_DTYPE,
             CudaMemoryLayoutError::ConvolutionStateDtypeUnsupported {
                 declared_dtype: *convolution_state_dtype,
+                stored_dtype: STORED_RECURRENT_STATE_DTYPE,
             },
         );
-        let delta_rule_state_element_byte_count = self.stored_cache_element_byte_count(
+        let delta_rule_state_element_byte_count = self.checked_cache_element_byte_count(
             *delta_rule_state_dtype,
             STORED_RECURRENT_STATE_DTYPE,
             CudaMemoryLayoutError::DeltaRuleStateDtypeUnsupported {
                 declared_dtype: *delta_rule_state_dtype,
+                stored_dtype: STORED_RECURRENT_STATE_DTYPE,
             },
         );
         let widths = DeltaNetWidths {
@@ -553,18 +567,18 @@ impl MemoryLayoutBuilder {
             ),
         };
         let history = convolution_kernel_size.get().saturating_sub(1);
-        let query_key_convolution = self.fixed_cursor.unit(
+        let query_key_convolution = self.fixed_cursor.unplaced_array(
             &[history, widths.query_key_width],
             convolution_state_element_byte_count,
         );
         let recurrent_state_units = CudaRecurrentStateRegions {
             query_convolution: query_key_convolution,
             key_convolution: query_key_convolution,
-            value_convolution: self.fixed_cursor.unit(
+            value_convolution: self.fixed_cursor.unplaced_array(
                 &[history, widths.value_width],
                 convolution_state_element_byte_count,
             ),
-            delta_rule: self.fixed_cursor.unit(
+            delta_rule: self.fixed_cursor.unplaced_array(
                 &[
                     value_head_count.get(),
                     query_key_head_dimension.get(),
@@ -627,15 +641,16 @@ impl MemoryLayoutBuilder {
             kv_cache_dtype,
             ..
         }: &AttentionLayout,
-    ) -> CudaKeyValueRegions<ArenaUnit> {
-        let element_byte_count = self.stored_cache_element_byte_count(
+    ) -> CudaKeyValueRegions<UnplacedArenaArray> {
+        let element_byte_count = self.checked_cache_element_byte_count(
             kv_cache_dtype,
             STORED_KV_CACHE_DTYPE,
             CudaMemoryLayoutError::KvCacheDtypeUnsupported {
                 declared_dtype: kv_cache_dtype,
+                stored_dtype: STORED_KV_CACHE_DTYPE,
             },
         );
-        let unit = self.fixed_cursor.unit(
+        let unit = self.fixed_cursor.unplaced_array(
             &[
                 self.tokens_per_kv_page.get(),
                 key_value_head_count.get(),
@@ -812,19 +827,6 @@ impl MemoryLayoutBuilder {
         });
 
         self.projection_pieces(query_projection, piece_row_ranges)
-    }
-
-    fn stored_cache_element_byte_count(
-        &mut self,
-        declared_dtype: SafetensorsDtype,
-        stored_dtype: SafetensorsDtype,
-        unsupported: CudaMemoryLayoutError,
-    ) -> usize {
-        if declared_dtype != stored_dtype {
-            self.fixed_cursor.reject(unsupported);
-        }
-
-        stored_dtype.element_byte_count()
     }
 
     fn tensor_rows(

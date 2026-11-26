@@ -8,4 +8,4 @@ mod output_validation;
 mod prepared_generation;
 pub mod streamed_token;
 pub mod token_sampling;
-pub mod validated_output;
+pub mod validation_outcome;

@@ -29,9 +29,9 @@ fn full_attention_cache_fragments_hold_the_architecture_bytes_per_kv_page_and_no
     assert_eq!(
         [
             byte_count(layout.checked_kv_page_fragments(2).unwrap()),
-            layout.kv_page_byte_count,
+            layout.bytes_per_kv_page,
             u64::try_from(layout.checked_state_slot_fragments(1).unwrap().len()).unwrap(),
-            layout.state_slot_byte_count,
+            layout.bytes_per_state_slot,
         ],
         [bytes_per_kv_page, bytes_per_kv_page, 0, 0]
     );

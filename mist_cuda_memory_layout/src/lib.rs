@@ -1,6 +1,5 @@
 pub mod arena_array;
 pub mod arena_cursor;
-pub mod arena_unit;
 mod cache_layout_builder;
 pub mod cuda_attention_regions;
 pub mod cuda_attention_weight_regions;
@@ -37,5 +36,6 @@ pub mod laid_out_region;
 mod memory_layout_builder;
 pub mod region_copy;
 pub mod row_range;
+pub mod unplaced_arena_array;
 pub mod weight_upload;
 pub mod weight_upload_source;

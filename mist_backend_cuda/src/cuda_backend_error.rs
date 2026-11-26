@@ -72,7 +72,7 @@ pub enum CudaBackendError {
         position: u32,
     },
     #[error("the KV pages of the decoder hold no bytes, because it has no attention layer")]
-    KvPageWithoutBytes,
+    DecoderWithoutFullAttentionLayers,
     #[error("the KV page table entries of a step do not fit usize")]
     PageTableEntryCapacityExceedsUsize(#[source] TryFromIntError),
     #[error("a KV page table does not fit 32 bits")]
@@ -89,7 +89,7 @@ pub enum CudaBackendError {
     #[error(
         "the memory laid out for the capacity plan takes {laid_out_byte_count} bytes, past the {reserved_byte_count} bytes reserved"
     )]
-    MemoryPastReservation {
+    LaidOutMemoryExceedsReservation {
         laid_out_byte_count: u64,
         reserved_byte_count: u64,
     },

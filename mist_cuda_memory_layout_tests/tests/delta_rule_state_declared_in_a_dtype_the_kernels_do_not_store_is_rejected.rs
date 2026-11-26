@@ -23,14 +23,15 @@ fn delta_rule_state_declared_in_a_dtype_the_kernels_do_not_store_is_rejected() {
     .unwrap();
 
     assert_eq!(
-        CudaMemoryLayout::fixed(
+        CudaMemoryLayout::of_fixed_part(
             &decoder_layout,
             tiny_step_capacity(),
             tiny_tokens_per_kv_page(),
             0
         ),
         Err(CudaMemoryLayoutError::DeltaRuleStateDtypeUnsupported {
-            declared_dtype: SafetensorsDtype::Bf16
+            declared_dtype: SafetensorsDtype::Bf16,
+            stored_dtype: SafetensorsDtype::F32,
         })
     );
 }

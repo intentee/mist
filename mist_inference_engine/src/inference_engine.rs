@@ -30,7 +30,7 @@ use crate::pending_sequence::PendingSequence;
 use crate::sequence_advance::SequenceAdvance;
 use crate::sequence_step_commit::SequenceStepCommit;
 use crate::sequence_step_plan::SequenceStepPlan;
-use crate::step_assignment::StepAssignment;
+use crate::step_participation::StepParticipation;
 
 pub struct InferenceEngine<TBackend: Backend, TTokenConstraint: TokenConstraint> {
     backend: TBackend,
@@ -150,26 +150,26 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             .iter()
             .zip(token_counts)
             .map(|(admitted_sequence, token_count)| match token_count {
-                0 => Ok(StepAssignment::Idle),
+                0 => Ok(StepParticipation::Idle),
                 _ => admitted_sequence
                     .plan_step(token_count, state_snapshot_interval_tokens, kv_memory)
-                    .map(StepAssignment::Scheduled),
+                    .map(StepParticipation::Scheduled),
             })
-            .collect::<Result<Vec<StepAssignment<SequenceStepPlan>>, _>>()
+            .collect::<Result<Vec<StepParticipation<SequenceStepPlan>>, _>>()
             .map_err(InferenceEngineError::SequencePositionExceedsU32)
             .and_then(|planned_assignments| {
                 let mut sequences = Vec::new();
-                let assignments: Vec<StepAssignment<SequenceStepCommit>> = planned_assignments
+                let assignments: Vec<StepParticipation<SequenceStepCommit>> = planned_assignments
                     .into_iter()
                     .map(|planned_assignment| match planned_assignment {
-                        StepAssignment::Idle => StepAssignment::Idle,
-                        StepAssignment::Scheduled(SequenceStepPlan {
+                        StepParticipation::Idle => StepParticipation::Idle,
+                        StepParticipation::Scheduled(SequenceStepPlan {
                             scheduled_sequence,
                             commit,
                         }) => {
                             sequences.push(scheduled_sequence);
 
-                            StepAssignment::Scheduled(commit)
+                            StepParticipation::Scheduled(commit)
                         }
                     })
                     .collect();
@@ -315,7 +315,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 
     fn advance_sequences(
         &mut self,
-        assignments: Vec<StepAssignment<SequenceStepCommit>>,
+        assignments: Vec<StepParticipation<SequenceStepCommit>>,
         BackendStepOutput { sequences }: BackendStepOutput,
     ) -> Vec<EngineEvent<TTokenConstraint::Error>> {
         let mut events = Vec::new();
@@ -328,8 +328,8 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             .into_iter()
             .zip(assignments)
             .filter_map(|(admitted_sequence, assignment)| match assignment {
-                StepAssignment::Idle => Some(admitted_sequence),
-                StepAssignment::Scheduled(commit) => {
+                StepParticipation::Idle => Some(admitted_sequence),
+                StepParticipation::Scheduled(commit) => {
                     output_rows.next().and_then(|sequence_output_rows| {
                         match admitted_sequence.advance(
                             commit,
