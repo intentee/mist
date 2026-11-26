@@ -1,4 +1,6 @@
+use mist_decision_kev::kev_backbone_layout::KevBackboneLayout;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
+use mist_lora_adapter::lora_adapter_tensor_schemas::LoraAdapterTensorSchemas;
 use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
 use mist_model_trials_macros::model_trial;
 use mist_model_variant::model_variant::ModelVariant;
@@ -101,13 +103,16 @@ fn published_kev_adapter_validates_against_its_layout(
     provisioned_checkpoint: &ProvisionedCheckpoint,
 ) {
     let kev = Kev0_8b::default();
-    let lora_adapter_layout = kev.lora_layout.lora_adapter_layout(&kev.architecture);
+    let kev_backbone_layout = KevBackboneLayout::new(&kev.architecture, &kev.lora_layout);
 
-    assert!(lora_adapter_layout.is_ok(), "{lora_adapter_layout:?}");
+    assert!(kev_backbone_layout.is_ok(), "{kev_backbone_layout:?}");
 
-    if let Ok(layout) = &lora_adapter_layout {
+    if let Ok(KevBackboneLayout { decoder_layout }) = &kev_backbone_layout {
         assert_validated_tensor_count(
-            layout,
+            &LoraAdapterTensorSchemas {
+                adapted_decoder_layout: decoder_layout,
+                dtype: kev.lora_layout.dtype,
+            },
             provisioned_checkpoint,
             CheckpointFileRole::LoraAdapterShard,
             372,

@@ -1,6 +1,4 @@
-use std::num::NonZeroU16;
 use std::num::NonZeroU32;
-use std::num::NonZeroUsize;
 
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::device_weight_format::DeviceWeightFormat;
@@ -8,28 +6,26 @@ use mist_cuda_memory_layout::row_range::RowRange;
 use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
 use mist_cuda_memory_layout_tests::tensor_row_sources::tensor_row_sources;
 use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
-use mist_cuda_memory_layout_tests::tiny_qwen3_5_decoder_layout::tiny_qwen3_5_decoder_layout;
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
+use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
-use mist_lora_adapter::lora_target::LoraTarget;
+use mist_model_architecture_qwen3_5::qwen3_5_layer_tensor::Qwen3_5LayerTensor;
+use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
 
 #[test]
 fn low_rank_adapted_projection_uploads_its_down_factor_once_and_its_up_factor_per_piece() {
-    let adapted_layout = LoraAdapterLayout {
-        rank: NonZeroU16::MIN.saturating_add(1),
-        alpha: 4.0,
-        dtype: &F32Dtype,
-        targets: vec![LoraTarget {
-            adapter_module_name: "layers.0.linear_attn.in_proj_qkv".to_owned(),
-            base_tensor_name: "model.language_model.layers.0.linear_attn.in_proj_qkv.weight"
-                .to_owned(),
-            input_features: NonZeroUsize::new(8).unwrap(),
-            output_features: NonZeroUsize::new(16).unwrap(),
-        }],
-    }
-    .adapted_decoder_layout(tiny_qwen3_5_decoder_layout().unwrap())
-    .unwrap();
+    let lora_adapter_layout =
+        LoraAdapterLayout::new(NonZeroU32::MIN.saturating_add(1), 4.0, &F32Dtype);
+    let adapted_layout = tiny_qwen3_5_architecture()
+        .checked_decoder_layout_with_adaptations(&|layer_index, tensor| {
+            if layer_index == 0 && tensor == Qwen3_5LayerTensor::LinearAttnInProjQkv {
+                lora_adapter_layout.adaptation_of_module("layers.0.linear_attn.in_proj_qkv")
+            } else {
+                ProjectionAdaptation::Unadapted
+            }
+        })
+        .unwrap();
     let layout = CudaMemoryLayout::new(
         &adapted_layout,
         tiny_step_capacity(),

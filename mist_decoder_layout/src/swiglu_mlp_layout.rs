@@ -9,16 +9,7 @@ pub struct SwigluMlpLayout {
 
 impl SwigluMlpLayout {
     #[must_use]
-    pub fn map_projections(
-        self,
-        map_projection: &mut impl FnMut(ProjectionLayout) -> ProjectionLayout,
-    ) -> Self {
-        let Self { gate, up, down } = self;
-
-        Self {
-            gate: map_projection(gate),
-            up: map_projection(up),
-            down: map_projection(down),
-        }
+    pub fn projections(&self) -> Vec<&ProjectionLayout> {
+        vec![&self.gate, &self.up, &self.down]
     }
 }

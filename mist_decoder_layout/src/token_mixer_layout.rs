@@ -11,20 +11,10 @@ pub enum TokenMixerLayout {
 
 impl TokenMixerLayout {
     #[must_use]
-    pub fn map_projections(
-        self,
-        map_projection: &mut impl FnMut(ProjectionLayout) -> ProjectionLayout,
-    ) -> Self {
+    pub fn projections(&self) -> Vec<&ProjectionLayout> {
         match self {
-            Self::FullAttention(layout) => {
-                Self::FullAttention(layout.map_projections(map_projection))
-            }
-            Self::GatedDeltaNet(layout) => {
-                Self::GatedDeltaNet(layout.map_projections(map_projection))
-            }
-            Self::GatedFullAttention(layout) => {
-                Self::GatedFullAttention(layout.map_projections(map_projection))
-            }
+            Self::FullAttention(layout) | Self::GatedFullAttention(layout) => layout.projections(),
+            Self::GatedDeltaNet(layout) => layout.projections(),
         }
     }
 }

@@ -13,12 +13,9 @@ mist_affine_map = { workspace = true }
 mist_decision = { workspace = true }
 mist_decision_rows = { workspace = true }
 mist_decoder_layout = { workspace = true }
-mist_dtype = { workspace = true }
 mist_lora_adapter = { workspace = true }
-mist_model_architecture = { workspace = true }
 mist_model_architecture_qwen3_5 = { workspace = true }
 mist_model_variant = { workspace = true }
-mist_tensor_schema = { workspace = true }
 mist_tokenizer = { workspace = true }
 mist_torch_checkpoint = { workspace = true }
 mist_vector_operations = { workspace = true }

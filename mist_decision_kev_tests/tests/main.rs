@@ -1,6 +1,5 @@
 #![cfg(test)]
 
-mod adapter_targets_of_a_zero_width_projection_are_not_derivable;
 mod answers_need_one_row_output_per_question;
 mod decision_request_without_questions_is_rejected;
 mod head_checkpoint_entry_given_twice_is_rejected;
@@ -16,6 +15,7 @@ mod head_tensor_that_is_not_a_tensor_is_rejected;
 mod head_that_is_not_a_built_module_is_rejected;
 mod kev_adapter_targets_every_projection_of_every_layer;
 mod kev_backbone_layout_adapts_every_projection_of_the_published_backbone;
+mod kev_backbone_with_a_zero_width_projection_is_not_laid_out;
 mod kev_prompt_lays_out_the_options_of_every_question_kind;
 mod non_finite_hidden_state_fails_the_answer;
 mod pointer_head_scores_options_by_their_key_against_the_decision_query;

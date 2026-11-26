@@ -42,6 +42,7 @@ mist_http_test_client = { workspace = true, optional = true }
 mist_huggingface_checkpoint_pin = { workspace = true }
 mist_huggingface_download = { workspace = true }
 mist_huggingface_hub_client = { workspace = true }
+mist_lora_adapter = { workspace = true }
 mist_model_trials_macros = { workspace = true }
 mist_model_variant = { workspace = true }
 mist_model_variant_clef_flash = { workspace = true }

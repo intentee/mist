@@ -13,22 +13,11 @@ pub struct DecoderLayerLayout {
 
 impl DecoderLayerLayout {
     #[must_use]
-    pub fn map_projections(
-        self,
-        map_projection: &mut impl FnMut(ProjectionLayout) -> ProjectionLayout,
-    ) -> Self {
-        let Self {
-            input_norm,
-            token_mixer,
-            post_attention_norm,
-            mlp,
-        } = self;
+    pub fn projections(&self) -> Vec<&ProjectionLayout> {
+        let mut projections = self.token_mixer.projections();
 
-        Self {
-            input_norm,
-            token_mixer: token_mixer.map_projections(map_projection),
-            post_attention_norm,
-            mlp: mlp.map_projections(map_projection),
-        }
+        projections.extend(self.mlp.projections());
+
+        projections
     }
 }

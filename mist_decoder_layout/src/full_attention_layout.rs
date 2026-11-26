@@ -13,26 +13,12 @@ pub struct FullAttentionLayout {
 
 impl FullAttentionLayout {
     #[must_use]
-    pub fn map_projections(
-        self,
-        map_projection: &mut impl FnMut(ProjectionLayout) -> ProjectionLayout,
-    ) -> Self {
-        let Self {
-            query_projection,
-            key_projection,
-            value_projection,
-            output_projection,
-            query_norm,
-            key_norm,
-        } = self;
-
-        Self {
-            query_projection: map_projection(query_projection),
-            key_projection: map_projection(key_projection),
-            value_projection: map_projection(value_projection),
-            output_projection: map_projection(output_projection),
-            query_norm,
-            key_norm,
-        }
+    pub fn projections(&self) -> Vec<&ProjectionLayout> {
+        vec![
+            &self.query_projection,
+            &self.key_projection,
+            &self.value_projection,
+            &self.output_projection,
+        ]
     }
 }

@@ -15,6 +15,7 @@ mist_decision = { workspace = true }
 mist_decision_kev = { workspace = true }
 mist_dtype_f32 = { workspace = true }
 mist_engine_driver_tests = { workspace = true }
+mist_lora_adapter = { workspace = true }
 mist_model_architecture_qwen3_5_tests = { workspace = true }
 mist_reference_model_qwen3_5 = { workspace = true }
 mist_safetensors_checkpoint_tests = { workspace = true }
@@ -30,9 +31,9 @@ thiserror = { workspace = true }
 mist_decoder_layout = { workspace = true }
 mist_decision_rows = { workspace = true }
 mist_decision_tests = { workspace = true }
-mist_lora_adapter = { workspace = true }
 mist_model_architecture_qwen3_5 = { workspace = true }
 mist_model_variant_kev_0_8b = { workspace = true }
+mist_tensor_schema = { workspace = true }
 mist_torch_checkpoint = { workspace = true }
 
 [[test]]

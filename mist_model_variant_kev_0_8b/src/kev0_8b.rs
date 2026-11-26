@@ -1,13 +1,14 @@
 use std::num::NonZeroU16;
+use std::num::NonZeroU32;
 use std::num::NonZeroUsize;
 
-use mist_decision_kev::kev_lora_layout::KevLoraLayout;
 use mist_decision_kev::kev_model_variant::KevModelVariant;
 use mist_decision_kev::kev_pointer_head_layout::KevPointerHeadLayout;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
+use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_variant::model_variant::ModelVariant;
@@ -19,7 +20,7 @@ pub struct Kev0_8b {
     pub base_checkpoint_pin: HuggingFaceCheckpointPin,
     pub kev_checkpoint_pin: HuggingFaceCheckpointPin,
     pub architecture: Qwen3_5Architecture,
-    pub lora_layout: KevLoraLayout,
+    pub lora_layout: LoraAdapterLayout,
     pub pointer_head_layout: KevPointerHeadLayout,
     pub max_option_count: usize,
 }
@@ -57,11 +58,11 @@ impl Default for Kev0_8b {
                 ],
             },
             architecture: Qwen3_5_0_8b::default().architecture,
-            lora_layout: KevLoraLayout {
-                rank: NonZeroU16::MIN.saturating_add(15),
-                alpha: 32.0,
-                dtype: &F32Dtype,
-            },
+            lora_layout: LoraAdapterLayout::new(
+                NonZeroU32::MIN.saturating_add(15),
+                32.0,
+                &F32Dtype,
+            ),
             pointer_head_layout: KevPointerHeadLayout {
                 record_directory: "head",
                 hidden_dimension: NonZeroUsize::MIN.saturating_add(1023),
@@ -92,7 +93,7 @@ impl KevModelVariant for Kev0_8b {
         &self.architecture
     }
 
-    fn lora_layout(&self) -> &KevLoraLayout {
+    fn lora_layout(&self) -> &LoraAdapterLayout {
         &self.lora_layout
     }
 

@@ -16,27 +16,10 @@ pub struct DecoderLayout {
 
 impl DecoderLayout {
     #[must_use]
-    pub fn map_projections(
-        self,
-        map_projection: &mut impl FnMut(ProjectionLayout) -> ProjectionLayout,
-    ) -> Self {
-        let Self {
-            embedding,
-            attention,
-            layers,
-            final_norm,
-            lm_head,
-        } = self;
-
-        Self {
-            embedding,
-            attention,
-            layers: layers
-                .into_iter()
-                .map(|layer| layer.map_projections(map_projection))
-                .collect(),
-            final_norm,
-            lm_head,
-        }
+    pub fn projections(&self) -> Vec<&ProjectionLayout> {
+        self.layers
+            .iter()
+            .flat_map(DecoderLayerLayout::projections)
+            .collect()
     }
 }

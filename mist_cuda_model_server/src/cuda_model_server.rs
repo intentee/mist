@@ -17,6 +17,7 @@ use mist_decision_kev::kev_decision_codec::KevDecisionCodec;
 use mist_decision_kev::kev_model_variant::KevModelVariant;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
+use mist_lora_adapter::lora_adapter_tensor_schemas::LoraAdapterTensorSchemas;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_server::mist_server::MistServer;
 use mist_supported_models::supported_model::SupportedModel;
@@ -98,15 +99,20 @@ impl CudaModelServer<'_> {
             }
             SupportedModel::Kev(variant) => {
                 future::ready(
-                    KevBackboneLayout::of_variant(variant.as_ref())
+                    KevBackboneLayout::new(variant.backbone_architecture(), variant.lora_layout())
                         .map_err(CudaModelServerError::KevBackboneNotLaidOut),
                 )
-                .and_then(|kev_backbone_layout| async move {
+                .and_then(|KevBackboneLayout { decoder_layout }| async move {
+                    let lora_adapter_tensor_schemas = LoraAdapterTensorSchemas {
+                        adapted_decoder_layout: &decoder_layout,
+                        dtype: variant.lora_layout().dtype,
+                    };
+
                     future::ready(Self::kev_decision_server(
                         variant.as_ref(),
                         device_profile,
                         &checkpoint_file_paths,
-                        &kev_backbone_layout,
+                        &lora_adapter_tensor_schemas,
                     ))
                     .and_then(|decision_server| decision_server.start(kernels))
                     .await
@@ -192,10 +198,7 @@ impl CudaModelServer<'_> {
         variant: &'variant dyn KevModelVariant,
         device_profile: &'variant dyn DeviceProfile,
         checkpoint_file_paths: &CheckpointFilePaths,
-        KevBackboneLayout {
-            lora_adapter_layout,
-            decoder_layout,
-        }: &'variant KevBackboneLayout,
+        lora_adapter_tensor_schemas: &'variant LoraAdapterTensorSchemas<'variant>,
     ) -> Result<CudaDecisionServer<'variant, KevDecisionCodec>, CudaModelServerError> {
         EngineCheckpointFiles::of_checkpoint_file_paths(checkpoint_file_paths).and_then(
             |EngineCheckpointFiles {
@@ -219,14 +222,16 @@ impl CudaModelServer<'_> {
                                 device_profile,
                                 model_weights: CudaModelWeights {
                                     architecture: variant.backbone_architecture(),
-                                    decoder_layout: decoder_layout.clone(),
+                                    decoder_layout: lora_adapter_tensor_schemas
+                                        .adapted_decoder_layout
+                                        .clone(),
                                     checkpoints: vec![
                                         CudaWeightCheckpoint {
                                             tensor_schemas: variant.backbone_architecture(),
                                             shard_paths: weight_shard_paths,
                                         },
                                         CudaWeightCheckpoint {
-                                            tensor_schemas: lora_adapter_layout,
+                                            tensor_schemas: lora_adapter_tensor_schemas,
                                             shard_paths: checkpoint_file_paths.paths_for_role(
                                                 CheckpointFileRole::LoraAdapterShard,
                                             ),

@@ -20,36 +20,13 @@ pub struct GatedDeltaNetLayout {
 
 impl GatedDeltaNetLayout {
     #[must_use]
-    pub fn map_projections(
-        self,
-        map_projection: &mut impl FnMut(ProjectionLayout) -> ProjectionLayout,
-    ) -> Self {
-        let Self {
-            query_key_value_projection,
-            output_gate_projection,
-            beta_projection,
-            decay_projection,
-            convolution_kernel,
-            a_log_tensor_name,
-            dt_bias_tensor_name,
-            output_norm,
-            output_projection,
-            heads,
-            l2_norm_epsilon,
-        } = self;
-
-        Self {
-            query_key_value_projection: map_projection(query_key_value_projection),
-            output_gate_projection: map_projection(output_gate_projection),
-            beta_projection: map_projection(beta_projection),
-            decay_projection: map_projection(decay_projection),
-            convolution_kernel,
-            a_log_tensor_name,
-            dt_bias_tensor_name,
-            output_norm,
-            output_projection: map_projection(output_projection),
-            heads,
-            l2_norm_epsilon,
-        }
+    pub fn projections(&self) -> Vec<&ProjectionLayout> {
+        vec![
+            &self.query_key_value_projection,
+            &self.output_gate_projection,
+            &self.beta_projection,
+            &self.decay_projection,
+            &self.output_projection,
+        ]
     }
 }

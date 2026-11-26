@@ -1,14 +1,17 @@
 use std::num::NonZeroU16;
+use std::num::NonZeroU32;
 use std::num::NonZeroUsize;
 use std::slice;
 
+use mist_decision_kev::kev_backbone_layout::KevBackboneLayout;
 use mist_decision_kev::kev_decision_codec::KevDecisionCodec;
-use mist_decision_kev::kev_lora_layout::KevLoraLayout;
 use mist_decision_kev::kev_pointer_head::KevPointerHead;
 use mist_decision_kev::kev_pointer_head_layout::KevPointerHeadLayout;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_engine_driver_tests::tiny_decision_engine::TinyDecisionEngine;
 use mist_engine_driver_tests::tiny_engine_driver_parts::TinyEngineDriverParts;
+use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
+use mist_lora_adapter::lora_adapter_tensor_schemas::LoraAdapterTensorSchemas;
 use mist_model_architecture_qwen3_5_tests::tiny_byte_level_qwen3_5_architecture::tiny_byte_level_qwen3_5_architecture;
 use mist_reference_model_qwen3_5::qwen3_5_reference_model::Qwen3_5ReferenceModel;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
@@ -28,13 +31,15 @@ use crate::written_kev_head::WrittenKevHead;
 /// Returns the [`TinyKevError`] of a tiny Kev model, head, tokenizer or engine that cannot be built.
 pub fn tiny_kev_decision_engine() -> Result<TinyDecisionEngine<KevDecisionCodec>, TinyKevError> {
     let architecture = tiny_byte_level_qwen3_5_architecture();
-    let lora_adapter_layout = KevLoraLayout {
-        rank: NonZeroU16::MIN.saturating_add(1),
-        alpha: 4.0,
-        dtype: &F32Dtype,
-    }
-    .lora_adapter_layout(&architecture)
+    let KevBackboneLayout { decoder_layout } = KevBackboneLayout::new(
+        &architecture,
+        &LoraAdapterLayout::new(NonZeroU32::MIN.saturating_add(1), 4.0, &F32Dtype),
+    )
     .map_err(TinyKevError::Kev)?;
+    let lora_adapter_tensor_schemas = LoraAdapterTensorSchemas {
+        adapted_decoder_layout: &decoder_layout,
+        dtype: &F32Dtype,
+    };
     let base_shard = WrittenShard::write(
         &SyntheticSafetensorsShard { seed: 1 }
             .generate_contents(&architecture)
@@ -43,14 +48,14 @@ pub fn tiny_kev_decision_engine() -> Result<TinyDecisionEngine<KevDecisionCodec>
     .map_err(TinyKevError::ShardNotWritten)?;
     let adapter_shard = WrittenShard::write(
         &SyntheticSafetensorsShard { seed: 2 }
-            .generate_contents(&lora_adapter_layout)
+            .generate_contents(&lora_adapter_tensor_schemas)
             .map_err(TinyKevError::ShardNotGenerated)?,
     )
     .map_err(TinyKevError::ShardNotWritten)?;
     let model = Qwen3_5ReferenceModel::load_with_lora_adapter(
         &architecture,
         slice::from_ref(&base_shard.path),
-        &lora_adapter_layout,
+        &lora_adapter_tensor_schemas,
         slice::from_ref(&adapter_shard.path),
     )
     .map_err(TinyKevError::ModelNotLoadable)?;
