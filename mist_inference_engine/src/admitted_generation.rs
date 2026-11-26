@@ -11,7 +11,7 @@ use mist_step_scheduler::sequence_token_counts::SequenceTokenCounts;
 use mist_token_constraint::allowed_token_id_set::AllowedTokenIdSet;
 use mist_token_constraint::token_constraint::TokenConstraint;
 use mist_token_sampler::finite_logits::FiniteLogits;
-use mist_token_sampler::token_log_probability::TokenLogProbability;
+use mist_token_sampler::normalized_logits::NormalizedLogits;
 use mist_token_sampler::token_logit::TokenLogit;
 use mist_token_sampler::token_sampler::TokenSampler;
 
@@ -195,17 +195,16 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
     fn log_probabilities_of(
         &self,
         model_logits: &FiniteLogits,
-        TokenLogit { token_id, logit }: TokenLogit,
+        sampled_token_logit: TokenLogit,
     ) -> GeneratedTokenLogProbabilities {
         match self.log_probability_request {
             LogProbabilityRequest::Omitted => GeneratedTokenLogProbabilities::Omitted,
             LogProbabilityRequest::Included { top_count } => {
+                let normalized_logits = NormalizedLogits::new(model_logits);
+
                 GeneratedTokenLogProbabilities::Included {
-                    sampled: TokenLogProbability {
-                        token_id,
-                        log_probability: logit - model_logits.log_normalizer(),
-                    },
-                    top: model_logits.top_log_probabilities(top_count),
+                    sampled: normalized_logits.log_probability(sampled_token_logit),
+                    top: normalized_logits.top_log_probabilities(top_count),
                 }
             }
         }
