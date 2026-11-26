@@ -37,6 +37,8 @@ use crate::cuda_key_value_regions::CudaKeyValueRegions;
 use crate::cuda_layer_regions::CudaLayerRegions;
 use crate::cuda_layers_regions::CudaLayersRegions;
 use crate::cuda_lm_head_region::CudaLmHeadRegion;
+use crate::cuda_logit_readout::CudaLogitReadout;
+use crate::cuda_logits_regions::CudaLogitsRegions;
 use crate::cuda_low_rank_update::CudaLowRankUpdate;
 use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
 use crate::cuda_mlp_regions::CudaMlpRegions;
@@ -182,23 +184,37 @@ impl MemoryLayoutBuilder {
         }
     }
 
-    pub fn lm_head_region(
+    pub fn logits_regions(
         &mut self,
+        logit_readout: CudaLogitReadout,
         lm_head: &LmHeadLayout,
         EmbeddingLayout {
             row_count, width, ..
         }: &EmbeddingLayout,
-    ) -> CudaLmHeadRegion {
-        match lm_head {
-            LmHeadLayout::TiedToEmbedding => CudaLmHeadRegion::TiedToEmbedding,
-            LmHeadLayout::Untied { tensor_name } => CudaLmHeadRegion::Untied(self.bf16_rows(
-                tensor_name,
-                *width,
-                vec![RowRange {
-                    first_row: 0,
-                    row_count: row_count.get(),
-                }],
-            )),
+        batch_row_capacity: NonZeroU32,
+    ) -> CudaLogitsRegions {
+        match logit_readout {
+            CudaLogitReadout::Served => CudaLogitsRegions::Served {
+                lm_head: match lm_head {
+                    LmHeadLayout::TiedToEmbedding => CudaLmHeadRegion::TiedToEmbedding,
+                    LmHeadLayout::Untied { tensor_name } => {
+                        CudaLmHeadRegion::Untied(self.bf16_rows(
+                            tensor_name,
+                            *width,
+                            vec![RowRange {
+                                first_row: 0,
+                                row_count: row_count.get(),
+                            }],
+                        ))
+                    }
+                },
+                logits: self.fixed_cursor.region_of_elements(
+                    &[batch_row_capacity.get(), row_count.get()],
+                    size_of::<f32>(),
+                    FIXED_REGION_ALIGNMENT,
+                ),
+            },
+            CudaLogitReadout::NotServed => CudaLogitsRegions::NotServed,
         }
     }
 
@@ -216,9 +232,7 @@ impl MemoryLayoutBuilder {
     pub fn workspace_regions(
         &mut self,
         DecoderLayout {
-            embedding: EmbeddingLayout {
-                row_count, width, ..
-            },
+            embedding: EmbeddingLayout { width, .. },
             attention,
             ..
         }: &DecoderLayout,
@@ -260,11 +274,6 @@ impl MemoryLayoutBuilder {
                 FIXED_REGION_ALIGNMENT,
             ),
             readout_rows: self.bf16_activations(tokens, width.get()),
-            logits: self.fixed_cursor.region_of_elements(
-                &[batch_row_capacity.get(), row_count.get()],
-                size_of::<f32>(),
-                FIXED_REGION_ALIGNMENT,
-            ),
         }
     }
 

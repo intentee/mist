@@ -5,12 +5,19 @@ use mist_backend_cuda_tests::prefill_sequence::prefill_sequence;
 use mist_backend_cuda_tests::step_vectors::step_vectors;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
+use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 
 #[test]
 fn state_page_outside_the_cache_is_rejected() {
     assert!(matches!(
         step_vectors(
-            &mut tiny_cuda_backend(&tiny_cuda_qwen3_5_architecture(), 8, 3).unwrap(),
+            &mut tiny_cuda_backend(
+                &tiny_cuda_qwen3_5_architecture(),
+                8,
+                3,
+                CudaLogitReadout::Served
+            )
+            .unwrap(),
             vec![ScheduledSequence {
                 recurrent_state_source: RecurrentStateSource::Snapshot {
                     state_pages: vec![8]

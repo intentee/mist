@@ -75,6 +75,10 @@ pub enum CudaBackendError {
     DecoderWithoutFullAttentionLayers,
     #[error("the KV page table entries of a step do not fit usize")]
     PageTableEntryCapacityExceedsUsize(#[source] TryFromIntError),
+    #[error(
+        "a step reads out {readout_count} logit rows, but the backend serves no logit readout and holds no LM head"
+    )]
+    LogitReadoutNotServed { readout_count: usize },
     #[error("a KV page table does not fit 32 bits")]
     KvPageTableLengthExceedsU32(#[source] TryFromIntError),
     #[error("the KV slot of page {kv_page} does not fit 32 bits")]

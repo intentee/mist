@@ -1,5 +1,6 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
 use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
@@ -29,6 +30,7 @@ fn query_projection_that_disagrees_with_its_query_and_gate_heads_is_rejected() {
             &decoder_layout,
             tiny_step_capacity(),
             tiny_tokens_per_kv_page(),
+            CudaLogitReadout::Served,
             tiny_cache_capacity(),
             0
         ),

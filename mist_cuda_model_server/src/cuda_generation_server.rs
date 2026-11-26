@@ -7,6 +7,7 @@ use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_chat_output::chat_output_marker_token_ids::ChatOutputMarkerTokenIds;
 use mist_chat_prompt_qwen3_5::qwen3_5_chat_prompt_renderer::Qwen3_5ChatPromptRenderer;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_engine_driver::engine_warmup::EngineWarmup;
 use mist_generation_gateway::generation_gateway::GenerationGateway;
@@ -147,6 +148,7 @@ impl CudaGenerationServer<'_> {
                                 &model_weights,
                                 &tokenizer_json,
                                 kernels,
+                                CudaLogitReadout::Served,
                             )
                         })
                         .and_then(|loaded_engine| {

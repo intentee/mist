@@ -5,6 +5,7 @@ use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
 use mist_model_architecture::model_architecture::ModelArchitecture;
@@ -22,6 +23,7 @@ pub fn tiny_cuda_backend(
     architecture: &dyn ModelArchitecture,
     kv_page_count: u64,
     state_slot_count: u64,
+    logit_readout: CudaLogitReadout,
 ) -> Result<CudaBackend, TinyCudaBackendError> {
     let max_context_tokens: u64 = 128;
     let shard = SyntheticSafetensorsShard { seed: 1 }
@@ -46,6 +48,7 @@ pub fn tiny_cuda_backend(
     let reserved_backend = ReservedCudaBackend::reserve(
         kernels,
         &weights.decoder_layout,
+        logit_readout,
         Rtx5090.memory_budget_bytes(),
         max_context_tokens,
     )

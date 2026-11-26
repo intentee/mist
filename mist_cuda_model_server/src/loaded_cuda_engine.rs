@@ -6,6 +6,7 @@ use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_engine_client::engine_readiness::EngineReadiness;
 use mist_engine_driver::engine_driver::EngineDriver;
@@ -34,10 +35,12 @@ impl LoadedCudaEngine {
         model_weights: &CudaModelWeights,
         tokenizer_json: &TokenizerJson,
         kernels: CudaKernels,
+        logit_readout: CudaLogitReadout,
     ) -> Result<Self, CudaModelServerError> {
         ReservedCudaBackend::reserve(
             kernels,
             &model_weights.decoder_layout,
+            logit_readout,
             device_profile.memory_budget_bytes(),
             variant.max_context_tokens(),
         )

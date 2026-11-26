@@ -1,3 +1,4 @@
+use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_memory_layout_tests::tiny_qwen3_5_decoder_layout::tiny_qwen3_5_decoder_layout;
@@ -10,6 +11,7 @@ fn fragments_past_the_cache_are_rejected() {
         &tiny_qwen3_5_decoder_layout().unwrap(),
         tiny_step_capacity(),
         tiny_tokens_per_kv_page(),
+        CudaLogitReadout::Served,
         tiny_cache_capacity(),
         0,
     )

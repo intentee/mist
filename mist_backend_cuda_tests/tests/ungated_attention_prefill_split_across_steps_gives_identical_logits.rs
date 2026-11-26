@@ -4,18 +4,21 @@ use mist_backend_cuda_tests::prefill_sequence::prefill_sequence;
 use mist_backend_cuda_tests::step_vectors::step_vectors;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_architecture::tiny_cuda_qwen3_architecture;
+use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 
 #[test]
 fn ungated_attention_prefill_split_across_steps_gives_identical_logits() {
     let architecture = tiny_cuda_qwen3_architecture();
-    let mut whole_backend = tiny_cuda_backend(&architecture, 8, 3).unwrap();
+    let mut whole_backend =
+        tiny_cuda_backend(&architecture, 8, 3, CudaLogitReadout::Served).unwrap();
     let whole = step_vectors(
         &mut whole_backend,
         vec![prefill_sequence(0, vec![0], vec![3, 7, 11, 2, 5])],
     )
     .unwrap();
     whole_backend.close().unwrap();
-    let mut split_backend = tiny_cuda_backend(&architecture, 8, 3).unwrap();
+    let mut split_backend =
+        tiny_cuda_backend(&architecture, 8, 3, CudaLogitReadout::Served).unwrap();
     let first_part = step_vectors(
         &mut split_backend,
         vec![prefill_sequence(0, vec![0], vec![3, 7])],

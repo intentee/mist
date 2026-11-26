@@ -4,6 +4,7 @@ use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_a
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_properties::CudaDeviceProperties;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 
 #[test]
@@ -20,6 +21,7 @@ fn memory_budget_larger_than_the_device_is_not_allocated() {
             &tiny_cuda_qwen3_5_architecture()
                 .checked_decoder_layout()
                 .unwrap(),
+            CudaLogitReadout::Served,
             memory_budget_bytes,
             128,
         ),

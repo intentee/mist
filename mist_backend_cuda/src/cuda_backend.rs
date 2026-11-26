@@ -15,6 +15,7 @@ use mist_cuda_kernels::gather_embedding_rows::GatherEmbeddingRows;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_memory_layout::cuda_lm_head_region::CudaLmHeadRegion;
+use mist_cuda_memory_layout::cuda_logits_regions::CudaLogitsRegions;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::region_copy::RegionCopy;
 use mist_cuda_memory_layout::weight_upload::WeightUpload;
@@ -305,16 +306,6 @@ impl CudaBackend {
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
         let embedding_layout = &self.memory.embedding.layout;
-        let lm_head = match self.memory.lm_head {
-            CudaLmHeadRegion::TiedToEmbedding => LmHeadWeight {
-                rows: self.memory.embedding.rows,
-                dtype: embedding_layout.dtype,
-            },
-            CudaLmHeadRegion::Untied(region) => LmHeadWeight {
-                rows: region,
-                dtype: SafetensorsDtype::Bf16,
-            },
-        };
         let row_byte_count = self.hidden_width.saturating_mul(size_of::<u16>());
         let readout_count = logit_readouts
             .len()
@@ -336,7 +327,40 @@ impl CudaBackend {
                         .map_err(CudaBackendError::KernelFailed)
                 })
             })
+            .and_then(|()| self.read_out_logits(logit_readouts, readouts))
             .and_then(|()| {
+                self.downloaded(
+                    &workspace.readout_rows,
+                    logit_readouts.len().saturating_mul(row_byte_count),
+                    hidden_state_readouts.len().saturating_mul(row_byte_count),
+                    &Bf16Dtype,
+                )
+                .map(|values| {
+                    Self::insert_rows(readouts, hidden_state_readouts, &values, self.hidden_width);
+                })
+            })
+    }
+
+    fn read_out_logits(
+        &self,
+        logit_readouts: &[RoundReadout],
+        readouts: &mut BTreeMap<ReadoutKey, Vec<f64>>,
+    ) -> Result<(), CudaBackendError> {
+        match self.memory.logits {
+            CudaLogitsRegions::Served { lm_head, logits } => {
+                let embedding_layout = &self.memory.embedding.layout;
+                let lm_head = match lm_head {
+                    CudaLmHeadRegion::TiedToEmbedding => LmHeadWeight {
+                        rows: self.memory.embedding.rows,
+                        dtype: embedding_layout.dtype,
+                    },
+                    CudaLmHeadRegion::Untied(region) => LmHeadWeight {
+                        rows: region,
+                        dtype: SafetensorsDtype::Bf16,
+                    },
+                };
+                let row_byte_count = self.hidden_width.saturating_mul(size_of::<u16>());
+
                 logit_readouts
                     .chunks(self.limits.batch_row_capacity.get())
                     .zip((0_usize..).step_by(self.limits.batch_row_capacity.get()))
@@ -348,7 +372,8 @@ impl CudaBackend {
                                     .ok_or(CudaBackendError::ReadoutChunkEmpty)
                             })
                             .and_then(|row_count| {
-                                workspace
+                                self.memory
+                                    .workspace
                                     .readout_rows
                                     .sub_region(
                                         first_row.saturating_mul(row_byte_count),
@@ -362,7 +387,7 @@ impl CudaBackend {
                                             row_count,
                                             input_column_count: embedding_layout.width,
                                             output_column_count: embedding_layout.row_count,
-                                            output_rows: &workspace.logits,
+                                            output_rows: &logits,
                                         };
 
                                         match lm_head.dtype {
@@ -378,7 +403,7 @@ impl CudaBackend {
                             })
                             .and_then(|()| {
                                 self.downloaded(
-                                    &workspace.logits,
+                                    &logits,
                                     0,
                                     chunk
                                         .len()
@@ -391,18 +416,15 @@ impl CudaBackend {
                                 Self::insert_rows(readouts, chunk, &values, self.vocabulary_width);
                             })
                     })
-            })
-            .and_then(|()| {
-                self.downloaded(
-                    &workspace.readout_rows,
-                    logit_readouts.len().saturating_mul(row_byte_count),
-                    hidden_state_readouts.len().saturating_mul(row_byte_count),
-                    &Bf16Dtype,
-                )
-                .map(|values| {
-                    Self::insert_rows(readouts, hidden_state_readouts, &values, self.hidden_width);
-                })
-            })
+            }
+            CudaLogitsRegions::NotServed => {
+                let readout_count = logit_readouts.len();
+
+                (readout_count == 0)
+                    .then_some(())
+                    .ok_or(CudaBackendError::LogitReadoutNotServed { readout_count })
+            }
+        }
     }
 
     fn save_round_snapshots(

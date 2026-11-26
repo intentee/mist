@@ -18,6 +18,7 @@ cuda = [
   "dep:mist_chat_prompt_qwen3_5",
   "dep:mist_checkpoint_file_paths",
   "dep:mist_cuda_kernels",
+  "dep:mist_cuda_memory_layout",
   "dep:mist_decision",
   "dep:mist_decision_clef",
   "dep:mist_decision_decision2",
@@ -59,6 +60,7 @@ mist_chat_output = { workspace = true, optional = true }
 mist_chat_prompt_qwen3_5 = { workspace = true, optional = true }
 mist_checkpoint_file_paths = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
+mist_cuda_memory_layout = { workspace = true, optional = true }
 mist_decision = { workspace = true, optional = true }
 mist_decision_clef = { workspace = true, optional = true }
 mist_decision_decision2 = { workspace = true, optional = true }

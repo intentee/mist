@@ -1,0 +1,34 @@
+use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
+use mist_cuda_memory_layout::cuda_logits_regions::CudaLogitsRegions;
+use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
+use mist_cuda_memory_layout_tests::tensor_row_sources::tensor_row_sources;
+use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
+use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
+use mist_cuda_memory_layout_tests::tiny_tokens_per_kv_page::tiny_tokens_per_kv_page;
+use mist_model_architecture::model_architecture::ModelArchitecture;
+use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
+use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
+
+#[test]
+fn untied_lm_head_and_logits_are_not_laid_out_when_logits_are_not_served() {
+    let decoder_layout = Qwen3_5Architecture {
+        tied_embeddings: false,
+        ..tiny_qwen3_5_architecture()
+    }
+    .checked_decoder_layout()
+    .unwrap();
+    let layout = CudaMemoryLayout::new(
+        &decoder_layout,
+        tiny_step_capacity(),
+        tiny_tokens_per_kv_page(),
+        CudaLogitReadout::NotServed,
+        tiny_cache_capacity(),
+        0,
+    )
+    .unwrap();
+
+    assert!(
+        tensor_row_sources(&layout, "lm_head.weight").is_empty()
+            && layout.logits == CudaLogitsRegions::NotServed
+    );
+}

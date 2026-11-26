@@ -1,6 +1,7 @@
 use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_backend::sequence_readout::SequenceReadout;
 use mist_cuda_kernels_tests::rounding_error_bound::RoundingErrorBound;
+use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
 use mist_decoder_layout::lm_head_layout::LmHeadLayout;
@@ -31,7 +32,7 @@ pub fn logits_outside_their_rounding_bound(
         LmHeadLayout::TiedToEmbedding => tensor_name,
         LmHeadLayout::Untied { tensor_name } => tensor_name,
     };
-    let mut backend = tiny_cuda_backend(architecture, 8, 3)?;
+    let mut backend = tiny_cuda_backend(architecture, 8, 3, CudaLogitReadout::Served)?;
     let tokens = vec![3, 7, 11, 2, 5];
     let final_hidden_state = step_vectors(
         &mut backend,

@@ -1,5 +1,6 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::device_weight_format::DeviceWeightFormat;
 use mist_cuda_memory_layout::row_range::RowRange;
@@ -21,6 +22,7 @@ fn ungated_attention_query_rows_are_uploaded_whole() {
                 &tiny_qwen3_architecture().checked_decoder_layout().unwrap(),
                 tiny_step_capacity(),
                 tiny_tokens_per_kv_page(),
+                CudaLogitReadout::Served,
                 tiny_cache_capacity(),
                 0
             )

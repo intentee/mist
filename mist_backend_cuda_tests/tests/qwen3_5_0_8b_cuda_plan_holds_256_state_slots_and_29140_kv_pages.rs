@@ -1,6 +1,7 @@
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
 use mist_model_architecture::model_architecture::ModelArchitecture;
@@ -14,6 +15,7 @@ fn qwen3_5_0_8b_cuda_plan_holds_256_state_slots_and_29140_kv_pages() {
     let reserved_backend = ReservedCudaBackend::reserve(
         CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap(),
         &variant.architecture.checked_decoder_layout().unwrap(),
+        CudaLogitReadout::Served,
         Rtx5090.memory_budget_bytes(),
         variant.max_context_tokens(),
     )
