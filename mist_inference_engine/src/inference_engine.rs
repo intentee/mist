@@ -30,6 +30,7 @@ use crate::pending_sequence::PendingSequence;
 use crate::sequence_advance::SequenceAdvance;
 use crate::sequence_step_commit::SequenceStepCommit;
 use crate::sequence_step_plan::SequenceStepPlan;
+use crate::step_assignment::StepAssignment;
 
 pub struct InferenceEngine<TBackend: Backend, TTokenConstraint: TokenConstraint> {
     backend: TBackend,
@@ -147,25 +148,32 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 
         self.admitted_sequences
             .iter()
-            .zip(&token_counts)
-            .filter(|(_, token_count)| **token_count > 0)
-            .map(|(admitted_sequence, token_count)| {
-                admitted_sequence.plan_step(*token_count, state_snapshot_interval_tokens, kv_memory)
+            .zip(token_counts)
+            .map(|(admitted_sequence, token_count)| match token_count {
+                0 => Ok(StepAssignment::Idle),
+                _ => admitted_sequence
+                    .plan_step(token_count, state_snapshot_interval_tokens, kv_memory)
+                    .map(StepAssignment::Scheduled),
             })
-            .collect::<Result<Vec<SequenceStepPlan>, _>>()
+            .collect::<Result<Vec<StepAssignment<SequenceStepPlan>>, _>>()
             .map_err(InferenceEngineError::SequencePositionExceedsU32)
-            .and_then(|step_plans| {
+            .and_then(|planned_assignments| {
                 let mut sequences = Vec::new();
-                let mut commits = Vec::new();
+                let assignments: Vec<StepAssignment<SequenceStepCommit>> = planned_assignments
+                    .into_iter()
+                    .map(|planned_assignment| match planned_assignment {
+                        StepAssignment::Idle => StepAssignment::Idle,
+                        StepAssignment::Scheduled(SequenceStepPlan {
+                            scheduled_sequence,
+                            commit,
+                        }) => {
+                            sequences.push(scheduled_sequence);
 
-                for SequenceStepPlan {
-                    scheduled_sequence,
-                    commit,
-                } in step_plans
-                {
-                    sequences.push(scheduled_sequence);
-                    commits.push(commit);
-                }
+                            StepAssignment::Scheduled(commit)
+                        }
+                    })
+                    .collect();
+                let scheduled_sequence_count = sequences.len();
 
                 self.backend
                     .run_step(&BackendStep { sequences })
@@ -173,15 +181,15 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                     .and_then(|backend_step_output| {
                         let output_sequence_count = backend_step_output.sequences.len();
 
-                        (output_sequence_count == commits.len())
+                        (output_sequence_count == scheduled_sequence_count)
                             .then_some(backend_step_output)
                             .ok_or(InferenceEngineError::BackendOutputCountMismatch {
-                                scheduled_sequence_count: commits.len(),
+                                scheduled_sequence_count,
                                 output_sequence_count,
                             })
                     })
                     .map(|backend_step_output| {
-                        self.advance_sequences(&token_counts, commits, backend_step_output)
+                        self.advance_sequences(assignments, backend_step_output)
                     })
             })
     }
@@ -307,46 +315,42 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 
     fn advance_sequences(
         &mut self,
-        token_counts: &[usize],
-        commits: Vec<SequenceStepCommit>,
+        assignments: Vec<StepAssignment<SequenceStepCommit>>,
         BackendStepOutput { sequences }: BackendStepOutput,
     ) -> Vec<EngineEvent<TTokenConstraint::Error>> {
         let mut events = Vec::new();
-        let mut scheduled_sequences = Vec::new();
         let mut finished_sequence_memories = Vec::new();
+        let mut output_rows = sequences.into_iter();
+        let kv_memory = &mut self.admission_controller.kv_memory;
+        let tokens_per_kv_page = self.tokens_per_kv_page;
 
-        for (admitted_sequence, &token_count) in mem::take(&mut self.admitted_sequences)
+        self.admitted_sequences = mem::take(&mut self.admitted_sequences)
             .into_iter()
-            .zip(token_counts)
-        {
-            if token_count == 0 {
-                self.admitted_sequences.push(admitted_sequence);
-            } else {
-                scheduled_sequences.push(admitted_sequence);
-            }
-        }
+            .zip(assignments)
+            .filter_map(|(admitted_sequence, assignment)| match assignment {
+                StepAssignment::Idle => Some(admitted_sequence),
+                StepAssignment::Scheduled(commit) => {
+                    output_rows.next().and_then(|sequence_output_rows| {
+                        match admitted_sequence.advance(
+                            commit,
+                            sequence_output_rows,
+                            kv_memory,
+                            tokens_per_kv_page,
+                            &mut events,
+                        ) {
+                            SequenceAdvance::Continuing(admitted_sequence) => {
+                                Some(admitted_sequence)
+                            }
+                            SequenceAdvance::Ended(finished_sequence_memory) => {
+                                finished_sequence_memories.push(finished_sequence_memory);
 
-        for ((admitted_sequence, commit), output_rows) in
-            scheduled_sequences.into_iter().zip(commits).zip(sequences)
-        {
-            match admitted_sequence.advance(
-                commit,
-                output_rows,
-                &mut self.admission_controller.kv_memory,
-                self.tokens_per_kv_page,
-                &mut events,
-            ) {
-                SequenceAdvance::Continuing(admitted_sequence) => {
-                    self.admitted_sequences.push(admitted_sequence);
+                                None
+                            }
+                        }
+                    })
                 }
-                SequenceAdvance::Ended(finished_sequence_memory) => {
-                    finished_sequence_memories.push(finished_sequence_memory);
-                }
-            }
-        }
-
-        self.admitted_sequences
-            .sort_by_key(AdmittedSequence::arrival_index);
+            })
+            .collect();
 
         for FinishedSequenceMemory {
             private_reservation,

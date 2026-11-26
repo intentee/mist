@@ -71,15 +71,6 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
         }
     }
 
-    pub const fn arrival_index(&self) -> u64 {
-        match self {
-            Self::Decision(AdmittedDecision { decision_id, .. }) => decision_id.arrival_index,
-            Self::Generation(AdmittedGeneration { generation_id, .. }) => {
-                generation_id.arrival_index
-            }
-        }
-    }
-
     pub fn plan_step(
         &self,
         token_count: usize,
