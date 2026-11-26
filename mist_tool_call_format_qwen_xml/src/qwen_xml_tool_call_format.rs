@@ -240,7 +240,7 @@ mod tests {
                 )
                 .unwrap()
                 .into_iter()
-                .map(GeneratedToolCall::validated)
+                .map(GeneratedToolCall::validate)
                 .collect::<Result<Vec<ToolCall>, ToolError>>()
                 .unwrap(),
             [ToolCall {
@@ -273,7 +273,7 @@ mod tests {
                 )
                 .unwrap()
                 .into_iter()
-                .map(GeneratedToolCall::validated)
+                .map(GeneratedToolCall::validate)
                 .collect::<Result<Vec<ToolCall>, ToolError>>()
                 .unwrap(),
             [ToolCall {

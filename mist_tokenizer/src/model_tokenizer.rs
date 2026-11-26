@@ -94,19 +94,19 @@ impl ModelTokenizer {
             })
     }
 
+    #[must_use]
+    pub fn find_token_id(&self, token: &str) -> Option<u32> {
+        self.tokenizer.token_to_id(token)
+    }
+
     /// # Errors
     ///
     /// Returns [`TokenizerError::TokenStringNotInVocabulary`] when the token is not exactly one vocabulary entry.
     pub fn token_id(&self, token: &str) -> Result<u32, TokenizerError> {
-        self.vocabulary_token_id(token)
+        self.find_token_id(token)
             .ok_or_else(|| TokenizerError::TokenStringNotInVocabulary {
                 token: token.to_owned(),
             })
-    }
-
-    #[must_use]
-    pub fn vocabulary_token_id(&self, token: &str) -> Option<u32> {
-        self.tokenizer.token_to_id(token)
     }
 
     fn normalized_text(&self, text: &str) -> Result<String, TokenizerError> {

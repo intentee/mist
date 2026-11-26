@@ -14,7 +14,7 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::gather_embedding_rows::GatherEmbeddingRows;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
-use mist_cuda_memory_layout::cuda_lm_head_rows::CudaLmHeadRows;
+use mist_cuda_memory_layout::cuda_lm_head_weight::CudaLmHeadWeight;
 use mist_cuda_memory_layout::cuda_logit_regions::CudaLogitRegions;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::region_copy::RegionCopy;
@@ -30,7 +30,7 @@ use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_forward_pass::CudaForwardPass;
 use crate::cuda_model_weights::CudaModelWeights;
-use crate::cuda_readout_widths::CudaReadoutWidths;
+use crate::cuda_readout_row_sizes::CudaReadoutRowSizes;
 use crate::cuda_state_slot_regions::CudaStateSlotRegions;
 use crate::encoded_weight_upload::encoded_weight_upload;
 use crate::planned_sequence::PlannedSequence;
@@ -50,7 +50,7 @@ pub struct CudaBackend {
     memory: CudaMemoryLayout,
     limits: StepLimits,
     profile: BackendProfile,
-    readout_widths: CudaReadoutWidths,
+    readout_row_sizes: CudaReadoutRowSizes,
     state_slot_regions: CudaStateSlotRegions,
 }
 
@@ -100,9 +100,9 @@ impl CudaBackend {
                             .map(|()| memory)
                     })
                     .and_then(|memory| {
-                        CudaReadoutWidths::of_embedding(&memory.embedding.layout).and_then(
-                            |readout_widths| {
-                                CudaStateSlotRegions::of_layout(&memory, &limits).map(
+                        CudaReadoutRowSizes::of_embedding_layout(&memory.embedding.layout).and_then(
+                            |readout_row_sizes| {
+                                CudaStateSlotRegions::of_memory_layout(&memory, &limits).map(
                                     |state_slot_regions| Self {
                                         kernels,
                                         arena,
@@ -112,7 +112,7 @@ impl CudaBackend {
                                             state_slot_count: capacity_plan.state_slot_count,
                                             ..profile
                                         },
-                                        readout_widths,
+                                        readout_row_sizes,
                                         state_slot_regions,
                                     },
                                 )
@@ -311,11 +311,11 @@ impl CudaBackend {
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
         let embedding_layout = &self.memory.embedding.layout;
-        let CudaReadoutWidths {
+        let CudaReadoutRowSizes {
             hidden_width,
             hidden_row_byte_count,
             ..
-        } = self.readout_widths;
+        } = self.readout_row_sizes;
         let readout_count = logit_readouts
             .len()
             .saturating_add(hidden_state_readouts.len());
@@ -359,7 +359,7 @@ impl CudaBackend {
     ) -> Result<(), CudaBackendError> {
         match self.memory.logit_regions {
             CudaLogitRegions::LaidOut {
-                lm_head: CudaLmHeadRows { rows, dtype },
+                lm_head: CudaLmHeadWeight { rows, dtype },
                 logits,
             } => {
                 let embedding_layout = &self.memory.embedding.layout;
@@ -380,10 +380,10 @@ impl CudaBackend {
                                     .readout_rows
                                     .sub_region(
                                         first_row.saturating_mul(
-                                            self.readout_widths.hidden_row_byte_count,
+                                            self.readout_row_sizes.hidden_row_byte_count,
                                         ),
                                         chunk.len().saturating_mul(
-                                            self.readout_widths.hidden_row_byte_count,
+                                            self.readout_row_sizes.hidden_row_byte_count,
                                         ),
                                     )
                                     .map_err(CudaBackendError::DeviceRegionNotAddressable)
@@ -412,9 +412,9 @@ impl CudaBackend {
                                 self.downloaded(
                                     &logits,
                                     0,
-                                    chunk
-                                        .len()
-                                        .saturating_mul(self.readout_widths.logit_row_byte_count),
+                                    chunk.len().saturating_mul(
+                                        self.readout_row_sizes.logit_row_byte_count,
+                                    ),
                                     &F32Dtype,
                                 )
                             })
@@ -423,7 +423,7 @@ impl CudaBackend {
                                     readouts,
                                     chunk,
                                     &values,
-                                    self.readout_widths.vocabulary_width,
+                                    self.readout_row_sizes.vocabulary_width,
                                 );
                             })
                     })
@@ -470,7 +470,7 @@ impl CudaBackend {
         &self,
         state_pages: &[u32],
     ) -> Result<Vec<CudaDeviceRegion>, CudaBackendError> {
-        let state_slot_byte_count = self.state_slot_regions.state_slot_byte_count;
+        let bytes_per_state_slot = self.state_slot_regions.bytes_per_state_slot;
 
         self.page_fragments(state_pages).and_then(|page_fragments| {
             let snapshot_byte_count = page_fragments
@@ -478,12 +478,12 @@ impl CudaBackend {
                 .map(|&CudaDeviceRegion { byte_count, .. }| byte_count)
                 .fold(0_usize, usize::saturating_add);
 
-            (snapshot_byte_count >= state_slot_byte_count)
+            (snapshot_byte_count >= bytes_per_state_slot)
                 .then_some(page_fragments)
                 .ok_or(CudaBackendError::SnapshotStatePagesHoldLessThanStateSlot {
                     state_page_count: state_pages.len(),
                     snapshot_byte_count,
-                    state_slot_byte_count,
+                    bytes_per_state_slot,
                 })
         })
     }

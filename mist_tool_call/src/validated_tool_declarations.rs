@@ -218,7 +218,7 @@ mod tests {
                 tool: declarations.tools().first().unwrap(),
                 arguments: arguments(&json!({"city": "Paris"})),
             }
-            .validated()
+            .validate()
             .unwrap(),
             ToolCall {
                 name: "get_weather".to_owned(),
@@ -236,7 +236,7 @@ mod tests {
                 tool: declarations.tools().first().unwrap(),
                 arguments: arguments(&json!({"days": 3})),
             }
-            .validated(),
+            .validate(),
             Err(ToolError::ToolCallArgumentsViolateSchema { .. })
         ));
     }

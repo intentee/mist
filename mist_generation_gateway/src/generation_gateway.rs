@@ -23,7 +23,7 @@ use mist_token_sampler::token_sampler::TokenSampler;
 use mist_token_sampler_greedy::greedy_sampler::GreedySampler;
 use mist_token_sampler_top_k_top_p::top_k_top_p_sampler::TopKTopPSampler;
 
-use crate::compiled_json_object_output::CompiledJsonObjectOutput;
+use crate::compiled_json_object_format::CompiledJsonObjectFormat;
 use crate::completed_generation::CompletedGeneration;
 use crate::generation_gateway_error::GenerationGatewayError;
 use crate::generation_specification::GenerationSpecification;
@@ -45,7 +45,7 @@ pub struct GenerationGateway<TBackend: Backend<Error: 'static>, TCompiler: Token
     pub engine_client: EngineClient<TBackend, TCompiler::TokenConstraint>,
     pub token_constraint_compiler: TCompiler,
     pub token_byte_table: Arc<TokenByteTable>,
-    json_object_output: CompiledJsonObjectOutput<TCompiler::TokenConstraint>,
+    json_object_format: CompiledJsonObjectFormat<TCompiler::TokenConstraint>,
 }
 
 impl<TBackend, TCompiler> GenerationGateway<TBackend, TCompiler>
@@ -77,16 +77,16 @@ where
                         schema: json_object_schema,
                     })
                     .map_err(GenerationGatewayError::JsonObjectGrammarNotCompilable)
-                    .map(|token_constraint| CompiledJsonObjectOutput {
+                    .map(|token_constraint| CompiledJsonObjectFormat {
                         validator,
                         token_constraint,
                     })
             })
-            .map(|json_object_output| Self {
+            .map(|json_object_format| Self {
                 engine_client,
                 token_constraint_compiler,
                 token_byte_table,
-                json_object_output,
+                json_object_format,
             })
     }
 
@@ -240,7 +240,7 @@ where
                     .map_err(GenerationGatewayError::JsonSchemaValidatorNotCompilable)?,
             },
             OutputFormat::JsonObject => OutputValidation::JsonSchema {
-                validator: self.json_object_output.validator.clone(),
+                validator: self.json_object_format.validator.clone(),
             },
             OutputFormat::Constrained {
                 output_grammar: OutputGrammar::Lark { .. } | OutputGrammar::RegularExpression { .. },
@@ -255,7 +255,7 @@ where
                     .map_err(GenerationGatewayError::OutputGrammarNotCompilable)?,
             },
             OutputFormat::JsonObject => OutputConstraint::Constrained {
-                token_constraint: self.json_object_output.token_constraint.independent_copy(),
+                token_constraint: self.json_object_format.token_constraint.independent_copy(),
             },
             OutputFormat::Unconstrained => OutputConstraint::Unconstrained,
         };

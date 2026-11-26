@@ -3,15 +3,15 @@ use mist_decoder_layout::embedding_layout::EmbeddingLayout;
 use crate::cuda_backend_error::CudaBackendError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CudaReadoutWidths {
+pub struct CudaReadoutRowSizes {
     pub hidden_width: usize,
     pub hidden_row_byte_count: usize,
     pub vocabulary_width: usize,
     pub logit_row_byte_count: usize,
 }
 
-impl CudaReadoutWidths {
-    pub fn of_embedding(
+impl CudaReadoutRowSizes {
+    pub fn of_embedding_layout(
         EmbeddingLayout {
             row_count, width, ..
         }: &EmbeddingLayout,

@@ -15,7 +15,7 @@ impl GeneratedToolCall<'_> {
     /// # Errors
     ///
     /// Returns [`ToolError::ToolCallArgumentsViolateSchema`] when the arguments violate the parameters schema of the called tool.
-    pub fn validated(self) -> Result<ToolCall, ToolError> {
+    pub fn validate(self) -> Result<ToolCall, ToolError> {
         let Self {
             tool:
                 ValidatedTool {

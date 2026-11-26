@@ -36,7 +36,7 @@ use crate::cuda_hybrid_token_mixer_regions::CudaHybridTokenMixerRegions;
 use crate::cuda_key_value_regions::CudaKeyValueRegions;
 use crate::cuda_layer_regions::CudaLayerRegions;
 use crate::cuda_layers_regions::CudaLayersRegions;
-use crate::cuda_lm_head_rows::CudaLmHeadRows;
+use crate::cuda_lm_head_weight::CudaLmHeadWeight;
 use crate::cuda_logit_readout::CudaLogitReadout;
 use crate::cuda_logit_regions::CudaLogitRegions;
 use crate::cuda_low_rank_update::CudaLowRankUpdate;
@@ -203,11 +203,11 @@ impl MemoryLayoutBuilder {
         match logit_readout {
             CudaLogitReadout::Enabled => CudaLogitRegions::LaidOut {
                 lm_head: match lm_head {
-                    LmHeadLayout::TiedToEmbedding => CudaLmHeadRows {
+                    LmHeadLayout::TiedToEmbedding => CudaLmHeadWeight {
                         rows: *rows,
                         dtype: *dtype,
                     },
-                    LmHeadLayout::Untied { tensor_name } => CudaLmHeadRows {
+                    LmHeadLayout::Untied { tensor_name } => CudaLmHeadWeight {
                         rows: self.bf16_rows(
                             tensor_name,
                             *width,

@@ -9,7 +9,7 @@ mod cuda_forward_pass;
 #[cfg(feature = "cuda")]
 pub mod cuda_model_weights;
 #[cfg(feature = "cuda")]
-mod cuda_readout_widths;
+mod cuda_readout_row_sizes;
 #[cfg(feature = "cuda")]
 mod cuda_state_slot_regions;
 #[cfg(feature = "cuda")]

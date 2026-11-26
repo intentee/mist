@@ -705,7 +705,10 @@ where
         match response_format {
             None | Some(OpenAiResponseFormat::Text) => Ok(OutputFormat::Unconstrained),
             Some(OpenAiResponseFormat::JsonObject) => {
-                Self::response_output_format(OutputFormat::JsonObject, thinking_mode)
+                Self::structured_output_format_without_thinking(
+                    OutputFormat::JsonObject,
+                    thinking_mode,
+                )
             }
             Some(OpenAiResponseFormat::JsonSchema {
                 json_schema:
@@ -714,7 +717,7 @@ where
                         strict: true,
                         ..
                     },
-            }) => Self::response_output_format(
+            }) => Self::structured_output_format_without_thinking(
                 OutputFormat::Constrained {
                     output_grammar: OutputGrammar::JsonSchema { schema },
                 },
@@ -738,7 +741,7 @@ where
             .and_then(|generated_tool_calls| {
                 generated_tool_calls
                     .into_iter()
-                    .map(GeneratedToolCall::validated)
+                    .map(GeneratedToolCall::validate)
                     .collect::<Result<Vec<ToolCall>, ToolError>>()
                     .map_err(OpenAiApiError::GeneratedToolCallRejected)
             })
@@ -827,16 +830,6 @@ where
             ),
             tool_calling,
         })
-    }
-
-    fn response_output_format(
-        output_format: OutputFormat,
-        thinking_mode: ThinkingMode,
-    ) -> Result<OutputFormat, ApiError<TBackend, TCompiler, TRenderer>> {
-        match thinking_mode {
-            ThinkingMode::Disabled => Ok(output_format),
-            ThinkingMode::Enabled => Err(OpenAiApiError::ResponseFormatWithThinking),
-        }
     }
 
     fn split_chat_output(
@@ -976,6 +969,16 @@ where
                         .collect()
                 })
             }
+        }
+    }
+
+    fn structured_output_format_without_thinking(
+        output_format: OutputFormat,
+        thinking_mode: ThinkingMode,
+    ) -> Result<OutputFormat, ApiError<TBackend, TCompiler, TRenderer>> {
+        match thinking_mode {
+            ThinkingMode::Disabled => Ok(output_format),
+            ThinkingMode::Enabled => Err(OpenAiApiError::ResponseFormatWithThinking),
         }
     }
 

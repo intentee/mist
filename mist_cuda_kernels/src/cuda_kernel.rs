@@ -117,7 +117,7 @@ impl CudaKernel {
     }
 
     #[must_use]
-    pub const fn position(self) -> usize {
+    pub const fn ordinal(self) -> usize {
         match self {
             Self::AddElements => 0,
             Self::AttendHeads => 1,
@@ -145,12 +145,12 @@ mod tests {
     use super::CudaKernel;
 
     #[test]
-    fn every_kernel_sits_at_its_position_in_the_kernel_list() {
+    fn every_kernel_sits_at_its_ordinal_in_the_kernel_list() {
         assert!(
             CudaKernel::all()
                 .iter()
                 .enumerate()
-                .all(|(index, kernel)| kernel.position() == index)
+                .all(|(index, kernel)| kernel.ordinal() == index)
         );
     }
 }

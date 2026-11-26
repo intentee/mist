@@ -9,11 +9,11 @@ use crate::step_limits::StepLimits;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CudaStateSlotRegions {
     pub fragments_by_state_slot: BTreeMap<u32, Vec<CudaDeviceRegion>>,
-    pub state_slot_byte_count: usize,
+    pub bytes_per_state_slot: usize,
 }
 
 impl CudaStateSlotRegions {
-    pub fn of_layout(
+    pub fn of_memory_layout(
         memory: &CudaMemoryLayout,
         &StepLimits {
             state_slot_count, ..
@@ -22,8 +22,8 @@ impl CudaStateSlotRegions {
         let state_slot_count = state_slot_count.get();
 
         usize::try_from(memory.bytes_per_state_slot)
-            .map_err(CudaBackendError::StateSlotByteCountExceedsUsize)
-            .and_then(|state_slot_byte_count| {
+            .map_err(CudaBackendError::BytesPerStateSlotExceedsUsize)
+            .and_then(|bytes_per_state_slot| {
                 (0..state_slot_count)
                     .try_fold(
                         BTreeMap::new(),
@@ -43,7 +43,7 @@ impl CudaStateSlotRegions {
                     )
                     .map(|fragments_by_state_slot| Self {
                         fragments_by_state_slot,
-                        state_slot_byte_count,
+                        bytes_per_state_slot,
                     })
             })
     }

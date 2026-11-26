@@ -174,7 +174,7 @@ impl ReservedCudaBackend {
             })
             .and_then(|page_table_entry_count| {
                 NonZeroU32::new(page_table_entry_count)
-                    .ok_or(CudaBackendError::MaxContextWithoutKvPages)
+                    .ok_or(CudaBackendError::ZeroMaxContextTokens)
             })
             .map(|page_table_entry_capacity| CudaStepCapacity {
                 token_budget: STEP_TOKEN_BUDGET,

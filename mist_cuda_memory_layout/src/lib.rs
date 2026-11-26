@@ -15,7 +15,7 @@ pub mod cuda_hybrid_token_mixer_regions;
 pub mod cuda_key_value_regions;
 pub mod cuda_layer_regions;
 pub mod cuda_layers_regions;
-pub mod cuda_lm_head_rows;
+pub mod cuda_lm_head_weight;
 pub mod cuda_logit_readout;
 pub mod cuda_logit_regions;
 pub mod cuda_low_rank_update;

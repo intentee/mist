@@ -93,7 +93,7 @@ pub enum CudaBackendError {
     #[error("the KV pages of one sequence of the maximum context do not fit 32 bits")]
     MaxKvPagesPerSequenceExceedsU32(#[source] TryFromIntError),
     #[error("the maximum context of the model fills no KV page")]
-    MaxContextWithoutKvPages,
+    ZeroMaxContextTokens,
     #[error(
         "the memory laid out for the capacity plan takes {laid_out_byte_count} bytes, past the {reserved_byte_count} bytes reserved"
     )]
@@ -133,7 +133,7 @@ pub enum CudaBackendError {
     #[error("a width of the decoder does not fit usize")]
     WidthExceedsUsize(#[source] TryFromIntError),
     #[error("the bytes of one state slot do not fit usize")]
-    StateSlotByteCountExceedsUsize(#[source] TryFromIntError),
+    BytesPerStateSlotExceedsUsize(#[source] TryFromIntError),
     #[error("the readout rows of a step cannot be read from the device")]
     ReadoutNotRead(#[source] CudaDriverError),
     #[error(
@@ -146,12 +146,12 @@ pub enum CudaBackendError {
         new_token_count: u32,
     },
     #[error(
-        "the {state_page_count} state pages of a snapshot hold {snapshot_byte_count} bytes, fewer than the {state_slot_byte_count} bytes of a state slot"
+        "the {state_page_count} state pages of a snapshot hold {snapshot_byte_count} bytes, fewer than the {bytes_per_state_slot} bytes of a state slot"
     )]
     SnapshotStatePagesHoldLessThanStateSlot {
         state_page_count: usize,
         snapshot_byte_count: usize,
-        state_slot_byte_count: usize,
+        bytes_per_state_slot: usize,
     },
     #[error("the state page {state_page} is outside the {kv_page_count} KV pages")]
     StatePageOutsideCache { state_page: u32, kv_page_count: u32 },

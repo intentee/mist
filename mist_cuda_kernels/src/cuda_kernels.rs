@@ -1359,7 +1359,7 @@ impl CudaKernels {
         kernel_parameters: &mut [*mut c_void],
     ) -> Result<(), CudaKernelsError> {
         self.loaded_kernels
-            .get(kernel.position())
+            .get(kernel.ordinal())
             .ok_or(CudaKernelsError::KernelNotLoaded { kernel })
             .and_then(|&LoadedKernel { function, .. }| {
                 self.device
