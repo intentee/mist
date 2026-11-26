@@ -251,6 +251,7 @@ impl ModelArchitecture for Qwen3Architecture {
                 tensor_name: Qwen3TensorName::EmbedTokens.checkpoint_name(),
                 row_count: shapes.embedding_row_count,
                 width: shapes.hidden_width,
+                dtype: self.checkpoint_weight_dtypes.embedding.safetensors_dtype(),
             },
             layers: (0..self.layer_count)
                 .map(|layer_index| self.decoder_layer_layout(&shapes, layer_index))

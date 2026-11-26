@@ -41,6 +41,7 @@ use mist_decoder_layout::gated_delta_net_layout::GatedDeltaNetLayout;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
+use mist_dtype::safetensors_dtype::SafetensorsDtype;
 
 use crate::attention_shape::AttentionShape;
 use crate::cuda_backend_error::CudaBackendError;
@@ -65,7 +66,10 @@ impl CudaForwardPass<'_> {
                 CudaEmbeddingRegions {
                     layout:
                         EmbeddingLayout {
-                            row_count, width, ..
+                            row_count,
+                            width,
+                            dtype,
+                            ..
                         },
                     rows,
                 },
@@ -77,16 +81,24 @@ impl CudaForwardPass<'_> {
 
         self.upload_metadata(round)
             .and_then(|()| {
-                self.kernels
-                    .gather_embedding_rows(GatherEmbeddingRows {
-                        embedding_rows: rows,
-                        embedding_row_count: row_count.get(),
-                        column_count: *width,
-                        token_ids: &workspace.metadata.token_ids,
-                        token_count: round.token_count,
-                        gathered_rows: &workspace.hidden,
-                    })
-                    .map_err(CudaBackendError::KernelFailed)
+                let gather_embedding_rows = GatherEmbeddingRows {
+                    embedding_rows: rows,
+                    embedding_row_count: row_count.get(),
+                    column_count: *width,
+                    token_ids: &workspace.metadata.token_ids,
+                    token_count: round.token_count,
+                    gathered_rows: &workspace.hidden,
+                };
+
+                match dtype {
+                    SafetensorsDtype::Bf16 => {
+                        self.kernels.gather_embedding_rows(gather_embedding_rows)
+                    }
+                    SafetensorsDtype::F32 => self
+                        .kernels
+                        .gather_f32_embedding_rows(gather_embedding_rows),
+                }
+                .map_err(CudaBackendError::KernelFailed)
             })
             .and_then(|()| {
                 layers

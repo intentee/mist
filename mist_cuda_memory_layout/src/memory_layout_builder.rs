@@ -69,13 +69,14 @@ impl MemoryLayoutBuilder {
     pub fn embedding_regions(&mut self, embedding: &EmbeddingLayout) -> CudaEmbeddingRegions {
         CudaEmbeddingRegions {
             layout: embedding.clone(),
-            rows: self.bf16_rows(
+            rows: self.tensor_rows(
                 &embedding.tensor_name,
                 embedding.width,
                 vec![RowRange {
                     first_row: 0,
                     row_count: embedding.row_count.get(),
                 }],
+                DeviceWeightFormat::of_checkpoint_dtype(embedding.dtype),
             ),
         }
     }

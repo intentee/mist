@@ -24,6 +24,7 @@ use mist_cuda_memory_layout::weight_upload::WeightUpload;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
 use mist_dtype::dtype::Dtype;
+use mist_dtype::safetensors_dtype::SafetensorsDtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_model_architecture::model_architecture::ModelArchitecture;
@@ -35,6 +36,7 @@ use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_forward_pass::CudaForwardPass;
 use crate::encoded_weight_upload::encoded_weight_upload;
+use crate::lm_head_weight::LmHeadWeight;
 use crate::planned_sequence::PlannedSequence;
 use crate::readout_key::ReadoutKey;
 use crate::round_batch::RoundBatch;
@@ -455,8 +457,14 @@ impl CudaBackend {
         let workspace = &self.memory.workspace;
         let embedding_layout = &self.memory.embedding.layout;
         let lm_head = match self.memory.lm_head {
-            CudaLmHeadRegion::TiedToEmbedding => self.memory.embedding.rows,
-            CudaLmHeadRegion::Untied(region) => region,
+            CudaLmHeadRegion::TiedToEmbedding => LmHeadWeight {
+                rows: self.memory.embedding.rows,
+                dtype: embedding_layout.dtype,
+            },
+            CudaLmHeadRegion::Untied(region) => LmHeadWeight {
+                rows: region,
+                dtype: SafetensorsDtype::Bf16,
+            },
         };
         let row_byte_count = self.hidden_width.saturating_mul(size_of::<u16>());
         let readout_count = logit_readouts
@@ -496,16 +504,24 @@ impl CudaBackend {
                                     )
                                     .map_err(CudaBackendError::DeviceRegionNotAddressable)
                                     .and_then(|input_rows| {
-                                        self.kernels
-                                            .logit_rows(LinearRows {
-                                                input_rows: &input_rows,
-                                                weight: &lm_head,
-                                                row_count,
-                                                input_column_count: embedding_layout.width,
-                                                output_column_count: embedding_layout.row_count,
-                                                output_rows: &workspace.logits,
-                                            })
-                                            .map_err(CudaBackendError::KernelFailed)
+                                        let logit_rows = LinearRows {
+                                            input_rows: &input_rows,
+                                            weight: &lm_head.rows,
+                                            row_count,
+                                            input_column_count: embedding_layout.width,
+                                            output_column_count: embedding_layout.row_count,
+                                            output_rows: &workspace.logits,
+                                        };
+
+                                        match lm_head.dtype {
+                                            SafetensorsDtype::Bf16 => {
+                                                self.kernels.logit_rows(logit_rows)
+                                            }
+                                            SafetensorsDtype::F32 => {
+                                                self.kernels.f32_weight_logit_rows(logit_rows)
+                                            }
+                                        }
+                                        .map_err(CudaBackendError::KernelFailed)
                                     })
                             })
                             .and_then(|()| {

@@ -11,6 +11,8 @@ mod delta_net_shape;
 #[cfg(feature = "cuda")]
 mod encoded_weight_upload;
 #[cfg(feature = "cuda")]
+mod lm_head_weight;
+#[cfg(feature = "cuda")]
 mod offset_save;
 #[cfg(feature = "cuda")]
 mod planned_sequence;

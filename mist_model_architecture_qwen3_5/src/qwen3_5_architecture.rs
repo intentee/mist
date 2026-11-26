@@ -780,6 +780,7 @@ impl ModelArchitecture for Qwen3_5Architecture {
                     .checkpoint_name(&self.checkpoint_layout),
                 row_count: shapes.embedding_row_count,
                 width: shapes.hidden_width,
+                dtype: self.checkpoint_weight_dtypes.embedding.safetensors_dtype(),
             },
             layers: self
                 .layer_layout

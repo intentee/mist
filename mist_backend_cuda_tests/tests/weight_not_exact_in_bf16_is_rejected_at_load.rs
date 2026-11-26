@@ -14,7 +14,7 @@ fn weight_not_exact_in_bf16_is_rejected_at_load() {
         tiny_cuda_backend(
             &Qwen3Architecture {
                 checkpoint_weight_dtypes: Qwen3CheckpointWeightDtypes {
-                    embedding: &F32Dtype,
+                    projections: &F32Dtype,
                     ..architecture.checkpoint_weight_dtypes
                 },
                 ..architecture
@@ -24,6 +24,6 @@ fn weight_not_exact_in_bf16_is_rejected_at_load() {
         ),
         Err(TinyCudaBackendError::BackendNotLoaded(
             CudaBackendError::WeightNotExactInBf16 { tensor_name }
-        )) if tensor_name == "embed_tokens.weight"
+        )) if tensor_name == "layers.0.self_attn.q_proj.weight"
     ));
 }

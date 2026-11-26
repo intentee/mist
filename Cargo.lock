@@ -2096,6 +2096,7 @@ version = "0.1.0"
 dependencies = [
  "mist_cuda_device_region",
  "mist_decoder_layout",
+ "mist_dtype",
  "thiserror",
 ]
 
@@ -2346,6 +2347,9 @@ dependencies = [
 [[package]]
 name = "mist_decoder_layout"
 version = "0.1.0"
+dependencies = [
+ "mist_dtype",
+]
 
 [[package]]
 name = "mist_device_profile"
