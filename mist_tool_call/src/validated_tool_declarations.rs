@@ -4,7 +4,6 @@ use serde_json::Value;
 
 use mist_output_validator_json_schema::json_schema_output_validator::JsonSchemaOutputValidator;
 
-use crate::tool_call::ToolCall;
 use crate::tool_declaration::ToolDeclaration;
 use crate::tool_error::ToolError;
 use crate::tool_parameter::ToolParameter;
@@ -44,29 +43,6 @@ impl ValidatedToolDeclarations {
     #[must_use]
     pub fn tools(&self) -> &[ValidatedTool] {
         &self.tools
-    }
-
-    /// # Errors
-    ///
-    /// Returns [`ToolError::ToolCallOfUndeclaredTool`] or [`ToolError::ToolCallArgumentsViolateSchema`] when the call does not match a declared tool.
-    pub fn validate_call(&self, ToolCall { name, arguments }: &ToolCall) -> Result<(), ToolError> {
-        self.tools
-            .iter()
-            .find(|ValidatedTool { declaration, .. }| declaration.name == *name)
-            .ok_or_else(|| ToolError::ToolCallOfUndeclaredTool { name: name.clone() })
-            .and_then(
-                |ValidatedTool {
-                     arguments_validator,
-                     ..
-                 }| {
-                    arguments_validator
-                        .validate_value(&Value::Object(arguments.clone()))
-                        .map_err(|source| ToolError::ToolCallArgumentsViolateSchema {
-                            name: name.clone(),
-                            source,
-                        })
-                },
-            )
     }
 
     fn validated_tool(declaration: ToolDeclaration) -> Result<ValidatedTool, ToolError> {
@@ -132,6 +108,7 @@ mod tests {
     use serde_json::json;
 
     use super::ValidatedToolDeclarations;
+    use crate::generated_tool_call::GeneratedToolCall;
     use crate::tool_call::ToolCall;
     use crate::tool_declaration::ToolDeclaration;
     use crate::tool_error::ToolError;
@@ -157,11 +134,8 @@ mod tests {
         .unwrap()
     }
 
-    fn call(name: &str, arguments: &Value) -> ToolCall {
-        ToolCall {
-            name: name.to_owned(),
-            arguments: arguments.as_object().cloned().unwrap(),
-        }
+    fn arguments(arguments: &Value) -> serde_json::Map<String, Value> {
+        arguments.as_object().cloned().unwrap()
     }
 
     #[test]
@@ -237,24 +211,32 @@ mod tests {
 
     #[test]
     fn call_whose_arguments_the_schema_accepts_is_valid() {
-        assert!(matches!(
-            weather_declarations().validate_call(&call("get_weather", &json!({"city": "Paris"}))),
-            Ok(())
-        ));
-    }
+        let declarations = weather_declarations();
 
-    #[test]
-    fn call_of_an_undeclared_tool_is_rejected() {
-        assert!(matches!(
-            weather_declarations().validate_call(&call("get_time", &json!({}))),
-            Err(ToolError::ToolCallOfUndeclaredTool { .. })
-        ));
+        assert_eq!(
+            GeneratedToolCall {
+                tool: declarations.tools().first().unwrap(),
+                arguments: arguments(&json!({"city": "Paris"})),
+            }
+            .validated()
+            .unwrap(),
+            ToolCall {
+                name: "get_weather".to_owned(),
+                arguments: arguments(&json!({"city": "Paris"})),
+            }
+        );
     }
 
     #[test]
     fn call_whose_arguments_violate_the_schema_is_rejected() {
+        let declarations = weather_declarations();
+
         assert!(matches!(
-            weather_declarations().validate_call(&call("get_weather", &json!({"days": 3}))),
+            GeneratedToolCall {
+                tool: declarations.tools().first().unwrap(),
+                arguments: arguments(&json!({"days": 3})),
+            }
+            .validated(),
             Err(ToolError::ToolCallArgumentsViolateSchema { .. })
         ));
     }

@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use mist_backend_reference::reference_backend::ReferenceBackend;
 use mist_chat_output::chat_output_marker_token_ids::ChatOutputMarkerTokenIds;
+use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
 use mist_chat_prompt_qwen3_5::qwen3_5_chat_prompt_renderer::Qwen3_5ChatPromptRenderer;
 use mist_generation_gateway::generation_gateway::GenerationGateway;
 use mist_http_openai::openai_api::OpenAiApi;
@@ -32,7 +33,9 @@ pub fn fixture_openai_api(
                 .map_err(TinyOpenAiApiRouterError::TokenizerNotOpenable)
         })
         .and_then(|model_tokenizer| {
-            ChatOutputMarkerTokenIds::new(&model_tokenizer)
+            let chat_marker_token_ids = ChatMarkerTokenIds::new(&model_tokenizer);
+
+            ChatOutputMarkerTokenIds::new(&chat_marker_token_ids)
                 .map_err(TinyOpenAiApiRouterError::ChatOutputMarkersNotInVocabulary)
                 .map(|chat_output_marker_token_ids| OpenAiApi {
                     generation_gateway,
@@ -40,6 +43,7 @@ pub fn fixture_openai_api(
                     end_of_generation_token_ids,
                     chat_prompt_renderer: Qwen3_5ChatPromptRenderer,
                     model_tokenizer,
+                    chat_marker_token_ids,
                     chat_output_marker_token_ids,
                 })
         })

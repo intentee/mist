@@ -1,7 +1,3 @@
-use mist_tokenizer::model_tokenizer::ModelTokenizer;
-
-use crate::chat_prompt_error::ChatPromptError;
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ChatMarker {
     MessageStart,
@@ -15,15 +11,6 @@ pub enum ChatMarker {
 }
 
 impl ChatMarker {
-    /// # Errors
-    ///
-    /// Returns [`ChatPromptError::MarkerNotInVocabulary`] when the marker is not exactly one token of the vocabulary.
-    pub fn token_id(self, tokenizer: &ModelTokenizer) -> Result<u32, ChatPromptError> {
-        tokenizer
-            .token_id(self.token_text())
-            .map_err(ChatPromptError::MarkerNotInVocabulary)
-    }
-
     #[must_use]
     pub const fn token_text(self) -> &'static str {
         match self {

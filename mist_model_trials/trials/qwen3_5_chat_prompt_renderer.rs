@@ -2,6 +2,7 @@ use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
 
+use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
 use mist_chat_prompt::chat_message::ChatMessage;
 use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
 use mist_chat_prompt::thinking_mode::ThinkingMode;
@@ -24,7 +25,7 @@ fn assert_decoded_prompt(
         .render_with_generation_prompt(messages, tool_declarations, thinking_mode)
         .map(|prompt| {
             prompt
-                .encode(tokenizer)
+                .encode(tokenizer, &ChatMarkerTokenIds::new(tokenizer))
                 .map(|token_ids| tokenizer.decode(&token_ids))
         });
 

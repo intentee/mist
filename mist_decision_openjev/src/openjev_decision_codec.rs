@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::iter;
 
+use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
 use mist_chat_prompt::chat_message::ChatMessage;
 use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
 use mist_chat_prompt::thinking_mode::ThinkingMode;
@@ -36,6 +37,7 @@ pub struct OpenJevDecisionCodec {
     labels: Vec<OpenJevLabel>,
     calibration: OpenJevCalibration,
     tokenizer: ModelTokenizer,
+    chat_marker_token_ids: ChatMarkerTokenIds,
 }
 
 impl OpenJevDecisionCodec {
@@ -49,6 +51,7 @@ impl OpenJevDecisionCodec {
         OpenJevLabel::every_label(&tokenizer).map(|labels| Self {
             labels,
             calibration,
+            chat_marker_token_ids: ChatMarkerTokenIds::new(&tokenizer),
             tokenizer,
         })
     }
@@ -247,7 +250,7 @@ impl OpenJevDecisionCodec {
             })
             .and_then(|prompt| {
                 prompt
-                    .encode(&self.tokenizer)
+                    .encode(&self.tokenizer, &self.chat_marker_token_ids)
                     .map_err(OpenJevError::PromptNotEncodable)
             })
             .map(|token_ids| WholeDecisionRow {

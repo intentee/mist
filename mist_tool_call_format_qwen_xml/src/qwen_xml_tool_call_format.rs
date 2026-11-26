@@ -5,7 +5,7 @@ use serde_json::Value;
 use mist_chat_prompt::thinking_mode::ThinkingMode;
 use mist_token_constraint::grammar_capture::GrammarCapture;
 use mist_token_constraint::output_grammar::OutputGrammar;
-use mist_tool_call::tool_call::ToolCall;
+use mist_tool_call::generated_tool_call::GeneratedToolCall;
 use mist_tool_call::tool_parameter::ToolParameter;
 use mist_tool_call::validated_tool::ValidatedTool;
 use mist_tool_call::validated_tool_declarations::ValidatedToolDeclarations;
@@ -15,7 +15,7 @@ use crate::parameter_value_kind::ParameterValueKind;
 use crate::parsed_tool_calls::ParsedToolCalls;
 use crate::qwen_xml_tool_call_error::QwenXmlToolCallError;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct QwenXmlToolCallFormat {
     pub output_grammar: OutputGrammar,
     captured_parts: BTreeMap<String, CapturedToolCallPart>,
@@ -41,15 +41,12 @@ impl QwenXmlToolCallFormat {
         ];
         let mut function_names = Vec::new();
 
-        for (
-            tool_index,
-            ValidatedTool {
+        for (tool_index, tool) in validated_tool_declarations.tools().iter().enumerate() {
+            let ValidatedTool {
                 declaration,
                 parameters,
                 ..
-            },
-        ) in validated_tool_declarations.tools().iter().enumerate()
-        {
+            } = tool;
             let function_rule_name = format!("f{tool_index}");
             let mut function_items =
                 vec![Self::literal(&format!("<function={}>\n", declaration.name))];
@@ -111,9 +108,7 @@ impl QwenXmlToolCallFormat {
             ));
             captured_parts.insert(
                 function_rule_name.clone(),
-                CapturedToolCallPart::Function {
-                    tool_name: declaration.name.clone(),
-                },
+                CapturedToolCallPart::Function { tool: tool.clone() },
             );
             function_names.push(function_rule_name);
         }
@@ -137,7 +132,7 @@ impl QwenXmlToolCallFormat {
     pub fn tool_calls(
         &self,
         grammar_captures: &[GrammarCapture],
-    ) -> Result<Vec<ToolCall>, QwenXmlToolCallError> {
+    ) -> Result<Vec<GeneratedToolCall<'_>>, QwenXmlToolCallError> {
         grammar_captures
             .iter()
             .try_fold(
@@ -174,8 +169,10 @@ mod tests {
     use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
     use mist_token_constraint_llguidance_tests::byte_level_special_token::ByteLevelSpecialToken;
     use mist_token_constraint_llguidance_tests::byte_level_vocabulary_factory::byte_level_vocabulary_factory;
+    use mist_tool_call::generated_tool_call::GeneratedToolCall;
     use mist_tool_call::tool_call::ToolCall;
     use mist_tool_call::tool_declaration::ToolDeclaration;
+    use mist_tool_call::tool_error::ToolError;
     use mist_tool_call::validated_tool_declarations::ValidatedToolDeclarations;
 
     use super::QwenXmlToolCallFormat;
@@ -241,6 +238,10 @@ mod tests {
                         .unwrap()
                         .captures_after(0)
                 )
+                .unwrap()
+                .into_iter()
+                .map(GeneratedToolCall::validated)
+                .collect::<Result<Vec<ToolCall>, ToolError>>()
                 .unwrap(),
             [ToolCall {
                 name: "get_weather".to_owned(),
@@ -270,6 +271,10 @@ mod tests {
                         .unwrap()
                         .captures_after(0)
                 )
+                .unwrap()
+                .into_iter()
+                .map(GeneratedToolCall::validated)
+                .collect::<Result<Vec<ToolCall>, ToolError>>()
                 .unwrap(),
             [ToolCall {
                 name: "get_weather".to_owned(),

@@ -26,6 +26,7 @@ use mist_backend::backend::Backend;
 use mist_chat_output::chat_output_marker_token_ids::ChatOutputMarkerTokenIds;
 use mist_chat_output::chat_output_piece::ChatOutputPiece;
 use mist_chat_output::chat_output_splitter::ChatOutputSplitter;
+use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
 use mist_chat_prompt::chat_message::ChatMessage;
 use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
 use mist_chat_prompt::thinking_mode::ThinkingMode;
@@ -47,8 +48,10 @@ use mist_token_constraint::token_constraint::TokenConstraint;
 use mist_token_constraint::token_constraint_compiler::TokenConstraintCompiler;
 use mist_token_sampler::token_log_probability::TokenLogProbability;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
+use mist_tool_call::generated_tool_call::GeneratedToolCall;
 use mist_tool_call::tool_call::ToolCall;
 use mist_tool_call::tool_declaration::ToolDeclaration;
+use mist_tool_call::tool_error::ToolError;
 use mist_tool_call::validated_tool::ValidatedTool;
 use mist_tool_call::validated_tool_declarations::ValidatedToolDeclarations;
 use mist_tool_call_format_qwen_xml::qwen_xml_tool_call_format::QwenXmlToolCallFormat;
@@ -109,6 +112,7 @@ pub struct OpenAiApi<
     pub end_of_generation_token_ids: BTreeSet<u32>,
     pub chat_prompt_renderer: TRenderer,
     pub model_tokenizer: ModelTokenizer,
+    pub chat_marker_token_ids: ChatMarkerTokenIds,
     pub chat_output_marker_token_ids: ChatOutputMarkerTokenIds,
 }
 
@@ -730,19 +734,18 @@ where
 
     fn parsed_tool_calls(
         DeclaredTools {
-            validated_tool_declarations,
-            tool_call_format,
+            tool_call_format, ..
         }: &DeclaredTools,
         grammar_captures: &[GrammarCapture],
     ) -> Result<Vec<ToolCall>, ApiError<TBackend, TCompiler, TRenderer>> {
         tool_call_format
             .tool_calls(grammar_captures)
             .map_err(OpenAiApiError::GeneratedToolCallNotParsable)
-            .and_then(|tool_calls| {
-                tool_calls
-                    .iter()
-                    .try_for_each(|tool_call| validated_tool_declarations.validate_call(tool_call))
-                    .map(|()| tool_calls)
+            .and_then(|generated_tool_calls| {
+                generated_tool_calls
+                    .into_iter()
+                    .map(GeneratedToolCall::validated)
+                    .collect::<Result<Vec<ToolCall>, ToolError>>()
                     .map_err(OpenAiApiError::GeneratedToolCallRejected)
             })
     }
@@ -811,7 +814,7 @@ where
             .chat_prompt_renderer
             .render_with_generation_prompt(&chat_messages, &tool_declarations, thinking_mode)
             .map_err(OpenAiApiError::ChatPromptNotRenderable)?
-            .encode(&self.model_tokenizer)
+            .encode(&self.model_tokenizer, &self.chat_marker_token_ids)
             .map_err(OpenAiApiError::ChatPromptNotEncodable)?;
 
         Ok(PreparedChat {

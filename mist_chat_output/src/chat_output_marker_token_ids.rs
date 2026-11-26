@@ -1,5 +1,5 @@
 use mist_chat_prompt::chat_marker::ChatMarker;
-use mist_tokenizer::model_tokenizer::ModelTokenizer;
+use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
 
 use crate::chat_output_error::ChatOutputError;
 
@@ -14,15 +14,15 @@ impl ChatOutputMarkerTokenIds {
     /// # Errors
     ///
     /// Returns [`ChatOutputError::MarkerNotInVocabulary`] when the tokenizer lacks a marker that splits chat output.
-    pub fn new(tokenizer: &ModelTokenizer) -> Result<Self, ChatOutputError> {
-        ChatMarker::ThinkEnd
-            .token_id(tokenizer)
+    pub fn new(marker_token_ids: &ChatMarkerTokenIds) -> Result<Self, ChatOutputError> {
+        marker_token_ids
+            .token_id_of(ChatMarker::ThinkEnd)
             .and_then(|think_end| {
-                ChatMarker::ToolCallStart
-                    .token_id(tokenizer)
+                marker_token_ids
+                    .token_id_of(ChatMarker::ToolCallStart)
                     .and_then(|tool_call_start| {
-                        ChatMarker::ToolCallEnd
-                            .token_id(tokenizer)
+                        marker_token_ids
+                            .token_id_of(ChatMarker::ToolCallEnd)
                             .map(|tool_call_end| Self {
                                 think_end,
                                 tool_call_start,

@@ -14,8 +14,6 @@ pub enum ToolError {
         #[source]
         source: JsonSchemaOutputValidatorError,
     },
-    #[error("the tool {name} that was called is not declared")]
-    ToolCallOfUndeclaredTool { name: String },
     #[error("the tool name {name:?} is not 1 to 64 ASCII letters, digits, underscores or hyphens")]
     ToolNameMalformed { name: String },
     #[error("the parameters of the tool {name} are not an object schema with properties")]
