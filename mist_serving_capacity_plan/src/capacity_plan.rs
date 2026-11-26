@@ -2,9 +2,9 @@ use std::num::NonZeroU64;
 
 use serde::Serialize;
 
+use mist_backend::backend_memory_footprint::BackendMemoryFootprint;
 use mist_backend::backend_profile::BackendProfile;
 use mist_device_profile::device_profile::DeviceProfile;
-use mist_model_memory_footprint::model_memory_footprint::ModelMemoryFootprint;
 use mist_model_variant::model_variant::ModelVariant;
 
 use crate::capacity_budget::CapacityBudget;
@@ -65,8 +65,8 @@ impl CapacityPlan {
     ) -> Result<Self, CapacityPlanError> {
         let CapacityBudget {
             served_model_id,
-            footprint:
-                ModelMemoryFootprint {
+            memory_footprint:
+                BackendMemoryFootprint {
                     bytes_per_kv_page,
                     bytes_per_state_slot,
                     ..

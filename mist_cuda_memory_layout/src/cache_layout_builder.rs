@@ -1,9 +1,6 @@
-use mist_decoder_layout::attention_heads_layout::AttentionHeadsLayout;
-use mist_decoder_layout::convolution_kernel_layout::ConvolutionKernelLayout;
-use mist_decoder_layout::delta_rule_heads_layout::DeltaRuleHeadsLayout;
-use mist_decoder_layout::gated_delta_net_layout::GatedDeltaNetLayout;
-
+use crate::arena_array::ArenaArray;
 use crate::arena_cursor::ArenaCursor;
+use crate::arena_unit::ArenaUnit;
 use crate::cuda_cache_capacity::CudaCacheCapacity;
 use crate::cuda_key_value_regions::CudaKeyValueRegions;
 use crate::cuda_layer_regions::CudaLayerRegions;
@@ -38,8 +35,7 @@ impl CacheLayoutBuilder {
             token_mixer,
             post_attention_norm,
             mlp,
-        }: CudaLayerRegions<(), ()>,
-        heads: &AttentionHeadsLayout,
+        }: CudaLayerRegions<ArenaUnit>,
     ) -> CudaLayerRegions {
         CudaLayerRegions {
             input_norm,
@@ -48,32 +44,32 @@ impl CacheLayoutBuilder {
                     layout,
                     query,
                     weights,
-                    cache: (),
+                    cache,
                 } => CudaTokenMixerRegions::FullAttention {
                     layout,
                     query,
                     weights,
-                    cache: self.key_value_regions(heads),
+                    cache: self.key_value_regions(cache),
                 },
                 CudaTokenMixerRegions::GatedDeltaNet {
                     layout,
                     weights,
-                    cache: (),
+                    cache,
                 } => CudaTokenMixerRegions::GatedDeltaNet {
-                    cache: self.recurrent_state_regions(&layout),
                     layout,
                     weights,
+                    cache: self.recurrent_state_regions(cache),
                 },
                 CudaTokenMixerRegions::GatedFullAttention {
                     layout,
                     query_and_gate,
                     weights,
-                    cache: (),
+                    cache,
                 } => CudaTokenMixerRegions::GatedFullAttention {
                     layout,
                     query_and_gate,
                     weights,
-                    cache: self.key_value_regions(heads),
+                    cache: self.key_value_regions(cache),
                 },
             },
             post_attention_norm,
@@ -83,84 +79,38 @@ impl CacheLayoutBuilder {
 
     fn key_value_regions(
         &mut self,
-        AttentionHeadsLayout {
-            key_value_head_count,
-            head_dimension,
-            ..
-        }: &AttentionHeadsLayout,
+        CudaKeyValueRegions { keys, values }: CudaKeyValueRegions<ArenaUnit>,
     ) -> CudaKeyValueRegions {
-        let unit = [
-            self.cache_capacity.tokens_per_kv_page.get(),
-            key_value_head_count.get(),
-            head_dimension.get(),
-        ];
-
         CudaKeyValueRegions {
-            keys: self.cache_cursor.array_of_units(
-                self.cache_capacity.kv_page_count,
-                &unit,
-                size_of::<u16>(),
-            ),
-            values: self.cache_cursor.array_of_units(
-                self.cache_capacity.kv_page_count,
-                &unit,
-                size_of::<u16>(),
-            ),
+            keys: self.kv_page_array(keys),
+            values: self.kv_page_array(values),
         }
+    }
+
+    fn kv_page_array(&mut self, unit: ArenaUnit) -> ArenaArray {
+        self.cache_cursor
+            .array_of_units(self.cache_capacity.kv_page_count, unit)
     }
 
     fn recurrent_state_regions(
         &mut self,
-        GatedDeltaNetLayout {
-            convolution_kernel: ConvolutionKernelLayout { kernel_size, .. },
-            heads:
-                DeltaRuleHeadsLayout {
-                    query_key_head_count,
-                    query_key_head_dimension,
-                    value_head_count,
-                    value_head_dimension,
-                },
-            ..
-        }: &GatedDeltaNetLayout,
-    ) -> CudaRecurrentStateRegions {
-        let history = kernel_size.get().saturating_sub(1);
-        let state_slot_count = self.cache_capacity.state_slot_count;
-        let query_key_width = self.cache_cursor.checked_width(
-            query_key_head_count
-                .get()
-                .checked_mul(query_key_head_dimension.get()),
-        );
-        let value_width = self.cache_cursor.checked_width(
-            value_head_count
-                .get()
-                .checked_mul(value_head_dimension.get()),
-        );
-
         CudaRecurrentStateRegions {
-            query_convolution: self.cache_cursor.array_of_units(
-                state_slot_count,
-                &[history, query_key_width],
-                size_of::<f32>(),
-            ),
-            key_convolution: self.cache_cursor.array_of_units(
-                state_slot_count,
-                &[history, query_key_width],
-                size_of::<f32>(),
-            ),
-            value_convolution: self.cache_cursor.array_of_units(
-                state_slot_count,
-                &[history, value_width],
-                size_of::<f32>(),
-            ),
-            delta_rule: self.cache_cursor.array_of_units(
-                state_slot_count,
-                &[
-                    value_head_count.get(),
-                    query_key_head_dimension.get(),
-                    value_head_dimension.get(),
-                ],
-                size_of::<f32>(),
-            ),
+            query_convolution,
+            key_convolution,
+            value_convolution,
+            delta_rule,
+        }: CudaRecurrentStateRegions<ArenaUnit>,
+    ) -> CudaRecurrentStateRegions {
+        CudaRecurrentStateRegions {
+            query_convolution: self.state_slot_array(query_convolution),
+            key_convolution: self.state_slot_array(key_convolution),
+            value_convolution: self.state_slot_array(value_convolution),
+            delta_rule: self.state_slot_array(delta_rule),
         }
+    }
+
+    fn state_slot_array(&mut self, unit: ArenaUnit) -> ArenaArray {
+        self.cache_cursor
+            .array_of_units(self.cache_capacity.state_slot_count, unit)
     }
 }

@@ -9,7 +9,7 @@ fn most_state_slots_of_a_stateless_model_are_every_requested_slot() {
         CapacityPlan::with_most_state_slots(
             &Decision2Kai0_6b::default(),
             &Rtx5090,
-            &planning_backend_profile(256)
+            &planning_backend_profile(&Decision2Kai0_6b::default(), 256).unwrap()
         )
         .unwrap()
         .state_slot_count,

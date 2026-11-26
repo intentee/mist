@@ -10,7 +10,7 @@ fn clef_flash_with_190_state_slots_cannot_hold_a_full_context_sequence() {
         CapacityPlan::new(
             &ClefFlash::default(),
             &Rtx5090,
-            &planning_backend_profile(190)
+            &planning_backend_profile(&ClefFlash::default(), 190).unwrap()
         ),
         Err(CapacityPlanError::MaxContextSequenceDoesNotFit {
             kv_page_count: 255,

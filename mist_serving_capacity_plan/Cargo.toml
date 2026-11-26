@@ -11,7 +11,6 @@ doctest = false
 [dependencies]
 mist_backend = { workspace = true }
 mist_device_profile = { workspace = true }
-mist_model_memory_footprint = { workspace = true }
 mist_model_variant = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }

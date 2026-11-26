@@ -9,13 +9,13 @@ fn most_state_slots_of_clef_flash_are_the_189_beside_a_full_context_sequence() {
         CapacityPlan::with_most_state_slots(
             &ClefFlash::default(),
             &Rtx5090,
-            &planning_backend_profile(256)
+            &planning_backend_profile(&ClefFlash::default(), 256).unwrap()
         )
         .unwrap(),
         CapacityPlan::new(
             &ClefFlash::default(),
             &Rtx5090,
-            &planning_backend_profile(189)
+            &planning_backend_profile(&ClefFlash::default(), 189).unwrap()
         )
         .unwrap()
     );

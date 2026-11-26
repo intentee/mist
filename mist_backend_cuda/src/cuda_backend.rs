@@ -22,7 +22,6 @@ use mist_dtype::dtype::Dtype;
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
-use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
@@ -73,25 +72,12 @@ impl CudaBackend {
                     profile,
                     ..
                 } = reserved_backend;
-                let cache_start_device_pointer = fixed_layout.end_device_pointer;
-
                 fixed_layout
                     .with_caches(CudaCacheCapacity {
                         kv_page_count: limits.kv_page_count,
                         state_slot_count: limits.state_slot_count.get(),
-                        tokens_per_kv_page: limits.tokens_per_kv_page,
                     })
                     .map_err(CudaBackendError::DeviceMemoryNotLaidOut)
-                    .and_then(|memory| {
-                        Self::checked_cache_bytes(
-                            weights.architecture,
-                            capacity_plan,
-                            memory
-                                .end_device_pointer
-                                .saturating_sub(cache_start_device_pointer),
-                        )
-                        .map(|()| memory)
-                    })
                     .and_then(|memory| {
                         let laid_out_byte_count = memory
                             .end_device_pointer
@@ -152,34 +138,6 @@ impl CudaBackend {
             .free_memory(arena)
             .map_err(CudaBackendError::ArenaNotFreed)
             .map(|()| kernels)
-    }
-
-    fn checked_cache_bytes(
-        architecture: &dyn ModelArchitecture,
-        &CapacityPlan {
-            bytes_per_kv_page,
-            kv_page_count,
-            state_slot_count,
-            ..
-        }: &CapacityPlan,
-        laid_out_byte_count: u64,
-    ) -> Result<(), CudaBackendError> {
-        architecture
-            .checked_bytes_per_state_slot()
-            .and_then(|bytes_per_state_slot| state_slot_count.checked_mul(bytes_per_state_slot))
-            .zip(kv_page_count.checked_mul(bytes_per_kv_page))
-            .and_then(|(state_bytes, kv_bytes)| state_bytes.checked_add(kv_bytes))
-            .map_or(
-                Err(CudaBackendError::CachePlanBytesOverflow),
-                |planned_byte_count| {
-                    (planned_byte_count == laid_out_byte_count)
-                        .then_some(())
-                        .ok_or(CudaBackendError::CacheLayoutDisagreesWithCapacityPlan {
-                            laid_out_byte_count,
-                            planned_byte_count,
-                        })
-                },
-            )
     }
 
     fn copy_state(

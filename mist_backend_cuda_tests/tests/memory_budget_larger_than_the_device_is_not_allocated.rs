@@ -1,14 +1,13 @@
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
-use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_properties::CudaDeviceProperties;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_model_architecture::model_architecture::ModelArchitecture;
 
 #[test]
 fn memory_budget_larger_than_the_device_is_not_allocated() {
-    let architecture = tiny_cuda_qwen3_5_architecture();
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let CudaDeviceProperties {
         total_memory_bytes, ..
@@ -18,7 +17,9 @@ fn memory_budget_larger_than_the_device_is_not_allocated() {
     assert!(matches!(
         ReservedCudaBackend::reserve(
             kernels,
-            &CudaModelWeights::of_architecture(&architecture, Vec::new()).unwrap(),
+            &tiny_cuda_qwen3_5_architecture()
+                .checked_decoder_layout()
+                .unwrap(),
             memory_budget_bytes,
             128,
         ),

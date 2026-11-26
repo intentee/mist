@@ -2,6 +2,7 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::arena_array::ArenaArray;
+use crate::arena_unit::ArenaUnit;
 use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
 use crate::laid_out_region::LaidOutRegion;
 
@@ -21,24 +22,23 @@ impl ArenaCursor {
     pub fn array_of_units(
         &mut self,
         unit_count: u32,
-        unit_element_counts: &[u32],
-        element_byte_count: usize,
+        ArenaUnit {
+            byte_count,
+            element_byte_count,
+        }: ArenaUnit,
     ) -> ArenaArray {
-        let unit_byte_count = checked_region_byte_count(unit_element_counts, element_byte_count)
-            .unwrap_or_else(|| {
-                self.reject(CudaMemoryLayoutError::ArenaByteCountOverflow);
-
-                0
-            });
-
         ArenaArray {
-            region: self.region_of_elements(
-                &[[unit_count].as_slice(), unit_element_counts].concat(),
-                element_byte_count,
-                element_byte_count,
-            ),
-            unit_byte_count,
+            region: self.region_of_elements(&[unit_count], byte_count, element_byte_count),
+            unit_byte_count: byte_count,
         }
+    }
+
+    pub fn checked_byte_count(&mut self, byte_count: Option<u64>) -> u64 {
+        byte_count.unwrap_or_else(|| {
+            self.reject(CudaMemoryLayoutError::ArenaByteCountOverflow);
+
+            0
+        })
     }
 
     pub fn checked_width(&mut self, width: Option<u32>) -> u32 {
@@ -114,6 +114,18 @@ impl ArenaCursor {
     pub fn reject(&mut self, error: CudaMemoryLayoutError) {
         self.next_device_pointer = self.next_device_pointer.clone().and(Err(error));
     }
+
+    pub fn unit(&mut self, element_counts: &[u32], element_byte_count: usize) -> ArenaUnit {
+        ArenaUnit {
+            byte_count: checked_region_byte_count(element_counts, element_byte_count)
+                .unwrap_or_else(|| {
+                    self.reject(CudaMemoryLayoutError::ArenaByteCountOverflow);
+
+                    0
+                }),
+            element_byte_count,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -170,10 +182,22 @@ mod tests {
     }
 
     #[test]
-    fn array_whose_unit_size_overflows_fails_the_layout() {
+    fn unit_whose_size_overflows_fails_the_layout() {
         let mut cursor = ArenaCursor::starting_at(0);
 
-        cursor.array_of_units(0, &[u32::MAX, u32::MAX, u32::MAX], 8);
+        cursor.unit(&[u32::MAX, u32::MAX, u32::MAX], 8);
+
+        assert_eq!(
+            cursor.end_device_pointer(),
+            Err(CudaMemoryLayoutError::ArenaByteCountOverflow)
+        );
+    }
+
+    #[test]
+    fn byte_count_that_overflows_fails_the_layout() {
+        let mut cursor = ArenaCursor::starting_at(0);
+
+        cursor.checked_byte_count(None);
 
         assert_eq!(
             cursor.end_device_pointer(),

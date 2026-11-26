@@ -7,6 +7,7 @@ use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
 use mist_cuda_memory_layout_tests::tensor_row_sources::tensor_row_sources;
 use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
+use mist_cuda_memory_layout_tests::tiny_tokens_per_kv_page::tiny_tokens_per_kv_page;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
@@ -32,6 +33,7 @@ fn low_rank_adapted_projection_uploads_its_down_factor_once_and_its_up_factor_pe
     let layout = CudaMemoryLayout::new(
         &adapted_layout,
         tiny_step_capacity(),
+        tiny_tokens_per_kv_page(),
         tiny_cache_capacity(),
         0,
     )

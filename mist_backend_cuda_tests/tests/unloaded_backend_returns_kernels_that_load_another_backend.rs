@@ -25,7 +25,7 @@ fn unloaded_backend_returns_kernels_that_load_another_backend() {
     let weights = CudaModelWeights::of_architecture(&architecture, vec![shard.path]).unwrap();
     let reserved_backend = ReservedCudaBackend::reserve(
         backend.unload().unwrap(),
-        &weights,
+        &weights.decoder_layout,
         Rtx5090.memory_budget_bytes(),
         128,
     )

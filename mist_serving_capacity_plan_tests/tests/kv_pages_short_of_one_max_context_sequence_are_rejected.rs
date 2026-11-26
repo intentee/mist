@@ -10,7 +10,7 @@ fn kv_pages_short_of_one_max_context_sequence_are_rejected() {
         CapacityPlan::new(
             &Qwen3_5_0_8b::default(),
             &Rtx5090,
-            &planning_backend_profile(1_175)
+            &planning_backend_profile(&Qwen3_5_0_8b::default(), 1_175).unwrap()
         ),
         Err(CapacityPlanError::MaxContextSequenceDoesNotFit {
             kv_page_count: 4_085,

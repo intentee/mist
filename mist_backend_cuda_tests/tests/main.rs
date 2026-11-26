@@ -1,6 +1,7 @@
 #![cfg(feature = "cuda")]
 
 mod backend_reports_its_embedding_rows_and_planned_state_slots;
+mod decoder_without_attention_layers_is_rejected;
 mod final_hidden_state_offset_past_the_new_tokens_is_rejected;
 mod kv_page_outside_the_cache_is_rejected;
 mod kv_page_table_shorter_than_the_new_tokens_is_rejected;

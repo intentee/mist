@@ -5,6 +5,7 @@ use mist_cuda_memory_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
 use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_memory_layout_tests::tiny_qwen3_5_decoder_layout::tiny_qwen3_5_decoder_layout;
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
+use mist_cuda_memory_layout_tests::tiny_tokens_per_kv_page::tiny_tokens_per_kv_page;
 use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
 use mist_decoder_layout::token_mixer_layout::TokenMixerLayout;
 
@@ -24,6 +25,7 @@ fn query_key_value_projection_that_disagrees_with_its_heads_is_rejected() {
         CudaMemoryLayout::new(
             &decoder_layout,
             tiny_step_capacity(),
+            tiny_tokens_per_kv_page(),
             tiny_cache_capacity(),
             0
         ),

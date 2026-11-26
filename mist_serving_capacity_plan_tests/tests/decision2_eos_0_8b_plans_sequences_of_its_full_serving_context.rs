@@ -9,7 +9,7 @@ fn decision2_eos_0_8b_plans_sequences_of_its_full_serving_context() {
         CapacityPlan::new(
             &Decision2Eos0_8b::default(),
             &Rtx5090,
-            &planning_backend_profile(256)
+            &planning_backend_profile(&Decision2Eos0_8b::default(), 256).unwrap()
         )
         .unwrap(),
         CapacityPlan {

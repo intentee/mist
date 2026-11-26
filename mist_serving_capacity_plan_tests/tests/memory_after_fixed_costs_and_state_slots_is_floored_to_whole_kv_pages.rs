@@ -9,7 +9,7 @@ fn memory_after_fixed_costs_and_state_slots_is_floored_to_whole_kv_pages() {
         CapacityPlan::new(
             &Qwen3_5_0_8b::default(),
             &Rtx5090,
-            &planning_backend_profile(256)
+            &planning_backend_profile(&Qwen3_5_0_8b::default(), 256).unwrap()
         )
         .unwrap(),
         CapacityPlan {

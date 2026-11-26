@@ -10,7 +10,7 @@ fn backend_without_state_slots_is_rejected() {
         CapacityPlan::with_most_state_slots(
             &Qwen3_5_0_8b::default(),
             &Rtx5090,
-            &planning_backend_profile(0)
+            &planning_backend_profile(&Qwen3_5_0_8b::default(), 0).unwrap()
         ),
         Err(CapacityPlanError::NoStateSlotBesideFullContextSequence {
             served_model_id: "qwen3.5-0.8b"

@@ -9,7 +9,7 @@ fn kev_0_8b_plans_sequences_of_its_full_serving_context() {
         CapacityPlan::new(
             &Kev0_8b::default(),
             &Rtx5090,
-            &planning_backend_profile(256)
+            &planning_backend_profile(&Kev0_8b::default(), 256).unwrap()
         )
         .unwrap(),
         CapacityPlan {

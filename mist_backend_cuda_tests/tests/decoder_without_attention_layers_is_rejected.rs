@@ -1,0 +1,32 @@
+use mist_backend_cuda::cuda_backend_error::CudaBackendError;
+use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
+use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
+use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_device_profile::device_profile::DeviceProfile;
+use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
+use mist_model_architecture::model_architecture::ModelArchitecture;
+use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
+use mist_model_architecture_qwen3_5::qwen3_5_layer_layout::Qwen3_5LayerLayout;
+
+#[test]
+fn decoder_without_attention_layers_is_rejected() {
+    let tiny = tiny_cuda_qwen3_5_architecture();
+    let architecture = Qwen3_5Architecture {
+        layer_layout: Qwen3_5LayerLayout {
+            layer_count: 3,
+            ..tiny.layer_layout
+        },
+        ..tiny
+    };
+
+    assert!(matches!(
+        ReservedCudaBackend::reserve(
+            CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap(),
+            &architecture.checked_decoder_layout().unwrap(),
+            Rtx5090.memory_budget_bytes(),
+            128,
+        ),
+        Err(CudaBackendError::KvPageWithoutBytes)
+    ));
+}

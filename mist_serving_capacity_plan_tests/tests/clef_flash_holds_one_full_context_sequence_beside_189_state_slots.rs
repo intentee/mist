@@ -9,7 +9,7 @@ fn clef_flash_holds_one_full_context_sequence_beside_189_state_slots() {
         CapacityPlan::new(
             &ClefFlash::default(),
             &Rtx5090,
-            &planning_backend_profile(189)
+            &planning_backend_profile(&ClefFlash::default(), 189).unwrap()
         )
         .unwrap(),
         CapacityPlan {

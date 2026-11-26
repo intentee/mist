@@ -2,18 +2,18 @@ use std::num::NonZeroU32;
 use std::num::NonZeroU64;
 use std::num::NonZeroUsize;
 
+use mist_backend::backend_memory_footprint::BackendMemoryFootprint;
 use mist_backend::backend_profile::BackendProfile;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_memory_layout::arena_unit::ArenaUnit;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_step_capacity::CudaStepCapacity;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
-use mist_model_memory_footprint::model_memory_footprint::ModelMemoryFootprint;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 
 use crate::cuda_backend_error::CudaBackendError;
-use crate::cuda_model_weights::CudaModelWeights;
 use crate::step_limits::StepLimits;
 
 const TOKENS_PER_KV_PAGE: NonZeroU32 = NonZeroU32::MIN.saturating_add(63);
@@ -24,7 +24,7 @@ const GRAPH_POOL_BYTES: u64 = 0;
 pub struct ReservedCudaBackend {
     pub kernels: CudaKernels,
     pub arena: CudaDeviceAllocation,
-    pub fixed_layout: CudaMemoryLayout<(), ()>,
+    pub fixed_layout: CudaMemoryLayout<ArenaUnit>,
     pub step_capacity: CudaStepCapacity,
     pub profile: BackendProfile,
 }
@@ -32,14 +32,10 @@ pub struct ReservedCudaBackend {
 impl ReservedCudaBackend {
     /// # Errors
     ///
-    /// Returns the [`CudaBackendError`] of a memory budget the device cannot allocate, of a layout that overflows, or of fixed device memory smaller than the checkpoint's weights.
+    /// Returns the [`CudaBackendError`] of a memory budget the device cannot allocate, of a layout that overflows, or of a decoder whose KV pages hold no bytes.
     pub fn reserve(
         kernels: CudaKernels,
-        CudaModelWeights {
-            architecture,
-            decoder_layout,
-            ..
-        }: &CudaModelWeights<'_>,
+        decoder_layout: &DecoderLayout,
         memory_budget_bytes: u64,
         max_context_tokens: u64,
     ) -> Result<Self, CudaBackendError> {
@@ -47,54 +43,47 @@ impl ReservedCudaBackend {
 
         Self::step_capacity(max_context_tokens.div_ceil(tokens_per_kv_page.get())).and_then(
             |step_capacity| {
-                ModelMemoryFootprint::new(*architecture, tokens_per_kv_page)
-                    .map_err(CudaBackendError::MemoryFootprintNotComputable)
-                    .and_then(|ModelMemoryFootprint { weight_bytes, .. }| {
-                        usize::try_from(memory_budget_bytes)
-                            .map_err(CudaBackendError::ArenaByteCountExceedsUsize)
-                            .and_then(|arena_byte_count| {
-                                kernels.device().allocate_memory(arena_byte_count).map_err(
-                                    |source| CudaBackendError::ArenaNotAllocated {
-                                        arena_byte_count,
-                                        source,
+                usize::try_from(memory_budget_bytes)
+                    .map_err(CudaBackendError::ArenaByteCountExceedsUsize)
+                    .and_then(|arena_byte_count| {
+                        kernels
+                            .device()
+                            .allocate_memory(arena_byte_count)
+                            .map_err(|source| CudaBackendError::ArenaNotAllocated {
+                                arena_byte_count,
+                                source,
+                            })
+                    })
+                    .and_then(|arena| {
+                        CudaMemoryLayout::fixed(
+                            decoder_layout,
+                            step_capacity,
+                            TOKENS_PER_KV_PAGE,
+                            arena.device_pointer,
+                        )
+                        .map_err(CudaBackendError::DeviceMemoryNotLaidOut)
+                        .and_then(|fixed_layout| {
+                            NonZeroU64::new(fixed_layout.kv_page_byte_count)
+                                .ok_or(CudaBackendError::KvPageWithoutBytes)
+                                .map(|bytes_per_kv_page| Self {
+                                    profile: BackendProfile {
+                                        tokens_per_kv_page,
+                                        step_token_budget: NonZeroU64::from(STEP_TOKEN_BUDGET),
+                                        state_slot_count: u64::from(MAX_BATCH_ROWS.get()),
+                                        memory_footprint: BackendMemoryFootprint {
+                                            fixed_bytes: fixed_layout.fixed_byte_count,
+                                            graph_pool_bytes: GRAPH_POOL_BYTES,
+                                            bytes_per_kv_page,
+                                            bytes_per_state_slot: fixed_layout
+                                                .state_slot_byte_count,
+                                        },
                                     },
-                                )
-                            })
-                            .and_then(|arena| {
-                                CudaMemoryLayout::fixed(
-                                    decoder_layout,
+                                    kernels,
+                                    arena,
+                                    fixed_layout,
                                     step_capacity,
-                                    arena.device_pointer,
-                                )
-                                .map_err(CudaBackendError::DeviceMemoryNotLaidOut)
-                                .and_then(|fixed_layout| {
-                                    let fixed_byte_count = fixed_layout.fixed_byte_count;
-
-                                    fixed_byte_count
-                                        .checked_sub(weight_bytes)
-                                        .ok_or(
-                                            CudaBackendError::FixedMemorySmallerThanCheckpointWeights {
-                                                fixed_byte_count,
-                                                checkpoint_weight_bytes: weight_bytes,
-                                            },
-                                        )
-                                        .map(|workspace_bytes| Self {
-                                            kernels,
-                                            arena,
-                                            fixed_layout,
-                                            step_capacity,
-                                            profile: BackendProfile {
-                                                tokens_per_kv_page,
-                                                step_token_budget: NonZeroU64::from(
-                                                    STEP_TOKEN_BUDGET,
-                                                ),
-                                                workspace_bytes,
-                                                graph_pool_bytes: GRAPH_POOL_BYTES,
-                                                state_slot_count: u64::from(MAX_BATCH_ROWS.get()),
-                                            },
-                                        })
                                 })
-                            })
+                        })
                     })
             },
         )

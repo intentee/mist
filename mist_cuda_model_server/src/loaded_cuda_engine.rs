@@ -37,7 +37,7 @@ impl LoadedCudaEngine {
     ) -> Result<Self, CudaModelServerError> {
         ReservedCudaBackend::reserve(
             kernels,
-            model_weights,
+            &model_weights.decoder_layout,
             device_profile.memory_budget_bytes(),
             variant.max_context_tokens(),
         )

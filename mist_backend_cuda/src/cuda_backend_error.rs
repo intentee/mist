@@ -8,7 +8,6 @@ use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_memory_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
 use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
-use mist_model_memory_footprint::model_memory_footprint_error::ModelMemoryFootprintError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 
 #[derive(Debug, Error)]
@@ -25,17 +24,8 @@ pub enum CudaBackendError {
     ArenaByteCountExceedsUsize(#[source] TryFromIntError),
     #[error("the byte count of the device arena does not fit 64 bits")]
     ArenaByteCountExceedsU64(#[source] TryFromIntError),
-    #[error(
-        "the cache laid out for the capacity plan takes {laid_out_byte_count} bytes, not the {planned_byte_count} bytes the plan reserves"
-    )]
-    CacheLayoutDisagreesWithCapacityPlan {
-        laid_out_byte_count: u64,
-        planned_byte_count: u64,
-    },
     #[error("the batch rows of a step do not fit usize")]
     BatchRowCapacityExceedsUsize(#[source] TryFromIntError),
-    #[error("the bytes the capacity plan reserves for the cache overflow 64 bits")]
-    CachePlanBytesOverflow,
     #[error("the KV pages of the capacity plan do not fit 32 bits")]
     CapacityPlanKvPagesExceedU32(#[source] TryFromIntError),
     #[error(
@@ -63,13 +53,6 @@ pub enum CudaBackendError {
     DeviceRegionNotAddressable(#[source] CudaDeviceRegionError),
     #[error("{rows} rows of {columns} elements exceed 32-bit element counts")]
     ElementCountExceedsU32 { rows: u32, columns: u32 },
-    #[error(
-        "the fixed device memory of {fixed_byte_count} bytes is smaller than the checkpoint's {checkpoint_weight_bytes} weight bytes"
-    )]
-    FixedMemorySmallerThanCheckpointWeights {
-        fixed_byte_count: u64,
-        checkpoint_weight_bytes: u64,
-    },
     #[error("a kernel of the step fails")]
     KernelFailed(#[source] CudaKernelsError),
     #[error("the kernels of the backend cannot be unloaded")]
@@ -90,6 +73,8 @@ pub enum CudaBackendError {
         kv_page_table_length: usize,
         position: u32,
     },
+    #[error("the KV pages of the decoder hold no bytes, because it has no attention layer")]
+    KvPageWithoutBytes,
     #[error("the KV page table entries of a step do not fit usize")]
     PageTableEntryCapacityExceedsUsize(#[source] TryFromIntError),
     #[error("a KV page table does not fit 32 bits")]
@@ -110,8 +95,6 @@ pub enum CudaBackendError {
         laid_out_byte_count: u64,
         reserved_byte_count: u64,
     },
-    #[error("the memory footprint of the model cannot be computed")]
-    MemoryFootprintNotComputable(#[source] ModelMemoryFootprintError),
     #[error(
         "the new token offset {new_token_offset} is outside the {new_token_count} new tokens of state slot {state_slot}"
     )]

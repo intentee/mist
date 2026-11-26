@@ -9,7 +9,7 @@ fn decision2_kai_0_6b_plans_sequences_of_its_full_serving_context() {
         CapacityPlan::new(
             &Decision2Kai0_6b::default(),
             &Rtx5090,
-            &planning_backend_profile(256)
+            &planning_backend_profile(&Decision2Kai0_6b::default(), 256).unwrap()
         )
         .unwrap(),
         CapacityPlan {

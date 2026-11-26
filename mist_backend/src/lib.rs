@@ -1,4 +1,5 @@
 pub mod backend;
+pub mod backend_memory_footprint;
 pub mod backend_profile;
 pub mod backend_step;
 pub mod backend_step_output;
