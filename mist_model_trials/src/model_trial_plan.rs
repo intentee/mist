@@ -206,31 +206,7 @@ impl ModelTrialPlan<'_> {
     }
 
     #[cfg(feature = "cuda")]
-    fn served_trial_failures(&self) -> Result<Vec<FailedTrial>, ModelTrialsError> {
-        let served_model_id = self.served_model_id();
-        let started = Instant::now();
-        let served_process = MistServeProcess::start(self.mist_binary, served_model_id)?;
-
-        println!("{served_model_id}: served in {:.2?}", started.elapsed());
-
-        let trial_failures = self.trial_failures_against(&served_process);
-        let interruption = served_process.interrupt_and_wait();
-
-        match trial_failures {
-            Ok(failed_trials) => interruption.map(|()| failed_trials),
-            Err(trials_error) => match interruption {
-                Ok(()) => Err(trials_error),
-                Err(interrupt_error) => Err(ModelTrialsError::ServedTrialsAndInterruptFailed {
-                    served_model_id,
-                    trials_error: Box::new(trials_error),
-                    interrupt_error: Box::new(interrupt_error),
-                }),
-            },
-        }
-    }
-
-    #[cfg(feature = "cuda")]
-    fn trial_failures_against(
+    fn run_trials_against(
         &self,
         served_process: &MistServeProcess,
     ) -> Result<Vec<FailedTrial>, ModelTrialsError> {
@@ -268,5 +244,29 @@ impl ModelTrialPlan<'_> {
 
             Ok(failed_trials)
         })
+    }
+
+    #[cfg(feature = "cuda")]
+    fn served_trial_failures(&self) -> Result<Vec<FailedTrial>, ModelTrialsError> {
+        let served_model_id = self.served_model_id();
+        let started = Instant::now();
+        let served_process = MistServeProcess::start(self.mist_binary, served_model_id)?;
+
+        println!("{served_model_id}: served in {:.2?}", started.elapsed());
+
+        let trial_failures = self.run_trials_against(&served_process);
+        let interruption = served_process.interrupt_and_wait();
+
+        match trial_failures {
+            Ok(failed_trials) => interruption.map(|()| failed_trials),
+            Err(trials_error) => match interruption {
+                Ok(()) => Err(trials_error),
+                Err(interrupt_error) => Err(ModelTrialsError::TrialsErroredAndInterruptFailed {
+                    served_model_id,
+                    trials_error: Box::new(trials_error),
+                    interrupt_error: Box::new(interrupt_error),
+                }),
+            },
+        }
     }
 }

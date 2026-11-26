@@ -6,7 +6,7 @@ use mist_decision_rows::decision_row_readout::DecisionRowReadout;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_engine_driver::engine_driver::EngineDriver;
 use mist_engine_driver::engine_warmup::EngineWarmup;
-use mist_tiny_decision_engine::tiny_decision_engine::TinyDecisionEngine;
+use mist_tiny_decision_engine_fixture::tiny_decision_engine::TinyDecisionEngine;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 
 use crate::tiny_decision_gateway_error::TinyDecisionGatewayError;

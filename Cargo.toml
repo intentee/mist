@@ -97,7 +97,7 @@ members = [
   "mist_supported_models",
   "mist_synthetic_safetensors_shard",
   "mist_tensor_schema",
-  "mist_tiny_decision_engine",
+  "mist_tiny_decision_engine_fixture",
   "mist_token_byte_table",
   "mist_token_byte_table_tests",
   "mist_token_constraint",
@@ -225,7 +225,7 @@ mist_supported_devices = { path = "mist_supported_devices" }
 mist_supported_models = { path = "mist_supported_models" }
 mist_synthetic_safetensors_shard = { path = "mist_synthetic_safetensors_shard" }
 mist_tensor_schema = { path = "mist_tensor_schema" }
-mist_tiny_decision_engine = { path = "mist_tiny_decision_engine" }
+mist_tiny_decision_engine_fixture = { path = "mist_tiny_decision_engine_fixture" }
 mist_token_byte_table = { path = "mist_token_byte_table" }
 mist_token_byte_table_tests = { path = "mist_token_byte_table_tests" }
 mist_token_constraint = { path = "mist_token_constraint" }
@@ -313,7 +313,7 @@ test_crates = [
   "mist_server_tests",
   "mist_serving_capacity_plan_tests",
   "mist_synthetic_safetensors_shard",
-  "mist_tiny_decision_engine",
+  "mist_tiny_decision_engine_fixture",
   "mist_token_byte_table_tests",
   "mist_token_constraint_llguidance_tests",
   "mist_torch_checkpoint_tests",

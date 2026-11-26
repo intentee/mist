@@ -11,7 +11,7 @@ use mist_engine_driver_tests::tiny_engine_driver_error::TinyEngineDriverError;
 use mist_engine_driver_tests::tiny_engine_driver_parts::TinyEngineDriverParts;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
-use mist_tiny_decision_engine::tiny_decision_engine::TinyDecisionEngine;
+use mist_tiny_decision_engine_fixture::tiny_decision_engine::TinyDecisionEngine;
 
 use crate::tiny_decision2_error::TinyDecision2Error;
 use crate::tiny_decision2_prompt_encoder::tiny_decision2_prompt_encoder;

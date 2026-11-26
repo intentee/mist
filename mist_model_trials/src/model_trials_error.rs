@@ -37,7 +37,7 @@ pub enum ModelTrialsError {
     #[error(
         "the served trials of {served_model_id} failed, and so did interrupting its mist serve process afterwards: {interrupt_error}"
     )]
-    ServedTrialsAndInterruptFailed {
+    TrialsErroredAndInterruptFailed {
         served_model_id: &'static str,
         #[source]
         trials_error: Box<Self>,

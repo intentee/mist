@@ -5,7 +5,7 @@ use mist_engine_driver_tests::tiny_engine_driver_parts::TinyEngineDriverParts;
 use mist_reference_model_qwen3_5::qwen3_5_reference_model::Qwen3_5ReferenceModel;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_serving_capacity_plan_tests::tiny_byte_level_capacity_plan::tiny_byte_level_capacity_plan;
-use mist_tiny_decision_engine::tiny_decision_engine::TinyDecisionEngine;
+use mist_tiny_decision_engine_fixture::tiny_decision_engine::TinyDecisionEngine;
 use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 use mist_tokenizer_json::tokenizer_json::TokenizerJson;

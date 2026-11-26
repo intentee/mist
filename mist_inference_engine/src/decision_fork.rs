@@ -8,11 +8,14 @@ pub enum DecisionFork {
 }
 
 impl DecisionFork {
-    pub fn carved_from(planned_fork: PlannedDecisionFork, kv_pages: &mut Vec<u32>) -> Self {
+    pub fn carved_out_of(
+        reserved_kv_pages: &mut Vec<u32>,
+        planned_fork: PlannedDecisionFork,
+    ) -> Self {
         match planned_fork {
             PlannedDecisionFork::Forked { fork_kv_page_count } => Self::Forked {
-                fork_kv_pages: kv_pages
-                    .split_off(kv_pages.len().saturating_sub(fork_kv_page_count)),
+                fork_kv_pages: reserved_kv_pages
+                    .split_off(reserved_kv_pages.len().saturating_sub(fork_kv_page_count)),
             },
             PlannedDecisionFork::Unforked => Self::Unforked,
         }

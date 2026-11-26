@@ -150,7 +150,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             .iter()
             .zip(token_counts)
             .map(|(admitted_sequence, token_count)| match token_count {
-                0 => Ok(StepParticipation::Idle),
+                0 => Ok(StepParticipation::NotScheduled),
                 _ => admitted_sequence
                     .plan_step(token_count, state_snapshot_interval_tokens, kv_memory)
                     .map(
@@ -217,11 +217,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         let decision_id = DecisionId {
             arrival_index: self.next_arrival_index,
         };
-        let fork = PlannedDecisionFork::of_rows(
-            shared_prefix_token_ids.len(),
-            later_rows.len(),
-            self.fork_kv_page_count,
-        );
+        let fork = PlannedDecisionFork::of_request(&request, self.fork_kv_page_count);
         let worst_case_token_count = later_rows
             .iter()
             .map(
@@ -323,7 +319,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             .into_iter()
             .zip(assignments)
             .filter_map(|(admitted_sequence, assignment)| match assignment {
-                StepParticipation::Idle => Some(admitted_sequence),
+                StepParticipation::NotScheduled => Some(admitted_sequence),
                 StepParticipation::Scheduled(commit) => {
                     output_rows.next().and_then(|sequence_output_rows| {
                         match admitted_sequence.advance(

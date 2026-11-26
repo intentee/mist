@@ -1,5 +1,5 @@
 [package]
-name = "mist_tiny_decision_engine"
+name = "mist_tiny_decision_engine_fixture"
 edition.workspace = true
 publish = false
 repository.workspace = true

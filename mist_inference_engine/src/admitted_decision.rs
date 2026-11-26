@@ -61,7 +61,7 @@ impl AdmittedDecision {
         planned_fork: PlannedDecisionFork,
     ) -> Self {
         let shared_prefix_token_count = shared_prefix_token_ids.len();
-        let fork = DecisionFork::carved_from(planned_fork, &mut kv_pages);
+        let fork = DecisionFork::carved_out_of(&mut kv_pages, planned_fork);
 
         Self {
             decision_id,

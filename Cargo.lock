@@ -2218,7 +2218,7 @@ dependencies = [
  "mist_serving_capacity_plan_tests",
  "mist_synthetic_safetensors_shard",
  "mist_tensor_schema",
- "mist_tiny_decision_engine",
+ "mist_tiny_decision_engine_fixture",
  "mist_token_byte_table_tests",
  "mist_tokenizer",
  "mist_tokenizer_json",
@@ -2256,7 +2256,7 @@ dependencies = [
  "mist_engine_driver_tests",
  "mist_safetensors_checkpoint_tests",
  "mist_synthetic_safetensors_shard",
- "mist_tiny_decision_engine",
+ "mist_tiny_decision_engine_fixture",
  "mist_token_byte_table_tests",
  "mist_tokenizer",
  "mist_tokenizer_json",
@@ -2295,7 +2295,7 @@ dependencies = [
  "mist_engine_client",
  "mist_engine_driver",
  "mist_inference_engine",
- "mist_tiny_decision_engine",
+ "mist_tiny_decision_engine_fixture",
  "mist_token_constraint_llguidance",
  "thiserror",
  "tokio",
@@ -2338,7 +2338,7 @@ dependencies = [
  "mist_serving_capacity_plan_tests",
  "mist_synthetic_safetensors_shard",
  "mist_tensor_schema",
- "mist_tiny_decision_engine",
+ "mist_tiny_decision_engine_fixture",
  "mist_token_byte_table_tests",
  "mist_tokenizer",
  "mist_tokenizer_json",
@@ -2368,7 +2368,7 @@ dependencies = [
  "mist_decision_rows",
  "mist_decision_tests",
  "mist_engine_driver_tests",
- "mist_tiny_decision_engine",
+ "mist_tiny_decision_engine_fixture",
  "mist_token_byte_table_tests",
  "mist_tokenizer",
  "mist_tokenizer_json",
@@ -3163,7 +3163,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "mist_tiny_decision_engine"
+name = "mist_tiny_decision_engine_fixture"
 version = "0.1.0"
 dependencies = [
  "mist_backend_reference",

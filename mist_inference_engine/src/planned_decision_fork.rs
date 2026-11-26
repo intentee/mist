@@ -1,3 +1,5 @@
+use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
+
 #[derive(Clone, Copy)]
 pub enum PlannedDecisionFork {
     Forked { fork_kv_page_count: usize },
@@ -5,12 +7,15 @@ pub enum PlannedDecisionFork {
 }
 
 impl PlannedDecisionFork {
-    pub const fn of_rows(
-        shared_prefix_token_count: usize,
-        later_row_count: usize,
+    pub const fn of_request(
+        DecisionRowsRequest {
+            shared_prefix_token_ids,
+            later_rows,
+            ..
+        }: &DecisionRowsRequest,
         fork_kv_page_count: usize,
     ) -> Self {
-        if shared_prefix_token_count > 0 && later_row_count > 0 {
+        if !shared_prefix_token_ids.is_empty() && !later_rows.is_empty() {
             Self::Forked { fork_kv_page_count }
         } else {
             Self::Unforked
