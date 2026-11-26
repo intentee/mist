@@ -1005,13 +1005,16 @@ where
             .token_byte_table
             .token_bytes(token_id)
             .map(|token_bytes| match token_bytes {
-                TokenBytes::Control { bytes } | TokenBytes::Text { bytes } => {
-                    OpenAiTokenLogProbability {
-                        token: String::from_utf8_lossy(bytes).into_owned(),
-                        logprob: log_probability,
-                        bytes: Some(bytes.clone()),
-                    }
-                }
+                TokenBytes::Control { content } => OpenAiTokenLogProbability {
+                    token: content.clone(),
+                    logprob: log_probability,
+                    bytes: Some(content.as_bytes().to_vec()),
+                },
+                TokenBytes::Text { bytes, lossy_text } => OpenAiTokenLogProbability {
+                    token: lossy_text.clone(),
+                    logprob: log_probability,
+                    bytes: Some(bytes.clone()),
+                },
                 TokenBytes::Unassigned => OpenAiTokenLogProbability {
                     token: String::new(),
                     logprob: log_probability,

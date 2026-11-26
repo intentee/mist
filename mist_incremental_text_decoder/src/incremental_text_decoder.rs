@@ -67,7 +67,7 @@ impl IncrementalTextDecoder {
                 TokenBytes::Unassigned => {
                     Err(IncrementalTextDecoderError::UnassignedTokenId { token_id })
                 }
-                TokenBytes::Text { bytes } => {
+                TokenBytes::Text { bytes, .. } => {
                     self.pending_bytes.extend(bytes);
                     self.drain_completed_text()
                 }
@@ -116,9 +116,7 @@ mod tests {
     use crate::incremental_text_decoder_error::IncrementalTextDecoderError;
 
     fn text(bytes: &[u8]) -> TokenBytes {
-        TokenBytes::Text {
-            bytes: bytes.to_vec(),
-        }
+        TokenBytes::text(bytes.to_vec())
     }
 
     fn decoder() -> IncrementalTextDecoder {
@@ -128,7 +126,7 @@ mod tests {
                 text(&[0xC3]),
                 text(&[0xA9]),
                 TokenBytes::Control {
-                    bytes: b"<end>".to_vec(),
+                    content: "<end>".to_owned(),
                 },
                 TokenBytes::Unassigned,
                 text(&[0xFF]),

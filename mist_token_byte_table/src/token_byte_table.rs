@@ -63,11 +63,11 @@ impl TokenByteTable {
                             if bytes.is_empty() {
                                 TokenBytes::Unassigned
                             } else {
-                                TokenBytes::Text { bytes }
+                                TokenBytes::text(bytes)
                             }
                         },
                         |content| TokenBytes::Control {
-                            bytes: content.as_bytes().to_vec(),
+                            content: content.clone(),
                         },
                     )
                 })
@@ -181,8 +181,10 @@ mod tests {
             TokenByteTable {
                 entries: vec![
                     TokenBytes::Unassigned,
-                    TokenBytes::Control { bytes: vec![60] },
-                    TokenBytes::Text { bytes: vec![97] },
+                    TokenBytes::Control {
+                        content: "<".to_owned(),
+                    },
+                    TokenBytes::text(vec![97]),
                 ],
             }
             .lowest_vocabulary_token_id(),
@@ -194,9 +196,11 @@ mod tests {
     fn vocabulary_token_ids_leave_out_unassigned_entries() {
         let vocabulary_token_ids = TokenByteTable {
             entries: vec![
-                TokenBytes::Text { bytes: vec![97] },
+                TokenBytes::text(vec![97]),
                 TokenBytes::Unassigned,
-                TokenBytes::Control { bytes: vec![60] },
+                TokenBytes::Control {
+                    content: "<".to_owned(),
+                },
             ],
         }
         .vocabulary_token_ids();

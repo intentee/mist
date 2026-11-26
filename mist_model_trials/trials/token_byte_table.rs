@@ -19,10 +19,10 @@ fn added_tokens_are_control_tokens_and_padding_is_unassigned(
             &token_bytes,
             Ok(entries) if *entries == [
                 Some(TokenBytes::Control {
-                    bytes: b"<|im_start|>".to_vec()
+                    content: "<|im_start|>".to_owned()
                 }),
                 Some(TokenBytes::Control {
-                    bytes: b"<think>".to_vec()
+                    content: "<think>".to_owned()
                 }),
                 Some(TokenBytes::Unassigned),
             ]
@@ -41,7 +41,7 @@ fn byte_level_tokens_are_text_with_their_bytes(
     assert!(
         matches!(
             &newline_bytes,
-            Ok(Some(TokenBytes::Text { bytes })) if *bytes == b"\n"
+            Ok(Some(TokenBytes::Text { bytes, .. })) if *bytes == b"\n"
         ),
         "{newline_bytes:?}"
     );

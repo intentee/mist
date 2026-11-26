@@ -10,9 +10,7 @@ fn vocabulary_without_end_of_generation_tokens_is_rejected() {
     assert!(matches!(
         LlguidanceTokenConstraintFactory::new(
             &TokenByteTable {
-                entries: vec![TokenBytes::Text {
-                    bytes: b"a".to_vec()
-                }]
+                entries: vec![TokenBytes::text(b"a".to_vec())]
             },
             &BTreeSet::new()
         ),

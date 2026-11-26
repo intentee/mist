@@ -14,11 +14,9 @@ pub fn fixture_vocabulary_factory()
         &TokenByteTable {
             entries: [b"a".as_slice(), b"b", b"c", b"ab", b"{", b"}"]
                 .into_iter()
-                .map(|bytes| TokenBytes::Text {
-                    bytes: bytes.to_vec(),
-                })
+                .map(|bytes| TokenBytes::text(bytes.to_vec()))
                 .chain([TokenBytes::Control {
-                    bytes: b"<end>".to_vec(),
+                    content: "<end>".to_owned(),
                 }])
                 .collect(),
         },

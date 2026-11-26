@@ -1119,11 +1119,9 @@ mod tests {
     fn grammar_decides_every_generated_token() {
         let token_byte_table = TokenByteTable {
             entries: (0..31)
-                .map(|offset| TokenBytes::Text {
-                    bytes: vec![b'a' + offset],
-                })
+                .map(|offset| TokenBytes::text(vec![b'a' + offset]))
                 .chain([TokenBytes::Control {
-                    bytes: b"<end>".to_vec(),
+                    content: "<end>".to_owned(),
                 }])
                 .collect(),
         };
@@ -1142,15 +1140,11 @@ mod tests {
     fn grammar_that_allows_no_token_of_the_model_fails_its_generation() {
         let token_byte_table = TokenByteTable {
             entries: (0..32)
-                .map(|index| TokenBytes::Text {
-                    bytes: format!("x{index}").into_bytes(),
-                })
+                .map(|index| TokenBytes::text(format!("x{index}").into_bytes()))
                 .chain([
-                    TokenBytes::Text {
-                        bytes: b"a".to_vec(),
-                    },
+                    TokenBytes::text(b"a".to_vec()),
                     TokenBytes::Control {
-                        bytes: b"<end>".to_vec(),
+                        content: "<end>".to_owned(),
                     },
                 ])
                 .collect(),

@@ -39,9 +39,9 @@ impl LlguidanceTokenConstraintFactory {
         let vocabulary_token_bytes: Vec<Vec<u8>> = entries
             .iter()
             .map(|token_bytes| match token_bytes {
-                TokenBytes::Text { bytes } => bytes.clone(),
-                TokenBytes::Control { bytes } => iter::once(TokTrie::SPECIAL_TOKEN_MARKER)
-                    .chain(bytes.iter().copied())
+                TokenBytes::Text { bytes, .. } => bytes.clone(),
+                TokenBytes::Control { content } => iter::once(TokTrie::SPECIAL_TOKEN_MARKER)
+                    .chain(content.bytes())
                     .collect(),
                 TokenBytes::Unassigned => Vec::new(),
             })

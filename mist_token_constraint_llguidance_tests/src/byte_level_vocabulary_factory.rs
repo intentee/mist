@@ -15,10 +15,10 @@ pub fn byte_level_vocabulary_factory()
     LlguidanceTokenConstraintFactory::new(
         &TokenByteTable {
             entries: (0..=u8::MAX)
-                .map(|byte| TokenBytes::Text { bytes: vec![byte] })
+                .map(|byte| TokenBytes::text(vec![byte]))
                 .chain(
                     ByteLevelSpecialToken::ALL.map(|marker| TokenBytes::Control {
-                        bytes: marker.token_text().as_bytes().to_vec(),
+                        content: marker.token_text().to_owned(),
                     }),
                 )
                 .collect(),
