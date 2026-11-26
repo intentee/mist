@@ -1,8 +1,10 @@
 use std::collections::BTreeSet;
 
+use mist_chat_output::chat_output_marker_token_ids::ChatOutputMarkerTokenIds;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 
 pub struct GenerationVocabulary {
     pub model_tokenizer: ModelTokenizer,
     pub end_of_generation_token_ids: BTreeSet<u32>,
+    pub chat_output_marker_token_ids: ChatOutputMarkerTokenIds,
 }

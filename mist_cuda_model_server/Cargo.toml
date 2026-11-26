@@ -14,6 +14,7 @@ cuda = [
   "dep:mist_backend",
   "dep:futures-util",
   "dep:mist_backend_cuda",
+  "dep:mist_chat_output",
   "dep:mist_chat_prompt_qwen3_5",
   "dep:mist_checkpoint_file_paths",
   "dep:mist_cuda_kernels",
@@ -53,6 +54,7 @@ axum = { workspace = true, optional = true }
 mist_backend = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
 mist_backend_cuda = { workspace = true, optional = true }
+mist_chat_output = { workspace = true, optional = true }
 mist_chat_prompt_qwen3_5 = { workspace = true, optional = true }
 mist_checkpoint_file_paths = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }

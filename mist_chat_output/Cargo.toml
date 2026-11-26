@@ -11,6 +11,7 @@ doctest = false
 [dependencies]
 mist_chat_prompt = { workspace = true }
 mist_incremental_text_decoder = { workspace = true }
+mist_tokenizer = { workspace = true }
 thiserror = { workspace = true }
 
 [lints]

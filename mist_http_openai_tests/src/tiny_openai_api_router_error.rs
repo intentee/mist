@@ -1,5 +1,6 @@
 use thiserror::Error;
 
+use mist_chat_output::chat_output_error::ChatOutputError;
 use mist_engine_driver_tests::tiny_engine_driver_error::TinyEngineDriverError;
 use mist_generation_gateway_tests::tiny_generation_gateway_error::TinyGenerationGatewayError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
@@ -7,6 +8,8 @@ use mist_tokenizer_json::tokenizer_json_error::TokenizerJsonError;
 
 #[derive(Debug, Error)]
 pub enum TinyOpenAiApiRouterError {
+    #[error("the tiny tokenizer lacks a marker that splits chat output")]
+    ChatOutputMarkersNotInVocabulary(#[source] ChatOutputError),
     #[error("the tiny engine driver cannot be started")]
     EngineDriverNotStarted(#[source] TinyEngineDriverError),
     #[error("the tiny generation gateway cannot be created")]

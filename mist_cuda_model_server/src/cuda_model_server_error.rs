@@ -4,6 +4,7 @@ use thiserror::Error;
 
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
+use mist_chat_output::chat_output_error::ChatOutputError;
 use mist_checkpoint_file_paths::checkpoint_file_paths_error::CheckpointFilePathsError;
 use mist_decision_clef::clef_error::ClefError;
 use mist_decision_decision2::decision2_error::Decision2Error;
@@ -19,6 +20,8 @@ use mist_tokenizer_json::tokenizer_json_error::TokenizerJsonError;
 
 #[derive(Debug, Error)]
 pub enum CudaModelServerError {
+    #[error("the tokenizer lacks a marker that splits chat output")]
+    ChatOutputMarkersNotInVocabulary(#[source] ChatOutputError),
     #[error("the CUDA backend profile of the model cannot be computed")]
     BackendProfileNotComputable(#[source] CudaBackendError),
     #[error("the CUDA backend cannot load the model")]

@@ -1976,6 +1976,7 @@ version = "0.1.0"
 dependencies = [
  "mist_chat_prompt",
  "mist_incremental_text_decoder",
+ "mist_tokenizer",
  "thiserror",
 ]
 
@@ -2093,6 +2094,7 @@ dependencies = [
  "futures-util",
  "mist_backend",
  "mist_backend_cuda",
+ "mist_chat_output",
  "mist_chat_prompt_qwen3_5",
  "mist_checkpoint_file_paths",
  "mist_cuda_kernels",
@@ -2607,13 +2609,11 @@ dependencies = [
  "mist_incremental_text_decoder",
  "mist_inference_engine",
  "mist_token_byte_table",
- "mist_token_byte_table_tests",
  "mist_token_constraint",
  "mist_token_constraint_llguidance",
  "mist_token_sampler",
  "mist_token_sampler_top_k_top_p",
  "mist_tokenizer",
- "mist_tokenizer_json",
  "mist_tool_call",
  "mist_tool_call_format_qwen_xml",
  "serde",
@@ -2628,6 +2628,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "mist_backend_reference",
+ "mist_chat_output",
  "mist_chat_prompt_qwen3_5",
  "mist_engine_driver",
  "mist_engine_driver_tests",

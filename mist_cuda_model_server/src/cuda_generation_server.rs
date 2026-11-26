@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
+use mist_chat_output::chat_output_marker_token_ids::ChatOutputMarkerTokenIds;
 use mist_chat_prompt_qwen3_5::qwen3_5_chat_prompt_renderer::Qwen3_5ChatPromptRenderer;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_device_profile::device_profile::DeviceProfile;
@@ -48,6 +49,7 @@ impl CudaGenerationServer<'_> {
             loaded_engine,
             model_tokenizer,
             end_of_generation_token_ids,
+            chat_output_marker_token_ids,
             warmup_token_id,
             token_constraint_compiler,
         } = self.prepared(kernels)?;
@@ -89,6 +91,7 @@ impl CudaGenerationServer<'_> {
                                     end_of_generation_token_ids,
                                     chat_prompt_renderer: Qwen3_5ChatPromptRenderer,
                                     model_tokenizer,
+                                    chat_output_marker_token_ids,
                                 }
                                 .into_router(),
                             ),
@@ -117,6 +120,7 @@ impl CudaGenerationServer<'_> {
             |GenerationVocabulary {
                  model_tokenizer,
                  end_of_generation_token_ids,
+                 chat_output_marker_token_ids,
              }| {
                 end_of_generation_token_ids
                     .first()
@@ -147,6 +151,7 @@ impl CudaGenerationServer<'_> {
                                 loaded_engine,
                                 model_tokenizer,
                                 end_of_generation_token_ids,
+                                chat_output_marker_token_ids,
                                 warmup_token_id,
                                 token_constraint_compiler,
                             })
@@ -166,9 +171,14 @@ impl CudaGenerationServer<'_> {
             .map(|token| model_tokenizer.token_id(token))
             .collect::<Result<BTreeSet<u32>, _>>()
             .map_err(CudaModelServerError::EndOfGenerationTokenNotInVocabulary)
-            .map(|end_of_generation_token_ids| GenerationVocabulary {
-                model_tokenizer,
-                end_of_generation_token_ids,
+            .and_then(|end_of_generation_token_ids| {
+                ChatOutputMarkerTokenIds::new(&model_tokenizer)
+                    .map_err(CudaModelServerError::ChatOutputMarkersNotInVocabulary)
+                    .map(|chat_output_marker_token_ids| GenerationVocabulary {
+                        model_tokenizer,
+                        end_of_generation_token_ids,
+                        chat_output_marker_token_ids,
+                    })
             })
     }
 }

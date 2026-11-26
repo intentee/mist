@@ -33,8 +33,6 @@ pub enum OpenAiApiError<
     AssistantToolCallArgumentsNotAnObject,
     #[error("the arguments of a tool call in the conversation are not JSON")]
     AssistantToolCallArgumentsNotJson(#[source] serde_json::Error),
-    #[error("a chat output marker is not one token of the vocabulary")]
-    ChatOutputMarkerNotInVocabulary(#[source] ChatPromptError),
     #[error("the generated chat output does not follow the chat format")]
     ChatOutputNotSplittable(#[source] ChatOutputError),
     #[error("the chat prompt cannot be encoded into tokens")]
@@ -126,7 +124,6 @@ where
                 "assistant_tool_call_arguments_not_an_object"
             }
             Self::AssistantToolCallArgumentsNotJson(_) => "assistant_tool_call_arguments_not_json",
-            Self::ChatOutputMarkerNotInVocabulary(_) => "chat_output_marker_not_in_vocabulary",
             Self::ChatOutputNotSplittable(_) => "chat_output_not_splittable",
             Self::ChatPromptNotEncodable(_) => "chat_prompt_not_encodable",
             Self::ChatPromptNotRenderable(_) => "chat_prompt_not_renderable",
@@ -168,8 +165,7 @@ where
             | Self::ControlTokenInCompletion { .. }
             | Self::GeneratedToolCallRejected(_)
             | Self::GeneratedToolCallWithoutDeclaredTools => StatusCode::UNPROCESSABLE_ENTITY,
-            Self::ChatOutputMarkerNotInVocabulary(_)
-            | Self::CreationTimeBeforeUnixEpoch(_)
+            Self::CreationTimeBeforeUnixEpoch(_)
             | Self::GeneratedToolCallNotParsable(_)
             | Self::LogProbabilityTokenIdOutsideTokenByteTable(_) => {
                 StatusCode::INTERNAL_SERVER_ERROR
@@ -217,11 +213,7 @@ mod tests {
     use serde_json::json;
 
     use mist_backend_reference::reference_backend::ReferenceBackend;
-    use mist_chat_prompt::chat_marker::ChatMarker;
     use mist_token_byte_table::token_byte_table::TokenByteTable;
-    use mist_token_byte_table_tests::tiny_tokenizer_path::tiny_tokenizer_path;
-    use mist_tokenizer::model_tokenizer::ModelTokenizer;
-    use mist_tokenizer_json::tokenizer_json::TokenizerJson;
     use mist_tool_call::tool_error::ToolError;
     use mist_tool_call_format_qwen_xml::qwen_xml_tool_call_error::QwenXmlToolCallError;
 
@@ -306,26 +298,6 @@ mod tests {
             (error.kind(), error.status_code()),
             (
                 "log_probability_token_id_outside_token_byte_table",
-                StatusCode::INTERNAL_SERVER_ERROR
-            )
-        );
-    }
-
-    #[test]
-    fn vocabulary_without_a_chat_output_marker_is_a_server_error() {
-        let error = TinyOpenAiApiError::ChatOutputMarkerNotInVocabulary(
-            ChatMarker::ToolResponseStart
-                .token_id(
-                    &ModelTokenizer::new(&TokenizerJson::read(&tiny_tokenizer_path()).unwrap())
-                        .unwrap(),
-                )
-                .unwrap_err(),
-        );
-
-        assert_eq!(
-            (error.kind(), error.status_code()),
-            (
-                "chat_output_marker_not_in_vocabulary",
                 StatusCode::INTERNAL_SERVER_ERROR
             )
         );

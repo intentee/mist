@@ -26,7 +26,6 @@ use mist_backend::backend::Backend;
 use mist_chat_output::chat_output_marker_token_ids::ChatOutputMarkerTokenIds;
 use mist_chat_output::chat_output_piece::ChatOutputPiece;
 use mist_chat_output::chat_output_splitter::ChatOutputSplitter;
-use mist_chat_prompt::chat_marker::ChatMarker;
 use mist_chat_prompt::chat_message::ChatMessage;
 use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
 use mist_chat_prompt::thinking_mode::ThinkingMode;
@@ -110,6 +109,7 @@ pub struct OpenAiApi<
     pub end_of_generation_token_ids: BTreeSet<u32>,
     pub chat_prompt_renderer: TRenderer,
     pub model_tokenizer: ModelTokenizer,
+    pub chat_output_marker_token_ids: ChatOutputMarkerTokenIds,
 }
 
 impl<TBackend, TCompiler, TRenderer> OpenAiApi<TBackend, TCompiler, TRenderer>
@@ -396,27 +396,6 @@ where
             } => Ok(ChatMessage::ToolResponse { content }),
             OpenAiChatMessage::User { content } => Ok(ChatMessage::User { content }),
         }
-    }
-
-    fn chat_output_marker_token_ids(
-        &self,
-    ) -> Result<ChatOutputMarkerTokenIds, ApiError<TBackend, TCompiler, TRenderer>> {
-        ChatMarker::ThinkEnd
-            .token_id(&self.model_tokenizer)
-            .and_then(|think_end| {
-                ChatMarker::ToolCallStart
-                    .token_id(&self.model_tokenizer)
-                    .and_then(|tool_call_start| {
-                        ChatMarker::ToolCallEnd.token_id(&self.model_tokenizer).map(
-                            |tool_call_end| ChatOutputMarkerTokenIds {
-                                think_end,
-                                tool_call_start,
-                                tool_call_end,
-                            },
-                        )
-                    })
-            })
-            .map_err(OpenAiApiError::ChatOutputMarkerNotInVocabulary)
     }
 
     fn chat_token_log_probability(
@@ -835,23 +814,22 @@ where
             .encode(&self.model_tokenizer)
             .map_err(OpenAiApiError::ChatPromptNotEncodable)?;
 
-        self.chat_output_marker_token_ids()
-            .map(|chat_output_marker_token_ids| PreparedChat {
-                specification: GenerationSpecification {
-                    prompt_token_ids,
-                    max_generated_token_count: max_completion_tokens,
-                    stop_token_ids: self.end_of_generation_token_ids.clone(),
-                    token_sampling,
-                    output_format,
-                    log_probability_request,
-                },
+        Ok(PreparedChat {
+            specification: GenerationSpecification {
+                prompt_token_ids,
+                max_generated_token_count: max_completion_tokens,
+                stop_token_ids: self.end_of_generation_token_ids.clone(),
+                token_sampling,
+                output_format,
+                log_probability_request,
+            },
+            thinking_mode,
+            chat_output_splitter: ChatOutputSplitter::new(
                 thinking_mode,
-                chat_output_splitter: ChatOutputSplitter::new(
-                    thinking_mode,
-                    chat_output_marker_token_ids,
-                ),
-                tool_calling,
-            })
+                self.chat_output_marker_token_ids,
+            ),
+            tool_calling,
+        })
     }
 
     fn split_chat_output(
