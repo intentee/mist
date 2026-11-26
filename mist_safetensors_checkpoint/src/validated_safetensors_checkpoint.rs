@@ -27,7 +27,7 @@ impl TensorEntryInShard<'_> {
             data_offsets: [begin, end],
         } = self.tensor_entry;
         let shard_path = self.shard_header.shard_path.clone();
-        let expected_dtype = schema_entry.dtype.safetensors_dtype();
+        let expected_dtype = schema_entry.dtype.safetensors_dtype().tag();
 
         if dtype != expected_dtype {
             return Err(SafetensorsCheckpointError::TensorDtypeMismatch {

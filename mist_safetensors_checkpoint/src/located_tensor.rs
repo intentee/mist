@@ -34,7 +34,7 @@ impl LocatedTensor {
         let dtype = self.schema_entry.dtype;
         let bytes_not_decodable = SafetensorsCheckpointError::TensorBytesNotDecodable {
             name: self.schema_entry.name.clone(),
-            dtype: dtype.safetensors_dtype(),
+            dtype: dtype.safetensors_dtype().tag(),
         };
 
         self.read_bytes()

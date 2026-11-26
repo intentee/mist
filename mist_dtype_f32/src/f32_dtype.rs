@@ -1,5 +1,6 @@
 use mist_dtype::decode_fixed_width_elements::decode_fixed_width_elements;
 use mist_dtype::dtype::Dtype;
+use mist_dtype::safetensors_dtype::SafetensorsDtype;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct F32Dtype;
@@ -35,8 +36,8 @@ impl Dtype for F32Dtype {
         })
     }
 
-    fn safetensors_dtype(&self) -> &'static str {
-        "F32"
+    fn safetensors_dtype(&self) -> SafetensorsDtype {
+        SafetensorsDtype::F32
     }
 }
 

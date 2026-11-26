@@ -1,5 +1,6 @@
 use mist_dtype::decode_fixed_width_elements::decode_fixed_width_elements;
 use mist_dtype::dtype::Dtype;
+use mist_dtype::safetensors_dtype::SafetensorsDtype;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Bf16Dtype;
@@ -32,8 +33,8 @@ impl Dtype for Bf16Dtype {
         bytes.as_chunks::<2>().1.is_empty().then(|| bytes.to_vec())
     }
 
-    fn safetensors_dtype(&self) -> &'static str {
-        "BF16"
+    fn safetensors_dtype(&self) -> SafetensorsDtype {
+        SafetensorsDtype::Bf16
     }
 }
 

@@ -1,5 +1,7 @@
 use std::fmt::Debug;
 
+use crate::safetensors_dtype::SafetensorsDtype;
+
 pub trait Dtype: Debug + Sync {
     fn checked_storage_bytes(&self, element_count: u64) -> Option<u64>;
 
@@ -14,5 +16,5 @@ pub trait Dtype: Debug + Sync {
 
     fn exact_bf16_bytes(&self, bytes: &[u8]) -> Option<Vec<u8>>;
 
-    fn safetensors_dtype(&self) -> &'static str;
+    fn safetensors_dtype(&self) -> SafetensorsDtype;
 }

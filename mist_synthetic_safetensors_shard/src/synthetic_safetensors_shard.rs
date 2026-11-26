@@ -75,7 +75,7 @@ impl SyntheticSafetensorsShard {
         })?;
         let TensorSchemaEntry { name, shape, dtype } = schema_entry;
         let entry = serde_json::to_value(SafetensorsTensorEntry {
-            dtype: dtype.safetensors_dtype().to_owned(),
+            dtype: dtype.safetensors_dtype().tag().to_owned(),
             shape,
             data_offsets: [begin, end],
         })
