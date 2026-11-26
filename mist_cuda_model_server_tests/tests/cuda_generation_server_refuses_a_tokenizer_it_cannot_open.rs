@@ -27,6 +27,6 @@ async fn cuda_generation_server_refuses_a_tokenizer_it_cannot_open() {
         }
         .start(kernels)
         .await,
-        Err(CudaModelServerError::TokenizerNotOpenable(_))
+        Err(CudaModelServerError::TokenizerDocumentNotReadable(_))
     ));
 }
