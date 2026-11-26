@@ -13,6 +13,7 @@ use mist_tokenizer::model_tokenizer::ModelTokenizer;
 use crate::decision2_error::Decision2Error;
 use crate::decision2_head::Decision2Head;
 use crate::decision2_model_variant::Decision2ModelVariant;
+use crate::decision2_prompt_encoder::Decision2PromptEncoder;
 use crate::decision2_prompt_format::Decision2PromptFormat;
 use crate::decision2_score_bias::Decision2ScoreBias;
 
@@ -21,13 +22,13 @@ pub struct Decision2DecisionCodec {
     pub head: Decision2Head,
     pub score_bias: Decision2ScoreBias,
     pub readout_temperature: f64,
-    pub tokenizer: ModelTokenizer,
+    pub prompt_encoder: Decision2PromptEncoder,
 }
 
 impl Decision2DecisionCodec {
     /// # Errors
     ///
-    /// Returns the [`Decision2Error`] of a head or score bias that cannot be read from the checkpoint files.
+    /// Returns the [`Decision2Error`] of a head or score bias that cannot be read from the checkpoint files, or of a tokenizer that cannot encode the decision suffix.
     pub fn read(
         variant: &dyn Decision2ModelVariant,
         head_shard_paths: &[PathBuf],
@@ -35,15 +36,17 @@ impl Decision2DecisionCodec {
         tokenizer: ModelTokenizer,
     ) -> Result<Self, Decision2Error> {
         Decision2Head::read(head_shard_paths, variant.head_layout()).and_then(|head| {
-            Decision2ScoreBias::read(score_bias_paths, variant.prompt_format()).map(|score_bias| {
-                Self {
-                    prompt_format: *variant.prompt_format(),
-                    head,
-                    score_bias,
-                    readout_temperature: variant.readout_temperature(),
-                    tokenizer,
-                }
-            })
+            Decision2ScoreBias::read(score_bias_paths, variant.prompt_format()).and_then(
+                |score_bias| {
+                    Decision2PromptEncoder::new(tokenizer).map(|prompt_encoder| Self {
+                        prompt_format: *variant.prompt_format(),
+                        head,
+                        score_bias,
+                        readout_temperature: variant.readout_temperature(),
+                        prompt_encoder,
+                    })
+                },
+            )
         })
     }
 }
@@ -97,7 +100,7 @@ impl DecisionCodec for Decision2DecisionCodec {
         request: &DecisionRequest,
     ) -> Result<RenderedRound<Self::PendingRound>, Self::Error> {
         self.prompt_format
-            .render_decision_rows(&self.tokenizer, request)
+            .render_decision_rows(&self.prompt_encoder, request)
             .map(|rows_request| RenderedRound {
                 rows_request,
                 pending_round: (),

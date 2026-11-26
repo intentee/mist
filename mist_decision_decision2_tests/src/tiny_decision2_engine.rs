@@ -12,11 +12,9 @@ use mist_engine_driver_tests::tiny_engine_driver_error::TinyEngineDriverError;
 use mist_engine_driver_tests::tiny_engine_driver_parts::TinyEngineDriverParts;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
-use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
-use mist_tokenizer::model_tokenizer::ModelTokenizer;
-use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
 
 use crate::tiny_decision2_error::TinyDecision2Error;
+use crate::tiny_decision2_prompt_encoder::tiny_decision2_prompt_encoder;
 use crate::tiny_decision2_prompt_format::tiny_decision2_prompt_format;
 
 /// # Errors
@@ -50,12 +48,7 @@ pub fn tiny_decision2_engine(
                 level_offsets: BTreeMap::new(),
             },
             readout_temperature: 1.0,
-            tokenizer: TokenizerDocument::read(&tiny_byte_level_tokenizer_path())
-                .map_err(TinyDecision2Error::TokenizerDocumentNotReadable)
-                .and_then(|tokenizer_document| {
-                    ModelTokenizer::new(&tokenizer_document)
-                        .map_err(TinyDecision2Error::TokenizerNotOpenable)
-                })?,
+            prompt_encoder: tiny_decision2_prompt_encoder()?,
         },
     })
 }

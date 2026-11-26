@@ -8,10 +8,10 @@ use mist_decision::validated_questions::ValidatedQuestions;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_decision_rows::whole_decision_row::WholeDecisionRow;
 use mist_decision_rows::whole_decision_row_readout::WholeDecisionRowReadout;
-use mist_tokenizer::model_tokenizer::ModelTokenizer;
 
 use crate::decision2_error::Decision2Error;
 use crate::decision2_option_payload::Decision2OptionPayload;
+use crate::decision2_prompt_encoder::Decision2PromptEncoder;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Decision2PromptFormat {
@@ -36,18 +36,20 @@ impl Decision2PromptFormat {
     /// Returns the [`Decision2Error`] of a request that is invalid, whose question has empty instructions or an option count Decision-2.0 does not score, or whose text cannot be encoded.
     pub fn render_decision_rows(
         &self,
-        tokenizer: &ModelTokenizer,
+        prompt_encoder: &Decision2PromptEncoder,
         request: &DecisionRequest,
     ) -> Result<DecisionRowsRequest, Decision2Error> {
         request
             .validated_questions()
             .map_err(Decision2Error::DecisionRequestInvalid)
             .and_then(|ValidatedQuestions { first, later }| {
-                self.question_row(tokenizer, &request.state, first)
+                self.question_row(prompt_encoder, &request.state, first)
                     .and_then(|first_row| {
                         later
                             .iter()
-                            .map(|question| self.question_row(tokenizer, &request.state, question))
+                            .map(|question| {
+                                self.question_row(prompt_encoder, &request.state, question)
+                            })
                             .collect::<Result<Vec<WholeDecisionRow>, Decision2Error>>()
                             .map(|later_rows| {
                                 DecisionRowsRequest::sharing_common_prefix(first_row, later_rows)
@@ -91,7 +93,10 @@ impl Decision2PromptFormat {
 
     fn question_row(
         &self,
-        tokenizer: &ModelTokenizer,
+        Decision2PromptEncoder {
+            tokenizer,
+            decision_suffix_token_ids,
+        }: &Decision2PromptEncoder,
         state: &str,
         DecisionQuestion {
             name,
@@ -145,15 +150,12 @@ impl Decision2PromptFormat {
                             })
                     })
                     .collect::<Result<Vec<Vec<u32>>, Decision2Error>>()
-                    .and_then(|option_token_ids| {
-                        tokenizer
-                            .encode(
-                                "\n\nSelect the single option best supported by the context and instructions.\nDecision:",
-                            )
-                            .map_err(Decision2Error::TextNotEncodable)
-                            .map(|suffix_token_ids| {
-                                Self::question_row_of_segments(prefix_token_ids, option_token_ids, suffix_token_ids)
-                            })
+                    .map(|option_token_ids| {
+                        Self::question_row_of_segments(
+                            prefix_token_ids,
+                            option_token_ids,
+                            decision_suffix_token_ids.clone(),
+                        )
                     })
             })
     }
