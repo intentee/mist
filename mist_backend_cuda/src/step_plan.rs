@@ -29,32 +29,29 @@ impl<'step> StepPlan<'step> {
             .map(|ScheduledSequence { kv_page_table, .. }| kv_page_table.len())
             .sum::<usize>();
 
-        usize::try_from(limits.batch_row_capacity)
-            .ok()
-            .filter(|&batch_row_capacity| sequences.len() <= batch_row_capacity)
+        (sequences.len() <= limits.batch_row_capacity.get())
+            .then_some(())
             .ok_or(CudaBackendError::StepSequencesPastBatchRows {
                 sequence_count: sequences.len(),
                 batch_row_capacity: limits.batch_row_capacity,
             })
-            .and_then(|_| {
-                usize::try_from(limits.token_budget)
-                    .ok()
-                    .filter(|&token_budget| token_count <= token_budget)
-                    .ok_or(CudaBackendError::StepTokensPastBudget {
+            .and_then(|()| {
+                (token_count <= limits.token_budget).then_some(()).ok_or(
+                    CudaBackendError::StepTokensPastBudget {
                         token_count,
                         token_budget: limits.token_budget,
-                    })
+                    },
+                )
             })
-            .and_then(|_| {
-                usize::try_from(limits.page_table_entry_capacity)
-                    .ok()
-                    .filter(|&capacity| page_table_entry_count <= capacity)
+            .and_then(|()| {
+                (page_table_entry_count <= limits.page_table_entry_capacity)
+                    .then_some(())
                     .ok_or(CudaBackendError::StepPageTableEntriesPastCapacity {
                         page_table_entry_count,
                         page_table_entry_capacity: limits.page_table_entry_capacity,
                     })
             })
-            .and_then(|_| {
+            .and_then(|()| {
                 sequences.iter().try_fold(
                     BTreeSet::new(),
                     |mut scheduled_slots, &ScheduledSequence { state_slot, .. }| {

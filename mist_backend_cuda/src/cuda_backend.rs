@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::num::NonZeroU64;
+use std::num::NonZeroUsize;
 
 use mist_backend::backend::Backend;
 use mist_backend::backend_profile::BackendProfile;
@@ -180,10 +181,6 @@ impl CudaBackend {
             .free_memory(arena)
             .map_err(CudaBackendError::ArenaNotFreed)
             .map(|()| kernels)
-    }
-
-    fn batch_row_capacity(&self) -> usize {
-        usize::try_from(self.limits.batch_row_capacity).unwrap_or(usize::MAX)
     }
 
     fn checked_cache_bytes(
@@ -477,29 +474,32 @@ impl CudaBackend {
             .saturating_add(hidden_state_readouts.len());
 
         u32::try_from(readout_count)
-            .ok()
-            .and_then(NonZeroU32::new)
-            .map_or(Ok(()), |readout_count| {
-                self.kernels
-                    .gather_embedding_rows(GatherEmbeddingRows {
-                        embedding_rows: &workspace.final_hidden,
-                        embedding_row_count: token_count.get(),
-                        column_count: embedding_layout.width,
-                        token_ids: &workspace.metadata.readout_row_indices,
-                        token_count: readout_count,
-                        gathered_rows: &workspace.readout_rows,
-                    })
-                    .map_err(CudaBackendError::KernelFailed)
+            .map_err(CudaBackendError::ReadoutCountExceedsU32)
+            .and_then(|readout_count| {
+                NonZeroU32::new(readout_count).map_or(Ok(()), |readout_count| {
+                    self.kernels
+                        .gather_embedding_rows(GatherEmbeddingRows {
+                            embedding_rows: &workspace.final_hidden,
+                            embedding_row_count: token_count.get(),
+                            column_count: embedding_layout.width,
+                            token_ids: &workspace.metadata.readout_row_indices,
+                            token_count: readout_count,
+                            gathered_rows: &workspace.readout_rows,
+                        })
+                        .map_err(CudaBackendError::KernelFailed)
+                })
             })
             .and_then(|()| {
                 logit_readouts
-                    .chunks(self.batch_row_capacity())
-                    .zip((0_usize..).step_by(self.batch_row_capacity()))
+                    .chunks(self.limits.batch_row_capacity.get())
+                    .zip((0_usize..).step_by(self.limits.batch_row_capacity.get()))
                     .try_for_each(|(chunk, first_row)| {
                         u32::try_from(chunk.len())
-                            .ok()
-                            .and_then(NonZeroU32::new)
-                            .ok_or(CudaBackendError::ReadoutBytesNotDecodable)
+                            .map_err(CudaBackendError::ReadoutChunkRowsExceedU32)
+                            .and_then(|row_count| {
+                                NonZeroU32::new(row_count)
+                                    .ok_or(CudaBackendError::ReadoutChunkEmpty)
+                            })
                             .and_then(|row_count| {
                                 workspace
                                     .readout_rows
@@ -662,31 +662,52 @@ impl CudaBackend {
                  batch_row_capacity,
                  page_table_entry_capacity,
              }| {
-                u32::try_from(state_slot_count)
-                    .ok()
-                    .and_then(NonZeroU32::new)
-                    .ok_or(CudaBackendError::CapacityPlanStateSlotsExceedU32 { state_slot_count })
-                    .and_then(|state_slot_count| {
-                        u32::try_from(kv_page_count)
-                            .ok()
-                            .and_then(|kv_pages| {
-                                kv_pages
-                                    .checked_mul(TOKENS_PER_KV_PAGE.get())
-                                    .and_then(NonZeroU32::new)
-                                    .map(|key_value_slot_count| StepLimits {
-                                        token_budget: token_budget.get(),
-                                        batch_row_capacity: batch_row_capacity.get(),
-                                        page_table_entry_capacity: page_table_entry_capacity.get(),
-                                        state_slot_count,
-                                        kv_page_count: kv_pages,
-                                        key_value_slot_count,
-                                        tokens_per_kv_page: TOKENS_PER_KV_PAGE,
-                                        embedding_row_count: row_count.get(),
+                usize::try_from(token_budget.get())
+                    .map_err(CudaBackendError::StepTokenBudgetExceedsUsize)
+                    .and_then(|token_budget| {
+                        NonZeroUsize::try_from(batch_row_capacity)
+                            .map_err(CudaBackendError::BatchRowCapacityExceedsUsize)
+                            .and_then(|batch_row_capacity| {
+                                usize::try_from(page_table_entry_capacity.get())
+                                    .map_err(CudaBackendError::PageTableEntryCapacityExceedsUsize)
+                                    .and_then(|page_table_entry_capacity| {
+                                        NonZeroU64::new(state_slot_count)
+                                            .ok_or(CudaBackendError::CapacityPlanWithoutStateSlots)
+                                            .and_then(|state_slot_count| {
+                                                NonZeroU32::try_from(state_slot_count).map_err(
+                                                    CudaBackendError::CapacityPlanStateSlotsExceedU32,
+                                                )
+                                            })
+                                            .and_then(|state_slot_count| {
+                                                NonZeroU64::new(kv_page_count)
+                                                    .ok_or(CudaBackendError::CapacityPlanWithoutKvPages)
+                                                    .and_then(|kv_page_count| {
+                                                        NonZeroU32::try_from(kv_page_count).map_err(
+                                                            CudaBackendError::CapacityPlanKvPagesExceedU32,
+                                                        )
+                                                    })
+                                                    .and_then(|kv_page_count| {
+                                                        let kv_slots_exceed_u32 = CudaBackendError::CapacityPlanKvSlotsExceedU32 {
+                                                            kv_page_count: kv_page_count.get(),
+                                                            tokens_per_kv_page: TOKENS_PER_KV_PAGE.get(),
+                                                        };
+
+                                                        kv_page_count
+                                                            .checked_mul(TOKENS_PER_KV_PAGE)
+                                                            .ok_or(kv_slots_exceed_u32)
+                                                            .map(|key_value_slot_count| StepLimits {
+                                                                token_budget,
+                                                                batch_row_capacity,
+                                                                page_table_entry_capacity,
+                                                                state_slot_count,
+                                                                kv_page_count: kv_page_count.get(),
+                                                                key_value_slot_count,
+                                                                tokens_per_kv_page: TOKENS_PER_KV_PAGE,
+                                                                embedding_row_count: row_count.get(),
+                                                            })
+                                                    })
+                                            })
                                     })
-                            })
-                            .ok_or(CudaBackendError::CapacityPlanKvSlotsExceedU32 {
-                                kv_page_count,
-                                tokens_per_kv_page: TOKENS_PER_KV_PAGE.get(),
                             })
                     })
             },

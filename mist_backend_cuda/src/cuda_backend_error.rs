@@ -1,3 +1,4 @@
+use std::num::NonZeroUsize;
 use std::num::TryFromIntError;
 
 use thiserror::Error;
@@ -36,17 +37,25 @@ pub enum CudaBackendError {
         laid_out_byte_count: u64,
         planned_byte_count: u64,
     },
+    #[error("the batch rows of a step do not fit usize")]
+    BatchRowCapacityExceedsUsize(#[source] TryFromIntError),
     #[error("the bytes the capacity plan reserves for the cache overflow 64 bits")]
     CachePlanBytesOverflow,
+    #[error("the KV pages of the capacity plan do not fit 32 bits")]
+    CapacityPlanKvPagesExceedU32(#[source] TryFromIntError),
     #[error(
         "the capacity plan's {kv_page_count} KV pages of {tokens_per_kv_page} tokens do not fit 32-bit KV slots"
     )]
     CapacityPlanKvSlotsExceedU32 {
-        kv_page_count: u64,
+        kv_page_count: u32,
         tokens_per_kv_page: u32,
     },
-    #[error("the capacity plan's {state_slot_count} state slots do not fit 32 bits")]
-    CapacityPlanStateSlotsExceedU32 { state_slot_count: u64 },
+    #[error("the state slots of the capacity plan do not fit 32 bits")]
+    CapacityPlanStateSlotsExceedU32(#[source] TryFromIntError),
+    #[error("the capacity plan holds no KV pages")]
+    CapacityPlanWithoutKvPages,
+    #[error("the capacity plan holds no state slots")]
+    CapacityPlanWithoutStateSlots,
     #[error("the checkpoint does not hold the tensors of the architecture")]
     CheckpointNotValidated(#[source] SafetensorsCheckpointError),
     #[error("the architecture has no decoder layout")]
@@ -86,6 +95,8 @@ pub enum CudaBackendError {
         kv_page_table_length: usize,
         position: u32,
     },
+    #[error("the KV page table entries of a step do not fit usize")]
+    PageTableEntryCapacityExceedsUsize(#[source] TryFromIntError),
     #[error("a KV page table does not fit 32 bits")]
     KvPageTableLengthExceedsU32(#[source] TryFromIntError),
     #[error("the KV slot of page {kv_page} does not fit 32 bits")]
@@ -120,6 +131,12 @@ pub enum CudaBackendError {
     RotaryPairsAbsent,
     #[error("the round {round_index} of a step holds no tokens")]
     RoundWithoutTokens { round_index: usize },
+    #[error("a chunk of logit readouts holds no rows")]
+    ReadoutChunkEmpty,
+    #[error("the rows of a chunk of logit readouts do not fit 32 bits")]
+    ReadoutChunkRowsExceedU32(#[source] TryFromIntError),
+    #[error("the readouts of a round do not fit 32 bits")]
+    ReadoutCountExceedsU32(#[source] TryFromIntError),
     #[error("the bytes read back for a readout are not values of its format")]
     ReadoutBytesNotDecodable,
     #[error("a width of the decoder does not fit usize")]
@@ -163,17 +180,19 @@ pub enum CudaBackendError {
     )]
     StepPageTableEntriesPastCapacity {
         page_table_entry_count: usize,
-        page_table_entry_capacity: u32,
+        page_table_entry_capacity: usize,
     },
     #[error("the step's {sequence_count} sequences exceed the {batch_row_capacity} batch rows")]
     StepSequencesPastBatchRows {
         sequence_count: usize,
-        batch_row_capacity: u32,
+        batch_row_capacity: NonZeroUsize,
     },
+    #[error("the token budget of a step does not fit usize")]
+    StepTokenBudgetExceedsUsize(#[source] TryFromIntError),
     #[error("the step's {token_count} new tokens exceed the {token_budget}-token budget")]
     StepTokensPastBudget {
         token_count: usize,
-        token_budget: u32,
+        token_budget: usize,
     },
     #[error("the token id {token_id} is outside the {embedding_row_count} embedding rows")]
     TokenIdOutsideEmbedding {
