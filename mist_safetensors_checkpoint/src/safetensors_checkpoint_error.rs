@@ -93,6 +93,15 @@ pub enum SafetensorsCheckpointError {
         expected: Vec<u64>,
         found: Vec<u64>,
     },
+    #[error(
+        "the span of {length} bytes at {start} does not lie within the {tensor_length} bytes of the tensor {name}"
+    )]
+    TensorSpanOutsideTensor {
+        name: String,
+        start: u64,
+        length: u64,
+        tensor_length: u64,
+    },
     #[error("the bytes of the tensor {name} cannot be read from the shard {}", shard_path.display())]
     TensorUnreadable {
         name: String,

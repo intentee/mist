@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
+use std::path::PathBuf;
 
 use serde::de::IgnoredAny;
 
@@ -19,11 +20,46 @@ pub struct Decision2ScoreBias {
 impl Decision2ScoreBias {
     /// # Errors
     ///
-    /// Returns the [`Decision2Error`] of a score bias file that cannot be read or parsed, or whose level counts are not canonical, repeat, lie outside the score levels the prompt format renders, or disagree with their offset counts.
+    /// Returns the [`Decision2Error`] of a score bias file that cannot be read or parsed, or whose level counts are not canonical, repeat within or across the files, lie outside the score levels the prompt format renders, or disagree with their offset counts.
     pub fn read(
-        path: &Path,
+        paths: &[PathBuf],
         prompt_format: &Decision2PromptFormat,
     ) -> Result<Self, Decision2Error> {
+        let mut level_offsets = BTreeMap::new();
+
+        paths
+            .iter()
+            .try_for_each(|path| {
+                Self::file_entries(path).and_then(|entries| {
+                    entries.into_iter().try_for_each(|entry| {
+                        Self::validated_level_count(&entry, prompt_format).and_then(|level_count| {
+                            level_offsets
+                                .insert(level_count, entry.offsets)
+                                .map_or(Ok(()), |_| {
+                                    Err(Decision2Error::ScoreBiasLevelCountDuplicated {
+                                        level_count,
+                                    })
+                                })
+                        })
+                    })
+                })
+            })
+            .map(|()| Self { level_offsets })
+    }
+
+    #[must_use]
+    pub fn biased_logits(&self, level_count: usize, logits: Vec<f64>) -> Vec<f64> {
+        match self.level_offsets.get(&level_count) {
+            Some(offsets) => logits
+                .iter()
+                .zip(offsets)
+                .map(|(logit, offset)| logit + offset)
+                .collect(),
+            None => logits,
+        }
+    }
+
+    fn file_entries(path: &Path) -> Result<Vec<Decision2ScoreBiasEntry>, Decision2Error> {
         fs::read(path)
             .map_err(|source| Decision2Error::ScoreBiasFileUnreadable {
                 path: path.to_path_buf(),
@@ -37,46 +73,14 @@ impl Decision2ScoreBias {
                     }
                 })
             })
-            .and_then(
+            .map(
                 |Decision2ScoreBiasFile {
                      fit: IgnoredAny,
                      format: Decision2ScoreBiasFormat::Dev2ScoreBiasV1,
                      model_sha256: IgnoredAny,
                      offsets: Decision2ScoreBiasEntries { entries },
-                 }| {
-                    let mut level_offsets = BTreeMap::new();
-
-                    entries
-                        .into_iter()
-                        .try_for_each(|entry| {
-                            Self::validated_level_count(&entry, prompt_format).and_then(
-                                |level_count| {
-                                    level_offsets.insert(level_count, entry.offsets).map_or(
-                                        Ok(()),
-                                        |_| {
-                                            Err(Decision2Error::ScoreBiasLevelCountDuplicated {
-                                                level_count,
-                                            })
-                                        },
-                                    )
-                                },
-                            )
-                        })
-                        .map(|()| Self { level_offsets })
-                },
+                 }| entries,
             )
-    }
-
-    #[must_use]
-    pub fn biased_logits(&self, level_count: usize, logits: Vec<f64>) -> Vec<f64> {
-        match self.level_offsets.get(&level_count) {
-            Some(offsets) => logits
-                .iter()
-                .zip(offsets)
-                .map(|(logit, offset)| logit + offset)
-                .collect(),
-            None => logits,
-        }
     }
 
     fn validated_level_count(

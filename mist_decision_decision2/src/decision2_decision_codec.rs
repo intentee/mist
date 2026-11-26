@@ -1,3 +1,6 @@
+use std::path::Path;
+use std::path::PathBuf;
+
 use mist_decision::decision_codec::DecisionCodec;
 use mist_decision::decision_progress::DecisionProgress;
 use mist_decision::decision_question::DecisionQuestion;
@@ -10,6 +13,7 @@ use mist_tokenizer::model_tokenizer::ModelTokenizer;
 
 use crate::decision2_error::Decision2Error;
 use crate::decision2_head::Decision2Head;
+use crate::decision2_model_variant::Decision2ModelVariant;
 use crate::decision2_prompt_format::Decision2PromptFormat;
 use crate::decision2_score_bias::Decision2ScoreBias;
 
@@ -19,6 +23,34 @@ pub struct Decision2DecisionCodec {
     pub score_bias: Decision2ScoreBias,
     pub readout_temperature: f64,
     pub tokenizer: ModelTokenizer,
+}
+
+impl Decision2DecisionCodec {
+    /// # Errors
+    ///
+    /// Returns the [`Decision2Error`] of a tokenizer that cannot be opened, or of a head or score bias that cannot be read from the checkpoint files.
+    pub fn read(
+        variant: &dyn Decision2ModelVariant,
+        head_shard_paths: &[PathBuf],
+        score_bias_paths: &[PathBuf],
+        tokenizer_path: &Path,
+    ) -> Result<Self, Decision2Error> {
+        ModelTokenizer::open(tokenizer_path)
+            .map_err(Decision2Error::TokenizerNotOpenable)
+            .and_then(|tokenizer| {
+                Decision2Head::read(head_shard_paths, variant.head_layout()).and_then(|head| {
+                    Decision2ScoreBias::read(score_bias_paths, variant.prompt_format()).map(
+                        |score_bias| Self {
+                            prompt_format: *variant.prompt_format(),
+                            head,
+                            score_bias,
+                            readout_temperature: variant.readout_temperature(),
+                            tokenizer,
+                        },
+                    )
+                })
+            })
+    }
 }
 
 impl DecisionCodec for Decision2DecisionCodec {

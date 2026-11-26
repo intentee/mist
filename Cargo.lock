@@ -1866,12 +1866,9 @@ dependencies = [
  "clap",
  "futures-util",
  "mist_backend_cuda",
- "mist_cuda_generation_server",
+ "mist_cuda_model_server",
  "mist_cuda_serving_device",
- "mist_huggingface_cache_lookup",
- "mist_huggingface_checkpoint_pin",
  "mist_huggingface_download",
- "mist_huggingface_hub_client",
  "mist_model_variant",
  "mist_model_variant_clef_flash",
  "mist_model_variant_decision2_eos_0_8b",
@@ -2022,50 +2019,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mist_cuda_generation_server"
-version = "0.1.0"
-dependencies = [
- "mist_backend",
- "mist_backend_cuda",
- "mist_chat_prompt_qwen3_5",
- "mist_cuda_kernels",
- "mist_device_profile",
- "mist_engine_client",
- "mist_engine_driver",
- "mist_generation_gateway",
- "mist_http_native",
- "mist_http_native_generation",
- "mist_http_openai",
- "mist_inference_engine",
- "mist_model_variant",
- "mist_server",
- "mist_serving_capacity_plan",
- "mist_token_byte_table",
- "mist_token_constraint_llguidance",
- "mist_token_sampler_greedy",
- "mist_tokenizer",
- "thiserror",
-]
-
-[[package]]
-name = "mist_cuda_generation_server_tests"
-version = "0.1.0"
-dependencies = [
- "mist_cuda_generation_server",
- "mist_cuda_serving_device",
- "mist_http_test_client",
- "mist_huggingface_cache_lookup",
- "mist_huggingface_cache_lookup_tests",
- "mist_huggingface_checkpoint_pin",
- "mist_model_variant",
- "mist_model_variant_qwen3_5_0_8b",
- "mist_supported_devices",
- "serde_json",
- "thiserror",
- "tokio",
-]
-
-[[package]]
 name = "mist_cuda_kernels"
 version = "0.1.0"
 dependencies = [
@@ -2114,6 +2067,71 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_cuda_model_server"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "mist_backend",
+ "mist_backend_cuda",
+ "mist_chat_prompt_qwen3_5",
+ "mist_cuda_kernels",
+ "mist_decision",
+ "mist_decision_clef",
+ "mist_decision_decision2",
+ "mist_decision_gateway",
+ "mist_decision_rows",
+ "mist_device_profile",
+ "mist_engine_client",
+ "mist_engine_driver",
+ "mist_generation_gateway",
+ "mist_http_native",
+ "mist_http_native_decision",
+ "mist_http_native_generation",
+ "mist_http_openai",
+ "mist_huggingface_cache_lookup",
+ "mist_huggingface_checkpoint_pin",
+ "mist_huggingface_hub_client",
+ "mist_inference_engine",
+ "mist_model_variant",
+ "mist_server",
+ "mist_serving_capacity_plan",
+ "mist_supported_models",
+ "mist_token_byte_table",
+ "mist_token_constraint_llguidance",
+ "mist_token_sampler_greedy",
+ "mist_tokenizer",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_model_server_tests"
+version = "0.1.0"
+dependencies = [
+ "mist_backend_cuda",
+ "mist_backend_cuda_tests",
+ "mist_cuda_model_server",
+ "mist_cuda_serving_device",
+ "mist_decision_clef_tests",
+ "mist_http_test_client",
+ "mist_huggingface_cache_lookup",
+ "mist_huggingface_cache_lookup_tests",
+ "mist_huggingface_checkpoint_pin",
+ "mist_model_architecture_qwen3_5",
+ "mist_model_variant",
+ "mist_model_variant_decision2_eos_0_8b",
+ "mist_model_variant_decision2_kai_0_6b",
+ "mist_model_variant_qwen3_5_0_8b",
+ "mist_server",
+ "mist_supported_devices",
+ "mist_supported_models",
+ "mist_token_byte_table_tests",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "mist_cuda_serving_device"
 version = "0.1.0"
 dependencies = [
@@ -2144,6 +2162,7 @@ dependencies = [
  "mist_decision_rows",
  "mist_dtype",
  "mist_model_architecture_qwen3_5",
+ "mist_model_variant",
  "mist_safetensors_checkpoint",
  "mist_tensor_schema",
  "mist_tokenizer",
@@ -2165,8 +2184,10 @@ dependencies = [
  "mist_engine_driver_tests",
  "mist_huggingface_cache_lookup_tests",
  "mist_huggingface_checkpoint_pin",
+ "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
  "mist_model_architecture_qwen3_5_tests",
+ "mist_model_variant",
  "mist_model_variant_clef_flash",
  "mist_reference_model_qwen3_5",
  "mist_safetensors_checkpoint",
@@ -2188,6 +2209,7 @@ dependencies = [
  "mist_decision",
  "mist_decision_rows",
  "mist_dtype",
+ "mist_model_variant",
  "mist_safetensors_checkpoint",
  "mist_tensor_schema",
  "mist_tokenizer",
@@ -2434,6 +2456,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_error_chain_message"
+version = "0.1.0"
+
+[[package]]
 name = "mist_generation_gateway"
 version = "0.1.0"
 dependencies = [
@@ -2474,6 +2500,7 @@ dependencies = [
  "axum",
  "mist_backend",
  "mist_engine_client",
+ "mist_error_chain_message",
  "mist_inference_engine",
  "mist_kv_memory",
  "mist_serving_capacity_plan",
@@ -2491,6 +2518,7 @@ dependencies = [
  "mist_backend",
  "mist_decision",
  "mist_decision_gateway",
+ "mist_error_chain_message",
  "mist_http_native",
  "mist_token_constraint",
  "serde",
@@ -2520,6 +2548,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "mist_backend",
+ "mist_error_chain_message",
  "mist_generation_gateway",
  "mist_http_native",
  "mist_inference_engine",
@@ -2563,6 +2592,7 @@ dependencies = [
  "mist_chat_output",
  "mist_chat_prompt",
  "mist_chat_prompt_qwen3_5",
+ "mist_error_chain_message",
  "mist_generation_gateway",
  "mist_incremental_text_decoder",
  "mist_inference_engine",
@@ -3037,6 +3067,8 @@ dependencies = [
 name = "mist_supported_models"
 version = "0.1.0"
 dependencies = [
+ "mist_decision_clef",
+ "mist_decision_decision2",
  "mist_model_variant",
  "mist_model_variant_clef_flash",
  "mist_model_variant_decision2_eos_0_8b",

@@ -1,6 +1,7 @@
 use std::num::NonZeroU16;
 
 use mist_decision_decision2::decision2_head_layout::Decision2HeadLayout;
+use mist_decision_decision2::decision2_model_variant::Decision2ModelVariant;
 use mist_decision_decision2::decision2_prompt_format::Decision2PromptFormat;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -78,6 +79,20 @@ impl Default for Decision2Kai0_6b {
             },
             readout_temperature: 1.0,
         }
+    }
+}
+
+impl Decision2ModelVariant for Decision2Kai0_6b {
+    fn head_layout(&self) -> &Decision2HeadLayout {
+        &self.head_layout
+    }
+
+    fn prompt_format(&self) -> &Decision2PromptFormat {
+        &self.prompt_format
+    }
+
+    fn readout_temperature(&self) -> f64 {
+        self.readout_temperature
     }
 }
 

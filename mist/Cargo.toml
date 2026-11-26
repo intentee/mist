@@ -21,17 +21,13 @@ path = "tests/main.rs"
 cuda = [
   "dep:futures-util",
   "dep:mist_backend_cuda",
-  "dep:mist_cuda_generation_server",
+  "dep:mist_cuda_model_server",
   "dep:mist_cuda_serving_device",
-  "dep:mist_huggingface_cache_lookup",
-  "dep:mist_huggingface_checkpoint_pin",
-  "dep:mist_huggingface_hub_client",
-  "dep:mist_model_variant",
   "dep:mist_server",
   "dep:mist_supported_devices",
   "dep:tokio",
   "mist_backend_cuda/cuda",
-  "mist_cuda_generation_server/cuda",
+  "mist_cuda_model_server/cuda",
   "mist_cuda_serving_device/cuda",
 ]
 
@@ -39,13 +35,9 @@ cuda = [
 clap = { workspace = true }
 futures-util = { workspace = true, optional = true }
 mist_backend_cuda = { workspace = true, optional = true }
-mist_cuda_generation_server = { workspace = true, optional = true }
+mist_cuda_model_server = { workspace = true, optional = true }
 mist_cuda_serving_device = { workspace = true, optional = true }
-mist_huggingface_cache_lookup = { workspace = true, optional = true }
-mist_huggingface_checkpoint_pin = { workspace = true, optional = true }
 mist_huggingface_download = { workspace = true }
-mist_huggingface_hub_client = { workspace = true, optional = true }
-mist_model_variant = { workspace = true, optional = true }
 mist_server = { workspace = true, optional = true }
 mist_supported_devices = { workspace = true, optional = true }
 mist_supported_models = { workspace = true }

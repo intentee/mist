@@ -5,6 +5,7 @@ use thiserror::Error;
 
 use mist_backend::backend::Backend;
 use mist_engine_client::engine_client_error::EngineClientError;
+use mist_error_chain_message::error_chain_message::error_chain_message;
 
 use crate::native_error_response::NativeErrorResponse;
 
@@ -14,15 +15,15 @@ pub enum NativeStatusApiError<TBackend: Backend<Error: 'static>> {
     OccupancyNotReported(#[source] EngineClientError<TBackend>),
 }
 
-impl<TBackend: Backend<Error: 'static>> IntoResponse for NativeStatusApiError<TBackend>
+impl<TBackend: Backend<Error: 'static> + 'static> IntoResponse for NativeStatusApiError<TBackend>
 where
-    Self: std::error::Error,
+    Self: std::error::Error + 'static,
 {
     fn into_response(self) -> Response {
         NativeErrorResponse {
             status_code: StatusCode::SERVICE_UNAVAILABLE,
             kind: "occupancy_not_reported",
-            message: self.to_string(),
+            message: error_chain_message(&self),
         }
         .into_response()
     }

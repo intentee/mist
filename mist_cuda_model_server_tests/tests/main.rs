@@ -1,0 +1,7 @@
+#![cfg(feature = "cuda")]
+
+mod cuda_generation_server_refuses_a_tokenizer_it_cannot_open;
+mod decision2_eos_served_on_cuda_answers_the_support_ticket_questions;
+mod decision2_kai_served_on_cuda_answers_the_support_ticket_questions;
+mod qwen3_5_0_8b_served_on_cuda_answers_a_chat_completion_until_its_shutdown;
+mod tiny_cuda_clef_served_on_cuda_scores_choice_options_independently_of_their_order;

@@ -5,6 +5,7 @@ use axum::response::Response;
 use thiserror::Error;
 
 use mist_backend::backend::Backend;
+use mist_error_chain_message::error_chain_message::error_chain_message;
 use mist_generation_gateway::generation_gateway_error::GenerationGatewayError;
 
 use mist_http_native::native_error_response::NativeErrorResponse;
@@ -45,13 +46,13 @@ impl<TBackend, TCompilerError, TConstraintError> IntoResponse
     for NativeGenerationApiError<TBackend, TCompilerError, TConstraintError>
 where
     TBackend: Backend<Error: 'static>,
-    Self: std::error::Error,
+    Self: std::error::Error + 'static,
 {
     fn into_response(self) -> Response {
         NativeErrorResponse {
             status_code: self.status_code(),
             kind: self.kind(),
-            message: self.to_string(),
+            message: error_chain_message(&self),
         }
         .into_response()
     }

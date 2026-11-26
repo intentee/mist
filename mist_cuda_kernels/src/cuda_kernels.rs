@@ -1608,8 +1608,9 @@ impl CudaKernels {
             input_column_count.get(),
             output_column_count.get(),
         ];
-        let threads_per_block = output_column_count.min(MAX_THREADS_PER_BLOCK);
-        let output_column_block_count = output_column_count.div_ceil(threads_per_block);
+        let output_columns_per_block =
+            output_column_count.min(MAX_THREADS_PER_BLOCK / THREADS_PER_WARP);
+        let output_column_block_count = output_column_count.div_ceil(output_columns_per_block);
 
         (output_column_block_count <= MAX_GRID_BLOCK_COUNT_Y)
             .then_some(())
@@ -1660,7 +1661,8 @@ impl CudaKernels {
                     LaunchShape {
                         block_count_x: row_count,
                         block_count_y: output_column_block_count,
-                        threads_per_block,
+                        threads_per_block: output_columns_per_block
+                            .saturating_mul(THREADS_PER_WARP),
                     },
                     &mut [
                         (&raw mut input_rows_pointer).cast(),

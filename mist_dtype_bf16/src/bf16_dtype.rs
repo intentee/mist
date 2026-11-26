@@ -29,8 +29,21 @@ impl Dtype for Bf16Dtype {
             .collect()
     }
 
-    fn exact_bf16_bytes(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        bytes.as_chunks::<2>().1.is_empty().then(|| bytes.to_vec())
+    fn exact_bf16_bytes(&self, bytes: Vec<u8>) -> Option<Vec<u8>> {
+        let whole_elements = bytes.as_chunks::<2>().1.is_empty();
+
+        whole_elements.then_some(bytes)
+    }
+
+    fn exact_f32_bytes(&self, bytes: Vec<u8>) -> Option<Vec<u8>> {
+        let (elements, remainder) = bytes.as_chunks::<2>();
+
+        remainder.is_empty().then(|| {
+            elements
+                .iter()
+                .flat_map(|&[low, high]| [0, 0, low, high])
+                .collect()
+        })
     }
 
     fn safetensors_dtype(&self) -> SafetensorsDtype {
@@ -57,14 +70,22 @@ mod tests {
     #[test]
     fn bfloat16_bytes_are_their_own_exact_bfloat16_bytes() {
         assert_eq!(
-            Bf16Dtype.exact_bf16_bytes(&[1, 2, 3, 4]),
+            Bf16Dtype.exact_bf16_bytes(vec![1, 2, 3, 4]),
             Some(vec![1, 2, 3, 4])
         );
     }
 
     #[test]
+    fn bfloat16_bytes_widen_exactly_to_float32_bytes() {
+        assert_eq!(
+            Bf16Dtype.exact_f32_bytes(vec![0x80, 0x3f, 0x20, 0xc0]),
+            Some(vec![0, 0, 0x80, 0x3f, 0, 0, 0x20, 0xc0])
+        );
+    }
+
+    #[test]
     fn odd_byte_count_has_no_exact_bfloat16_bytes() {
-        assert_eq!(Bf16Dtype.exact_bf16_bytes(&[1, 2, 3]), None);
+        assert_eq!(Bf16Dtype.exact_bf16_bytes(vec![1, 2, 3]), None);
     }
 
     #[test]

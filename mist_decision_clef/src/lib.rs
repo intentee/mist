@@ -9,6 +9,7 @@ pub mod clef_head_layout;
 pub mod clef_head_tensor;
 mod clef_head_tensor_values;
 pub mod clef_joint_head;
+pub mod clef_model_variant;
 mod clef_option_payload;
 mod clef_option_vectors;
 pub mod clef_output_embeddings;

@@ -9,6 +9,8 @@ version.workspace = true
 doctest = false
 
 [dependencies]
+mist_decision_clef = { workspace = true }
+mist_decision_decision2 = { workspace = true }
 mist_model_variant = { workspace = true }
 mist_model_variant_clef_flash = { workspace = true }
 mist_model_variant_decision2_eos_0_8b = { workspace = true }

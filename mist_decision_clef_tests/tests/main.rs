@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 mod choice_option_order_in_the_request_does_not_change_the_scores;
+mod clef_codec_read_from_the_published_clef_flash_checkpoint_spans_every_question;
 mod clef_prior_scores_options_by_their_lexical_similarity_to_the_question;
 mod clef_prompt_lays_out_every_question_of_the_schema;
 mod clef_question_spans_cover_the_instructions_and_options_of_every_question;

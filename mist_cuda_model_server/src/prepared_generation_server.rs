@@ -1,0 +1,14 @@
+use std::collections::BTreeSet;
+
+use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
+use mist_tokenizer::model_tokenizer::ModelTokenizer;
+
+use crate::loaded_cuda_engine::LoadedCudaEngine;
+
+pub struct PreparedGenerationServer {
+    pub loaded_engine: LoadedCudaEngine,
+    pub model_tokenizer: ModelTokenizer,
+    pub end_of_generation_token_ids: BTreeSet<u32>,
+    pub warmup_token_id: u32,
+    pub token_constraint_compiler: LlguidanceTokenConstraintFactory,
+}

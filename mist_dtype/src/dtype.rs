@@ -14,7 +14,9 @@ pub trait Dtype: Debug + Sync {
 
     fn encode_from_f32(&self, values: &[f32]) -> Vec<u8>;
 
-    fn exact_bf16_bytes(&self, bytes: &[u8]) -> Option<Vec<u8>>;
+    fn exact_bf16_bytes(&self, bytes: Vec<u8>) -> Option<Vec<u8>>;
+
+    fn exact_f32_bytes(&self, bytes: Vec<u8>) -> Option<Vec<u8>>;
 
     fn safetensors_dtype(&self) -> SafetensorsDtype;
 }

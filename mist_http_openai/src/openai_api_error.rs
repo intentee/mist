@@ -12,6 +12,7 @@ use thiserror::Error;
 use mist_backend::backend::Backend;
 use mist_chat_output::chat_output_error::ChatOutputError;
 use mist_chat_prompt::chat_prompt_error::ChatPromptError;
+use mist_error_chain_message::error_chain_message::error_chain_message;
 use mist_generation_gateway::generation_gateway_error::GenerationGatewayError;
 use mist_token_byte_table::token_byte_table_error::TokenByteTableError;
 use mist_tool_call::tool_error::ToolError;
@@ -96,7 +97,7 @@ impl<TBackend, TCompilerError, TConstraintError, TRendererError>
     OpenAiApiError<TBackend, TCompilerError, TConstraintError, TRendererError>
 where
     TBackend: Backend<Error: 'static>,
-    Self: std::error::Error,
+    Self: std::error::Error + 'static,
 {
     #[must_use]
     pub fn error_body(&self) -> Value {
@@ -104,7 +105,7 @@ where
 
         json!({
             "error": {
-                "message": self.to_string(),
+                "message": error_chain_message(self),
                 "type": if status_code.is_client_error() {
                     "invalid_request_error"
                 } else {
@@ -199,7 +200,7 @@ impl<TBackend, TCompilerError, TConstraintError, TRendererError> IntoResponse
     for OpenAiApiError<TBackend, TCompilerError, TConstraintError, TRendererError>
 where
     TBackend: Backend<Error: 'static>,
-    Self: std::error::Error,
+    Self: std::error::Error + 'static,
 {
     fn into_response(self) -> Response {
         (self.status_code(), Json(self.error_body())).into_response()

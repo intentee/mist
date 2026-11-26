@@ -2,6 +2,7 @@ pub mod decision2_decision_codec;
 pub mod decision2_error;
 pub mod decision2_head;
 pub mod decision2_head_layout;
+pub mod decision2_model_variant;
 mod decision2_option_payload;
 pub mod decision2_prompt_format;
 pub mod decision2_score_bias;

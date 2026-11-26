@@ -2,6 +2,7 @@ use std::num::NonZeroU16;
 use std::num::NonZeroUsize;
 
 use mist_decision_clef::clef_head_layout::ClefHeadLayout;
+use mist_decision_clef::clef_model_variant::ClefModelVariant;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
@@ -116,6 +117,16 @@ impl Default for ClefFlash {
                 dtype: &Bf16Dtype,
             },
         }
+    }
+}
+
+impl ClefModelVariant for ClefFlash {
+    fn backbone_architecture(&self) -> &Qwen3_5Architecture {
+        &self.architecture
+    }
+
+    fn head_layout(&self) -> &ClefHeadLayout {
+        &self.head_layout
     }
 }
 

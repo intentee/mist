@@ -5,6 +5,7 @@ use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
 use crate::file_byte_range::FileByteRange;
 use crate::safetensors_checkpoint_error::SafetensorsCheckpointError;
+use crate::tensor_byte_span::TensorByteSpan;
 
 #[derive(Clone, Debug)]
 pub struct LocatedTensor {
@@ -18,12 +19,50 @@ impl LocatedTensor {
     ///
     /// Returns [`SafetensorsCheckpointError::TensorUnreadable`] when the shard no longer holds the tensor's bytes.
     pub fn read_bytes(&self) -> Result<Vec<u8>, SafetensorsCheckpointError> {
-        File::open(&self.shard_path)
-            .and_then(|file| self.byte_range.read_bytes_from(&file))
-            .map_err(|source| SafetensorsCheckpointError::TensorUnreadable {
-                name: self.schema_entry.name.clone(),
-                shard_path: self.shard_path.clone(),
-                source,
+        self.read_spans(&[TensorByteSpan {
+            start: 0,
+            length: self.byte_range.length,
+        }])
+    }
+
+    /// # Errors
+    ///
+    /// Returns [`SafetensorsCheckpointError::TensorSpanOutsideTensor`] for a span that does not lie within the tensor, or [`SafetensorsCheckpointError::TensorUnreadable`] when the shard no longer holds the spanned bytes.
+    pub fn read_spans(
+        &self,
+        spans: &[TensorByteSpan],
+    ) -> Result<Vec<u8>, SafetensorsCheckpointError> {
+        let FileByteRange {
+            offset: tensor_offset,
+            length: tensor_length,
+        } = self.byte_range;
+
+        spans
+            .iter()
+            .map(|&TensorByteSpan { start, length }| {
+                let span_outside_tensor = SafetensorsCheckpointError::TensorSpanOutsideTensor {
+                    name: self.schema_entry.name.clone(),
+                    start,
+                    length,
+                    tensor_length,
+                };
+
+                start
+                    .checked_add(length)
+                    .filter(|&end| end <= tensor_length)
+                    .and_then(|_end| tensor_offset.checked_add(start))
+                    .map(|offset| FileByteRange { offset, length })
+                    .ok_or(span_outside_tensor)
+            })
+            .collect::<Result<Vec<FileByteRange>, SafetensorsCheckpointError>>()
+            .and_then(|file_byte_ranges| {
+                File::open(&self.shard_path)
+                    .and_then(|file| FileByteRange::read_consecutive(&file_byte_ranges, &file))
+                    .map_err(|source| SafetensorsCheckpointError::TensorUnreadable {
+                        name: self.schema_entry.name.clone(),
+                        shard_path: self.shard_path.clone(),
+                        source,
+                    })
             })
     }
 

@@ -13,6 +13,7 @@ axum = { workspace = true, features = ["json"] }
 mist_backend = { workspace = true }
 mist_decision = { workspace = true }
 mist_decision_gateway = { workspace = true }
+mist_error_chain_message = { workspace = true }
 mist_http_native = { workspace = true }
 mist_token_constraint = { workspace = true }
 serde = { workspace = true }

@@ -1,4 +1,6 @@
 use std::iter;
+use std::path::Path;
+use std::path::PathBuf;
 
 use mist_decision::choice_option::ChoiceOption;
 use mist_decision::decision_codec::DecisionCodec;
@@ -17,6 +19,7 @@ use mist_tokenizer::model_tokenizer::ModelTokenizer;
 
 use crate::clef_error::ClefError;
 use crate::clef_joint_head::ClefJointHead;
+use crate::clef_model_variant::ClefModelVariant;
 use crate::clef_option_payload::ClefOptionPayload;
 use crate::clef_output_embeddings::ClefOutputEmbeddings;
 use crate::clef_pending_round::ClefPendingRound;
@@ -51,6 +54,28 @@ impl ClefDecisionCodec {
             markers,
             tokenizer,
         })
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`ClefError`] of a tokenizer that cannot be opened or lacks a chat marker, or of a joint head or output embeddings that cannot be read from the checkpoint files.
+    pub fn read(
+        variant: &dyn ClefModelVariant,
+        backbone_shard_paths: &[PathBuf],
+        head_shard_paths: &[PathBuf],
+        tokenizer_path: &Path,
+    ) -> Result<Self, ClefError> {
+        ModelTokenizer::open(tokenizer_path)
+            .map_err(ClefError::TokenizerNotOpenable)
+            .and_then(|tokenizer| {
+                ClefJointHead::read(head_shard_paths, *variant.head_layout()).and_then(|head| {
+                    ClefOutputEmbeddings::read(
+                        variant.backbone_architecture(),
+                        backbone_shard_paths,
+                    )
+                    .and_then(|output_embeddings| Self::new(tokenizer, head, output_embeddings))
+                })
+            })
     }
 
     fn pending_round_of(

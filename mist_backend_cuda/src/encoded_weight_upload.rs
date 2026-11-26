@@ -8,6 +8,7 @@ use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_rotary_inverse_frequencies::rotary_inverse_frequencies::RotaryInverseFrequencies;
 use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
+use mist_safetensors_checkpoint::tensor_byte_span::TensorByteSpan;
 
 use crate::cuda_backend_error::CudaBackendError;
 
@@ -36,11 +37,15 @@ fn decoded_values(
 
 fn selected_row_bytes(
     tensor_name: &str,
-    dtype: &dyn Dtype,
-    bytes: &[u8],
+    located_tensor: &LocatedTensor,
     row_width: u32,
     row_ranges: &[RowRange],
 ) -> Result<Vec<u8>, CudaBackendError> {
+    let row_byte_count = located_tensor
+        .schema_entry
+        .dtype
+        .checked_storage_bytes(u64::from(row_width));
+
     row_ranges
         .iter()
         .map(
@@ -54,24 +59,22 @@ fn selected_row_bytes(
                     row_count,
                 };
 
-                dtype
-                    .checked_storage_bytes(u64::from(row_width))
-                    .and_then(|row_byte_count| usize::try_from(row_byte_count).ok())
-                    .zip(usize::try_from(first_row).ok())
-                    .zip(usize::try_from(row_count).ok())
-                    .and_then(|((row_byte_count, first_row), row_count)| {
-                        first_row.checked_mul(row_byte_count).zip(
-                            first_row
-                                .checked_add(row_count)
-                                .and_then(|end_row| end_row.checked_mul(row_byte_count)),
-                        )
+                row_byte_count
+                    .and_then(|row_byte_count| {
+                        row_byte_count
+                            .checked_mul(u64::from(first_row))
+                            .zip(row_byte_count.checked_mul(u64::from(row_count)))
                     })
-                    .and_then(|(start, end)| bytes.get(start..end))
+                    .map(|(start, length)| TensorByteSpan { start, length })
                     .ok_or(rows_outside_tensor)
             },
         )
-        .collect::<Result<Vec<&[u8]>, CudaBackendError>>()
-        .map(|selected_rows| selected_rows.concat::<u8>())
+        .collect::<Result<Vec<TensorByteSpan>, CudaBackendError>>()
+        .and_then(|spans| {
+            located_tensor
+                .read_spans(&spans)
+                .map_err(CudaBackendError::WeightTensorNotReadable)
+        })
 }
 
 /// # Errors
@@ -109,34 +112,35 @@ pub fn encoded_weight_upload(
             row_width,
             row_ranges,
             device_format,
-        } => located_tensor(tensor_name, located_tensors).and_then(|located_tensor| {
-            let dtype = &located_tensor.schema_entry.dtype;
+        } => {
+            located_tensor(tensor_name, located_tensors).and_then(|located_tensor| {
+                let dtype = located_tensor.schema_entry.dtype;
 
-            located_tensor
-                .read_bytes()
-                .map_err(CudaBackendError::WeightTensorNotReadable)
-                .and_then(|bytes| {
-                    selected_row_bytes(tensor_name, *dtype, &bytes, row_width.get(), row_ranges)
-                })
-                .and_then(|row_bytes| match device_format {
-                    DeviceWeightFormat::Bf16 => {
-                        let not_exact_in_bf16 = CudaBackendError::WeightNotExactInBf16 {
-                            tensor_name: tensor_name.clone(),
-                        };
+                selected_row_bytes(tensor_name, located_tensor, row_width.get(), row_ranges)
+                    .and_then(|row_bytes| match device_format {
+                        DeviceWeightFormat::Bf16 => {
+                            let not_exact_in_bf16 = CudaBackendError::WeightNotExactInBf16 {
+                                tensor_name: tensor_name.clone(),
+                            };
 
-                        dtype.exact_bf16_bytes(&row_bytes).ok_or(not_exact_in_bf16)
-                    }
-                    DeviceWeightFormat::F32 => decoded_values(tensor_name, *dtype, &row_bytes)
-                        .map(|values| F32Dtype.encode_from_f32(&values)),
-                    DeviceWeightFormat::F64 => {
-                        decoded_values(tensor_name, *dtype, &row_bytes).map(|values| {
-                            values
-                                .iter()
-                                .flat_map(|&value| f64::from(value).to_le_bytes())
-                                .collect()
-                        })
-                    }
-                })
-        }),
+                            dtype.exact_bf16_bytes(row_bytes).ok_or(not_exact_in_bf16)
+                        }
+                        DeviceWeightFormat::F32 => {
+                            let bytes_not_decodable = CudaBackendError::WeightBytesNotDecodable {
+                                tensor_name: tensor_name.clone(),
+                            };
+
+                            dtype.exact_f32_bytes(row_bytes).ok_or(bytes_not_decodable)
+                        }
+                        DeviceWeightFormat::F64 => decoded_values(tensor_name, dtype, &row_bytes)
+                            .map(|values| {
+                                values
+                                    .iter()
+                                    .flat_map(|&value| f64::from(value).to_le_bytes())
+                                    .collect()
+                            }),
+                    })
+            })
+        }
     }
 }

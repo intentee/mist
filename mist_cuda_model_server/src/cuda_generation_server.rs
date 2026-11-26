@@ -1,0 +1,159 @@
+use std::collections::BTreeSet;
+use std::num::NonZeroUsize;
+use std::path::Path;
+use std::sync::Arc;
+
+use mist_backend_cuda::cuda_backend::CudaBackend;
+use mist_chat_prompt_qwen3_5::qwen3_5_chat_prompt_renderer::Qwen3_5ChatPromptRenderer;
+use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_device_profile::device_profile::DeviceProfile;
+use mist_engine_driver::engine_warmup::EngineWarmup;
+use mist_generation_gateway::generation_gateway::GenerationGateway;
+use mist_http_native_generation::native_generation_api::NativeGenerationApi;
+use mist_http_openai::openai_api::OpenAiApi;
+use mist_inference_engine::generation_request::GenerationRequest;
+use mist_inference_engine::log_probability_request::LogProbabilityRequest;
+use mist_inference_engine::output_constraint::OutputConstraint;
+use mist_model_variant::generation_model_variant::GenerationModelVariant;
+use mist_server::mist_server::MistServer;
+use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
+use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
+use mist_token_sampler_greedy::greedy_sampler::GreedySampler;
+use mist_tokenizer::model_tokenizer::ModelTokenizer;
+
+use crate::cuda_model_server_error::CudaModelServerError;
+use crate::engine_checkpoint_files::EngineCheckpointFiles;
+use crate::generation_vocabulary::GenerationVocabulary;
+use crate::loaded_cuda_engine::LoadedCudaEngine;
+use crate::prepared_generation_server::PreparedGenerationServer;
+use crate::ready_cuda_engine::ReadyCudaEngine;
+
+pub struct CudaGenerationServer<'variant> {
+    pub variant: &'variant dyn GenerationModelVariant,
+    pub device_profile: &'variant dyn DeviceProfile,
+    pub checkpoint_files: EngineCheckpointFiles,
+}
+
+impl CudaGenerationServer<'_> {
+    /// # Errors
+    ///
+    /// Returns the [`CudaModelServerError`] of a tokenizer, vocabulary, capacity plan, backend, engine or grammar compiler that cannot be set up, or of an engine that does not become ready.
+    pub async fn start(
+        self,
+        kernels: CudaKernels,
+    ) -> Result<MistServer<CudaBackend, LlguidanceTokenConstraint>, CudaModelServerError> {
+        let served_model_id = self.variant.served_model_id();
+        let PreparedGenerationServer {
+            loaded_engine,
+            model_tokenizer,
+            end_of_generation_token_ids,
+            warmup_token_id,
+            token_constraint_compiler,
+        } = self.prepared(kernels)?;
+
+        loaded_engine
+            .start(EngineWarmup::Generation(GenerationRequest {
+                prompt_token_ids: vec![warmup_token_id],
+                max_generated_token_count: NonZeroUsize::MIN,
+                stop_token_ids: BTreeSet::new(),
+                sampler: Box::new(GreedySampler),
+                output_constraint: OutputConstraint::Unconstrained,
+                log_probability_request: LogProbabilityRequest::Omitted,
+            }))
+            .await
+            .map(
+                |ReadyCudaEngine {
+                     status_router,
+                     engine_driver,
+                     token_byte_table,
+                 }| {
+                    let generation_gateway = Arc::new(GenerationGateway {
+                        engine_client: engine_driver.client(),
+                        token_constraint_compiler,
+                        token_byte_table: Arc::new(token_byte_table),
+                    });
+
+                    MistServer {
+                        router: status_router
+                            .merge(
+                                NativeGenerationApi {
+                                    generation_gateway: Arc::clone(&generation_gateway),
+                                }
+                                .into_router(),
+                            )
+                            .merge(
+                                OpenAiApi {
+                                    generation_gateway,
+                                    served_model_id: served_model_id.to_owned(),
+                                    end_of_generation_token_ids,
+                                    chat_prompt_renderer: Qwen3_5ChatPromptRenderer,
+                                    model_tokenizer,
+                                }
+                                .into_router(),
+                            ),
+                        engine_driver,
+                    }
+                },
+            )
+    }
+
+    fn prepared(
+        self,
+        kernels: CudaKernels,
+    ) -> Result<PreparedGenerationServer, CudaModelServerError> {
+        let Self {
+            variant,
+            device_profile,
+            checkpoint_files,
+        } = self;
+
+        Self::vocabulary(variant, &checkpoint_files.tokenizer_path).and_then(
+            |GenerationVocabulary {
+                 model_tokenizer,
+                 end_of_generation_token_ids,
+             }| {
+                end_of_generation_token_ids
+                    .first()
+                    .copied()
+                    .ok_or(CudaModelServerError::NoEndOfGenerationToken)
+                    .and_then(|warmup_token_id| {
+                        LoadedCudaEngine::load(variant, device_profile, &checkpoint_files, kernels)
+                            .and_then(|loaded_engine| {
+                                LlguidanceTokenConstraintFactory::new(
+                                    &loaded_engine.token_byte_table,
+                                    &end_of_generation_token_ids,
+                                )
+                                .map_err(CudaModelServerError::GrammarCompilerNotCreatable)
+                                .map(|token_constraint_compiler| PreparedGenerationServer {
+                                    loaded_engine,
+                                    model_tokenizer,
+                                    end_of_generation_token_ids,
+                                    warmup_token_id,
+                                    token_constraint_compiler,
+                                })
+                            })
+                    })
+            },
+        )
+    }
+
+    fn vocabulary(
+        variant: &dyn GenerationModelVariant,
+        tokenizer_path: &Path,
+    ) -> Result<GenerationVocabulary, CudaModelServerError> {
+        ModelTokenizer::open(tokenizer_path)
+            .map_err(CudaModelServerError::TokenizerNotOpenable)
+            .and_then(|model_tokenizer| {
+                variant
+                    .end_of_generation_token_texts()
+                    .iter()
+                    .map(|token| model_tokenizer.token_id(token))
+                    .collect::<Result<BTreeSet<u32>, _>>()
+                    .map_err(CudaModelServerError::EndOfGenerationTokenNotInVocabulary)
+                    .map(|end_of_generation_token_ids| GenerationVocabulary {
+                        model_tokenizer,
+                        end_of_generation_token_ids,
+                    })
+            })
+    }
+}

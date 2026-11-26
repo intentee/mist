@@ -70,4 +70,6 @@ pub enum ClefError {
     },
     #[error("the text of the decision request cannot be encoded")]
     TextNotEncodable(#[source] TokenizerError),
+    #[error("the tokenizer of the checkpoint cannot be opened")]
+    TokenizerNotOpenable(#[source] TokenizerError),
 }

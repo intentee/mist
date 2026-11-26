@@ -11,6 +11,7 @@ doctest = false
 [dependencies]
 axum = { workspace = true, features = ["json"] }
 mist_backend = { workspace = true }
+mist_error_chain_message = { workspace = true }
 mist_generation_gateway = { workspace = true }
 mist_http_native = { workspace = true }
 mist_inference_engine = { workspace = true }

@@ -14,13 +14,13 @@ members = [
   "mist_cuda_build",
   "mist_cuda_device_region",
   "mist_cuda_driver_api",
-  "mist_cuda_generation_server",
-  "mist_cuda_generation_server_tests",
   "mist_cuda_kernels",
   "mist_cuda_kernels_tests",
   "mist_cuda_memory_layout",
-  "mist_cuda_serving_device",
   "mist_cuda_memory_layout_tests",
+  "mist_cuda_model_server",
+  "mist_cuda_model_server_tests",
+  "mist_cuda_serving_device",
   "mist_decision",
   "mist_decision_clef",
   "mist_decision_clef_tests",
@@ -43,6 +43,7 @@ members = [
   "mist_engine_client",
   "mist_engine_driver",
   "mist_engine_driver_tests",
+  "mist_error_chain_message",
   "mist_generation_gateway",
   "mist_generation_gateway_tests",
   "mist_http_native",
@@ -133,6 +134,7 @@ mist_admission_controller = { path = "mist_admission_controller" }
 mist_affine_map = { path = "mist_affine_map" }
 mist_backend = { path = "mist_backend" }
 mist_backend_cuda = { path = "mist_backend_cuda" }
+mist_backend_cuda_tests = { path = "mist_backend_cuda_tests" }
 mist_backend_reference = { path = "mist_backend_reference" }
 mist_chat_output = { path = "mist_chat_output" }
 mist_chat_prompt = { path = "mist_chat_prompt" }
@@ -140,13 +142,14 @@ mist_chat_prompt_qwen3_5 = { path = "mist_chat_prompt_qwen3_5" }
 mist_cuda_build = { path = "mist_cuda_build" }
 mist_cuda_device_region = { path = "mist_cuda_device_region" }
 mist_cuda_driver_api = { path = "mist_cuda_driver_api" }
-mist_cuda_generation_server = { path = "mist_cuda_generation_server" }
 mist_cuda_kernels = { path = "mist_cuda_kernels" }
 mist_cuda_kernels_tests = { path = "mist_cuda_kernels_tests" }
 mist_cuda_memory_layout = { path = "mist_cuda_memory_layout" }
+mist_cuda_model_server = { path = "mist_cuda_model_server" }
 mist_cuda_serving_device = { path = "mist_cuda_serving_device" }
 mist_decision = { path = "mist_decision" }
 mist_decision_clef = { path = "mist_decision_clef" }
+mist_decision_clef_tests = { path = "mist_decision_clef_tests" }
 mist_decision_decision2 = { path = "mist_decision_decision2" }
 mist_decision_gateway = { path = "mist_decision_gateway" }
 mist_decision_gateway_tests = { path = "mist_decision_gateway_tests" }
@@ -165,6 +168,7 @@ mist_dtype_f32 = { path = "mist_dtype_f32" }
 mist_engine_client = { path = "mist_engine_client" }
 mist_engine_driver = { path = "mist_engine_driver" }
 mist_engine_driver_tests = { path = "mist_engine_driver_tests" }
+mist_error_chain_message = { path = "mist_error_chain_message" }
 mist_generation_gateway = { path = "mist_generation_gateway" }
 mist_generation_gateway_tests = { path = "mist_generation_gateway_tests" }
 mist_http_native = { path = "mist_http_native" }
@@ -262,9 +266,9 @@ unwrap_used = "deny"
 test_crates = [
   "mist_backend_cuda_tests",
   "mist_backend_reference",
-  "mist_cuda_generation_server_tests",
   "mist_cuda_kernels_tests",
   "mist_cuda_memory_layout_tests",
+  "mist_cuda_model_server_tests",
   "mist_decision_clef_tests",
   "mist_decision_decision2_tests",
   "mist_decision_gateway_tests",
@@ -296,7 +300,7 @@ test_crates = [
 ]
 
 [workspace.metadata.heisenberg.confined_packages]
-mist_huggingface_hub_client = ["mist", "mist_chat_prompt", "mist_chat_prompt_qwen3_5", "mist_cuda_generation_server_tests", "mist_decision_clef_tests", "mist_decision_decision2_tests", "mist_decision_kev_tests", "mist_decision_openjev_tests", "mist_huggingface_cache_lookup", "mist_huggingface_cache_lookup_tests", "mist_huggingface_download", "mist_safetensors_checkpoint_tests", "mist_token_byte_table", "mist_token_constraint_llguidance_tests", "mist_tokenizer_tests"]
+mist_huggingface_hub_client = ["mist", "mist_chat_prompt", "mist_chat_prompt_qwen3_5", "mist_cuda_model_server", "mist_cuda_model_server_tests", "mist_decision_clef_tests", "mist_decision_decision2_tests", "mist_decision_kev_tests", "mist_decision_openjev_tests", "mist_huggingface_cache_lookup", "mist_huggingface_cache_lookup_tests", "mist_huggingface_download", "mist_safetensors_checkpoint_tests", "mist_token_byte_table", "mist_token_constraint_llguidance_tests", "mist_tokenizer_tests"]
 
 [[workspace.metadata.heisenberg.configurations]]
 name = "default"
