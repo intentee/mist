@@ -33,12 +33,9 @@ pub enum GenerationGatewayError<TBackend: Backend<Error: 'static>, TCompilerErro
     #[error("the generated output violates its JSON Schema")]
     OutputViolatesJsonSchema(#[source] JsonSchemaOutputValidatorError),
     #[error(
-        "the prompt token id {token_id} is outside the {embedding_row_count} embedding rows of the model"
+        "the prompt token id {token_id} is outside the {token_count} tokens of the token byte table"
     )]
-    PromptTokenIdOutsideEmbedding {
-        token_id: u32,
-        embedding_row_count: u32,
-    },
+    PromptTokenIdOutsideTokenByteTable { token_id: u32, token_count: u32 },
     #[error("the prompt token id {token_id} is logit padding without a token")]
     PromptTokenIdUnassigned { token_id: u32 },
     #[error("the sampling parameters define no distribution")]
@@ -61,7 +58,7 @@ impl<TBackend: Backend<Error: 'static>, TCompilerError, TConstraintError>
             Self::OutputGrammarNotCompilable(_) => "output_grammar_not_compilable",
             Self::OutputNotDecodable(_) => "output_not_decodable",
             Self::OutputViolatesJsonSchema(_) => "output_violates_json_schema",
-            Self::PromptTokenIdOutsideEmbedding { .. } => {
+            Self::PromptTokenIdOutsideTokenByteTable { .. } => {
                 "prompt_token_id_outside_token_byte_table"
             }
             Self::PromptTokenIdUnassigned { .. } => "prompt_token_id_unassigned",
@@ -82,7 +79,7 @@ impl<TBackend: Backend<Error: 'static>, TCompilerError, TConstraintError>
             | Self::JsonSchemaOutputNotStreamable
             | Self::JsonSchemaValidatorNotCompilable(_)
             | Self::OutputGrammarNotCompilable(_)
-            | Self::PromptTokenIdOutsideEmbedding { .. }
+            | Self::PromptTokenIdOutsideTokenByteTable { .. }
             | Self::PromptTokenIdUnassigned { .. }
             | Self::SamplingParametersRejected(_) => StatusCode::BAD_REQUEST,
             Self::OutputNotDecodable(_) | Self::OutputViolatesJsonSchema(_) => {

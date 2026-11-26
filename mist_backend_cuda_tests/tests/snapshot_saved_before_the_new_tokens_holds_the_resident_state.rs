@@ -13,7 +13,7 @@ fn snapshot_saved_before_the_new_tokens_holds_the_resident_state() {
         &tiny_cuda_qwen3_5_architecture(),
         8,
         3,
-        CudaLogitReadout::Served,
+        CudaLogitReadout::Enabled,
     )
     .unwrap();
 

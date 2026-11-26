@@ -28,7 +28,7 @@ fn untied_lm_head_is_uploaded_from_its_own_rows() {
                 &decoder_layout,
                 tiny_step_capacity(),
                 tiny_tokens_per_kv_page(),
-                CudaLogitReadout::Served,
+                CudaLogitReadout::Enabled,
                 tiny_cache_capacity(),
                 0
             )

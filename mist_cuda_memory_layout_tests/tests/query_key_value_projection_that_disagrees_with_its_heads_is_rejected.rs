@@ -30,7 +30,7 @@ fn query_key_value_projection_that_disagrees_with_its_heads_is_rejected() {
             &decoder_layout,
             tiny_step_capacity(),
             tiny_tokens_per_kv_page(),
-            CudaLogitReadout::Served,
+            CudaLogitReadout::Enabled,
             tiny_cache_capacity(),
             0
         ),

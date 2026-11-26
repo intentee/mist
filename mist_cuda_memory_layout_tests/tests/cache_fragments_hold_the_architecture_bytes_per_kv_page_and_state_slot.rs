@@ -15,7 +15,7 @@ fn cache_fragments_hold_the_architecture_bytes_per_kv_page_and_state_slot() {
         &tiny_qwen3_5_decoder_layout().unwrap(),
         tiny_step_capacity(),
         tiny_tokens_per_kv_page(),
-        CudaLogitReadout::Served,
+        CudaLogitReadout::Enabled,
         tiny_cache_capacity(),
         1024,
     )

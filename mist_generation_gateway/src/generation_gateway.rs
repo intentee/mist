@@ -250,9 +250,9 @@ where
                         token_id,
                         embedding_row_count,
                     },
-                ) => GenerationGatewayError::PromptTokenIdOutsideEmbedding {
+                ) => GenerationGatewayError::PromptTokenIdOutsideTokenByteTable {
                     token_id,
-                    embedding_row_count,
+                    token_count: embedding_row_count,
                 },
                 EngineClientError::SubmissionRejected(
                     InferenceEngineError::PromptTokenIdUnassigned { token_id },

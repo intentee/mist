@@ -11,7 +11,7 @@ fn fragments_past_the_cache_are_rejected() {
         &tiny_qwen3_5_decoder_layout().unwrap(),
         tiny_step_capacity(),
         tiny_tokens_per_kv_page(),
-        CudaLogitReadout::Served,
+        CudaLogitReadout::Enabled,
         tiny_cache_capacity(),
         0,
     )

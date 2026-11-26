@@ -57,7 +57,7 @@ where
                 &model_weights,
                 &tokenizer_json,
                 kernels,
-                CudaLogitReadout::NotServed,
+                CudaLogitReadout::Disabled,
             )
             .and_then(|loaded_engine| {
                 Self::warmup(&loaded_engine.token_byte_table)

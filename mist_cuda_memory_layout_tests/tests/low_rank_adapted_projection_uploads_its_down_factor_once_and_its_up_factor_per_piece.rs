@@ -35,7 +35,7 @@ fn low_rank_adapted_projection_uploads_its_down_factor_once_and_its_up_factor_pe
         &adapted_layout,
         tiny_step_capacity(),
         tiny_tokens_per_kv_page(),
-        CudaLogitReadout::Served,
+        CudaLogitReadout::Enabled,
         tiny_cache_capacity(),
         0,
     )

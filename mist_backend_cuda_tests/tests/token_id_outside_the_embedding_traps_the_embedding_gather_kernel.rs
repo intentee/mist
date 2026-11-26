@@ -3,21 +3,29 @@ use mist_backend_cuda_tests::prefill_sequence::prefill_sequence;
 use mist_backend_cuda_tests::step_vectors::step_vectors;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
+use mist_cuda_driver_api::cuda_status::CudaStatus;
+use mist_cuda_kernels::cuda_kernel::CudaKernel;
+use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 
 #[test]
-fn logit_readout_of_a_backend_that_serves_no_logits_is_rejected() {
+fn token_id_outside_the_embedding_traps_the_embedding_gather_kernel() {
     assert!(matches!(
         step_vectors(
             &mut tiny_cuda_backend(
                 &tiny_cuda_qwen3_5_architecture(),
                 8,
                 3,
-                CudaLogitReadout::NotServed
+                CudaLogitReadout::Enabled
             )
             .unwrap(),
-            vec![prefill_sequence(0, vec![0], vec![3, 7, 11])],
+            vec![prefill_sequence(0, vec![0], vec![3, 32])],
         ),
-        Err(CudaBackendError::LogitReadoutNotServed { readout_count: 3 })
+        Err(CudaBackendError::KernelFailed(
+            CudaKernelsError::KernelNotCompleted {
+                kernel: CudaKernel::GatherEmbeddingRows,
+                status: CudaStatus { code: 719 }
+            }
+        ))
     ));
 }

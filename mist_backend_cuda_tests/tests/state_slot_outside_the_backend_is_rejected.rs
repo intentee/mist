@@ -13,7 +13,7 @@ fn state_slot_outside_the_backend_is_rejected() {
                 &tiny_cuda_qwen3_5_architecture(),
                 8,
                 3,
-                CudaLogitReadout::Served
+                CudaLogitReadout::Enabled
             )
             .unwrap(),
             vec![prefill_sequence(3, vec![0], vec![3])],

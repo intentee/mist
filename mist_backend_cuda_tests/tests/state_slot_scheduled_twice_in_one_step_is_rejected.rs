@@ -13,7 +13,7 @@ fn state_slot_scheduled_twice_in_one_step_is_rejected() {
                 &tiny_cuda_qwen3_5_architecture(),
                 8,
                 3,
-                CudaLogitReadout::Served
+                CudaLogitReadout::Enabled
             )
             .unwrap(),
             vec![

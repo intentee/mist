@@ -25,7 +25,7 @@ fn decoder_without_full_attention_layers_is_rejected() {
         ReservedCudaBackend::reserve(
             CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap(),
             &architecture.checked_decoder_layout().unwrap(),
-            CudaLogitReadout::Served,
+            CudaLogitReadout::Enabled,
             Rtx5090.memory_budget_bytes(),
             128,
         ),

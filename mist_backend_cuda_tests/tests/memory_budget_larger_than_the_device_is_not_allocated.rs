@@ -21,7 +21,7 @@ fn memory_budget_larger_than_the_device_is_not_allocated() {
             &tiny_cuda_qwen3_5_architecture()
                 .checked_decoder_layout()
                 .unwrap(),
-            CudaLogitReadout::Served,
+            CudaLogitReadout::Enabled,
             memory_budget_bytes,
             128,
         ),

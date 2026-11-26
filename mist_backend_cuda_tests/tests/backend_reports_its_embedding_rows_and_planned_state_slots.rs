@@ -10,7 +10,7 @@ fn backend_reports_its_embedding_rows_and_planned_state_slots() {
         &tiny_cuda_qwen3_5_architecture(),
         8,
         3,
-        CudaLogitReadout::Served,
+        CudaLogitReadout::Enabled,
     )
     .unwrap();
     let BackendProfile {

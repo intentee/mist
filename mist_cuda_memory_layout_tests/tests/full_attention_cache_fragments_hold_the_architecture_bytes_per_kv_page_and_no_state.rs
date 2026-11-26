@@ -14,7 +14,7 @@ fn full_attention_cache_fragments_hold_the_architecture_bytes_per_kv_page_and_no
         &architecture.checked_decoder_layout().unwrap(),
         tiny_step_capacity(),
         tiny_tokens_per_kv_page(),
-        CudaLogitReadout::Served,
+        CudaLogitReadout::Enabled,
         tiny_cache_capacity(),
         1024,
     )

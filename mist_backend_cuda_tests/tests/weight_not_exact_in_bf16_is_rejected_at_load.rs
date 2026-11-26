@@ -21,7 +21,7 @@ fn weight_not_exact_in_bf16_is_rejected_at_load() {
                 ..architecture
             },
             8,
-            3, CudaLogitReadout::Served),
+            3, CudaLogitReadout::Enabled),
         Err(TinyCudaBackendError::BackendNotLoaded(
             CudaBackendError::WeightNotExactInBf16 { tensor_name }
         )) if tensor_name == "layers.0.self_attn.q_proj.weight"

@@ -22,7 +22,7 @@ fn ungated_attention_query_rows_are_uploaded_whole() {
                 &tiny_qwen3_architecture().checked_decoder_layout().unwrap(),
                 tiny_step_capacity(),
                 tiny_tokens_per_kv_page(),
-                CudaLogitReadout::Served,
+                CudaLogitReadout::Enabled,
                 tiny_cache_capacity(),
                 0
             )

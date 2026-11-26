@@ -17,7 +17,7 @@ pub mod cuda_layer_regions;
 pub mod cuda_layers_regions;
 pub mod cuda_lm_head_region;
 pub mod cuda_logit_readout;
-pub mod cuda_logits_regions;
+pub mod cuda_logit_regions;
 pub mod cuda_low_rank_update;
 pub mod cuda_memory_layout;
 pub mod cuda_memory_layout_error;

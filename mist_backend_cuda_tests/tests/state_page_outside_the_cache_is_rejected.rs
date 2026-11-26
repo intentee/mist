@@ -15,7 +15,7 @@ fn state_page_outside_the_cache_is_rejected() {
                 &tiny_cuda_qwen3_5_architecture(),
                 8,
                 3,
-                CudaLogitReadout::Served
+                CudaLogitReadout::Enabled
             )
             .unwrap(),
             vec![ScheduledSequence {

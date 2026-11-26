@@ -38,7 +38,7 @@ use crate::cuda_layer_regions::CudaLayerRegions;
 use crate::cuda_layers_regions::CudaLayersRegions;
 use crate::cuda_lm_head_region::CudaLmHeadRegion;
 use crate::cuda_logit_readout::CudaLogitReadout;
-use crate::cuda_logits_regions::CudaLogitsRegions;
+use crate::cuda_logit_regions::CudaLogitRegions;
 use crate::cuda_low_rank_update::CudaLowRankUpdate;
 use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
 use crate::cuda_mlp_regions::CudaMlpRegions;
@@ -184,7 +184,7 @@ impl MemoryLayoutBuilder {
         }
     }
 
-    pub fn logits_regions(
+    pub fn logit_regions(
         &mut self,
         logit_readout: CudaLogitReadout,
         lm_head: &LmHeadLayout,
@@ -192,9 +192,9 @@ impl MemoryLayoutBuilder {
             row_count, width, ..
         }: &EmbeddingLayout,
         batch_row_capacity: NonZeroU32,
-    ) -> CudaLogitsRegions {
+    ) -> CudaLogitRegions {
         match logit_readout {
-            CudaLogitReadout::Served => CudaLogitsRegions::Served {
+            CudaLogitReadout::Enabled => CudaLogitRegions::LaidOut {
                 lm_head: match lm_head {
                     LmHeadLayout::TiedToEmbedding => CudaLmHeadRegion::TiedToEmbedding,
                     LmHeadLayout::Untied { tensor_name } => {
@@ -214,7 +214,7 @@ impl MemoryLayoutBuilder {
                     FIXED_REGION_ALIGNMENT,
                 ),
             },
-            CudaLogitReadout::NotServed => CudaLogitsRegions::NotServed,
+            CudaLogitReadout::Disabled => CudaLogitRegions::NotLaidOut,
         }
     }
 

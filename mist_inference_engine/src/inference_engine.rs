@@ -826,7 +826,7 @@ mod tests {
     }
 
     #[test]
-    fn prompt_token_the_vocabulary_does_not_assign_is_rejected() {
+    fn prompt_token_id_the_vocabulary_assigns_no_token_is_rejected() {
         let mut engine = engine_restricted_to(
             Qwen3_5ReferenceModel::load_tiny_synthetic_shard().unwrap(),
             AllowedTokenIdSet {

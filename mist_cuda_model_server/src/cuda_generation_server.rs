@@ -148,7 +148,7 @@ impl CudaGenerationServer<'_> {
                                 &model_weights,
                                 &tokenizer_json,
                                 kernels,
-                                CudaLogitReadout::Served,
+                                CudaLogitReadout::Enabled,
                             )
                         })
                         .and_then(|loaded_engine| {

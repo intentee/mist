@@ -10,7 +10,7 @@ use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 #[test]
 fn snapshot_resumes_another_state_slot_with_identical_logits() {
     let architecture = tiny_cuda_qwen3_5_architecture();
-    let mut backend = tiny_cuda_backend(&architecture, 8, 3, CudaLogitReadout::Served).unwrap();
+    let mut backend = tiny_cuda_backend(&architecture, 8, 3, CudaLogitReadout::Enabled).unwrap();
     let saved = step_vectors(
         &mut backend,
         vec![ScheduledSequence {

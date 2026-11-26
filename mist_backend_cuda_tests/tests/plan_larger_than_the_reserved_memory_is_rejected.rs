@@ -11,7 +11,7 @@ fn plan_larger_than_the_reserved_memory_is_rejected() {
             &tiny_cuda_qwen3_5_architecture(),
             8_000_000,
             3,
-            CudaLogitReadout::Served
+            CudaLogitReadout::Enabled
         ),
         Err(TinyCudaBackendError::BackendNotLoaded(
             CudaBackendError::LaidOutMemoryExceedsReservation { .. }

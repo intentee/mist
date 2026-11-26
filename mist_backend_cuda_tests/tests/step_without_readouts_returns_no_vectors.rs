@@ -14,7 +14,7 @@ fn step_without_readouts_returns_no_vectors() {
                 &tiny_cuda_qwen3_5_architecture(),
                 8,
                 3,
-                CudaLogitReadout::Served
+                CudaLogitReadout::Enabled
             )
             .unwrap(),
             vec![ScheduledSequence {

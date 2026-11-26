@@ -15,7 +15,7 @@ use crate::cuda_key_value_regions::CudaKeyValueRegions;
 use crate::cuda_layer_regions::CudaLayerRegions;
 use crate::cuda_layers_regions::CudaLayersRegions;
 use crate::cuda_logit_readout::CudaLogitReadout;
-use crate::cuda_logits_regions::CudaLogitsRegions;
+use crate::cuda_logit_regions::CudaLogitRegions;
 use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
 use crate::cuda_recurrent_state_regions::CudaRecurrentStateRegions;
 use crate::cuda_rms_norm_regions::CudaRmsNormRegions;
@@ -32,7 +32,7 @@ pub struct CudaMemoryLayout<TCacheArray = ArenaArray> {
     pub attention: CudaAttentionRegions,
     pub layers: CudaLayersRegions<TCacheArray>,
     pub final_norm: CudaRmsNormRegions,
-    pub logits: CudaLogitsRegions,
+    pub logit_regions: CudaLogitRegions,
     pub weight_uploads: Vec<WeightUpload>,
     pub workspace: CudaStepWorkspaceRegions,
     pub weights_and_workspace_bytes: u64,
@@ -69,7 +69,7 @@ impl CudaMemoryLayout<UnplacedArenaArray> {
             step_capacity.token_budget.get(),
         );
         let final_norm_regions = builder.rms_norm_regions(final_norm, embedding.width);
-        let logits_regions = builder.logits_regions(
+        let logit_regions = builder.logit_regions(
             logit_readout,
             lm_head,
             embedding,
@@ -88,7 +88,7 @@ impl CudaMemoryLayout<UnplacedArenaArray> {
                 attention: attention_regions,
                 layers: layers_regions,
                 final_norm: final_norm_regions,
-                logits: logits_regions,
+                logit_regions,
                 weight_uploads,
                 workspace,
                 weights_and_workspace_bytes: fixed_end_device_pointer
@@ -112,7 +112,7 @@ impl CudaMemoryLayout<UnplacedArenaArray> {
             attention,
             layers,
             final_norm,
-            logits,
+            logit_regions,
             weight_uploads,
             workspace,
             weights_and_workspace_bytes,
@@ -130,7 +130,7 @@ impl CudaMemoryLayout<UnplacedArenaArray> {
                 attention,
                 layers,
                 final_norm,
-                logits,
+                logit_regions,
                 weight_uploads,
                 workspace,
                 weights_and_workspace_bytes,

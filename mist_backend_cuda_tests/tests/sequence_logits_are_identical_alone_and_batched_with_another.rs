@@ -8,7 +8,7 @@ use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 fn sequence_logits_are_identical_alone_and_batched_with_another() {
     let architecture = tiny_cuda_qwen3_5_architecture();
     let mut alone_backend =
-        tiny_cuda_backend(&architecture, 8, 3, CudaLogitReadout::Served).unwrap();
+        tiny_cuda_backend(&architecture, 8, 3, CudaLogitReadout::Enabled).unwrap();
     let alone = step_vectors(
         &mut alone_backend,
         vec![prefill_sequence(0, vec![0], vec![3, 7, 11, 2, 5])],
@@ -16,7 +16,7 @@ fn sequence_logits_are_identical_alone_and_batched_with_another() {
     .unwrap();
     alone_backend.close().unwrap();
     let batched = step_vectors(
-        &mut tiny_cuda_backend(&architecture, 8, 3, CudaLogitReadout::Served).unwrap(),
+        &mut tiny_cuda_backend(&architecture, 8, 3, CudaLogitReadout::Enabled).unwrap(),
         vec![
             prefill_sequence(2, vec![5], vec![9, 1, 4]),
             prefill_sequence(0, vec![0], vec![3, 7, 11, 2, 5]),

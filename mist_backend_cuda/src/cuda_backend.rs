@@ -15,7 +15,7 @@ use mist_cuda_kernels::gather_embedding_rows::GatherEmbeddingRows;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_memory_layout::cuda_lm_head_region::CudaLmHeadRegion;
-use mist_cuda_memory_layout::cuda_logits_regions::CudaLogitsRegions;
+use mist_cuda_memory_layout::cuda_logit_regions::CudaLogitRegions;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::region_copy::RegionCopy;
 use mist_cuda_memory_layout::weight_upload::WeightUpload;
@@ -346,8 +346,8 @@ impl CudaBackend {
         logit_readouts: &[RoundReadout],
         readouts: &mut BTreeMap<ReadoutKey, Vec<f64>>,
     ) -> Result<(), CudaBackendError> {
-        match self.memory.logits {
-            CudaLogitsRegions::Served { lm_head, logits } => {
+        match self.memory.logit_regions {
+            CudaLogitRegions::LaidOut { lm_head, logits } => {
                 let embedding_layout = &self.memory.embedding.layout;
                 let lm_head = match lm_head {
                     CudaLmHeadRegion::TiedToEmbedding => LmHeadWeight {
@@ -417,12 +417,14 @@ impl CudaBackend {
                             })
                     })
             }
-            CudaLogitsRegions::NotServed => {
-                let readout_count = logit_readouts.len();
+            CudaLogitRegions::NotLaidOut => {
+                let requested_row_count = logit_readouts.len();
 
-                (readout_count == 0)
-                    .then_some(())
-                    .ok_or(CudaBackendError::LogitReadoutNotServed { readout_count })
+                (requested_row_count == 0).then_some(()).ok_or(
+                    CudaBackendError::LogitReadoutDisabled {
+                        requested_row_count,
+                    },
+                )
             }
         }
     }

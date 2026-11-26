@@ -15,7 +15,7 @@ use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafe
 #[test]
 fn unloaded_backend_returns_kernels_that_load_another_backend() {
     let architecture = tiny_cuda_qwen3_5_architecture();
-    let backend = tiny_cuda_backend(&architecture, 8, 3, CudaLogitReadout::Served).unwrap();
+    let backend = tiny_cuda_backend(&architecture, 8, 3, CudaLogitReadout::Enabled).unwrap();
     let profile = backend.profile();
     let shard = WrittenShard::write(
         &SyntheticSafetensorsShard { seed: 1 }
@@ -33,7 +33,7 @@ fn unloaded_backend_returns_kernels_that_load_another_backend() {
     let reserved_backend = ReservedCudaBackend::reserve(
         backend.unload().unwrap(),
         &weights.decoder_layout,
-        CudaLogitReadout::Served,
+        CudaLogitReadout::Enabled,
         Rtx5090.memory_budget_bytes(),
         128,
     )

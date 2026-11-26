@@ -15,7 +15,7 @@ fn qwen3_5_0_8b_cuda_plan_holds_256_state_slots_and_29140_kv_pages() {
     let reserved_backend = ReservedCudaBackend::reserve(
         CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap(),
         &variant.architecture.checked_decoder_layout().unwrap(),
-        CudaLogitReadout::Served,
+        CudaLogitReadout::Enabled,
         Rtx5090.memory_budget_bytes(),
         variant.max_context_tokens(),
     )

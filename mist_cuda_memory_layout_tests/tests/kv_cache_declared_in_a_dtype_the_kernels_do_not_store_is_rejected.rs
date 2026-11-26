@@ -28,7 +28,7 @@ fn kv_cache_declared_in_a_dtype_the_kernels_do_not_store_is_rejected() {
             &decoder_layout,
             tiny_step_capacity(),
             tiny_tokens_per_kv_page(),
-            CudaLogitReadout::Served,
+            CudaLogitReadout::Enabled,
             0
         ),
         Err(CudaMemoryLayoutError::KvCacheDtypeUnsupported {

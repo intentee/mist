@@ -5,7 +5,7 @@ use mist_http_openai_tests::tiny_served_model_id::tiny_served_model_id;
 use mist_http_test_client::json_response::JsonResponse;
 
 #[tokio::test]
-async fn streamed_completion_with_sampling_without_a_distribution_is_rejected() {
+async fn streamed_completion_with_a_top_p_of_zero_is_rejected() {
     let response = JsonResponse::post(
         tiny_openai_api_router().await.unwrap(),
         "/v1/completions",

@@ -32,7 +32,7 @@ pub fn logits_outside_their_rounding_bound(
         LmHeadLayout::TiedToEmbedding => tensor_name,
         LmHeadLayout::Untied { tensor_name } => tensor_name,
     };
-    let mut backend = tiny_cuda_backend(architecture, 8, 3, CudaLogitReadout::Served)?;
+    let mut backend = tiny_cuda_backend(architecture, 8, 3, CudaLogitReadout::Enabled)?;
     let tokens = vec![3, 7, 11, 2, 5];
     let final_hidden_state = step_vectors(
         &mut backend,
