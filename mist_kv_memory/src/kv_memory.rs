@@ -1,6 +1,5 @@
 use std::num::NonZeroUsize;
 
-use mist_backend::backend_profile::BackendProfile;
 use mist_prefix_cache::kv_page_insertion::KvPageInsertion;
 use mist_prefix_cache::prefix_cache::PrefixCache;
 use mist_prefix_cache::prefix_node_id::PrefixNodeId;
@@ -13,7 +12,6 @@ use mist_sequence_memory_reservations::sequence_memory_reservations::SequenceMem
 use mist_sequence_memory_reservations::sequence_reservation::SequenceReservation;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 
-use crate::kv_memory_error::KvMemoryError;
 use crate::kv_memory_occupancy::KvMemoryOccupancy;
 use crate::sequence_memory::SequenceMemory;
 use crate::sequence_memory_reservation::SequenceMemoryReservation;
@@ -26,26 +24,20 @@ pub struct KvMemory {
 }
 
 impl KvMemory {
-    /// # Errors
-    ///
-    /// Returns [`KvMemoryError::TokensPerKvPageExceedsUsize`] when the backend's KV page size does not fit `usize`.
-    pub fn new(
+    #[must_use]
+    pub const fn new(
         reservations: SequenceMemoryReservations,
         &CapacityPlan {
             kv_pages_per_state_snapshot,
             ..
         }: &CapacityPlan,
-        &BackendProfile {
-            tokens_per_kv_page, ..
-        }: &BackendProfile,
-    ) -> Result<Self, KvMemoryError> {
-        NonZeroUsize::try_from(tokens_per_kv_page)
-            .map(|tokens_per_kv_page| Self {
-                reservations,
-                prefix_cache: PrefixCache::new(tokens_per_kv_page),
-                kv_pages_per_state_snapshot,
-            })
-            .map_err(KvMemoryError::TokensPerKvPageExceedsUsize)
+        tokens_per_kv_page: NonZeroUsize,
+    ) -> Self {
+        Self {
+            reservations,
+            prefix_cache: PrefixCache::new(tokens_per_kv_page),
+            kv_pages_per_state_snapshot,
+        }
     }
 
     pub fn cache_filled_kv_page(
@@ -141,6 +133,8 @@ impl KvMemory {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroUsize;
+
     use mist_prefix_cache::kv_page_insertion::KvPageInsertion;
     use mist_prefix_cache::prefix_node_id::PrefixNodeId;
     use mist_prefix_cache::prefix_parent::PrefixParent;
@@ -161,9 +155,8 @@ mod tests {
             SequenceMemoryReservations::new(&tiny_capacity_plan(), &tiny_backend_profile())
                 .unwrap(),
             &tiny_capacity_plan(),
-            &tiny_backend_profile(),
+            NonZeroUsize::try_from(tiny_backend_profile().tokens_per_kv_page).unwrap(),
         )
-        .unwrap()
     }
 
     fn demand(worst_case_sequence_tokens: u64) -> KvPageDemand {

@@ -9,7 +9,6 @@ version.workspace = true
 doctest = false
 
 [dependencies]
-mist_backend = { workspace = true }
 thiserror = { workspace = true }
 
 [lints]

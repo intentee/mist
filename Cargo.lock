@@ -2732,13 +2732,11 @@ dependencies = [
 name = "mist_kv_memory"
 version = "0.1.0"
 dependencies = [
- "mist_backend",
  "mist_prefix_cache",
  "mist_sequence_memory_reservations",
  "mist_serving_capacity_plan",
  "mist_serving_capacity_plan_tests",
  "serde",
- "thiserror",
 ]
 
 [[package]]
@@ -3108,7 +3106,6 @@ dependencies = [
 name = "mist_step_scheduler"
 version = "0.1.0"
 dependencies = [
- "mist_backend",
  "thiserror",
 ]
 

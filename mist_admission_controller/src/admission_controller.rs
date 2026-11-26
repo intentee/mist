@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::num::NonZeroUsize;
 
 use mist_backend::backend_profile::BackendProfile;
 use mist_kv_memory::kv_memory::KvMemory;
@@ -32,21 +33,22 @@ pub struct AdmissionController<TRequest> {
 impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
     /// # Errors
     ///
-    /// Returns [`AdmissionControllerError::SequenceMemoryReservationsNotCreatable`] or [`AdmissionControllerError::KvMemoryNotCreatable`] when the capacity plan does not fit the reservation indices.
+    /// Returns [`AdmissionControllerError::SequenceMemoryReservationsNotCreatable`] when the capacity plan does not fit the reservation indices.
     pub fn new(
         capacity_plan: &CapacityPlan,
         backend_profile: &BackendProfile,
+        tokens_per_kv_page: NonZeroUsize,
     ) -> Result<Self, AdmissionControllerError> {
         SequenceMemoryReservations::new(capacity_plan, backend_profile)
             .map_err(AdmissionControllerError::SequenceMemoryReservationsNotCreatable)
-            .and_then(|queue_reservations| {
-                KvMemory::new(queue_reservations.clone(), capacity_plan, backend_profile)
-                    .map(|kv_memory| Self {
-                        kv_memory,
-                        queue_reservations,
-                        queued_requests: VecDeque::new(),
-                    })
-                    .map_err(AdmissionControllerError::KvMemoryNotCreatable)
+            .map(|queue_reservations| Self {
+                kv_memory: KvMemory::new(
+                    queue_reservations.clone(),
+                    capacity_plan,
+                    tokens_per_kv_page,
+                ),
+                queue_reservations,
+                queued_requests: VecDeque::new(),
             })
     }
 
@@ -143,6 +145,8 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroUsize;
+
     use mist_kv_memory::sequence_memory::SequenceMemory;
     use mist_prefix_cache::resumable_prefix::ResumablePrefix;
     use mist_sequence_memory_reservations::sequence_reservation::SequenceReservation;
@@ -157,7 +161,12 @@ mod tests {
     use crate::submission_outcome::SubmissionOutcome;
 
     fn controller() -> AdmissionController<&'static str> {
-        AdmissionController::new(&tiny_capacity_plan(), &tiny_backend_profile()).unwrap()
+        AdmissionController::new(
+            &tiny_capacity_plan(),
+            &tiny_backend_profile(),
+            NonZeroUsize::try_from(tiny_backend_profile().tokens_per_kv_page).unwrap(),
+        )
+        .unwrap()
     }
 
     fn admitted_reservation(submission: SubmissionOutcome<&'static str>) -> SequenceReservation {
@@ -283,7 +292,11 @@ mod tests {
         };
 
         assert!(matches!(
-            AdmissionController::<&'static str>::new(&capacity_plan, &tiny_backend_profile()),
+            AdmissionController::<&'static str>::new(
+                &capacity_plan,
+                &tiny_backend_profile(),
+                NonZeroUsize::try_from(tiny_backend_profile().tokens_per_kv_page).unwrap(),
+            ),
             Err(AdmissionControllerError::SequenceMemoryReservationsNotCreatable(_))
         ));
     }

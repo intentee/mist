@@ -70,27 +70,30 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                         usize::try_from(capacity_plan.kv_pages_per_state_snapshot)
                             .map_err(InferenceEngineError::KvPagesPerStateSnapshotExceedsUsize)
                             .and_then(|fork_kv_page_count| {
-                                AdmissionController::new(capacity_plan, &backend_profile)
-                                    .map_err(InferenceEngineError::AdmissionControllerNotCreatable)
-                                    .and_then(|admission_controller| {
-                                        StepScheduler::new(&backend_profile)
-                                            .map(|step_scheduler| Self {
-                                                backend,
-                                                admission_controller,
-                                                step_scheduler,
-                                                tokens_per_kv_page,
-                                                state_snapshot_interval_tokens,
-                                                fork_kv_page_count,
-                                                admitted_sequences: Vec::new(),
-                                                next_arrival_index: 0,
-                                                vocabulary_token_ids: Arc::new(
-                                                    vocabulary_token_ids,
-                                                ),
-                                            })
-                                            .map_err(
-                                                InferenceEngineError::StepSchedulerNotCreatable,
-                                            )
+                                AdmissionController::new(
+                                    capacity_plan,
+                                    &backend_profile,
+                                    tokens_per_kv_page,
+                                )
+                                .map_err(InferenceEngineError::AdmissionControllerNotCreatable)
+                                .and_then(|admission_controller| {
+                                    StepScheduler::new(
+                                        backend_profile.step_token_budget,
+                                        tokens_per_kv_page,
+                                    )
+                                    .map(|step_scheduler| Self {
+                                        backend,
+                                        admission_controller,
+                                        step_scheduler,
+                                        tokens_per_kv_page,
+                                        state_snapshot_interval_tokens,
+                                        fork_kv_page_count,
+                                        admitted_sequences: Vec::new(),
+                                        next_arrival_index: 0,
+                                        vocabulary_token_ids: Arc::new(vocabulary_token_ids),
                                     })
+                                    .map_err(InferenceEngineError::StepSchedulerNotCreatable)
+                                })
                             })
                     })
             })

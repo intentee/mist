@@ -1,6 +1,5 @@
+use std::num::NonZeroU64;
 use std::num::NonZeroUsize;
-
-use mist_backend::backend_profile::BackendProfile;
 
 use crate::sequence_token_counts::SequenceTokenCounts;
 use crate::step_scheduler_error::StepSchedulerError;
@@ -14,30 +13,23 @@ pub struct StepScheduler {
 impl StepScheduler {
     /// # Errors
     ///
-    /// Returns [`StepSchedulerError::StepTokenBudgetBelowTokensPerKvPage`] when a page-aligned prefill could never fit in a step, or a conversion error when the profile exceeds memory-sized integers.
+    /// Returns [`StepSchedulerError::StepTokenBudgetBelowTokensPerKvPage`] when a page-aligned prefill could never fit in a step, or [`StepSchedulerError::StepTokenBudgetExceedsUsize`] when the budget exceeds memory-sized integers.
     pub fn new(
-        &BackendProfile {
-            tokens_per_kv_page,
-            step_token_budget,
-            ..
-        }: &BackendProfile,
+        step_token_budget: NonZeroU64,
+        tokens_per_kv_page: NonZeroUsize,
     ) -> Result<Self, StepSchedulerError> {
-        if step_token_budget < tokens_per_kv_page {
-            return Err(StepSchedulerError::StepTokenBudgetBelowTokensPerKvPage {
-                step_token_budget,
-                tokens_per_kv_page,
-            });
-        }
-
         NonZeroUsize::try_from(step_token_budget)
             .map_err(StepSchedulerError::StepTokenBudgetExceedsUsize)
             .and_then(|step_token_budget| {
-                NonZeroUsize::try_from(tokens_per_kv_page)
-                    .map(|tokens_per_kv_page| Self {
+                (step_token_budget >= tokens_per_kv_page)
+                    .then_some(Self {
                         step_token_budget,
                         tokens_per_kv_page,
                     })
-                    .map_err(StepSchedulerError::TokensPerKvPageExceedsUsize)
+                    .ok_or(StepSchedulerError::StepTokenBudgetBelowTokensPerKvPage {
+                        step_token_budget,
+                        tokens_per_kv_page,
+                    })
             })
     }
 
@@ -83,25 +75,18 @@ impl StepScheduler {
 #[cfg(test)]
 mod tests {
     use std::num::NonZeroU64;
-
-    use mist_backend::backend_profile::BackendProfile;
+    use std::num::NonZeroUsize;
 
     use super::StepScheduler;
     use crate::sequence_token_counts::SequenceTokenCounts;
     use crate::step_scheduler_error::StepSchedulerError;
 
-    fn backend_profile(tokens_per_kv_page: u64, step_token_budget: u64) -> BackendProfile {
-        BackendProfile {
-            tokens_per_kv_page: NonZeroU64::new(tokens_per_kv_page).unwrap(),
-            step_token_budget: NonZeroU64::new(step_token_budget).unwrap(),
-            workspace_bytes: 0,
-            graph_pool_bytes: 0,
-            state_slot_count: 4,
-        }
-    }
-
-    fn scheduler(tokens_per_kv_page: u64, step_token_budget: u64) -> StepScheduler {
-        StepScheduler::new(&backend_profile(tokens_per_kv_page, step_token_budget)).unwrap()
+    fn scheduler(tokens_per_kv_page: usize, step_token_budget: u64) -> StepScheduler {
+        StepScheduler::new(
+            NonZeroU64::new(step_token_budget).unwrap(),
+            NonZeroUsize::new(tokens_per_kv_page).unwrap(),
+        )
+        .unwrap()
     }
 
     const fn prefilling(prompt: usize, cached: usize) -> SequenceTokenCounts {
@@ -153,7 +138,7 @@ mod tests {
     #[test]
     fn step_token_budget_below_one_kv_page_is_rejected() {
         assert!(matches!(
-            StepScheduler::new(&backend_profile(4, 3)),
+            StepScheduler::new(NonZeroU64::new(3).unwrap(), NonZeroUsize::new(4).unwrap()),
             Err(StepSchedulerError::StepTokenBudgetBelowTokensPerKvPage { .. })
         ));
     }
