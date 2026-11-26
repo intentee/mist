@@ -160,6 +160,7 @@ impl CudaForwardPass<'_> {
                     head_dimension,
                 },
             rotary_position_embedding,
+            ..
         }: &AttentionLayout,
         token_count: NonZeroU32,
     ) -> Result<AttentionShape, CudaBackendError> {

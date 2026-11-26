@@ -1,0 +1,36 @@
+use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
+use mist_cuda_memory_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
+use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
+use mist_cuda_memory_layout_tests::tiny_tokens_per_kv_page::tiny_tokens_per_kv_page;
+use mist_dtype::safetensors_dtype::SafetensorsDtype;
+use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
+use mist_model_architecture::model_architecture::ModelArchitecture;
+use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
+use mist_model_architecture_qwen3_5::qwen3_5_runtime_cache_dtypes::Qwen3_5RuntimeCacheDtypes;
+use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
+
+#[test]
+fn delta_rule_state_declared_in_a_dtype_the_kernels_do_not_store_is_rejected() {
+    let tiny = tiny_qwen3_5_architecture();
+    let decoder_layout = Qwen3_5Architecture {
+        runtime_cache_dtypes: Qwen3_5RuntimeCacheDtypes {
+            delta_rule_state: &Bf16Dtype,
+            ..tiny.runtime_cache_dtypes
+        },
+        ..tiny
+    }
+    .checked_decoder_layout()
+    .unwrap();
+
+    assert_eq!(
+        CudaMemoryLayout::fixed(
+            &decoder_layout,
+            tiny_step_capacity(),
+            tiny_tokens_per_kv_page(),
+            0
+        ),
+        Err(CudaMemoryLayoutError::DeltaRuleStateDtypeUnsupported {
+            declared_dtype: SafetensorsDtype::Bf16
+        })
+    );
+}

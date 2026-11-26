@@ -76,12 +76,21 @@ impl Qwen3_5Architecture {
             attention: AttentionLayout {
                 heads: shapes.attention.heads,
                 rotary_position_embedding: shapes.attention.rotary_position_embedding,
+                kv_cache_dtype: self.runtime_cache_dtypes.kv_cache.safetensors_dtype(),
             },
             layers: DecoderLayersLayout::Hybrid(HybridLayersLayout {
                 delta_net: DeltaNetLayout {
                     heads: shapes.delta_net.heads,
                     convolution_kernel_size: shapes.delta_net.convolution_kernel_size,
                     l2_norm_epsilon: Qwen3_5LinearAttention::l2_norm_epsilon(),
+                    convolution_state_dtype: self
+                        .runtime_cache_dtypes
+                        .convolution_state
+                        .safetensors_dtype(),
+                    delta_rule_state_dtype: self
+                        .runtime_cache_dtypes
+                        .delta_rule_state
+                        .safetensors_dtype(),
                 },
                 layers: self
                     .layer_layout

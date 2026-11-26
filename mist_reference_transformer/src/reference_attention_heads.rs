@@ -26,6 +26,7 @@ impl ReferenceAttentionHeads {
                     base,
                     rotated_dimensions_per_head,
                 },
+            ..
         }: &AttentionLayout,
     ) -> Result<Self, ReferenceTransformerError> {
         Ok(Self {

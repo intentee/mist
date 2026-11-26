@@ -255,6 +255,7 @@ impl ModelArchitecture for Qwen3Architecture {
             attention: AttentionLayout {
                 heads: shapes.attention_heads,
                 rotary_position_embedding: shapes.rotary_position_embedding,
+                kv_cache_dtype: self.kv_cache_dtype.safetensors_dtype(),
             },
             layers: DecoderLayersLayout::FullAttention(
                 (0..self.layer_count)

@@ -24,6 +24,7 @@ impl ReferenceDeltaRuleHeads {
             heads,
             convolution_kernel_size,
             l2_norm_epsilon,
+            ..
         }: &DeltaNetLayout,
     ) -> Result<Self, ReferenceTransformerError> {
         Ok(Self {

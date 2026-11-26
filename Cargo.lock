@@ -2077,6 +2077,8 @@ dependencies = [
  "mist_cuda_device_region",
  "mist_cuda_memory_layout",
  "mist_decoder_layout",
+ "mist_dtype",
+ "mist_dtype_bf16",
  "mist_dtype_f32",
  "mist_lora_adapter",
  "mist_model_architecture",
