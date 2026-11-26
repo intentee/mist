@@ -1,6 +1,7 @@
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 
 use crate::decision2_error::Decision2Error;
+use crate::decision2_option_payload::Decision2OptionPayload;
 
 const DECISION_SUFFIX: &str =
     "\n\nSelect the single option best supported by the context and instructions.\nDecision:";
@@ -9,19 +10,46 @@ const DECISION_SUFFIX: &str =
 pub struct Decision2PromptEncoder {
     pub tokenizer: ModelTokenizer,
     pub decision_suffix_token_ids: Vec<u32>,
+    pub undescribed_no_option_token_ids: Vec<u32>,
+    pub undescribed_yes_option_token_ids: Vec<u32>,
 }
 
 impl Decision2PromptEncoder {
     /// # Errors
     ///
-    /// Returns [`Decision2Error::TextNotEncodable`] when the tokenizer cannot encode the decision suffix.
+    /// Returns the [`Decision2Error`] of a tokenizer that cannot encode the decision suffix or the undescribed yes-or-no options.
     pub fn new(tokenizer: ModelTokenizer) -> Result<Self, Decision2Error> {
         tokenizer
             .encode(DECISION_SUFFIX)
-            .map_err(Decision2Error::TextNotEncodable)
-            .map(|decision_suffix_token_ids| Self {
-                tokenizer,
-                decision_suffix_token_ids,
+            .map_err(Decision2Error::FixedPromptTextNotEncodable)
+            .and_then(|decision_suffix_token_ids| {
+                Self::encoded_option_segment(
+                    &tokenizer,
+                    &Decision2OptionPayload::no_option("No".to_owned()),
+                )
+                .and_then(|undescribed_no_option_token_ids| {
+                    Self::encoded_option_segment(
+                        &tokenizer,
+                        &Decision2OptionPayload::yes_option("Yes".to_owned()),
+                    )
+                    .map(|undescribed_yes_option_token_ids| Self {
+                        tokenizer,
+                        decision_suffix_token_ids,
+                        undescribed_no_option_token_ids,
+                        undescribed_yes_option_token_ids,
+                    })
+                })
             })
+    }
+
+    fn encoded_option_segment(
+        tokenizer: &ModelTokenizer,
+        option_payload: &Decision2OptionPayload,
+    ) -> Result<Vec<u32>, Decision2Error> {
+        option_payload.segment_text().and_then(|segment_text| {
+            tokenizer
+                .encode(&segment_text)
+                .map_err(Decision2Error::FixedPromptTextNotEncodable)
+        })
     }
 }

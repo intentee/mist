@@ -15,7 +15,7 @@ fn question_with_more_options_than_kev_scores_is_rejected() {
             .unwrap();
 
     assert!(matches!(
-        tiny_kev_prompt().render_decision_rows(&tokenizer, &DecisionRequest {
+        tiny_kev_prompt(&tokenizer).unwrap().render_decision_rows(&tokenizer, &DecisionRequest {
             state: "s".to_owned(),
             questions: vec![DecisionQuestion {
                 name: "team".to_owned(),

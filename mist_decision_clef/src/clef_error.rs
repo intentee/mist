@@ -15,6 +15,8 @@ pub enum ClefError {
     AttentionProjectionNotThreeBlocks { block_length: usize },
     #[error("the decision request is invalid")]
     DecisionRequestInvalid(#[source] DecisionError),
+    #[error("a fixed text of the Clef prompt cannot be encoded")]
+    FixedPromptTextNotEncodable(#[source] TokenizerError),
     #[error("the joint head checkpoint cannot be loaded")]
     HeadCheckpointNotLoadable(#[source] SafetensorsCheckpointError),
     #[error(

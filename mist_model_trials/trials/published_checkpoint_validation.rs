@@ -107,11 +107,14 @@ fn published_kev_adapter_validates_against_its_layout(
 
     assert!(kev_backbone_layout.is_ok(), "{kev_backbone_layout:?}");
 
-    if let Ok(KevBackboneLayout { decoder_layout }) = &kev_backbone_layout {
+    if let Ok(KevBackboneLayout {
+        adapted_decoder_layout,
+    }) = &kev_backbone_layout
+    {
         assert_validated_tensor_count(
             &LoraAdapterTensorSchemas {
-                adapted_decoder_layout: decoder_layout,
-                dtype: kev.lora_layout.dtype,
+                lora_adapter_layout: &kev.lora_layout,
+                adapted_decoder_layout,
             },
             provisioned_checkpoint,
             CheckpointFileRole::LoraAdapterShard,

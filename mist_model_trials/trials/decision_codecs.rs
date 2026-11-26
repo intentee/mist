@@ -137,15 +137,16 @@ fn kev_codec_read_from_the_published_checkpoint_prompts_with_its_markers(
     assert!(
         matches!(
             &prompt_format,
-            Ok(Ok(prompt)) if *prompt == KevPromptFormat {
-                markers: KevPromptMarkers {
-                    state_start: 248_060,
-                    question_start: 248_061,
-                    option_start: 248_049,
-                    option_end: 248_050,
-                    decision_point: 248_062,
-                },
+            Ok(Ok(KevPromptFormat {
+                markers,
                 max_option_count: 255,
+                ..
+            })) if *markers == KevPromptMarkers {
+                state_start: 248_060,
+                question_start: 248_061,
+                option_start: 248_049,
+                option_end: 248_050,
+                decision_point: 248_062,
             }
         ),
         "{prompt_format:?}"

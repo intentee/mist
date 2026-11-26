@@ -31,6 +31,8 @@ pub enum Decision2Error {
     },
     #[error("an option cannot be serialized")]
     OptionNotSerializable(#[source] serde_json::Error),
+    #[error("a fixed text of the Decision-2.0 prompt cannot be encoded")]
+    FixedPromptTextNotEncodable(#[source] TokenizerError),
     #[error("the scores of a question are invalid")]
     QuestionScoresInvalid(#[source] DecisionError),
     #[error("{row_readout_count} row readouts were read for {question_count} questions")]

@@ -18,9 +18,12 @@ fn low_rank_adapted_projection_uploads_its_down_factor_once_and_its_up_factor_pe
     let lora_adapter_layout =
         LoraAdapterLayout::new(NonZeroU32::MIN.saturating_add(1), 4.0, &F32Dtype);
     let adapted_layout = tiny_qwen3_5_architecture()
-        .checked_decoder_layout_with_adaptations(&|layer_index, tensor| {
+        .checked_adapted_decoder_layout(&|layer_index, tensor| {
             if layer_index == 0 && tensor == Qwen3_5LayerTensor::LinearAttnInProjQkv {
-                lora_adapter_layout.adaptation_of_module("layers.0.linear_attn.in_proj_qkv")
+                ProjectionAdaptation::LowRank(Box::new(
+                    lora_adapter_layout
+                        .low_rank_adaptation_of_module("layers.0.linear_attn.in_proj_qkv"),
+                ))
             } else {
                 ProjectionAdaptation::Unadapted
             }

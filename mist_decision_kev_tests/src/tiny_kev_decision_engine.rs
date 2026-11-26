@@ -31,14 +31,14 @@ use crate::written_kev_head::WrittenKevHead;
 /// Returns the [`TinyKevError`] of a tiny Kev model, head, tokenizer or engine that cannot be built.
 pub fn tiny_kev_decision_engine() -> Result<TinyDecisionEngine<KevDecisionCodec>, TinyKevError> {
     let architecture = tiny_byte_level_qwen3_5_architecture();
-    let KevBackboneLayout { decoder_layout } = KevBackboneLayout::new(
-        &architecture,
-        &LoraAdapterLayout::new(NonZeroU32::MIN.saturating_add(1), 4.0, &F32Dtype),
-    )
-    .map_err(TinyKevError::Kev)?;
+    let lora_adapter_layout =
+        LoraAdapterLayout::new(NonZeroU32::MIN.saturating_add(1), 4.0, &F32Dtype);
+    let KevBackboneLayout {
+        adapted_decoder_layout,
+    } = KevBackboneLayout::new(&architecture, &lora_adapter_layout).map_err(TinyKevError::Kev)?;
     let lora_adapter_tensor_schemas = LoraAdapterTensorSchemas {
-        adapted_decoder_layout: &decoder_layout,
-        dtype: &F32Dtype,
+        lora_adapter_layout: &lora_adapter_layout,
+        adapted_decoder_layout: &adapted_decoder_layout,
     };
     let base_shard = WrittenShard::write(
         &SyntheticSafetensorsShard { seed: 1 }
@@ -78,16 +78,18 @@ pub fn tiny_kev_decision_engine() -> Result<TinyDecisionEngine<KevDecisionCodec>
     )
     .map_err(TinyKevError::Kev)?;
 
+    let tokenizer = TokenizerJson::read(&tiny_byte_level_tokenizer_path())
+        .map_err(TinyKevError::TokenizerJsonNotReadable)
+        .and_then(|tokenizer_json| {
+            ModelTokenizer::new(&tokenizer_json).map_err(TinyKevError::TokenizerNotOpenable)
+        })?;
+
     Ok(TinyDecisionEngine {
         engine,
         decision_codec: KevDecisionCodec {
-            prompt: tiny_kev_prompt(),
+            prompt: tiny_kev_prompt(&tokenizer).map_err(TinyKevError::Kev)?,
             pointer_head,
-            tokenizer: TokenizerJson::read(&tiny_byte_level_tokenizer_path())
-                .map_err(TinyKevError::TokenizerJsonNotReadable)
-                .and_then(|tokenizer_json| {
-                    ModelTokenizer::new(&tokenizer_json).map_err(TinyKevError::TokenizerNotOpenable)
-                })?,
+            tokenizer,
         },
     })
 }

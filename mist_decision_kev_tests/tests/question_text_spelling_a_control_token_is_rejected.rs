@@ -16,7 +16,7 @@ fn question_text_spelling_a_control_token_is_rejected() {
             .unwrap();
 
     assert!(matches!(
-        tiny_kev_prompt().render_decision_rows(
+        tiny_kev_prompt(&tokenizer).unwrap().render_decision_rows(
             &tokenizer,
             &DecisionRequest {
                 state: "s".to_owned(),

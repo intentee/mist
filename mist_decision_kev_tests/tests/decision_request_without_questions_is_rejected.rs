@@ -8,10 +8,13 @@ use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
 #[test]
 fn decision_request_without_questions_is_rejected() {
+    let tokenizer =
+        ModelTokenizer::new(&TokenizerJson::read(&tiny_byte_level_tokenizer_path()).unwrap())
+            .unwrap();
+
     assert!(matches!(
-        tiny_kev_prompt().render_decision_rows(
-            &ModelTokenizer::new(&TokenizerJson::read(&tiny_byte_level_tokenizer_path()).unwrap())
-                .unwrap(),
+        tiny_kev_prompt(&tokenizer).unwrap().render_decision_rows(
+            &tokenizer,
             &DecisionRequest {
                 state: "s".to_owned(),
                 questions: Vec::new(),

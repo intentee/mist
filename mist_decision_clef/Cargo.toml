@@ -24,5 +24,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 
+[dev-dependencies]
+mist_token_byte_table_tests = { workspace = true }
+mist_tokenizer_json = { workspace = true }
+
 [lints]
 workspace = true

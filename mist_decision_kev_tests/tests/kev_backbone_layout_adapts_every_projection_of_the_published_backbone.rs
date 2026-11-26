@@ -8,9 +8,10 @@ use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
 #[test]
 fn kev_backbone_layout_adapts_every_projection_of_the_published_backbone() {
     let kev = Kev0_8b::default();
-    let KevBackboneLayout { decoder_layout } =
-        KevBackboneLayout::new(kev.backbone_architecture(), kev.lora_layout()).unwrap();
-    let projections = decoder_layout.projections();
+    let KevBackboneLayout {
+        adapted_decoder_layout,
+    } = KevBackboneLayout::new(kev.backbone_architecture(), kev.lora_layout()).unwrap();
+    let projections = adapted_decoder_layout.projections();
 
     assert_eq!(
         [
@@ -22,8 +23,8 @@ fn kev_backbone_layout_adapts_every_projection_of_the_published_backbone() {
                 })
                 .count(),
             LoraAdapterTensorSchemas {
-                adapted_decoder_layout: &decoder_layout,
-                dtype: kev.lora_layout().dtype,
+                lora_adapter_layout: kev.lora_layout(),
+                adapted_decoder_layout: &adapted_decoder_layout,
             }
             .checked_consumed_tensor_schema()
             .unwrap()

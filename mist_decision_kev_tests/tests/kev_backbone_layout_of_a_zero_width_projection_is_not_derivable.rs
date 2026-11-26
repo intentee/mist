@@ -8,7 +8,7 @@ use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
 
 #[test]
-fn kev_backbone_with_a_zero_width_projection_is_not_laid_out() {
+fn kev_backbone_layout_of_a_zero_width_projection_is_not_derivable() {
     assert!(matches!(
         KevBackboneLayout::new(
             &Qwen3_5Architecture {

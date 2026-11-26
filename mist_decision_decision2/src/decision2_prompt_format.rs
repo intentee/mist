@@ -8,6 +8,8 @@ use mist_decision::validated_questions::ValidatedQuestions;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_decision_rows::whole_decision_row::WholeDecisionRow;
 use mist_decision_rows::whole_decision_row_readout::WholeDecisionRowReadout;
+use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
+use mist_tokenizer::text_piece::TextPiece;
 
 use crate::decision2_error::Decision2Error;
 use crate::decision2_option_payload::Decision2OptionPayload;
@@ -39,64 +41,96 @@ impl Decision2PromptFormat {
         prompt_encoder: &Decision2PromptEncoder,
         request: &DecisionRequest,
     ) -> Result<DecisionRowsRequest, Decision2Error> {
+        let mut memoizing_tokenizer = MemoizingTokenizer::new(&prompt_encoder.tokenizer);
+
         request
             .validated_questions()
             .map_err(Decision2Error::DecisionRequestInvalid)
             .and_then(|ValidatedQuestions { first, later }| {
-                self.question_row(prompt_encoder, &request.state, first)
-                    .and_then(|first_row| {
-                        later
-                            .iter()
-                            .map(|question| {
-                                self.question_row(prompt_encoder, &request.state, question)
-                            })
-                            .collect::<Result<Vec<WholeDecisionRow>, Decision2Error>>()
-                            .map(|later_rows| {
-                                DecisionRowsRequest::sharing_common_prefix(first_row, later_rows)
-                            })
-                    })
+                self.question_row(
+                    prompt_encoder,
+                    &mut memoizing_tokenizer,
+                    &request.state,
+                    first,
+                )
+                .and_then(|first_row| {
+                    later
+                        .iter()
+                        .map(|question| {
+                            self.question_row(
+                                prompt_encoder,
+                                &mut memoizing_tokenizer,
+                                &request.state,
+                                question,
+                            )
+                        })
+                        .collect::<Result<Vec<WholeDecisionRow>, Decision2Error>>()
+                        .map(|later_rows| {
+                            DecisionRowsRequest::sharing_common_prefix(first_row, later_rows)
+                        })
+                })
             })
     }
 
-    fn option_payloads(kind: &DecisionQuestionKind) -> Vec<Decision2OptionPayload> {
+    fn option_pieces<'encoder>(
+        Decision2PromptEncoder {
+            undescribed_no_option_token_ids,
+            undescribed_yes_option_token_ids,
+            ..
+        }: &'encoder Decision2PromptEncoder,
+        kind: &DecisionQuestionKind,
+    ) -> Result<Vec<TextPiece<'encoder>>, Decision2Error> {
+        let described = |option_payload: Decision2OptionPayload| {
+            option_payload.segment_text().map(TextPiece::Unencoded)
+        };
+
         match kind {
             DecisionQuestionKind::Choice { options } => options
                 .iter()
-                .map(|ChoiceOption { key, description }| Decision2OptionPayload {
-                    description: description.clone(),
-                    key: key.clone(),
+                .map(|ChoiceOption { key, description }| {
+                    described(Decision2OptionPayload {
+                        description: description.clone(),
+                        key: key.clone(),
+                    })
                 })
                 .collect(),
             DecisionQuestionKind::Score { levels } => levels
                 .iter()
                 .enumerate()
-                .map(|(level_index, level)| Decision2OptionPayload {
-                    description: Some(level.clone()),
-                    key: level_index.to_string(),
+                .map(|(level_index, level)| {
+                    described(Decision2OptionPayload {
+                        description: Some(level.clone()),
+                        key: level_index.to_string(),
+                    })
                 })
                 .collect(),
             DecisionQuestionKind::YesOrNo {
                 no_description,
                 yes_description,
-            } => vec![
-                Decision2OptionPayload {
-                    description: Some(no_description.clone().unwrap_or_else(|| "No".to_owned())),
-                    key: "false".to_owned(),
-                },
-                Decision2OptionPayload {
-                    description: Some(yes_description.clone().unwrap_or_else(|| "Yes".to_owned())),
-                    key: "true".to_owned(),
-                },
-            ],
+            } => no_description
+                .clone()
+                .map_or(
+                    Ok(TextPiece::Encoded(undescribed_no_option_token_ids)),
+                    |description| described(Decision2OptionPayload::no_option(description)),
+                )
+                .and_then(|no_option_piece| {
+                    yes_description
+                        .clone()
+                        .map_or(
+                            Ok(TextPiece::Encoded(undescribed_yes_option_token_ids)),
+                            |description| {
+                                described(Decision2OptionPayload::yes_option(description))
+                            },
+                        )
+                        .map(|yes_option_piece| vec![no_option_piece, yes_option_piece])
+                }),
         }
     }
 
     fn question_row(
         &self,
-        Decision2PromptEncoder {
-            tokenizer,
-            decision_suffix_token_ids,
-        }: &Decision2PromptEncoder,
+        prompt_encoder: &Decision2PromptEncoder,
+        memoizing_tokenizer: &mut MemoizingTokenizer,
         state: &str,
         DecisionQuestion {
             name,
@@ -115,49 +149,41 @@ impl Decision2PromptFormat {
             DecisionQuestionKind::Score { .. } => "score",
             DecisionQuestionKind::YesOrNo { .. } => "noul",
         };
-        let option_payloads = Self::option_payloads(kind);
-
         if instructions.is_empty() {
             return Err(Decision2Error::InstructionsEmpty {
                 question_name: name.clone(),
             });
         }
 
-        if !(self.min_options..=max_option_count).contains(&option_payloads.len()) {
-            return Err(Decision2Error::OptionCountOutOfRange {
-                question_name: name.clone(),
-                option_count: option_payloads.len(),
-                min_option_count: self.min_options,
-                max_option_count,
-            });
-        }
+        Self::option_pieces(prompt_encoder, kind).and_then(|option_pieces| {
+            if !(self.min_options..=max_option_count).contains(&option_pieces.len()) {
+                return Err(Decision2Error::OptionCountOutOfRange {
+                    question_name: name.clone(),
+                    option_count: option_pieces.len(),
+                    min_option_count: self.min_options,
+                    max_option_count,
+                });
+            }
 
-        tokenizer
-            .encode(&format!(
-                "Context:\n{state}\n\nTask type: {task_type}\nQuestion:\n{instructions}\nOptions:"
-            ))
-            .map_err(Decision2Error::TextNotEncodable)
-            .and_then(|prefix_token_ids| {
-                option_payloads
-                    .iter()
-                    .map(|option_payload| {
-                        serde_json::to_string(option_payload)
-                            .map_err(Decision2Error::OptionNotSerializable)
-                            .and_then(|option_json| {
-                                tokenizer
-                                    .encode(&format!("\n<option>\n{option_json}\n</option>"))
-                                    .map_err(Decision2Error::TextNotEncodable)
-                            })
-                    })
-                    .collect::<Result<Vec<Vec<u32>>, Decision2Error>>()
-                    .map(|option_token_ids| {
-                        Self::question_row_of_segments(
-                            prefix_token_ids,
-                            option_token_ids,
-                            decision_suffix_token_ids.clone(),
-                        )
-                    })
-            })
+            memoizing_tokenizer
+                .encode(&format!(
+                    "Context:\n{state}\n\nTask type: {task_type}\nQuestion:\n{instructions}\nOptions:"
+                ))
+                .and_then(|prefix_token_ids| {
+                    option_pieces
+                        .iter()
+                        .map(|option_piece| option_piece.token_ids(memoizing_tokenizer))
+                        .collect::<Result<Vec<Vec<u32>>, _>>()
+                        .map(|option_token_ids| {
+                            Self::question_row_of_segments(
+                                prefix_token_ids,
+                                option_token_ids,
+                                prompt_encoder.decision_suffix_token_ids.clone(),
+                            )
+                        })
+                })
+                .map_err(Decision2Error::TextNotEncodable)
+        })
     }
 
     fn question_row_of_segments(

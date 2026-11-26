@@ -28,12 +28,15 @@ const LAYOUT: KevPointerHeadLayout = KevPointerHeadLayout {
 #[test]
 fn non_finite_hidden_state_fails_the_answer() {
     let head = WrittenKevHead::write(&tiny_kev_head_entries(2, 2)).unwrap();
+    let tokenizer =
+        ModelTokenizer::new(&TokenizerJson::read(&tiny_byte_level_tokenizer_path()).unwrap())
+            .unwrap();
 
     assert!(matches!(
         KevDecisionCodec {
-            prompt: tiny_kev_prompt(),
+            prompt: tiny_kev_prompt(&tokenizer).unwrap(),
             pointer_head: KevPointerHead::read(&head.path, &LAYOUT).unwrap(),
-            tokenizer: ModelTokenizer::new(&TokenizerJson::read(&tiny_byte_level_tokenizer_path()).unwrap()).unwrap(),
+            tokenizer,
         }
         .advance(
             &DecisionRequest {

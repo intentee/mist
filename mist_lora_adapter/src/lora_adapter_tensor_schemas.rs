@@ -3,14 +3,15 @@ use mist_decoder_layout::low_rank_adaptation::LowRankAdaptation;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
-use mist_dtype::dtype::Dtype;
 use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
 use mist_tensor_schema::tensor_schema::TensorSchema;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
-pub struct LoraAdapterTensorSchemas<'decoder> {
-    pub adapted_decoder_layout: &'decoder DecoderLayout,
-    pub dtype: &'static dyn Dtype,
+use crate::lora_adapter_layout::LoraAdapterLayout;
+
+pub struct LoraAdapterTensorSchemas<'layout> {
+    pub lora_adapter_layout: &'layout LoraAdapterLayout,
+    pub adapted_decoder_layout: &'layout DecoderLayout,
 }
 
 impl CheckpointTensorSchemas for LoraAdapterTensorSchemas<'_> {
@@ -43,12 +44,12 @@ impl CheckpointTensorSchemas for LoraAdapterTensorSchemas<'_> {
                                 TensorSchemaEntry::new(
                                     down_tensor_name.clone(),
                                     vec![rank, u64::from(input_width.get())],
-                                    self.dtype,
+                                    self.lora_adapter_layout.dtype,
                                 ),
                                 TensorSchemaEntry::new(
                                     up_tensor_name.clone(),
                                     vec![u64::from(output_width.get()), rank],
-                                    self.dtype,
+                                    self.lora_adapter_layout.dtype,
                                 ),
                             ]
                         }
@@ -81,14 +82,19 @@ mod tests {
     use super::LoraAdapterTensorSchemas;
     use crate::lora_adapter_layout::LoraAdapterLayout;
 
-    fn decoder_layout_with_its_first_gate_adapted() -> DecoderLayout {
-        let lora_adapter_layout =
-            LoraAdapterLayout::new(NonZeroU32::MIN.saturating_add(1), 4.0, &F32Dtype);
+    const LORA_ADAPTER_LAYOUT: LoraAdapterLayout = LoraAdapterLayout {
+        rank: NonZeroU32::MIN.saturating_add(1),
+        scale: 2.0,
+        dtype: &F32Dtype,
+    };
 
+    fn decoder_layout_with_its_first_gate_adapted() -> DecoderLayout {
         tiny_qwen3_5_architecture()
-            .checked_decoder_layout_with_adaptations(&|layer_index, tensor| {
+            .checked_adapted_decoder_layout(&|layer_index, tensor| {
                 if layer_index == 0 && tensor == Qwen3_5LayerTensor::MlpGateProj {
-                    lora_adapter_layout.adaptation_of_module("layers.0.mlp.gate_proj")
+                    ProjectionAdaptation::LowRank(Box::new(
+                        LORA_ADAPTER_LAYOUT.low_rank_adaptation_of_module("layers.0.mlp.gate_proj"),
+                    ))
                 } else {
                     ProjectionAdaptation::Unadapted
                 }
@@ -97,11 +103,11 @@ mod tests {
     }
 
     #[test]
-    fn consumed_schema_lists_both_factors_of_every_adapted_projection_only() {
+    fn adapter_consumes_exactly_the_factors_of_its_adapted_projections() {
         assert_eq!(
             LoraAdapterTensorSchemas {
+                lora_adapter_layout: &LORA_ADAPTER_LAYOUT,
                 adapted_decoder_layout: &decoder_layout_with_its_first_gate_adapted(),
-                dtype: &F32Dtype,
             }
             .checked_consumed_tensor_schema()
             .unwrap()
@@ -126,8 +132,8 @@ mod tests {
     fn adapter_ignores_no_tensor() {
         assert!(
             LoraAdapterTensorSchemas {
+                lora_adapter_layout: &LORA_ADAPTER_LAYOUT,
                 adapted_decoder_layout: &decoder_layout_with_its_first_gate_adapted(),
-                dtype: &F32Dtype,
             }
             .checked_ignored_tensor_schema()
             .unwrap()

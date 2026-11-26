@@ -25,24 +25,25 @@ pub struct KevDecisionCodec {
 impl KevDecisionCodec {
     /// # Errors
     ///
-    /// Returns the [`KevError`] of a tokenizer that lacks a prompt marker, or of a pointer head that cannot be read from its checkpoint file.
+    /// Returns the [`KevError`] of a tokenizer that lacks a prompt marker or cannot encode an option label, or of a pointer head that cannot be read from its checkpoint file.
     pub fn read(
         variant: &dyn KevModelVariant,
         head_path: &Path,
         tokenizer: ModelTokenizer,
     ) -> Result<Self, KevError> {
-        KevPromptMarkers::from_tokenizer(&tokenizer).and_then(|markers| {
-            KevPointerHead::read(head_path, variant.pointer_head_layout()).map(|pointer_head| {
-                Self {
-                    prompt: KevPromptFormat {
-                        markers,
-                        max_option_count: variant.max_option_count(),
-                    },
-                    pointer_head,
-                    tokenizer,
-                }
+        KevPromptMarkers::from_tokenizer(&tokenizer)
+            .and_then(|markers| {
+                KevPromptFormat::new(markers, &tokenizer, variant.max_option_count())
             })
-        })
+            .and_then(|prompt| {
+                KevPointerHead::read(head_path, variant.pointer_head_layout()).map(|pointer_head| {
+                    Self {
+                        prompt,
+                        pointer_head,
+                        tokenizer,
+                    }
+                })
+            })
     }
 }
 

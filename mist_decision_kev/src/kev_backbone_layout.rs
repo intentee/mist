@@ -1,4 +1,5 @@
 use mist_decoder_layout::decoder_layout::DecoderLayout;
+use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 
@@ -6,7 +7,7 @@ use crate::kev_error::KevError;
 
 #[derive(Debug)]
 pub struct KevBackboneLayout {
-    pub decoder_layout: DecoderLayout,
+    pub adapted_decoder_layout: DecoderLayout,
 }
 
 impl KevBackboneLayout {
@@ -18,13 +19,17 @@ impl KevBackboneLayout {
         lora_adapter_layout: &LoraAdapterLayout,
     ) -> Result<Self, KevError> {
         architecture
-            .checked_decoder_layout_with_adaptations(&|layer_index, tensor| {
-                lora_adapter_layout.adaptation_of_module(&format!(
-                    "base_model.model.layers.{layer_index}.{}",
-                    tensor.module_path_in_layer()
+            .checked_adapted_decoder_layout(&|layer_index, tensor| {
+                ProjectionAdaptation::LowRank(Box::new(
+                    lora_adapter_layout.low_rank_adaptation_of_module(&format!(
+                        "base_model.model.layers.{layer_index}.{}",
+                        tensor.module_path_in_layer()
+                    )),
                 ))
             })
             .ok_or(KevError::DecoderLayoutNotDerivable)
-            .map(|decoder_layout| Self { decoder_layout })
+            .map(|adapted_decoder_layout| Self {
+                adapted_decoder_layout,
+            })
     }
 }

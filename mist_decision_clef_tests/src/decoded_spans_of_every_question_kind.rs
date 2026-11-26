@@ -24,6 +24,15 @@ pub fn decoded_spans_of_every_question_kind() -> Vec<DecodedClefQuestionSpans> {
             option_request_indices: vec![1, 0],
         },
         DecodedClefQuestionSpans {
+            kind: ClefQuestionKind::YesOrNo,
+            question_text: "Calm?".to_owned(),
+            option_texts: vec![
+                "{\"description\":\"The proposition is true or the answer is yes.\",\"option_id\":\"true\"}".to_owned(),
+                "{\"description\":\"tense\",\"option_id\":\"false\"}".to_owned(),
+            ],
+            option_request_indices: vec![1, 0],
+        },
+        DecodedClefQuestionSpans {
             kind: ClefQuestionKind::Score,
             question_text: "When?".to_owned(),
             option_texts: vec![

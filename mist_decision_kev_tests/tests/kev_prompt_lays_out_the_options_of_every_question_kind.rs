@@ -62,7 +62,8 @@ fn kev_prompt_lays_out_the_options_of_every_question_kind() {
     };
 
     assert_eq!(
-        tiny_kev_prompt()
+        tiny_kev_prompt(&tokenizer)
+            .unwrap()
             .render_decision_rows(&tokenizer, &request)
             .unwrap(),
         DecisionRowsRequest {

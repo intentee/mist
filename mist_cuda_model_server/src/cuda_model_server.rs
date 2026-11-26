@@ -102,21 +102,25 @@ impl CudaModelServer<'_> {
                     KevBackboneLayout::new(variant.backbone_architecture(), variant.lora_layout())
                         .map_err(CudaModelServerError::KevBackboneNotLaidOut),
                 )
-                .and_then(|KevBackboneLayout { decoder_layout }| async move {
-                    let lora_adapter_tensor_schemas = LoraAdapterTensorSchemas {
-                        adapted_decoder_layout: &decoder_layout,
-                        dtype: variant.lora_layout().dtype,
-                    };
+                .and_then(
+                    |KevBackboneLayout {
+                         adapted_decoder_layout,
+                     }| async move {
+                        let lora_adapter_tensor_schemas = LoraAdapterTensorSchemas {
+                            lora_adapter_layout: variant.lora_layout(),
+                            adapted_decoder_layout: &adapted_decoder_layout,
+                        };
 
-                    future::ready(Self::kev_decision_server(
-                        variant.as_ref(),
-                        device_profile,
-                        &checkpoint_file_paths,
-                        &lora_adapter_tensor_schemas,
-                    ))
-                    .and_then(|decision_server| decision_server.start(kernels))
-                    .await
-                })
+                        future::ready(Self::kev_decision_server(
+                            variant.as_ref(),
+                            device_profile,
+                            &checkpoint_file_paths,
+                            &lora_adapter_tensor_schemas,
+                        ))
+                        .and_then(|decision_server| decision_server.start(kernels))
+                        .await
+                    },
+                )
                 .await
             }
         }

@@ -179,14 +179,15 @@ mod tests {
     use super::Qwen3_5ReferenceModel;
     use crate::qwen3_5_reference_model_error::Qwen3_5ReferenceModelError;
 
-    fn decoder_layout_with_its_first_gate_adapted(alpha: f64) -> DecoderLayout {
-        let lora_adapter_layout =
-            LoraAdapterLayout::new(NonZeroU32::MIN.saturating_add(1), alpha, &F32Dtype);
-
+    fn decoder_layout_with_its_first_gate_adapted(
+        lora_adapter_layout: &LoraAdapterLayout,
+    ) -> DecoderLayout {
         tiny_qwen3_5_architecture()
-            .checked_decoder_layout_with_adaptations(&|layer_index, tensor| {
+            .checked_adapted_decoder_layout(&|layer_index, tensor| {
                 if layer_index == 0 && tensor == Qwen3_5LayerTensor::MlpGateProj {
-                    lora_adapter_layout.adaptation_of_module("layers.0.mlp.gate_proj")
+                    ProjectionAdaptation::LowRank(Box::new(
+                        lora_adapter_layout.low_rank_adaptation_of_module("layers.0.mlp.gate_proj"),
+                    ))
                 } else {
                     ProjectionAdaptation::Unadapted
                 }
@@ -196,9 +197,13 @@ mod tests {
 
     fn load_with_adapter(alpha: f64) -> Result<Qwen3_5ReferenceModel, Qwen3_5ReferenceModelError> {
         let architecture = tiny_qwen3_5_architecture();
+        let lora_adapter_layout =
+            LoraAdapterLayout::new(NonZeroU32::MIN.saturating_add(1), alpha, &F32Dtype);
         let lora_adapter_tensor_schemas = LoraAdapterTensorSchemas {
-            adapted_decoder_layout: &decoder_layout_with_its_first_gate_adapted(alpha),
-            dtype: &F32Dtype,
+            lora_adapter_layout: &lora_adapter_layout,
+            adapted_decoder_layout: &decoder_layout_with_its_first_gate_adapted(
+                &lora_adapter_layout,
+            ),
         };
         let base_shard = WrittenShard::write(
             &SyntheticSafetensorsShard { seed: 1 }

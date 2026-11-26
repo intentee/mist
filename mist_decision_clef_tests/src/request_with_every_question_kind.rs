@@ -33,6 +33,14 @@ pub fn request_with_every_question_kind() -> DecisionRequest {
                 },
             },
             DecisionQuestion {
+                name: "calm".to_owned(),
+                instructions: "Calm?".to_owned(),
+                kind: DecisionQuestionKind::YesOrNo {
+                    no_description: Some("tense".to_owned()),
+                    yes_description: None,
+                },
+            },
+            DecisionQuestion {
                 name: "urgency".to_owned(),
                 instructions: "When?".to_owned(),
                 kind: DecisionQuestionKind::Score {

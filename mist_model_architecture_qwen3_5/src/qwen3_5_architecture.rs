@@ -59,9 +59,9 @@ pub struct Qwen3_5Architecture {
 
 impl Qwen3_5Architecture {
     #[must_use]
-    pub fn checked_decoder_layout_with_adaptations(
+    pub fn checked_adapted_decoder_layout(
         &self,
-        projection_adaptation: &dyn Fn(usize, Qwen3_5LayerTensor) -> ProjectionAdaptation,
+        adaptation_of_projection: &dyn Fn(usize, Qwen3_5LayerTensor) -> ProjectionAdaptation,
     ) -> Option<DecoderLayout> {
         self.checked_decoder_shapes().map(|shapes| DecoderLayout {
             embedding: EmbeddingLayout {
@@ -84,7 +84,7 @@ impl Qwen3_5Architecture {
                         &shapes,
                         layer_index,
                         layer_kind,
-                        projection_adaptation,
+                        adaptation_of_projection,
                     )
                 })
                 .collect(),
@@ -144,10 +144,10 @@ impl Qwen3_5Architecture {
         }: &Qwen3_5DecoderShapes,
         layer_index: usize,
         layer_kind: Qwen3_5LayerKind,
-        projection_adaptation: &dyn Fn(usize, Qwen3_5LayerTensor) -> ProjectionAdaptation,
+        adaptation_of_projection: &dyn Fn(usize, Qwen3_5LayerTensor) -> ProjectionAdaptation,
     ) -> DecoderLayerLayout {
         let projection_layout = |tensor, shape| {
-            self.layer_projection_layout(layer_index, tensor, shape, projection_adaptation)
+            self.layer_projection_layout(layer_index, tensor, shape, adaptation_of_projection)
         };
 
         DecoderLayerLayout {
@@ -373,7 +373,7 @@ impl Qwen3_5Architecture {
         layer_index: usize,
         tensor: Qwen3_5LayerTensor,
         shape: ProjectionShape,
-        projection_adaptation: &dyn Fn(usize, Qwen3_5LayerTensor) -> ProjectionAdaptation,
+        adaptation_of_projection: &dyn Fn(usize, Qwen3_5LayerTensor) -> ProjectionAdaptation,
     ) -> ProjectionLayout {
         ProjectionLayout {
             tensor_name: self.layer_tensor_name(
@@ -382,7 +382,7 @@ impl Qwen3_5Architecture {
                 tensor,
             ),
             shape,
-            adaptation: projection_adaptation(layer_index, tensor),
+            adaptation: adaptation_of_projection(layer_index, tensor),
         }
     }
 
@@ -790,7 +790,7 @@ impl ModelArchitecture for Qwen3_5Architecture {
     }
 
     fn checked_decoder_layout(&self) -> Option<DecoderLayout> {
-        self.checked_decoder_layout_with_adaptations(&|_layer_index, _tensor| {
+        self.checked_adapted_decoder_layout(&|_layer_index, _tensor| {
             ProjectionAdaptation::Unadapted
         })
     }
