@@ -28,22 +28,24 @@ pub struct KvMemory {
 impl KvMemory {
     /// # Errors
     ///
-    /// Returns the [`KvMemoryError`] of a capacity plan or backend profile whose pages cannot be indexed.
+    /// Returns [`KvMemoryError::TokensPerKvPageExceedsUsize`] when the backend's KV page size does not fit `usize`.
     pub fn new(
-        capacity_plan: &CapacityPlan,
-        backend_profile: &BackendProfile,
+        reservations: SequenceMemoryReservations,
+        &CapacityPlan {
+            kv_pages_per_state_snapshot,
+            ..
+        }: &CapacityPlan,
+        &BackendProfile {
+            tokens_per_kv_page, ..
+        }: &BackendProfile,
     ) -> Result<Self, KvMemoryError> {
-        SequenceMemoryReservations::new(capacity_plan, backend_profile)
-            .map_err(KvMemoryError::ReservationsNotCreatable)
-            .and_then(|reservations| {
-                NonZeroUsize::try_from(backend_profile.tokens_per_kv_page)
-                    .map(|tokens_per_kv_page| Self {
-                        reservations,
-                        prefix_cache: PrefixCache::new(tokens_per_kv_page),
-                        kv_pages_per_state_snapshot: capacity_plan.kv_pages_per_state_snapshot,
-                    })
-                    .map_err(KvMemoryError::TokensPerKvPageExceedsUsize)
+        NonZeroUsize::try_from(tokens_per_kv_page)
+            .map(|tokens_per_kv_page| Self {
+                reservations,
+                prefix_cache: PrefixCache::new(tokens_per_kv_page),
+                kv_pages_per_state_snapshot,
             })
+            .map_err(KvMemoryError::TokensPerKvPageExceedsUsize)
     }
 
     pub fn cache_filled_kv_page(
@@ -164,7 +166,13 @@ mod tests {
     use crate::sequence_memory_reservation::SequenceMemoryReservation;
 
     fn kv_memory() -> KvMemory {
-        KvMemory::new(&tiny_capacity_plan(), &tiny_backend_profile()).unwrap()
+        KvMemory::new(
+            SequenceMemoryReservations::new(&tiny_capacity_plan(), &tiny_backend_profile())
+                .unwrap(),
+            &tiny_capacity_plan(),
+            &tiny_backend_profile(),
+        )
+        .unwrap()
     }
 
     fn demand(worst_case_sequence_tokens: u64) -> KvPageDemand {

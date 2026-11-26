@@ -40,7 +40,7 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
         SequenceMemoryReservations::new(capacity_plan, backend_profile)
             .map_err(AdmissionControllerError::SequenceMemoryReservationsNotCreatable)
             .and_then(|queue_reservations| {
-                KvMemory::new(capacity_plan, backend_profile)
+                KvMemory::new(queue_reservations.clone(), capacity_plan, backend_profile)
                     .map(|kv_memory| Self {
                         kv_memory,
                         queue_reservations,
