@@ -326,14 +326,10 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             }
         }
 
-        for (((admitted_sequence, &token_count), commit), output_rows) in scheduled_sequences
-            .into_iter()
-            .zip(token_counts.iter().filter(|token_count| **token_count > 0))
-            .zip(commits)
-            .zip(sequences)
+        for ((admitted_sequence, commit), output_rows) in
+            scheduled_sequences.into_iter().zip(commits).zip(sequences)
         {
             match admitted_sequence.advance(
-                token_count,
                 commit,
                 output_rows,
                 &mut self.admission_controller.kv_memory,

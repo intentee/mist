@@ -1,6 +1,7 @@
 use std::num::NonZeroU64;
 use std::num::NonZeroUsize;
 
+use crate::decode_allocation::DecodeAllocation;
 use crate::sequence_token_counts::SequenceTokenCounts;
 use crate::step_scheduler_error::StepSchedulerError;
 
@@ -47,26 +48,25 @@ impl StepScheduler {
 
             token_count
         };
-        let decode_token_counts: Vec<usize> = sequences_in_arrival_order
+        let decode_allocations: Vec<DecodeAllocation> = sequences_in_arrival_order
             .iter()
             .map(|sequence| {
                 if sequence.is_decoding() {
-                    allocate(sequence)
+                    DecodeAllocation::Decoding {
+                        token_count: allocate(sequence),
+                    }
                 } else {
-                    0
+                    DecodeAllocation::Prefilling
                 }
             })
             .collect();
 
         sequences_in_arrival_order
             .iter()
-            .zip(decode_token_counts)
-            .map(|(sequence, decode_token_count)| {
-                if sequence.is_decoding() {
-                    decode_token_count
-                } else {
-                    allocate(sequence)
-                }
+            .zip(decode_allocations)
+            .map(|(sequence, decode_allocation)| match decode_allocation {
+                DecodeAllocation::Decoding { token_count } => token_count,
+                DecodeAllocation::Prefilling => allocate(sequence),
             })
             .collect()
     }
@@ -92,7 +92,7 @@ mod tests {
     const fn prefilling(prompt: usize, cached: usize) -> SequenceTokenCounts {
         SequenceTokenCounts {
             prompt,
-            generated: 0,
+            known: prompt,
             cached,
         }
     }
@@ -100,7 +100,7 @@ mod tests {
     const fn decoding() -> SequenceTokenCounts {
         SequenceTokenCounts {
             prompt: 2,
-            generated: 1,
+            known: 3,
             cached: 2,
         }
     }

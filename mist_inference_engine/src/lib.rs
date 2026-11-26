@@ -1,6 +1,7 @@
 mod admitted_decision;
 mod admitted_generation;
 mod admitted_sequence;
+mod decision_fork;
 pub mod decision_id;
 pub mod engine_event;
 pub mod engine_occupancy;

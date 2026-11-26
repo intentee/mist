@@ -64,14 +64,14 @@ impl ResidentSequence {
 
     pub fn advance(
         &mut self,
-        token_count: usize,
+        next_cached_token_count: usize,
         known_token_ids: &[u32],
         cacheable_token_count: usize,
         planned_state_snapshots: Vec<PlannedStateSnapshot>,
         kv_memory: &mut KvMemory,
         tokens_per_kv_page: NonZeroUsize,
     ) {
-        self.cached_token_count = self.cached_token_count.saturating_add(token_count);
+        self.cached_token_count = next_cached_token_count;
         self.next_recurrent_state_source = RecurrentStateSource::Resident;
         self.cache_filled_kv_pages(
             known_token_ids,
@@ -166,6 +166,7 @@ impl ResidentSequence {
                                     .collect(),
                             },
                             commit: SequenceStepCommit {
+                                next_cached_token_count,
                                 next_token_position,
                                 planned_state_snapshots,
                             },

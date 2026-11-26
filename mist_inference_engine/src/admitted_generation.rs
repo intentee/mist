@@ -78,8 +78,8 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
 
     pub fn advance(
         mut self,
-        token_count: usize,
         SequenceStepCommit {
+            next_cached_token_count,
             next_token_position,
             planned_state_snapshots,
         }: SequenceStepCommit,
@@ -91,7 +91,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         let generation_id = self.generation_id;
 
         self.resident_sequence.advance(
-            token_count,
+            next_cached_token_count,
             &self.known_token_ids,
             self.known_token_ids.len(),
             planned_state_snapshots,
@@ -179,7 +179,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
     pub const fn token_counts(&self) -> SequenceTokenCounts {
         SequenceTokenCounts {
             prompt: self.prompt_token_count,
-            generated: self.generated_token_count(),
+            known: self.known_token_ids.len(),
             cached: self.resident_sequence.cached_token_count(),
         }
     }

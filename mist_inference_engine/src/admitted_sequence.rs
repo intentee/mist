@@ -55,7 +55,6 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
 
     pub fn advance(
         self,
-        token_count: usize,
         commit: SequenceStepCommit,
         output_rows: SequenceReadoutVectors,
         kv_memory: &mut KvMemory,
@@ -64,24 +63,10 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
     ) -> SequenceAdvance<Self> {
         match self {
             Self::Decision(decision_rows) => decision_rows
-                .advance(
-                    token_count,
-                    commit,
-                    output_rows,
-                    kv_memory,
-                    tokens_per_kv_page,
-                    events,
-                )
+                .advance(commit, output_rows, kv_memory, tokens_per_kv_page, events)
                 .continuing_as(Self::Decision),
             Self::Generation(generation) => generation
-                .advance(
-                    token_count,
-                    commit,
-                    output_rows,
-                    kv_memory,
-                    tokens_per_kv_page,
-                    events,
-                )
+                .advance(commit, output_rows, kv_memory, tokens_per_kv_page, events)
                 .continuing_as(Self::Generation),
         }
     }

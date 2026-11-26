@@ -3,7 +3,7 @@ use std::num::NonZeroUsize;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SequenceTokenCounts {
     pub prompt: usize,
-    pub generated: usize,
+    pub known: usize,
     pub cached: usize,
 }
 
@@ -17,10 +17,7 @@ impl SequenceTokenCounts {
         unscheduled_budget: usize,
         tokens_per_kv_page: NonZeroUsize,
     ) -> usize {
-        let pending_token_count = self
-            .prompt
-            .saturating_add(self.generated)
-            .saturating_sub(self.cached);
+        let pending_token_count = self.known.saturating_sub(self.cached);
 
         if pending_token_count <= unscheduled_budget {
             return pending_token_count;

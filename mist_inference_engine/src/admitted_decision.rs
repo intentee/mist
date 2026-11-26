@@ -4,7 +4,6 @@ use std::num::NonZeroUsize;
 use std::num::TryFromIntError;
 
 use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
-use mist_backend::recurrent_state_source::RecurrentStateSource;
 use mist_backend::sequence_readout::SequenceReadout;
 use mist_backend::sequence_readout_vectors::SequenceReadoutVectors;
 use mist_decision_rows::decision_row::DecisionRow;
@@ -16,6 +15,7 @@ use mist_kv_memory::sequence_memory::SequenceMemory;
 use mist_sequence_memory_reservations::sequence_reservation::SequenceReservation;
 use mist_step_scheduler::sequence_token_counts::SequenceTokenCounts;
 
+use crate::decision_fork::DecisionFork;
 use crate::decision_id::DecisionId;
 use crate::engine_event::EngineEvent;
 use crate::finished_sequence_memory::FinishedSequenceMemory;
@@ -34,8 +34,7 @@ pub struct AdmittedDecision {
     readout_vectors: Vec<Vec<f64>>,
     remaining_rows: VecDeque<DecisionRow>,
     row_readout_vectors: Vec<DecisionRowReadoutVectors>,
-    row_start_recurrent_state_source: RecurrentStateSource,
-    fork_kv_pages: Vec<u32>,
+    fork: DecisionFork,
 }
 
 impl AdmittedDecision {
@@ -61,17 +60,13 @@ impl AdmittedDecision {
         fork_kv_page_count: usize,
     ) -> Self {
         let shared_prefix_token_count = shared_prefix_token_ids.len();
-        let fork_kv_pages = if Self::forks(shared_prefix_token_count, later_rows.len()) {
-            kv_pages.split_off(kv_pages.len().saturating_sub(fork_kv_page_count))
-        } else {
-            Vec::new()
-        };
-        let row_start_recurrent_state_source = if shared_prefix_token_count == 0 {
-            RecurrentStateSource::Zeroed
-        } else {
-            RecurrentStateSource::Snapshot {
-                state_pages: fork_kv_pages.clone(),
+        let fork = if Self::forks(shared_prefix_token_count, later_rows.len()) {
+            DecisionFork::Forked {
+                fork_kv_pages: kv_pages
+                    .split_off(kv_pages.len().saturating_sub(fork_kv_page_count)),
             }
+        } else {
+            DecisionFork::Unforked
         };
 
         Self {
@@ -92,15 +87,14 @@ impl AdmittedDecision {
             readout_vectors: Vec::new(),
             remaining_rows: later_rows.into(),
             row_readout_vectors: Vec::new(),
-            row_start_recurrent_state_source,
-            fork_kv_pages,
+            fork,
         }
     }
 
     pub fn advance<TTokenConstraintError>(
         mut self,
-        token_count: usize,
         SequenceStepCommit {
+            next_cached_token_count,
             planned_state_snapshots,
             ..
         }: SequenceStepCommit,
@@ -110,7 +104,7 @@ impl AdmittedDecision {
         events: &mut Vec<EngineEvent<TTokenConstraintError>>,
     ) -> SequenceAdvance<Self> {
         self.resident_sequence.advance(
-            token_count,
+            next_cached_token_count,
             &self.known_token_ids,
             self.shared_prefix_token_count,
             planned_state_snapshots,
@@ -138,7 +132,7 @@ impl AdmittedDecision {
             self.readout = readout;
             self.resident_sequence.rewind_to(
                 self.shared_prefix_token_count,
-                self.row_start_recurrent_state_source.clone(),
+                self.fork.row_start_recurrent_state_source(),
             );
 
             SequenceAdvance::Continuing(self)
@@ -187,7 +181,7 @@ impl AdmittedDecision {
     pub const fn token_counts(&self) -> SequenceTokenCounts {
         SequenceTokenCounts {
             prompt: self.known_token_ids.len(),
-            generated: 0,
+            known: self.known_token_ids.len(),
             cached: self.resident_sequence.cached_token_count(),
         }
     }
@@ -205,7 +199,12 @@ impl AdmittedDecision {
         FinishedSequenceMemory {
             private_reservation: SequenceReservation {
                 state_slot,
-                kv_pages: kv_pages.into_iter().chain(self.fork_kv_pages).collect(),
+                kv_pages: match self.fork {
+                    DecisionFork::Forked { fork_kv_pages } => {
+                        kv_pages.into_iter().chain(fork_kv_pages).collect()
+                    }
+                    DecisionFork::Unforked => kv_pages,
+                },
             },
             referenced_node_path,
         }
@@ -216,18 +215,19 @@ impl AdmittedDecision {
         first_new_token_index: usize,
         next_cached_token_count: usize,
     ) -> Result<Vec<RecurrentStateSnapshotSave>, TryFromIntError> {
-        if Self::forks(self.shared_prefix_token_count, self.remaining_rows.len())
-            && first_new_token_index < self.shared_prefix_token_count
-            && self.shared_prefix_token_count <= next_cached_token_count
-        {
-            u32::try_from(self.shared_prefix_token_count).map(|token_count| {
-                vec![RecurrentStateSnapshotSave {
-                    token_count,
-                    state_pages: self.fork_kv_pages.clone(),
-                }]
-            })
-        } else {
-            Ok(Vec::new())
+        match &self.fork {
+            DecisionFork::Forked { fork_kv_pages }
+                if first_new_token_index < self.shared_prefix_token_count
+                    && self.shared_prefix_token_count <= next_cached_token_count =>
+            {
+                u32::try_from(self.shared_prefix_token_count).map(|token_count| {
+                    vec![RecurrentStateSnapshotSave {
+                        token_count,
+                        state_pages: fork_kv_pages.clone(),
+                    }]
+                })
+            }
+            DecisionFork::Forked { .. } | DecisionFork::Unforked => Ok(Vec::new()),
         }
     }
 
