@@ -59,6 +59,8 @@ pub enum CudaKernelsError {
         value_head_count: u32,
         query_key_head_count: u32,
     },
+    #[error("the {kernel:?} kernel is not among the loaded kernels")]
+    KernelNotLoaded { kernel: CudaKernel },
     #[error("the {buffer:?} buffer needs a byte count that overflows usize")]
     KernelBufferRequiredByteCountOverflow { buffer: KernelBufferArgument },
     #[error(

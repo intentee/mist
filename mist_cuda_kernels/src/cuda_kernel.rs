@@ -115,4 +115,42 @@ impl CudaKernel {
             Self::WriteKeyValueSlots => c"write_key_value_slots",
         }
     }
+
+    #[must_use]
+    pub const fn position(self) -> usize {
+        match self {
+            Self::AddElements => 0,
+            Self::AttendHeads => 1,
+            Self::CausalConvolveChannels => 2,
+            Self::F32WeightLogitRows => 3,
+            Self::GatedDeltaRuleHeads => 4,
+            Self::GatedRmsNormRows => 5,
+            Self::GatherEmbeddingRows => 6,
+            Self::GatherF32EmbeddingRows => 7,
+            Self::L2NormalizeRows => 8,
+            Self::LinearRows => 9,
+            Self::LogitRows => 10,
+            Self::LowRankUpdatedLinearRows => 11,
+            Self::RmsNormRows => 12,
+            Self::RotateHeads => 13,
+            Self::SigmoidGateElements => 14,
+            Self::SwigluElements => 15,
+            Self::WriteKeyValueSlots => 16,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CudaKernel;
+
+    #[test]
+    fn every_kernel_sits_at_its_position_in_the_kernel_list() {
+        assert!(
+            CudaKernel::all()
+                .iter()
+                .enumerate()
+                .all(|(index, kernel)| kernel.position() == index)
+        );
+    }
 }
