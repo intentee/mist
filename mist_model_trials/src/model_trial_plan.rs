@@ -213,6 +213,28 @@ impl ModelTrialPlan<'_> {
 
         println!("{served_model_id}: served in {:.2?}", started.elapsed());
 
+        let trial_failures = self.trial_failures_against(&served_process);
+        let interruption = served_process.interrupt_and_wait();
+
+        match trial_failures {
+            Ok(failed_trials) => interruption.map(|()| failed_trials),
+            Err(trials_error) => match interruption {
+                Ok(()) => Err(trials_error),
+                Err(interrupt_error) => Err(ModelTrialsError::ServedTrialsAndInterruptFailed {
+                    served_model_id,
+                    trials_error: Box::new(trials_error),
+                    interrupt_error: Box::new(interrupt_error),
+                }),
+            },
+        }
+    }
+
+    #[cfg(feature = "cuda")]
+    fn trial_failures_against(
+        &self,
+        served_process: &MistServeProcess,
+    ) -> Result<Vec<FailedTrial>, ModelTrialsError> {
+        let served_model_id = self.served_model_id();
         let runtime = Builder::new_multi_thread()
             .enable_all()
             .build()
@@ -221,14 +243,14 @@ impl ModelTrialPlan<'_> {
                 source,
             })?;
 
-        let failed_trials = runtime.block_on(async {
+        runtime.block_on(async {
             let mut failed_trials = Vec::new();
 
             for &NamedTrial { trial_name, run } in &self.served_trials {
                 let started = Instant::now();
                 let outcome = match time::timeout(
                     TRIAL_TIME_LIMIT,
-                    AssertUnwindSafe(run(&served_process)).catch_unwind(),
+                    AssertUnwindSafe(run(served_process)).catch_unwind(),
                 )
                 .await
                 {
@@ -244,9 +266,7 @@ impl ModelTrialPlan<'_> {
                 failed_trials.extend(self.reported_failure(trial_name, &outcome)?);
             }
 
-            Ok::<Vec<FailedTrial>, ModelTrialsError>(failed_trials)
-        })?;
-
-        served_process.interrupt_and_wait().map(|()| failed_trials)
+            Ok(failed_trials)
+        })
     }
 }

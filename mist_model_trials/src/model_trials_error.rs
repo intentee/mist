@@ -34,6 +34,16 @@ pub enum ModelTrialsError {
     #[error("the arguments of the model trials cannot be parsed")]
     ArgumentsNotParsed(#[source] clap::Error),
     #[cfg(feature = "cuda")]
+    #[error(
+        "the served trials of {served_model_id} failed, and so did interrupting its mist serve process afterwards: {interrupt_error}"
+    )]
+    ServedTrialsAndInterruptFailed {
+        served_model_id: &'static str,
+        #[source]
+        trials_error: Box<Self>,
+        interrupt_error: Box<Self>,
+    },
+    #[cfg(feature = "cuda")]
     #[error("no local address can be reserved to serve {served_model_id} at")]
     ServingAddressNotReserved {
         served_model_id: &'static str,
