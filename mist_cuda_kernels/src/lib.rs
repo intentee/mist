@@ -41,6 +41,8 @@ pub mod linear_rows;
 #[cfg(feature = "cuda")]
 mod loaded_kernel;
 #[cfg(feature = "cuda")]
+mod loaded_kernels;
+#[cfg(feature = "cuda")]
 pub mod low_rank_updated_linear_rows;
 #[cfg(feature = "cuda")]
 mod projection_kernel;

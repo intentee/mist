@@ -4,6 +4,7 @@ use mist_backend::backend_step::BackendStep;
 use mist_backend::scheduled_sequence::ScheduledSequence;
 
 use crate::cuda_backend_error::CudaBackendError;
+use crate::cuda_state_slot_regions::CudaStateSlotRegions;
 use crate::planned_sequence::PlannedSequence;
 use crate::step_limits::StepLimits;
 
@@ -19,6 +20,7 @@ impl<'step> StepPlan<'step> {
     pub fn new(
         BackendStep { sequences }: &'step BackendStep,
         limits: &StepLimits,
+        state_slot_regions: &'step CudaStateSlotRegions,
     ) -> Result<Self, CudaBackendError> {
         let token_count = sequences
             .iter()
@@ -65,7 +67,7 @@ impl<'step> StepPlan<'step> {
             .and_then(|_| {
                 sequences
                     .iter()
-                    .map(|scheduled| PlannedSequence::new(scheduled, limits))
+                    .map(|scheduled| PlannedSequence::new(scheduled, limits, state_slot_regions))
                     .collect::<Result<Vec<PlannedSequence<'step>>, CudaBackendError>>()
             })
             .map(|sequences| Self { sequences })

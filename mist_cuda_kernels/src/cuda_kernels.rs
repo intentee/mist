@@ -29,6 +29,7 @@ use crate::l2_normalize_rows::L2NormalizeRows;
 use crate::launch_shape::LaunchShape;
 use crate::linear_rows::LinearRows;
 use crate::loaded_kernel::LoadedKernel;
+use crate::loaded_kernels::LoadedKernels;
 use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
 use crate::projection_kernel::ProjectionKernel;
 use crate::rms_norm_rows::RmsNormRows;
@@ -76,7 +77,7 @@ unsafe extern "C" {
 #[derive(Debug)]
 pub struct CudaKernels {
     device: CudaDevice,
-    loaded_kernels: Vec<LoadedKernel>,
+    loaded_kernels: LoadedKernels,
 }
 
 impl CudaKernels {
@@ -87,12 +88,7 @@ impl CudaKernels {
         device
             .make_current()
             .map_err(CudaKernelsError::ContextNotMadeCurrent)
-            .and_then(|()| {
-                CudaKernel::all()
-                    .into_iter()
-                    .map(Self::load_kernel)
-                    .collect::<Result<Vec<LoadedKernel>, CudaKernelsError>>()
-            })
+            .and_then(|()| LoadedKernels::load(Self::load_kernel))
             .map(|loaded_kernels| Self {
                 device,
                 loaded_kernels,
@@ -785,7 +781,11 @@ impl CudaKernels {
         self.device
             .make_current()
             .map_err(CudaKernelsError::ContextNotMadeCurrent)
-            .and_then(|()| self.loaded_kernels.iter().try_for_each(Self::unload_kernel))
+            .and_then(|()| {
+                CudaKernel::all()
+                    .into_iter()
+                    .try_for_each(|kernel| Self::unload_kernel(self.loaded_kernels.kernel(kernel)))
+            })
             .map(|()| self.device)
     }
 
@@ -1358,48 +1358,44 @@ impl CudaKernels {
         }: LaunchShape,
         kernel_parameters: &mut [*mut c_void],
     ) -> Result<(), CudaKernelsError> {
-        self.loaded_kernels
-            .iter()
-            .find(|&&LoadedKernel { kernel: loaded, .. }| loaded == kernel)
-            .ok_or(CudaKernelsError::KernelNotLoaded { kernel })
-            .and_then(|&LoadedKernel { function, .. }| {
-                self.device
-                    .make_current()
-                    .map_err(CudaKernelsError::ContextNotMadeCurrent)
-                    .and_then(|()| {
-                        let status = CudaStatus {
-                            code: unsafe {
-                                cu_launch_kernel(
-                                    function,
-                                    block_count_x,
-                                    block_count_y,
-                                    1,
-                                    threads_per_block,
-                                    1,
-                                    1,
-                                    0,
-                                    ptr::null_mut(),
-                                    kernel_parameters.as_mut_ptr(),
-                                    ptr::null_mut(),
-                                )
-                            },
-                        };
+        let &LoadedKernel { function, .. } = self.loaded_kernels.kernel(kernel);
 
-                        status
-                            .is_success()
-                            .then_some(())
-                            .ok_or(CudaKernelsError::KernelNotLaunched { kernel, status })
-                    })
-                    .and_then(|()| {
-                        let status = CudaStatus {
-                            code: unsafe { cu_ctx_synchronize() },
-                        };
+        self.device
+            .make_current()
+            .map_err(CudaKernelsError::ContextNotMadeCurrent)
+            .and_then(|()| {
+                let status = CudaStatus {
+                    code: unsafe {
+                        cu_launch_kernel(
+                            function,
+                            block_count_x,
+                            block_count_y,
+                            1,
+                            threads_per_block,
+                            1,
+                            1,
+                            0,
+                            ptr::null_mut(),
+                            kernel_parameters.as_mut_ptr(),
+                            ptr::null_mut(),
+                        )
+                    },
+                };
 
-                        status
-                            .is_success()
-                            .then_some(())
-                            .ok_or(CudaKernelsError::KernelNotCompleted { kernel, status })
-                    })
+                status
+                    .is_success()
+                    .then_some(())
+                    .ok_or(CudaKernelsError::KernelNotLaunched { kernel, status })
+            })
+            .and_then(|()| {
+                let status = CudaStatus {
+                    code: unsafe { cu_ctx_synchronize() },
+                };
+
+                status
+                    .is_success()
+                    .then_some(())
+                    .ok_or(CudaKernelsError::KernelNotCompleted { kernel, status })
             })
     }
 

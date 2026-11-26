@@ -31,6 +31,7 @@ use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_forward_pass::CudaForwardPass;
 use crate::cuda_model_weights::CudaModelWeights;
 use crate::cuda_readout_widths::CudaReadoutWidths;
+use crate::cuda_state_slot_regions::CudaStateSlotRegions;
 use crate::encoded_weight_upload::encoded_weight_upload;
 use crate::planned_sequence::PlannedSequence;
 use crate::readout_key::ReadoutKey;
@@ -50,6 +51,7 @@ pub struct CudaBackend {
     limits: StepLimits,
     profile: BackendProfile,
     readout_widths: CudaReadoutWidths,
+    state_slot_regions: CudaStateSlotRegions,
 }
 
 impl CudaBackend {
@@ -98,17 +100,22 @@ impl CudaBackend {
                             .map(|()| memory)
                     })
                     .and_then(|memory| {
-                        CudaReadoutWidths::of_embedding(&memory.embedding.layout).map(
-                            |readout_widths| Self {
-                                kernels,
-                                arena,
-                                memory,
-                                limits,
-                                profile: BackendProfile {
-                                    state_slot_count: capacity_plan.state_slot_count,
-                                    ..profile
-                                },
-                                readout_widths,
+                        CudaReadoutWidths::of_embedding(&memory.embedding.layout).and_then(
+                            |readout_widths| {
+                                CudaStateSlotRegions::of_layout(&memory, &limits).map(
+                                    |state_slot_regions| Self {
+                                        kernels,
+                                        arena,
+                                        memory,
+                                        limits,
+                                        profile: BackendProfile {
+                                            state_slot_count: capacity_plan.state_slot_count,
+                                            ..profile
+                                        },
+                                        readout_widths,
+                                        state_slot_regions,
+                                    },
+                                )
                             },
                         )
                     })
@@ -268,30 +275,28 @@ impl CudaBackend {
         &self,
         PlannedSequence {
             scheduled,
+            state_slot_fragments,
             initial_saves,
             ..
         }: &PlannedSequence<'_>,
     ) -> Result<(), CudaBackendError> {
-        let state_slot = scheduled.state_slot;
-
-        self.state_slot_fragments(state_slot)
-            .and_then(|slot_fragments| match &scheduled.recurrent_state_source {
-                RecurrentStateSource::Resident => Ok(()),
-                RecurrentStateSource::Snapshot { state_pages } => self
-                    .snapshot_fragments(state_pages, &slot_fragments)
-                    .and_then(|page_fragments| self.copy_state(&page_fragments, &slot_fragments)),
-                RecurrentStateSource::Zeroed => slot_fragments.iter().try_for_each(|fragment| {
-                    self.kernels
-                        .device()
-                        .zero_memory(fragment)
-                        .map_err(CudaBackendError::StateSlotNotZeroed)
-                }),
-            })
-            .and_then(|()| {
-                initial_saves
-                    .iter()
-                    .try_for_each(|save| self.save_snapshot(state_slot, save))
-            })
+        match &scheduled.recurrent_state_source {
+            RecurrentStateSource::Resident => Ok(()),
+            RecurrentStateSource::Snapshot { state_pages } => self
+                .snapshot_fragments(state_pages)
+                .and_then(|page_fragments| self.copy_state(&page_fragments, state_slot_fragments)),
+            RecurrentStateSource::Zeroed => state_slot_fragments.iter().try_for_each(|fragment| {
+                self.kernels
+                    .device()
+                    .zero_memory(fragment)
+                    .map_err(CudaBackendError::StateSlotNotZeroed)
+            }),
+        }
+        .and_then(|()| {
+            initial_saves
+                .iter()
+                .try_for_each(|save| self.save_snapshot(state_slot_fragments, save))
+        })
     }
 
     fn read_out(
@@ -447,38 +452,31 @@ impl CudaBackend {
              }| {
                 saves
                     .iter()
-                    .try_for_each(|save| self.save_snapshot(planned.scheduled.state_slot, save))
+                    .try_for_each(|save| self.save_snapshot(planned.state_slot_fragments, save))
             },
         )
     }
 
     fn save_snapshot(
         &self,
-        state_slot: u32,
+        state_slot_fragments: &[CudaDeviceRegion],
         RecurrentStateSnapshotSave { state_pages, .. }: &RecurrentStateSnapshotSave,
     ) -> Result<(), CudaBackendError> {
-        self.state_slot_fragments(state_slot)
-            .and_then(|slot_fragments| {
-                self.snapshot_fragments(state_pages, &slot_fragments)
-                    .and_then(|page_fragments| self.copy_state(&slot_fragments, &page_fragments))
-            })
+        self.snapshot_fragments(state_pages)
+            .and_then(|page_fragments| self.copy_state(state_slot_fragments, &page_fragments))
     }
 
     fn snapshot_fragments(
         &self,
         state_pages: &[u32],
-        slot_fragments: &[CudaDeviceRegion],
     ) -> Result<Vec<CudaDeviceRegion>, CudaBackendError> {
-        let byte_count = |fragments: &[CudaDeviceRegion]| {
-            fragments
-                .iter()
-                .map(|&CudaDeviceRegion { byte_count, .. }| byte_count)
-                .fold(0_usize, usize::saturating_add)
-        };
-        let state_slot_byte_count = byte_count(slot_fragments);
+        let state_slot_byte_count = self.state_slot_regions.state_slot_byte_count;
 
         self.page_fragments(state_pages).and_then(|page_fragments| {
-            let snapshot_byte_count = byte_count(&page_fragments);
+            let snapshot_byte_count = page_fragments
+                .iter()
+                .map(|&CudaDeviceRegion { byte_count, .. }| byte_count)
+                .fold(0_usize, usize::saturating_add);
 
             (snapshot_byte_count >= state_slot_byte_count)
                 .then_some(page_fragments)
@@ -488,21 +486,6 @@ impl CudaBackend {
                     state_slot_byte_count,
                 })
         })
-    }
-
-    fn state_slot_fragments(
-        &self,
-        state_slot: u32,
-    ) -> Result<Vec<CudaDeviceRegion>, CudaBackendError> {
-        let state_slot_count = self.limits.state_slot_count.get();
-        let outside_backend = CudaBackendError::StateSlotOutsideBackend {
-            state_slot,
-            state_slot_count,
-        };
-
-        self.memory
-            .checked_state_slot_fragments(state_slot)
-            .ok_or(outside_backend)
     }
 
     fn upload_weights(
@@ -566,6 +549,7 @@ impl Backend for CudaBackend {
     }
 
     fn run_step(&mut self, step: &BackendStep) -> Result<BackendStepOutput, Self::Error> {
-        StepPlan::new(step, &self.limits).and_then(|plan| self.execute(&plan))
+        StepPlan::new(step, &self.limits, &self.state_slot_regions)
+            .and_then(|plan| self.execute(&plan))
     }
 }

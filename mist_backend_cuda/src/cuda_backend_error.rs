@@ -128,6 +128,8 @@ pub enum CudaBackendError {
     ReadoutBytesNotDecodable,
     #[error("a width of the decoder does not fit usize")]
     WidthExceedsUsize(#[source] TryFromIntError),
+    #[error("the bytes of one state slot do not fit usize")]
+    StateSlotByteCountExceedsUsize(#[source] TryFromIntError),
     #[error("the readout rows of a step cannot be read from the device")]
     ReadoutNotRead(#[source] CudaDriverError),
     #[error(

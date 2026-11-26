@@ -11,6 +11,8 @@ pub mod cuda_model_weights;
 #[cfg(feature = "cuda")]
 mod cuda_readout_widths;
 #[cfg(feature = "cuda")]
+mod cuda_state_slot_regions;
+#[cfg(feature = "cuda")]
 mod delta_net_shape;
 #[cfg(feature = "cuda")]
 mod encoded_weight_upload;

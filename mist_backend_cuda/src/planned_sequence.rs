@@ -5,7 +5,10 @@ use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
 use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_backend::sequence_readout::SequenceReadout;
 
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+
 use crate::cuda_backend_error::CudaBackendError;
+use crate::cuda_state_slot_regions::CudaStateSlotRegions;
 use crate::offset_save::OffsetSave;
 use crate::readout_kind::ReadoutKind;
 use crate::readout_request::ReadoutRequest;
@@ -17,6 +20,7 @@ use crate::step_limits::StepLimits;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PlannedSequence<'step> {
     pub scheduled: &'step ScheduledSequence,
+    pub state_slot_fragments: &'step [CudaDeviceRegion],
     pub kv_page_table_length: u32,
     pub initial_saves: Vec<&'step RecurrentStateSnapshotSave>,
     pub segments: Vec<SequenceSegment<'step>>,
@@ -30,28 +34,40 @@ impl<'step> PlannedSequence<'step> {
     pub fn new(
         scheduled: &'step ScheduledSequence,
         limits: &StepLimits,
+        CudaStateSlotRegions {
+            fragments_by_state_slot,
+            ..
+        }: &'step CudaStateSlotRegions,
     ) -> Result<Self, CudaBackendError> {
         let state_slot = scheduled.state_slot;
         let state_slot_count = limits.state_slot_count.get();
 
-        (state_slot < state_slot_count)
-            .then_some(())
+        fragments_by_state_slot
+            .get(&state_slot)
             .ok_or(CudaBackendError::StateSlotOutsideBackend {
                 state_slot,
                 state_slot_count,
             })
-            .and_then(|()| Self::checked_kv_page_table(scheduled, limits))
-            .and_then(|kv_page_table_length| {
-                u32::try_from(scheduled.new_token_ids.len())
-                    .map_err(CudaBackendError::NewTokenCountExceedsU32)
-                    .and_then(|new_token_count| {
-                        Self::planned(scheduled, limits, kv_page_table_length, new_token_count)
-                    })
+            .and_then(|state_slot_fragments| {
+                Self::checked_kv_page_table(scheduled, limits).and_then(|kv_page_table_length| {
+                    u32::try_from(scheduled.new_token_ids.len())
+                        .map_err(CudaBackendError::NewTokenCountExceedsU32)
+                        .and_then(|new_token_count| {
+                            Self::planned(
+                                scheduled,
+                                state_slot_fragments,
+                                limits,
+                                kv_page_table_length,
+                                new_token_count,
+                            )
+                        })
+                })
             })
     }
 
     fn planned(
         scheduled: &'step ScheduledSequence,
+        state_slot_fragments: &'step [CudaDeviceRegion],
         limits: &StepLimits,
         kv_page_table_length: u32,
         new_token_count: u32,
@@ -64,6 +80,7 @@ impl<'step> PlannedSequence<'step> {
                          segments,
                      }| Self {
                         scheduled,
+                        state_slot_fragments,
                         kv_page_table_length,
                         initial_saves,
                         segments,
