@@ -13,6 +13,7 @@ doctest = false
 [dependencies]
 mist_decision = { workspace = true }
 mist_decision_openjev = { workspace = true }
+mist_decision_engine_tests = { workspace = true }
 mist_engine_driver_tests = { workspace = true }
 mist_token_byte_table_tests = { workspace = true }
 mist_tokenizer = { workspace = true }

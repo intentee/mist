@@ -128,7 +128,6 @@ impl ValidatedToolDeclarations {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Map;
     use serde_json::Value;
     use serde_json::json;
 
@@ -161,7 +160,7 @@ mod tests {
     fn call(name: &str, arguments: &Value) -> ToolCall {
         ToolCall {
             name: name.to_owned(),
-            arguments: arguments.as_object().cloned().unwrap_or_else(Map::new),
+            arguments: arguments.as_object().cloned().unwrap(),
         }
     }
 

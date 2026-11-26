@@ -2203,6 +2203,7 @@ version = "0.1.0"
 dependencies = [
  "mist_decision",
  "mist_decision_clef",
+ "mist_decision_engine_tests",
  "mist_decision_rows",
  "mist_decision_tests",
  "mist_dtype_f32",
@@ -2249,6 +2250,7 @@ version = "0.1.0"
 dependencies = [
  "mist_decision",
  "mist_decision_decision2",
+ "mist_decision_engine_tests",
  "mist_decision_rows",
  "mist_decision_tests",
  "mist_dtype_f32",
@@ -2259,6 +2261,18 @@ dependencies = [
  "mist_tokenizer",
  "mist_tokenizer_json",
  "mist_written_temporary_file",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_decision_engine_tests"
+version = "0.1.0"
+dependencies = [
+ "mist_backend_reference",
+ "mist_decision",
+ "mist_decision_rows",
+ "mist_inference_engine",
+ "mist_token_constraint_llguidance",
  "thiserror",
 ]
 
@@ -2285,6 +2299,7 @@ dependencies = [
  "mist_admission_controller",
  "mist_backend_reference",
  "mist_decision",
+ "mist_decision_engine_tests",
  "mist_decision_gateway",
  "mist_decision_kev",
  "mist_decision_kev_tests",
@@ -2292,7 +2307,6 @@ dependencies = [
  "mist_decision_rows",
  "mist_engine_client",
  "mist_engine_driver",
- "mist_engine_driver_tests",
  "mist_inference_engine",
  "mist_token_constraint_llguidance",
  "thiserror",
@@ -2321,6 +2335,7 @@ name = "mist_decision_kev_tests"
 version = "0.1.0"
 dependencies = [
  "mist_decision",
+ "mist_decision_engine_tests",
  "mist_decision_kev",
  "mist_decision_rows",
  "mist_decision_tests",
@@ -2361,6 +2376,7 @@ name = "mist_decision_openjev_tests"
 version = "0.1.0"
 dependencies = [
  "mist_decision",
+ "mist_decision_engine_tests",
  "mist_decision_openjev",
  "mist_decision_rows",
  "mist_decision_tests",
@@ -2451,7 +2467,6 @@ version = "0.1.0"
 dependencies = [
  "mist_backend",
  "mist_backend_reference",
- "mist_decision",
  "mist_decision_rows",
  "mist_engine_client",
  "mist_engine_driver",

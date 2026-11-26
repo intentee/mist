@@ -1,7 +1,7 @@
 use std::slice;
 
 use mist_decision_clef::clef_decision_codec::ClefDecisionCodec;
-use mist_engine_driver_tests::tiny_decision_engine::TinyDecisionEngine;
+use mist_decision_engine_tests::tiny_decision_engine::TinyDecisionEngine;
 use mist_engine_driver_tests::tiny_engine_driver_parts::TinyEngineDriverParts;
 use mist_reference_model_qwen3_5::qwen3_5_reference_model::Qwen3_5ReferenceModel;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;

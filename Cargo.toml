@@ -27,6 +27,7 @@ members = [
   "mist_decision_clef_tests",
   "mist_decision_decision2",
   "mist_decision_decision2_tests",
+  "mist_decision_engine_tests",
   "mist_decision_gateway",
   "mist_decision_gateway_tests",
   "mist_decision_kev",
@@ -157,6 +158,7 @@ mist_decision = { path = "mist_decision" }
 mist_decision_clef = { path = "mist_decision_clef" }
 mist_decision_clef_tests = { path = "mist_decision_clef_tests" }
 mist_decision_decision2 = { path = "mist_decision_decision2" }
+mist_decision_engine_tests = { path = "mist_decision_engine_tests" }
 mist_decision_gateway = { path = "mist_decision_gateway" }
 mist_decision_gateway_tests = { path = "mist_decision_gateway_tests" }
 mist_decision_kev = { path = "mist_decision_kev" }
@@ -289,6 +291,7 @@ test_crates = [
   "mist_cuda_model_server_tests",
   "mist_decision_clef_tests",
   "mist_decision_decision2_tests",
+  "mist_decision_engine_tests",
   "mist_decision_gateway_tests",
   "mist_decision_kev_tests",
   "mist_decision_openjev_tests",
