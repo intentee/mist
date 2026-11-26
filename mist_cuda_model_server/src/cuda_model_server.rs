@@ -5,7 +5,6 @@ use futures_util::future;
 
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
-use mist_backend_cuda::cuda_weight_checkpoint::CudaWeightCheckpoint;
 use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_decision_clef::clef_decision_codec::ClefDecisionCodec;
@@ -19,6 +18,7 @@ use mist_device_profile::device_profile::DeviceProfile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_lora_adapter::lora_adapter_tensor_schemas::LoraAdapterTensorSchemas;
 use mist_model_variant::model_variant::ModelVariant;
+use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_server::mist_server::MistServer;
 use mist_supported_models::supported_model::SupportedModel;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
@@ -56,11 +56,11 @@ impl CudaModelServer<'_> {
                     variant.as_ref(),
                     device_profile,
                     &checkpoint_file_paths,
-                    |weight_shard_paths, model_tokenizer| {
+                    |backbone_checkpoint, model_tokenizer| {
                         Self::clef_codec(
                             variant.as_ref(),
                             &checkpoint_file_paths,
-                            weight_shard_paths,
+                            backbone_checkpoint,
                             model_tokenizer,
                         )
                     },
@@ -73,7 +73,7 @@ impl CudaModelServer<'_> {
                     variant.as_ref(),
                     device_profile,
                     &checkpoint_file_paths,
-                    |_weight_shard_paths, model_tokenizer| {
+                    |_weights_checkpoint, model_tokenizer| {
                         Self::decision2_codec(
                             variant.as_ref(),
                             &checkpoint_file_paths,
@@ -131,7 +131,7 @@ impl CudaModelServer<'_> {
         device_profile: &'variant dyn DeviceProfile,
         checkpoint_file_paths: &CheckpointFilePaths,
         decision_codec_of: impl FnOnce(
-            &[PathBuf],
+            &ValidatedSafetensorsCheckpoint,
             ModelTokenizer,
         ) -> Result<TDecisionCodec, CudaModelServerError>,
     ) -> Result<CudaDecisionServer<'variant, TDecisionCodec>, CudaModelServerError> {
@@ -145,24 +145,31 @@ impl CudaModelServer<'_> {
                          tokenizer_json,
                          model_tokenizer,
                      }| {
-                        decision_codec_of(&weight_shard_paths, model_tokenizer).and_then(
-                            |decision_codec| {
-                                CudaModelWeights::of_architecture(
-                                    variant.architecture(),
-                                    weight_shard_paths,
-                                )
-                                .map_err(CudaModelServerError::ModelWeightsNotDescribable)
-                                .map(|model_weights| {
-                                    CudaDecisionServer {
-                                        variant,
-                                        device_profile,
-                                        model_weights,
-                                        tokenizer_json,
-                                        decision_codec,
-                                    }
-                                })
-                            },
+                        ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+                            variant.architecture(),
+                            &weight_shard_paths,
                         )
+                        .map_err(CudaModelServerError::WeightsCheckpointNotValidated)
+                        .and_then(|weights_checkpoint| {
+                            decision_codec_of(&weights_checkpoint, model_tokenizer).and_then(
+                                |decision_codec| {
+                                    CudaModelWeights::of_architecture(
+                                        variant.architecture(),
+                                        weights_checkpoint,
+                                    )
+                                    .map_err(CudaModelServerError::ModelWeightsNotDescribable)
+                                    .map(|model_weights| {
+                                        CudaDecisionServer {
+                                            variant,
+                                            device_profile,
+                                            model_weights,
+                                            tokenizer_json,
+                                            decision_codec,
+                                        }
+                                    })
+                                },
+                            )
+                        })
                     },
                 )
             },
@@ -172,12 +179,12 @@ impl CudaModelServer<'_> {
     fn clef_codec(
         variant: &dyn ClefModelVariant,
         checkpoint_file_paths: &CheckpointFilePaths,
-        weight_shard_paths: &[PathBuf],
+        backbone_checkpoint: &ValidatedSafetensorsCheckpoint,
         model_tokenizer: ModelTokenizer,
     ) -> Result<ClefDecisionCodec, CudaModelServerError> {
         ClefDecisionCodec::read(
             variant,
-            weight_shard_paths,
+            backbone_checkpoint,
             &checkpoint_file_paths.paths_for_role(CheckpointFileRole::DecisionHead),
             model_tokenizer,
         )
@@ -221,33 +228,50 @@ impl CudaModelServer<'_> {
                                 KevDecisionCodec::read(variant, &head_path, model_tokenizer)
                                     .map_err(CudaModelServerError::KevCodecNotReadable)
                             })
-                            .map(|decision_codec| CudaDecisionServer {
-                                variant,
-                                device_profile,
-                                model_weights: CudaModelWeights {
-                                    architecture: variant.backbone_architecture(),
-                                    decoder_layout: lora_adapter_tensor_schemas
-                                        .adapted_decoder_layout
-                                        .clone(),
-                                    checkpoints: vec![
-                                        CudaWeightCheckpoint {
-                                            tensor_schemas: variant.backbone_architecture(),
-                                            shard_paths: weight_shard_paths,
-                                        },
-                                        CudaWeightCheckpoint {
-                                            tensor_schemas: lora_adapter_tensor_schemas,
-                                            shard_paths: checkpoint_file_paths.paths_for_role(
-                                                CheckpointFileRole::LoraAdapterShard,
-                                            ),
-                                        },
-                                    ],
-                                },
-                                tokenizer_json,
-                                decision_codec,
+                            .and_then(|decision_codec| {
+                                Self::kev_model_weights(
+                                    variant,
+                                    checkpoint_file_paths,
+                                    &weight_shard_paths,
+                                    lora_adapter_tensor_schemas,
+                                )
+                                .map(|model_weights| {
+                                    CudaDecisionServer {
+                                        variant,
+                                        device_profile,
+                                        model_weights,
+                                        tokenizer_json,
+                                        decision_codec,
+                                    }
+                                })
                             })
                     },
                 )
             },
         )
+    }
+
+    fn kev_model_weights(
+        variant: &dyn KevModelVariant,
+        checkpoint_file_paths: &CheckpointFilePaths,
+        weight_shard_paths: &[PathBuf],
+        lora_adapter_tensor_schemas: &LoraAdapterTensorSchemas<'_>,
+    ) -> Result<CudaModelWeights, CudaModelServerError> {
+        ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+            variant.backbone_architecture(),
+            weight_shard_paths,
+        )
+        .map_err(CudaModelServerError::WeightsCheckpointNotValidated)
+        .and_then(|backbone_checkpoint| {
+            ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+                lora_adapter_tensor_schemas,
+                &checkpoint_file_paths.paths_for_role(CheckpointFileRole::LoraAdapterShard),
+            )
+            .map_err(CudaModelServerError::LoraAdapterCheckpointNotValidated)
+            .map(|adapter_checkpoint| CudaModelWeights {
+                decoder_layout: lora_adapter_tensor_schemas.adapted_decoder_layout.clone(),
+                checkpoints: vec![backbone_checkpoint, adapter_checkpoint],
+            })
+        })
     }
 }

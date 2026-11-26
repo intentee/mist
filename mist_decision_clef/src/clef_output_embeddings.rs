@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use mist_dtype::dtype::Dtype;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_tensor_name::Qwen3_5TensorName;
@@ -17,27 +15,27 @@ pub struct ClefOutputEmbeddings {
 impl ClefOutputEmbeddings {
     /// # Errors
     ///
-    /// Returns the [`ClefError`] of a backbone checkpoint that does not hold the architecture's output embeddings.
+    /// Returns the [`ClefError`] of a validated backbone checkpoint that does not hold the architecture's output embeddings, or whose output embeddings cannot be read.
     pub fn read(
-        architecture: &Qwen3_5Architecture,
-        shard_paths: &[PathBuf],
+        Qwen3_5Architecture {
+            hidden_size,
+            checkpoint_layout,
+            ..
+        }: &Qwen3_5Architecture,
+        ValidatedSafetensorsCheckpoint { tensors }: &ValidatedSafetensorsCheckpoint,
     ) -> Result<Self, ClefError> {
-        let name = Qwen3_5TensorName::LmHead.checkpoint_name(&architecture.checkpoint_layout);
+        let name = Qwen3_5TensorName::LmHead.checkpoint_name(checkpoint_layout);
         let tensor_missing = ClefError::OutputEmbeddingTensorMissing { name: name.clone() };
 
-        ValidatedSafetensorsCheckpoint::read_headers_and_validate(architecture, shard_paths)
-            .map_err(ClefError::OutputEmbeddingsNotLoadable)
-            .and_then(|ValidatedSafetensorsCheckpoint { tensors }| {
-                tensors
-                    .into_iter()
-                    .find(|LocatedTensor { schema_entry, .. }| schema_entry.name == name)
-                    .ok_or(tensor_missing)
-            })
+        tensors
+            .iter()
+            .find(|LocatedTensor { schema_entry, .. }| schema_entry.name == name)
+            .ok_or(tensor_missing)
             .and_then(|located_tensor| {
                 let dtype = located_tensor.schema_entry.dtype;
 
                 dtype
-                    .checked_storage_bytes(architecture.hidden_size)
+                    .checked_storage_bytes(*hidden_size)
                     .ok_or(ClefError::OutputEmbeddingRowByteLengthOverflow)
                     .and_then(|row_bytes| {
                         usize::try_from(row_bytes).map_err(ClefError::HiddenSizeExceedsUsize)

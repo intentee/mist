@@ -29,7 +29,6 @@ use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_forward_pass::CudaForwardPass;
 use crate::cuda_model_weights::CudaModelWeights;
-use crate::cuda_weight_checkpoint::CudaWeightCheckpoint;
 use crate::encoded_weight_upload::encoded_weight_upload;
 use crate::lm_head_weight::LmHeadWeight;
 use crate::planned_sequence::PlannedSequence;
@@ -59,7 +58,7 @@ impl CudaBackend {
     /// Returns the [`CudaBackendError`] of a capacity plan that does not fit the reserved memory or 32-bit indices, or of checkpoints whose weights cannot be uploaded exactly.
     pub fn load(
         reserved_backend: ReservedCudaBackend,
-        weights: &CudaModelWeights<'_>,
+        weights: &CudaModelWeights,
         capacity_plan: &CapacityPlan,
     ) -> Result<Self, CudaBackendError> {
         reserved_backend
@@ -478,46 +477,27 @@ impl CudaBackend {
 
     fn upload_weights(
         kernels: &CudaKernels,
-        CudaModelWeights { checkpoints, .. }: &CudaModelWeights<'_>,
+        CudaModelWeights { checkpoints, .. }: &CudaModelWeights,
         weight_uploads: &[WeightUpload],
     ) -> Result<(), CudaBackendError> {
-        checkpoints
+        let tensor_count = checkpoints
             .iter()
-            .map(
-                |CudaWeightCheckpoint {
-                     tensor_schemas,
-                     shard_paths,
-                 }| {
-                    ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-                        *tensor_schemas,
-                        shard_paths,
-                    )
-                    .map_err(CudaBackendError::CheckpointNotValidated)
-                },
-            )
-            .collect::<Result<Vec<ValidatedSafetensorsCheckpoint>, CudaBackendError>>()
-            .and_then(|validated_checkpoints| {
-                let tensor_count = validated_checkpoints
-                    .iter()
-                    .map(|ValidatedSafetensorsCheckpoint { tensors }| tensors.len())
-                    .sum();
-                let located_tensors = validated_checkpoints
-                    .into_iter()
-                    .flat_map(|ValidatedSafetensorsCheckpoint { tensors }| tensors)
-                    .map(|located_tensor| {
-                        (located_tensor.schema_entry.name.clone(), located_tensor)
-                    })
-                    .collect::<BTreeMap<String, LocatedTensor>>();
-                let repeated_across_checkpoints =
-                    CudaBackendError::WeightTensorsRepeatedAcrossCheckpoints {
-                        tensor_count,
-                        distinct_tensor_count: located_tensors.len(),
-                    };
+            .map(|ValidatedSafetensorsCheckpoint { tensors }| tensors.len())
+            .sum();
+        let located_tensors = checkpoints
+            .iter()
+            .flat_map(|ValidatedSafetensorsCheckpoint { tensors }| tensors)
+            .map(|located_tensor| (located_tensor.schema_entry.name.as_str(), located_tensor))
+            .collect::<BTreeMap<&str, &LocatedTensor>>();
+        let repeated_across_checkpoints =
+            CudaBackendError::WeightTensorsRepeatedAcrossCheckpoints {
+                tensor_count,
+                distinct_tensor_count: located_tensors.len(),
+            };
 
-                (located_tensors.len() == tensor_count)
-                    .then_some(located_tensors)
-                    .ok_or(repeated_across_checkpoints)
-            })
+        (located_tensors.len() == tensor_count)
+            .then_some(located_tensors)
+            .ok_or(repeated_across_checkpoints)
             .and_then(|located_tensors| {
                 weight_uploads
                     .iter()

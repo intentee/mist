@@ -4,11 +4,14 @@ use mist_backend_cuda::cuda_backend_error::CudaBackendError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_reference_transformer::reference_transformer_error::ReferenceTransformerError;
+use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_safetensors_checkpoint_tests::written_shard_error::WrittenShardError;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard_error::SyntheticSafetensorsShardError;
 
 #[derive(Debug, Error)]
 pub enum TinyCudaBackendError {
+    #[error("the tiny synthetic shard does not hold the tensors of its architecture")]
+    CheckpointNotValidated(#[source] SafetensorsCheckpointError),
     #[error("the tiny model's weights cannot be described to the backend")]
     ModelWeightsNotDescribable(#[source] CudaBackendError),
     #[error("the tiny CUDA backend cannot be loaded")]

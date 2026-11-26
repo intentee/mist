@@ -14,6 +14,7 @@ use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_decision_rows::whole_decision_row::WholeDecisionRow;
 use mist_decision_rows::whole_decision_row_readout::WholeDecisionRowReadout;
+use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 use mist_tokenizer::text_piece::TextPiece;
@@ -64,12 +65,12 @@ impl ClefDecisionCodec {
     /// Returns the [`ClefError`] of a tokenizer that lacks a chat marker or cannot encode a constant text of the prompt, or of a joint head or output embeddings that cannot be read from the checkpoint files.
     pub fn read(
         variant: &dyn ClefModelVariant,
-        backbone_shard_paths: &[PathBuf],
+        backbone_checkpoint: &ValidatedSafetensorsCheckpoint,
         head_shard_paths: &[PathBuf],
         tokenizer: ModelTokenizer,
     ) -> Result<Self, ClefError> {
         ClefJointHead::read(head_shard_paths, *variant.head_layout()).and_then(|head| {
-            ClefOutputEmbeddings::read(variant.backbone_architecture(), backbone_shard_paths)
+            ClefOutputEmbeddings::read(variant.backbone_architecture(), backbone_checkpoint)
                 .and_then(|output_embeddings| Self::new(tokenizer, head, output_embeddings))
         })
     }

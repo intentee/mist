@@ -16,6 +16,7 @@ use mist_inference_engine::generation_request::GenerationRequest;
 use mist_inference_engine::log_probability_request::LogProbabilityRequest;
 use mist_inference_engine::output_constraint::OutputConstraint;
 use mist_model_variant::generation_model_variant::GenerationModelVariant;
+use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_server::mist_server::MistServer;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
@@ -127,11 +128,18 @@ impl CudaGenerationServer<'_> {
                     .copied()
                     .ok_or(CudaModelServerError::NoEndOfGenerationToken)
                     .and_then(|warmup_token_id| {
-                        CudaModelWeights::of_architecture(
+                        ValidatedSafetensorsCheckpoint::read_headers_and_validate(
                             variant.architecture(),
-                            checkpoint_files.weight_shard_paths.clone(),
+                            &checkpoint_files.weight_shard_paths,
                         )
-                        .map_err(CudaModelServerError::ModelWeightsNotDescribable)
+                        .map_err(CudaModelServerError::WeightsCheckpointNotValidated)
+                        .and_then(|weights_checkpoint| {
+                            CudaModelWeights::of_architecture(
+                                variant.architecture(),
+                                weights_checkpoint,
+                            )
+                            .map_err(CudaModelServerError::ModelWeightsNotDescribable)
+                        })
                         .and_then(|model_weights| {
                             LoadedCudaEngine::load(
                                 variant,

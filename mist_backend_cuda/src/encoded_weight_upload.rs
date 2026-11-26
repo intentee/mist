@@ -14,13 +14,16 @@ use crate::cuda_backend_error::CudaBackendError;
 
 fn located_tensor<'tensors>(
     tensor_name: &str,
-    located_tensors: &'tensors BTreeMap<String, LocatedTensor>,
+    located_tensors: &BTreeMap<&str, &'tensors LocatedTensor>,
 ) -> Result<&'tensors LocatedTensor, CudaBackendError> {
     let tensor_missing = CudaBackendError::WeightTensorMissing {
         tensor_name: tensor_name.to_owned(),
     };
 
-    located_tensors.get(tensor_name).ok_or(tensor_missing)
+    located_tensors
+        .get(tensor_name)
+        .copied()
+        .ok_or(tensor_missing)
 }
 
 fn decoded_values(
@@ -82,7 +85,7 @@ fn selected_row_bytes(
 /// Returns the [`CudaBackendError`] of a tensor that is missing, unreadable or not decodable, of rows outside it, or of values BF16 cannot hold exactly.
 pub fn encoded_weight_upload(
     source: &WeightUploadSource,
-    located_tensors: &BTreeMap<String, LocatedTensor>,
+    located_tensors: &BTreeMap<&str, &LocatedTensor>,
 ) -> Result<Vec<u8>, CudaBackendError> {
     match source {
         WeightUploadSource::NormScales {

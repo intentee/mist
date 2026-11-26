@@ -8,6 +8,7 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
 use mist_model_architecture::model_architecture::ModelArchitecture;
+use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
@@ -35,8 +36,13 @@ pub fn tiny_cuda_backend(
             CudaKernels::load(device).map_err(TinyCudaBackendError::KernelsNotLoaded)
         })?;
 
-    let weights = CudaModelWeights::of_architecture(architecture, vec![shard.path])
-        .map_err(TinyCudaBackendError::ModelWeightsNotDescribable)?;
+    let weights =
+        ValidatedSafetensorsCheckpoint::read_headers_and_validate(architecture, &[shard.path])
+            .map_err(TinyCudaBackendError::CheckpointNotValidated)
+            .and_then(|checkpoint| {
+                CudaModelWeights::of_architecture(architecture, checkpoint)
+                    .map_err(TinyCudaBackendError::ModelWeightsNotDescribable)
+            })?;
     let reserved_backend = ReservedCudaBackend::reserve(
         kernels,
         &weights.decoder_layout,

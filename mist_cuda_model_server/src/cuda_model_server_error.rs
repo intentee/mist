@@ -12,6 +12,7 @@ use mist_decision_kev::kev_error::KevError;
 use mist_engine_client::engine_readiness::EngineReadiness;
 use mist_engine_driver::engine_driver_error::EngineDriverError;
 use mist_inference_engine::inference_engine_error::InferenceEngineError;
+use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
 use mist_token_byte_table::token_byte_table_error::TokenByteTableError;
 use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
@@ -48,6 +49,8 @@ pub enum CudaModelServerError {
     KevBackboneNotLaidOut(#[source] KevError),
     #[error("the Kev decision codec cannot be read from the checkpoint")]
     KevCodecNotReadable(#[source] KevError),
+    #[error("the LoRA adapter files do not hold exactly the tensors of the adapter layout")]
+    LoraAdapterCheckpointNotValidated(#[source] SafetensorsCheckpointError),
     #[error("the weights of the model cannot be described to the CUDA backend")]
     ModelWeightsNotDescribable(#[source] CudaBackendError),
     #[error("the grammar compiler cannot be created for the vocabulary")]
@@ -62,4 +65,6 @@ pub enum CudaModelServerError {
     TokenizerNotOpenable(#[source] TokenizerError),
     #[error("the vocabulary holds no token to warm the engine up with")]
     VocabularyHoldsNoToken,
+    #[error("the weight shards do not hold exactly the tensors of the model's architecture")]
+    WeightsCheckpointNotValidated(#[source] SafetensorsCheckpointError),
 }

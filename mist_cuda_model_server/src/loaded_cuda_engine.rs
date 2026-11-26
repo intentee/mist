@@ -31,7 +31,7 @@ impl LoadedCudaEngine {
     pub fn load(
         variant: &dyn ModelVariant,
         device_profile: &dyn DeviceProfile,
-        model_weights: &CudaModelWeights<'_>,
+        model_weights: &CudaModelWeights,
         tokenizer_json: &TokenizerJson,
         kernels: CudaKernels,
     ) -> Result<Self, CudaModelServerError> {

@@ -1926,7 +1926,6 @@ dependencies = [
  "mist_rotary_inverse_frequencies",
  "mist_safetensors_checkpoint",
  "mist_serving_capacity_plan",
- "mist_tensor_schema",
  "thiserror",
 ]
 
@@ -1952,6 +1951,7 @@ dependencies = [
  "mist_model_variant",
  "mist_model_variant_qwen3_5_0_8b",
  "mist_reference_transformer",
+ "mist_safetensors_checkpoint",
  "mist_safetensors_checkpoint_tests",
  "mist_serving_capacity_plan",
  "mist_synthetic_safetensors_shard",
@@ -2117,6 +2117,7 @@ dependencies = [
  "mist_inference_engine",
  "mist_lora_adapter",
  "mist_model_variant",
+ "mist_safetensors_checkpoint",
  "mist_server",
  "mist_serving_capacity_plan",
  "mist_supported_models",
@@ -2210,6 +2211,7 @@ dependencies = [
  "mist_model_architecture_qwen3_5_tests",
  "mist_model_variant",
  "mist_reference_model_qwen3_5",
+ "mist_safetensors_checkpoint",
  "mist_safetensors_checkpoint_tests",
  "mist_serving_capacity_plan_tests",
  "mist_synthetic_safetensors_shard",

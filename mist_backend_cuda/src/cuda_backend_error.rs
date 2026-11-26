@@ -41,8 +41,6 @@ pub enum CudaBackendError {
     CapacityPlanWithoutKvPages,
     #[error("the capacity plan holds no state slots")]
     CapacityPlanWithoutStateSlots,
-    #[error("the checkpoint does not hold the tensors of the architecture")]
-    CheckpointNotValidated(#[source] SafetensorsCheckpointError),
     #[error("the architecture has no decoder layout")]
     DecoderLayoutNotDerivable,
     #[error("the device memory of the backend cannot be laid out")]

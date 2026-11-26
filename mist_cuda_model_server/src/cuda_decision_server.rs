@@ -25,7 +25,7 @@ use crate::ready_cuda_engine::ReadyCudaEngine;
 pub struct CudaDecisionServer<'variant, TDecisionCodec> {
     pub variant: &'variant dyn ModelVariant,
     pub device_profile: &'variant dyn DeviceProfile,
-    pub model_weights: CudaModelWeights<'variant>,
+    pub model_weights: CudaModelWeights,
     pub tokenizer_json: TokenizerJson,
     pub decision_codec: TDecisionCodec,
 }

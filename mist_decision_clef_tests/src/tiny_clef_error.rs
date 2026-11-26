@@ -3,6 +3,7 @@ use thiserror::Error;
 use mist_decision_clef::clef_error::ClefError;
 use mist_engine_driver_tests::tiny_engine_driver_error::TinyEngineDriverError;
 use mist_reference_model_qwen3_5::qwen3_5_reference_model_error::Qwen3_5ReferenceModelError;
+use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_safetensors_checkpoint_tests::written_shard_error::WrittenShardError;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard_error::SyntheticSafetensorsShardError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
@@ -10,6 +11,8 @@ use mist_tokenizer_json::tokenizer_json_error::TokenizerJsonError;
 
 #[derive(Debug, Error)]
 pub enum TinyClefError {
+    #[error("the tiny Clef backbone shard does not hold the tensors of its architecture")]
+    BackboneNotValidated(#[source] SafetensorsCheckpointError),
     #[error("the sizes of the tiny head's tensors do not fit in 64 bits")]
     HeadSchemaArithmeticOverflow,
     #[error("a tiny head tensor does not fit in memory")]

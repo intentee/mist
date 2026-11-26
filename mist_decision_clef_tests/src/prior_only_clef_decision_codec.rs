@@ -4,6 +4,7 @@ use mist_decision_clef::clef_decision_codec::ClefDecisionCodec;
 use mist_decision_clef::clef_joint_head::ClefJointHead;
 use mist_decision_clef::clef_output_embeddings::ClefOutputEmbeddings;
 use mist_model_architecture_qwen3_5::qwen3_5_tensor_name::Qwen3_5TensorName;
+use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::explicit_tensor::ExplicitTensor;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
@@ -60,6 +61,11 @@ pub fn prior_only_clef_decision_codec() -> Result<ClefDecisionCodec, TinyClefErr
         }],
     )
     .map_err(TinyClefError::ShardNotWritten)?;
+    let backbone_checkpoint = ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+        &architecture,
+        slice::from_ref(&backbone_shard.path),
+    )
+    .map_err(TinyClefError::BackboneNotValidated)?;
 
     let tokenizer = TokenizerJson::read(&tiny_byte_level_tokenizer_path())
         .map_err(TinyClefError::TokenizerJsonNotReadable)
@@ -69,10 +75,9 @@ pub fn prior_only_clef_decision_codec() -> Result<ClefDecisionCodec, TinyClefErr
 
     ClefJointHead::read(slice::from_ref(&head_shard.path), head_layout)
         .and_then(|head| {
-            ClefOutputEmbeddings::read(&architecture, slice::from_ref(&backbone_shard.path))
-                .and_then(|output_embeddings| {
-                    ClefDecisionCodec::new(tokenizer, head, output_embeddings)
-                })
+            ClefOutputEmbeddings::read(&architecture, &backbone_checkpoint).and_then(
+                |output_embeddings| ClefDecisionCodec::new(tokenizer, head, output_embeddings),
+            )
         })
         .map_err(TinyClefError::Clef)
 }

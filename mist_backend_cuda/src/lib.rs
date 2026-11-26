@@ -9,8 +9,6 @@ mod cuda_forward_pass;
 #[cfg(feature = "cuda")]
 pub mod cuda_model_weights;
 #[cfg(feature = "cuda")]
-pub mod cuda_weight_checkpoint;
-#[cfg(feature = "cuda")]
 mod delta_net_shape;
 #[cfg(feature = "cuda")]
 mod encoded_weight_upload;

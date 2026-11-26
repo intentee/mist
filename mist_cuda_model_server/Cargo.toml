@@ -36,6 +36,7 @@ cuda = [
   "dep:mist_inference_engine",
   "dep:mist_lora_adapter",
   "dep:mist_model_variant",
+  "dep:mist_safetensors_checkpoint",
   "dep:mist_server",
   "dep:mist_serving_capacity_plan",
   "dep:mist_supported_models",
@@ -76,6 +77,7 @@ mist_huggingface_checkpoint_pin = { workspace = true, optional = true }
 mist_inference_engine = { workspace = true, optional = true }
 mist_lora_adapter = { workspace = true, optional = true }
 mist_model_variant = { workspace = true, optional = true }
+mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_server = { workspace = true, optional = true }
 mist_serving_capacity_plan = { workspace = true, optional = true }
 mist_supported_models = { workspace = true, optional = true }

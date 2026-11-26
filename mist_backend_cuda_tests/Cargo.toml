@@ -27,6 +27,7 @@ cuda = [
   "dep:mist_model_architecture_qwen3_5_tests",
   "dep:mist_model_architecture_qwen3_tests",
   "dep:mist_reference_transformer",
+  "dep:mist_safetensors_checkpoint",
   "dep:mist_safetensors_checkpoint_tests",
   "dep:mist_serving_capacity_plan",
   "dep:mist_synthetic_safetensors_shard",
@@ -53,6 +54,7 @@ mist_model_architecture_qwen3_5 = { workspace = true, optional = true }
 mist_model_architecture_qwen3_5_tests = { workspace = true, optional = true }
 mist_model_architecture_qwen3_tests = { workspace = true, optional = true }
 mist_reference_transformer = { workspace = true, optional = true }
+mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_safetensors_checkpoint_tests = { workspace = true, optional = true }
 mist_serving_capacity_plan = { workspace = true, optional = true }
 mist_synthetic_safetensors_shard = { workspace = true, optional = true }

@@ -6,6 +6,7 @@ use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
+use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
@@ -22,7 +23,12 @@ fn unloaded_backend_returns_kernels_that_load_another_backend() {
     )
     .unwrap();
 
-    let weights = CudaModelWeights::of_architecture(&architecture, vec![shard.path]).unwrap();
+    let weights = CudaModelWeights::of_architecture(
+        &architecture,
+        ValidatedSafetensorsCheckpoint::read_headers_and_validate(&architecture, &[shard.path])
+            .unwrap(),
+    )
+    .unwrap();
     let reserved_backend = ReservedCudaBackend::reserve(
         backend.unload().unwrap(),
         &weights.decoder_layout,

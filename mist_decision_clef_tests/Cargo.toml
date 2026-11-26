@@ -21,6 +21,7 @@ mist_model_architecture_qwen3_5 = { workspace = true }
 mist_model_architecture_qwen3_5_tests = { workspace = true }
 mist_model_variant = { workspace = true }
 mist_reference_model_qwen3_5 = { workspace = true }
+mist_safetensors_checkpoint = { workspace = true }
 mist_safetensors_checkpoint_tests = { workspace = true }
 mist_serving_capacity_plan_tests = { workspace = true }
 mist_synthetic_safetensors_shard = { workspace = true }
