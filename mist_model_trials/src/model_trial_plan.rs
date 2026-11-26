@@ -1,6 +1,8 @@
 use std::convert::Infallible;
 #[cfg(feature = "cuda")]
 use std::panic::AssertUnwindSafe;
+#[cfg(feature = "cuda")]
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::sync::mpsc::RecvTimeoutError;
@@ -16,8 +18,6 @@ use tokio::runtime::Builder;
 use tokio::time;
 
 use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
-#[cfg(feature = "cuda")]
-use mist_cuda_model_server_tests::served_model::ServedModel;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_huggingface_download::huggingface_download_error::HuggingFaceDownloadError;
 use mist_huggingface_download::huggingface_downloader::HuggingFaceDownloader;
@@ -31,6 +31,8 @@ use crate::model_trials_error::ModelTrialsError;
 use crate::named_trial::NamedTrial;
 use crate::provisioned_checkpoint::ProvisionedCheckpoint;
 #[cfg(feature = "cuda")]
+use crate::served_mist_process::ServedMistProcess;
+#[cfg(feature = "cuda")]
 use crate::served_trial_fn::ServedTrialFn;
 use crate::trial_outcome::TrialOutcome;
 
@@ -41,18 +43,11 @@ pub struct ModelTrialPlan<'models> {
     pub checkpoint_trials: Vec<NamedTrial<fn(&ProvisionedCheckpoint)>>,
     #[cfg(feature = "cuda")]
     pub served_trials: Vec<NamedTrial<ServedTrialFn>>,
+    #[cfg(feature = "cuda")]
+    pub mist_binary: &'models Path,
 }
 
-impl<'models> ModelTrialPlan<'models> {
-    pub const fn empty(supported_model: &'models SupportedModel) -> Self {
-        Self {
-            supported_model,
-            checkpoint_trials: Vec::new(),
-            #[cfg(feature = "cuda")]
-            served_trials: Vec::new(),
-        }
-    }
-
+impl ModelTrialPlan<'_> {
     pub fn ensure_every_fixture_has_a_trial(&self) -> Result<(), ModelTrialsError> {
         let served_model_id = self.served_model_id();
 
@@ -87,11 +82,7 @@ impl<'models> ModelTrialPlan<'models> {
             self.served_trials
                 .sort_by_key(|&NamedTrial { trial_name, .. }| trial_name);
 
-            [
-                checkpoint_failures,
-                self.served_trial_failures(provisioned_checkpoint.file_paths.clone())?,
-            ]
-            .concat()
+            [checkpoint_failures, self.served_trial_failures()?].concat()
         };
 
         Ok(checkpoint_failures)
@@ -215,11 +206,13 @@ impl<'models> ModelTrialPlan<'models> {
     }
 
     #[cfg(feature = "cuda")]
-    fn served_trial_failures(
-        &self,
-        checkpoint_file_paths: CheckpointFilePaths,
-    ) -> Result<Vec<FailedTrial>, ModelTrialsError> {
+    fn served_trial_failures(&self) -> Result<Vec<FailedTrial>, ModelTrialsError> {
         let served_model_id = self.served_model_id();
+        let started = Instant::now();
+        let served_process = ServedMistProcess::start(self.mist_binary, served_model_id)?;
+
+        println!("{served_model_id}: served in {:.2?}", started.elapsed());
+
         let runtime = Builder::new_multi_thread()
             .enable_all()
             .build()
@@ -228,23 +221,14 @@ impl<'models> ModelTrialPlan<'models> {
                 source,
             })?;
 
-        runtime.block_on(async {
-            let started = Instant::now();
-            let served_model = ServedModel::start(self.supported_model, checkpoint_file_paths)
-                .await
-                .map_err(|source| ModelTrialsError::ServedModelNotStarted {
-                    served_model_id,
-                    source: Box::new(source),
-                })?;
+        let failed_trials = runtime.block_on(async {
             let mut failed_trials = Vec::new();
-
-            println!("{served_model_id}: served in {:.2?}", started.elapsed());
 
             for &NamedTrial { trial_name, run } in &self.served_trials {
                 let started = Instant::now();
                 let outcome = match time::timeout(
                     TRIAL_TIME_LIMIT,
-                    AssertUnwindSafe(run(&served_model)).catch_unwind(),
+                    AssertUnwindSafe(run(&served_process)).catch_unwind(),
                 )
                 .await
                 {
@@ -260,14 +244,9 @@ impl<'models> ModelTrialPlan<'models> {
                 failed_trials.extend(self.reported_failure(trial_name, &outcome)?);
             }
 
-            served_model.shut_down().await.map_err(|source| {
-                ModelTrialsError::ServedModelNotShutDown {
-                    served_model_id,
-                    source: Box::new(source),
-                }
-            })?;
+            Ok::<Vec<FailedTrial>, ModelTrialsError>(failed_trials)
+        })?;
 
-            Ok(failed_trials)
-        })
+        served_process.interrupt().map(|()| failed_trials)
     }
 }

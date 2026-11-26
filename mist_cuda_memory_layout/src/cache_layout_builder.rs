@@ -111,7 +111,7 @@ impl CacheLayoutBuilder {
 
     fn kv_page_array(&mut self, unit: UnplacedArenaArray) -> ArenaArray {
         self.cache_cursor
-            .array_of_units(self.cache_capacity.kv_page_count, unit)
+            .placed_array(self.cache_capacity.kv_page_count, unit)
     }
 
     fn layer_regions<TUnits, TArrays>(
@@ -151,6 +151,6 @@ impl CacheLayoutBuilder {
 
     fn state_slot_array(&mut self, unit: UnplacedArenaArray) -> ArenaArray {
         self.cache_cursor
-            .array_of_units(self.cache_capacity.state_slot_count, unit)
+            .placed_array(self.cache_capacity.state_slot_count, unit)
     }
 }

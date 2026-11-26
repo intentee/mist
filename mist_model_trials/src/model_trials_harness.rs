@@ -1,9 +1,14 @@
+#[cfg(feature = "cuda")]
+use clap::Parser;
+
 use mist_supported_models::supported_models::SupportedModels;
 
 use crate::failed_trial::FailedTrial;
 use crate::fixture_trial::FixtureTrial;
 use crate::model_trial::ModelTrial;
 use crate::model_trial_plan::ModelTrialPlan;
+#[cfg(feature = "cuda")]
+use crate::model_trials_arguments::ModelTrialsArguments;
 use crate::model_trials_error::ModelTrialsError;
 use crate::named_trial::NamedTrial;
 
@@ -19,11 +24,21 @@ impl ModelTrialsHarness {
         &self,
         model_trials: impl IntoIterator<Item = &'trials ModelTrial>,
     ) -> Result<(), ModelTrialsError> {
+        #[cfg(feature = "cuda")]
+        let ModelTrialsArguments { mist_binary } =
+            ModelTrialsArguments::try_parse().map_err(ModelTrialsError::ArgumentsNotParsed)?;
         let mut plans = self
             .supported_models
             .models
             .iter()
-            .map(ModelTrialPlan::empty)
+            .map(|supported_model| ModelTrialPlan {
+                supported_model,
+                checkpoint_trials: Vec::new(),
+                #[cfg(feature = "cuda")]
+                served_trials: Vec::new(),
+                #[cfg(feature = "cuda")]
+                mist_binary: &mist_binary,
+            })
             .collect::<Vec<ModelTrialPlan>>();
 
         for ModelTrial {

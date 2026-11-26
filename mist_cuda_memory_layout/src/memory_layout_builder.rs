@@ -58,8 +58,8 @@ use crate::weight_upload::WeightUpload;
 use crate::weight_upload_source::WeightUploadSource;
 
 const FIXED_REGION_ALIGNMENT: usize = 256;
-const STORED_KV_CACHE_DTYPE: SafetensorsDtype = SafetensorsDtype::Bf16;
-const STORED_RECURRENT_STATE_DTYPE: SafetensorsDtype = SafetensorsDtype::F32;
+const KERNEL_KV_CACHE_DTYPE: SafetensorsDtype = SafetensorsDtype::Bf16;
+const KERNEL_RECURRENT_STATE_DTYPE: SafetensorsDtype = SafetensorsDtype::F32;
 
 pub struct MemoryLayoutBuilder {
     fixed_cursor: ArenaCursor,
@@ -381,14 +381,14 @@ impl MemoryLayoutBuilder {
     fn checked_cache_element_byte_count(
         &mut self,
         declared_dtype: SafetensorsDtype,
-        stored_dtype: SafetensorsDtype,
-        declared_dtype_unsupported: CudaMemoryLayoutError,
+        kernel_dtype: SafetensorsDtype,
+        unsupported_error: CudaMemoryLayoutError,
     ) -> usize {
-        if declared_dtype != stored_dtype {
-            self.fixed_cursor.reject(declared_dtype_unsupported);
+        if declared_dtype != kernel_dtype {
+            self.fixed_cursor.reject(unsupported_error);
         }
 
-        stored_dtype.element_byte_count()
+        kernel_dtype.element_byte_count()
     }
 
     fn delta_net_weight_regions(
@@ -540,18 +540,18 @@ impl MemoryLayoutBuilder {
         } = delta_net;
         let convolution_state_element_byte_count = self.checked_cache_element_byte_count(
             *convolution_state_dtype,
-            STORED_RECURRENT_STATE_DTYPE,
+            KERNEL_RECURRENT_STATE_DTYPE,
             CudaMemoryLayoutError::ConvolutionStateDtypeUnsupported {
                 declared_dtype: *convolution_state_dtype,
-                stored_dtype: STORED_RECURRENT_STATE_DTYPE,
+                kernel_dtype: KERNEL_RECURRENT_STATE_DTYPE,
             },
         );
         let delta_rule_state_element_byte_count = self.checked_cache_element_byte_count(
             *delta_rule_state_dtype,
-            STORED_RECURRENT_STATE_DTYPE,
+            KERNEL_RECURRENT_STATE_DTYPE,
             CudaMemoryLayoutError::DeltaRuleStateDtypeUnsupported {
                 declared_dtype: *delta_rule_state_dtype,
-                stored_dtype: STORED_RECURRENT_STATE_DTYPE,
+                kernel_dtype: KERNEL_RECURRENT_STATE_DTYPE,
             },
         );
         let widths = DeltaNetWidths {
@@ -644,10 +644,10 @@ impl MemoryLayoutBuilder {
     ) -> CudaKeyValueRegions<UnplacedArenaArray> {
         let element_byte_count = self.checked_cache_element_byte_count(
             kv_cache_dtype,
-            STORED_KV_CACHE_DTYPE,
+            KERNEL_KV_CACHE_DTYPE,
             CudaMemoryLayoutError::KvCacheDtypeUnsupported {
                 declared_dtype: kv_cache_dtype,
-                stored_dtype: STORED_KV_CACHE_DTYPE,
+                kernel_dtype: KERNEL_KV_CACHE_DTYPE,
             },
         );
         let unit = self.fixed_cursor.unplaced_array(

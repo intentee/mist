@@ -55,7 +55,7 @@ impl ReservedCudaBackend {
                             })
                     })
                     .and_then(|arena| {
-                        CudaMemoryLayout::of_fixed_part(
+                        CudaMemoryLayout::of_weights_and_workspace(
                             decoder_layout,
                             step_capacity,
                             TOKENS_PER_KV_PAGE,
@@ -72,7 +72,7 @@ impl ReservedCudaBackend {
                                         state_slot_count: u64::from(MAX_BATCH_ROWS.get()),
                                         memory_footprint: BackendMemoryFootprint {
                                             weights_and_workspace_bytes: fixed_layout
-                                                .fixed_byte_count,
+                                                .weights_and_workspace_bytes,
                                             graph_pool_bytes: GRAPH_POOL_BYTES,
                                             bytes_per_kv_page,
                                             bytes_per_state_slot: fixed_layout.bytes_per_state_slot,

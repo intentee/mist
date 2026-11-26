@@ -23,7 +23,7 @@ fn convolution_state_declared_in_a_dtype_the_kernels_do_not_store_is_rejected() 
     .unwrap();
 
     assert_eq!(
-        CudaMemoryLayout::of_fixed_part(
+        CudaMemoryLayout::of_weights_and_workspace(
             &decoder_layout,
             tiny_step_capacity(),
             tiny_tokens_per_kv_page(),
@@ -31,7 +31,7 @@ fn convolution_state_declared_in_a_dtype_the_kernels_do_not_store_is_rejected() 
         ),
         Err(CudaMemoryLayoutError::ConvolutionStateDtypeUnsupported {
             declared_dtype: SafetensorsDtype::Bf16,
-            stored_dtype: SafetensorsDtype::F32,
+            kernel_dtype: SafetensorsDtype::F32,
         })
     );
 }

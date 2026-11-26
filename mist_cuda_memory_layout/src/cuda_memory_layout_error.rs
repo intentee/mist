@@ -9,29 +9,29 @@ pub enum CudaMemoryLayoutError {
     #[error(
         "the architecture declares {} convolution states, but the CUDA kernels store them as {}",
         declared_dtype.tag(),
-        stored_dtype.tag()
+        kernel_dtype.tag()
     )]
     ConvolutionStateDtypeUnsupported {
         declared_dtype: SafetensorsDtype,
-        stored_dtype: SafetensorsDtype,
+        kernel_dtype: SafetensorsDtype,
     },
     #[error(
         "the architecture declares {} delta-rule states, but the CUDA kernels store them as {}",
         declared_dtype.tag(),
-        stored_dtype.tag()
+        kernel_dtype.tag()
     )]
     DeltaRuleStateDtypeUnsupported {
         declared_dtype: SafetensorsDtype,
-        stored_dtype: SafetensorsDtype,
+        kernel_dtype: SafetensorsDtype,
     },
     #[error(
         "the architecture declares a {} KV cache, but the CUDA kernels store keys and values as {}",
         declared_dtype.tag(),
-        stored_dtype.tag()
+        kernel_dtype.tag()
     )]
     KvCacheDtypeUnsupported {
         declared_dtype: SafetensorsDtype,
-        stored_dtype: SafetensorsDtype,
+        kernel_dtype: SafetensorsDtype,
     },
     #[error(
         "the query-key-value projection {tensor_name} has {output_width} output rows, not the {query_key_value_width} its heads need"

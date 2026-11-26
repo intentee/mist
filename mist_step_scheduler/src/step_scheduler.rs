@@ -1,7 +1,7 @@
 use std::num::NonZeroU64;
 use std::num::NonZeroUsize;
 
-use crate::decode_token_allocation::DecodeTokenAllocation;
+use crate::decode_pass_share::DecodePassShare;
 use crate::sequence_token_counts::SequenceTokenCounts;
 use crate::step_scheduler_error::StepSchedulerError;
 
@@ -48,28 +48,26 @@ impl StepScheduler {
 
             token_count
         };
-        let decode_token_allocations: Vec<DecodeTokenAllocation> = sequences_in_arrival_order
+        let decode_pass_shares: Vec<DecodePassShare> = sequences_in_arrival_order
             .iter()
             .map(|sequence| {
                 if sequence.is_decoding() {
-                    DecodeTokenAllocation::Decoding {
+                    DecodePassShare::Decoding {
                         token_count: allocate(sequence),
                     }
                 } else {
-                    DecodeTokenAllocation::Prefilling
+                    DecodePassShare::Prefilling
                 }
             })
             .collect();
 
         sequences_in_arrival_order
             .iter()
-            .zip(decode_token_allocations)
-            .map(
-                |(sequence, decode_token_allocation)| match decode_token_allocation {
-                    DecodeTokenAllocation::Decoding { token_count } => token_count,
-                    DecodeTokenAllocation::Prefilling => allocate(sequence),
-                },
-            )
+            .zip(decode_pass_shares)
+            .map(|(sequence, decode_pass_share)| match decode_pass_share {
+                DecodePassShare::Decoding { token_count } => token_count,
+                DecodePassShare::Prefilling => allocate(sequence),
+            })
             .collect()
     }
 }

@@ -19,20 +19,6 @@ impl ArenaCursor {
         }
     }
 
-    pub fn array_of_units(
-        &mut self,
-        unit_count: u32,
-        UnplacedArenaArray {
-            unit_byte_count,
-            element_byte_count,
-        }: UnplacedArenaArray,
-    ) -> ArenaArray {
-        ArenaArray {
-            region: self.region_of_elements(&[unit_count], unit_byte_count, element_byte_count),
-            unit_byte_count,
-        }
-    }
-
     pub fn checked_byte_count(&mut self, byte_count: Option<u64>) -> u64 {
         byte_count.unwrap_or_else(|| {
             self.reject(CudaMemoryLayoutError::ArenaByteCountOverflow);
@@ -54,6 +40,20 @@ impl ArenaCursor {
     /// Returns the first [`CudaMemoryLayoutError`] met while laying out regions.
     pub fn end_device_pointer(self) -> Result<u64, CudaMemoryLayoutError> {
         self.next_device_pointer
+    }
+
+    pub fn placed_array(
+        &mut self,
+        unit_count: u32,
+        UnplacedArenaArray {
+            unit_byte_count,
+            element_byte_count,
+        }: UnplacedArenaArray,
+    ) -> ArenaArray {
+        ArenaArray {
+            region: self.region_of_elements(&[unit_count], unit_byte_count, element_byte_count),
+            unit_byte_count,
+        }
     }
 
     pub fn region_of_elements(

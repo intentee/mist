@@ -4,8 +4,6 @@ use std::time::Duration;
 use thiserror::Error;
 
 use mist_checkpoint_file_paths::checkpoint_file_paths_error::CheckpointFilePathsError;
-#[cfg(feature = "cuda")]
-use mist_cuda_model_server_tests::served_model_error::ServedModelError;
 use mist_huggingface_download::huggingface_download_error::HuggingFaceDownloadError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
 use mist_tokenizer_json::tokenizer_json_error::TokenizerJsonError;
@@ -33,19 +31,68 @@ pub enum ModelTrialsError {
         source: io::Error,
     },
     #[cfg(feature = "cuda")]
-    #[error("{served_model_id} cannot be served for its trials")]
-    ServedModelNotStarted {
+    #[error("the arguments of the model trials cannot be parsed")]
+    ArgumentsNotParsed(#[source] clap::Error),
+    #[cfg(feature = "cuda")]
+    #[error("no local address can be reserved to serve {served_model_id} at")]
+    ServingAddressNotReserved {
         served_model_id: &'static str,
         #[source]
-        source: Box<ServedModelError>,
+        source: io::Error,
     },
     #[cfg(feature = "cuda")]
-    #[error("{served_model_id} did not shut down cleanly after its trials")]
-    ServedModelNotShutDown {
+    #[error("the interrupt of the mist serve process of {served_model_id} cannot be sent")]
+    ServingProcessNotInterrupted {
         served_model_id: &'static str,
         #[source]
-        source: Box<ServedModelError>,
+        source: io::Error,
     },
+    #[cfg(feature = "cuda")]
+    #[error(
+        "kill refused to interrupt the mist serve process of {served_model_id}: {interrupt_status}"
+    )]
+    ServingInterruptRefused {
+        served_model_id: &'static str,
+        interrupt_status: std::process::ExitStatus,
+    },
+    #[cfg(feature = "cuda")]
+    #[error("the announcement of the mist serve process of {served_model_id} cannot be read")]
+    ServingAnnouncementNotRead {
+        served_model_id: &'static str,
+        #[source]
+        source: io::Error,
+    },
+    #[cfg(feature = "cuda")]
+    #[error(
+        "the mist serve process of {served_model_id} announced {announcement:?} instead of serving it"
+    )]
+    ServingNotAnnounced {
+        served_model_id: &'static str,
+        announcement: String,
+    },
+    #[cfg(feature = "cuda")]
+    #[error("the mist serve process of {served_model_id} exited with {exit_status}")]
+    ServingProcessFailed {
+        served_model_id: &'static str,
+        exit_status: std::process::ExitStatus,
+    },
+    #[cfg(feature = "cuda")]
+    #[error("the mist serve process of {served_model_id} cannot be spawned")]
+    ServingProcessNotSpawned {
+        served_model_id: &'static str,
+        #[source]
+        source: io::Error,
+    },
+    #[cfg(feature = "cuda")]
+    #[error("the mist serve process of {served_model_id} cannot be stopped")]
+    ServingProcessNotStopped {
+        served_model_id: &'static str,
+        #[source]
+        source: io::Error,
+    },
+    #[cfg(feature = "cuda")]
+    #[error("the mist serve process of {served_model_id} has no standard output to announce on")]
+    ServingProcessWithoutOutput { served_model_id: &'static str },
     #[error("supported model {served_model_id} has no checkpoint trial")]
     SupportedModelWithoutCheckpointTrial { served_model_id: &'static str },
     #[cfg(feature = "cuda")]

@@ -72,7 +72,7 @@ impl CudaBackend {
                     ..
                 } = reserved_backend;
                 fixed_layout
-                    .with_caches(CudaCacheCapacity {
+                    .place_caches(CudaCacheCapacity {
                         kv_page_count: limits.kv_page_count,
                         state_slot_count: limits.state_slot_count.get(),
                     })

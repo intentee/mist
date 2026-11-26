@@ -67,7 +67,7 @@ where
                 .into_iter()
                 .map(|completed_text| DecodedToken::Text { completed_text })
                 .collect()),
-            ValidationOutcome::NotValidated => self.decoded_tokens(
+            ValidationOutcome::NotRequested => self.decoded_tokens(
                 generated_tokens,
                 finish_reason,
                 IncrementalTextDecoder::push_token_id,
@@ -143,7 +143,7 @@ where
             OutputValidation::JsonSchema { .. } => {
                 Err(GenerationGatewayError::JsonSchemaOutputNotStreamable)
             }
-            OutputValidation::Unvalidated => self.submit(generation_request).await,
+            OutputValidation::NotRequested => self.submit(generation_request).await,
         }
     }
 
@@ -207,7 +207,7 @@ where
             OutputFormat::Constrained {
                 output_grammar: OutputGrammar::Lark { .. } | OutputGrammar::RegularExpression { .. },
             }
-            | OutputFormat::Unconstrained => OutputValidation::Unvalidated,
+            | OutputFormat::Unconstrained => OutputValidation::NotRequested,
         };
         let output_constraint = match output_format {
             OutputFormat::Constrained { output_grammar } => OutputConstraint::Constrained {
@@ -275,7 +275,7 @@ where
                         .map_err(GenerationGatewayError::OutputViolatesJsonSchema)
                         .map(|()| ValidationOutcome::JsonSchemaValidated { text_pieces })
                 }),
-            OutputValidation::Unvalidated => Ok(ValidationOutcome::NotValidated),
+            OutputValidation::NotRequested => Ok(ValidationOutcome::NotRequested),
         }
     }
 

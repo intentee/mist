@@ -16,6 +16,7 @@ path = "trials/main.rs"
 
 [features]
 cuda = [
+  "dep:clap",
   "dep:futures-util",
   "dep:mist_cuda_model_server_tests",
   "dep:mist_http_test_client",
@@ -24,6 +25,7 @@ cuda = [
 ]
 
 [dependencies]
+clap = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true, features = ["std"] }
 inventory = { workspace = true }
 mist = { workspace = true }

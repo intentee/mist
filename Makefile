@@ -26,7 +26,7 @@ coverage:
 coverage.cuda:
 	cargo llvm-cov clean --workspace
 	cargo llvm-cov nextest --no-report --workspace --features cuda --lib --bins --tests --examples
-	cargo llvm-cov run --no-report --package mist_model_trials --bin model_trials --features cuda
+	cargo llvm-cov run --no-report --package mist_model_trials --bin model_trials --features cuda -- --mist-binary "$(CURDIR)/target/llvm-cov-target/debug/mist"
 	cargo llvm-cov report --json --include-build-script --output-path target/llvm-cov-cuda.json
 	cargo llvm-cov report --include-build-script
 	$(HEISENBERG) coverage-check --configuration cuda $(HEISENBERG_WORKSPACE_ARGUMENTS) --coverage-export "$(CURDIR)/target/llvm-cov-cuda.json"
@@ -61,4 +61,5 @@ test.models:
 
 .PHONY: test.models.cuda
 test.models.cuda:
-	cargo run --package mist_model_trials --bin model_trials --features cuda
+	cargo build --package mist --bin mist --features cuda
+	cargo run --package mist_model_trials --bin model_trials --features cuda -- --mist-binary "$(CURDIR)/target/debug/mist"

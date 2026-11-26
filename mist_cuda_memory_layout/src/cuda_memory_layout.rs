@@ -34,7 +34,7 @@ pub struct CudaMemoryLayout<TCacheArray = ArenaArray> {
     pub lm_head: CudaLmHeadRegion,
     pub weight_uploads: Vec<WeightUpload>,
     pub workspace: CudaStepWorkspaceRegions,
-    pub fixed_byte_count: u64,
+    pub weights_and_workspace_bytes: u64,
     pub bytes_per_kv_page: u64,
     pub bytes_per_state_slot: u64,
     pub end_device_pointer: u64,
@@ -44,7 +44,7 @@ impl CudaMemoryLayout<UnplacedArenaArray> {
     /// # Errors
     ///
     /// Returns the [`CudaMemoryLayoutError`] of a decoder whose widths disagree with its heads, or whose regions overflow.
-    pub fn of_fixed_part(
+    pub fn of_weights_and_workspace(
         decoder_layout: &DecoderLayout,
         step_capacity: CudaStepCapacity,
         tokens_per_kv_page: NonZeroU32,
@@ -84,7 +84,8 @@ impl CudaMemoryLayout<UnplacedArenaArray> {
                 lm_head: lm_head_region,
                 weight_uploads,
                 workspace,
-                fixed_byte_count: fixed_end_device_pointer.saturating_sub(base_device_pointer),
+                weights_and_workspace_bytes: fixed_end_device_pointer
+                    .saturating_sub(base_device_pointer),
                 bytes_per_kv_page,
                 bytes_per_state_slot,
                 end_device_pointer: fixed_end_device_pointer,
@@ -95,7 +96,7 @@ impl CudaMemoryLayout<UnplacedArenaArray> {
     /// # Errors
     ///
     /// Returns the [`CudaMemoryLayoutError`] of caches whose regions overflow.
-    pub fn with_caches(
+    pub fn place_caches(
         self,
         cache_capacity: CudaCacheCapacity,
     ) -> Result<CudaMemoryLayout, CudaMemoryLayoutError> {
@@ -107,7 +108,7 @@ impl CudaMemoryLayout<UnplacedArenaArray> {
             lm_head,
             weight_uploads,
             workspace,
-            fixed_byte_count,
+            weights_and_workspace_bytes,
             bytes_per_kv_page,
             bytes_per_state_slot,
             end_device_pointer,
@@ -125,7 +126,7 @@ impl CudaMemoryLayout<UnplacedArenaArray> {
                 lm_head,
                 weight_uploads,
                 workspace,
-                fixed_byte_count,
+                weights_and_workspace_bytes,
                 bytes_per_kv_page,
                 bytes_per_state_slot,
                 end_device_pointer,
@@ -144,13 +145,13 @@ impl CudaMemoryLayout {
         cache_capacity: CudaCacheCapacity,
         base_device_pointer: u64,
     ) -> Result<Self, CudaMemoryLayoutError> {
-        CudaMemoryLayout::of_fixed_part(
+        CudaMemoryLayout::of_weights_and_workspace(
             decoder_layout,
             step_capacity,
             tokens_per_kv_page,
             base_device_pointer,
         )
-        .and_then(|fixed_layout| fixed_layout.with_caches(cache_capacity))
+        .and_then(|fixed_layout| fixed_layout.place_caches(cache_capacity))
     }
 
     #[must_use]

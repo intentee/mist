@@ -6,7 +6,8 @@ use futures_util::TryFutureExt;
 use futures_util::future;
 use tokio::net::TcpListener;
 use tokio::runtime::Builder;
-use tokio::signal;
+use tokio::signal::unix;
+use tokio::signal::unix::SignalKind;
 
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
@@ -79,25 +80,29 @@ impl MistServe<'_> {
                 .map_err(MistCommandError::ListenerNotBound)
                 .and_then(|listener| {
                     future::ready(
-                        listener
-                            .local_addr()
-                            .and_then(|local_address| {
-                                writeln!(
-                                    io::stdout(),
-                                    "mist serves {} at {local_address}",
-                                    supported_model.variant().served_model_id()
-                                )
-                            })
-                            .map(|()| listener)
-                            .map_err(MistCommandError::ListeningAddressNotReported),
+                        unix::signal(SignalKind::interrupt())
+                            .map_err(MistCommandError::InterruptsNotObserved)
+                            .and_then(|interrupts| {
+                                listener
+                                    .local_addr()
+                                    .and_then(|local_address| {
+                                        writeln!(
+                                            io::stdout(),
+                                            "mist serves {} at {local_address}",
+                                            supported_model.variant().served_model_id()
+                                        )
+                                    })
+                                    .map_err(MistCommandError::ListeningAddressNotReported)
+                                    .map(|()| interrupts)
+                            }),
                     )
-                })
-                .and_then(|listener| {
-                    mist_server
-                        .serve(listener, async {
-                            drop(signal::ctrl_c().await);
-                        })
-                        .map_err(MistCommandError::ServingFailed)
+                    .and_then(|mut interrupts| {
+                        mist_server
+                            .serve(listener, async move {
+                                interrupts.recv().await;
+                            })
+                            .map_err(MistCommandError::ServingFailed)
+                    })
                 })
                 .and_then(|backend| {
                     future::ready(

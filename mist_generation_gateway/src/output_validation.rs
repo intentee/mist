@@ -4,5 +4,5 @@ pub enum OutputValidation {
     JsonSchema {
         validator: JsonSchemaOutputValidator,
     },
-    Unvalidated,
+    NotRequested,
 }
