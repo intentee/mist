@@ -40,6 +40,8 @@ pub enum InferenceEngineError<TBackendError> {
         token_id: u32,
         embedding_row_count: u32,
     },
+    #[error("the prompt token id {token_id} is logit padding the vocabulary assigns no token to")]
+    PromptTokenIdUnassigned { token_id: u32 },
     #[error("the KV pages of one state snapshot do not fit in memory-sized integers")]
     KvPagesPerStateSnapshotExceedsUsize(#[source] TryFromIntError),
     #[error("a sequence position does not fit the backend's 32-bit positions")]

@@ -9,11 +9,11 @@ use mist_incremental_text_decoder::incremental_text_decoder_error::IncrementalTe
 use mist_inference_engine::finish_reason::FinishReason;
 use mist_inference_engine::generated_token::GeneratedToken;
 use mist_inference_engine::generation_request::GenerationRequest;
+use mist_inference_engine::inference_engine_error::InferenceEngineError;
 use mist_inference_engine::output_constraint::OutputConstraint;
 use mist_inference_engine::token_generation::TokenGeneration;
 use mist_output_validator_json_schema::json_schema_output_validator::JsonSchemaOutputValidator;
 use mist_token_byte_table::token_byte_table::TokenByteTable;
-use mist_token_byte_table::token_bytes::TokenBytes;
 use mist_token_constraint::output_grammar::OutputGrammar;
 use mist_token_constraint::token_constraint::TokenConstraint;
 use mist_token_constraint::token_constraint_compiler::TokenConstraintCompiler;
@@ -188,8 +188,6 @@ where
         }: GenerationSpecification,
     ) -> Result<PreparedGeneration<TCompiler::TokenConstraint>, GatewayError<TBackend, TCompiler>>
     {
-        self.validate_prompt_token_ids(&prompt_token_ids)?;
-
         let sampler: Box<dyn TokenSampler + Send> = match token_sampling {
             TokenSampling::Greedy => Box::new(GreedySampler),
             TokenSampling::TopKTopP { parameters } => Box::new(
@@ -247,6 +245,18 @@ where
                 text_decoder: IncrementalTextDecoder::new(Arc::clone(&self.token_byte_table)),
             })
             .map_err(|engine_client_error| match engine_client_error {
+                EngineClientError::SubmissionRejected(
+                    InferenceEngineError::PromptTokenIdOutsideEmbedding {
+                        token_id,
+                        embedding_row_count,
+                    },
+                ) => GenerationGatewayError::PromptTokenIdOutsideEmbedding {
+                    token_id,
+                    embedding_row_count,
+                },
+                EngineClientError::SubmissionRejected(
+                    InferenceEngineError::PromptTokenIdUnassigned { token_id },
+                ) => GenerationGatewayError::PromptTokenIdUnassigned { token_id },
                 EngineClientError::SubmissionRejected(inference_engine_error) => {
                     GenerationGatewayError::SubmissionRejected(inference_engine_error)
                 }
@@ -277,22 +287,5 @@ where
                 }),
             OutputValidation::NotRequested => Ok(ValidationOutcome::NotRequested),
         }
-    }
-
-    fn validate_prompt_token_ids(
-        &self,
-        prompt_token_ids: &[u32],
-    ) -> Result<(), GatewayError<TBackend, TCompiler>> {
-        prompt_token_ids.iter().try_for_each(|&token_id| {
-            self.token_byte_table
-                .token_bytes(token_id)
-                .map_err(GenerationGatewayError::PromptTokenIdOutsideTokenByteTable)
-                .and_then(|token_bytes| match token_bytes {
-                    TokenBytes::Control { .. } | TokenBytes::Text { .. } => Ok(()),
-                    TokenBytes::Unassigned => {
-                        Err(GenerationGatewayError::PromptTokenIdUnassigned { token_id })
-                    }
-                })
-        })
     }
 }

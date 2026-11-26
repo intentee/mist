@@ -181,11 +181,6 @@ pub enum CudaBackendError {
         token_count: usize,
         token_budget: usize,
     },
-    #[error("the token id {token_id} is outside the {embedding_row_count} embedding rows")]
-    TokenIdOutsideEmbedding {
-        token_id: u32,
-        embedding_row_count: u32,
-    },
     #[error(
         "a position of state slot {state_slot} past {first_new_token_position} does not fit 32 bits"
     )]

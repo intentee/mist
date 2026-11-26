@@ -7,7 +7,6 @@ use mist_incremental_text_decoder::incremental_text_decoder_error::IncrementalTe
 use mist_inference_engine::generation_failure::GenerationFailure;
 use mist_inference_engine::inference_engine_error::InferenceEngineError;
 use mist_output_validator_json_schema::json_schema_output_validator_error::JsonSchemaOutputValidatorError;
-use mist_token_byte_table::token_byte_table_error::TokenByteTableError;
 use mist_token_sampler_top_k_top_p::top_k_top_p_sampler_error::TopKTopPSamplerError;
 
 #[derive(Debug, Error)]
@@ -33,8 +32,13 @@ pub enum GenerationGatewayError<TBackend: Backend<Error: 'static>, TCompilerErro
     OutputNotDecodable(#[source] IncrementalTextDecoderError),
     #[error("the generated output violates its JSON Schema")]
     OutputViolatesJsonSchema(#[source] JsonSchemaOutputValidatorError),
-    #[error("a prompt token id is outside the token byte table")]
-    PromptTokenIdOutsideTokenByteTable(#[source] TokenByteTableError),
+    #[error(
+        "the prompt token id {token_id} is outside the {embedding_row_count} embedding rows of the model"
+    )]
+    PromptTokenIdOutsideEmbedding {
+        token_id: u32,
+        embedding_row_count: u32,
+    },
     #[error("the prompt token id {token_id} is logit padding without a token")]
     PromptTokenIdUnassigned { token_id: u32 },
     #[error("the sampling parameters define no distribution")]
@@ -57,7 +61,7 @@ impl<TBackend: Backend<Error: 'static>, TCompilerError, TConstraintError>
             Self::OutputGrammarNotCompilable(_) => "output_grammar_not_compilable",
             Self::OutputNotDecodable(_) => "output_not_decodable",
             Self::OutputViolatesJsonSchema(_) => "output_violates_json_schema",
-            Self::PromptTokenIdOutsideTokenByteTable(_) => {
+            Self::PromptTokenIdOutsideEmbedding { .. } => {
                 "prompt_token_id_outside_token_byte_table"
             }
             Self::PromptTokenIdUnassigned { .. } => "prompt_token_id_unassigned",
@@ -78,7 +82,7 @@ impl<TBackend: Backend<Error: 'static>, TCompilerError, TConstraintError>
             | Self::JsonSchemaOutputNotStreamable
             | Self::JsonSchemaValidatorNotCompilable(_)
             | Self::OutputGrammarNotCompilable(_)
-            | Self::PromptTokenIdOutsideTokenByteTable(_)
+            | Self::PromptTokenIdOutsideEmbedding { .. }
             | Self::PromptTokenIdUnassigned { .. }
             | Self::SamplingParametersRejected(_) => StatusCode::BAD_REQUEST,
             Self::OutputNotDecodable(_) | Self::OutputViolatesJsonSchema(_) => {

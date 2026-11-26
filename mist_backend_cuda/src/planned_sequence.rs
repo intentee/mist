@@ -231,28 +231,18 @@ impl<'step> PlannedSequence<'step> {
             ..
         }: &ScheduledSequence,
         &StepLimits {
-            tokens_per_kv_page,
-            embedding_row_count,
-            ..
+            tokens_per_kv_page, ..
         }: &StepLimits,
     ) -> Result<Vec<SegmentToken>, CudaBackendError> {
         new_token_ids
             .iter()
             .zip(0_u32..)
             .map(|(&token_id, new_token_offset)| {
-                (token_id < embedding_row_count)
-                    .then_some(())
-                    .ok_or(CudaBackendError::TokenIdOutsideEmbedding {
-                        token_id,
-                        embedding_row_count,
-                    })
-                    .and_then(|()| {
-                        first_new_token_position
-                            .checked_add(new_token_offset)
-                            .ok_or(CudaBackendError::TokenPositionExceedsU32 {
-                                state_slot: *state_slot,
-                                first_new_token_position: *first_new_token_position,
-                            })
+                first_new_token_position
+                    .checked_add(new_token_offset)
+                    .ok_or(CudaBackendError::TokenPositionExceedsU32 {
+                        state_slot: *state_slot,
+                        first_new_token_position: *first_new_token_position,
                     })
                     .and_then(|position| {
                         usize::try_from(position / tokens_per_kv_page)

@@ -211,7 +211,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             Self::validate_decision_row(row_index, row)?;
         }
 
-        self.ensure_token_ids_in_embedding(shared_prefix_token_ids.iter().chain(
+        self.ensure_token_ids_in_vocabulary(shared_prefix_token_ids.iter().chain(
             iter::once(first_row).chain(later_rows).flat_map(
                 |DecisionRow {
                      suffix_token_ids: token_ids,
@@ -266,7 +266,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             return Err(InferenceEngineError::EmptyPrompt);
         }
 
-        self.ensure_token_ids_in_embedding(&request.prompt_token_ids)?;
+        self.ensure_token_ids_in_vocabulary(&request.prompt_token_ids)?;
 
         let generation_id = GenerationId {
             arrival_index: self.next_arrival_index,
@@ -374,21 +374,24 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         events
     }
 
-    fn ensure_token_ids_in_embedding<'token>(
+    fn ensure_token_ids_in_vocabulary<'token>(
         &self,
         token_ids: impl IntoIterator<Item = &'token u32>,
     ) -> Result<(), InferenceEngineError<TBackend::Error>> {
         let embedding_row_count = self.backend.embedding_row_count();
 
-        token_ids
-            .into_iter()
-            .find(|token_id| **token_id >= embedding_row_count)
-            .map_or(Ok(()), |&token_id| {
+        token_ids.into_iter().try_for_each(|&token_id| {
+            if token_id >= embedding_row_count {
                 Err(InferenceEngineError::PromptTokenIdOutsideEmbedding {
                     token_id,
                     embedding_row_count,
                 })
-            })
+            } else if self.vocabulary_token_ids.contains(token_id) {
+                Ok(())
+            } else {
+                Err(InferenceEngineError::PromptTokenIdUnassigned { token_id })
+            }
+        })
     }
 
     fn validate_decision_row(
@@ -819,6 +822,21 @@ mod tests {
                 token_id: 32,
                 embedding_row_count: 32
             })
+        ));
+    }
+
+    #[test]
+    fn prompt_token_the_vocabulary_does_not_assign_is_rejected() {
+        let mut engine = engine_restricted_to(
+            Qwen3_5ReferenceModel::load_tiny_synthetic_shard().unwrap(),
+            AllowedTokenIdSet {
+                bit_words: vec![u32::MAX ^ 1_u32.checked_shl(7).unwrap()],
+            },
+        );
+
+        assert!(matches!(
+            engine.submit_generation(greedy_request(vec![1, 7], 1, BTreeSet::new())),
+            Err(InferenceEngineError::PromptTokenIdUnassigned { token_id: 7 })
         ));
     }
 
