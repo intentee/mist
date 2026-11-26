@@ -17,7 +17,7 @@ async fn submitted_generation_streams_its_tokens_until_its_outcome() {
         .unwrap();
     let mut generated_token_count = 0;
 
-    while generation_receiver.generated_tokens.recv().await.is_some() {
+    while generation_receiver.token_generations.recv().await.is_some() {
         generated_token_count += 1;
     }
 

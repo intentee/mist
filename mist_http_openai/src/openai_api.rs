@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::collections::VecDeque;
 use std::future::Future;
+use std::mem;
 use std::slice;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -148,7 +149,7 @@ where
         chat_output_piece: ChatOutputPiece,
         generated_token: &GeneratedToken,
         log_probability_request: LogProbabilityRequest,
-        tool_call_stream: &mut ToolCallStream<TCompiler::TokenConstraint>,
+        tool_call_stream: &mut ToolCallStream,
         generation_id_text: &str,
     ) -> Result<Option<OpenAiChatChunkChoice>, ApiError<TBackend, TCompiler, TRenderer>> {
         match chat_output_piece {
@@ -214,7 +215,7 @@ where
         &self,
         mut generation_stream: GenerationStream<ConstraintError<TCompiler>>,
         mut chat_output_splitter: ChatOutputSplitter,
-        mut tool_call_stream: ToolCallStream<TCompiler::TokenConstraint>,
+        mut tool_call_stream: ToolCallStream,
         created: u64,
         log_probability_request: LogProbabilityRequest,
         event_sender: &EventSender,
@@ -252,13 +253,13 @@ where
                     |StreamedToken {
                          generated_token,
                          decoded_token,
+                         completed_grammar_captures,
                      }| {
-                        Self::replay_streamed_token(&mut tool_call_stream, generated_token.token_id)
-                            .and_then(|()| {
-                                chat_output_splitter
-                                    .push(decoded_token)
-                                    .map_err(OpenAiApiError::ChatOutputNotSplittable)
-                            })
+                        tool_call_stream.collect(completed_grammar_captures);
+
+                        chat_output_splitter
+                            .push(decoded_token)
+                            .map_err(OpenAiApiError::ChatOutputNotSplittable)
                             .and_then(|chat_output_piece| {
                                 self.chat_chunk_choice(
                                     chat_output_piece,
@@ -475,6 +476,7 @@ where
                     |StreamedToken {
                          generated_token,
                          decoded_token,
+                         ..
                      }| {
                         Self::completion_text_piece(decoded_token).map(|text_piece| {
                             let logprobs = OpenAiCompletionLogProbabilities::if_requested(
@@ -852,18 +854,6 @@ where
             })
     }
 
-    fn replay_streamed_token(
-        tool_call_stream: &mut ToolCallStream<TCompiler::TokenConstraint>,
-        token_id: u32,
-    ) -> Result<(), ApiError<TBackend, TCompiler, TRenderer>> {
-        match tool_call_stream {
-            ToolCallStream::Disabled => Ok(()),
-            ToolCallStream::Enabled { grammar_replay, .. } => grammar_replay
-                .push_token_id(token_id)
-                .map_err(OpenAiApiError::Generation),
-        }
-    }
-
     fn split_chat_output(
         mut chat_output_splitter: ChatOutputSplitter,
         generated_tokens: &[GeneratedToken],
@@ -922,24 +912,22 @@ where
             .await
             .map_err(OpenAiApiError::Generation)
             .and_then(|generation_stream| {
-                openai_api
-                    .tool_call_stream(tool_calling)
-                    .and_then(|tool_call_stream| {
-                        Self::creation_time().map(|created| {
-                            Self::event_stream(|event_sender| async move {
-                                openai_api
-                                    .chat_events(
-                                        generation_stream,
-                                        chat_output_splitter,
-                                        tool_call_stream,
-                                        created,
-                                        log_probability_request,
-                                        &event_sender,
-                                    )
-                                    .await
-                            })
-                        })
+                let tool_call_stream = Self::tool_call_stream(tool_calling);
+
+                Self::creation_time().map(|created| {
+                    Self::event_stream(|event_sender| async move {
+                        openai_api
+                            .chat_events(
+                                generation_stream,
+                                chat_output_splitter,
+                                tool_call_stream,
+                                created,
+                                log_probability_request,
+                                &event_sender,
+                            )
+                            .await
                     })
+                })
             })
     }
 
@@ -971,25 +959,17 @@ where
     }
 
     fn streamed_tool_call_deltas(
-        tool_call_stream: &mut ToolCallStream<TCompiler::TokenConstraint>,
+        tool_call_stream: &mut ToolCallStream,
         generation_id_text: &str,
     ) -> Result<Vec<OpenAiToolCallDelta>, ApiError<TBackend, TCompiler, TRenderer>> {
         match tool_call_stream {
             ToolCallStream::Disabled => Err(OpenAiApiError::GeneratedToolCallWithoutDeclaredTools),
             ToolCallStream::Enabled {
                 declared_tools,
-                grammar_replay,
-                parsed_capture_count,
+                pending_grammar_captures,
                 emitted_tool_call_count,
             } => {
-                let grammar_captures = grammar_replay.token_constraint.captures();
-                let new_grammar_captures: Vec<GrammarCapture> = grammar_captures
-                    .iter()
-                    .skip(*parsed_capture_count)
-                    .cloned()
-                    .collect();
-
-                *parsed_capture_count = grammar_captures.len();
+                let new_grammar_captures = mem::take(pending_grammar_captures);
 
                 Self::parsed_tool_calls(declared_tools, &new_grammar_captures).map(|tool_calls| {
                     tool_calls
@@ -1041,23 +1021,14 @@ where
             .map_err(OpenAiApiError::LogProbabilityTokenIdOutsideTokenByteTable)
     }
 
-    fn tool_call_stream(
-        &self,
-        tool_calling: ToolCalling,
-    ) -> Result<ToolCallStream<TCompiler::TokenConstraint>, ApiError<TBackend, TCompiler, TRenderer>>
-    {
+    fn tool_call_stream(tool_calling: ToolCalling) -> ToolCallStream {
         match tool_calling {
-            ToolCalling::Disabled => Ok(ToolCallStream::Disabled),
-            ToolCalling::Enabled { declared_tools } => self
-                .generation_gateway
-                .grammar_replay(&declared_tools.tool_call_format.output_grammar)
-                .map(|grammar_replay| ToolCallStream::Enabled {
-                    declared_tools,
-                    grammar_replay,
-                    parsed_capture_count: 0,
-                    emitted_tool_call_count: 0,
-                })
-                .map_err(OpenAiApiError::Generation),
+            ToolCalling::Disabled => ToolCallStream::Disabled,
+            ToolCalling::Enabled { declared_tools } => ToolCallStream::Enabled {
+                declared_tools,
+                pending_grammar_captures: Vec::new(),
+                emitted_tool_call_count: 0,
+            },
         }
     }
 
@@ -1113,6 +1084,7 @@ where
         let CompletedGeneration {
             generation_id,
             generated_tokens,
+            grammar_captures,
             finish_reason,
         } = self
             .generation_gateway
@@ -1134,62 +1106,57 @@ where
                      content_tokens,
                      tool_call_count,
                  }| {
-                    self.whole_tool_calls(
-                        &tool_calling,
-                        tool_call_count,
-                        &generated_tokens,
-                        finish_reason,
-                    )
-                    .and_then(|tool_calls| {
-                        self.chat_log_probabilities(log_probability_request, &content_tokens)
-                            .and_then(|logprobs| {
-                                Self::creation_time().map(|created| {
-                                    let completion_token_count = generated_tokens.len();
-                                    let generated_tool_call_count = tool_calls.len();
+                    Self::whole_tool_calls(&tool_calling, tool_call_count, &grammar_captures)
+                        .and_then(|tool_calls| {
+                            self.chat_log_probabilities(log_probability_request, &content_tokens)
+                                .and_then(|logprobs| {
+                                    Self::creation_time().map(|created| {
+                                        let completion_token_count = generated_tokens.len();
+                                        let generated_tool_call_count = tool_calls.len();
 
-                                    Json(OpenAiChatCompletion {
-                                        id: format!("chatcmpl-{generation_id_text}"),
-                                        object: OpenAiObject::ChatCompletion,
-                                        created,
-                                        model: self.served_model_id.clone(),
-                                        choices: vec![OpenAiChatChoice {
-                                            index: 0,
-                                            message: OpenAiAssistantMessage {
-                                                role: OpenAiAssistantRole::Assistant,
-                                                content,
-                                                reasoning_content: match thinking_mode {
-                                                    ThinkingMode::Disabled => None,
-                                                    ThinkingMode::Enabled => Some(reasoning),
+                                        Json(OpenAiChatCompletion {
+                                            id: format!("chatcmpl-{generation_id_text}"),
+                                            object: OpenAiObject::ChatCompletion,
+                                            created,
+                                            model: self.served_model_id.clone(),
+                                            choices: vec![OpenAiChatChoice {
+                                                index: 0,
+                                                message: OpenAiAssistantMessage {
+                                                    role: OpenAiAssistantRole::Assistant,
+                                                    content,
+                                                    reasoning_content: match thinking_mode {
+                                                        ThinkingMode::Disabled => None,
+                                                        ThinkingMode::Enabled => Some(reasoning),
+                                                    },
+                                                    tool_calls: tool_calls
+                                                        .into_iter()
+                                                        .enumerate()
+                                                        .map(|(index, tool_call)| {
+                                                            Self::openai_tool_call(
+                                                                tool_call,
+                                                                &generation_id_text,
+                                                                index,
+                                                            )
+                                                        })
+                                                        .collect(),
                                                 },
-                                                tool_calls: tool_calls
-                                                    .into_iter()
-                                                    .enumerate()
-                                                    .map(|(index, tool_call)| {
-                                                        Self::openai_tool_call(
-                                                            tool_call,
-                                                            &generation_id_text,
-                                                            index,
-                                                        )
-                                                    })
-                                                    .collect(),
+                                                logprobs,
+                                                finish_reason: Self::chat_finish_reason(
+                                                    finish_reason,
+                                                    generated_tool_call_count,
+                                                ),
+                                            }],
+                                            usage: OpenAiTokenUsage {
+                                                prompt: prompt_token_count,
+                                                completion: completion_token_count,
+                                                total: prompt_token_count
+                                                    .saturating_add(completion_token_count),
                                             },
-                                            logprobs,
-                                            finish_reason: Self::chat_finish_reason(
-                                                finish_reason,
-                                                generated_tool_call_count,
-                                            ),
-                                        }],
-                                        usage: OpenAiTokenUsage {
-                                            prompt: prompt_token_count,
-                                            completion: completion_token_count,
-                                            total: prompt_token_count
-                                                .saturating_add(completion_token_count),
-                                        },
+                                        })
+                                        .into_response()
                                     })
-                                    .into_response()
                                 })
-                            })
-                    })
+                        })
                 },
             )
     }
@@ -1204,6 +1171,7 @@ where
             generation_id,
             generated_tokens,
             finish_reason,
+            ..
         } = self
             .generation_gateway
             .generate(specification)
@@ -1251,26 +1219,16 @@ where
     }
 
     fn whole_tool_calls(
-        &self,
         tool_calling: &ToolCalling,
         tool_call_count: usize,
-        generated_tokens: &[GeneratedToken],
-        finish_reason: FinishReason,
+        grammar_captures: &[GrammarCapture],
     ) -> Result<Vec<ToolCall>, ApiError<TBackend, TCompiler, TRenderer>> {
         match tool_calling {
             ToolCalling::Disabled if tool_call_count == 0 => Ok(Vec::new()),
             ToolCalling::Disabled => Err(OpenAiApiError::GeneratedToolCallWithoutDeclaredTools),
-            ToolCalling::Enabled { declared_tools } => self
-                .generation_gateway
-                .replay_grammar_captures(
-                    &declared_tools.tool_call_format.output_grammar,
-                    generated_tokens,
-                    finish_reason,
-                )
-                .map_err(OpenAiApiError::Generation)
-                .and_then(|grammar_captures| {
-                    Self::parsed_tool_calls(declared_tools, &grammar_captures)
-                }),
+            ToolCalling::Enabled { declared_tools } => {
+                Self::parsed_tool_calls(declared_tools, grammar_captures)
+            }
         }
     }
 }

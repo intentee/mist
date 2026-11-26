@@ -7,6 +7,7 @@ use mist_incremental_text_decoder::incremental_text_decoder::IncrementalTextDeco
 use mist_inference_engine::finish_reason::FinishReason;
 use mist_inference_engine::generated_token::GeneratedToken;
 use mist_inference_engine::generation_outcome::GenerationOutcome;
+use mist_inference_engine::token_generation::TokenGeneration;
 
 use crate::generation_gateway_error::GenerationGatewayError;
 use crate::streamed_token::StreamedToken;
@@ -63,23 +64,26 @@ impl<TTokenConstraintError: Error> GenerationStream<TTokenConstraintError> {
         let text_decoder = &mut self.text_decoder;
 
         self.generation_receiver
-            .generated_tokens
+            .token_generations
             .recv()
             .await
-            .filter(|GeneratedToken { token_id, .. }| !stop_token_ids.contains(token_id))
+            .filter(
+                |TokenGeneration {
+                     generated_token: GeneratedToken { token_id, .. },
+                     ..
+                 }| !stop_token_ids.contains(token_id),
+            )
             .map(
-                |GeneratedToken {
-                     token_id,
-                     log_probabilities,
+                |TokenGeneration {
+                     generated_token,
+                     completed_grammar_captures,
                  }| {
                     text_decoder
-                        .push_token_id(token_id)
+                        .push_token_id(generated_token.token_id)
                         .map(|decoded_token| StreamedToken {
-                            generated_token: GeneratedToken {
-                                token_id,
-                                log_probabilities,
-                            },
+                            generated_token,
                             decoded_token,
+                            completed_grammar_captures,
                         })
                         .map_err(GenerationGatewayError::OutputNotDecodable)
                 },

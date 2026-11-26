@@ -6,7 +6,7 @@ use crate::grammar_capture::GrammarCapture;
 pub trait TokenConstraint {
     type Error: Error;
 
-    fn captures(&self) -> Vec<GrammarCapture>;
+    fn captures_after(&self, captured_count: usize) -> Vec<GrammarCapture>;
 
     /// # Errors
     ///

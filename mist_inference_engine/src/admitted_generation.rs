@@ -30,6 +30,7 @@ use crate::resident_sequence_step::ResidentSequenceStep;
 use crate::sequence_advance::SequenceAdvance;
 use crate::sequence_step_commit::SequenceStepCommit;
 use crate::sequence_step_plan::SequenceStepPlan;
+use crate::token_generation::TokenGeneration;
 use crate::token_sampling_outcome::TokenSamplingOutcome;
 
 pub struct AdmittedGeneration<TTokenConstraint> {
@@ -43,6 +44,7 @@ pub struct AdmittedGeneration<TTokenConstraint> {
     output_constraint: OutputConstraint<TTokenConstraint>,
     log_probability_request: LogProbabilityRequest,
     vocabulary_token_ids: Arc<AllowedTokenIdSet>,
+    reported_grammar_capture_count: usize,
 }
 
 impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
@@ -70,6 +72,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             output_constraint,
             log_probability_request,
             vocabulary_token_ids,
+            reported_grammar_capture_count: 0,
         }
     }
 
@@ -110,19 +113,19 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
                 SequenceAdvance::Ended(self.resident_sequence.end())
             }
             TokenSamplingOutcome::Sampled {
-                generated_token:
-                    GeneratedToken {
-                        token_id,
-                        log_probabilities,
+                token_generation:
+                    token_generation @ TokenGeneration {
+                        generated_token: GeneratedToken { token_id, .. },
+                        ..
                     },
             } => {
                 self.known_token_ids.push(token_id);
+                self.reported_grammar_capture_count = self
+                    .reported_grammar_capture_count
+                    .saturating_add(token_generation.completed_grammar_captures.len());
                 events.push(EngineEvent::TokenGenerated {
                     generation_id,
-                    generated_token: GeneratedToken {
-                        token_id,
-                        log_probabilities,
-                    },
+                    token_generation,
                 });
 
                 match self.finish_reason(token_id) {
@@ -252,15 +255,22 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
                 {
                     token_constraint
                         .consume_token_id(generated_token.token_id)
-                        .map(|()| generated_token)
+                        .map(|()| TokenGeneration {
+                            generated_token,
+                            completed_grammar_captures: token_constraint
+                                .captures_after(self.reported_grammar_capture_count),
+                        })
                         .map_err(GenerationFailure::TokenConstraint)
                 }
                 OutputConstraint::Unconstrained | OutputConstraint::Constrained { .. } => {
-                    Ok(generated_token)
+                    Ok(TokenGeneration {
+                        generated_token,
+                        completed_grammar_captures: Vec::new(),
+                    })
                 }
             })
-            .map_or_else(TokenSamplingOutcome::Failed, |generated_token| {
-                TokenSamplingOutcome::Sampled { generated_token }
+            .map_or_else(TokenSamplingOutcome::Failed, |token_generation| {
+                TokenSamplingOutcome::Sampled { token_generation }
             })
     }
 }

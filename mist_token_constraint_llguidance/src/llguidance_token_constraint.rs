@@ -15,10 +15,11 @@ pub struct LlguidanceTokenConstraint {
 impl TokenConstraint for LlguidanceTokenConstraint {
     type Error = LlguidanceTokenConstraintError;
 
-    fn captures(&self) -> Vec<GrammarCapture> {
+    fn captures_after(&self, captured_count: usize) -> Vec<GrammarCapture> {
         self.matcher
             .captures()
             .iter()
+            .skip(captured_count)
             .map(|(name, value)| GrammarCapture {
                 name: name.clone(),
                 value: value.clone(),

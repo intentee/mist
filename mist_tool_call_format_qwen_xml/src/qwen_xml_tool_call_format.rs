@@ -236,7 +236,11 @@ mod tests {
 
         assert_eq!(
             grammar
-                .tool_calls(&constraint_after(&grammar, &token_ids).unwrap().captures())
+                .tool_calls(
+                    &constraint_after(&grammar, &token_ids)
+                        .unwrap()
+                        .captures_after(0)
+                )
                 .unwrap(),
             [ToolCall {
                 name: "get_weather".to_owned(),
@@ -261,7 +265,11 @@ mod tests {
 
         assert_eq!(
             grammar
-                .tool_calls(&constraint_after(&grammar, &token_ids).unwrap().captures())
+                .tool_calls(
+                    &constraint_after(&grammar, &token_ids)
+                        .unwrap()
+                        .captures_after(0)
+                )
                 .unwrap(),
             [ToolCall {
                 name: "get_weather".to_owned(),

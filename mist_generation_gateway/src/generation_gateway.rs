@@ -10,10 +10,10 @@ use mist_inference_engine::finish_reason::FinishReason;
 use mist_inference_engine::generated_token::GeneratedToken;
 use mist_inference_engine::generation_request::GenerationRequest;
 use mist_inference_engine::output_constraint::OutputConstraint;
+use mist_inference_engine::token_generation::TokenGeneration;
 use mist_output_validator_json_schema::json_schema_output_validator::JsonSchemaOutputValidator;
 use mist_token_byte_table::token_byte_table::TokenByteTable;
 use mist_token_byte_table::token_bytes::TokenBytes;
-use mist_token_constraint::grammar_capture::GrammarCapture;
 use mist_token_constraint::output_grammar::OutputGrammar;
 use mist_token_constraint::token_constraint::TokenConstraint;
 use mist_token_constraint::token_constraint_compiler::TokenConstraintCompiler;
@@ -25,7 +25,6 @@ use crate::completed_generation::CompletedGeneration;
 use crate::generation_gateway_error::GenerationGatewayError;
 use crate::generation_specification::GenerationSpecification;
 use crate::generation_stream::GenerationStream;
-use crate::grammar_replay::GrammarReplay;
 use crate::output_format::OutputFormat;
 use crate::output_validation::OutputValidation;
 use crate::prepared_generation::PreparedGeneration;
@@ -82,14 +81,19 @@ where
         let mut generation_stream = self.submit(generation_request).await?;
         let generation_id = generation_stream.generation_receiver.generation_id;
         let mut generated_tokens = Vec::new();
+        let mut grammar_captures = Vec::new();
 
-        while let Some(generated_token) = generation_stream
+        while let Some(TokenGeneration {
+            generated_token,
+            completed_grammar_captures,
+        }) = generation_stream
             .generation_receiver
-            .generated_tokens
+            .token_generations
             .recv()
             .await
         {
             generated_tokens.push(generated_token);
+            grammar_captures.extend(completed_grammar_captures);
         }
 
         generation_stream
@@ -100,40 +104,9 @@ where
                     .map(|()| CompletedGeneration {
                         generation_id,
                         generated_tokens,
+                        grammar_captures,
                         finish_reason,
                     })
-            })
-    }
-
-    /// # Errors
-    ///
-    /// Returns [`GenerationGatewayError::OutputGrammarNotCompilable`] when the grammar cannot be compiled into a token constraint.
-    pub fn grammar_replay(
-        &self,
-        output_grammar: &OutputGrammar,
-    ) -> Result<GrammarReplay<TCompiler::TokenConstraint>, GatewayError<TBackend, TCompiler>> {
-        self.token_constraint_compiler
-            .compile(output_grammar)
-            .map(|token_constraint| GrammarReplay { token_constraint })
-            .map_err(GenerationGatewayError::OutputGrammarNotCompilable)
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`GenerationGatewayError`] of a grammar that cannot be compiled, or that rejects the output it constrained.
-    pub fn replay_grammar_captures(
-        &self,
-        output_grammar: &OutputGrammar,
-        generated_tokens: &[GeneratedToken],
-        finish_reason: FinishReason,
-    ) -> Result<Vec<GrammarCapture>, GatewayError<TBackend, TCompiler>> {
-        self.grammar_replay(output_grammar)
-            .and_then(|mut grammar_replay| {
-                Self::output_tokens(generated_tokens, finish_reason)
-                    .try_for_each(|GeneratedToken { token_id, .. }| {
-                        grammar_replay.push_token_id(*token_id)
-                    })
-                    .map(|()| grammar_replay.token_constraint.captures())
             })
     }
 

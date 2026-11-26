@@ -463,6 +463,7 @@ mod tests {
     use crate::inference_engine_error::InferenceEngineError;
     use crate::log_probability_request::LogProbabilityRequest;
     use crate::output_constraint::OutputConstraint;
+    use crate::token_generation::TokenGeneration;
 
     fn engine(
         model: Qwen3_5ReferenceModel,
@@ -642,7 +643,11 @@ mod tests {
             .filter_map(|event| match event {
                 EngineEvent::TokenGenerated {
                     generation_id: event_generation_id,
-                    generated_token: GeneratedToken { token_id, .. },
+                    token_generation:
+                        TokenGeneration {
+                            generated_token: GeneratedToken { token_id, .. },
+                            ..
+                        },
                 } if *event_generation_id == generation_id => Some(*token_id),
                 _ => None,
             })
@@ -721,7 +726,11 @@ mod tests {
             events_until_generations_end(&mut engine, 1).as_slice(),
             [
                 EngineEvent::TokenGenerated {
-                    generated_token: GeneratedToken { token_id, .. },
+                    token_generation:
+                        TokenGeneration {
+                            generated_token: GeneratedToken { token_id, .. },
+                            ..
+                        },
                     ..
                 },
                 EngineEvent::Ended {
@@ -1177,10 +1186,16 @@ mod tests {
         assert!(matches!(
             events_until_generations_end(&mut engine, 1).first(),
             Some(EngineEvent::TokenGenerated {
-                generated_token: GeneratedToken {
-                    log_probabilities: GeneratedTokenLogProbabilities::Included { sampled, top },
-                    ..
-                },
+                token_generation:
+                    TokenGeneration {
+                        generated_token:
+                            GeneratedToken {
+                                log_probabilities:
+                                    GeneratedTokenLogProbabilities::Included { sampled, top },
+                                ..
+                            },
+                        ..
+                    },
                 ..
             }) if top.len() == 2 && top.first() == Some(sampled)
         ));

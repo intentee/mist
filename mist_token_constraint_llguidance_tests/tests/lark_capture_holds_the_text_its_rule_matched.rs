@@ -14,7 +14,7 @@ fn lark_capture_holds_the_text_its_rule_matched() {
             &[4, 3, 2, 5]
         )
         .unwrap()
-        .captures(),
+        .captures_after(0),
         [GrammarCapture {
             name: "letters".to_owned(),
             value: b"abc".to_vec()

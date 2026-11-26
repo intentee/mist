@@ -17,8 +17,6 @@ pub enum GenerationGatewayError<TBackend: Backend<Error: 'static>, TCompilerErro
     EngineStoppedDuringGeneration(#[source] RecvError),
     #[error("the engine stopped before it could take the request")]
     EngineStoppedBeforeSubmission(#[source] RecvError),
-    #[error("the grammar rejected a generated token while replaying the output")]
-    GeneratedTokenRejectedOnReplay(#[source] TConstraintError),
     #[error("the generation failed: {failure:?}")]
     GenerationFailed {
         failure: GenerationFailure<TConstraintError>,
@@ -53,7 +51,6 @@ impl<TBackend: Backend<Error: 'static>, TCompilerError, TConstraintError>
         match self {
             Self::EngineStoppedDuringGeneration(_) => "engine_stopped_during_generation",
             Self::EngineStoppedBeforeSubmission(_) => "engine_stopped_before_submission",
-            Self::GeneratedTokenRejectedOnReplay(_) => "generated_token_rejected_on_replay",
             Self::GenerationFailed { .. } => "generation_failed",
             Self::JsonSchemaOutputNotStreamable => "json_schema_output_not_streamable",
             Self::JsonSchemaValidatorNotCompilable(_) => "json_schema_validator_not_compilable",
@@ -90,9 +87,7 @@ impl<TBackend: Backend<Error: 'static>, TCompilerError, TConstraintError>
             Self::EngineStoppedDuringGeneration(_) | Self::EngineStoppedBeforeSubmission(_) => {
                 StatusCode::SERVICE_UNAVAILABLE
             }
-            Self::GeneratedTokenRejectedOnReplay(_) | Self::GenerationFailed { .. } => {
-                StatusCode::INTERNAL_SERVER_ERROR
-            }
+            Self::GenerationFailed { .. } => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 }
@@ -126,21 +121,6 @@ mod tests {
             (
                 "engine_stopped_during_generation",
                 StatusCode::SERVICE_UNAVAILABLE
-            )
-        );
-    }
-
-    #[test]
-    fn generated_token_the_grammar_rejects_on_replay_is_a_server_error() {
-        let error = GenerationGatewayError::<ReferenceBackend, Infallible, std::fmt::Error>::GeneratedTokenRejectedOnReplay(
-            std::fmt::Error,
-        );
-
-        assert_eq!(
-            (error.kind(), error.status_code()),
-            (
-                "generated_token_rejected_on_replay",
-                StatusCode::INTERNAL_SERVER_ERROR
             )
         );
     }

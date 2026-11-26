@@ -60,6 +60,7 @@ where
                      generation_id,
                      generated_tokens,
                      finish_reason,
+                     ..
                  }| {
                     Json(NativeGenerationResponse {
                         generation_id: generation_id.arrival_index,

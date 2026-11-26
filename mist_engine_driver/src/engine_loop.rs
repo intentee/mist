@@ -109,13 +109,13 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 }
                 EngineEvent::TokenGenerated {
                     generation_id,
-                    generated_token,
+                    token_generation,
                 } => {
                     if let Some(GenerationSender {
-                        generated_tokens, ..
+                        token_generations, ..
                     }) = self.generation_senders.get(&generation_id)
                     {
-                        generated_tokens.send(generated_token).ok();
+                        token_generations.send(token_generation).ok();
                     }
                 }
             }

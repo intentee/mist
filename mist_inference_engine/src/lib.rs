@@ -23,4 +23,5 @@ mod resident_sequence_step;
 mod sequence_advance;
 mod sequence_step_commit;
 mod sequence_step_plan;
+pub mod token_generation;
 mod token_sampling_outcome;

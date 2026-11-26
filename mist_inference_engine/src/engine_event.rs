@@ -1,9 +1,9 @@
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 
 use crate::decision_id::DecisionId;
-use crate::generated_token::GeneratedToken;
 use crate::generation_id::GenerationId;
 use crate::generation_outcome::GenerationOutcome;
+use crate::token_generation::TokenGeneration;
 
 #[derive(Debug)]
 pub enum EngineEvent<TTokenConstraintError> {
@@ -17,6 +17,6 @@ pub enum EngineEvent<TTokenConstraintError> {
     },
     TokenGenerated {
         generation_id: GenerationId,
-        generated_token: GeneratedToken,
+        token_generation: TokenGeneration,
     },
 }
