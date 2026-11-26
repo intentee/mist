@@ -16,6 +16,7 @@ use mist_decision_kev_tests::written_kev_head::WrittenKevHead;
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
+use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
 
 const LAYOUT: KevPointerHeadLayout = KevPointerHeadLayout {
     record_directory: "head",
@@ -32,7 +33,7 @@ fn non_finite_hidden_state_fails_the_answer() {
         KevDecisionCodec {
             prompt: tiny_kev_prompt(),
             pointer_head: KevPointerHead::read(&head.path, &LAYOUT).unwrap(),
-            tokenizer: ModelTokenizer::open(&tiny_byte_level_tokenizer_path()).unwrap(),
+            tokenizer: ModelTokenizer::new(&TokenizerDocument::read(&tiny_byte_level_tokenizer_path()).unwrap()).unwrap(),
         }
         .advance(
             &DecisionRequest {

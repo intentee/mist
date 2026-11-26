@@ -1,5 +1,4 @@
 use std::iter;
-use std::path::Path;
 use std::path::PathBuf;
 
 use mist_decision::choice_option::ChoiceOption;
@@ -58,24 +57,17 @@ impl ClefDecisionCodec {
 
     /// # Errors
     ///
-    /// Returns the [`ClefError`] of a tokenizer that cannot be opened or lacks a chat marker, or of a joint head or output embeddings that cannot be read from the checkpoint files.
+    /// Returns the [`ClefError`] of a tokenizer that lacks a chat marker, or of a joint head or output embeddings that cannot be read from the checkpoint files.
     pub fn read(
         variant: &dyn ClefModelVariant,
         backbone_shard_paths: &[PathBuf],
         head_shard_paths: &[PathBuf],
-        tokenizer_path: &Path,
+        tokenizer: ModelTokenizer,
     ) -> Result<Self, ClefError> {
-        ModelTokenizer::open(tokenizer_path)
-            .map_err(ClefError::TokenizerNotOpenable)
-            .and_then(|tokenizer| {
-                ClefJointHead::read(head_shard_paths, *variant.head_layout()).and_then(|head| {
-                    ClefOutputEmbeddings::read(
-                        variant.backbone_architecture(),
-                        backbone_shard_paths,
-                    )
-                    .and_then(|output_embeddings| Self::new(tokenizer, head, output_embeddings))
-                })
-            })
+        ClefJointHead::read(head_shard_paths, *variant.head_layout()).and_then(|head| {
+            ClefOutputEmbeddings::read(variant.backbone_architecture(), backbone_shard_paths)
+                .and_then(|output_embeddings| Self::new(tokenizer, head, output_embeddings))
+        })
     }
 
     fn pending_round_of(

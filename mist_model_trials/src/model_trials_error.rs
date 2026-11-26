@@ -8,6 +8,7 @@ use mist_checkpoint_file_paths::checkpoint_file_paths_error::CheckpointFilePaths
 use mist_cuda_model_server_tests::served_model_error::ServedModelError;
 use mist_huggingface_download::huggingface_download_error::HuggingFaceDownloadError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
+use mist_tokenizer_document::tokenizer_document_error::TokenizerDocumentError;
 
 use crate::failed_trial::FailedTrial;
 
@@ -50,6 +51,12 @@ pub enum ModelTrialsError {
     #[cfg(feature = "cuda")]
     #[error("supported model {served_model_id} has no served trial")]
     SupportedModelWithoutServedTrial { served_model_id: &'static str },
+    #[error("the tokenizer file of {served_model_id} cannot be read")]
+    TokenizerDocumentNotRead {
+        served_model_id: &'static str,
+        #[source]
+        source: TokenizerDocumentError,
+    },
     #[error("the tokenizer of {served_model_id} cannot be opened")]
     TokenizerNotOpened {
         served_model_id: &'static str,

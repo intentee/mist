@@ -8,13 +8,14 @@ use mist_generation_gateway::generation_gateway::GenerationGateway;
 use mist_http_openai::openai_api::OpenAiApi;
 use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
+use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
 
 use crate::tiny_openai_api_router_error::TinyOpenAiApiRouterError;
 use crate::tiny_served_model_id::tiny_served_model_id;
 
 /// # Errors
 ///
-/// Returns [`TinyOpenAiApiRouterError::TokenizerNotOpenable`] when the tokenizer fixture cannot be opened.
+/// Returns the [`TinyOpenAiApiRouterError`] of a tokenizer fixture that cannot be read or opened.
 pub fn fixture_openai_api(
     generation_gateway: Arc<GenerationGateway<ReferenceBackend, LlguidanceTokenConstraintFactory>>,
     tokenizer_path: &Path,
@@ -23,7 +24,12 @@ pub fn fixture_openai_api(
     OpenAiApi<ReferenceBackend, LlguidanceTokenConstraintFactory, Qwen3_5ChatPromptRenderer>,
     TinyOpenAiApiRouterError,
 > {
-    ModelTokenizer::open(tokenizer_path)
+    TokenizerDocument::read(tokenizer_path)
+        .map_err(TinyOpenAiApiRouterError::TokenizerDocumentNotReadable)
+        .and_then(|tokenizer_document| {
+            ModelTokenizer::new(&tokenizer_document)
+                .map_err(TinyOpenAiApiRouterError::TokenizerNotOpenable)
+        })
         .map(|model_tokenizer| OpenAiApi {
             generation_gateway,
             served_model_id: tiny_served_model_id().to_owned(),
@@ -31,5 +37,4 @@ pub fn fixture_openai_api(
             chat_prompt_renderer: Qwen3_5ChatPromptRenderer,
             model_tokenizer,
         })
-        .map_err(TinyOpenAiApiRouterError::TokenizerNotOpenable)
 }

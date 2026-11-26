@@ -41,6 +41,7 @@ cuda = [
   "dep:mist_token_constraint_llguidance",
   "dep:mist_token_sampler_greedy",
   "dep:mist_tokenizer",
+  "dep:mist_tokenizer_document",
   "dep:thiserror",
   "mist_backend_cuda/cuda",
   "mist_cuda_kernels/cuda",
@@ -78,6 +79,7 @@ mist_token_byte_table = { workspace = true, optional = true }
 mist_token_constraint_llguidance = { workspace = true, optional = true }
 mist_token_sampler_greedy = { workspace = true, optional = true }
 mist_tokenizer = { workspace = true, optional = true }
+mist_tokenizer_document = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [lints]

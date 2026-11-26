@@ -1,4 +1,5 @@
 use std::error::Error as StdError;
+use std::path::PathBuf;
 
 use thiserror::Error;
 
@@ -20,10 +21,10 @@ pub enum TokenizerError {
     TokenIdNotInVocabulary { id: u32 },
     #[error("{token} is not one token of the vocabulary")]
     TokenStringNotInVocabulary { token: String },
-    #[error("the tokenizer {path} cannot be loaded")]
-    TokenizerUnloadable {
-        path: String,
+    #[error("the tokenizer {} is not a tokenizer definition", tokenizer_path.display())]
+    TokenizerNotDeserializable {
+        tokenizer_path: PathBuf,
         #[source]
-        source: Box<dyn StdError + Send + Sync>,
+        source: serde_json::Error,
     },
 }

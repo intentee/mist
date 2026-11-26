@@ -10,10 +10,13 @@ use mist_decision_rows::decision_row_readout::DecisionRowReadout;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
+use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
 
 #[test]
 fn kev_prompt_lays_out_the_options_of_every_question_kind() {
-    let tokenizer = ModelTokenizer::open(&tiny_byte_level_tokenizer_path()).unwrap();
+    let tokenizer =
+        ModelTokenizer::new(&TokenizerDocument::read(&tiny_byte_level_tokenizer_path()).unwrap())
+            .unwrap();
     let encode = |text: &str| tokenizer.encode(text).unwrap();
     let row = |parts: Vec<Vec<u32>>, suffix_token_offsets: Vec<usize>| DecisionRow {
         suffix_token_ids: parts.concat(),

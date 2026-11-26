@@ -13,6 +13,7 @@ use mist_decision_decision2_tests::tiny_decision2_prompt_format::tiny_decision2_
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
+use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
 
 #[test]
 fn score_bias_leaves_score_questions_of_other_level_counts_unchanged() {
@@ -24,7 +25,10 @@ fn score_bias_leaves_score_questions_of_other_level_counts_unchanged() {
                 level_offsets: BTreeMap::from([(3, vec![0.5, -0.5, 0.25])]),
             },
             readout_temperature: 1.0,
-            tokenizer: ModelTokenizer::open(&tiny_byte_level_tokenizer_path()).unwrap(),
+            tokenizer: ModelTokenizer::new(
+                &TokenizerDocument::read(&tiny_byte_level_tokenizer_path()).unwrap()
+            )
+            .unwrap(),
         }
         .advance(
             &DecisionRequest {

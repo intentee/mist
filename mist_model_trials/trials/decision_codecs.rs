@@ -27,23 +27,23 @@ use mist_tokenizer::tokenizer_error::TokenizerError;
 
 fn assert_decision2_score_bias(
     variant: &dyn Decision2ModelVariant,
-    ProvisionedCheckpoint { file_paths, .. }: &ProvisionedCheckpoint,
+    ProvisionedCheckpoint {
+        file_paths,
+        tokenizer,
+        ..
+    }: &ProvisionedCheckpoint,
     expected_score_bias: &Decision2ScoreBias,
 ) {
-    let score_bias = file_paths
-        .single_path_for_role(CheckpointFileRole::Tokenizer)
-        .map(|tokenizer_path| {
-            Decision2DecisionCodec::read(
-                variant,
-                &file_paths.paths_for_role(CheckpointFileRole::DecisionHead),
-                &file_paths.paths_for_role(CheckpointFileRole::ScoreBias),
-                &tokenizer_path,
-            )
-            .map(|Decision2DecisionCodec { score_bias, .. }| score_bias)
-        });
+    let score_bias = Decision2DecisionCodec::read(
+        variant,
+        &file_paths.paths_for_role(CheckpointFileRole::DecisionHead),
+        &file_paths.paths_for_role(CheckpointFileRole::ScoreBias),
+        tokenizer.clone(),
+    )
+    .map(|Decision2DecisionCodec { score_bias, .. }| score_bias);
 
     assert!(
-        matches!(&score_bias, Ok(Ok(read_score_bias)) if read_score_bias == expected_score_bias),
+        matches!(&score_bias, Ok(read_score_bias) if read_score_bias == expected_score_bias),
         "{score_bias:?}"
     );
 }
@@ -56,44 +56,36 @@ fn clef_codec_read_from_the_published_clef_flash_checkpoint_spans_every_question
         ..
     }: &ProvisionedCheckpoint,
 ) {
-    let decoded_spans = file_paths
-        .single_path_for_role(CheckpointFileRole::Tokenizer)
-        .map(|tokenizer_path| {
-            ClefDecisionCodec::read(
-                &ClefFlash::default(),
-                &file_paths.paths_for_role(CheckpointFileRole::WeightsShard),
-                &file_paths.paths_for_role(CheckpointFileRole::DecisionHead),
-                &tokenizer_path,
+    let decoded_spans = ClefDecisionCodec::read(
+        &ClefFlash::default(),
+        &file_paths.paths_for_role(CheckpointFileRole::WeightsShard),
+        &file_paths.paths_for_role(CheckpointFileRole::DecisionHead),
+        tokenizer.clone(),
+    )
+    .map(|codec| {
+        codec
+            .render_decision_rows(&request_with_every_question_kind())
+            .map(
+                |RenderedRound {
+                     pending_round:
+                         ClefPendingRound {
+                             token_ids,
+                             questions,
+                         },
+                     ..
+                 }| {
+                    questions
+                        .iter()
+                        .map(|question_spans| {
+                            DecodedClefQuestionSpans::decode(tokenizer, &token_ids, question_spans)
+                        })
+                        .collect::<Result<Vec<DecodedClefQuestionSpans>, TinyClefError>>()
+                },
             )
-            .map(|codec| {
-                codec
-                    .render_decision_rows(&request_with_every_question_kind())
-                    .map(
-                        |RenderedRound {
-                             pending_round:
-                                 ClefPendingRound {
-                                     token_ids,
-                                     questions,
-                                 },
-                             ..
-                         }| {
-                            questions
-                                .iter()
-                                .map(|question_spans| {
-                                    DecodedClefQuestionSpans::decode(
-                                        tokenizer,
-                                        &token_ids,
-                                        question_spans,
-                                    )
-                                })
-                                .collect::<Result<Vec<DecodedClefQuestionSpans>, TinyClefError>>()
-                        },
-                    )
-            })
-        });
+    });
 
     assert!(
-        matches!(&decoded_spans, Ok(Ok(Ok(Ok(spans)))) if *spans == decoded_spans_of_every_question_kind()),
+        matches!(&decoded_spans, Ok(Ok(Ok(spans))) if *spans == decoded_spans_of_every_question_kind()),
         "{decoded_spans:?}"
     );
 }
@@ -129,17 +121,17 @@ fn decision2_codec_read_from_the_published_kai_checkpoint_biases_five_level_scor
 
 #[model_trial(models = [Kev0_8b], fixture = Checkpoint)]
 fn kev_codec_read_from_the_published_checkpoint_prompts_with_its_markers(
-    ProvisionedCheckpoint { file_paths, .. }: &ProvisionedCheckpoint,
+    ProvisionedCheckpoint {
+        file_paths,
+        tokenizer,
+        ..
+    }: &ProvisionedCheckpoint,
 ) {
     let prompt_format = file_paths
         .single_path_for_role(CheckpointFileRole::DecisionHead)
-        .and_then(|head_path| {
-            file_paths
-                .single_path_for_role(CheckpointFileRole::Tokenizer)
-                .map(|tokenizer_path| {
-                    KevDecisionCodec::read(&Kev0_8b::default(), &head_path, &tokenizer_path)
-                        .map(|KevDecisionCodec { prompt, .. }| prompt)
-                })
+        .map(|head_path| {
+            KevDecisionCodec::read(&Kev0_8b::default(), &head_path, tokenizer.clone())
+                .map(|KevDecisionCodec { prompt, .. }| prompt)
         });
 
     assert!(

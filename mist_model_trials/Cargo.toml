@@ -56,6 +56,7 @@ mist_token_byte_table = { workspace = true }
 mist_token_constraint = { workspace = true }
 mist_token_constraint_llguidance = { workspace = true }
 mist_tokenizer = { workspace = true }
+mist_tokenizer_document = { workspace = true }
 mist_tool_call = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

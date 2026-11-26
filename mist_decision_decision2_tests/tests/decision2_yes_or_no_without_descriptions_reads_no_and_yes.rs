@@ -5,6 +5,7 @@ use mist_decision_decision2_tests::tiny_decision2_prompt_format::tiny_decision2_
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
+use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
 
 fn rendered_yes_or_no(
     no_description: Option<String>,
@@ -12,7 +13,10 @@ fn rendered_yes_or_no(
 ) -> DecisionRowsRequest {
     tiny_decision2_prompt_format()
         .render_decision_rows(
-            &ModelTokenizer::open(&tiny_byte_level_tokenizer_path()).unwrap(),
+            &ModelTokenizer::new(
+                &TokenizerDocument::read(&tiny_byte_level_tokenizer_path()).unwrap(),
+            )
+            .unwrap(),
             &DecisionRequest {
                 state: "s".to_owned(),
                 questions: vec![DecisionQuestion {

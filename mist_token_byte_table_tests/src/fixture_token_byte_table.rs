@@ -2,6 +2,7 @@ use std::path::Path;
 
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_token_byte_table::token_byte_table::TokenByteTable;
+use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
 
 use crate::tiny_token_byte_table_error::TinyTokenByteTableError;
 
@@ -15,7 +16,11 @@ pub fn fixture_token_byte_table(
     usize::try_from(embedding_rows)
         .map_err(TinyTokenByteTableError::EmbeddingRowsExceedUsize)
         .and_then(|logit_count| {
-            TokenByteTable::from_tokenizer_file(tokenizer_path, logit_count)
-                .map_err(TinyTokenByteTableError::TokenByteTableNotLoadable)
+            TokenizerDocument::read(tokenizer_path)
+                .map_err(TinyTokenByteTableError::TokenizerDocumentNotReadable)
+                .and_then(|tokenizer_document| {
+                    TokenByteTable::new(&tokenizer_document, logit_count)
+                        .map_err(TinyTokenByteTableError::TokenByteTableNotLoadable)
+                })
         })
 }

@@ -1,5 +1,4 @@
 use std::error::Error as StdError;
-use std::io;
 use std::num::TryFromIntError;
 use std::path::PathBuf;
 
@@ -22,18 +21,6 @@ pub enum TokenByteTableError {
         tokenizer_path: PathBuf,
         #[source]
         source: Box<dyn StdError + Send + Sync>,
-    },
-    #[error("the tokenizer {} is not a JSON document", tokenizer_path.display())]
-    TokenizerFileUnparsable {
-        tokenizer_path: PathBuf,
-        #[source]
-        source: serde_json::Error,
-    },
-    #[error("the tokenizer {} cannot be read", tokenizer_path.display())]
-    TokenizerFileUnreadable {
-        tokenizer_path: PathBuf,
-        #[source]
-        source: io::Error,
     },
     #[error(
         "the tokenizer has {vocabulary_size} tokens, more than the {logit_count} logits of the model"

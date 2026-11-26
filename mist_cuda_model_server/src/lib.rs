@@ -13,6 +13,8 @@ mod generation_vocabulary;
 #[cfg(feature = "cuda")]
 mod loaded_cuda_engine;
 #[cfg(feature = "cuda")]
+mod opened_tokenizer;
+#[cfg(feature = "cuda")]
 mod prepared_generation_server;
 #[cfg(feature = "cuda")]
 mod ready_cuda_engine;

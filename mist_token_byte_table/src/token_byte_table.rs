@@ -1,12 +1,10 @@
 use std::collections::BTreeMap;
-use std::fs;
-use std::path::Path;
 
 use llguidance::token_bytes_from_tokenizer_json;
 use serde::Deserialize;
-use serde_json::Value;
 
 use mist_token_constraint::allowed_token_id_set::AllowedTokenIdSet;
+use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
 
 use crate::added_token::AddedToken;
 use crate::token_byte_table_error::TokenByteTableError;
@@ -21,38 +19,25 @@ pub struct TokenByteTable {
 impl TokenByteTable {
     /// # Errors
     ///
-    /// Returns the [`TokenByteTableError`] of a tokenizer file that cannot be read as byte-level tokens fitting the model's logits.
-    pub fn from_tokenizer_file(
-        tokenizer_path: &Path,
+    /// Returns the [`TokenByteTableError`] of a tokenizer document that cannot be read as byte-level tokens fitting the model's logits.
+    pub fn new(
+        TokenizerDocument {
+            tokenizer_path,
+            json,
+        }: &TokenizerDocument,
         logit_count: usize,
     ) -> Result<Self, TokenByteTableError> {
-        let tokenizer_json = fs::read(tokenizer_path)
-            .map_err(|source| TokenByteTableError::TokenizerFileUnreadable {
-                tokenizer_path: tokenizer_path.to_path_buf(),
+        let TokenizerAddedTokens { added_tokens } = TokenizerAddedTokens::deserialize(json)
+            .map_err(|source| TokenByteTableError::AddedTokensUnparsable {
+                tokenizer_path: tokenizer_path.clone(),
                 source,
-            })
-            .and_then(|tokenizer_bytes| {
-                serde_json::from_slice::<Value>(&tokenizer_bytes).map_err(|source| {
-                    TokenByteTableError::TokenizerFileUnparsable {
-                        tokenizer_path: tokenizer_path.to_path_buf(),
-                        source,
-                    }
-                })
             })?;
-        let TokenizerAddedTokens { added_tokens } =
-            TokenizerAddedTokens::deserialize(&tokenizer_json).map_err(|source| {
-                TokenByteTableError::AddedTokensUnparsable {
-                    tokenizer_path: tokenizer_path.to_path_buf(),
-                    source,
-                }
-            })?;
-        let vocabulary_token_bytes =
-            token_bytes_from_tokenizer_json(&tokenizer_json).map_err(|source| {
-                TokenByteTableError::TokenBytesNotExtractable {
-                    tokenizer_path: tokenizer_path.to_path_buf(),
-                    source: source.into(),
-                }
-            })?;
+        let vocabulary_token_bytes = token_bytes_from_tokenizer_json(json).map_err(|source| {
+            TokenByteTableError::TokenBytesNotExtractable {
+                tokenizer_path: tokenizer_path.clone(),
+                source: source.into(),
+            }
+        })?;
 
         if vocabulary_token_bytes.len() > logit_count {
             return Err(TokenByteTableError::VocabularyExceedsLogitCount {
@@ -138,44 +123,26 @@ impl TokenByteTable {
 #[cfg(test)]
 mod tests {
     use std::path::Path;
-    use std::path::PathBuf;
+
+    use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
 
     use super::TokenByteTable;
     use crate::token_byte_table_error::TokenByteTableError;
     use crate::token_bytes::TokenBytes;
 
-    fn fixture_path(file_name: &str) -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("fixtures")
-            .join(file_name)
-    }
-
-    #[test]
-    fn missing_tokenizer_file_is_unreadable() {
-        assert!(matches!(
-            TokenByteTable::from_tokenizer_file(&fixture_path("absent.json"), 1),
-            Err(TokenByteTableError::TokenizerFileUnreadable { .. })
-        ));
-    }
-
-    #[test]
-    fn tokenizer_file_that_is_not_json_is_unparsable() {
-        assert!(matches!(
-            TokenByteTable::from_tokenizer_file(
-                &Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"),
-                1
-            ),
-            Err(TokenByteTableError::TokenizerFileUnparsable { .. })
-        ));
+    fn fixture_document(file_name: &str) -> TokenizerDocument {
+        TokenizerDocument::read(
+            &Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("fixtures")
+                .join(file_name),
+        )
+        .unwrap()
     }
 
     #[test]
     fn tokenizer_without_added_tokens_is_rejected() {
         assert!(matches!(
-            TokenByteTable::from_tokenizer_file(
-                &fixture_path("tokenizer_without_added_tokens.json"),
-                1
-            ),
+            TokenByteTable::new(&fixture_document("tokenizer_without_added_tokens.json"), 1),
             Err(TokenByteTableError::AddedTokensUnparsable { .. })
         ));
     }
@@ -183,8 +150,8 @@ mod tests {
     #[test]
     fn tokenizer_that_is_not_byte_level_is_rejected() {
         assert!(matches!(
-            TokenByteTable::from_tokenizer_file(
-                &fixture_path("tokenizer_with_word_piece_decoder.json"),
+            TokenByteTable::new(
+                &fixture_document("tokenizer_with_word_piece_decoder.json"),
                 1
             ),
             Err(TokenByteTableError::TokenBytesNotExtractable { .. })

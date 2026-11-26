@@ -24,6 +24,7 @@ use mist_huggingface_download::huggingface_downloader::HuggingFaceDownloader;
 use mist_huggingface_hub_client::local_checkpoint_files::LocalCheckpointFiles;
 use mist_supported_models::supported_model::SupportedModel;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
+use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
 
 use crate::failed_trial::FailedTrial;
 use crate::model_trials_error::ModelTrialsError;
@@ -150,20 +151,26 @@ impl<'models> ModelTrialPlan<'models> {
                 served_model_id,
                 source,
             })?;
-        let tokenizer = file_paths
+        let tokenizer_document = file_paths
             .single_path_for_role(CheckpointFileRole::Tokenizer)
             .map_err(|source| ModelTrialsError::TokenizerNotSingleFile {
                 served_model_id,
                 source,
             })
             .and_then(|tokenizer_path| {
-                ModelTokenizer::open(&tokenizer_path).map_err(|source| {
-                    ModelTrialsError::TokenizerNotOpened {
+                TokenizerDocument::read(&tokenizer_path).map_err(|source| {
+                    ModelTrialsError::TokenizerDocumentNotRead {
                         served_model_id,
                         source,
                     }
                 })
             })?;
+        let tokenizer = ModelTokenizer::new(&tokenizer_document).map_err(|source| {
+            ModelTrialsError::TokenizerNotOpened {
+                served_model_id,
+                source,
+            }
+        })?;
 
         println!(
             "{served_model_id}: provisioned in {:.2?}",
@@ -173,6 +180,7 @@ impl<'models> ModelTrialPlan<'models> {
         Ok(ProvisionedCheckpoint {
             served_model_id,
             file_paths,
+            tokenizer_document,
             tokenizer,
         })
     }

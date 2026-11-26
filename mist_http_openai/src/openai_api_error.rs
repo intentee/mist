@@ -221,6 +221,7 @@ mod tests {
     use mist_token_byte_table::token_byte_table::TokenByteTable;
     use mist_token_byte_table_tests::tiny_tokenizer_path::tiny_tokenizer_path;
     use mist_tokenizer::model_tokenizer::ModelTokenizer;
+    use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
     use mist_tool_call::tool_error::ToolError;
     use mist_tool_call_format_qwen_xml::qwen_xml_tool_call_error::QwenXmlToolCallError;
 
@@ -314,7 +315,10 @@ mod tests {
     fn vocabulary_without_a_chat_output_marker_is_a_server_error() {
         let error = TinyOpenAiApiError::ChatOutputMarkerNotInVocabulary(
             ChatMarker::ToolResponseStart
-                .token_id(&ModelTokenizer::open(&tiny_tokenizer_path()).unwrap())
+                .token_id(
+                    &ModelTokenizer::new(&TokenizerDocument::read(&tiny_tokenizer_path()).unwrap())
+                        .unwrap(),
+                )
                 .unwrap_err(),
         );
 

@@ -2120,6 +2120,7 @@ dependencies = [
  "mist_token_constraint_llguidance",
  "mist_token_sampler_greedy",
  "mist_tokenizer",
+ "mist_tokenizer_document",
  "thiserror",
 ]
 
@@ -2209,6 +2210,7 @@ dependencies = [
  "mist_tensor_schema",
  "mist_token_byte_table_tests",
  "mist_tokenizer",
+ "mist_tokenizer_document",
  "mist_vector_operations",
  "thiserror",
 ]
@@ -2245,6 +2247,7 @@ dependencies = [
  "mist_synthetic_safetensors_shard",
  "mist_token_byte_table_tests",
  "mist_tokenizer",
+ "mist_tokenizer_document",
  "mist_written_temporary_file",
  "thiserror",
 ]
@@ -2327,6 +2330,7 @@ dependencies = [
  "mist_synthetic_safetensors_shard",
  "mist_token_byte_table_tests",
  "mist_tokenizer",
+ "mist_tokenizer_document",
  "mist_torch_checkpoint",
  "mist_torch_checkpoint_tests",
  "thiserror",
@@ -2355,7 +2359,7 @@ dependencies = [
  "mist_engine_driver_tests",
  "mist_token_byte_table_tests",
  "mist_tokenizer",
- "mist_written_temporary_file",
+ "mist_tokenizer_document",
  "serde_json",
  "thiserror",
 ]
@@ -2608,6 +2612,7 @@ dependencies = [
  "mist_token_sampler",
  "mist_token_sampler_top_k_top_p",
  "mist_tokenizer",
+ "mist_tokenizer_document",
  "mist_tool_call",
  "mist_tool_call_format_qwen_xml",
  "serde",
@@ -2634,6 +2639,7 @@ dependencies = [
  "mist_token_byte_table_tests",
  "mist_token_constraint_llguidance",
  "mist_tokenizer",
+ "mist_tokenizer_document",
  "serde_json",
  "thiserror",
  "tokio",
@@ -2842,6 +2848,7 @@ dependencies = [
  "mist_token_constraint",
  "mist_token_constraint_llguidance",
  "mist_tokenizer",
+ "mist_tokenizer_document",
  "mist_tool_call",
  "serde_json",
  "thiserror",
@@ -3152,6 +3159,7 @@ version = "0.1.0"
 dependencies = [
  "llguidance",
  "mist_token_constraint",
+ "mist_tokenizer_document",
  "serde",
  "serde_json",
  "thiserror",
@@ -3164,6 +3172,7 @@ dependencies = [
  "mist_model_architecture_qwen3_5",
  "mist_model_architecture_qwen3_5_tests",
  "mist_token_byte_table",
+ "mist_tokenizer_document",
  "thiserror",
 ]
 
@@ -3225,8 +3234,19 @@ name = "mist_tokenizer"
 version = "0.1.0"
 dependencies = [
  "mist_token_byte_table_tests",
+ "mist_tokenizer_document",
+ "serde",
+ "serde_json",
  "thiserror",
  "tokenizers",
+]
+
+[[package]]
+name = "mist_tokenizer_document"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]

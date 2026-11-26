@@ -6,6 +6,7 @@ use mist_reference_model_qwen3_5::qwen3_5_reference_model_error::Qwen3_5Referenc
 use mist_safetensors_checkpoint_tests::written_shard_error::WrittenShardError;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard_error::SyntheticSafetensorsShardError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
+use mist_tokenizer_document::tokenizer_document_error::TokenizerDocumentError;
 
 #[derive(Debug, Error)]
 pub enum TinyClefError {
@@ -27,6 +28,8 @@ pub enum TinyClefError {
     ShardNotWritten(#[source] WrittenShardError),
     #[error("a span of the prompt cannot be decoded")]
     SpanNotDecodable(#[source] TokenizerError),
+    #[error("the tokenizer fixture cannot be read")]
+    TokenizerDocumentNotReadable(#[source] TokenizerDocumentError),
     #[error("the tiny Clef tokenizer cannot be opened")]
     TokenizerNotOpenable(#[source] TokenizerError),
 }

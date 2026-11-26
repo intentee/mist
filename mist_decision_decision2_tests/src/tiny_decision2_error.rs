@@ -5,6 +5,7 @@ use mist_engine_driver_tests::tiny_engine_driver_error::TinyEngineDriverError;
 use mist_safetensors_checkpoint_tests::written_shard_error::WrittenShardError;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard_error::SyntheticSafetensorsShardError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
+use mist_tokenizer_document::tokenizer_document_error::TokenizerDocumentError;
 
 #[derive(Debug, Error)]
 pub enum TinyDecision2Error {
@@ -16,6 +17,8 @@ pub enum TinyDecision2Error {
     ShardNotGenerated(#[source] SyntheticSafetensorsShardError),
     #[error("the head shard cannot be written")]
     ShardNotWritten(#[source] WrittenShardError),
+    #[error("the tokenizer fixture cannot be read")]
+    TokenizerDocumentNotReadable(#[source] TokenizerDocumentError),
     #[error("the tiny tokenizer cannot be opened")]
     TokenizerNotOpenable(#[source] TokenizerError),
 }

@@ -19,6 +19,7 @@ mist_safetensors_checkpoint_tests = { workspace = true }
 mist_synthetic_safetensors_shard = { workspace = true }
 mist_token_byte_table_tests = { workspace = true }
 mist_tokenizer = { workspace = true }
+mist_tokenizer_document = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

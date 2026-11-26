@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use futures_util::TryFutureExt;
 use futures_util::future;
 
@@ -18,6 +16,7 @@ use mist_model_variant::model_variant::ModelVariant;
 use mist_server::mist_server::MistServer;
 use mist_token_byte_table::token_byte_table::TokenByteTable;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
+use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
 
 use crate::cuda_model_server_error::CudaModelServerError;
 use crate::loaded_cuda_engine::LoadedCudaEngine;
@@ -27,7 +26,7 @@ pub struct CudaDecisionServer<'variant, TDecisionCodec> {
     pub variant: &'variant dyn ModelVariant,
     pub device_profile: &'variant dyn DeviceProfile,
     pub model_weights: CudaModelWeights<'variant>,
-    pub tokenizer_path: PathBuf,
+    pub tokenizer_document: TokenizerDocument,
     pub decision_codec: TDecisionCodec,
 }
 
@@ -46,7 +45,7 @@ where
             variant,
             device_profile,
             model_weights,
-            tokenizer_path,
+            tokenizer_document,
             decision_codec,
         } = self;
 
@@ -55,7 +54,7 @@ where
                 variant,
                 device_profile,
                 &model_weights,
-                &tokenizer_path,
+                &tokenizer_document,
                 kernels,
             )
             .and_then(|loaded_engine| {

@@ -13,6 +13,7 @@ doctest = false
 mist_model_architecture_qwen3_5 = { workspace = true }
 mist_model_architecture_qwen3_5_tests = { workspace = true }
 mist_token_byte_table = { workspace = true }
+mist_tokenizer_document = { workspace = true }
 thiserror = { workspace = true }
 
 [lints]

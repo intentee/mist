@@ -1,9 +1,10 @@
-use std::path::Path;
-
+use serde::Deserialize;
 use tokenizers::AddedToken;
 use tokenizers::NormalizedString;
 use tokenizers::Normalizer;
 use tokenizers::Tokenizer;
+
+use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
 
 use crate::tokenizer_error::TokenizerError;
 
@@ -15,12 +16,17 @@ pub struct ModelTokenizer {
 impl ModelTokenizer {
     /// # Errors
     ///
-    /// Returns [`TokenizerError::TokenizerUnloadable`] when the file is not a tokenizer definition.
-    pub fn open(path: &Path) -> Result<Self, TokenizerError> {
-        Tokenizer::from_file(path)
+    /// Returns [`TokenizerError::TokenizerNotDeserializable`] when the document is not a tokenizer definition.
+    pub fn new(
+        TokenizerDocument {
+            tokenizer_path,
+            json,
+        }: &TokenizerDocument,
+    ) -> Result<Self, TokenizerError> {
+        Tokenizer::deserialize(json)
             .map(|tokenizer| Self { tokenizer })
-            .map_err(|source| TokenizerError::TokenizerUnloadable {
-                path: path.display().to_string(),
+            .map_err(|source| TokenizerError::TokenizerNotDeserializable {
+                tokenizer_path: tokenizer_path.clone(),
                 source,
             })
     }
@@ -118,25 +124,31 @@ impl ModelTokenizer {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::path::PathBuf;
+
+    use serde_json::json;
 
     use mist_token_byte_table_tests::tiny_tokenizer_path::tiny_tokenizer_path;
+    use mist_tokenizer_document::tokenizer_document::TokenizerDocument;
 
     use super::ModelTokenizer;
     use crate::tokenizer_error::TokenizerError;
 
     #[test]
-    fn missing_tokenizer_file_is_unloadable() {
+    fn document_that_is_not_a_tokenizer_is_not_deserializable() {
         assert!(matches!(
-            ModelTokenizer::open(Path::new("/nonexistent/tokenizer.json")),
-            Err(TokenizerError::TokenizerUnloadable { .. })
+            ModelTokenizer::new(&TokenizerDocument {
+                tokenizer_path: PathBuf::from("not_a_tokenizer.json"),
+                json: json!({"model": "absent"}),
+            }),
+            Err(TokenizerError::TokenizerNotDeserializable { .. })
         ));
     }
 
     #[test]
     fn text_the_vocabulary_cannot_represent_is_rejected() {
         assert!(matches!(
-            ModelTokenizer::open(&tiny_tokenizer_path())
+            ModelTokenizer::new(&TokenizerDocument::read(&tiny_tokenizer_path()).unwrap())
                 .unwrap()
                 .encode("a<b"),
             Err(TokenizerError::TextNotRepresentable { text }) if text == "a<b"
