@@ -378,19 +378,6 @@ impl MemoryLayoutBuilder {
         self.tensor_rows(tensor_name, row_width, row_ranges, DeviceWeightFormat::Bf16)
     }
 
-    fn checked_cache_element_byte_count(
-        &mut self,
-        declared_dtype: SafetensorsDtype,
-        kernel_dtype: SafetensorsDtype,
-        unsupported_error: CudaMemoryLayoutError,
-    ) -> usize {
-        if declared_dtype != kernel_dtype {
-            self.fixed_cursor.reject(unsupported_error);
-        }
-
-        kernel_dtype.element_byte_count()
-    }
-
     fn delta_net_weight_regions(
         &mut self,
         GatedDeltaNetLayout {
@@ -538,7 +525,7 @@ impl MemoryLayoutBuilder {
             delta_rule_state_dtype,
             ..
         } = delta_net;
-        let convolution_state_element_byte_count = self.checked_cache_element_byte_count(
+        let convolution_state_element_byte_count = self.kernel_cache_element_byte_count(
             *convolution_state_dtype,
             KERNEL_RECURRENT_STATE_DTYPE,
             CudaMemoryLayoutError::ConvolutionStateDtypeUnsupported {
@@ -546,7 +533,7 @@ impl MemoryLayoutBuilder {
                 kernel_dtype: KERNEL_RECURRENT_STATE_DTYPE,
             },
         );
-        let delta_rule_state_element_byte_count = self.checked_cache_element_byte_count(
+        let delta_rule_state_element_byte_count = self.kernel_cache_element_byte_count(
             *delta_rule_state_dtype,
             KERNEL_RECURRENT_STATE_DTYPE,
             CudaMemoryLayoutError::DeltaRuleStateDtypeUnsupported {
@@ -629,6 +616,19 @@ impl MemoryLayoutBuilder {
         }
     }
 
+    fn kernel_cache_element_byte_count(
+        &mut self,
+        declared_dtype: SafetensorsDtype,
+        kernel_dtype: SafetensorsDtype,
+        unsupported_error: CudaMemoryLayoutError,
+    ) -> usize {
+        if declared_dtype != kernel_dtype {
+            self.fixed_cursor.reject(unsupported_error);
+        }
+
+        kernel_dtype.element_byte_count()
+    }
+
     fn key_value_units(
         &mut self,
         &AttentionLayout {
@@ -642,7 +642,7 @@ impl MemoryLayoutBuilder {
             ..
         }: &AttentionLayout,
     ) -> CudaKeyValueRegions<UnplacedArenaArray> {
-        let element_byte_count = self.checked_cache_element_byte_count(
+        let element_byte_count = self.kernel_cache_element_byte_count(
             kv_cache_dtype,
             KERNEL_KV_CACHE_DTYPE,
             CudaMemoryLayoutError::KvCacheDtypeUnsupported {

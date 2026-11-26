@@ -42,18 +42,18 @@ pub enum ModelTrialsError {
     },
     #[cfg(feature = "cuda")]
     #[error("the interrupt of the mist serve process of {served_model_id} cannot be sent")]
-    ServingProcessNotInterrupted {
+    ServingInterruptNotSent {
         served_model_id: &'static str,
         #[source]
         source: io::Error,
     },
     #[cfg(feature = "cuda")]
     #[error(
-        "kill refused to interrupt the mist serve process of {served_model_id}: {interrupt_status}"
+        "the kill command that interrupts the mist serve process of {served_model_id} exited with {kill_status}"
     )]
-    ServingInterruptRefused {
+    ServingInterruptCommandFailed {
         served_model_id: &'static str,
-        interrupt_status: std::process::ExitStatus,
+        kill_status: std::process::ExitStatus,
     },
     #[cfg(feature = "cuda")]
     #[error("the announcement of the mist serve process of {served_model_id} cannot be read")]
@@ -66,7 +66,7 @@ pub enum ModelTrialsError {
     #[error(
         "the mist serve process of {served_model_id} announced {announcement:?} instead of serving it"
     )]
-    ServingNotAnnounced {
+    UnexpectedServingAnnouncement {
         served_model_id: &'static str,
         announcement: String,
     },
@@ -85,14 +85,14 @@ pub enum ModelTrialsError {
     },
     #[cfg(feature = "cuda")]
     #[error("the mist serve process of {served_model_id} cannot be stopped")]
-    ServingProcessNotStopped {
+    ServingProcessExitNotAwaited {
         served_model_id: &'static str,
         #[source]
         source: io::Error,
     },
     #[cfg(feature = "cuda")]
     #[error("the mist serve process of {served_model_id} has no standard output to announce on")]
-    ServingProcessWithoutOutput { served_model_id: &'static str },
+    ServingProcessStdoutNotPiped { served_model_id: &'static str },
     #[error("supported model {served_model_id} has no checkpoint trial")]
     SupportedModelWithoutCheckpointTrial { served_model_id: &'static str },
     #[cfg(feature = "cuda")]

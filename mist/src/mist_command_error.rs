@@ -39,7 +39,7 @@ pub enum MistCommandError {
     },
     #[cfg(feature = "cuda")]
     #[error("interrupts of the server cannot be observed")]
-    InterruptsNotObserved(#[source] io::Error),
+    InterruptHandlerNotInstalled(#[source] io::Error),
     #[cfg(feature = "cuda")]
     #[error("the address the server listens at cannot be reported")]
     ListeningAddressNotReported(#[source] io::Error),

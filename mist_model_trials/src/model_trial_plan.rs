@@ -27,11 +27,11 @@ use mist_tokenizer::model_tokenizer::ModelTokenizer;
 use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
 use crate::failed_trial::FailedTrial;
+#[cfg(feature = "cuda")]
+use crate::mist_serve_process::MistServeProcess;
 use crate::model_trials_error::ModelTrialsError;
 use crate::named_trial::NamedTrial;
 use crate::provisioned_checkpoint::ProvisionedCheckpoint;
-#[cfg(feature = "cuda")]
-use crate::served_mist_process::ServedMistProcess;
 #[cfg(feature = "cuda")]
 use crate::served_trial_fn::ServedTrialFn;
 use crate::trial_outcome::TrialOutcome;
@@ -209,7 +209,7 @@ impl ModelTrialPlan<'_> {
     fn served_trial_failures(&self) -> Result<Vec<FailedTrial>, ModelTrialsError> {
         let served_model_id = self.served_model_id();
         let started = Instant::now();
-        let served_process = ServedMistProcess::start(self.mist_binary, served_model_id)?;
+        let served_process = MistServeProcess::start(self.mist_binary, served_model_id)?;
 
         println!("{served_model_id}: served in {:.2?}", started.elapsed());
 
@@ -247,6 +247,6 @@ impl ModelTrialPlan<'_> {
             Ok::<Vec<FailedTrial>, ModelTrialsError>(failed_trials)
         })?;
 
-        served_process.interrupt().map(|()| failed_trials)
+        served_process.interrupt_and_wait().map(|()| failed_trials)
     }
 }

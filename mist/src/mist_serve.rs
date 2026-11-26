@@ -81,7 +81,7 @@ impl MistServe<'_> {
                 .and_then(|listener| {
                     future::ready(
                         unix::signal(SignalKind::interrupt())
-                            .map_err(MistCommandError::InterruptsNotObserved)
+                            .map_err(MistCommandError::InterruptHandlerNotInstalled)
                             .and_then(|interrupts| {
                                 listener
                                     .local_addr()
