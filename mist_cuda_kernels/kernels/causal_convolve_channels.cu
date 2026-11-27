@@ -1,8 +1,8 @@
-#include <cmath>
 #include <cstdint>
 
 #include <cuda_bf16.h>
 
+#include "activations.cuh"
 #include "kernel_arguments.cuh"
 
 extern "C" __global__ void causal_convolve_channels(
@@ -39,28 +39,28 @@ extern "C" __global__ void causal_convolve_channels(
                      channel_count.value);
 
     for (std::uint32_t offset = 0; offset < sequence_token_count; ++offset) {
-        double sum = 0.0;
+        float sum = 0.0F;
 
         for (std::uint32_t tap = 0; tap < kernel_size.value; ++tap) {
             const std::int64_t relative =
                 static_cast<std::int64_t>(offset) + static_cast<std::int64_t>(tap) - history_length;
-            const double input =
+            const float input =
                 relative >= 0
-                    ? static_cast<double>(__bfloat162float(
+                    ? __bfloat162float(
                           inputs[((static_cast<std::uint64_t>(first_token) +
                                   static_cast<std::uint64_t>(relative)) *
                                      channel_count.value) +
-                                 channel]))
-                    : static_cast<double>(
-                          state[(static_cast<std::uint64_t>(history_length + relative) * channel_count.value) +
-                                channel]);
+                                 channel])
+                    : state[(static_cast<std::uint64_t>(history_length + relative) * channel_count.value) + channel];
 
-            sum = __fma_rn(
-                channel_kernels[(static_cast<std::uint64_t>(channel) * kernel_size.value) + tap], input, sum);
+            sum = __fmaf_rn(
+                __double2float_rn(channel_kernels[(static_cast<std::uint64_t>(channel) * kernel_size.value) + tap]),
+                input,
+                sum);
         }
 
         outputs[((static_cast<std::uint64_t>(first_token) + offset) * channel_count.value) + channel] =
-            __double2bfloat16(__dmul_rn(sum, __ddiv_rn(1.0, __dadd_rn(1.0, exp(-sum)))));
+            __float2bfloat16_rn(__fmul_rn(sum, mist::sigmoid(sum)));
     }
 
     for (std::int64_t row = 0; row < history_length; ++row) {

@@ -1,6 +1,8 @@
 #ifndef MIST_ACTIVATIONS_CUH
 #define MIST_ACTIVATIONS_CUH
 
+#include <cmath>
+
 namespace mist {
 
 __device__ inline float sigmoid(const float value)

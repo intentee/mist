@@ -47,7 +47,7 @@ fn causal_convolve_channels_match_the_reference_within_their_rounding_bound() {
         .unwrap();
     let [reference_outputs, magnitudes] = case.reference_outputs_and_magnitudes().unwrap();
     let bound = RoundingErrorBound {
-        rounded_operation_count: kernel_size + 6,
+        rounded_operation_count: kernel_size + 10,
     };
 
     assert_eq!(
