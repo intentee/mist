@@ -22,9 +22,9 @@ use mist_tokenizer::model_tokenizer::ModelTokenizer;
 use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
 use crate::tiny_kev_error::TinyKevError;
-use crate::tiny_kev_head_entries::tiny_kev_head_entries;
+use crate::tiny_kev_pointer_head_entries::tiny_kev_pointer_head_entries;
 use crate::tiny_kev_prompt::tiny_kev_prompt;
-use crate::written_kev_head::WrittenKevHead;
+use crate::written_kev_pointer_head::WrittenKevPointerHead;
 
 /// # Errors
 ///
@@ -65,7 +65,7 @@ pub fn tiny_kev_decision_engine() -> Result<TinyDecisionEngine<KevDecisionCodec>
     )
     .and_then(TinyEngineDriverParts::into_engine)
     .map_err(TinyKevError::EngineNotBuildable)?;
-    let head_archive = WrittenKevHead::write(&tiny_kev_head_entries(8, 2))
+    let head_archive = WrittenKevPointerHead::write(&tiny_kev_pointer_head_entries(8, 2))
         .map_err(TinyKevError::HeadNotWritten)?;
     let pointer_head = KevPointerHead::read(
         &head_archive.path,

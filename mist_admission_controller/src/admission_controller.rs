@@ -3,7 +3,7 @@ use std::num::NonZeroUsize;
 
 use mist_backend::backend_profile::BackendProfile;
 use mist_kv_memory::kv_memory::KvMemory;
-use mist_kv_memory::sequence_memory_reservation::SequenceMemoryReservation;
+use mist_kv_memory::sequence_memory_reservation_outcome::SequenceMemoryReservationOutcome;
 use mist_prefix_cache::prefix_node_id::PrefixNodeId;
 use mist_sequence_memory_reservations::kv_page_demand::KvPageDemand;
 use mist_sequence_memory_reservations::sequence_memory_reservations::SequenceMemoryReservations;
@@ -67,7 +67,7 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
             queue_reservation,
         }) = self.queued_requests.pop_front()
         {
-            if let SequenceMemoryReservation::Reserved(sequence_memory) = self
+            if let SequenceMemoryReservationOutcome::Reserved(sequence_memory) = self
                 .kv_memory
                 .reserve_sequence(request.prompt_token_ids(), demand)
             {
@@ -109,7 +109,7 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
             .map_err(AdmissionControllerError::RequestCanNeverStart)?;
 
         if self.queued_requests.is_empty()
-            && let SequenceMemoryReservation::Reserved(sequence_memory) = self
+            && let SequenceMemoryReservationOutcome::Reserved(sequence_memory) = self
                 .kv_memory
                 .reserve_sequence(request.prompt_token_ids(), demand)
         {

@@ -3,7 +3,7 @@ use std::num::NonZeroU32;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::attend_heads::AttendHeads;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::key_value_slots::KeyValueSlots;
+use mist_cuda_kernels::kv_cells::KvCells;
 use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
@@ -17,13 +17,13 @@ use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
 #[derive(Clone, Debug, PartialEq)]
 pub struct AttendHeadsCase {
     pub queries: Vec<f32>,
-    pub key_slots: Vec<f32>,
-    pub value_slots: Vec<f32>,
+    pub key_cells: Vec<f32>,
+    pub value_cells: Vec<f32>,
     pub page_table: Vec<u32>,
     pub token_page_table_offsets: Vec<u32>,
     pub token_positions: Vec<u32>,
     pub token_count: NonZeroU32,
-    pub slot_count: NonZeroU32,
+    pub cell_count: NonZeroU32,
     pub page_table_entry_count: NonZeroU32,
     pub tokens_per_page: NonZeroU32,
     pub query_head_count: NonZeroU32,
@@ -45,8 +45,8 @@ impl AttendHeadsCase {
         let uploaded = |bytes: &[u8]| case_device_memory.uploaded(bytes);
 
         uploaded(&query_bytes).and_then(|queries| {
-            uploaded(&Bf16Dtype.encode_from_f32(&self.key_slots)).and_then(|key_slots| {
-                uploaded(&Bf16Dtype.encode_from_f32(&self.value_slots)).and_then(|value_slots| {
+            uploaded(&Bf16Dtype.encode_from_f32(&self.key_cells)).and_then(|key_cells| {
+                uploaded(&Bf16Dtype.encode_from_f32(&self.value_cells)).and_then(|value_cells| {
                     uploaded(&Self::u32_bytes(&self.page_table)).and_then(|page_table| {
                         uploaded(&Self::u32_bytes(&self.token_page_table_offsets)).and_then(
                             |token_page_table_offsets| {
@@ -58,8 +58,8 @@ impl AttendHeadsCase {
                                                     kernels,
                                                     [
                                                         &queries,
-                                                        &key_slots,
-                                                        &value_slots,
+                                                        &key_cells,
+                                                        &value_cells,
                                                         &page_table,
                                                         &token_page_table_offsets,
                                                         &token_positions,
@@ -108,8 +108,8 @@ impl AttendHeadsCase {
         kernels: &CudaKernels,
         [
             queries,
-            key_slots,
-            value_slots,
+            key_cells,
+            value_cells,
             page_table,
             token_page_table_offsets,
             token_positions,
@@ -121,10 +121,10 @@ impl AttendHeadsCase {
                 queries: **queries,
                 query_head_count: self.query_head_count,
                 token_count: self.token_count,
-                key_value_slots: KeyValueSlots {
-                    key_slots: **key_slots,
-                    value_slots: **value_slots,
-                    slot_count: self.slot_count,
+                kv_cells: KvCells {
+                    key_cells: **key_cells,
+                    value_cells: **value_cells,
+                    cell_count: self.cell_count,
                     tokens_per_page: self.tokens_per_page,
                     key_value_head_count: self.key_value_head_count,
                     head_dimension: self.head_dimension,
@@ -141,7 +141,7 @@ impl AttendHeadsCase {
             .map_err(CudaKernelsTestsError::KernelNotRun)
     }
 
-    fn key_value_slot(
+    fn kv_cell(
         &self,
         &AttendHeadsCaseDimensions {
             tokens_per_page, ..
@@ -191,8 +191,8 @@ impl AttendHeadsCase {
         )
         .and_then(|dimensions| {
             Bf16Rounding::rounded_values(&self.queries).and_then(|queries| {
-                Bf16Rounding::rounded_values(&self.key_slots).and_then(|key_slots| {
-                    Bf16Rounding::rounded_values(&self.value_slots).and_then(|value_slots| {
+                Bf16Rounding::rounded_values(&self.key_cells).and_then(|key_cells| {
+                    Bf16Rounding::rounded_values(&self.value_cells).and_then(|value_cells| {
                         let attention = ScaledDotProductAttention {
                             scale: self.scale,
                             head_dimension: dimensions.head_dimension,
@@ -216,7 +216,7 @@ impl AttendHeadsCase {
                                             .and_then(|key_value_head| {
                                                 (0..=position)
                                                     .map(|key_position| {
-                                                        self.key_value_slot(
+                                                        self.kv_cell(
                                                             &dimensions,
                                                             page_table_offset,
                                                             key_position,
@@ -224,14 +224,14 @@ impl AttendHeadsCase {
                                                         .and_then(|slot| {
                                                             dimensions
                                                                 .slot_head(
-                                                                    &key_slots,
+                                                                    &key_cells,
                                                                     slot,
                                                                     key_value_head,
                                                                 )
                                                                 .and_then(|key| {
                                                                     dimensions
                                                                         .slot_head(
-                                                                            &value_slots,
+                                                                            &value_cells,
                                                                             slot,
                                                                             key_value_head,
                                                                         )

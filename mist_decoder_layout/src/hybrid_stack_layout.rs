@@ -3,7 +3,7 @@ use crate::delta_net_layout::DeltaNetLayout;
 use crate::hybrid_token_mixer_layout::HybridTokenMixerLayout;
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct HybridLayersLayout {
+pub struct HybridStackLayout {
     pub delta_net: DeltaNetLayout,
     pub layers: Vec<DecoderLayerLayout<HybridTokenMixerLayout>>,
 }

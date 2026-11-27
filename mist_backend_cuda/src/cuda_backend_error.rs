@@ -33,9 +33,9 @@ pub enum CudaBackendError {
     #[error("the KV pages of the capacity plan do not fit 32 bits")]
     CapacityPlanKvPagesExceedU32(#[source] TryFromIntError),
     #[error(
-        "the capacity plan's {kv_page_count} KV pages of {tokens_per_kv_page} tokens do not fit 32-bit KV slots"
+        "the capacity plan's {kv_page_count} KV pages of {tokens_per_kv_page} tokens do not fit 32-bit KV cells"
     )]
-    CapacityPlanKvSlotsExceedU32 {
+    CapacityPlanKvCellsExceedU32 {
         kv_page_count: u32,
         tokens_per_kv_page: u32,
     },

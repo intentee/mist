@@ -4,19 +4,19 @@
 
 #include <cuda_bf16.h>
 
-#include "key_value_slot.cuh"
+#include "kv_cell.cuh"
 #include "reductions.cuh"
 
 extern "C" __global__ void attend_heads(
     const __nv_bfloat16* const queries,
-    const __nv_bfloat16* const key_slots,
-    const __nv_bfloat16* const value_slots,
+    const __nv_bfloat16* const key_cells,
+    const __nv_bfloat16* const value_cells,
     const std::uint32_t* const page_table,
     const std::uint32_t page_table_entry_count,
     const std::uint32_t* const token_page_table_offsets,
     const std::uint32_t* const token_positions,
     const std::uint32_t tokens_per_page,
-    const std::uint32_t slot_count,
+    const std::uint32_t cell_count,
     const std::uint32_t key_value_head_count,
     const double scale,
     __nv_bfloat16* const output)
@@ -38,21 +38,21 @@ extern "C" __global__ void attend_heads(
     double accumulated = 0.0;
 
     for (std::uint32_t key_position = 0; key_position <= position; ++key_position) {
-        const std::uint64_t slot = mist::key_value_slot(
+        const std::uint64_t cell = mist::kv_cell(
             page_table,
             page_table_entry_count,
             page_table_offset,
             key_position,
             tokens_per_page,
-            slot_count);
+            cell_count);
         const std::uint64_t key_value_element =
-            (slot * key_value_head_count + key_value_head) * head_dimension + threadIdx.x;
+            (cell * key_value_head_count + key_value_head) * head_dimension + threadIdx.x;
         const double score = __dmul_rn(
             mist::block_sum(
-                __dmul_rn(query, static_cast<double>(__bfloat162float(key_slots[key_value_element]))),
+                __dmul_rn(query, static_cast<double>(__bfloat162float(key_cells[key_value_element]))),
                 warp_sums),
             scale);
-        const double value = static_cast<double>(__bfloat162float(value_slots[key_value_element]));
+        const double value = static_cast<double>(__bfloat162float(value_cells[key_value_element]));
 
         if (key_position == 0) {
             running_maximum = score;

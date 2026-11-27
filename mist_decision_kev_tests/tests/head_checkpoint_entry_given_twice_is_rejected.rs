@@ -4,9 +4,9 @@ use std::num::NonZeroUsize;
 use mist_decision_kev::kev_error::KevError;
 use mist_decision_kev::kev_pointer_head::KevPointerHead;
 use mist_decision_kev::kev_pointer_head_layout::KevPointerHeadLayout;
-use mist_decision_kev_tests::kev_head_entry::KevHeadEntry;
-use mist_decision_kev_tests::tiny_kev_head_entries::tiny_kev_head_entries;
-use mist_decision_kev_tests::written_kev_head::WrittenKevHead;
+use mist_decision_kev_tests::kev_pointer_head_entry::KevPointerHeadEntry;
+use mist_decision_kev_tests::tiny_kev_pointer_head_entries::tiny_kev_pointer_head_entries;
+use mist_decision_kev_tests::written_kev_pointer_head::WrittenKevPointerHead;
 
 const LAYOUT: KevPointerHeadLayout = KevPointerHeadLayout {
     record_directory: "head",
@@ -17,11 +17,11 @@ const LAYOUT: KevPointerHeadLayout = KevPointerHeadLayout {
 
 #[test]
 fn head_checkpoint_entry_given_twice_is_rejected() {
-    let mut entries = tiny_kev_head_entries(2, 2);
+    let mut entries = tiny_kev_pointer_head_entries(2, 2);
 
-    entries.push(KevHeadEntry::Temperature(1.0));
+    entries.push(KevPointerHeadEntry::Temperature(1.0));
 
-    let head = WrittenKevHead::write(&entries).unwrap();
+    let head = WrittenKevPointerHead::write(&entries).unwrap();
 
     assert!(matches!(
         KevPointerHead::read(&head.path, &LAYOUT),

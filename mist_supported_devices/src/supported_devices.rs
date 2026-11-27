@@ -20,7 +20,10 @@ impl SupportedDevices {
     /// # Errors
     ///
     /// Returns [`SupportedDevicesError::UnsupportedDevice`] when no supported profile describes a device of this name.
-    pub fn profile(&self, device_name: &str) -> Result<&dyn DeviceProfile, SupportedDevicesError> {
+    pub fn device_profile(
+        &self,
+        device_name: &str,
+    ) -> Result<&dyn DeviceProfile, SupportedDevicesError> {
         self.profiles
             .iter()
             .find(|profile| profile.device_name() == device_name)
@@ -48,7 +51,7 @@ mod tests {
     fn rtx_5090_name_selects_its_profile() {
         assert_eq!(
             SupportedDevices::default()
-                .profile(Rtx5090.device_name())
+                .device_profile(Rtx5090.device_name())
                 .unwrap()
                 .memory_budget_bytes(),
             Rtx5090.memory_budget_bytes()
@@ -58,7 +61,7 @@ mod tests {
     #[test]
     fn device_of_another_name_is_unsupported() {
         assert!(matches!(
-            SupportedDevices::default().profile("NVIDIA GeForce RTX 4090"),
+            SupportedDevices::default().device_profile("NVIDIA GeForce RTX 4090"),
             Err(SupportedDevicesError::UnsupportedDevice {
                 device_name,
                 supported_device_names,

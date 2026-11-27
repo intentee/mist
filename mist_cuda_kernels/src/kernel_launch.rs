@@ -14,7 +14,7 @@ use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use crate::gated_rms_norm_rows::GatedRmsNormRows;
 use crate::gather_embedding_rows::GatherEmbeddingRows;
-use crate::key_value_slots::KeyValueSlots;
+use crate::kv_cells::KvCells;
 use crate::l2_normalize_rows::L2NormalizeRows;
 use crate::layer_norm_rows::LayerNormRows;
 use crate::linear_rows::LinearRows;
@@ -24,7 +24,7 @@ use crate::rotate_heads::RotateHeads;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
 use crate::state_slot_sequences::StateSlotSequences;
 use crate::swiglu_elements::SwigluElements;
-use crate::write_key_value_slots::WriteKeyValueSlots;
+use crate::write_kv_cells::WriteKvCells;
 
 #[derive(Clone, Copy, Debug)]
 pub enum KernelLaunch<TCount = NonZeroU32> {
@@ -46,7 +46,7 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
     RotateHeads(RotateHeads<TCount>),
     SigmoidGateElements(SigmoidGateElements<TCount>),
     SwigluElements(SwigluElements<TCount>),
-    WriteKeyValueSlots(WriteKeyValueSlots<TCount>),
+    WriteKvCells(WriteKvCells<TCount>),
 }
 
 impl<TCount: CountExpression> KernelLaunch<TCount> {
@@ -97,9 +97,7 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             Self::SwigluElements(arguments) => {
                 KernelLaunch::SwigluElements(arguments.resolve(counts))
             }
-            Self::WriteKeyValueSlots(arguments) => {
-                KernelLaunch::WriteKeyValueSlots(arguments.resolve(counts))
-            }
+            Self::WriteKvCells(arguments) => KernelLaunch::WriteKvCells(arguments.resolve(counts)),
         }
     }
 }
@@ -116,7 +114,7 @@ impl KernelLaunch {
             | Self::GatherEmbeddingRows(GatherEmbeddingRows { token_count, .. })
             | Self::GatherF32EmbeddingRows(GatherEmbeddingRows { token_count, .. })
             | Self::RotateHeads(RotateHeads { token_count, .. })
-            | Self::WriteKeyValueSlots(WriteKeyValueSlots { token_count, .. }) => token_count.get(),
+            | Self::WriteKvCells(WriteKvCells { token_count, .. }) => token_count.get(),
             Self::CausalConvolveChannels(CausalConvolveChannels {
                 sequences: StateSlotSequences { sequence_count, .. },
                 ..
@@ -150,7 +148,7 @@ impl KernelLaunch {
             }
             Self::AttendHeads(AttendHeads {
                 query_head_count,
-                key_value_slots: KeyValueSlots { head_dimension, .. },
+                kv_cells: KvCells { head_dimension, .. },
                 ..
             }) => FixedLaunchShape::grid(*query_head_count, *head_dimension),
             Self::CausalConvolveChannels(CausalConvolveChannels {
@@ -206,9 +204,9 @@ impl KernelLaunch {
                 rotated_pair_count,
                 ..
             }) => FixedLaunchShape::grid(*head_count, *rotated_pair_count),
-            Self::WriteKeyValueSlots(WriteKeyValueSlots {
-                key_value_slots:
-                    KeyValueSlots {
+            Self::WriteKvCells(WriteKvCells {
+                kv_cells:
+                    KvCells {
                         key_value_head_count,
                         head_dimension,
                         ..
@@ -245,7 +243,7 @@ impl KernelLaunch {
             Self::RotateHeads(arguments) => arguments.validate(),
             Self::SigmoidGateElements(arguments) => arguments.validate(),
             Self::SwigluElements(arguments) => arguments.validate(),
-            Self::WriteKeyValueSlots(arguments) => arguments.validate(),
+            Self::WriteKvCells(arguments) => arguments.validate(),
         }
     }
 }

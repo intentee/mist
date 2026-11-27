@@ -7,12 +7,12 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum TokenByteTableError {
     #[error(
-        "added token {token_id} is {added_token:?}, but the vocabulary declares that id as {vocabulary_token:?}"
+        "added token {token_id} is {added_token:?}, but the vocabulary declares that id as {model_vocabulary_token:?}"
     )]
-    AddedTokenContradictsVocabularyToken {
+    AddedTokenContradictsModelVocabularyToken {
         token_id: usize,
         added_token: String,
-        vocabulary_token: String,
+        model_vocabulary_token: String,
     },
     #[error("the added tokens of the tokenizer {} are not added-token entries", tokenizer_path.display())]
     AddedTokensUnparsable {
@@ -23,7 +23,7 @@ pub enum TokenByteTableError {
     #[error(
         "the vocabulary declares token id {token_id} for both {first_token:?} and {second_token:?}"
     )]
-    TokenIdOfTwoVocabularyTokens {
+    TokenIdOfTwoModelVocabularyTokens {
         token_id: usize,
         first_token: String,
         second_token: String,
@@ -39,9 +39,9 @@ pub enum TokenByteTableError {
         source: Box<dyn StdError + Send + Sync>,
     },
     #[error("vocabulary token {token_id} has no bytes")]
-    VocabularyTokenEmpty { token_id: usize },
+    ModelVocabularyTokenEmpty { token_id: usize },
     #[error("the model vocabulary of the tokenizer {} is not a map of tokens to ids", tokenizer_path.display())]
-    VocabularyUnparsable {
+    ModelVocabularyUnparsable {
         tokenizer_path: PathBuf,
         #[source]
         source: serde_json::Error,

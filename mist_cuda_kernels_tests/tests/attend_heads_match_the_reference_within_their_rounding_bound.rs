@@ -21,13 +21,13 @@ fn attend_heads_match_the_reference_within_their_rounding_bound() {
     let score_range_bound: u32 = 16;
     let case = AttendHeadsCase {
         queries: values(768, 7919),
-        key_slots: values(3072, 104_729),
-        value_slots: values(3072, 1_299_709),
+        key_cells: values(3072, 104_729),
+        value_cells: values(3072, 1_299_709),
         page_table: vec![5, 1, 3, 0, 4],
         token_page_table_offsets: vec![0, 0, 3],
         token_positions: vec![2, 10, 6],
         token_count: NonZeroU32::new(3).unwrap(),
-        slot_count: NonZeroU32::new(24).unwrap(),
+        cell_count: NonZeroU32::new(24).unwrap(),
         page_table_entry_count: NonZeroU32::new(5).unwrap(),
         tokens_per_page: NonZeroU32::new(4).unwrap(),
         query_head_count: NonZeroU32::new(4).unwrap(),

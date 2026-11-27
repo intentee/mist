@@ -1,7 +1,7 @@
-use mist_decoder_layout::decoder_layers_layout::DecoderLayersLayout;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
+use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
-use mist_decoder_layout::hybrid_layers_layout::HybridLayersLayout;
+use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
 use mist_decoder_layout::lm_head_layout::LmHeadLayout;
 
 use crate::decoder_layer::DecoderLayer;
@@ -48,7 +48,7 @@ impl ReferenceTransformer {
         };
         let attention_heads = ReferenceAttentionHeads::new(attention)?;
         let layers = match layers {
-            DecoderLayersLayout::FullAttention(layers) => layers
+            DecoderStackLayout::FullAttention(layers) => layers
                 .iter()
                 .map(|layer| {
                     DecoderLayer::read(
@@ -64,7 +64,7 @@ impl ReferenceTransformer {
                     )
                 })
                 .collect::<Result<Vec<DecoderLayer>, ReferenceTransformerError>>(),
-            DecoderLayersLayout::Hybrid(HybridLayersLayout { delta_net, layers }) => {
+            DecoderStackLayout::Hybrid(HybridStackLayout { delta_net, layers }) => {
                 let delta_rule_heads = ReferenceDeltaRuleHeads::new(delta_net)?;
 
                 layers

@@ -3,9 +3,9 @@ use std::num::NonZeroUsize;
 
 use mist_decision_kev::kev_pointer_head::KevPointerHead;
 use mist_decision_kev::kev_pointer_head_layout::KevPointerHeadLayout;
-use mist_decision_kev_tests::kev_head_entry::KevHeadEntry;
-use mist_decision_kev_tests::kev_head_tensor::KevHeadTensor;
-use mist_decision_kev_tests::written_kev_head::WrittenKevHead;
+use mist_decision_kev_tests::kev_pointer_head_entry::KevPointerHeadEntry;
+use mist_decision_kev_tests::kev_pointer_head_tensor::KevPointerHeadTensor;
+use mist_decision_kev_tests::written_kev_pointer_head::WrittenKevPointerHead;
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 
 const LAYOUT: KevPointerHeadLayout = KevPointerHeadLayout {
@@ -17,33 +17,33 @@ const LAYOUT: KevPointerHeadLayout = KevPointerHeadLayout {
 
 #[test]
 fn pointer_head_scores_options_by_their_key_against_the_decision_query() {
-    let head = WrittenKevHead::write(&[
-        KevHeadEntry::Head {
+    let head = WrittenKevPointerHead::write(&[
+        KevPointerHeadEntry::Head {
             tensors: vec![
-                KevHeadTensor::Float {
+                KevPointerHeadTensor::Float {
                     name: "q.weight",
                     shape: vec![2, 2],
                     values: vec![1.0, 0.0, 0.0, 1.0],
                 },
-                KevHeadTensor::Float {
+                KevPointerHeadTensor::Float {
                     name: "q.bias",
                     shape: vec![2],
                     values: vec![0.0, 0.0],
                 },
-                KevHeadTensor::Float {
+                KevPointerHeadTensor::Float {
                     name: "k.weight",
                     shape: vec![2, 2],
                     values: vec![2.0, 0.0, 0.0, 2.0],
                 },
-                KevHeadTensor::Float {
+                KevPointerHeadTensor::Float {
                     name: "k.bias",
                     shape: vec![2],
                     values: vec![1.0, 1.0],
                 },
             ],
         },
-        KevHeadEntry::Temperature(2.0),
-        KevHeadEntry::IntValued { key: "lora" },
+        KevPointerHeadEntry::Temperature(2.0),
+        KevPointerHeadEntry::IntValued { key: "lora" },
     ])
     .unwrap();
 

@@ -1,5 +1,5 @@
 use crate::attention_layout::AttentionLayout;
-use crate::decoder_layers_layout::DecoderLayersLayout;
+use crate::decoder_stack_layout::DecoderStackLayout;
 use crate::embedding_layout::EmbeddingLayout;
 use crate::lm_head_layout::LmHeadLayout;
 use crate::projection_layout::ProjectionLayout;
@@ -9,7 +9,7 @@ use crate::rms_norm_layout::RmsNormLayout;
 pub struct DecoderLayout {
     pub embedding: EmbeddingLayout,
     pub attention: AttentionLayout,
-    pub layers: DecoderLayersLayout,
+    pub layers: DecoderStackLayout,
     pub final_norm: RmsNormLayout,
     pub lm_head: LmHeadLayout,
 }

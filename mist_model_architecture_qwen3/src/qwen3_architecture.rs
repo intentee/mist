@@ -4,8 +4,8 @@ use mist_decoder_layout::attention_heads_layout::AttentionHeadsLayout;
 use mist_decoder_layout::attention_layout::AttentionLayout;
 use mist_decoder_layout::checked_layout_dimensions::checked_layout_dimensions;
 use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
-use mist_decoder_layout::decoder_layers_layout::DecoderLayersLayout;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
+use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
 use mist_decoder_layout::full_attention_layout::FullAttentionLayout;
 use mist_decoder_layout::lm_head_layout::LmHeadLayout;
@@ -257,7 +257,7 @@ impl ModelArchitecture for Qwen3Architecture {
                 rotary_position_embedding: shapes.rotary_position_embedding,
                 kv_cache_dtype: self.kv_cache_dtype.safetensors_dtype(),
             },
-            layers: DecoderLayersLayout::FullAttention(
+            layers: DecoderStackLayout::FullAttention(
                 (0..self.layer_count)
                     .map(|layer_index| self.decoder_layer_layout(&shapes, layer_index))
                     .collect(),

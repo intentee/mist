@@ -39,8 +39,6 @@ mod encoded_weight_upload;
 #[cfg(feature = "cuda")]
 mod host_step_capacity;
 #[cfg(feature = "cuda")]
-mod offset_save;
-#[cfg(feature = "cuda")]
 pub mod planned_cuda_backend;
 #[cfg(feature = "cuda")]
 mod planned_fixed_memory;
@@ -72,5 +70,7 @@ mod segment_token;
 mod segmented_sequence;
 #[cfg(feature = "cuda")]
 mod sequence_segment;
+#[cfg(feature = "cuda")]
+mod snapshot_save_at_offset;
 #[cfg(feature = "cuda")]
 mod step_plan;

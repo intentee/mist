@@ -55,7 +55,7 @@ pub mod kernel_launch_list;
 #[cfg(feature = "cuda")]
 pub mod kernel_launch_list_builder;
 #[cfg(feature = "cuda")]
-pub mod key_value_slots;
+pub mod kv_cells;
 #[cfg(feature = "cuda")]
 pub mod l2_normalize_rows;
 #[cfg(feature = "cuda")]
@@ -97,4 +97,4 @@ pub mod swiglu_elements;
 #[cfg(feature = "cuda")]
 pub mod token_key_ranges;
 #[cfg(feature = "cuda")]
-pub mod write_key_value_slots;
+pub mod write_kv_cells;

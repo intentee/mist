@@ -1,4 +1,4 @@
 pub mod kv_memory;
 pub mod kv_memory_occupancy;
 pub mod sequence_memory;
-pub mod sequence_memory_reservation;
+pub mod sequence_memory_reservation_outcome;

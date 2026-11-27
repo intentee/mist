@@ -7,15 +7,15 @@ use crate::arena_array::ArenaArray;
 use crate::cache_layout_builder::CacheLayoutBuilder;
 use crate::cuda_attention_regions::CudaAttentionRegions;
 use crate::cuda_cache_capacity::CudaCacheCapacity;
+use crate::cuda_decoder_stack_regions::CudaDecoderStackRegions;
 use crate::cuda_embedding_regions::CudaEmbeddingRegions;
 use crate::cuda_full_attention_regions::CudaFullAttentionRegions;
 use crate::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use crate::cuda_hidden_state_readout_regions::CudaHiddenStateReadoutRegions;
-use crate::cuda_hybrid_layers_regions::CudaHybridLayersRegions;
+use crate::cuda_hybrid_stack_regions::CudaHybridStackRegions;
 use crate::cuda_hybrid_token_mixer_regions::CudaHybridTokenMixerRegions;
 use crate::cuda_key_value_regions::CudaKeyValueRegions;
 use crate::cuda_layer_regions::CudaLayerRegions;
-use crate::cuda_layers_regions::CudaLayersRegions;
 use crate::cuda_logit_readout::CudaLogitReadout;
 use crate::cuda_logit_regions::CudaLogitRegions;
 use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
@@ -32,7 +32,7 @@ use crate::weight_upload::WeightUpload;
 pub struct CudaMemoryLayout<TCacheArray = ArenaArray> {
     pub embedding: CudaEmbeddingRegions,
     pub attention: CudaAttentionRegions,
-    pub layers: CudaLayersRegions<TCacheArray>,
+    pub layers: CudaDecoderStackRegions<TCacheArray>,
     pub final_norm: CudaRmsNormRegions,
     pub logit_regions: CudaLogitRegions,
     pub hidden_state_readout: CudaHiddenStateReadoutRegions,
@@ -66,7 +66,7 @@ impl CudaMemoryLayout<UnplacedArenaArray> {
         } = decoder_layout;
         let embedding_regions = builder.embedding_regions(embedding);
         let attention_regions = builder.attention_regions(attention);
-        let layers_regions = builder.layers_regions(
+        let decoder_stack_regions = builder.decoder_stack_regions(
             layers,
             attention,
             embedding.width,
@@ -96,7 +96,7 @@ impl CudaMemoryLayout<UnplacedArenaArray> {
              }| Self {
                 embedding: embedding_regions,
                 attention: attention_regions,
-                layers: layers_regions,
+                layers: decoder_stack_regions,
                 final_norm: final_norm_regions,
                 logit_regions,
                 hidden_state_readout: hidden_state_readout_regions,
@@ -133,7 +133,7 @@ impl CudaMemoryLayout<UnplacedArenaArray> {
             end_device_pointer,
         } = self;
         let mut cache_builder = CacheLayoutBuilder::starting_at(end_device_pointer, cache_capacity);
-        let layers = cache_builder.layers_regions(layers);
+        let layers = cache_builder.decoder_stack_regions(layers);
 
         cache_builder
             .end_device_pointer()
@@ -191,8 +191,8 @@ impl CudaMemoryLayout {
     #[must_use]
     pub fn checked_state_slot_fragments(&self, state_slot: u32) -> Option<Vec<CudaDeviceRegion>> {
         match &self.layers {
-            CudaLayersRegions::FullAttention(_) => Some(Vec::new()),
-            CudaLayersRegions::Hybrid(CudaHybridLayersRegions { layers, .. }) => layers
+            CudaDecoderStackRegions::FullAttention(_) => Some(Vec::new()),
+            CudaDecoderStackRegions::Hybrid(CudaHybridStackRegions { layers, .. }) => layers
                 .iter()
                 .flat_map(|CudaLayerRegions { token_mixer, .. }| match token_mixer {
                     CudaHybridTokenMixerRegions::GatedDeltaNet {
@@ -220,7 +220,7 @@ impl CudaMemoryLayout {
 
     fn key_value_caches(&self) -> Vec<&CudaKeyValueRegions> {
         match &self.layers {
-            CudaLayersRegions::FullAttention(layers) => layers
+            CudaDecoderStackRegions::FullAttention(layers) => layers
                 .iter()
                 .map(
                     |CudaLayerRegions {
@@ -229,7 +229,7 @@ impl CudaMemoryLayout {
                      }| cache,
                 )
                 .collect(),
-            CudaLayersRegions::Hybrid(CudaHybridLayersRegions { layers, .. }) => layers
+            CudaDecoderStackRegions::Hybrid(CudaHybridStackRegions { layers, .. }) => layers
                 .iter()
                 .flat_map(|CudaLayerRegions { token_mixer, .. }| match token_mixer {
                     CudaHybridTokenMixerRegions::GatedDeltaNet { .. } => Vec::new(),

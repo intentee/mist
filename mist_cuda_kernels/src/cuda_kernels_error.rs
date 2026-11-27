@@ -61,16 +61,16 @@ pub enum CudaKernelsError {
         token_capacity: NonZeroU32,
     },
     #[error(
-        "write_key_value_slots needs one thread per head dimension, but {head_dimension} dimensions pass the block limit of {max_threads_per_block} threads"
+        "write_kv_cells needs one thread per head dimension, but {head_dimension} dimensions pass the block limit of {max_threads_per_block} threads"
     )]
-    WriteKeyValueSlotsHeadDimensionPastBlockLimit {
+    WriteKvCellsHeadDimensionPastBlockLimit {
         head_dimension: u32,
         max_threads_per_block: u32,
     },
     #[error(
-        "write_key_value_slots runs one block row per key-value head, but {key_value_head_count} key-value heads exceed the grid's {max_grid_block_count_y} rows"
+        "write_kv_cells runs one block row per key-value head, but {key_value_head_count} key-value heads exceed the grid's {max_grid_block_count_y} rows"
     )]
-    WriteKeyValueSlotsKeyValueHeadCountPastGridLimit {
+    WriteKvCellsKeyValueHeadCountPastGridLimit {
         key_value_head_count: u32,
         max_grid_block_count_y: u32,
     },
@@ -126,7 +126,7 @@ pub enum CudaKernelsError {
         query_key_head_count: u32,
     },
     #[error("the {kernel:?} kernel is not among the loaded kernels")]
-    KernelNotLoaded { kernel: CudaKernel },
+    KernelAbsentFromLoadedKernels { kernel: CudaKernel },
     #[error("the {buffer:?} buffer needs a byte count that overflows usize")]
     KernelBufferRequiredByteCountOverflow { buffer: KernelBufferArgument },
     #[error(

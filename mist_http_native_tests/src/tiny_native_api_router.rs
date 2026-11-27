@@ -7,7 +7,7 @@ use mist_generation_gateway_tests::tiny_generation_gateway::tiny_generation_gate
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 
 use crate::tiny_native_api_router_error::TinyNativeApiRouterError;
-use crate::tiny_native_router::tiny_native_router;
+use crate::tiny_status_and_generation_router::tiny_status_and_generation_router;
 
 /// # Errors
 ///
@@ -29,6 +29,8 @@ pub async fn tiny_native_api_router_for(
 
     tiny_generation_gateway(engine_client.clone())
         .await
-        .map(|generation_gateway| tiny_native_router(engine_client, generation_gateway))
+        .map(|generation_gateway| {
+            tiny_status_and_generation_router(engine_client, generation_gateway)
+        })
         .map_err(TinyNativeApiRouterError::GenerationGatewayNotCreatable)
 }

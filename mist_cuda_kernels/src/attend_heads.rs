@@ -10,7 +10,7 @@ use crate::constants::THREADS_PER_WARP;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::key_value_slots::KeyValueSlots;
+use crate::kv_cells::KvCells;
 use crate::token_key_ranges::TokenKeyRanges;
 
 #[derive(Clone, Copy, Debug)]
@@ -18,7 +18,7 @@ pub struct AttendHeads<TCount = NonZeroU32> {
     pub queries: CudaDeviceRegion,
     pub query_head_count: NonZeroU32,
     pub token_count: TCount,
-    pub key_value_slots: KeyValueSlots,
+    pub kv_cells: KvCells,
     pub token_key_ranges: TokenKeyRanges<TCount>,
     pub scale: f64,
     pub output: CudaDeviceRegion,
@@ -31,7 +31,7 @@ impl<TCount: CountExpression> AttendHeads<TCount> {
             queries,
             query_head_count,
             token_count,
-            key_value_slots,
+            kv_cells,
             token_key_ranges,
             scale,
             output,
@@ -41,7 +41,7 @@ impl<TCount: CountExpression> AttendHeads<TCount> {
             queries,
             query_head_count,
             token_count: token_count.resolve(counts),
-            key_value_slots,
+            kv_cells,
             token_key_ranges: token_key_ranges.resolve(counts),
             scale,
             output,
@@ -59,11 +59,11 @@ impl AttendHeads {
             queries,
             query_head_count,
             token_count,
-            key_value_slots:
-                KeyValueSlots {
-                    key_slots,
-                    value_slots,
-                    slot_count,
+            kv_cells:
+                KvCells {
+                    key_cells,
+                    value_cells,
+                    cell_count,
                     key_value_head_count,
                     head_dimension,
                     ..
@@ -83,7 +83,7 @@ impl AttendHeads {
         );
         let slot_byte_count = checked_region_byte_count(
             &[
-                slot_count.get(),
+                cell_count.get(),
                 key_value_head_count.get(),
                 head_dimension.get(),
             ],
@@ -106,16 +106,16 @@ impl AttendHeads {
         })
         .and_then(|()| {
             BufferRequirement {
-                argument: KernelBufferArgument::AttendHeadsKeySlots,
-                allocation: key_slots,
+                argument: KernelBufferArgument::AttendHeadsKeyCells,
+                allocation: key_cells,
                 required_byte_count: slot_byte_count,
             }
             .ensure_satisfied()
         })
         .and_then(|()| {
             BufferRequirement {
-                argument: KernelBufferArgument::AttendHeadsValueSlots,
-                allocation: value_slots,
+                argument: KernelBufferArgument::AttendHeadsValueCells,
+                allocation: value_cells,
                 required_byte_count: slot_byte_count,
             }
             .ensure_satisfied()
@@ -133,8 +133,8 @@ impl AttendHeads {
     fn ensure_shape(&self) -> Result<(), CudaKernelsError> {
         let &Self {
             query_head_count,
-            key_value_slots:
-                KeyValueSlots {
+            kv_cells:
+                KvCells {
                     key_value_head_count,
                     head_dimension,
                     ..

@@ -29,7 +29,7 @@ const KERNEL_NAMES: [&str; 20] = [
     "rotate_heads",
     "sigmoid_gate_elements",
     "swiglu_elements",
-    "write_key_value_slots",
+    "write_kv_cells",
 ];
 
 pub struct KernelCubins {
@@ -62,14 +62,14 @@ impl KernelCubins {
             .map_err(KernelBuildScriptError::KernelNotCompiled)
             .and_then(|()| {
                 fs::write(
-                    self.out_dir.join("kernels_cuda_version.rs"),
+                    self.out_dir.join("kernels_cuda_toolkit_version.rs"),
                     format!(
                         "CudaVersion {{ major: {}, minor: {} }}",
                         cuda_toolkit.major_version(),
                         cuda_toolkit.minor_version()
                     ),
                 )
-                .map_err(KernelBuildScriptError::KernelsCudaVersionNotWritten)
+                .map_err(KernelBuildScriptError::KernelsCudaToolkitVersionNotWritten)
             })
     }
 }

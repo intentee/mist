@@ -21,7 +21,7 @@ pub enum CudaKernel {
     RotateHeads,
     SigmoidGateElements,
     SwigluElements,
-    WriteKeyValueSlots,
+    WriteKvCells,
 }
 
 impl CudaKernel {
@@ -47,7 +47,7 @@ impl CudaKernel {
             Self::RotateHeads,
             Self::SigmoidGateElements,
             Self::SwigluElements,
-            Self::WriteKeyValueSlots,
+            Self::WriteKvCells,
         ]
     }
 
@@ -100,8 +100,8 @@ impl CudaKernel {
             Self::SwigluElements => {
                 include_bytes!(concat!(env!("OUT_DIR"), "/swiglu_elements.cubin"))
             }
-            Self::WriteKeyValueSlots => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/write_key_value_slots.cubin"))
+            Self::WriteKvCells => {
+                include_bytes!(concat!(env!("OUT_DIR"), "/write_kv_cells.cubin"))
             }
         }
     }
@@ -128,7 +128,7 @@ impl CudaKernel {
             Self::RotateHeads => c"rotate_heads",
             Self::SigmoidGateElements => c"sigmoid_gate_elements",
             Self::SwigluElements => c"swiglu_elements",
-            Self::WriteKeyValueSlots => c"write_key_value_slots",
+            Self::WriteKvCells => c"write_kv_cells",
         }
     }
 
@@ -154,7 +154,7 @@ impl CudaKernel {
             Self::RotateHeads => 16,
             Self::SigmoidGateElements => 17,
             Self::SwigluElements => 18,
-            Self::WriteKeyValueSlots => 19,
+            Self::WriteKvCells => 19,
         }
     }
 }

@@ -17,7 +17,7 @@ use mist_cuda_kernels::gather_embedding_rows::GatherEmbeddingRows;
 use mist_cuda_kernels::kernel_launch::KernelLaunch;
 use mist_cuda_kernels::kernel_launch_list::KernelLaunchList;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
-use mist_cuda_kernels::key_value_slots::KeyValueSlots;
+use mist_cuda_kernels::kv_cells::KvCells;
 use mist_cuda_kernels::l2_normalize_rows::L2NormalizeRows;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_kernels::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
@@ -27,20 +27,20 @@ use mist_cuda_kernels::sigmoid_gate_elements::SigmoidGateElements;
 use mist_cuda_kernels::state_slot_sequences::StateSlotSequences;
 use mist_cuda_kernels::swiglu_elements::SwigluElements;
 use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
-use mist_cuda_kernels::write_key_value_slots::WriteKeyValueSlots;
+use mist_cuda_kernels::write_kv_cells::WriteKvCells;
 use mist_cuda_memory_layout::attention_widths::AttentionWidths;
 use mist_cuda_memory_layout::cuda_attention_regions::CudaAttentionRegions;
 use mist_cuda_memory_layout::cuda_attention_weight_regions::CudaAttentionWeightRegions;
 use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
+use mist_cuda_memory_layout::cuda_decoder_stack_regions::CudaDecoderStackRegions;
 use mist_cuda_memory_layout::cuda_delta_net_regions::CudaDeltaNetRegions;
 use mist_cuda_memory_layout::cuda_delta_net_weight_regions::CudaDeltaNetWeightRegions;
 use mist_cuda_memory_layout::cuda_embedding_regions::CudaEmbeddingRegions;
 use mist_cuda_memory_layout::cuda_full_attention_regions::CudaFullAttentionRegions;
-use mist_cuda_memory_layout::cuda_hybrid_layers_regions::CudaHybridLayersRegions;
+use mist_cuda_memory_layout::cuda_hybrid_stack_regions::CudaHybridStackRegions;
 use mist_cuda_memory_layout::cuda_hybrid_token_mixer_regions::CudaHybridTokenMixerRegions;
 use mist_cuda_memory_layout::cuda_key_value_regions::CudaKeyValueRegions;
 use mist_cuda_memory_layout::cuda_layer_regions::CudaLayerRegions;
-use mist_cuda_memory_layout::cuda_layers_regions::CudaLayersRegions;
 use mist_cuda_memory_layout::cuda_low_rank_update::CudaLowRankUpdate;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_mlp_regions::CudaMlpRegions;
@@ -75,7 +75,7 @@ const ROUND_TOKENS: ForwardPassCountExpression =
 pub struct CudaForwardPassBuilder<'backend> {
     memory: &'backend CudaMemoryLayout,
     cache_capacity: CudaCacheCapacity,
-    kv_slot_count: NonZeroU32,
+    kv_cell_count: NonZeroU32,
     kv_page_table_entry_count: NonZeroU32,
     launch_list_builder: RefCell<KernelLaunchListBuilder<ForwardPassCountExpression>>,
 }
@@ -83,14 +83,14 @@ pub struct CudaForwardPassBuilder<'backend> {
 impl<'backend> CudaForwardPassBuilder<'backend> {
     /// # Errors
     ///
-    /// Returns [`CudaBackendError::CapacityPlanKvSlotsExceedU32`] when the KV slots of the cache do not fit 32 bits.
+    /// Returns [`CudaBackendError::CapacityPlanKvCellsExceedU32`] when the KV cells of the cache do not fit 32 bits.
     pub fn new(
         memory: &'backend CudaMemoryLayout,
         cache_capacity: CudaCacheCapacity,
         step_capacity: ForwardPassCounts,
         kv_page_table_entry_count: NonZeroU32,
     ) -> Result<Self, CudaBackendError> {
-        let kv_slots_exceed_u32 = CudaBackendError::CapacityPlanKvSlotsExceedU32 {
+        let kv_cells_exceed_u32 = CudaBackendError::CapacityPlanKvCellsExceedU32 {
             kv_page_count: cache_capacity.kv_pages.get(),
             tokens_per_kv_page: TOKENS_PER_KV_PAGE.get(),
         };
@@ -98,11 +98,11 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         cache_capacity
             .kv_pages
             .checked_mul(TOKENS_PER_KV_PAGE)
-            .ok_or(kv_slots_exceed_u32)
-            .map(|kv_slot_count| Self {
+            .ok_or(kv_cells_exceed_u32)
+            .map(|kv_cell_count| Self {
                 memory,
                 cache_capacity,
-                kv_slot_count,
+                kv_cell_count,
                 kv_page_table_entry_count,
                 launch_list_builder: RefCell::new(KernelLaunchListBuilder::new(step_capacity)),
             })
@@ -953,18 +953,18 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
     fn push_layers(
         &self,
-        layers: &CudaLayersRegions,
+        layers: &CudaDecoderStackRegions,
         hidden_width: NonZeroU32,
         hidden_elements: ForwardPassCountExpression,
         attention_shape: AttentionShape,
     ) -> Result<(), CudaBackendError> {
         match layers {
-            CudaLayersRegions::FullAttention(layers) => layers.iter().try_for_each(|layer| {
+            CudaDecoderStackRegions::FullAttention(layers) => layers.iter().try_for_each(|layer| {
                 self.push_layer(layer, hidden_width, hidden_elements, &|token_mixer| {
                     self.mix_full_attention(token_mixer, hidden_width, attention_shape)
                 })
             }),
-            CudaLayersRegions::Hybrid(CudaHybridLayersRegions { delta_net, layers }) => {
+            CudaDecoderStackRegions::Hybrid(CudaHybridStackRegions { delta_net, layers }) => {
                 let delta_net_shape = Self::delta_net_shape(delta_net);
 
                 layers.iter().try_for_each(|layer| {
@@ -1071,10 +1071,10 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             score_scale,
             ..
         } = &self.memory.attention;
-        let key_value_slots = KeyValueSlots {
-            key_slots: keys.region,
-            value_slots: values.region,
-            slot_count: self.kv_slot_count,
+        let kv_cells = KvCells {
+            key_cells: keys.region,
+            value_cells: values.region,
+            cell_count: self.kv_cell_count,
             tokens_per_page: TOKENS_PER_KV_PAGE,
             key_value_head_count: *key_value_head_count,
             head_dimension: *head_dimension,
@@ -1089,11 +1089,11 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             token_positions: metadata.token_positions,
         };
 
-        self.push_launch(KernelLaunch::WriteKeyValueSlots(WriteKeyValueSlots {
+        self.push_launch(KernelLaunch::WriteKvCells(WriteKvCells {
             new_keys: attention.normalized_keys,
             new_values: attention.values,
             token_count: ROUND_TOKENS,
-            key_value_slots,
+            kv_cells,
             token_key_ranges,
         }))
         .and_then(|()| {
@@ -1101,7 +1101,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 queries: attention.normalized_queries,
                 query_head_count: *query_head_count,
                 token_count: ROUND_TOKENS,
-                key_value_slots,
+                kv_cells,
                 token_key_ranges,
                 scale: *score_scale,
                 output: attention.attended,

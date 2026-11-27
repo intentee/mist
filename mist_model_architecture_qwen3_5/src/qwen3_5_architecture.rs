@@ -3,13 +3,13 @@ use std::iter;
 use mist_decoder_layout::attention_layout::AttentionLayout;
 use mist_decoder_layout::checked_layout_dimensions::checked_layout_dimensions;
 use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
-use mist_decoder_layout::decoder_layers_layout::DecoderLayersLayout;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
+use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
 use mist_decoder_layout::delta_net_layout::DeltaNetLayout;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
 use mist_decoder_layout::full_attention_layout::FullAttentionLayout;
 use mist_decoder_layout::gated_delta_net_layout::GatedDeltaNetLayout;
-use mist_decoder_layout::hybrid_layers_layout::HybridLayersLayout;
+use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
 use mist_decoder_layout::hybrid_token_mixer_layout::HybridTokenMixerLayout;
 use mist_decoder_layout::lm_head_layout::LmHeadLayout;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
@@ -78,7 +78,7 @@ impl Qwen3_5Architecture {
                 rotary_position_embedding: shapes.attention.rotary_position_embedding,
                 kv_cache_dtype: self.runtime_cache_dtypes.kv_cache.safetensors_dtype(),
             },
-            layers: DecoderLayersLayout::Hybrid(HybridLayersLayout {
+            layers: DecoderStackLayout::Hybrid(HybridStackLayout {
                 delta_net: DeltaNetLayout {
                     heads: shapes.delta_net.heads,
                     convolution_kernel_size: shapes.delta_net.convolution_kernel_size,

@@ -33,10 +33,10 @@ impl<'devices> CudaServingDevice<'devices> {
                              ..
                          }| {
                             supported_devices
-                                .profile(&name)
+                                .device_profile(&name)
                                 .map_err(CudaServingDeviceError::DeviceNotSupported)
                                 .and_then(|device_profile| {
-                                    let kernels_cuda_version = CudaKernels::cuda_version();
+                                    let kernels_cuda_version = CudaKernels::cuda_toolkit_version();
 
                                     (driver_cuda_version >= kernels_cuda_version)
                                         .then_some(device_profile)

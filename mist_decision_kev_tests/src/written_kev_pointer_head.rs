@@ -3,17 +3,17 @@ use mist_torch_checkpoint_tests::torch_archive_fixture_error::TorchArchiveFixtur
 use mist_torch_checkpoint_tests::uncompressed_zip_entry::UncompressedZipEntry;
 use mist_torch_checkpoint_tests::written_torch_archive::WrittenTorchArchive;
 
-use crate::kev_head_entry::KevHeadEntry;
-use crate::kev_head_tensor::KevHeadTensor;
+use crate::kev_pointer_head_entry::KevPointerHeadEntry;
+use crate::kev_pointer_head_tensor::KevPointerHeadTensor;
 
-pub struct WrittenKevHead;
+pub struct WrittenKevPointerHead;
 
-impl WrittenKevHead {
+impl WrittenKevPointerHead {
     /// # Errors
     ///
     /// Returns the [`TorchArchiveFixtureError`] of a head checkpoint that cannot be encoded or written.
     pub fn write(
-        entries: &[KevHeadEntry],
+        entries: &[KevPointerHeadEntry],
     ) -> Result<WrittenTorchArchive, TorchArchiveFixtureError> {
         let mut storages = Vec::new();
         let mut pickle = PickleBytes::default()
@@ -40,11 +40,11 @@ impl WrittenKevHead {
 
     fn entry(
         pickle: PickleBytes,
-        entry: &KevHeadEntry,
+        entry: &KevPointerHeadEntry,
         storages: &mut Vec<UncompressedZipEntry>,
     ) -> PickleBytes {
         match entry {
-            KevHeadEntry::Head { tensors } => {
+            KevPointerHeadEntry::Head { tensors } => {
                 let mut head = pickle
                     .bin_unicode("head")
                     .global("collections", "OrderedDict")
@@ -58,9 +58,9 @@ impl WrittenKevHead {
 
                 head.opcode(b'u').opcode(b'}').opcode(b'b')
             }
-            KevHeadEntry::IntKeyed => pickle.bin_int1(7).bin_int1(1),
-            KevHeadEntry::IntValued { key } => pickle.bin_unicode(key).bin_int1(1),
-            KevHeadEntry::Temperature(temperature) => {
+            KevPointerHeadEntry::IntKeyed => pickle.bin_int1(7).bin_int1(1),
+            KevPointerHeadEntry::IntValued { key } => pickle.bin_unicode(key).bin_int1(1),
+            KevPointerHeadEntry::Temperature(temperature) => {
                 pickle.bin_unicode("temperature").bin_float(*temperature)
             }
         }
@@ -68,11 +68,11 @@ impl WrittenKevHead {
 
     fn tensor(
         pickle: PickleBytes,
-        tensor: &KevHeadTensor,
+        tensor: &KevPointerHeadTensor,
         storages: &mut Vec<UncompressedZipEntry>,
     ) -> PickleBytes {
         match tensor {
-            KevHeadTensor::Float {
+            KevPointerHeadTensor::Float {
                 name,
                 shape,
                 values,
@@ -128,7 +128,7 @@ impl WrittenKevHead {
                     .opcode(b't')
                     .opcode(b'R')
             }
-            KevHeadTensor::IntValued { name } => pickle.bin_unicode(name).bin_int1(1),
+            KevPointerHeadTensor::IntValued { name } => pickle.bin_unicode(name).bin_int1(1),
         }
     }
 }

@@ -2,12 +2,12 @@ use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::key_value_slots::KeyValueSlots;
+use mist_cuda_kernels::kv_cells::KvCells;
 use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
-use mist_cuda_kernels::write_key_value_slots::WriteKeyValueSlots;
+use mist_cuda_kernels::write_kv_cells::WriteKvCells;
 
 #[test]
-fn written_key_value_slots_hold_the_new_tokens() {
+fn written_kv_cells_hold_the_new_tokens() {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let device = kernels.device();
     let new_keys: Vec<u8> = (1_u16..=8).flat_map(u16::to_le_bytes).collect();
@@ -23,8 +23,8 @@ fn written_key_value_slots_hold_the_new_tokens() {
         .allocate_memory(token_page_table_offsets.len())
         .unwrap();
     let token_positions_allocation = device.allocate_memory(token_positions.len()).unwrap();
-    let key_slots_allocation = device.allocate_memory(32).unwrap();
-    let value_slots_allocation = device.allocate_memory(32).unwrap();
+    let key_cells_allocation = device.allocate_memory(32).unwrap();
+    let value_cells_allocation = device.allocate_memory(32).unwrap();
     let mut slots = [0_u8; 64];
 
     device
@@ -47,20 +47,20 @@ fn written_key_value_slots_hold_the_new_tokens() {
         .copy_to_device(&token_positions_allocation, 0, &token_positions)
         .unwrap();
     device
-        .copy_to_device(&key_slots_allocation, 0, &[0; 32])
+        .copy_to_device(&key_cells_allocation, 0, &[0; 32])
         .unwrap();
     device
-        .copy_to_device(&value_slots_allocation, 0, &[0; 32])
+        .copy_to_device(&value_cells_allocation, 0, &[0; 32])
         .unwrap();
     kernels
-        .write_key_value_slots(WriteKeyValueSlots {
+        .write_kv_cells(WriteKvCells {
             new_keys: *new_keys_allocation,
             new_values: *new_values_allocation,
             token_count: NonZeroU32::new(2).unwrap(),
-            key_value_slots: KeyValueSlots {
-                key_slots: *key_slots_allocation,
-                value_slots: *value_slots_allocation,
-                slot_count: NonZeroU32::new(4).unwrap(),
+            kv_cells: KvCells {
+                key_cells: *key_cells_allocation,
+                value_cells: *value_cells_allocation,
+                cell_count: NonZeroU32::new(4).unwrap(),
                 tokens_per_page: NonZeroU32::new(2).unwrap(),
                 key_value_head_count: NonZeroU32::new(2).unwrap(),
                 head_dimension: NonZeroU32::new(2).unwrap(),
@@ -74,10 +74,10 @@ fn written_key_value_slots_hold_the_new_tokens() {
         })
         .unwrap();
     device
-        .copy_from_device(&key_slots_allocation, 0, &mut slots[..32])
+        .copy_from_device(&key_cells_allocation, 0, &mut slots[..32])
         .unwrap();
     device
-        .copy_from_device(&value_slots_allocation, 0, &mut slots[32..])
+        .copy_from_device(&value_cells_allocation, 0, &mut slots[32..])
         .unwrap();
 
     assert_eq!(

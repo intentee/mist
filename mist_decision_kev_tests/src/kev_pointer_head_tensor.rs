@@ -1,4 +1,4 @@
-pub enum KevHeadTensor {
+pub enum KevPointerHeadTensor {
     Float {
         name: &'static str,
         shape: Vec<u16>,

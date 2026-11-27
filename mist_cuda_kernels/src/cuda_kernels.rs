@@ -24,7 +24,7 @@ use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use crate::gated_rms_norm_rows::GatedRmsNormRows;
 use crate::gather_embedding_rows::GatherEmbeddingRows;
 use crate::kernel_launch::KernelLaunch;
-use crate::key_value_slots::KeyValueSlots;
+use crate::kv_cells::KvCells;
 use crate::l2_normalize_rows::L2NormalizeRows;
 use crate::launch_shape::LaunchShape;
 use crate::layer_norm_rows::LayerNormRows;
@@ -37,7 +37,7 @@ use crate::sigmoid_gate_elements::SigmoidGateElements;
 use crate::state_slot_sequences::StateSlotSequences;
 use crate::swiglu_elements::SwigluElements;
 use crate::token_key_ranges::TokenKeyRanges;
-use crate::write_key_value_slots::WriteKeyValueSlots;
+use crate::write_kv_cells::WriteKvCells;
 
 #[link(name = "cuda")]
 unsafe extern "C" {
@@ -122,8 +122,8 @@ impl CudaKernels {
     }
 
     #[must_use]
-    pub const fn cuda_version() -> CudaVersion {
-        include!(concat!(env!("OUT_DIR"), "/kernels_cuda_version.rs"))
+    pub const fn cuda_toolkit_version() -> CudaVersion {
+        include!(concat!(env!("OUT_DIR"), "/kernels_cuda_toolkit_version.rs"))
     }
 
     #[must_use]
@@ -295,11 +295,8 @@ impl CudaKernels {
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of a buffer too small for its tokens or slots, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a token slot past the slots.
-    pub fn write_key_value_slots(
-        &self,
-        write_key_value_slots: WriteKeyValueSlots,
-    ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::WriteKeyValueSlots(write_key_value_slots))
+    pub fn write_kv_cells(&self, write_kv_cells: WriteKvCells) -> Result<(), CudaKernelsError> {
+        self.validated_launch(KernelLaunch::WriteKvCells(write_kv_cells))
     }
 
     pub(crate) fn launch_add_elements(
@@ -324,11 +321,11 @@ impl CudaKernels {
         &self,
         AttendHeads {
             queries,
-            key_value_slots:
-                KeyValueSlots {
-                    key_slots,
-                    value_slots,
-                    slot_count,
+            kv_cells:
+                KvCells {
+                    key_cells,
+                    value_cells,
+                    cell_count,
                     tokens_per_page,
                     key_value_head_count,
                     ..
@@ -347,14 +344,14 @@ impl CudaKernels {
         shape: LaunchShape,
     ) -> Result<(), CudaKernelsError> {
         let mut queries_pointer = queries.device_pointer;
-        let mut key_slots_pointer = key_slots.device_pointer;
-        let mut value_slots_pointer = value_slots.device_pointer;
+        let mut key_cells_pointer = key_cells.device_pointer;
+        let mut value_cells_pointer = value_cells.device_pointer;
         let mut page_table_pointer = page_table.device_pointer;
         let mut page_table_entry_count_argument = page_table_entry_count.get();
         let mut token_page_table_offsets_pointer = token_page_table_offsets.device_pointer;
         let mut token_positions_pointer = token_positions.device_pointer;
         let mut tokens_per_page_argument = tokens_per_page.get();
-        let mut slot_count_argument = slot_count.get();
+        let mut slot_count_argument = cell_count.get();
         let mut key_value_head_count_argument = key_value_head_count.get();
         let mut scale_argument = scale;
         let mut output_pointer = output.device_pointer;
@@ -364,8 +361,8 @@ impl CudaKernels {
             shape,
             &mut [
                 (&raw mut queries_pointer).cast(),
-                (&raw mut key_slots_pointer).cast(),
-                (&raw mut value_slots_pointer).cast(),
+                (&raw mut key_cells_pointer).cast(),
+                (&raw mut value_cells_pointer).cast(),
                 (&raw mut page_table_pointer).cast(),
                 (&raw mut page_table_entry_count_argument).cast(),
                 (&raw mut token_page_table_offsets_pointer).cast(),
@@ -708,9 +705,7 @@ impl CudaKernels {
             KernelLaunch::SwigluElements(arguments) => {
                 self.launch_swiglu_elements(arguments, shape)
             }
-            KernelLaunch::WriteKeyValueSlots(arguments) => {
-                self.launch_write_key_value_slots(arguments, shape)
-            }
+            KernelLaunch::WriteKvCells(arguments) => self.launch_write_kv_cells(arguments, shape),
         }
     }
 
@@ -917,16 +912,16 @@ impl CudaKernels {
         )
     }
 
-    pub(crate) fn launch_write_key_value_slots(
+    pub(crate) fn launch_write_kv_cells(
         &self,
-        WriteKeyValueSlots {
+        WriteKvCells {
             new_keys,
             new_values,
-            key_value_slots:
-                KeyValueSlots {
-                    key_slots,
-                    value_slots,
-                    slot_count,
+            kv_cells:
+                KvCells {
+                    key_cells,
+                    value_cells,
+                    cell_count,
                     tokens_per_page,
                     ..
                 },
@@ -938,7 +933,7 @@ impl CudaKernels {
                     token_positions,
                 },
             ..
-        }: WriteKeyValueSlots,
+        }: WriteKvCells,
         shape: LaunchShape,
     ) -> Result<(), CudaKernelsError> {
         let mut new_keys_pointer = new_keys.device_pointer;
@@ -948,12 +943,12 @@ impl CudaKernels {
         let mut token_page_table_offsets_pointer = token_page_table_offsets.device_pointer;
         let mut token_positions_pointer = token_positions.device_pointer;
         let mut tokens_per_page_argument = tokens_per_page.get();
-        let mut slot_count_argument = slot_count.get();
-        let mut key_slots_pointer = key_slots.device_pointer;
-        let mut value_slots_pointer = value_slots.device_pointer;
+        let mut slot_count_argument = cell_count.get();
+        let mut key_cells_pointer = key_cells.device_pointer;
+        let mut value_cells_pointer = value_cells.device_pointer;
 
         self.launch(
-            CudaKernel::WriteKeyValueSlots,
+            CudaKernel::WriteKvCells,
             shape,
             &mut [
                 (&raw mut new_keys_pointer).cast(),
@@ -964,8 +959,8 @@ impl CudaKernels {
                 (&raw mut token_positions_pointer).cast(),
                 (&raw mut tokens_per_page_argument).cast(),
                 (&raw mut slot_count_argument).cast(),
-                (&raw mut key_slots_pointer).cast(),
-                (&raw mut value_slots_pointer).cast(),
+                (&raw mut key_cells_pointer).cast(),
+                (&raw mut value_cells_pointer).cast(),
             ],
         )
     }
@@ -982,7 +977,7 @@ impl CudaKernels {
     ) -> Result<(), CudaKernelsError> {
         self.loaded_kernels
             .get(kernel.ordinal())
-            .ok_or(CudaKernelsError::KernelNotLoaded { kernel })
+            .ok_or(CudaKernelsError::KernelAbsentFromLoadedKernels { kernel })
             .and_then(|&LoadedKernel { function, .. }| {
                 self.device
                     .make_current()

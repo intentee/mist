@@ -1,12 +1,12 @@
 use crate::arena_array::ArenaArray;
 use crate::arena_cursor::ArenaCursor;
 use crate::cuda_cache_capacity::CudaCacheCapacity;
+use crate::cuda_decoder_stack_regions::CudaDecoderStackRegions;
 use crate::cuda_full_attention_regions::CudaFullAttentionRegions;
-use crate::cuda_hybrid_layers_regions::CudaHybridLayersRegions;
+use crate::cuda_hybrid_stack_regions::CudaHybridStackRegions;
 use crate::cuda_hybrid_token_mixer_regions::CudaHybridTokenMixerRegions;
 use crate::cuda_key_value_regions::CudaKeyValueRegions;
 use crate::cuda_layer_regions::CudaLayerRegions;
-use crate::cuda_layers_regions::CudaLayersRegions;
 use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
 use crate::cuda_recurrent_state_regions::CudaRecurrentStateRegions;
 use crate::unplaced_arena_array::UnplacedArenaArray;
@@ -27,23 +27,21 @@ impl CacheLayoutBuilder {
         }
     }
 
-    pub fn end_device_pointer(self) -> Result<u64, CudaMemoryLayoutError> {
-        self.cache_cursor.end_device_pointer()
-    }
-
-    pub fn layers_regions(
+    pub fn decoder_stack_regions(
         &mut self,
-        layers: CudaLayersRegions<UnplacedArenaArray>,
-    ) -> CudaLayersRegions {
+        layers: CudaDecoderStackRegions<UnplacedArenaArray>,
+    ) -> CudaDecoderStackRegions {
         match layers {
-            CudaLayersRegions::FullAttention(layers) => CudaLayersRegions::FullAttention(
-                layers
-                    .into_iter()
-                    .map(|layer| self.layer_regions(layer, Self::full_attention_regions))
-                    .collect(),
-            ),
-            CudaLayersRegions::Hybrid(CudaHybridLayersRegions { delta_net, layers }) => {
-                CudaLayersRegions::Hybrid(CudaHybridLayersRegions {
+            CudaDecoderStackRegions::FullAttention(layers) => {
+                CudaDecoderStackRegions::FullAttention(
+                    layers
+                        .into_iter()
+                        .map(|layer| self.layer_regions(layer, Self::full_attention_regions))
+                        .collect(),
+                )
+            }
+            CudaDecoderStackRegions::Hybrid(CudaHybridStackRegions { delta_net, layers }) => {
+                CudaDecoderStackRegions::Hybrid(CudaHybridStackRegions {
                     delta_net,
                     layers: layers
                         .into_iter()
@@ -52,6 +50,10 @@ impl CacheLayoutBuilder {
                 })
             }
         }
+    }
+
+    pub fn end_device_pointer(self) -> Result<u64, CudaMemoryLayoutError> {
+        self.cache_cursor.end_device_pointer()
     }
 
     fn full_attention_regions(

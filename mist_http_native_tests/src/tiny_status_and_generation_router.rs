@@ -11,7 +11,7 @@ use mist_serving_capacity_plan_tests::tiny_capacity_plan::tiny_capacity_plan;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
 
-pub fn tiny_native_router(
+pub fn tiny_status_and_generation_router(
     engine_client: EngineClient<ReferenceBackend, LlguidanceTokenConstraint>,
     generation_gateway: Arc<GenerationGateway<ReferenceBackend, LlguidanceTokenConstraintFactory>>,
 ) -> Router {

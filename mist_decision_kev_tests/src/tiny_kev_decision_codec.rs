@@ -9,9 +9,9 @@ use mist_tokenizer::model_tokenizer::ModelTokenizer;
 use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
 use crate::tiny_kev_error::TinyKevError;
-use crate::tiny_kev_head_entries::tiny_kev_head_entries;
+use crate::tiny_kev_pointer_head_entries::tiny_kev_pointer_head_entries;
 use crate::tiny_kev_prompt::tiny_kev_prompt;
-use crate::written_kev_head::WrittenKevHead;
+use crate::written_kev_pointer_head::WrittenKevPointerHead;
 
 const TINY_KEV_POINTER_HEAD_LAYOUT: KevPointerHeadLayout = KevPointerHeadLayout {
     record_directory: "head",
@@ -24,7 +24,7 @@ const TINY_KEV_POINTER_HEAD_LAYOUT: KevPointerHeadLayout = KevPointerHeadLayout 
 ///
 /// Returns the [`TinyKevError`] of a tiny head or tokenizer that cannot be written, read or opened.
 pub fn tiny_kev_decision_codec() -> Result<KevDecisionCodec, TinyKevError> {
-    let head = WrittenKevHead::write(&tiny_kev_head_entries(2, 2))
+    let head = WrittenKevPointerHead::write(&tiny_kev_pointer_head_entries(2, 2))
         .map_err(TinyKevError::HeadNotWritten)?;
     let tokenizer = TokenizerJson::read(&tiny_byte_level_tokenizer_path())
         .map_err(TinyKevError::TokenizerJsonNotReadable)

@@ -11,9 +11,9 @@ use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 use crate::added_token::AddedToken;
 use crate::token_byte_table_error::TokenByteTableError;
 use crate::token_bytes::TokenBytes;
-use crate::tokenizer_added_tokens::TokenizerAddedTokens;
-use crate::tokenizer_model::TokenizerModel;
-use crate::tokenizer_vocabulary::TokenizerVocabulary;
+use crate::tokenizer_json_added_tokens::TokenizerJsonAddedTokens;
+use crate::tokenizer_json_model::TokenizerJsonModel;
+use crate::tokenizer_json_model_vocabulary::TokenizerJsonModelVocabulary;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TokenByteTable {
@@ -31,20 +31,22 @@ impl TokenByteTable {
         }: &TokenizerJson,
         logit_count: usize,
     ) -> Result<Self, TokenByteTableError> {
-        let TokenizerAddedTokens { added_tokens } = TokenizerAddedTokens::deserialize(value)
-            .map_err(|source| TokenByteTableError::AddedTokensUnparsable {
-                tokenizer_path: tokenizer_path.clone(),
-                source,
+        let TokenizerJsonAddedTokens { added_tokens } =
+            TokenizerJsonAddedTokens::deserialize(value).map_err(|source| {
+                TokenByteTableError::AddedTokensUnparsable {
+                    tokenizer_path: tokenizer_path.clone(),
+                    source,
+                }
             })?;
-        let TokenizerVocabulary {
-            model: TokenizerModel { vocab },
-        } = TokenizerVocabulary::deserialize(value).map_err(|source| {
-            TokenByteTableError::VocabularyUnparsable {
+        let TokenizerJsonModelVocabulary {
+            model: TokenizerJsonModel { vocab },
+        } = TokenizerJsonModelVocabulary::deserialize(value).map_err(|source| {
+            TokenByteTableError::ModelVocabularyUnparsable {
                 tokenizer_path: tokenizer_path.clone(),
                 source,
             }
         })?;
-        let vocabulary_tokens = Self::vocabulary_tokens_by_id(vocab)?;
+        let vocabulary_tokens = Self::model_vocabulary_tokens_by_id(vocab)?;
         let control_token_contents =
             Self::control_token_contents(added_tokens, &vocabulary_tokens)?;
         let vocabulary_token_bytes = token_bytes_from_tokenizer_json(value).map_err(|source| {
@@ -72,7 +74,7 @@ impl TokenByteTable {
                         if !vocabulary_tokens.contains_key(&token_id) {
                             Ok(TokenBytes::Unassigned)
                         } else if bytes.is_empty() {
-                            Err(TokenByteTableError::VocabularyTokenEmpty { token_id })
+                            Err(TokenByteTableError::ModelVocabularyTokenEmpty { token_id })
                         } else {
                             Ok(TokenBytes::text(bytes))
                         }
@@ -140,20 +142,20 @@ impl TokenByteTable {
             .into_iter()
             .map(
                 |AddedToken { id, content }| match vocabulary_tokens.get(&id) {
-                    Some(vocabulary_token) if *vocabulary_token != content => {
-                        Err(TokenByteTableError::AddedTokenContradictsVocabularyToken {
+                    Some(model_vocabulary_token) if *model_vocabulary_token != content => Err(
+                        TokenByteTableError::AddedTokenContradictsModelVocabularyToken {
                             token_id: id,
                             added_token: content,
-                            vocabulary_token: vocabulary_token.clone(),
-                        })
-                    }
+                            model_vocabulary_token: model_vocabulary_token.clone(),
+                        },
+                    ),
                     Some(_) | None => Ok((id, content)),
                 },
             )
             .collect()
     }
 
-    fn vocabulary_tokens_by_id(
+    fn model_vocabulary_tokens_by_id(
         vocab: BTreeMap<String, usize>,
     ) -> Result<BTreeMap<usize, String>, TokenByteTableError> {
         vocab.into_iter().try_fold(
@@ -165,7 +167,7 @@ impl TokenByteTable {
                     Ok(vocabulary_tokens)
                 }
                 Entry::Occupied(occupied_entry) => {
-                    Err(TokenByteTableError::TokenIdOfTwoVocabularyTokens {
+                    Err(TokenByteTableError::TokenIdOfTwoModelVocabularyTokens {
                         token_id,
                         first_token: occupied_entry.get().clone(),
                         second_token: token,
@@ -218,24 +220,24 @@ mod tests {
     }
 
     #[test]
-    fn vocabulary_that_is_not_a_token_map_is_rejected() {
+    fn model_vocabulary_that_is_not_a_token_map_is_rejected() {
         assert!(matches!(
             TokenByteTable::new(
                 &fixture_tokenizer_json("tokenizer_with_vocabulary_list.json"),
                 1
             ),
-            Err(TokenByteTableError::VocabularyUnparsable { .. })
+            Err(TokenByteTableError::ModelVocabularyUnparsable { .. })
         ));
     }
 
     #[test]
-    fn token_id_of_two_vocabulary_tokens_is_rejected() {
+    fn token_id_of_two_model_vocabulary_tokens_is_rejected() {
         assert!(matches!(
             TokenByteTable::new(
                 &fixture_tokenizer_json("tokenizer_with_two_vocabulary_tokens_of_one_id.json"),
                 1
             ),
-            Err(TokenByteTableError::TokenIdOfTwoVocabularyTokens {
+            Err(TokenByteTableError::TokenIdOfTwoModelVocabularyTokens {
                 token_id: 0,
                 first_token,
                 second_token,
@@ -244,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn added_token_contradicting_its_vocabulary_token_is_rejected() {
+    fn added_token_contradicting_its_model_vocabulary_token_is_rejected() {
         assert!(matches!(
             TokenByteTable::new(
                 &fixture_tokenizer_json(
@@ -252,22 +254,22 @@ mod tests {
                 ),
                 1
             ),
-            Err(TokenByteTableError::AddedTokenContradictsVocabularyToken {
+            Err(TokenByteTableError::AddedTokenContradictsModelVocabularyToken {
                 token_id: 0,
                 added_token,
-                vocabulary_token,
-            }) if [added_token.as_str(), vocabulary_token.as_str()] == ["<x>", "a"]
+                model_vocabulary_token,
+            }) if [added_token.as_str(), model_vocabulary_token.as_str()] == ["<x>", "a"]
         ));
     }
 
     #[test]
-    fn empty_vocabulary_token_is_rejected() {
+    fn empty_model_vocabulary_token_is_rejected() {
         assert!(matches!(
             TokenByteTable::new(
                 &fixture_tokenizer_json("tokenizer_with_empty_vocabulary_token.json"),
                 1
             ),
-            Err(TokenByteTableError::VocabularyTokenEmpty { token_id: 0 })
+            Err(TokenByteTableError::ModelVocabularyTokenEmpty { token_id: 0 })
         ));
     }
 

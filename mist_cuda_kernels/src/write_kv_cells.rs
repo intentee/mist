@@ -9,50 +9,50 @@ use crate::constants::MAX_THREADS_PER_BLOCK;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::key_value_slots::KeyValueSlots;
+use crate::kv_cells::KvCells;
 use crate::token_key_ranges::TokenKeyRanges;
 
 #[derive(Clone, Copy, Debug)]
-pub struct WriteKeyValueSlots<TCount = NonZeroU32> {
+pub struct WriteKvCells<TCount = NonZeroU32> {
     pub new_keys: CudaDeviceRegion,
     pub new_values: CudaDeviceRegion,
     pub token_count: TCount,
-    pub key_value_slots: KeyValueSlots,
+    pub kv_cells: KvCells,
     pub token_key_ranges: TokenKeyRanges<TCount>,
 }
 
-impl<TCount: CountExpression> WriteKeyValueSlots<TCount> {
+impl<TCount: CountExpression> WriteKvCells<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> WriteKeyValueSlots {
+    pub fn resolve(self, counts: TCount::Counts) -> WriteKvCells {
         let Self {
             new_keys,
             new_values,
             token_count,
-            key_value_slots,
+            kv_cells,
             token_key_ranges,
         } = self;
 
-        WriteKeyValueSlots {
+        WriteKvCells {
             new_keys,
             new_values,
             token_count: token_count.resolve(counts),
-            key_value_slots,
+            kv_cells,
             token_key_ranges: token_key_ranges.resolve(counts),
         }
     }
 }
 
-impl WriteKeyValueSlots {
+impl WriteKvCells {
     pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
         let &Self {
             new_keys,
             new_values,
             token_count,
-            key_value_slots:
-                KeyValueSlots {
-                    key_slots,
-                    value_slots,
-                    slot_count,
+            kv_cells:
+                KvCells {
+                    key_cells,
+                    value_cells,
+                    cell_count,
                     key_value_head_count,
                     head_dimension,
                     ..
@@ -66,21 +66,19 @@ impl WriteKeyValueSlots {
         let new_byte_count =
             checked_region_byte_count(&[token_count.get(), slot_element_count], size_of::<u16>());
         let slot_byte_count =
-            checked_region_byte_count(&[slot_count.get(), slot_element_count], size_of::<u16>());
+            checked_region_byte_count(&[cell_count.get(), slot_element_count], size_of::<u16>());
 
         (head_dimension <= MAX_THREADS_PER_BLOCK)
             .then_some(())
-            .ok_or(
-                CudaKernelsError::WriteKeyValueSlotsHeadDimensionPastBlockLimit {
-                    head_dimension,
-                    max_threads_per_block: MAX_THREADS_PER_BLOCK,
-                },
-            )
+            .ok_or(CudaKernelsError::WriteKvCellsHeadDimensionPastBlockLimit {
+                head_dimension,
+                max_threads_per_block: MAX_THREADS_PER_BLOCK,
+            })
             .and_then(|()| {
                 (key_value_head_count <= MAX_GRID_BLOCK_COUNT_Y)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::WriteKeyValueSlotsKeyValueHeadCountPastGridLimit {
+                        CudaKernelsError::WriteKvCellsKeyValueHeadCountPastGridLimit {
                             key_value_head_count,
                             max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
                         },
@@ -88,7 +86,7 @@ impl WriteKeyValueSlots {
             })
             .and_then(|()| {
                 BufferRequirement {
-                    argument: KernelBufferArgument::WriteKeyValueSlotsNewKeys,
+                    argument: KernelBufferArgument::WriteKvCellsNewKeys,
                     allocation: new_keys,
                     required_byte_count: new_byte_count,
                 }
@@ -96,7 +94,7 @@ impl WriteKeyValueSlots {
             })
             .and_then(|()| {
                 BufferRequirement {
-                    argument: KernelBufferArgument::WriteKeyValueSlotsNewValues,
+                    argument: KernelBufferArgument::WriteKvCellsNewValues,
                     allocation: new_values,
                     required_byte_count: new_byte_count,
                 }
@@ -105,23 +103,23 @@ impl WriteKeyValueSlots {
             .and_then(|()| {
                 token_key_ranges.ensure_buffers_satisfied(
                     token_count,
-                    KernelBufferArgument::WriteKeyValueSlotsPageTable,
-                    KernelBufferArgument::WriteKeyValueSlotsTokenPageTableOffsets,
-                    KernelBufferArgument::WriteKeyValueSlotsTokenPositions,
+                    KernelBufferArgument::WriteKvCellsPageTable,
+                    KernelBufferArgument::WriteKvCellsTokenPageTableOffsets,
+                    KernelBufferArgument::WriteKvCellsTokenPositions,
                 )
             })
             .and_then(|()| {
                 BufferRequirement {
-                    argument: KernelBufferArgument::WriteKeyValueSlotsKeySlots,
-                    allocation: key_slots,
+                    argument: KernelBufferArgument::WriteKvCellsKeyCells,
+                    allocation: key_cells,
                     required_byte_count: slot_byte_count,
                 }
                 .ensure_satisfied()
             })
             .and_then(|()| {
                 BufferRequirement {
-                    argument: KernelBufferArgument::WriteKeyValueSlotsValueSlots,
-                    allocation: value_slots,
+                    argument: KernelBufferArgument::WriteKvCellsValueCells,
+                    allocation: value_cells,
                     required_byte_count: slot_byte_count,
                 }
                 .ensure_satisfied()

@@ -12,12 +12,12 @@ use crate::constants::TOKENS_PER_KV_PAGE;
 use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_state_slot::CudaStateSlot;
 use crate::cuda_state_slot_regions::CudaStateSlotRegions;
-use crate::offset_save::OffsetSave;
 use crate::readout_kind::ReadoutKind;
 use crate::readout_request::ReadoutRequest;
 use crate::segment_token::SegmentToken;
 use crate::segmented_sequence::SegmentedSequence;
 use crate::sequence_segment::SequenceSegment;
+use crate::snapshot_save_at_offset::SnapshotSaveAtOffset;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PlannedSequence<'step> {
@@ -223,7 +223,7 @@ impl<'step> PlannedSequence<'step> {
                 save.token_count
                     .checked_sub(*first_new_token_position)
                     .filter(|&new_token_offset| new_token_offset <= new_token_count)
-                    .map(|new_token_offset| OffsetSave {
+                    .map(|new_token_offset| SnapshotSaveAtOffset {
                         new_token_offset,
                         save,
                     })
@@ -234,24 +234,24 @@ impl<'step> PlannedSequence<'step> {
                         new_token_count,
                     })
             })
-            .collect::<Result<Vec<OffsetSave<'step>>, CudaBackendError>>()
+            .collect::<Result<Vec<SnapshotSaveAtOffset<'step>>, CudaBackendError>>()
             .map(|offset_saves| {
                 let saves_at = |new_token_offset: u32| -> Vec<&'step RecurrentStateSnapshotSave> {
                     offset_saves
                         .iter()
                         .filter(
-                            |&&OffsetSave {
+                            |&&SnapshotSaveAtOffset {
                                  new_token_offset: save_offset,
                                  ..
                              }| save_offset == new_token_offset,
                         )
-                        .map(|&OffsetSave { save, .. }| save)
+                        .map(|&SnapshotSaveAtOffset { save, .. }| save)
                         .collect()
                 };
                 let segment_ends: BTreeSet<u32> = offset_saves
                     .iter()
                     .map(
-                        |&OffsetSave {
+                        |&SnapshotSaveAtOffset {
                              new_token_offset, ..
                          }| new_token_offset,
                     )

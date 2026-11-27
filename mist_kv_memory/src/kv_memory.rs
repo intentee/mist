@@ -14,7 +14,7 @@ use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 
 use crate::kv_memory_occupancy::KvMemoryOccupancy;
 use crate::sequence_memory::SequenceMemory;
-use crate::sequence_memory_reservation::SequenceMemoryReservation;
+use crate::sequence_memory_reservation_outcome::SequenceMemoryReservationOutcome;
 
 #[derive(Clone, Debug)]
 pub struct KvMemory {
@@ -80,7 +80,7 @@ impl KvMemory {
         &mut self,
         prompt_token_ids: &[u32],
         demand: KvPageDemand,
-    ) -> SequenceMemoryReservation {
+    ) -> SequenceMemoryReservationOutcome {
         let resumable_prefix = self.prefix_cache.longest_resumable_prefix(prompt_token_ids);
 
         self.prefix_cache.retain(&resumable_prefix.node_path);
@@ -101,7 +101,7 @@ impl KvMemory {
 
         match self.reservations.reserve_sequence(demand) {
             SequenceReservationOutcome::Reserved(reservation) => {
-                SequenceMemoryReservation::Reserved(SequenceMemory {
+                SequenceMemoryReservationOutcome::Reserved(SequenceMemory {
                     reservation,
                     resumable_prefix,
                 })
@@ -112,7 +112,7 @@ impl KvMemory {
             } => {
                 self.prefix_cache.release(&resumable_prefix.node_path);
 
-                SequenceMemoryReservation::NotEnoughKvPages {
+                SequenceMemoryReservationOutcome::NotEnoughKvPages {
                     required,
                     available: unreserved.saturating_add(evictable_page_count),
                 }
@@ -120,7 +120,7 @@ impl KvMemory {
             SequenceReservationOutcome::NoUnreservedStateSlot => {
                 self.prefix_cache.release(&resumable_prefix.node_path);
 
-                SequenceMemoryReservation::NoUnreservedStateSlot
+                SequenceMemoryReservationOutcome::NoUnreservedStateSlot
             }
         }
     }
@@ -148,7 +148,7 @@ mod tests {
 
     use super::KvMemory;
     use crate::sequence_memory::SequenceMemory;
-    use crate::sequence_memory_reservation::SequenceMemoryReservation;
+    use crate::sequence_memory_reservation_outcome::SequenceMemoryReservationOutcome;
 
     fn kv_memory() -> KvMemory {
         KvMemory::new(
@@ -166,11 +166,11 @@ mod tests {
             .unwrap()
     }
 
-    fn admitted(admission: SequenceMemoryReservation) -> SequenceMemory {
+    fn admitted(admission: SequenceMemoryReservationOutcome) -> SequenceMemory {
         match admission {
-            SequenceMemoryReservation::Reserved(sequence_memory) => Some(sequence_memory),
-            SequenceMemoryReservation::NotEnoughKvPages { .. }
-            | SequenceMemoryReservation::NoUnreservedStateSlot => None,
+            SequenceMemoryReservationOutcome::Reserved(sequence_memory) => Some(sequence_memory),
+            SequenceMemoryReservationOutcome::NotEnoughKvPages { .. }
+            | SequenceMemoryReservationOutcome::NoUnreservedStateSlot => None,
         }
         .unwrap()
     }
@@ -215,7 +215,7 @@ mod tests {
 
         assert_eq!(
             memory.reserve_sequence(&[1, 2, 3, 4, 5], demand(6)),
-            SequenceMemoryReservation::Reserved(SequenceMemory {
+            SequenceMemoryReservationOutcome::Reserved(SequenceMemory {
                 reservation: SequenceReservation {
                     state_slot: 0,
                     kv_pages: vec![1, 2],
@@ -250,7 +250,7 @@ mod tests {
 
         assert_eq!(
             memory.reserve_sequence(&[7], demand(6)),
-            SequenceMemoryReservation::NotEnoughKvPages {
+            SequenceMemoryReservationOutcome::NotEnoughKvPages {
                 required: 3,
                 available: 1,
             }

@@ -5,14 +5,14 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_decoder_layout::attention_heads_layout::AttentionHeadsLayout;
 use mist_decoder_layout::attention_layout::AttentionLayout;
 use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
-use mist_decoder_layout::decoder_layers_layout::DecoderLayersLayout;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
+use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
 use mist_decoder_layout::delta_net_layout::DeltaNetLayout;
 use mist_decoder_layout::delta_rule_heads_layout::DeltaRuleHeadsLayout;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
 use mist_decoder_layout::full_attention_layout::FullAttentionLayout;
 use mist_decoder_layout::gated_delta_net_layout::GatedDeltaNetLayout;
-use mist_decoder_layout::hybrid_layers_layout::HybridLayersLayout;
+use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
 use mist_decoder_layout::hybrid_token_mixer_layout::HybridTokenMixerLayout;
 use mist_decoder_layout::lm_head_layout::LmHeadLayout;
 use mist_decoder_layout::low_rank_adaptation::LowRankAdaptation;
@@ -33,6 +33,7 @@ use crate::attention_widths::AttentionWidths;
 use crate::cuda_attention_regions::CudaAttentionRegions;
 use crate::cuda_attention_weight_regions::CudaAttentionWeightRegions;
 use crate::cuda_attention_workspace_regions::CudaAttentionWorkspaceRegions;
+use crate::cuda_decoder_stack_regions::CudaDecoderStackRegions;
 use crate::cuda_delta_net_regions::CudaDeltaNetRegions;
 use crate::cuda_delta_net_weight_regions::CudaDeltaNetWeightRegions;
 use crate::cuda_delta_net_workspace_regions::CudaDeltaNetWorkspaceRegions;
@@ -40,11 +41,10 @@ use crate::cuda_embedding_regions::CudaEmbeddingRegions;
 use crate::cuda_full_attention_regions::CudaFullAttentionRegions;
 use crate::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use crate::cuda_hidden_state_readout_regions::CudaHiddenStateReadoutRegions;
-use crate::cuda_hybrid_layers_regions::CudaHybridLayersRegions;
+use crate::cuda_hybrid_stack_regions::CudaHybridStackRegions;
 use crate::cuda_hybrid_token_mixer_regions::CudaHybridTokenMixerRegions;
 use crate::cuda_key_value_regions::CudaKeyValueRegions;
 use crate::cuda_layer_regions::CudaLayerRegions;
-use crate::cuda_layers_regions::CudaLayersRegions;
 use crate::cuda_lm_head_weight::CudaLmHeadWeight;
 use crate::cuda_logit_readout::CudaLogitReadout;
 use crate::cuda_logit_regions::CudaLogitRegions;
@@ -142,6 +142,46 @@ impl MemoryLayoutBuilder {
         }
     }
 
+    pub fn decoder_stack_regions(
+        &mut self,
+        layers: &DecoderStackLayout,
+        attention: &AttentionLayout,
+        width: NonZeroU32,
+        token_budget: u32,
+    ) -> CudaDecoderStackRegions<UnplacedArenaArray> {
+        let heads = &attention.heads;
+        let key_value_units = self.key_value_units(attention);
+
+        match layers {
+            DecoderStackLayout::FullAttention(layers) => CudaDecoderStackRegions::FullAttention(
+                layers
+                    .iter()
+                    .map(|layer| {
+                        self.layer_regions(layer, width, &|builder, attention| {
+                            builder.add_kv_page_units(key_value_units);
+
+                            CudaFullAttentionRegions {
+                                layout: Box::new(attention.clone()),
+                                query: builder.projection(&attention.query_projection),
+                                weights: builder.attention_weight_regions(attention, heads),
+                                cache: key_value_units,
+                            }
+                        })
+                    })
+                    .collect(),
+            ),
+            DecoderStackLayout::Hybrid(hybrid_layers) => {
+                CudaDecoderStackRegions::Hybrid(self.hybrid_stack_regions(
+                    hybrid_layers,
+                    heads,
+                    key_value_units,
+                    width,
+                    token_budget,
+                ))
+            }
+        }
+    }
+
     pub fn embedding_regions(&mut self, embedding: &EmbeddingLayout) -> CudaEmbeddingRegions {
         CudaEmbeddingRegions {
             layout: embedding.clone(),
@@ -215,46 +255,6 @@ impl MemoryLayoutBuilder {
                     chunk_row_capacity,
                     returned_width: readout_program.returned_width(),
                 })
-            }
-        }
-    }
-
-    pub fn layers_regions(
-        &mut self,
-        layers: &DecoderLayersLayout,
-        attention: &AttentionLayout,
-        width: NonZeroU32,
-        token_budget: u32,
-    ) -> CudaLayersRegions<UnplacedArenaArray> {
-        let heads = &attention.heads;
-        let key_value_units = self.key_value_units(attention);
-
-        match layers {
-            DecoderLayersLayout::FullAttention(layers) => CudaLayersRegions::FullAttention(
-                layers
-                    .iter()
-                    .map(|layer| {
-                        self.layer_regions(layer, width, &|builder, attention| {
-                            builder.add_kv_page_units(key_value_units);
-
-                            CudaFullAttentionRegions {
-                                layout: Box::new(attention.clone()),
-                                query: builder.projection(&attention.query_projection),
-                                weights: builder.attention_weight_regions(attention, heads),
-                                cache: key_value_units,
-                            }
-                        })
-                    })
-                    .collect(),
-            ),
-            DecoderLayersLayout::Hybrid(hybrid_layers) => {
-                CudaLayersRegions::Hybrid(self.hybrid_layers_regions(
-                    hybrid_layers,
-                    heads,
-                    key_value_units,
-                    width,
-                    token_budget,
-                ))
             }
         }
     }
@@ -599,14 +599,14 @@ impl MemoryLayoutBuilder {
         }
     }
 
-    fn hybrid_layers_regions(
+    fn hybrid_stack_regions(
         &mut self,
-        HybridLayersLayout { delta_net, layers }: &HybridLayersLayout,
+        HybridStackLayout { delta_net, layers }: &HybridStackLayout,
         attention_heads: &AttentionHeadsLayout,
         key_value_units: CudaKeyValueRegions<UnplacedArenaArray>,
         width: NonZeroU32,
         token_budget: u32,
-    ) -> CudaHybridLayersRegions<UnplacedArenaArray> {
+    ) -> CudaHybridStackRegions<UnplacedArenaArray> {
         let DeltaNetLayout {
             heads:
                 delta_rule_heads @ DeltaRuleHeadsLayout {
@@ -699,7 +699,7 @@ impl MemoryLayoutBuilder {
             })
             .collect();
 
-        CudaHybridLayersRegions {
+        CudaHybridStackRegions {
             delta_net: Box::new(CudaDeltaNetRegions {
                 layout: *delta_net,
                 widths,
