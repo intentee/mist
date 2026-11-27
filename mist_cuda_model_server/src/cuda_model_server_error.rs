@@ -47,7 +47,9 @@ pub enum CudaModelServerError {
     #[error("the inference engine cannot be built")]
     EngineNotBuildable(#[source] InferenceEngineError<CudaBackendError>),
     #[error("the engine stopped while warming up")]
-    EngineNotWarmedUp(#[source] EngineDriverError<CudaBackend, LlguidanceTokenConstraintError>),
+    EngineStoppedWhileWarmingUp(
+        #[source] EngineDriverError<CudaBackend, LlguidanceTokenConstraintError>,
+    ),
     #[error("the engine cannot be started")]
     EngineNotStartable(#[source] EngineDriverError<CudaBackend, LlguidanceTokenConstraintError>),
     #[error("the model's embedding rows do not fit usize")]

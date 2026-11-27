@@ -86,7 +86,7 @@ mod tests {
     }
 
     #[test]
-    fn schema_declaring_another_draft_is_rejected() {
+    fn schema_declaring_a_draft_other_than_2020_12_is_rejected() {
         assert!(matches!(
             JsonSchemaOutputValidator::new(&json!({
                 "$schema": "http://json-schema.org/draft-07/schema#",

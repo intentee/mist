@@ -26,7 +26,7 @@ pub enum ModelTrialsError {
     },
     #[cfg(feature = "cuda")]
     #[error("{served_model_id} cannot be served")]
-    ModelNotServed {
+    ServedModelNotStarted {
         served_model_id: &'static str,
         #[source]
         source: Box<ServedModelError>,

@@ -95,7 +95,7 @@ impl LoadedCudaEngine {
         .and_then(|engine_driver| {
             engine_driver
                 .until_ready()
-                .map_err(CudaModelServerError::EngineNotWarmedUp)
+                .map_err(CudaModelServerError::EngineStoppedWhileWarmingUp)
         })
         .map_ok(|engine_driver| ReadyCudaEngine {
             status_router: NativeStatusApi {

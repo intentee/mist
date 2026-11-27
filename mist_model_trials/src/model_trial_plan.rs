@@ -33,13 +33,13 @@ use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 use crate::failed_trial::FailedTrial;
 #[cfg(feature = "cuda")]
 use crate::mist_serve_process::MistServeProcess;
+#[cfg(feature = "cuda")]
+use crate::mist_serve_process_trial_fn::MistServeProcessTrialFn;
 use crate::model_trials_error::ModelTrialsError;
 use crate::named_trial::NamedTrial;
 use crate::provisioned_checkpoint::ProvisionedCheckpoint;
 #[cfg(feature = "cuda")]
 use crate::served_trial_fn::ServedTrialFn;
-#[cfg(feature = "cuda")]
-use crate::serving_process_trial_fn::ServingProcessTrialFn;
 use crate::trial_outcome::TrialOutcome;
 
 const TRIAL_TIME_LIMIT: Duration = Duration::from_secs(20);
@@ -50,7 +50,7 @@ pub struct ModelTrialPlan<'models> {
     #[cfg(feature = "cuda")]
     pub served_trials: Vec<NamedTrial<ServedTrialFn>>,
     #[cfg(feature = "cuda")]
-    pub serving_process_trials: Vec<NamedTrial<ServingProcessTrialFn>>,
+    pub mist_serve_process_trials: Vec<NamedTrial<MistServeProcessTrialFn>>,
     #[cfg(feature = "cuda")]
     pub mist_binary: &'models Path,
 }
@@ -89,12 +89,12 @@ impl ModelTrialPlan<'_> {
         let checkpoint_failures = {
             self.served_trials
                 .sort_by_key(|&NamedTrial { trial_name, .. }| trial_name);
-            self.serving_process_trials
+            self.mist_serve_process_trials
                 .sort_by_key(|&NamedTrial { trial_name, .. }| trial_name);
 
             [
                 checkpoint_failures,
-                self.serving_trial_failures(provisioned_checkpoint.file_paths.clone())?,
+                self.run_device_trials(provisioned_checkpoint.file_paths.clone())?,
             ]
             .concat()
         };
@@ -235,14 +235,44 @@ impl ModelTrialPlan<'_> {
     }
 
     #[cfg(feature = "cuda")]
-    async fn run_trials_against(
+    fn run_device_trials(
         &self,
-        served_model: &ServedModel,
+        checkpoint_file_paths: CheckpointFilePaths,
     ) -> Result<Vec<FailedTrial>, ModelTrialsError> {
+        let served_model_id = self.served_model_id();
+
+        Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .map_err(|source| ModelTrialsError::RuntimeNotBuildable {
+                served_model_id,
+                source,
+            })?
+            .block_on(async {
+                let served_model_failures =
+                    self.run_served_model_trials(checkpoint_file_paths).await?;
+                let mist_serve_process_failures = self.run_mist_serve_process_trials().await?;
+
+                Ok([served_model_failures, mist_serve_process_failures].concat())
+            })
+    }
+
+    #[cfg(feature = "cuda")]
+    async fn run_mist_serve_process_trials(&self) -> Result<Vec<FailedTrial>, ModelTrialsError> {
+        let served_model_id = self.served_model_id();
         let mut failed_trials = Vec::new();
 
-        for &NamedTrial { trial_name, run } in &self.served_trials {
-            let outcome = Self::async_trial_outcome(run(served_model)).await;
+        for &NamedTrial { trial_name, run } in &self.mist_serve_process_trials {
+            let started = Instant::now();
+            let mist_serve_process =
+                MistServeProcess::start(self.mist_binary, served_model_id).await?;
+
+            println!(
+                "{served_model_id}: {trial_name} has its mist serve process serving in {:.2?}",
+                started.elapsed()
+            );
+
+            let outcome = Self::async_trial_outcome(run(mist_serve_process)).await;
 
             failed_trials.extend(self.reported_failure(trial_name, &outcome)?);
         }
@@ -251,7 +281,7 @@ impl ModelTrialPlan<'_> {
     }
 
     #[cfg(feature = "cuda")]
-    async fn served_trial_failures(
+    async fn run_served_model_trials(
         &self,
         checkpoint_file_paths: CheckpointFilePaths,
     ) -> Result<Vec<FailedTrial>, ModelTrialsError> {
@@ -259,7 +289,7 @@ impl ModelTrialPlan<'_> {
         let started = Instant::now();
         let served_model = ServedModel::start(self.supported_model, checkpoint_file_paths)
             .await
-            .map_err(|source| ModelTrialsError::ModelNotServed {
+            .map_err(|source| ModelTrialsError::ServedModelNotStarted {
                 served_model_id,
                 source: Box::new(source),
             })?;
@@ -288,47 +318,18 @@ impl ModelTrialPlan<'_> {
     }
 
     #[cfg(feature = "cuda")]
-    async fn serving_process_trial_failures(&self) -> Result<Vec<FailedTrial>, ModelTrialsError> {
-        let served_model_id = self.served_model_id();
+    async fn run_trials_against(
+        &self,
+        served_model: &ServedModel,
+    ) -> Result<Vec<FailedTrial>, ModelTrialsError> {
         let mut failed_trials = Vec::new();
 
-        for &NamedTrial { trial_name, run } in &self.serving_process_trials {
-            let started = Instant::now();
-            let mist_serve_process =
-                MistServeProcess::start(self.mist_binary, served_model_id).await?;
-
-            println!(
-                "{served_model_id}: {trial_name} has its mist serve process serving in {:.2?}",
-                started.elapsed()
-            );
-
-            let outcome = Self::async_trial_outcome(run(mist_serve_process)).await;
+        for &NamedTrial { trial_name, run } in &self.served_trials {
+            let outcome = Self::async_trial_outcome(run(served_model)).await;
 
             failed_trials.extend(self.reported_failure(trial_name, &outcome)?);
         }
 
         Ok(failed_trials)
-    }
-
-    #[cfg(feature = "cuda")]
-    fn serving_trial_failures(
-        &self,
-        checkpoint_file_paths: CheckpointFilePaths,
-    ) -> Result<Vec<FailedTrial>, ModelTrialsError> {
-        let served_model_id = self.served_model_id();
-
-        Builder::new_multi_thread()
-            .enable_all()
-            .build()
-            .map_err(|source| ModelTrialsError::RuntimeNotBuildable {
-                served_model_id,
-                source,
-            })?
-            .block_on(async {
-                let served_failures = self.served_trial_failures(checkpoint_file_paths).await?;
-                let serving_process_failures = self.serving_process_trial_failures().await?;
-
-                Ok([served_failures, serving_process_failures].concat())
-            })
     }
 }

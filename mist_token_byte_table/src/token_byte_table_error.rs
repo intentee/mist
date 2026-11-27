@@ -39,7 +39,7 @@ pub enum TokenByteTableError {
         source: Box<dyn StdError + Send + Sync>,
     },
     #[error("vocabulary token {token_id} has no bytes")]
-    VocabularyTokenWithoutBytes { token_id: usize },
+    VocabularyTokenEmpty { token_id: usize },
     #[error("the model vocabulary of the tokenizer {} is not a map of tokens to ids", tokenizer_path.display())]
     VocabularyUnparsable {
         tokenizer_path: PathBuf,

@@ -72,7 +72,7 @@ impl TokenByteTable {
                         if !vocabulary_tokens.contains_key(&token_id) {
                             Ok(TokenBytes::Unassigned)
                         } else if bytes.is_empty() {
-                            Err(TokenByteTableError::VocabularyTokenWithoutBytes { token_id })
+                            Err(TokenByteTableError::VocabularyTokenEmpty { token_id })
                         } else {
                             Ok(TokenBytes::text(bytes))
                         }
@@ -261,13 +261,13 @@ mod tests {
     }
 
     #[test]
-    fn vocabulary_token_without_bytes_is_rejected() {
+    fn empty_vocabulary_token_is_rejected() {
         assert!(matches!(
             TokenByteTable::new(
                 &fixture_tokenizer_json("tokenizer_with_empty_vocabulary_token.json"),
                 1
             ),
-            Err(TokenByteTableError::VocabularyTokenWithoutBytes { token_id: 0 })
+            Err(TokenByteTableError::VocabularyTokenEmpty { token_id: 0 })
         ));
     }
 
