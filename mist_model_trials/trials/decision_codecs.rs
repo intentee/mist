@@ -1,10 +1,8 @@
 use std::collections::BTreeMap;
 
-use mist_decision::decision_codec::DecisionCodec;
 use mist_decision::rendered_round::RenderedRound;
-use mist_decision_clef::clef_decision_codec::ClefDecisionCodec;
-use mist_decision_clef::clef_model_variant::ClefModelVariant;
 use mist_decision_clef::clef_pending_round::ClefPendingRound;
+use mist_decision_clef::clef_prompt_format::ClefPromptFormat;
 use mist_decision_clef_tests::decoded_clef_question_spans::DecodedClefQuestionSpans;
 use mist_decision_clef_tests::decoded_spans_of_every_question_kind::decoded_spans_of_every_question_kind;
 use mist_decision_clef_tests::request_with_every_question_kind::request_with_every_question_kind;
@@ -24,7 +22,6 @@ use mist_model_variant_clef_flash::clef_flash::ClefFlash;
 use mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b::Decision2Eos0_8b;
 use mist_model_variant_decision2_kai_0_6b::decision2_kai0_6b::Decision2Kai0_6b;
 use mist_model_variant_kev_0_8b::kev0_8b::Kev0_8b;
-use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_tokenizer::tokenizer_error::TokenizerError;
 
 fn assert_decision2_score_bias(
@@ -51,66 +48,33 @@ fn assert_decision2_score_bias(
 }
 
 #[model_trial(models = [ClefFlash], fixture = Checkpoint)]
-fn clef_codec_read_from_the_published_clef_flash_checkpoint_spans_every_question(
-    ProvisionedCheckpoint {
-        file_paths,
-        tokenizer,
-        ..
-    }: &ProvisionedCheckpoint,
+fn clef_prompt_rendered_with_the_published_clef_flash_tokenizer_spans_every_question(
+    ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
 ) {
-    let variant = ClefFlash::default();
-    let decoded_spans = ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-        variant.backbone_architecture(),
-        &file_paths.paths_for_role(CheckpointFileRole::WeightsShard),
-    )
-    .map(|backbone_checkpoint| {
-        ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-            variant.head_layout(),
-            &file_paths.paths_for_role(CheckpointFileRole::DecisionHead),
-        )
-        .map(|head_checkpoint| {
-            variant
-                .head_layout()
-                .readout_program()
-                .and_then(|readout_program| {
-                    ClefDecisionCodec::read(
-                        &variant,
-                        &backbone_checkpoint,
-                        &head_checkpoint,
-                        &readout_program,
-                        tokenizer.clone(),
-                    )
-                })
-                .map(|codec| {
-                    codec
-                        .render_decision_rows(&request_with_every_question_kind())
-                        .map(
-                            |RenderedRound {
-                                 pending_round:
-                                     ClefPendingRound {
-                                         token_ids,
-                                         questions,
-                                     },
-                                 ..
-                             }| {
-                                questions
-                            .iter()
-                            .map(|question_spans| {
-                                DecodedClefQuestionSpans::decode(
-                                    tokenizer,
-                                    &token_ids,
-                                    question_spans,
-                                )
-                            })
-                            .collect::<Result<Vec<DecodedClefQuestionSpans>, TinyClefError>>()
-                            },
-                        )
-                })
-        })
+    let decoded_spans = ClefPromptFormat::new(tokenizer).map(|prompt_format| {
+        prompt_format
+            .render_decision_rows(tokenizer, &request_with_every_question_kind())
+            .map(
+                |RenderedRound {
+                     pending_round:
+                         ClefPendingRound {
+                             token_ids,
+                             questions,
+                         },
+                     ..
+                 }| {
+                    questions
+                        .iter()
+                        .map(|question_spans| {
+                            DecodedClefQuestionSpans::decode(tokenizer, &token_ids, question_spans)
+                        })
+                        .collect::<Result<Vec<DecodedClefQuestionSpans>, TinyClefError>>()
+                },
+            )
     });
 
     assert!(
-        matches!(&decoded_spans, Ok(Ok(Ok(Ok(Ok(spans))))) if *spans == decoded_spans_of_every_question_kind()),
+        matches!(&decoded_spans, Ok(Ok(Ok(spans))) if *spans == decoded_spans_of_every_question_kind()),
         "{decoded_spans:?}"
     );
 }

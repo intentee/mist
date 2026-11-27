@@ -1,3 +1,4 @@
+use mist_decision_clef::clef_model_variant::ClefModelVariant;
 use mist_decision_kev::kev_backbone_layout::KevBackboneLayout;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_lora_adapter::lora_adapter_tensor_schemas::LoraAdapterTensorSchemas;
@@ -35,7 +36,7 @@ fn published_clef_flash_backbone_validates_against_the_architecture(
     provisioned_checkpoint: &ProvisionedCheckpoint,
 ) {
     assert_validated_tensor_count(
-        &ClefFlash::default().architecture,
+        ClefFlash::default().backbone_architecture(),
         provisioned_checkpoint,
         CheckpointFileRole::WeightsShard,
         427,
@@ -47,7 +48,7 @@ fn published_clef_flash_head_validates_against_its_layout(
     provisioned_checkpoint: &ProvisionedCheckpoint,
 ) {
     assert_validated_tensor_count(
-        &ClefFlash::default().head_layout,
+        ClefFlash::default().head_layout(),
         provisioned_checkpoint,
         CheckpointFileRole::DecisionHead,
         122,

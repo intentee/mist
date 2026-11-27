@@ -17,7 +17,7 @@ mod clef_option_piece;
 mod clef_option_vectors;
 pub mod clef_output_embeddings;
 pub mod clef_pending_round;
-mod clef_prompt_format;
+pub mod clef_prompt_format;
 mod clef_prompt_markers;
 mod clef_prompt_piece;
 pub mod clef_question_kind;
