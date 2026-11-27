@@ -36,7 +36,7 @@ impl<TCount: CountExpression> TokenKeyRanges<TCount> {
 }
 
 impl TokenKeyRanges {
-    pub(crate) fn ensure_buffers(
+    pub(crate) fn ensure_buffers_satisfied(
         &self,
         token_count: NonZeroU32,
         page_table_argument: KernelBufferArgument,

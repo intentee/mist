@@ -48,7 +48,7 @@ impl LoadedCudaEngine {
             variant.max_context_tokens(),
         )
         .and_then(|reserved_backend| {
-            PlannedCudaBackend::with_most_batch_rows(
+            PlannedCudaBackend::with_most_fitting_batch_rows(
                 reserved_backend,
                 &model_weights.decoder_layout,
                 logit_readout,

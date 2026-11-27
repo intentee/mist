@@ -29,7 +29,7 @@ pub enum CudaBackendError {
     #[error("the batch rows of a step do not fit usize")]
     BatchRowCapacityExceedsUsize(#[source] TryFromIntError),
     #[error("not even one batch row fits beside one full-context sequence")]
-    SingleBatchRowNotFitting(#[source] CapacityPlanError),
+    NoBatchRowFits(#[source] CapacityPlanError),
     #[error("the KV pages of the capacity plan do not fit 32 bits")]
     CapacityPlanKvPagesExceedU32(#[source] TryFromIntError),
     #[error(

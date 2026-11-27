@@ -22,8 +22,8 @@ pub struct PlannedCudaBackend {
 impl PlannedCudaBackend {
     /// # Errors
     ///
-    /// Returns the [`CudaBackendError`] of a layout that overflows, or the [`CudaBackendError::SingleBatchRowNotFitting`] of a single batch row when not even one fits beside one full-context sequence.
-    pub fn with_most_batch_rows(
+    /// Returns the [`CudaBackendError`] of a layout that overflows, or the [`CudaBackendError::NoBatchRowFits`] of a single batch row when not even one fits beside one full-context sequence.
+    pub fn with_most_fitting_batch_rows(
         reserved_backend: ReservedCudaBackend,
         decoder_layout: &DecoderLayout,
         logit_readout: CudaLogitReadout,
@@ -61,7 +61,7 @@ impl PlannedCudaBackend {
                     )
                     .and_then(|fixed_memory| {
                         CapacityPlan::new(variant, device, &fixed_memory.profile)
-                            .map_err(CudaBackendError::SingleBatchRowNotFitting)
+                            .map_err(CudaBackendError::NoBatchRowFits)
                             .map(|capacity_plan| PlannedFixedMemory {
                                 fixed_memory,
                                 capacity_plan,

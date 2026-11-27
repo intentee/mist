@@ -15,7 +15,7 @@ use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 fn qwen3_5_0_8b_cuda_plan_holds_256_state_slots_and_29140_kv_pages() {
     let variant = Qwen3_5_0_8b::default();
     let decoder_layout = variant.architecture.checked_decoder_layout().unwrap();
-    let planned_backend = PlannedCudaBackend::with_most_batch_rows(
+    let planned_backend = PlannedCudaBackend::with_most_fitting_batch_rows(
         ReservedCudaBackend::reserve(
             CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap(),
             &decoder_layout,

@@ -121,7 +121,7 @@ impl AttendHeads {
             .ensure_satisfied()
         })
         .and_then(|()| {
-            token_key_ranges.ensure_buffers(
+            token_key_ranges.ensure_buffers_satisfied(
                 token_count,
                 KernelBufferArgument::AttendHeadsPageTable,
                 KernelBufferArgument::AttendHeadsTokenPageTableOffsets,

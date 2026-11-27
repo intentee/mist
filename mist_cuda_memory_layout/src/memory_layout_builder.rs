@@ -110,17 +110,17 @@ impl MemoryLayoutBuilder {
             ..
         } = *attention;
         let widths = AttentionWidths {
-            query_width: self.fixed_cursor.nonzero_or_reject(
+            query_width: self.fixed_cursor.checked_nonzero(
                 query_head_count.checked_mul(head_dimension),
                 CudaMemoryLayoutError::WidthOverflow,
             ),
-            key_value_width: self.fixed_cursor.nonzero_or_reject(
+            key_value_width: self.fixed_cursor.checked_nonzero(
                 key_value_head_count.checked_mul(head_dimension),
                 CudaMemoryLayoutError::WidthOverflow,
             ),
-            rotated_pair_count: self.fixed_cursor.nonzero_or_reject(
+            rotated_pair_count: self.fixed_cursor.checked_nonzero(
                 NonZeroU32::new(rotary_position_embedding.rotated_dimensions_per_head.get() / 2),
-                CudaMemoryLayoutError::RotaryPairsAbsent,
+                CudaMemoryLayoutError::RotaryEmbeddingWithoutPairs,
             ),
         };
         let rotary_inverse_frequencies = self.fixed_cursor.region_of_elements(
@@ -637,11 +637,11 @@ impl MemoryLayoutBuilder {
             },
         );
         let widths = DeltaNetWidths {
-            query_key_width: self.fixed_cursor.nonzero_or_reject(
+            query_key_width: self.fixed_cursor.checked_nonzero(
                 query_key_head_count.checked_mul(*query_key_head_dimension),
                 CudaMemoryLayoutError::WidthOverflow,
             ),
-            value_width: self.fixed_cursor.nonzero_or_reject(
+            value_width: self.fixed_cursor.checked_nonzero(
                 value_head_count.checked_mul(*value_head_dimension),
                 CudaMemoryLayoutError::WidthOverflow,
             ),

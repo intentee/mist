@@ -29,6 +29,18 @@ impl ArenaCursor {
         })
     }
 
+    pub fn checked_nonzero(
+        &mut self,
+        value: Option<NonZeroU32>,
+        failure: CudaMemoryLayoutError,
+    ) -> NonZeroU32 {
+        value.unwrap_or_else(|| {
+            self.reject(failure);
+
+            NonZeroU32::MIN
+        })
+    }
+
     pub fn checked_width(&mut self, width: Option<u32>) -> u32 {
         width.unwrap_or_else(|| {
             self.reject(CudaMemoryLayoutError::WidthOverflow);
@@ -42,18 +54,6 @@ impl ArenaCursor {
     /// Returns the first [`CudaMemoryLayoutError`] met while laying out regions.
     pub fn end_device_pointer(self) -> Result<u64, CudaMemoryLayoutError> {
         self.next_device_pointer
-    }
-
-    pub fn nonzero_or_reject(
-        &mut self,
-        value: Option<NonZeroU32>,
-        failure: CudaMemoryLayoutError,
-    ) -> NonZeroU32 {
-        value.unwrap_or_else(|| {
-            self.reject(failure);
-
-            NonZeroU32::MIN
-        })
     }
 
     pub fn placed_array(
@@ -188,14 +188,14 @@ mod tests {
     }
 
     #[test]
-    fn absent_nonzero_value_fails_the_layout_with_its_failure() {
+    fn absent_value_fails_the_layout_with_the_given_failure() {
         let mut cursor = ArenaCursor::starting_at(0);
 
-        cursor.nonzero_or_reject(None, CudaMemoryLayoutError::RotaryPairsAbsent);
+        cursor.checked_nonzero(None, CudaMemoryLayoutError::RotaryEmbeddingWithoutPairs);
 
         assert_eq!(
             cursor.end_device_pointer(),
-            Err(CudaMemoryLayoutError::RotaryPairsAbsent)
+            Err(CudaMemoryLayoutError::RotaryEmbeddingWithoutPairs)
         );
     }
 

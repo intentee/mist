@@ -17,7 +17,7 @@ fn clef_flash_cuda_plan_holds_the_most_batch_rows_beside_a_full_context_sequence
     let decoder_layout = variant.architecture().checked_decoder_layout().unwrap();
     let hidden_state_readout =
         CudaHiddenStateReadout::Program(variant.head_layout().readout_program().unwrap());
-    let planned_backend = PlannedCudaBackend::with_most_batch_rows(
+    let planned_backend = PlannedCudaBackend::with_most_fitting_batch_rows(
         ReservedCudaBackend::reserve(
             CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap(),
             &decoder_layout,
