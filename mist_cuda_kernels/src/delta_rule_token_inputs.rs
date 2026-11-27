@@ -2,12 +2,37 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
+use crate::schedule_count::ScheduleCount;
+
 #[derive(Clone, Copy, Debug)]
-pub struct DeltaRuleTokenInputs<'allocations> {
-    pub queries: &'allocations CudaDeviceRegion,
-    pub keys: &'allocations CudaDeviceRegion,
-    pub values: &'allocations CudaDeviceRegion,
-    pub decay_inputs: &'allocations CudaDeviceRegion,
-    pub beta_inputs: &'allocations CudaDeviceRegion,
-    pub token_count: NonZeroU32,
+pub struct DeltaRuleTokenInputs<TCount = NonZeroU32> {
+    pub queries: CudaDeviceRegion,
+    pub keys: CudaDeviceRegion,
+    pub values: CudaDeviceRegion,
+    pub decay_inputs: CudaDeviceRegion,
+    pub beta_inputs: CudaDeviceRegion,
+    pub token_count: TCount,
+}
+
+impl<TCount: ScheduleCount> DeltaRuleTokenInputs<TCount> {
+    #[must_use]
+    pub fn resolved(self, counts: TCount::Counts) -> DeltaRuleTokenInputs {
+        let Self {
+            queries,
+            keys,
+            values,
+            decay_inputs,
+            beta_inputs,
+            token_count,
+        } = self;
+
+        DeltaRuleTokenInputs {
+            queries,
+            keys,
+            values,
+            decay_inputs,
+            beta_inputs,
+            token_count: token_count.resolve(counts),
+        }
+    }
 }

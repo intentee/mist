@@ -13,9 +13,9 @@ fn rotated_columns_past_the_head_are_rejected() {
 
     assert!(matches!(
         kernels.rotate_heads(RotateHeads {
-            heads: &allocation,
-            positions: &allocation,
-            inverse_frequencies: &allocation,
+            heads: *allocation,
+            positions: *allocation,
+            inverse_frequencies: *allocation,
             token_count: NonZeroU32::MIN,
             head_count: NonZeroU32::MIN,
             head_column_count: NonZeroU32::new(63).unwrap(),

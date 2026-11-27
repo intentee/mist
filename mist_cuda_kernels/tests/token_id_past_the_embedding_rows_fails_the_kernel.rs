@@ -24,12 +24,12 @@ fn token_id_past_the_embedding_rows_fails_the_kernel() {
 
     assert!(matches!(
         kernels.gather_embedding_rows(GatherEmbeddingRows {
-            embedding_rows: &embedding_rows_allocation,
-            embedding_row_count: 4,
+            embedding_rows: *embedding_rows_allocation,
+            embedding_row_count: NonZeroU32::new(4).unwrap(),
             column_count: NonZeroU32::new(3).unwrap(),
-            token_ids: &token_ids_allocation,
+            token_ids: *token_ids_allocation,
             token_count: NonZeroU32::MIN,
-            gathered_rows: &gathered_rows_allocation,
+            gathered_rows: *gathered_rows_allocation,
         },),
         Err(CudaKernelsError::KernelNotCompleted {
             kernel: CudaKernel::GatherEmbeddingRows,

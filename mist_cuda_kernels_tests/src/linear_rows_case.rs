@@ -27,7 +27,7 @@ impl LinearRowsCase {
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
         output_dtype: &dyn Dtype,
-        launch: impl FnOnce(LinearRows<'_>) -> Result<(), CudaKernelsError>,
+        launch: impl FnOnce(LinearRows) -> Result<(), CudaKernelsError>,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         let input_rows =
             case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.input_rows))?;
@@ -43,12 +43,12 @@ impl LinearRowsCase {
         )?;
 
         launch(LinearRows {
-            input_rows: &input_rows,
-            weight: &weight,
+            input_rows: *input_rows,
+            weight: *weight,
             row_count: self.row_count,
             input_column_count: self.input_column_count,
             output_column_count: self.output_column_count,
-            output_rows: &output_rows,
+            output_rows: *output_rows,
         })
         .map_err(CudaKernelsTestsError::KernelNotRun)?;
 

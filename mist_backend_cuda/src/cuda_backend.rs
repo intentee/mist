@@ -11,16 +11,13 @@ use mist_backend::sequence_readout_vectors::SequenceReadoutVectors;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::gather_embedding_rows::GatherEmbeddingRows;
-use mist_cuda_kernels::linear_rows::LinearRows;
+use mist_cuda_kernels::readout_counts::ReadoutCounts;
+use mist_cuda_kernels::round_counts::RoundCounts;
 use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
-use mist_cuda_memory_layout::cuda_lm_head_weight::CudaLmHeadWeight;
-use mist_cuda_memory_layout::cuda_logit_regions::CudaLogitRegions;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::region_copy::RegionCopy;
 use mist_cuda_memory_layout::weight_upload::WeightUpload;
 use mist_dtype::dtype::Dtype;
-use mist_dtype::safetensors_dtype::SafetensorsDtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
@@ -28,7 +25,8 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 
 use crate::cuda_backend_error::CudaBackendError;
-use crate::cuda_forward_pass::CudaForwardPass;
+use crate::cuda_launch_plan::CudaLaunchPlan;
+use crate::cuda_logit_chunks::CudaLogitChunks;
 use crate::cuda_model_weights::CudaModelWeights;
 use crate::cuda_readout_row_sizes::CudaReadoutRowSizes;
 use crate::cuda_state_slot_regions::CudaStateSlotRegions;
@@ -52,6 +50,7 @@ pub struct CudaBackend {
     profile: BackendProfile,
     readout_row_sizes: CudaReadoutRowSizes,
     state_slot_regions: CudaStateSlotRegions,
+    launch_plan: CudaLaunchPlan,
 }
 
 impl CudaBackend {
@@ -71,7 +70,7 @@ impl CudaBackend {
                     arena,
                     fixed_layout,
                     profile,
-                    ..
+                    step_capacity,
                 } = reserved_backend;
                 fixed_layout
                     .place_caches(CudaCacheCapacity {
@@ -102,18 +101,29 @@ impl CudaBackend {
                     .and_then(|memory| {
                         CudaReadoutRowSizes::of_embedding_layout(&memory.embedding.layout).and_then(
                             |readout_row_sizes| {
-                                CudaStateSlotRegions::of_memory_layout(&memory, &limits).map(
-                                    |state_slot_regions| Self {
-                                        kernels,
-                                        arena,
-                                        memory,
-                                        limits,
-                                        profile: BackendProfile {
-                                            state_slot_count: capacity_plan.state_slot_count,
-                                            ..profile
-                                        },
-                                        readout_row_sizes,
-                                        state_slot_regions,
+                                CudaStateSlotRegions::of_memory_layout(&memory, &limits).and_then(
+                                    |state_slot_regions| {
+                                        CudaLaunchPlan::of_memory_layout(
+                                            &memory,
+                                            &limits,
+                                            &step_capacity,
+                                        )
+                                        .map(
+                                            |launch_plan| Self {
+                                                kernels,
+                                                arena,
+                                                memory,
+                                                limits,
+                                                profile: BackendProfile {
+                                                    state_slot_count: capacity_plan
+                                                        .state_slot_count,
+                                                    ..profile
+                                                },
+                                                readout_row_sizes,
+                                                state_slot_regions,
+                                                launch_plan,
+                                            },
+                                        )
                                     },
                                 )
                             },
@@ -196,14 +206,22 @@ impl CudaBackend {
             .and_then(|()| {
                 (0..plan.round_count()).try_for_each(|round_index| {
                     RoundBatch::new(plan, round_index).and_then(|round| {
-                        CudaForwardPass {
-                            kernels: &self.kernels,
-                            memory: &self.memory,
-                            limits: &self.limits,
-                        }
-                        .run(&round)
-                        .and_then(|()| self.read_out(&round, &mut readouts))
-                        .and_then(|()| self.save_round_snapshots(&round))
+                        self.upload_metadata(&round)
+                            .and_then(|()| {
+                                self.launch_plan
+                                    .forward
+                                    .run(
+                                        &self.kernels,
+                                        RoundCounts {
+                                            tokens: round.token_count,
+                                            sequences: round.sequence_count,
+                                            page_table_entries: round.page_table_entry_count,
+                                        },
+                                    )
+                                    .map_err(CudaBackendError::KernelFailed)
+                            })
+                            .and_then(|()| self.read_out(&round, &mut readouts))
+                            .and_then(|()| self.save_round_snapshots(&round))
                     })
                 })
             })
@@ -310,7 +328,6 @@ impl CudaBackend {
         readouts: &mut BTreeMap<ReadoutKey, Vec<f64>>,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
-        let embedding_layout = &self.memory.embedding.layout;
         let CudaReadoutRowSizes {
             hidden_width,
             hidden_row_byte_count,
@@ -323,16 +340,16 @@ impl CudaBackend {
         u32::try_from(readout_count)
             .map_err(CudaBackendError::ReadoutCountExceedsU32)
             .and_then(|readout_count| {
-                NonZeroU32::new(readout_count).map_or(Ok(()), |readout_count| {
-                    self.kernels
-                        .gather_embedding_rows(GatherEmbeddingRows {
-                            embedding_rows: &workspace.final_hidden,
-                            embedding_row_count: token_count.get(),
-                            column_count: embedding_layout.width,
-                            token_ids: &workspace.metadata.readout_row_indices,
-                            token_count: readout_count,
-                            gathered_rows: &workspace.readout_rows,
-                        })
+                NonZeroU32::new(readout_count).map_or(Ok(()), |readout_rows| {
+                    self.launch_plan
+                        .readout_gather
+                        .run(
+                            &self.kernels,
+                            ReadoutCounts {
+                                tokens: *token_count,
+                                readout_rows,
+                            },
+                        )
                         .map_err(CudaBackendError::KernelFailed)
                 })
             })
@@ -357,78 +374,41 @@ impl CudaBackend {
         logit_readouts: &[RoundReadout],
         readouts: &mut BTreeMap<ReadoutKey, Vec<f64>>,
     ) -> Result<(), CudaBackendError> {
-        match self.memory.logit_regions {
-            CudaLogitRegions::LaidOut {
-                lm_head: CudaLmHeadWeight { rows, dtype },
-                logits,
-            } => {
-                let embedding_layout = &self.memory.embedding.layout;
-
-                logit_readouts
-                    .chunks(self.limits.batch_row_capacity.get())
-                    .zip((0_usize..).step_by(self.limits.batch_row_capacity.get()))
-                    .try_for_each(|(chunk, first_row)| {
-                        u32::try_from(chunk.len())
-                            .map_err(CudaBackendError::ReadoutChunkRowsExceedU32)
-                            .and_then(|row_count| {
-                                NonZeroU32::new(row_count)
-                                    .ok_or(CudaBackendError::ReadoutChunkEmpty)
-                            })
-                            .and_then(|row_count| {
-                                self.memory
-                                    .workspace
-                                    .readout_rows
-                                    .sub_region(
-                                        first_row.saturating_mul(
-                                            self.readout_row_sizes.hidden_row_byte_count,
-                                        ),
-                                        chunk.len().saturating_mul(
-                                            self.readout_row_sizes.hidden_row_byte_count,
-                                        ),
-                                    )
-                                    .map_err(CudaBackendError::DeviceRegionNotAddressable)
-                                    .and_then(|input_rows| {
-                                        let logit_rows = LinearRows {
-                                            input_rows: &input_rows,
-                                            weight: &rows,
-                                            row_count,
-                                            input_column_count: embedding_layout.width,
-                                            output_column_count: embedding_layout.row_count,
-                                            output_rows: &logits,
-                                        };
-
-                                        match dtype {
-                                            SafetensorsDtype::Bf16 => {
-                                                self.kernels.logit_rows(logit_rows)
-                                            }
-                                            SafetensorsDtype::F32 => {
-                                                self.kernels.f32_weight_logit_rows(logit_rows)
-                                            }
-                                        }
-                                        .map_err(CudaBackendError::KernelFailed)
-                                    })
-                            })
-                            .and_then(|()| {
-                                self.downloaded(
-                                    &logits,
-                                    0,
-                                    chunk.len().saturating_mul(
-                                        self.readout_row_sizes.logit_row_byte_count,
-                                    ),
-                                    &F32Dtype,
-                                )
-                            })
-                            .map(|values| {
-                                Self::insert_rows(
-                                    readouts,
-                                    chunk,
-                                    &values,
-                                    self.readout_row_sizes.vocabulary_width,
-                                );
-                            })
-                    })
-            }
-            CudaLogitRegions::NotLaidOut => {
+        match self.launch_plan.logit_chunks {
+            CudaLogitChunks::LaidOut(logit_chunks) => logit_readouts
+                .chunks(self.limits.batch_row_capacity.get())
+                .zip((0_usize..).step_by(self.limits.batch_row_capacity.get()))
+                .try_for_each(|(chunk, first_row)| {
+                    u32::try_from(chunk.len())
+                        .map_err(CudaBackendError::ReadoutChunkRowsExceedU32)
+                        .and_then(|row_count| {
+                            NonZeroU32::new(row_count).ok_or(CudaBackendError::ReadoutChunkEmpty)
+                        })
+                        .and_then(|row_count| {
+                            logit_chunks
+                                .launch_chunk(&self.kernels, first_row, row_count)
+                                .map_err(CudaBackendError::KernelFailed)
+                        })
+                        .and_then(|()| {
+                            self.downloaded(
+                                &logit_chunks.logits(),
+                                0,
+                                chunk
+                                    .len()
+                                    .saturating_mul(self.readout_row_sizes.logit_row_byte_count),
+                                &F32Dtype,
+                            )
+                        })
+                        .map(|values| {
+                            Self::insert_rows(
+                                readouts,
+                                chunk,
+                                &values,
+                                self.readout_row_sizes.vocabulary_width,
+                            );
+                        })
+                }),
+            CudaLogitChunks::NotLaidOut => {
                 let requested_row_count = logit_readouts.len();
 
                 (requested_row_count == 0).then_some(()).ok_or(
@@ -486,6 +466,61 @@ impl CudaBackend {
                     bytes_per_state_slot,
                 })
         })
+    }
+
+    fn upload_metadata(
+        &self,
+        RoundBatch { metadata, .. }: &RoundBatch<'_, '_>,
+    ) -> Result<(), CudaBackendError> {
+        let regions = &self.memory.workspace.metadata;
+        let write = |region: &CudaDeviceRegion, values: &[u32]| {
+            self.kernels
+                .device()
+                .copy_to_device(
+                    region,
+                    0,
+                    &values
+                        .iter()
+                        .flat_map(|value| value.to_le_bytes())
+                        .collect::<Vec<u8>>(),
+                )
+                .map_err(CudaBackendError::StepMetadataNotWritten)
+        };
+
+        write(&regions.token_ids, &metadata.token_ids)
+            .and_then(|()| write(&regions.token_positions, &metadata.token_positions))
+            .and_then(|()| {
+                write(
+                    &regions.token_key_value_slots,
+                    &metadata.token_key_value_slots,
+                )
+            })
+            .and_then(|()| {
+                write(
+                    &regions.token_page_table_offsets,
+                    &metadata.token_page_table_offsets,
+                )
+            })
+            .and_then(|()| write(&regions.readout_row_indices, &metadata.readout_row_indices))
+            .and_then(|()| write(&regions.page_table, &metadata.page_table))
+            .and_then(|()| {
+                write(
+                    &regions.sequence_token_starts,
+                    &metadata.sequence_token_starts,
+                )
+            })
+            .and_then(|()| {
+                write(
+                    &regions.sequence_token_counts,
+                    &metadata.sequence_token_counts,
+                )
+            })
+            .and_then(|()| {
+                write(
+                    &regions.sequence_state_slots,
+                    &metadata.sequence_state_slots,
+                )
+            })
     }
 
     fn upload_weights(

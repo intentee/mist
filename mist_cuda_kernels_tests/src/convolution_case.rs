@@ -69,22 +69,22 @@ impl ConvolutionCase {
 
         kernels
             .causal_convolve_channels(CausalConvolveChannels {
-                inputs: &inputs,
-                channel_kernels: &channel_kernels,
+                inputs: *inputs,
+                channel_kernels: *channel_kernels,
                 token_count: self.token_count,
                 sequences: StateSlotSequences {
-                    token_starts: &token_starts,
-                    token_counts: &token_counts,
-                    state_slots: &state_slots,
+                    token_starts: *token_starts,
+                    token_counts: *token_counts,
+                    state_slots: *state_slots,
                     sequence_count,
                 },
                 states: ConvolutionStates {
-                    states,
+                    states: **states,
                     state_slot_count: self.state_slot_count,
                     channel_count: self.channel_count,
                     kernel_size: self.kernel_size,
                 },
-                outputs: &outputs,
+                outputs: *outputs,
             })
             .map_err(CudaKernelsTestsError::KernelNotRun)?;
 

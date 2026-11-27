@@ -1,13 +1,73 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
+use crate::buffer_requirement::BufferRequirement;
+use crate::cuda_kernels_error::CudaKernelsError;
+use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::schedule_count::ScheduleCount;
+
 #[derive(Clone, Copy, Debug)]
-pub struct L2NormalizeRows<'allocations> {
-    pub input_rows: &'allocations CudaDeviceRegion,
-    pub row_count: NonZeroU32,
+pub struct L2NormalizeRows<TCount = NonZeroU32> {
+    pub input_rows: CudaDeviceRegion,
+    pub row_count: TCount,
     pub column_count: NonZeroU32,
     pub epsilon: f64,
     pub scale: f64,
-    pub output_rows: &'allocations CudaDeviceRegion,
+    pub output_rows: CudaDeviceRegion,
+}
+
+impl<TCount: ScheduleCount> L2NormalizeRows<TCount> {
+    #[must_use]
+    pub fn resolved(self, counts: TCount::Counts) -> L2NormalizeRows {
+        let Self {
+            input_rows,
+            row_count,
+            column_count,
+            epsilon,
+            scale,
+            output_rows,
+        } = self;
+
+        L2NormalizeRows {
+            input_rows,
+            row_count: row_count.resolve(counts),
+            column_count,
+            epsilon,
+            scale,
+            output_rows,
+        }
+    }
+}
+
+impl L2NormalizeRows {
+    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+        let &Self {
+            input_rows,
+            row_count,
+            column_count,
+            output_rows,
+            ..
+        } = self;
+
+        let [row_count, column_count] = [row_count.get(), column_count.get()];
+        let rows_byte_count =
+            checked_region_byte_count(&[row_count, column_count], size_of::<u16>());
+
+        [
+            BufferRequirement {
+                argument: KernelBufferArgument::L2NormalizeRowsInputRows,
+                allocation: input_rows,
+                required_byte_count: rows_byte_count,
+            },
+            BufferRequirement {
+                argument: KernelBufferArgument::L2NormalizeRowsOutputRows,
+                allocation: output_rows,
+                required_byte_count: rows_byte_count,
+            },
+        ]
+        .into_iter()
+        .try_for_each(BufferRequirement::ensure_held)
+    }
 }

@@ -55,20 +55,28 @@ impl<'plan, 'step> RoundBatch<'plan, 'step> {
             page_table_entry_count,
         } = builder;
 
-        NonZeroU32::new(token_count)
-            .zip(u32::try_from(segments.len()).ok().and_then(NonZeroU32::new))
-            .zip(NonZeroU32::new(page_table_entry_count))
-            .map(
-                |((token_count, sequence_count), page_table_entry_count)| Self {
-                    segments,
-                    metadata,
-                    token_count,
-                    sequence_count,
-                    page_table_entry_count,
-                    logit_readouts,
-                    hidden_state_readouts,
-                },
-            )
-            .ok_or(CudaBackendError::RoundWithoutTokens { round_index })
+        let round_without_tokens = CudaBackendError::RoundWithoutTokens { round_index };
+
+        u32::try_from(segments.len())
+            .map_err(CudaBackendError::RoundSequenceCountExceedsU32)
+            .and_then(|sequence_count| {
+                NonZeroU32::new(token_count)
+                    .and_then(|token_count| {
+                        NonZeroU32::new(sequence_count).and_then(|sequence_count| {
+                            NonZeroU32::new(page_table_entry_count).map(|page_table_entry_count| {
+                                Self {
+                                    segments,
+                                    metadata,
+                                    token_count,
+                                    sequence_count,
+                                    page_table_entry_count,
+                                    logit_readouts,
+                                    hidden_state_readouts,
+                                }
+                            })
+                        })
+                    })
+                    .ok_or(round_without_tokens)
+            })
     }
 }

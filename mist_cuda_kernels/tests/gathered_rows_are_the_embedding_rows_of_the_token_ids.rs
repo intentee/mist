@@ -26,12 +26,12 @@ fn gathered_rows_are_the_embedding_rows_of_the_token_ids() {
         .unwrap();
     kernels
         .gather_embedding_rows(GatherEmbeddingRows {
-            embedding_rows: &embedding_rows_allocation,
-            embedding_row_count: 4,
+            embedding_rows: *embedding_rows_allocation,
+            embedding_row_count: NonZeroU32::new(4).unwrap(),
             column_count: NonZeroU32::new(3).unwrap(),
-            token_ids: &token_ids_allocation,
+            token_ids: *token_ids_allocation,
             token_count: NonZeroU32::new(3).unwrap(),
-            gathered_rows: &gathered_rows_allocation,
+            gathered_rows: *gathered_rows_allocation,
         })
         .unwrap();
     device

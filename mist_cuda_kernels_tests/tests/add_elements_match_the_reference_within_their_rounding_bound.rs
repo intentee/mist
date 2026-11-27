@@ -31,10 +31,10 @@ fn add_elements_match_the_reference_within_their_rounding_bound() {
             KernelCaseDeviceMemory { device },
             |left, right, element_count, output| {
                 kernels.add_elements(AddElements {
-                    left,
-                    right,
+                    left: **left,
+                    right: **right,
                     element_count,
-                    output,
+                    output: **output,
                 })
             },
         )

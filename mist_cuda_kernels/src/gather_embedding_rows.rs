@@ -1,13 +1,102 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
+use crate::buffer_requirement::BufferRequirement;
+use crate::constants::BF16_EMBEDDING_GATHER;
+use crate::constants::F32_EMBEDDING_GATHER;
+use crate::cuda_kernels_error::CudaKernelsError;
+use crate::gather_kernel::GatherKernel;
+use crate::schedule_count::ScheduleCount;
+
 #[derive(Clone, Copy, Debug)]
-pub struct GatherEmbeddingRows<'allocations> {
-    pub embedding_rows: &'allocations CudaDeviceRegion,
-    pub embedding_row_count: u32,
+pub struct GatherEmbeddingRows<TCount = NonZeroU32> {
+    pub embedding_rows: CudaDeviceRegion,
+    pub embedding_row_count: TCount,
     pub column_count: NonZeroU32,
-    pub token_ids: &'allocations CudaDeviceRegion,
-    pub token_count: NonZeroU32,
-    pub gathered_rows: &'allocations CudaDeviceRegion,
+    pub token_ids: CudaDeviceRegion,
+    pub token_count: TCount,
+    pub gathered_rows: CudaDeviceRegion,
+}
+
+impl<TCount: ScheduleCount> GatherEmbeddingRows<TCount> {
+    #[must_use]
+    pub fn resolved(self, counts: TCount::Counts) -> GatherEmbeddingRows {
+        let Self {
+            embedding_rows,
+            embedding_row_count,
+            column_count,
+            token_ids,
+            token_count,
+            gathered_rows,
+        } = self;
+
+        GatherEmbeddingRows {
+            embedding_rows,
+            embedding_row_count: embedding_row_count.resolve(counts),
+            column_count,
+            token_ids,
+            token_count: token_count.resolve(counts),
+            gathered_rows,
+        }
+    }
+}
+
+impl GatherEmbeddingRows {
+    pub(crate) fn validate_gather_embedding_rows(&self) -> Result<(), CudaKernelsError> {
+        self.validate_gather(BF16_EMBEDDING_GATHER)
+    }
+
+    pub(crate) fn validate_gather_f32_embedding_rows(&self) -> Result<(), CudaKernelsError> {
+        self.validate_gather(F32_EMBEDDING_GATHER)
+    }
+
+    fn validate_gather(
+        &self,
+        GatherKernel {
+            embedding_element_bytes,
+            embedding_rows_argument,
+            token_ids_argument,
+            gathered_rows_argument,
+        }: GatherKernel,
+    ) -> Result<(), CudaKernelsError> {
+        let &Self {
+            embedding_rows,
+            embedding_row_count,
+            column_count,
+            token_ids,
+            token_count,
+            gathered_rows,
+        } = self;
+
+        [
+            BufferRequirement {
+                argument: embedding_rows_argument,
+                allocation: embedding_rows,
+                required_byte_count: checked_region_byte_count(
+                    &[embedding_row_count.get(), column_count.get()],
+                    embedding_element_bytes,
+                ),
+            },
+            BufferRequirement {
+                argument: token_ids_argument,
+                allocation: token_ids,
+                required_byte_count: checked_region_byte_count(
+                    &[token_count.get()],
+                    size_of::<u32>(),
+                ),
+            },
+            BufferRequirement {
+                argument: gathered_rows_argument,
+                allocation: gathered_rows,
+                required_byte_count: checked_region_byte_count(
+                    &[token_count.get(), column_count.get()],
+                    size_of::<u16>(),
+                ),
+            },
+        ]
+        .into_iter()
+        .try_for_each(BufferRequirement::ensure_held)
+    }
 }

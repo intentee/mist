@@ -69,8 +69,8 @@ impl LowRankUpdateCase {
             .kernel_output_rows(case_device_memory, &Bf16Dtype, |linear_rows| {
                 kernels.low_rank_updated_linear_rows(LowRankUpdatedLinearRows {
                     linear_rows,
-                    low_rank_rows: &low_rank_rows,
-                    up_weight: &up_weight,
+                    low_rank_rows: *low_rank_rows,
+                    up_weight: *up_weight,
                     rank: self.rank,
                     scale: self.scale,
                 })

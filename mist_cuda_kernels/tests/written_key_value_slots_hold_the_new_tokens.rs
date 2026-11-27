@@ -36,13 +36,13 @@ fn written_key_value_slots_hold_the_new_tokens() {
         .unwrap();
     kernels
         .write_key_value_slots(WriteKeyValueSlots {
-            new_keys: &new_keys_allocation,
-            new_values: &new_values_allocation,
-            token_slots: &token_slots_allocation,
+            new_keys: *new_keys_allocation,
+            new_values: *new_values_allocation,
+            token_slots: *token_slots_allocation,
             token_count: NonZeroU32::new(2).unwrap(),
             key_value_slots: KeyValueSlots {
-                key_slots: &key_slots_allocation,
-                value_slots: &value_slots_allocation,
+                key_slots: *key_slots_allocation,
+                value_slots: *value_slots_allocation,
                 slot_count: NonZeroU32::new(4).unwrap(),
                 tokens_per_page: NonZeroU32::new(2).unwrap(),
                 key_value_head_count: NonZeroU32::new(2).unwrap(),

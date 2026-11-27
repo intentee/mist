@@ -33,10 +33,10 @@ fn sigmoid_gate_elements_match_the_reference_within_their_rounding_bound() {
             KernelCaseDeviceMemory { device },
             |values, gates, element_count, output| {
                 kernels.sigmoid_gate_elements(SigmoidGateElements {
-                    values,
-                    gates,
+                    values: **values,
+                    gates: **gates,
                     element_count,
-                    output,
+                    output: **output,
                 })
             },
         )

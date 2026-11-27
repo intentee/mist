@@ -49,13 +49,13 @@ fn gated_rms_norm_rows_match_the_reference_within_their_rounding_bound() {
 
     kernels
         .gated_rms_norm_rows(GatedRmsNormRows {
-            input_rows: &input_rows,
-            gate_rows: &gate_rows,
-            scale: &scale_values,
+            input_rows: *input_rows,
+            gate_rows: *gate_rows,
+            scale: *scale_values,
             epsilon: f64::from(epsilon),
             row_count: NonZeroU32::new(3).unwrap(),
             column_count: NonZeroU32::new(column_count).unwrap(),
-            output_rows: &output_rows,
+            output_rows: *output_rows,
         })
         .unwrap();
 

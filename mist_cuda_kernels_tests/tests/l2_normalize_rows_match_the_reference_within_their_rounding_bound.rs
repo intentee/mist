@@ -29,12 +29,12 @@ fn l2_normalize_rows_match_the_reference_within_their_rounding_bound() {
 
     kernels
         .l2_normalize_rows(L2NormalizeRows {
-            input_rows: &input_rows,
+            input_rows: *input_rows,
             row_count: NonZeroU32::new(3).unwrap(),
             column_count: NonZeroU32::new(column_count).unwrap(),
             epsilon,
             scale,
-            output_rows: &output_rows,
+            output_rows: *output_rows,
         })
         .unwrap();
 

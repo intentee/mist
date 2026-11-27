@@ -118,25 +118,25 @@ impl AttendHeadsCase {
     ) -> Result<(), CudaKernelsTestsError> {
         kernels
             .attend_heads(AttendHeads {
-                queries,
+                queries: **queries,
                 query_head_count: self.query_head_count,
                 token_count: self.token_count,
                 key_value_slots: KeyValueSlots {
-                    key_slots,
-                    value_slots,
+                    key_slots: **key_slots,
+                    value_slots: **value_slots,
                     slot_count: self.slot_count,
                     tokens_per_page: self.tokens_per_page,
                     key_value_head_count: self.key_value_head_count,
                     head_dimension: self.head_dimension,
                 },
                 token_key_ranges: TokenKeyRanges {
-                    page_table,
+                    page_table: **page_table,
                     page_table_entry_count: self.page_table_entry_count,
-                    token_page_table_offsets,
-                    token_positions,
+                    token_page_table_offsets: **token_page_table_offsets,
+                    token_positions: **token_positions,
                 },
                 scale: self.scale,
-                output,
+                output: **output,
             })
             .map_err(CudaKernelsTestsError::KernelNotRun)
     }

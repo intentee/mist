@@ -53,6 +53,10 @@ pub enum CudaBackendError {
     ElementCountExceedsU32 { rows: u32, columns: u32 },
     #[error("a kernel of the step fails")]
     KernelFailed(#[source] CudaKernelsError),
+    #[error("a kernel launch of the forward pass is invalid at the step capacity")]
+    KernelLaunchNotValid(#[source] CudaKernelsError),
+    #[error("the sequences of a round do not fit 32 bits")]
+    RoundSequenceCountExceedsU32(#[source] TryFromIntError),
     #[error("the kernels of the backend cannot be unloaded")]
     KernelsNotUnloaded(#[source] CudaKernelsError),
     #[error(

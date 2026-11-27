@@ -14,12 +14,12 @@ fn linear_rows_output_column_blocks_past_the_grid_limit_are_rejected() {
 
     assert!(matches!(
         kernels.linear_rows(LinearRows {
-            input_rows: &allocation,
-            weight: &allocation,
+            input_rows: *allocation,
+            weight: *allocation,
             row_count: NonZeroU32::MIN,
             input_column_count: NonZeroU32::MIN,
             output_column_count: NonZeroU32::new(65_535 * 32 + 1).unwrap(),
-            output_rows: &allocation,
+            output_rows: *allocation,
         }),
         Err(
             CudaKernelsError::ProjectionOutputColumnBlocksPastGridLimit {

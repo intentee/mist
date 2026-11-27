@@ -32,10 +32,10 @@ fn swiglu_elements_match_the_reference_within_their_rounding_bound() {
             KernelCaseDeviceMemory { device },
             |gate, up, element_count, output| {
                 kernels.swiglu_elements(SwigluElements {
-                    gate,
-                    up,
+                    gate: **gate,
+                    up: **up,
                     element_count,
-                    output,
+                    output: **output,
                 })
             },
         )

@@ -57,9 +57,9 @@ impl RotateHeadsCase {
                                         .and_then(|inverse_frequencies| {
                                             kernels
                                                 .rotate_heads(RotateHeads {
-                                                    heads: &heads,
-                                                    positions: &positions,
-                                                    inverse_frequencies: &inverse_frequencies,
+                                                    heads: *heads,
+                                                    positions: *positions,
+                                                    inverse_frequencies: *inverse_frequencies,
                                                     token_count,
                                                     head_count: self.head_count,
                                                     head_column_count: self.head_column_count,

@@ -33,12 +33,12 @@ fn gathered_f32_rows_are_the_bfloat16_rounding_of_their_embedding_rows() {
         .unwrap();
     kernels
         .gather_f32_embedding_rows(GatherEmbeddingRows {
-            embedding_rows: &embedding_rows_allocation,
-            embedding_row_count: 2,
+            embedding_rows: *embedding_rows_allocation,
+            embedding_row_count: NonZeroU32::new(2).unwrap(),
             column_count: NonZeroU32::new(3).unwrap(),
-            token_ids: &token_ids_allocation,
+            token_ids: *token_ids_allocation,
             token_count: NonZeroU32::new(2).unwrap(),
-            gathered_rows: &gathered_rows_allocation,
+            gathered_rows: *gathered_rows_allocation,
         })
         .unwrap();
     device

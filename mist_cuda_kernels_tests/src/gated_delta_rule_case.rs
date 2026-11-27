@@ -82,32 +82,32 @@ impl GatedDeltaRuleCase {
         kernels
             .gated_delta_rule_heads(GatedDeltaRuleHeads {
                 token_inputs: DeltaRuleTokenInputs {
-                    queries: &queries,
-                    keys: &keys,
-                    values: &values,
-                    decay_inputs: &decay_inputs,
-                    beta_inputs: &beta_inputs,
+                    queries: *queries,
+                    keys: *keys,
+                    values: *values,
+                    decay_inputs: *decay_inputs,
+                    beta_inputs: *beta_inputs,
                     token_count: self.token_count,
                 },
                 gate_parameters: DeltaRuleGateParameters {
-                    a_logs: &a_logs,
-                    dt_biases: &dt_biases,
+                    a_logs: *a_logs,
+                    dt_biases: *dt_biases,
                 },
                 sequences: StateSlotSequences {
-                    token_starts: &token_starts,
-                    token_counts: &token_counts,
-                    state_slots: &state_slots,
+                    token_starts: *token_starts,
+                    token_counts: *token_counts,
+                    state_slots: *state_slots,
                     sequence_count,
                 },
                 states: DeltaRuleStates {
-                    states,
+                    states: **states,
                     state_slot_count: self.state_slot_count,
                     value_head_count: self.value_head_count,
                     query_key_head_count: self.query_key_head_count,
                     key_dimension: self.key_dimension,
                     value_dimension: self.value_dimension,
                 },
-                outputs: &outputs,
+                outputs: *outputs,
             })
             .map_err(CudaKernelsTestsError::KernelNotRun)?;
 

@@ -2,10 +2,31 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
+use crate::schedule_count::ScheduleCount;
+
 #[derive(Clone, Copy, Debug)]
-pub struct TokenKeyRanges<'allocations> {
-    pub page_table: &'allocations CudaDeviceRegion,
-    pub page_table_entry_count: NonZeroU32,
-    pub token_page_table_offsets: &'allocations CudaDeviceRegion,
-    pub token_positions: &'allocations CudaDeviceRegion,
+pub struct TokenKeyRanges<TCount = NonZeroU32> {
+    pub page_table: CudaDeviceRegion,
+    pub page_table_entry_count: TCount,
+    pub token_page_table_offsets: CudaDeviceRegion,
+    pub token_positions: CudaDeviceRegion,
+}
+
+impl<TCount: ScheduleCount> TokenKeyRanges<TCount> {
+    #[must_use]
+    pub fn resolved(self, counts: TCount::Counts) -> TokenKeyRanges {
+        let Self {
+            page_table,
+            page_table_entry_count,
+            token_page_table_offsets,
+            token_positions,
+        } = self;
+
+        TokenKeyRanges {
+            page_table,
+            page_table_entry_count: page_table_entry_count.resolve(counts),
+            token_page_table_offsets,
+            token_positions,
+        }
+    }
 }
