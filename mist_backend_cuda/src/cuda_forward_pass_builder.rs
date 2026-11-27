@@ -28,6 +28,7 @@ use mist_cuda_kernels::state_slot_sequences::StateSlotSequences;
 use mist_cuda_kernels::swiglu_elements::SwigluElements;
 use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
 use mist_cuda_kernels::write_key_value_slots::WriteKeyValueSlots;
+use mist_cuda_memory_layout::attention_widths::AttentionWidths;
 use mist_cuda_memory_layout::cuda_attention_regions::CudaAttentionRegions;
 use mist_cuda_memory_layout::cuda_attention_weight_regions::CudaAttentionWeightRegions;
 use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
@@ -48,6 +49,7 @@ use mist_cuda_memory_layout::cuda_projection_adaptation::CudaProjectionAdaptatio
 use mist_cuda_memory_layout::cuda_projection_weights::CudaProjectionWeights;
 use mist_cuda_memory_layout::cuda_recurrent_state_regions::CudaRecurrentStateRegions;
 use mist_cuda_memory_layout::cuda_rms_norm_regions::CudaRmsNormRegions;
+use mist_cuda_memory_layout::delta_net_widths::DeltaNetWidths;
 use mist_decoder_layout::attention_heads_layout::AttentionHeadsLayout;
 use mist_decoder_layout::attention_layout::AttentionLayout;
 use mist_decoder_layout::delta_net_layout::DeltaNetLayout;
@@ -124,55 +126,48 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         },
                     rows,
                 },
-            attention:
-                CudaAttentionRegions {
-                    layout: attention_layout,
-                    ..
-                },
+            attention,
             layers,
             final_norm,
             workspace,
             ..
         } = self.memory;
 
-        Self::attention_shape(attention_layout)
-            .and_then(|attention_shape| {
-                let gather_embedding_rows = GatherEmbeddingRows {
-                    embedding_rows: *rows,
-                    embedding_row_count: ForwardPassCountExpression::Fixed(*row_count),
-                    column_count: *width,
-                    token_ids: workspace.metadata.token_ids,
-                    token_count: ROUND_TOKENS,
-                    gathered_rows: workspace.hidden,
-                };
+        let gather_embedding_rows = GatherEmbeddingRows {
+            embedding_rows: *rows,
+            embedding_row_count: ForwardPassCountExpression::Fixed(*row_count),
+            column_count: *width,
+            token_ids: workspace.metadata.token_ids,
+            token_count: ROUND_TOKENS,
+            gathered_rows: workspace.hidden,
+        };
 
-                match dtype {
-                    SafetensorsDtype::Bf16 => {
-                        self.push_launch(KernelLaunch::GatherEmbeddingRows(gather_embedding_rows))
-                    }
-                    SafetensorsDtype::F32 => self
-                        .push_launch(KernelLaunch::GatherF32EmbeddingRows(gather_embedding_rows)),
-                }
-                .map(|()| attention_shape)
-            })
-            .and_then(|attention_shape| {
-                self.push_layers(
-                    layers,
-                    *width,
-                    ForwardPassCountExpression::TokensMultipliedBy(*width),
-                    attention_shape,
-                )
-            })
-            .and_then(|()| {
-                self.rms_norm(
-                    final_norm,
-                    &workspace.hidden,
-                    ROUND_TOKENS,
-                    *width,
-                    &workspace.final_hidden,
-                )
-            })
-            .map(|()| self.launch_list_builder.into_inner().finish())
+        match dtype {
+            SafetensorsDtype::Bf16 => {
+                self.push_launch(KernelLaunch::GatherEmbeddingRows(gather_embedding_rows))
+            }
+            SafetensorsDtype::F32 => {
+                self.push_launch(KernelLaunch::GatherF32EmbeddingRows(gather_embedding_rows))
+            }
+        }
+        .and_then(|()| {
+            self.push_layers(
+                layers,
+                *width,
+                ForwardPassCountExpression::TokensMultipliedBy(*width),
+                Self::attention_shape(attention),
+            )
+        })
+        .and_then(|()| {
+            self.rms_norm(
+                final_norm,
+                &workspace.hidden,
+                ROUND_TOKENS,
+                *width,
+                &workspace.final_hidden,
+            )
+        })
+        .map(|()| self.launch_list_builder.into_inner().finish())
     }
 
     fn attend(
@@ -188,42 +183,35 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             .and_then(|()| self.write_and_attend(cache))
     }
 
-    fn attention_shape(
-        AttentionLayout {
-            heads:
-                AttentionHeadsLayout {
-                    query_head_count,
-                    key_value_head_count,
-                    head_dimension,
+    const fn attention_shape(
+        CudaAttentionRegions {
+            layout:
+                AttentionLayout {
+                    heads:
+                        AttentionHeadsLayout {
+                            query_head_count,
+                            key_value_head_count,
+                            ..
+                        },
+                    ..
                 },
-            rotary_position_embedding,
+            widths:
+                AttentionWidths {
+                    query_width,
+                    key_value_width,
+                    rotated_pair_count,
+                },
             ..
-        }: &AttentionLayout,
-    ) -> Result<AttentionShape, CudaBackendError> {
-        let rotary_pairs_absent = CudaBackendError::RotaryPairsAbsent;
-
-        Self::element_count(*query_head_count, *head_dimension).and_then(|query_width| {
-            Self::element_count(*key_value_head_count, *head_dimension).and_then(
-                |key_value_width| {
-                    NonZeroU32::new(rotary_position_embedding.rotated_dimensions_per_head.get() / 2)
-                        .ok_or(rotary_pairs_absent)
-                        .map(|rotated_pair_count| AttentionShape {
-                            query_width,
-                            key_value_width,
-                            query_rows: ForwardPassCountExpression::TokensMultipliedBy(
-                                *query_head_count,
-                            ),
-                            key_value_rows: ForwardPassCountExpression::TokensMultipliedBy(
-                                *key_value_head_count,
-                            ),
-                            query_elements: ForwardPassCountExpression::TokensMultipliedBy(
-                                query_width,
-                            ),
-                            rotated_pair_count,
-                        })
-                },
-            )
-        })
+        }: &CudaAttentionRegions,
+    ) -> AttentionShape {
+        AttentionShape {
+            query_width: *query_width,
+            key_value_width: *key_value_width,
+            query_rows: ForwardPassCountExpression::TokensMultipliedBy(*query_head_count),
+            key_value_rows: ForwardPassCountExpression::TokensMultipliedBy(*key_value_head_count),
+            query_elements: ForwardPassCountExpression::TokensMultipliedBy(*query_width),
+            rotated_pair_count: *rotated_pair_count,
+        }
     }
 
     fn convolve_delta_net_inputs(
@@ -304,46 +292,32 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         })
     }
 
-    fn delta_net_shape(
-        DeltaNetLayout {
-            heads:
-                DeltaRuleHeadsLayout {
-                    query_key_head_count,
-                    query_key_head_dimension,
-                    value_head_count,
-                    value_head_dimension,
+    const fn delta_net_shape(
+        CudaDeltaNetRegions {
+            layout:
+                DeltaNetLayout {
+                    heads:
+                        DeltaRuleHeadsLayout {
+                            query_key_head_count,
+                            value_head_count,
+                            ..
+                        },
+                    ..
+                },
+            widths:
+                DeltaNetWidths {
+                    query_key_width,
+                    value_width,
                 },
             ..
-        }: &DeltaNetLayout,
-    ) -> Result<DeltaNetShape, CudaBackendError> {
-        Self::element_count(*query_key_head_count, *query_key_head_dimension).and_then(
-            |query_key_width| {
-                Self::element_count(*value_head_count, *value_head_dimension).map(|value_width| {
-                    DeltaNetShape {
-                        query_key_width,
-                        value_width,
-                        query_key_rows: ForwardPassCountExpression::TokensMultipliedBy(
-                            *query_key_head_count,
-                        ),
-                        value_rows: ForwardPassCountExpression::TokensMultipliedBy(
-                            *value_head_count,
-                        ),
-                    }
-                })
-            },
-        )
-    }
-
-    fn element_count(
-        rows: NonZeroU32,
-        columns: NonZeroU32,
-    ) -> Result<NonZeroU32, CudaBackendError> {
-        let element_count_overflow = CudaBackendError::ElementCountExceedsU32 {
-            rows: rows.get(),
-            columns: columns.get(),
-        };
-
-        rows.checked_mul(columns).ok_or(element_count_overflow)
+        }: &CudaDeltaNetRegions,
+    ) -> DeltaNetShape {
+        DeltaNetShape {
+            query_key_width: *query_key_width,
+            value_width: *value_width,
+            query_key_rows: ForwardPassCountExpression::TokensMultipliedBy(*query_key_head_count),
+            value_rows: ForwardPassCountExpression::TokensMultipliedBy(*value_head_count),
+        }
     }
 
     fn mix_full_attention(
@@ -812,6 +786,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 },
             query_scale,
             workspace: delta_net,
+            ..
         }: &CudaDeltaNetRegions,
         CudaDeltaNetWeightRegions {
             a_logs, dt_biases, ..
@@ -990,17 +965,17 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 })
             }),
             CudaLayersRegions::Hybrid(CudaHybridLayersRegions { delta_net, layers }) => {
-                Self::delta_net_shape(&delta_net.layout).and_then(|delta_net_shape| {
-                    layers.iter().try_for_each(|layer| {
-                        self.push_layer(layer, hidden_width, hidden_elements, &|token_mixer| {
-                            self.mix_hybrid_token_mixer(
-                                token_mixer,
-                                hidden_width,
-                                attention_shape,
-                                delta_net,
-                                delta_net_shape,
-                            )
-                        })
+                let delta_net_shape = Self::delta_net_shape(delta_net);
+
+                layers.iter().try_for_each(|layer| {
+                    self.push_layer(layer, hidden_width, hidden_elements, &|token_mixer| {
+                        self.mix_hybrid_token_mixer(
+                            token_mixer,
+                            hidden_width,
+                            attention_shape,
+                            delta_net,
+                            delta_net_shape,
+                        )
                     })
                 })
             }

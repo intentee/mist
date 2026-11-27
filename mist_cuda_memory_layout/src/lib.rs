@@ -1,5 +1,6 @@
 pub mod arena_array;
 pub mod arena_cursor;
+pub mod attention_widths;
 mod cache_layout_builder;
 pub mod cuda_attention_regions;
 pub mod cuda_attention_weight_regions;
@@ -36,7 +37,7 @@ pub mod cuda_rms_norm_regions;
 pub mod cuda_step_capacity;
 pub mod cuda_step_metadata_regions;
 pub mod cuda_step_workspace_regions;
-mod delta_net_widths;
+pub mod delta_net_widths;
 pub mod device_weight_format;
 pub mod finished_memory_layout;
 pub mod laid_out_region;

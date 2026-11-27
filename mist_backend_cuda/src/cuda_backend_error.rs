@@ -53,8 +53,6 @@ pub enum CudaBackendError {
     DeviceNotClosed(#[source] CudaDriverError),
     #[error("a region of the device arena cannot be addressed")]
     DeviceRegionNotAddressable(#[source] CudaDeviceRegionError),
-    #[error("{rows} rows of {columns} elements exceed 32-bit element counts")]
-    ElementCountExceedsU32 { rows: u32, columns: u32 },
     #[error("a kernel of the step fails")]
     KernelFailed(#[source] CudaKernelsError),
     #[error("a kernel launch of the forward pass is invalid at the step capacity")]
@@ -146,8 +144,6 @@ pub enum CudaBackendError {
         sequence_index: usize,
         request_index: usize,
     },
-    #[error("a rotary position embedding rotates no pair of dimensions")]
-    RotaryPairsAbsent,
     #[error("the round {round_index} of a step holds no tokens")]
     RoundWithoutTokens { round_index: usize },
     #[error("a chunk of logit readouts holds no rows")]

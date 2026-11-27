@@ -84,7 +84,8 @@ impl CudaMemoryLayout<UnplacedArenaArray> {
             embedding.width,
             step_capacity.batch_row_capacity,
         );
-        let workspace = builder.workspace_regions(decoder_layout, step_capacity);
+        let workspace =
+            builder.workspace_regions(decoder_layout, attention_regions.widths, step_capacity);
 
         builder.finish().map(
             |FinishedMemoryLayout {

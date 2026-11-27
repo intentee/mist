@@ -29,6 +29,7 @@ use mist_readout_program::readout_step::ReadoutStep;
 use mist_readout_program::readout_tensor_rows::ReadoutTensorRows;
 
 use crate::arena_cursor::ArenaCursor;
+use crate::attention_widths::AttentionWidths;
 use crate::cuda_attention_regions::CudaAttentionRegions;
 use crate::cuda_attention_weight_regions::CudaAttentionWeightRegions;
 use crate::cuda_attention_workspace_regions::CudaAttentionWorkspaceRegions;
@@ -99,12 +100,31 @@ impl MemoryLayoutBuilder {
 
     pub fn attention_regions(&mut self, attention: &AttentionLayout) -> CudaAttentionRegions {
         let AttentionLayout {
-            heads,
+            heads:
+                heads @ AttentionHeadsLayout {
+                    query_head_count,
+                    key_value_head_count,
+                    head_dimension,
+                },
             rotary_position_embedding,
             ..
         } = *attention;
+        let widths = AttentionWidths {
+            query_width: self.fixed_cursor.nonzero_or_reject(
+                query_head_count.checked_mul(head_dimension),
+                CudaMemoryLayoutError::WidthOverflow,
+            ),
+            key_value_width: self.fixed_cursor.nonzero_or_reject(
+                key_value_head_count.checked_mul(head_dimension),
+                CudaMemoryLayoutError::WidthOverflow,
+            ),
+            rotated_pair_count: self.fixed_cursor.nonzero_or_reject(
+                NonZeroU32::new(rotary_position_embedding.rotated_dimensions_per_head.get() / 2),
+                CudaMemoryLayoutError::RotaryPairsAbsent,
+            ),
+        };
         let rotary_inverse_frequencies = self.fixed_cursor.region_of_elements(
-            &[rotary_position_embedding.rotated_dimensions_per_head.get() / 2],
+            &[widths.rotated_pair_count.get()],
             size_of::<f64>(),
             FIXED_REGION_ALIGNMENT,
         );
@@ -116,6 +136,7 @@ impl MemoryLayoutBuilder {
 
         CudaAttentionRegions {
             layout: *attention,
+            widths,
             rotary_inverse_frequencies,
             score_scale: heads.score_scale(),
         }
@@ -297,9 +318,9 @@ impl MemoryLayoutBuilder {
         &mut self,
         DecoderLayout {
             embedding: EmbeddingLayout { width, .. },
-            attention,
             ..
         }: &DecoderLayout,
+        attention_widths: AttentionWidths,
         CudaStepCapacity {
             token_budget,
             batch_row_capacity,
@@ -327,7 +348,7 @@ impl MemoryLayoutBuilder {
             normalized: self.bf16_activations(tokens, width.get()),
             mixed: self.bf16_activations(tokens, width.get()),
             final_hidden: self.bf16_activations(tokens, width.get()),
-            attention: self.attention_workspace_regions(&attention.heads, tokens),
+            attention: self.attention_workspace_regions(attention_widths, tokens),
             mlp: CudaMlpWorkspaceRegions {
                 gates: self.bf16_activations(tokens, intermediate_width),
                 ups: self.bf16_activations(tokens, intermediate_width),
@@ -409,19 +430,15 @@ impl MemoryLayoutBuilder {
 
     fn attention_workspace_regions(
         &mut self,
-        &AttentionHeadsLayout {
-            query_head_count,
-            key_value_head_count,
-            head_dimension,
-        }: &AttentionHeadsLayout,
+        AttentionWidths {
+            query_width,
+            key_value_width,
+            ..
+        }: AttentionWidths,
         tokens: u32,
     ) -> CudaAttentionWorkspaceRegions {
-        let query_width = self
-            .fixed_cursor
-            .checked_width(query_head_count.get().checked_mul(head_dimension.get()));
-        let key_value_width = self
-            .fixed_cursor
-            .checked_width(key_value_head_count.get().checked_mul(head_dimension.get()));
+        let query_width = query_width.get();
+        let key_value_width = key_value_width.get();
 
         CudaAttentionWorkspaceRegions {
             queries: self.bf16_activations(tokens, query_width),
@@ -475,6 +492,8 @@ impl MemoryLayoutBuilder {
             value_width,
         }: DeltaNetWidths,
     ) -> CudaDeltaNetWeightRegions {
+        let query_key_width = query_key_width.get();
+        let value_width = value_width.get();
         let ProjectionLayout {
             tensor_name: query_key_value_tensor_name,
             shape: ProjectionShape { output_width, .. },
@@ -560,6 +579,8 @@ impl MemoryLayoutBuilder {
         tokens: u32,
     ) -> CudaDeltaNetWorkspaceRegions {
         let value_heads = value_head_count.get();
+        let query_key_width = query_key_width.get();
+        let value_width = value_width.get();
 
         CudaDeltaNetWorkspaceRegions {
             queries: self.bf16_activations(tokens, query_key_width),
@@ -616,27 +637,25 @@ impl MemoryLayoutBuilder {
             },
         );
         let widths = DeltaNetWidths {
-            query_key_width: self.fixed_cursor.checked_width(
-                query_key_head_count
-                    .get()
-                    .checked_mul(query_key_head_dimension.get()),
+            query_key_width: self.fixed_cursor.nonzero_or_reject(
+                query_key_head_count.checked_mul(*query_key_head_dimension),
+                CudaMemoryLayoutError::WidthOverflow,
             ),
-            value_width: self.fixed_cursor.checked_width(
-                value_head_count
-                    .get()
-                    .checked_mul(value_head_dimension.get()),
+            value_width: self.fixed_cursor.nonzero_or_reject(
+                value_head_count.checked_mul(*value_head_dimension),
+                CudaMemoryLayoutError::WidthOverflow,
             ),
         };
         let history = convolution_kernel_size.get().saturating_sub(1);
         let query_key_convolution = self.fixed_cursor.unplaced_array(
-            &[history, widths.query_key_width],
+            &[history, widths.query_key_width.get()],
             convolution_state_element_byte_count,
         );
         let recurrent_state_units = CudaRecurrentStateRegions {
             query_convolution: query_key_convolution,
             key_convolution: query_key_convolution,
             value_convolution: self.fixed_cursor.unplaced_array(
-                &[history, widths.value_width],
+                &[history, widths.value_width.get()],
                 convolution_state_element_byte_count,
             ),
             delta_rule: self.fixed_cursor.unplaced_array(
@@ -683,6 +702,7 @@ impl MemoryLayoutBuilder {
         CudaHybridLayersRegions {
             delta_net: Box::new(CudaDeltaNetRegions {
                 layout: *delta_net,
+                widths,
                 query_scale: delta_rule_heads.query_scale(),
                 workspace: self.delta_net_workspace_regions(delta_rule_heads, widths, token_budget),
             }),

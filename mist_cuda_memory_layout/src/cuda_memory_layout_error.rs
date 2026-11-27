@@ -63,4 +63,6 @@ pub enum CudaMemoryLayoutError {
     RegionCopyRemainderNotCarved(#[source] CudaDeviceRegionError),
     #[error("a width of the decoder does not fit in 32 bits")]
     WidthOverflow,
+    #[error("the rotary position embedding rotates no pair of head dimensions")]
+    RotaryPairsAbsent,
 }

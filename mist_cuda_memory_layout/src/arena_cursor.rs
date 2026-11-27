@@ -1,3 +1,5 @@
+use std::num::NonZeroU32;
+
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
@@ -32,6 +34,18 @@ impl ArenaCursor {
             self.reject(CudaMemoryLayoutError::WidthOverflow);
 
             0
+        })
+    }
+
+    pub fn nonzero_or_reject(
+        &mut self,
+        value: Option<NonZeroU32>,
+        failure: CudaMemoryLayoutError,
+    ) -> NonZeroU32 {
+        value.unwrap_or_else(|| {
+            self.reject(failure);
+
+            NonZeroU32::MIN
         })
     }
 
@@ -170,6 +184,18 @@ mod tests {
         assert_eq!(
             cursor.end_device_pointer(),
             Err(CudaMemoryLayoutError::ArenaByteCountOverflow)
+        );
+    }
+
+    #[test]
+    fn absent_nonzero_value_fails_the_layout_with_its_failure() {
+        let mut cursor = ArenaCursor::starting_at(0);
+
+        cursor.nonzero_or_reject(None, CudaMemoryLayoutError::RotaryPairsAbsent);
+
+        assert_eq!(
+            cursor.end_device_pointer(),
+            Err(CudaMemoryLayoutError::RotaryPairsAbsent)
         );
     }
 
