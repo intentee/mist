@@ -64,25 +64,36 @@ fn clef_codec_read_from_the_published_clef_flash_checkpoint_spans_every_question
         &file_paths.paths_for_role(CheckpointFileRole::WeightsShard),
     )
     .map(|backbone_checkpoint| {
-        ClefDecisionCodec::read(
-            &variant,
-            &backbone_checkpoint,
+        ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+            variant.head_layout(),
             &file_paths.paths_for_role(CheckpointFileRole::DecisionHead),
-            tokenizer.clone(),
         )
-        .map(|codec| {
-            codec
-                .render_decision_rows(&request_with_every_question_kind())
-                .map(
-                    |RenderedRound {
-                         pending_round:
-                             ClefPendingRound {
-                                 token_ids,
-                                 questions,
-                             },
-                         ..
-                     }| {
-                        questions
+        .map(|head_checkpoint| {
+            variant
+                .head_layout()
+                .readout_program()
+                .and_then(|readout_program| {
+                    ClefDecisionCodec::read(
+                        &variant,
+                        &backbone_checkpoint,
+                        &head_checkpoint,
+                        &readout_program,
+                        tokenizer.clone(),
+                    )
+                })
+                .map(|codec| {
+                    codec
+                        .render_decision_rows(&request_with_every_question_kind())
+                        .map(
+                            |RenderedRound {
+                                 pending_round:
+                                     ClefPendingRound {
+                                         token_ids,
+                                         questions,
+                                     },
+                                 ..
+                             }| {
+                                questions
                             .iter()
                             .map(|question_spans| {
                                 DecodedClefQuestionSpans::decode(
@@ -92,13 +103,14 @@ fn clef_codec_read_from_the_published_clef_flash_checkpoint_spans_every_question
                                 )
                             })
                             .collect::<Result<Vec<DecodedClefQuestionSpans>, TinyClefError>>()
-                    },
-                )
+                            },
+                        )
+                })
         })
     });
 
     assert!(
-        matches!(&decoded_spans, Ok(Ok(Ok(Ok(spans)))) if *spans == decoded_spans_of_every_question_kind()),
+        matches!(&decoded_spans, Ok(Ok(Ok(Ok(Ok(spans))))) if *spans == decoded_spans_of_every_question_kind()),
         "{decoded_spans:?}"
     );
 }

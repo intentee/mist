@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::num::NonZeroUsize;
-use std::path::PathBuf;
 
 use mist_affine_map::affine_map::AffineMap;
+use mist_readout_program::readout_program::ReadoutProgram;
+use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_vector_operations::dot_product::dot_product;
 use mist_vector_operations::elementwise_sum::elementwise_sum;
 use mist_vector_operations::l2_normalized::l2_normalized;
@@ -24,6 +25,7 @@ use crate::clef_question_kind::ClefQuestionKind;
 use crate::clef_question_kind_embeddings::ClefQuestionKindEmbeddings;
 use crate::clef_question_spans::ClefQuestionSpans;
 use crate::clef_question_vectors::ClefQuestionVectors;
+use crate::clef_readout_planes::ClefReadoutPlanes;
 use crate::evidence_routing_layer::EvidenceRoutingLayer;
 use crate::field_decoder_layer::FieldDecoderLayer;
 use crate::token_span::TokenSpan;
@@ -56,8 +58,8 @@ fn vector_mean(vectors: &[Vec<f64>]) -> Result<Vec<f64>, ClefError> {
 }
 
 pub struct ClefJointHead {
-    hidden_norm: LayerNorm,
-    memory_projection: AffineMap,
+    layout: ClefHeadLayout,
+    readout_width: usize,
     question_projection: AffineMap,
     option_question_projection: AffineMap,
     global_projection: AffineMap,
@@ -79,63 +81,70 @@ pub struct ClefJointHead {
 impl ClefJointHead {
     /// # Errors
     ///
-    /// Returns the [`ClefError`] of a head checkpoint that does not hold exactly the tensors of the layout, or whose width does not split into its attention heads.
-    pub fn read(shard_paths: &[PathBuf], layout: ClefHeadLayout) -> Result<Self, ClefError> {
-        ClefHeadTensorValues::read(shard_paths, layout).and_then(|mut values| {
-            let evidence_routing_layers = (0..layout.evidence_routing_layer_count)
-                .map(|layer_index| values.evidence_routing_layer(layer_index))
-                .collect::<Result<Vec<EvidenceRoutingLayer>, ClefError>>();
-            let field_decoder_layers = (0..layout.field_decoder_layer_count)
-                .map(|layer_index| values.field_decoder_layer(layer_index))
-                .collect::<Result<Vec<FieldDecoderLayer>, ClefError>>();
-            let remaining_tensors = values.take_all([
-                ClefHeadTensor::HiddenNorm(ClefAffineParameter::Weight),
-                ClefHeadTensor::HiddenNorm(ClefAffineParameter::Bias),
-                ClefHeadTensor::MemoryProjection,
-                ClefHeadTensor::QuestionProjection,
-                ClefHeadTensor::OptionQuestionProjection,
-                ClefHeadTensor::GlobalProjection,
-                ClefHeadTensor::OptionContextProjection,
-                ClefHeadTensor::OptionLexicalProjection,
-                ClefHeadTensor::TypeEmbedding,
-                ClefHeadTensor::OptionSummaryNorm(ClefAffineParameter::Weight),
-                ClefHeadTensor::OptionSummaryNorm(ClefAffineParameter::Bias),
-                ClefHeadTensor::FieldNorm(ClefAffineParameter::Weight),
-                ClefHeadTensor::FieldNorm(ClefAffineParameter::Bias),
-                ClefHeadTensor::OptionNorm(ClefAffineParameter::Weight),
-                ClefHeadTensor::OptionNorm(ClefAffineParameter::Bias),
-                ClefHeadTensor::ResidualScorerHidden(ClefAffineParameter::Weight),
-                ClefHeadTensor::ResidualScorerHidden(ClefAffineParameter::Bias),
-                ClefHeadTensor::ResidualScorerOutput(ClefAffineParameter::Weight),
-                ClefHeadTensor::ResidualScorerOutput(ClefAffineParameter::Bias),
-                ClefHeadTensor::PriorLogitScale,
-                ClefHeadTensor::JointLogitScale,
-                ClefHeadTensor::ResidualGate,
-            ]);
+    /// Returns the [`ClefError`] of head tensors that cannot be read, of a readout width that does not fit in memory, or of a width that does not split into its attention heads.
+    pub fn read(
+        head_checkpoint: &ValidatedSafetensorsCheckpoint,
+        layout: ClefHeadLayout,
+        readout_program: &ReadoutProgram,
+    ) -> Result<Self, ClefError> {
+        let readout_width = usize::try_from(readout_program.returned_width().get())
+            .map_err(ClefError::ReadoutWidthExceedsUsize);
 
-            evidence_routing_layers.and_then(|evidence_routing_layers| {
-                field_decoder_layers.and_then(|field_decoder_layers| {
-                    remaining_tensors.and_then(|remaining_tensors| {
-                        Self::assembled(
-                            &values,
-                            evidence_routing_layers,
-                            field_decoder_layers,
-                            remaining_tensors,
-                        )
+        ClefHeadTensorValues::read(head_checkpoint, layout, readout_program).and_then(
+            |mut values| {
+                let evidence_routing_layers = (0..layout.evidence_routing_layer_count)
+                    .map(|layer_index| values.evidence_routing_layer(layer_index))
+                    .collect::<Result<Vec<EvidenceRoutingLayer>, ClefError>>();
+                let field_decoder_layers = (0..layout.field_decoder_layer_count)
+                    .map(|layer_index| values.field_decoder_layer(layer_index))
+                    .collect::<Result<Vec<FieldDecoderLayer>, ClefError>>();
+                let remaining_tensors = values.take_all([
+                    ClefHeadTensor::QuestionProjection,
+                    ClefHeadTensor::OptionQuestionProjection,
+                    ClefHeadTensor::GlobalProjection,
+                    ClefHeadTensor::OptionContextProjection,
+                    ClefHeadTensor::OptionLexicalProjection,
+                    ClefHeadTensor::TypeEmbedding,
+                    ClefHeadTensor::OptionSummaryNorm(ClefAffineParameter::Weight),
+                    ClefHeadTensor::OptionSummaryNorm(ClefAffineParameter::Bias),
+                    ClefHeadTensor::FieldNorm(ClefAffineParameter::Weight),
+                    ClefHeadTensor::FieldNorm(ClefAffineParameter::Bias),
+                    ClefHeadTensor::OptionNorm(ClefAffineParameter::Weight),
+                    ClefHeadTensor::OptionNorm(ClefAffineParameter::Bias),
+                    ClefHeadTensor::ResidualScorerHidden(ClefAffineParameter::Weight),
+                    ClefHeadTensor::ResidualScorerHidden(ClefAffineParameter::Bias),
+                    ClefHeadTensor::ResidualScorerOutput(ClefAffineParameter::Weight),
+                    ClefHeadTensor::ResidualScorerOutput(ClefAffineParameter::Bias),
+                    ClefHeadTensor::PriorLogitScale,
+                    ClefHeadTensor::JointLogitScale,
+                    ClefHeadTensor::ResidualGate,
+                ]);
+
+                readout_width.and_then(|readout_width| {
+                    evidence_routing_layers.and_then(|evidence_routing_layers| {
+                        field_decoder_layers.and_then(|field_decoder_layers| {
+                            remaining_tensors.and_then(|remaining_tensors| {
+                                Self::assembled(
+                                    &values,
+                                    readout_width,
+                                    evidence_routing_layers,
+                                    field_decoder_layers,
+                                    remaining_tensors,
+                                )
+                            })
+                        })
                     })
                 })
-            })
-        })
+            },
+        )
     }
 
     fn assembled(
         values: &ClefHeadTensorValues,
+        readout_width: usize,
         evidence_routing_layers: Vec<EvidenceRoutingLayer>,
         field_decoder_layers: Vec<FieldDecoderLayer>,
         [
-            hidden_norm_weight,
-            hidden_norm_bias,
-            memory_projection,
             question_projection,
             option_question_projection,
             global_projection,
@@ -155,18 +164,15 @@ impl ClefJointHead {
             prior_logit_scale,
             joint_logit_scale,
             residual_gate,
-        ]: [Vec<f64>; 22],
+        ]: [Vec<f64>; 19],
     ) -> Result<Self, ClefError> {
         let width = values.layout.width;
         let width_size = NonZeroUsize::from(width);
 
         ClefHeadTensorValues::three_blocks(&type_embedding, width_size.get()).map(
             |[yes_or_no, choice, score]| Self {
-                hidden_norm: values.layer_norm(
-                    [hidden_norm_weight, hidden_norm_bias],
-                    values.layout.hidden_dimension.get(),
-                ),
-                memory_projection: values.linear(memory_projection),
+                layout: values.layout,
+                readout_width,
                 question_projection: values.linear(question_projection),
                 option_question_projection: values.linear(option_question_projection),
                 global_projection: values.linear(global_projection),
@@ -210,75 +216,14 @@ impl ClefJointHead {
     /// Returns the [`ClefError`] of hidden states or prompt tokens that do not cover the spans of the pending round, or of a token without an output embedding row.
     pub fn question_logits(
         &self,
-        hidden_states: &[Vec<f64>],
-        ClefPendingRound {
-            token_ids,
-            questions,
-        }: &ClefPendingRound,
+        readout_vectors: &[Vec<f64>],
+        pending_round: &ClefPendingRound,
         output_embeddings: &ClefOutputEmbeddings,
     ) -> Result<Vec<Vec<f64>>, ClefError> {
-        let normalized: Vec<Vec<f64>> = hidden_states
-            .iter()
-            .map(|hidden_state| self.hidden_norm.normalize(hidden_state))
-            .collect();
-        let memory: Vec<Vec<f64>> = normalized
-            .iter()
-            .map(|normalized_state| self.memory_projection.apply(normalized_state))
-            .collect();
-        let global = normalized.last().ok_or(ClefError::HiddenStatesMissing)?;
-        let mut decoded_output_embedding_rows = BTreeMap::new();
-        let question_vectors = questions
-            .iter()
-            .map(|question_spans| {
-                self.question_vectors(
-                    &normalized,
-                    token_ids,
-                    question_spans,
-                    output_embeddings,
-                    &mut decoded_output_embedding_rows,
-                )
+        ClefReadoutPlanes::of_readout_vectors(readout_vectors, &self.layout, self.readout_width)
+            .and_then(|readout_planes| {
+                self.question_logits_of_planes(&readout_planes, pending_round, output_embeddings)
             })
-            .collect::<Result<Vec<ClefQuestionVectors>, ClefError>>()?;
-        let routed_options = self.evidence_routing_layers.iter().fold(
-            question_vectors
-                .iter()
-                .flat_map(|ClefQuestionVectors { options, .. }| {
-                    options
-                        .iter()
-                        .map(|ClefOptionVectors { query, .. }| query.clone())
-                })
-                .collect::<Vec<Vec<f64>>>(),
-            |options, layer| layer.route(&options, &memory),
-        );
-        let mut routed_option_iterator = routed_options.into_iter();
-        let routed_options_per_question: Vec<Vec<Vec<f64>>> = question_vectors
-            .iter()
-            .map(|ClefQuestionVectors { options, .. }| {
-                routed_option_iterator
-                    .by_ref()
-                    .take(options.len())
-                    .collect()
-            })
-            .collect();
-        let projected_global = self.global_projection.apply(global);
-        let fields: Vec<Vec<f64>> = question_vectors
-            .iter()
-            .zip(questions)
-            .zip(&routed_options_per_question)
-            .map(|((vectors, ClefQuestionSpans { kind, .. }), routed)| {
-                self.initial_field(vectors, *kind, routed, &projected_global)
-            })
-            .collect();
-
-        Ok(self
-            .field_decoder_layers
-            .iter()
-            .fold(fields, |fields, layer| layer.decode(&fields, &memory))
-            .iter()
-            .map(|field| self.field_norm.normalize(field))
-            .zip(question_vectors.iter().zip(&routed_options_per_question))
-            .map(|(field, (vectors, routed))| self.option_logits(&field, vectors, routed, global))
-            .collect())
     }
 
     fn initial_field(
@@ -360,6 +305,82 @@ impl ClefJointHead {
                 )
             })
             .collect()
+    }
+
+    fn question_logits_of_planes(
+        &self,
+        ClefReadoutPlanes {
+            normalized,
+            routing_memories,
+            decoder_memories,
+        }: &ClefReadoutPlanes,
+        ClefPendingRound {
+            token_ids,
+            questions,
+        }: &ClefPendingRound,
+        output_embeddings: &ClefOutputEmbeddings,
+    ) -> Result<Vec<Vec<f64>>, ClefError> {
+        let global = normalized.last().ok_or(ClefError::HiddenStatesMissing)?;
+        let mut decoded_output_embedding_rows = BTreeMap::new();
+        let question_vectors = questions
+            .iter()
+            .map(|question_spans| {
+                self.question_vectors(
+                    normalized,
+                    token_ids,
+                    question_spans,
+                    output_embeddings,
+                    &mut decoded_output_embedding_rows,
+                )
+            })
+            .collect::<Result<Vec<ClefQuestionVectors>, ClefError>>()?;
+        let routed_options = self
+            .evidence_routing_layers
+            .iter()
+            .zip(routing_memories)
+            .fold(
+                question_vectors
+                    .iter()
+                    .flat_map(|ClefQuestionVectors { options, .. }| {
+                        options
+                            .iter()
+                            .map(|ClefOptionVectors { query, .. }| query.clone())
+                    })
+                    .collect::<Vec<Vec<f64>>>(),
+                |options, (layer, memory)| layer.route(&options, memory),
+            );
+        let mut routed_option_iterator = routed_options.into_iter();
+        let routed_options_per_question: Vec<Vec<Vec<f64>>> = question_vectors
+            .iter()
+            .map(|ClefQuestionVectors { options, .. }| {
+                routed_option_iterator
+                    .by_ref()
+                    .take(options.len())
+                    .collect()
+            })
+            .collect();
+        let projected_global = self.global_projection.apply(global);
+        let fields: Vec<Vec<f64>> = question_vectors
+            .iter()
+            .zip(questions)
+            .zip(&routed_options_per_question)
+            .map(|((vectors, ClefQuestionSpans { kind, .. }), routed)| {
+                self.initial_field(vectors, *kind, routed, &projected_global)
+            })
+            .collect();
+
+        Ok(self
+            .field_decoder_layers
+            .iter()
+            .zip(decoder_memories)
+            .fold(fields, |fields, (layer, memory)| {
+                layer.decode(&fields, memory)
+            })
+            .iter()
+            .map(|field| self.field_norm.normalize(field))
+            .zip(question_vectors.iter().zip(&routed_options_per_question))
+            .map(|(field, (vectors, routed))| self.option_logits(&field, vectors, routed, global))
+            .collect())
     }
 
     fn question_vectors(

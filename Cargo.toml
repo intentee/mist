@@ -81,6 +81,8 @@ members = [
   "mist_output_validator_json_schema",
   "mist_philox",
   "mist_prefix_cache",
+  "mist_readout_program",
+  "mist_readout_program_reference",
   "mist_reference_model_qwen3",
   "mist_reference_model_qwen3_5",
   "mist_reference_transformer",
@@ -210,6 +212,8 @@ mist_model_variant_qwen3_5_0_8b_tests = { path = "mist_model_variant_qwen3_5_0_8
 mist_output_validator_json_schema = { path = "mist_output_validator_json_schema" }
 mist_philox = { path = "mist_philox" }
 mist_prefix_cache = { path = "mist_prefix_cache" }
+mist_readout_program = { path = "mist_readout_program" }
+mist_readout_program_reference = { path = "mist_readout_program_reference" }
 mist_reference_model_qwen3 = { path = "mist_reference_model_qwen3" }
 mist_reference_model_qwen3_5 = { path = "mist_reference_model_qwen3_5" }
 mist_reference_transformer = { path = "mist_reference_transformer" }
@@ -306,6 +310,7 @@ test_crates = [
   "mist_model_trials",
   "mist_model_trials_macros",
   "mist_model_variant_qwen3_5_0_8b_tests",
+  "mist_readout_program_reference",
   "mist_reference_model_qwen3",
   "mist_reference_model_qwen3_5",
   "mist_reference_transformer",

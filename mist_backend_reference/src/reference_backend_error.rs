@@ -2,6 +2,7 @@ use std::num::TryFromIntError;
 
 use thiserror::Error;
 
+use mist_readout_program_reference::reference_readout_program_error::ReferenceReadoutProgramError;
 use mist_reference_transformer::reference_transformer_error::ReferenceTransformerError;
 
 #[derive(Debug, Error)]
@@ -23,6 +24,8 @@ pub enum ReferenceBackendError {
     },
     #[error("a token position does not fit in memory")]
     PositionExceedsUsize(#[source] TryFromIntError),
+    #[error("the readout program cannot be executed on a final hidden state")]
+    ReadoutProgramNotExecuted(#[source] ReferenceReadoutProgramError),
     #[error("the reference transformer cannot compute the step")]
     ReferenceTransformer(#[source] ReferenceTransformerError),
     #[error(

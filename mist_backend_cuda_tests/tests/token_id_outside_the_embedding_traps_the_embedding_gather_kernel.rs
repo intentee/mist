@@ -6,6 +6,7 @@ use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_a
 use mist_cuda_driver_api::cuda_status::CudaStatus;
 use mist_cuda_kernels::cuda_kernel::CudaKernel;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
+use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 
 #[test]
@@ -16,7 +17,8 @@ fn token_id_outside_the_embedding_traps_the_embedding_gather_kernel() {
                 &tiny_cuda_qwen3_5_architecture(),
                 8,
                 3,
-                CudaLogitReadout::Enabled
+                CudaLogitReadout::Enabled,
+                &CudaHiddenStateReadout::FinalHiddenStates
             )
             .unwrap(),
             vec![prefill_sequence(0, vec![0], vec![3, 32])],

@@ -161,6 +161,25 @@ pub enum CudaBackendError {
     },
     #[error("the state page {state_page} is outside the {kv_page_count} KV pages")]
     StatePageOutsideCache { state_page: u32, kv_page_count: u32 },
+    #[error(
+        "readout step {step_index} projects the BF16 final hidden states, which the readout kernels do not take"
+    )]
+    ReadoutAffineOfFinalHiddenStateUnsupported { step_index: usize },
+    #[error("a readout chunk cannot be carved from its rows")]
+    ReadoutChunkNotCarved(#[source] CudaDeviceRegionError),
+    #[error("a readout chunk cannot be copied to the readout program's input rows")]
+    ReadoutChunkNotCopied(#[source] CudaDriverError),
+    #[error("the readout program's chunk row capacity does not fit usize")]
+    ReadoutChunkRowCapacityExceedsUsize(#[source] TryFromIntError),
+    #[error("a returned readout plane's width does not fit usize")]
+    ReadoutPlaneWidthExceedsUsize(#[source] TryFromIntError),
+    #[error(
+        "readout step {step_index} reads the output of step {read_step_index}, which it does not follow"
+    )]
+    ReadoutStepReadsUnwrittenPlane {
+        step_index: usize,
+        read_step_index: usize,
+    },
     #[error("the remainder of a recurrent state fragment cannot be carved after a partial copy")]
     StateCopyRemainderNotCarved(#[source] CudaMemoryLayoutError),
     #[error("recurrent state cannot be copied within the device")]

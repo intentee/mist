@@ -4,6 +4,7 @@ use futures_util::future;
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_decision::decision_codec::DecisionCodec;
 use mist_decision_gateway::decision_gateway::DecisionGateway;
@@ -29,6 +30,7 @@ pub struct CudaDecisionServer<'variant, TDecisionCodec> {
     pub model_weights: CudaModelWeights,
     pub tokenizer_json: TokenizerJson,
     pub decision_codec: TDecisionCodec,
+    pub hidden_state_readout: CudaHiddenStateReadout,
 }
 
 impl<TDecisionCodec> CudaDecisionServer<'_, TDecisionCodec>
@@ -48,6 +50,7 @@ where
             model_weights,
             tokenizer_json,
             decision_codec,
+            hidden_state_readout,
         } = self;
 
         future::ready(
@@ -58,6 +61,7 @@ where
                 &tokenizer_json,
                 kernels,
                 CudaLogitReadout::Disabled,
+                &hidden_state_readout,
             )
             .and_then(|loaded_engine| {
                 Self::warmup(&loaded_engine.token_byte_table)

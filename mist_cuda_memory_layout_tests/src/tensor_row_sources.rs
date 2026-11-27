@@ -12,7 +12,8 @@ pub fn tensor_row_sources(
         .filter(|WeightUpload { source, .. }| match source {
             WeightUploadSource::TensorRows { tensor_name, .. } => tensor_name == wanted_tensor_name,
             WeightUploadSource::NormScales { .. }
-            | WeightUploadSource::RotaryInverseFrequencies(_) => false,
+            | WeightUploadSource::RotaryInverseFrequencies(_)
+            | WeightUploadSource::Zeros => false,
         })
         .map(|WeightUpload { source, .. }| source.clone())
         .collect()

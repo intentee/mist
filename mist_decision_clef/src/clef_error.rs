@@ -4,6 +4,7 @@ use thiserror::Error;
 
 use mist_chat_prompt::chat_prompt_error::ChatPromptError;
 use mist_decision::decision_error::DecisionError;
+use mist_readout_program::readout_program_error::ReadoutProgramError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
 
@@ -19,6 +20,10 @@ pub enum ClefError {
     FixedPromptTextNotEncodable(#[source] TokenizerError),
     #[error("the joint head checkpoint cannot be loaded")]
     HeadCheckpointNotLoadable(#[source] SafetensorsCheckpointError),
+    #[error("the bytes of the head tensor {name} cannot be decoded")]
+    HeadTensorBytesNotDecodable { name: String },
+    #[error("the host rows of the head tensor {name} span more bytes than 64 bits count")]
+    HeadTensorRowsByteCountOverflow { name: String },
     #[error(
         "the head width {width} is not divisible by its {attention_head_count} attention heads"
     )]
@@ -48,6 +53,17 @@ pub enum ClefError {
     OutputEmbeddingRowMissing { token_id: u32 },
     #[error("the byte length of an output embedding row does not fit in 64 bits")]
     OutputEmbeddingRowByteLengthOverflow,
+    #[error("the readout program of the joint head layout is not valid")]
+    ReadoutProgramNotValid(#[source] ReadoutProgramError),
+    #[error("the width of the joint head's readout vectors does not fit in memory")]
+    ReadoutWidthExceedsUsize(#[source] TryFromIntError),
+    #[error(
+        "a readout vector of the joint head holds {actual_width} values, not the {expected_width} its readout program returns"
+    )]
+    ReadoutVectorWidthMismatch {
+        expected_width: usize,
+        actual_width: usize,
+    },
     #[error("the question {question_name} renders its instructions to no tokens")]
     QuestionSpanEmpty { question_name: String },
     #[error("the scores of a question are invalid")]

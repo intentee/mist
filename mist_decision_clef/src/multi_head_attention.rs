@@ -4,8 +4,6 @@ use mist_vector_operations::softmax::softmax;
 
 pub struct MultiHeadAttention {
     pub query_projection: AffineMap,
-    pub key_projection: AffineMap,
-    pub value_projection: AffineMap,
     pub output_projection: AffineMap,
     pub head_count: usize,
     pub head_width: usize,
@@ -13,17 +11,14 @@ pub struct MultiHeadAttention {
 }
 
 impl MultiHeadAttention {
-    pub fn attend(&self, queries: &[Vec<f64>], memory: &[Vec<f64>]) -> Vec<Vec<f64>> {
-        let keys: Vec<Vec<f64>> = memory
-            .iter()
-            .map(|memory_vector| self.key_projection.apply(memory_vector))
-            .collect();
-        let values: Vec<Vec<f64>> = memory
-            .iter()
-            .map(|memory_vector| self.value_projection.apply(memory_vector))
-            .collect();
-        let key_heads = self.split_heads(&keys);
-        let value_heads = self.split_heads(&values);
+    pub fn attend(
+        &self,
+        queries: &[Vec<f64>],
+        keys: &[Vec<f64>],
+        values: &[Vec<f64>],
+    ) -> Vec<Vec<f64>> {
+        let key_heads = self.split_heads(keys);
+        let value_heads = self.split_heads(values);
 
         queries
             .iter()
@@ -89,8 +84,6 @@ mod tests {
     fn identity_attention(head_count: usize, head_width: usize) -> MultiHeadAttention {
         MultiHeadAttention {
             query_projection: identity(),
-            key_projection: identity(),
-            value_projection: identity(),
             output_projection: identity(),
             head_count,
             head_width,
@@ -98,12 +91,16 @@ mod tests {
         }
     }
 
+    fn memory() -> Vec<Vec<f64>> {
+        vec![vec![1.0, 0.0], vec![0.0, 1.0]]
+    }
+
     #[test]
     fn attention_averages_the_memory_by_the_softmax_of_its_scores() {
         let weight = 1.0_f64.exp() / (1.0_f64.exp() + 1.0);
 
         assert_eq!(
-            identity_attention(1, 2).attend(&[vec![1.0, 0.0]], &[vec![1.0, 0.0], vec![0.0, 1.0]]),
+            identity_attention(1, 2).attend(&[vec![1.0, 0.0]], &memory(), &memory()),
             vec![vec![weight, 1.0 - weight]]
         );
     }
@@ -113,7 +110,7 @@ mod tests {
         let weight = 1.0_f64.exp() / (1.0_f64.exp() + 1.0);
 
         assert_eq!(
-            identity_attention(2, 1).attend(&[vec![1.0, 1.0]], &[vec![1.0, 0.0], vec![0.0, 1.0]]),
+            identity_attention(2, 1).attend(&[vec![1.0, 1.0]], &memory(), &memory()),
             vec![vec![weight, weight]]
         );
     }

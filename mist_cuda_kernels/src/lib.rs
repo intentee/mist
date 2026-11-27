@@ -77,6 +77,10 @@ pub mod readout_gather_count_expression;
 #[cfg(feature = "cuda")]
 pub mod readout_gather_counts;
 #[cfg(feature = "cuda")]
+pub mod readout_program_count_expression;
+#[cfg(feature = "cuda")]
+pub mod readout_program_counts;
+#[cfg(feature = "cuda")]
 pub mod rms_norm_rows;
 #[cfg(feature = "cuda")]
 pub mod rotate_heads;

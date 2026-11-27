@@ -32,6 +32,8 @@ pub enum CudaModelServerError {
     CapacityPlanNotFitting(#[source] CapacityPlanError),
     #[error("a checkpoint file role the server reads is not held by exactly one file")]
     CheckpointRoleNotExactlyOneFile(#[source] CheckpointFilePathsError),
+    #[error("the Clef joint head shards do not hold exactly the tensors of its layout")]
+    ClefHeadCheckpointNotValidated(#[source] SafetensorsCheckpointError),
     #[error("the Clef decision codec cannot be read from the checkpoint")]
     ClefCodecNotReadable(#[source] ClefError),
     #[error("the Decision-2.0 decision codec cannot be read from the checkpoint")]

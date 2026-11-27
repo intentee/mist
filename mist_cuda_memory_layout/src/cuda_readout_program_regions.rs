@@ -1,0 +1,12 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+
+use crate::cuda_readout_step_regions::CudaReadoutStepRegions;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CudaReadoutProgramRegions {
+    pub final_hidden_rows: CudaDeviceRegion,
+    pub steps: Vec<CudaReadoutStepRegions>,
+    pub chunk_row_capacity: NonZeroU32,
+}

@@ -9,6 +9,8 @@ use crate::cuda_attention_regions::CudaAttentionRegions;
 use crate::cuda_cache_capacity::CudaCacheCapacity;
 use crate::cuda_embedding_regions::CudaEmbeddingRegions;
 use crate::cuda_full_attention_regions::CudaFullAttentionRegions;
+use crate::cuda_hidden_state_readout::CudaHiddenStateReadout;
+use crate::cuda_hidden_state_readout_regions::CudaHiddenStateReadoutRegions;
 use crate::cuda_hybrid_layers_regions::CudaHybridLayersRegions;
 use crate::cuda_hybrid_token_mixer_regions::CudaHybridTokenMixerRegions;
 use crate::cuda_key_value_regions::CudaKeyValueRegions;
@@ -33,6 +35,7 @@ pub struct CudaMemoryLayout<TCacheArray = ArenaArray> {
     pub layers: CudaLayersRegions<TCacheArray>,
     pub final_norm: CudaRmsNormRegions,
     pub logit_regions: CudaLogitRegions,
+    pub hidden_state_readout: CudaHiddenStateReadoutRegions,
     pub weight_uploads: Vec<WeightUpload>,
     pub workspace: CudaStepWorkspaceRegions,
     pub weights_and_workspace_bytes: u64,
@@ -50,6 +53,7 @@ impl CudaMemoryLayout<UnplacedArenaArray> {
         step_capacity: CudaStepCapacity,
         tokens_per_kv_page: NonZeroU32,
         logit_readout: CudaLogitReadout,
+        hidden_state_readout: &CudaHiddenStateReadout,
         base_device_pointer: u64,
     ) -> Result<Self, CudaMemoryLayoutError> {
         let mut builder = MemoryLayoutBuilder::starting_at(base_device_pointer, tokens_per_kv_page);
@@ -75,6 +79,11 @@ impl CudaMemoryLayout<UnplacedArenaArray> {
             &embedding_regions,
             step_capacity.batch_row_capacity,
         );
+        let hidden_state_readout_regions = builder.hidden_state_readout_regions(
+            hidden_state_readout,
+            embedding.width,
+            step_capacity.batch_row_capacity,
+        );
         let workspace = builder.workspace_regions(decoder_layout, step_capacity);
 
         builder.finish().map(
@@ -89,6 +98,7 @@ impl CudaMemoryLayout<UnplacedArenaArray> {
                 layers: layers_regions,
                 final_norm: final_norm_regions,
                 logit_regions,
+                hidden_state_readout: hidden_state_readout_regions,
                 weight_uploads,
                 workspace,
                 weights_and_workspace_bytes: fixed_end_device_pointer
@@ -113,6 +123,7 @@ impl CudaMemoryLayout<UnplacedArenaArray> {
             layers,
             final_norm,
             logit_regions,
+            hidden_state_readout,
             weight_uploads,
             workspace,
             weights_and_workspace_bytes,
@@ -131,6 +142,7 @@ impl CudaMemoryLayout<UnplacedArenaArray> {
                 layers,
                 final_norm,
                 logit_regions,
+                hidden_state_readout,
                 weight_uploads,
                 workspace,
                 weights_and_workspace_bytes,
@@ -150,6 +162,7 @@ impl CudaMemoryLayout {
         step_capacity: CudaStepCapacity,
         tokens_per_kv_page: NonZeroU32,
         logit_readout: CudaLogitReadout,
+        hidden_state_readout: &CudaHiddenStateReadout,
         cache_capacity: CudaCacheCapacity,
         base_device_pointer: u64,
     ) -> Result<Self, CudaMemoryLayoutError> {
@@ -158,6 +171,7 @@ impl CudaMemoryLayout {
             step_capacity,
             tokens_per_kv_page,
             logit_readout,
+            hidden_state_readout,
             base_device_pointer,
         )
         .and_then(|fixed_layout| fixed_layout.place_caches(cache_capacity))

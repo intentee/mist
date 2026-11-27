@@ -12,6 +12,7 @@ use mist_cuda_memory_layout::cuda_step_capacity::CudaStepCapacity;
 
 use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_forward_pass_builder::CudaForwardPassBuilder;
+use crate::cuda_hidden_state_readout_launches::CudaHiddenStateReadoutLaunches;
 use crate::cuda_logit_projection::CudaLogitProjection;
 
 #[derive(Clone, Debug)]
@@ -19,6 +20,7 @@ pub struct CudaRoundLaunches {
     pub forward_pass: KernelLaunchList<ForwardPassCountExpression>,
     pub readout_gather: KernelLaunchList<ReadoutGatherCountExpression>,
     pub logit_projection: CudaLogitProjection,
+    pub hidden_state_readout: CudaHiddenStateReadoutLaunches,
 }
 
 impl CudaRoundLaunches {
@@ -59,11 +61,15 @@ impl CudaRoundLaunches {
                 }))
                 .map_err(CudaBackendError::KernelLaunchInvalidAtStepCapacity)
                 .and_then(|()| {
-                    CudaLogitProjection::of_memory_layout(memory, step_capacity).map(
-                        |logit_projection| Self {
-                            forward_pass,
-                            readout_gather: readout_gather.finish(),
-                            logit_projection,
+                    CudaLogitProjection::of_memory_layout(memory, step_capacity).and_then(
+                        |logit_projection| {
+                            CudaHiddenStateReadoutLaunches::of_regions(&memory.hidden_state_readout)
+                                .map(|hidden_state_readout| Self {
+                                    forward_pass,
+                                    readout_gather: readout_gather.finish(),
+                                    logit_projection,
+                                    hidden_state_readout,
+                                })
                         },
                     )
                 })

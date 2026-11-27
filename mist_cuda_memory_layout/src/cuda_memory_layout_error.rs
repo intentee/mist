@@ -1,7 +1,8 @@
+use std::num::NonZeroU32;
+
 use thiserror::Error;
 
 use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
-
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
 
 #[derive(Clone, Debug, Error, Eq, PartialEq)]
@@ -50,6 +51,13 @@ pub enum CudaMemoryLayoutError {
         tensor_name: String,
         output_width: u32,
         query_and_gate_width: u64,
+    },
+    #[error(
+        "the readout program takes final hidden states {program_input_width} wide, but the decoder's are {hidden_width} wide"
+    )]
+    ReadoutProgramInputWidthMismatch {
+        program_input_width: NonZeroU32,
+        hidden_width: NonZeroU32,
     },
     #[error("the remainder of a region copied in fragments cannot be carved from its region")]
     RegionCopyRemainderNotCarved(#[source] CudaDeviceRegionError),

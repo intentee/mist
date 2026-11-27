@@ -21,6 +21,12 @@ use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::rms_norm_layout::RmsNormLayout;
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
+use mist_readout_program::readout_affine::ReadoutAffine;
+use mist_readout_program::readout_bias::ReadoutBias;
+use mist_readout_program::readout_layer_norm::ReadoutLayerNorm;
+use mist_readout_program::readout_operation::ReadoutOperation;
+use mist_readout_program::readout_step::ReadoutStep;
+use mist_readout_program::readout_tensor_rows::ReadoutTensorRows;
 
 use crate::arena_cursor::ArenaCursor;
 use crate::cuda_attention_regions::CudaAttentionRegions;
@@ -31,6 +37,8 @@ use crate::cuda_delta_net_weight_regions::CudaDeltaNetWeightRegions;
 use crate::cuda_delta_net_workspace_regions::CudaDeltaNetWorkspaceRegions;
 use crate::cuda_embedding_regions::CudaEmbeddingRegions;
 use crate::cuda_full_attention_regions::CudaFullAttentionRegions;
+use crate::cuda_hidden_state_readout::CudaHiddenStateReadout;
+use crate::cuda_hidden_state_readout_regions::CudaHiddenStateReadoutRegions;
 use crate::cuda_hybrid_layers_regions::CudaHybridLayersRegions;
 use crate::cuda_hybrid_token_mixer_regions::CudaHybridTokenMixerRegions;
 use crate::cuda_key_value_regions::CudaKeyValueRegions;
@@ -46,6 +54,9 @@ use crate::cuda_mlp_weight_regions::CudaMlpWeightRegions;
 use crate::cuda_mlp_workspace_regions::CudaMlpWorkspaceRegions;
 use crate::cuda_projection_adaptation::CudaProjectionAdaptation;
 use crate::cuda_projection_weights::CudaProjectionWeights;
+use crate::cuda_readout_operation_regions::CudaReadoutOperationRegions;
+use crate::cuda_readout_program_regions::CudaReadoutProgramRegions;
+use crate::cuda_readout_step_regions::CudaReadoutStepRegions;
 use crate::cuda_recurrent_state_regions::CudaRecurrentStateRegions;
 use crate::cuda_rms_norm_regions::CudaRmsNormRegions;
 use crate::cuda_step_capacity::CudaStepCapacity;
@@ -142,6 +153,48 @@ impl MemoryLayoutBuilder {
                 bytes_per_kv_page,
                 bytes_per_state_slot,
             })
+    }
+
+    pub fn hidden_state_readout_regions(
+        &mut self,
+        hidden_state_readout: &CudaHiddenStateReadout,
+        hidden_width: NonZeroU32,
+        chunk_row_capacity: NonZeroU32,
+    ) -> CudaHiddenStateReadoutRegions {
+        match hidden_state_readout {
+            CudaHiddenStateReadout::FinalHiddenStates => {
+                CudaHiddenStateReadoutRegions::FinalHiddenStates
+            }
+            CudaHiddenStateReadout::Program(readout_program) => {
+                let program_input_width = readout_program.input_width();
+
+                if program_input_width != hidden_width {
+                    self.fixed_cursor.reject(
+                        CudaMemoryLayoutError::ReadoutProgramInputWidthMismatch {
+                            program_input_width,
+                            hidden_width,
+                        },
+                    );
+                }
+
+                let final_hidden_rows = self.fixed_cursor.region_of_elements(
+                    &[chunk_row_capacity.get(), hidden_width.get()],
+                    size_of::<u16>(),
+                    FIXED_REGION_ALIGNMENT,
+                );
+                let steps = readout_program
+                    .steps()
+                    .iter()
+                    .map(|step| self.readout_step_regions(step, chunk_row_capacity))
+                    .collect();
+
+                CudaHiddenStateReadoutRegions::Program(CudaReadoutProgramRegions {
+                    final_hidden_rows,
+                    steps,
+                    chunk_row_capacity,
+                })
+            }
+        }
     }
 
     pub fn layers_regions(
@@ -847,6 +900,101 @@ impl MemoryLayoutBuilder {
         });
 
         self.projection_pieces(query_projection, piece_row_ranges)
+    }
+
+    fn readout_step_regions(
+        &mut self,
+        step: &ReadoutStep,
+        chunk_row_capacity: NonZeroU32,
+    ) -> CudaReadoutStepRegions {
+        let output_width = step.output_width();
+        let output_rows = self.fixed_cursor.region_of_elements(
+            &[chunk_row_capacity.get(), output_width.get()],
+            size_of::<f32>(),
+            FIXED_REGION_ALIGNMENT,
+        );
+
+        match &step.operation {
+            ReadoutOperation::Affine(ReadoutAffine {
+                input,
+                input_width,
+                weight,
+                bias,
+            }) => {
+                let weight =
+                    self.readout_tensor_rows(weight, *input_width, DeviceWeightFormat::Bf16);
+                let bias = match bias {
+                    ReadoutBias::Rows(bias) => {
+                        self.readout_tensor_rows(bias, NonZeroU32::MIN, DeviceWeightFormat::F32)
+                    }
+                    ReadoutBias::Zero => {
+                        let region = self.fixed_cursor.region_of_elements(
+                            &[output_width.get()],
+                            size_of::<f32>(),
+                            FIXED_REGION_ALIGNMENT,
+                        );
+
+                        self.weight_uploads.push(WeightUpload {
+                            region,
+                            source: WeightUploadSource::Zeros,
+                        });
+
+                        region
+                    }
+                };
+
+                CudaReadoutStepRegions {
+                    input: *input,
+                    input_width: *input_width,
+                    operation: CudaReadoutOperationRegions::Affine { weight, bias },
+                    output_rows,
+                    output_width,
+                    output: step.output,
+                }
+            }
+            ReadoutOperation::LayerNorm(ReadoutLayerNorm {
+                input,
+                weight,
+                bias,
+                epsilon,
+            }) => CudaReadoutStepRegions {
+                input: *input,
+                input_width: weight.row_count,
+                operation: CudaReadoutOperationRegions::LayerNorm {
+                    weight: self.readout_tensor_rows(
+                        weight,
+                        NonZeroU32::MIN,
+                        DeviceWeightFormat::F32,
+                    ),
+                    bias: self.readout_tensor_rows(bias, NonZeroU32::MIN, DeviceWeightFormat::F32),
+                    epsilon: *epsilon,
+                },
+                output_rows,
+                output_width,
+                output: step.output,
+            },
+        }
+    }
+
+    fn readout_tensor_rows(
+        &mut self,
+        ReadoutTensorRows {
+            tensor_name,
+            first_row,
+            row_count,
+        }: &ReadoutTensorRows,
+        row_width: NonZeroU32,
+        device_format: DeviceWeightFormat,
+    ) -> CudaDeviceRegion {
+        self.tensor_rows(
+            tensor_name,
+            row_width,
+            vec![RowRange {
+                first_row: *first_row,
+                row_count: row_count.get(),
+            }],
+            device_format,
+        )
     }
 
     fn tensor_rows(

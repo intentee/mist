@@ -5,6 +5,7 @@ use mist_decision_clef::clef_error::ClefError;
 use mist_decision_clef::clef_head_layout::ClefHeadLayout;
 use mist_decision_clef::clef_joint_head::ClefJointHead;
 use mist_decision_clef_tests::tiny_clef_head_layout::tiny_clef_head_layout;
+use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
 
@@ -22,7 +23,15 @@ fn head_width_not_divisible_by_its_heads_is_rejected() {
     .unwrap();
 
     assert!(matches!(
-        ClefJointHead::read(slice::from_ref(&shard.path), layout),
+        ClefJointHead::read(
+            &ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+                &layout,
+                slice::from_ref(&shard.path)
+            )
+            .unwrap(),
+            layout,
+            &layout.readout_program().unwrap()
+        ),
         Err(ClefError::WidthNotDivisibleByAttentionHeadCount {
             width: 4,
             attention_head_count: 3

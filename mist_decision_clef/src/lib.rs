@@ -1,4 +1,5 @@
 pub mod clef_affine_parameter;
+mod clef_attention_memory;
 pub mod clef_attention_parameter;
 pub mod clef_decision_codec;
 pub mod clef_error;
@@ -24,9 +25,11 @@ mod clef_question_kind_embeddings;
 mod clef_question_pieces;
 pub mod clef_question_spans;
 mod clef_question_vectors;
+mod clef_readout_planes;
 mod clef_request_option;
 mod evidence_routing_layer;
 mod field_decoder_layer;
 mod multi_head_attention;
 mod request_ordered_logit;
+mod self_attention;
 pub mod token_span;

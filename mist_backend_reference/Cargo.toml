@@ -11,6 +11,7 @@ doctest = false
 
 [dependencies]
 mist_backend = { workspace = true }
+mist_readout_program_reference = { workspace = true }
 mist_reference_transformer = { workspace = true }
 thiserror = { workspace = true }
 

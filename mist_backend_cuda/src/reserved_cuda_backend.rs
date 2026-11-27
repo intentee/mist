@@ -5,6 +5,7 @@ use mist_backend::backend_memory_footprint::BackendMemoryFootprint;
 use mist_backend::backend_profile::BackendProfile;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_step_capacity::CudaStepCapacity;
@@ -34,6 +35,7 @@ impl ReservedCudaBackend {
         kernels: CudaKernels,
         decoder_layout: &DecoderLayout,
         logit_readout: CudaLogitReadout,
+        hidden_state_readout: &CudaHiddenStateReadout,
         memory_budget_bytes: u64,
         max_context_tokens: u64,
     ) -> Result<Self, CudaBackendError> {
@@ -58,6 +60,7 @@ impl ReservedCudaBackend {
                         step_capacity,
                         TOKENS_PER_KV_PAGE,
                         logit_readout,
+                        hidden_state_readout,
                         arena.device_pointer,
                     )
                     .map_err(CudaBackendError::DeviceMemoryNotLaidOut)

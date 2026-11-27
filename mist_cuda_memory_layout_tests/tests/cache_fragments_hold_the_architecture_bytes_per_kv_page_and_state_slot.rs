@@ -1,4 +1,5 @@
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
@@ -16,6 +17,7 @@ fn cache_fragments_hold_the_architecture_bytes_per_kv_page_and_state_slot() {
         tiny_step_capacity(),
         tiny_tokens_per_kv_page(),
         CudaLogitReadout::Enabled,
+        &CudaHiddenStateReadout::FinalHiddenStates,
         tiny_cache_capacity(),
         1024,
     )

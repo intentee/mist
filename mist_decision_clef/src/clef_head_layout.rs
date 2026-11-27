@@ -1,12 +1,23 @@
 use std::num::NonZeroU16;
+use std::num::NonZeroU32;
 
 use mist_dtype::dtype::Dtype;
+use mist_readout_program::readout_affine::ReadoutAffine;
+use mist_readout_program::readout_bias::ReadoutBias;
+use mist_readout_program::readout_layer_norm::ReadoutLayerNorm;
+use mist_readout_program::readout_operation::ReadoutOperation;
+use mist_readout_program::readout_plane::ReadoutPlane;
+use mist_readout_program::readout_program::ReadoutProgram;
+use mist_readout_program::readout_step::ReadoutStep;
+use mist_readout_program::readout_step_output::ReadoutStepOutput;
+use mist_readout_program::readout_tensor_rows::ReadoutTensorRows;
 use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
 use mist_tensor_schema::tensor_schema::TensorSchema;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
 use crate::clef_affine_parameter::ClefAffineParameter;
 use crate::clef_attention_parameter::ClefAttentionParameter;
+use crate::clef_error::ClefError;
 use crate::clef_evidence_routing_layer_tensor::ClefEvidenceRoutingLayerTensor;
 use crate::clef_field_decoder_layer_tensor::ClefFieldDecoderLayerTensor;
 use crate::clef_head_tensor::ClefHeadTensor;
@@ -24,6 +35,79 @@ pub struct ClefHeadLayout {
 }
 
 impl ClefHeadLayout {
+    /// # Errors
+    ///
+    /// Returns [`ClefError::ReadoutProgramNotValid`] when the layout's widths do not form a valid readout program.
+    pub fn readout_program(&self) -> Result<ReadoutProgram, ClefError> {
+        let hidden_dimension = NonZeroU32::from(self.hidden_dimension);
+        let memory = ReadoutPlane::StepOutput { step_index: 1 };
+        let mut steps = vec![
+            self.layer_norm_step(
+                ReadoutPlane::FinalHiddenState,
+                ClefHeadTensor::HiddenNorm,
+                hidden_dimension,
+                ReadoutStepOutput::Returned,
+            ),
+            ReadoutStep {
+                operation: ReadoutOperation::Affine(ReadoutAffine {
+                    input: ReadoutPlane::StepOutput { step_index: 0 },
+                    input_width: hidden_dimension,
+                    weight: Self::whole_rows(
+                        ClefHeadTensor::MemoryProjection,
+                        NonZeroU32::from(self.width),
+                    ),
+                    bias: ReadoutBias::Zero,
+                }),
+                output: ReadoutStepOutput::Intermediate,
+            },
+        ];
+
+        for layer_index in 0..self.evidence_routing_layer_count {
+            let tensor = |tensor| ClefHeadTensor::EvidenceRoutingLayer {
+                layer_index,
+                tensor,
+            };
+            let normalized_memory = ReadoutPlane::StepOutput {
+                step_index: steps.len(),
+            };
+
+            steps.push(self.layer_norm_step(
+                memory,
+                |parameter| tensor(ClefEvidenceRoutingLayerTensor::MemoryNorm(parameter)),
+                NonZeroU32::from(self.width),
+                ReadoutStepOutput::Intermediate,
+            ));
+            steps.extend(self.key_and_value_steps(
+                normalized_memory,
+                tensor(ClefEvidenceRoutingLayerTensor::Attention(
+                    ClefAttentionParameter::InProjectionWeight,
+                )),
+                tensor(ClefEvidenceRoutingLayerTensor::Attention(
+                    ClefAttentionParameter::InProjectionBias,
+                )),
+            ));
+        }
+
+        for layer_index in 0..self.field_decoder_layer_count {
+            let tensor = |tensor| ClefHeadTensor::FieldDecoderLayer {
+                layer_index,
+                tensor,
+            };
+
+            steps.extend(self.key_and_value_steps(
+                memory,
+                tensor(ClefFieldDecoderLayerTensor::CrossAttention(
+                    ClefAttentionParameter::InProjectionWeight,
+                )),
+                tensor(ClefFieldDecoderLayerTensor::CrossAttention(
+                    ClefAttentionParameter::InProjectionBias,
+                )),
+            ));
+        }
+
+        ReadoutProgram::new(hidden_dimension, steps).map_err(ClefError::ReadoutProgramNotValid)
+    }
+
     #[must_use]
     pub fn tensors(&self) -> Vec<ClefHeadTensor> {
         let affine_parameters = [ClefAffineParameter::Weight, ClefAffineParameter::Bias];
@@ -180,6 +264,59 @@ impl ClefHeadLayout {
                 }
             },
         )
+    }
+
+    fn key_and_value_steps(
+        &self,
+        input: ReadoutPlane,
+        weight: ClefHeadTensor,
+        bias: ClefHeadTensor,
+    ) -> [ReadoutStep; 2] {
+        let width = NonZeroU32::from(self.width);
+
+        [1_u32, 2].map(|block_index| {
+            let block = |tensor: ClefHeadTensor| ReadoutTensorRows {
+                tensor_name: tensor.checkpoint_name(),
+                first_row: width.get().saturating_mul(block_index),
+                row_count: width,
+            };
+
+            ReadoutStep {
+                operation: ReadoutOperation::Affine(ReadoutAffine {
+                    input,
+                    input_width: width,
+                    weight: block(weight),
+                    bias: ReadoutBias::Rows(block(bias)),
+                }),
+                output: ReadoutStepOutput::Returned,
+            }
+        })
+    }
+
+    fn layer_norm_step(
+        &self,
+        input: ReadoutPlane,
+        tensor: impl Fn(ClefAffineParameter) -> ClefHeadTensor,
+        width: NonZeroU32,
+        output: ReadoutStepOutput,
+    ) -> ReadoutStep {
+        ReadoutStep {
+            operation: ReadoutOperation::LayerNorm(ReadoutLayerNorm {
+                input,
+                weight: Self::whole_rows(tensor(ClefAffineParameter::Weight), width),
+                bias: Self::whole_rows(tensor(ClefAffineParameter::Bias), width),
+                epsilon: self.layer_norm_epsilon,
+            }),
+            output,
+        }
+    }
+
+    fn whole_rows(tensor: ClefHeadTensor, row_count: NonZeroU32) -> ReadoutTensorRows {
+        ReadoutTensorRows {
+            tensor_name: tensor.checkpoint_name(),
+            first_row: 0,
+            row_count,
+        }
     }
 }
 

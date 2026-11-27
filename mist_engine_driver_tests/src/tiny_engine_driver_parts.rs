@@ -2,6 +2,7 @@ use std::num::NonZeroUsize;
 
 use mist_backend::backend_profile::BackendProfile;
 use mist_backend_reference::reference_backend::ReferenceBackend;
+use mist_backend_reference::reference_hidden_state_readout::ReferenceHiddenStateReadout;
 use mist_engine_driver::engine_driver::EngineDriver;
 use mist_engine_driver::engine_warmup::EngineWarmup;
 use mist_inference_engine::inference_engine::InferenceEngine;
@@ -28,6 +29,7 @@ use crate::tiny_engine_driver_error::TinyEngineDriverError;
 
 pub struct TinyEngineDriverParts {
     pub transformer: ReferenceTransformer,
+    pub hidden_state_readout: ReferenceHiddenStateReadout,
     pub backend_profile: BackendProfile,
     pub capacity_plan: CapacityPlan,
     pub vocabulary_token_ids: AllowedTokenIdSet,
@@ -111,6 +113,7 @@ impl TinyEngineDriverParts {
             .and_then(|token_byte_table| {
                 transformer.map(|transformer| Self {
                     transformer,
+                    hidden_state_readout: ReferenceHiddenStateReadout::FinalHiddenStates,
                     backend_profile,
                     capacity_plan,
                     vocabulary_token_ids: token_byte_table.vocabulary_token_ids(),
@@ -131,6 +134,7 @@ impl TinyEngineDriverParts {
     {
         let Self {
             transformer,
+            hidden_state_readout,
             backend_profile,
             capacity_plan,
             vocabulary_token_ids,
@@ -139,6 +143,7 @@ impl TinyEngineDriverParts {
 
         Self::assembled_engine(
             transformer,
+            hidden_state_readout,
             backend_profile,
             &capacity_plan,
             vocabulary_token_ids,
@@ -154,6 +159,7 @@ impl TinyEngineDriverParts {
     {
         let Self {
             transformer,
+            hidden_state_readout,
             backend_profile,
             capacity_plan,
             vocabulary_token_ids,
@@ -162,6 +168,7 @@ impl TinyEngineDriverParts {
 
         Self::assembled_engine(
             transformer,
+            hidden_state_readout,
             backend_profile,
             &capacity_plan,
             vocabulary_token_ids,
@@ -174,6 +181,7 @@ impl TinyEngineDriverParts {
 
     fn assembled_engine(
         transformer: ReferenceTransformer,
+        hidden_state_readout: ReferenceHiddenStateReadout,
         backend_profile: BackendProfile,
         capacity_plan: &CapacityPlan,
         vocabulary_token_ids: AllowedTokenIdSet,
@@ -182,8 +190,12 @@ impl TinyEngineDriverParts {
         ReferenceBackend::new(transformer, backend_profile)
             .map_err(TinyEngineDriverError::BackendNotCreatable)
             .and_then(|backend| {
-                InferenceEngine::new(backend, capacity_plan, vocabulary_token_ids)
-                    .map_err(TinyEngineDriverError::EngineNotCreatable)
+                InferenceEngine::new(
+                    backend.with_hidden_state_readout(hidden_state_readout),
+                    capacity_plan,
+                    vocabulary_token_ids,
+                )
+                .map_err(TinyEngineDriverError::EngineNotCreatable)
             })
     }
 }

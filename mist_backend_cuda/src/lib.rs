@@ -9,11 +9,19 @@ pub mod cuda_backend_error;
 #[cfg(feature = "cuda")]
 mod cuda_forward_pass_builder;
 #[cfg(feature = "cuda")]
+mod cuda_hidden_state_readout_launches;
+#[cfg(feature = "cuda")]
 mod cuda_logit_projection;
 #[cfg(feature = "cuda")]
 pub mod cuda_model_weights;
 #[cfg(feature = "cuda")]
+mod cuda_readout_plane_rows;
+#[cfg(feature = "cuda")]
+mod cuda_readout_program_launches;
+#[cfg(feature = "cuda")]
 mod cuda_readout_row_sizes;
+#[cfg(feature = "cuda")]
+mod cuda_returned_readout_plane;
 #[cfg(feature = "cuda")]
 mod cuda_round_launches;
 #[cfg(feature = "cuda")]

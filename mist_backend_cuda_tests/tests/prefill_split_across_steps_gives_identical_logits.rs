@@ -4,21 +4,34 @@ use mist_backend_cuda_tests::prefill_sequence::prefill_sequence;
 use mist_backend_cuda_tests::step_vectors::step_vectors;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
+use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 
 #[test]
 fn prefill_split_across_steps_gives_identical_logits() {
     let architecture = tiny_cuda_qwen3_5_architecture();
-    let mut whole_backend =
-        tiny_cuda_backend(&architecture, 8, 3, CudaLogitReadout::Enabled).unwrap();
+    let mut whole_backend = tiny_cuda_backend(
+        &architecture,
+        8,
+        3,
+        CudaLogitReadout::Enabled,
+        &CudaHiddenStateReadout::FinalHiddenStates,
+    )
+    .unwrap();
     let whole = step_vectors(
         &mut whole_backend,
         vec![prefill_sequence(0, vec![0], vec![3, 7, 11, 2, 5])],
     )
     .unwrap();
     whole_backend.close().unwrap();
-    let mut split_backend =
-        tiny_cuda_backend(&architecture, 8, 3, CudaLogitReadout::Enabled).unwrap();
+    let mut split_backend = tiny_cuda_backend(
+        &architecture,
+        8,
+        3,
+        CudaLogitReadout::Enabled,
+        &CudaHiddenStateReadout::FinalHiddenStates,
+    )
+    .unwrap();
     let first_part = step_vectors(
         &mut split_backend,
         vec![prefill_sequence(0, vec![0], vec![3, 7])],

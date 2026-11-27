@@ -1,6 +1,6 @@
 pub mod decoded_clef_question_spans;
 pub mod decoded_spans_of_every_question_kind;
-pub mod prior_only_clef_decision_codec;
+pub mod prior_only_clef;
 pub mod request_with_every_question_kind;
 pub mod tiny_clef;
 pub mod tiny_clef_checkpoint;

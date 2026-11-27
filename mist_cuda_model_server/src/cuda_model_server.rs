@@ -7,6 +7,7 @@ use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_decision_clef::clef_decision_codec::ClefDecisionCodec;
 use mist_decision_clef::clef_model_variant::ClefModelVariant;
 use mist_decision_decision2::decision2_decision_codec::Decision2DecisionCodec;
@@ -27,6 +28,8 @@ use mist_tokenizer::model_tokenizer::ModelTokenizer;
 use crate::cuda_decision_server::CudaDecisionServer;
 use crate::cuda_generation_server::CudaGenerationServer;
 use crate::cuda_model_server_error::CudaModelServerError;
+use crate::decision_head::DecisionHead;
+use crate::decision_head_readout::DecisionHeadReadout;
 use crate::engine_checkpoint_files::EngineCheckpointFiles;
 use crate::opened_tokenizer::OpenedTokenizer;
 
@@ -57,7 +60,7 @@ impl CudaModelServer<'_> {
                     device_profile,
                     &checkpoint_file_paths,
                     |backbone_checkpoint, model_tokenizer| {
-                        Self::clef_codec(
+                        Self::clef_decision_head(
                             variant.as_ref(),
                             &checkpoint_file_paths,
                             backbone_checkpoint,
@@ -79,6 +82,10 @@ impl CudaModelServer<'_> {
                             &checkpoint_file_paths,
                             model_tokenizer,
                         )
+                        .map(|decision_codec| DecisionHead {
+                            decision_codec,
+                            readout: DecisionHeadReadout::FinalHiddenStates,
+                        })
                     },
                 ))
                 .and_then(|decision_server| decision_server.start(kernels))
@@ -130,10 +137,11 @@ impl CudaModelServer<'_> {
         variant: &'variant dyn ModelVariant,
         device_profile: &'variant dyn DeviceProfile,
         checkpoint_file_paths: &CheckpointFilePaths,
-        decision_codec_of: impl FnOnce(
+        decision_head_of: impl FnOnce(
             &ValidatedSafetensorsCheckpoint,
             ModelTokenizer,
-        ) -> Result<TDecisionCodec, CudaModelServerError>,
+        )
+            -> Result<DecisionHead<TDecisionCodec>, CudaModelServerError>,
     ) -> Result<CudaDecisionServer<'variant, TDecisionCodec>, CudaModelServerError> {
         EngineCheckpointFiles::of_checkpoint_file_paths(checkpoint_file_paths).and_then(
             |EngineCheckpointFiles {
@@ -151,22 +159,42 @@ impl CudaModelServer<'_> {
                         )
                         .map_err(CudaModelServerError::WeightsCheckpointNotValidated)
                         .and_then(|weights_checkpoint| {
-                            decision_codec_of(&weights_checkpoint, model_tokenizer).and_then(
-                                |decision_codec| {
+                            decision_head_of(&weights_checkpoint, model_tokenizer).and_then(
+                                |DecisionHead {
+                                     decision_codec,
+                                     readout,
+                                 }| {
                                     CudaModelWeights::of_architecture(
                                         variant.architecture(),
                                         weights_checkpoint,
                                     )
                                     .map_err(CudaModelServerError::ModelWeightsNotDescribable)
-                                    .map(|model_weights| {
-                                        CudaDecisionServer {
-                                            variant,
-                                            device_profile,
-                                            model_weights,
-                                            tokenizer_json,
-                                            decision_codec,
-                                        }
-                                    })
+                                    .map(
+                                        |mut model_weights| {
+                                            let hidden_state_readout = match readout {
+                                                DecisionHeadReadout::FinalHiddenStates => {
+                                                    CudaHiddenStateReadout::FinalHiddenStates
+                                                }
+                                                DecisionHeadReadout::Program {
+                                                    readout_program,
+                                                    head_checkpoint,
+                                                } => {
+                                                    model_weights.checkpoints.push(head_checkpoint);
+
+                                                    CudaHiddenStateReadout::Program(readout_program)
+                                                }
+                                            };
+
+                                            CudaDecisionServer {
+                                                variant,
+                                                device_profile,
+                                                model_weights,
+                                                tokenizer_json,
+                                                decision_codec,
+                                                hidden_state_readout,
+                                            }
+                                        },
+                                    )
                                 },
                             )
                         })
@@ -176,19 +204,39 @@ impl CudaModelServer<'_> {
         )
     }
 
-    fn clef_codec(
+    fn clef_decision_head(
         variant: &dyn ClefModelVariant,
         checkpoint_file_paths: &CheckpointFilePaths,
         backbone_checkpoint: &ValidatedSafetensorsCheckpoint,
         model_tokenizer: ModelTokenizer,
-    ) -> Result<ClefDecisionCodec, CudaModelServerError> {
-        ClefDecisionCodec::read(
-            variant,
-            backbone_checkpoint,
+    ) -> Result<DecisionHead<ClefDecisionCodec>, CudaModelServerError> {
+        ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+            variant.head_layout(),
             &checkpoint_file_paths.paths_for_role(CheckpointFileRole::DecisionHead),
-            model_tokenizer,
         )
-        .map_err(CudaModelServerError::ClefCodecNotReadable)
+        .map_err(CudaModelServerError::ClefHeadCheckpointNotValidated)
+        .and_then(|head_checkpoint| {
+            variant
+                .head_layout()
+                .readout_program()
+                .and_then(|readout_program| {
+                    ClefDecisionCodec::read(
+                        variant,
+                        backbone_checkpoint,
+                        &head_checkpoint,
+                        &readout_program,
+                        model_tokenizer,
+                    )
+                    .map(|decision_codec| DecisionHead {
+                        decision_codec,
+                        readout: DecisionHeadReadout::Program {
+                            readout_program,
+                            head_checkpoint,
+                        },
+                    })
+                })
+                .map_err(CudaModelServerError::ClefCodecNotReadable)
+        })
     }
 
     fn decision2_codec(
@@ -242,6 +290,8 @@ impl CudaModelServer<'_> {
                                         model_weights,
                                         tokenizer_json,
                                         decision_codec,
+                                        hidden_state_readout:
+                                            CudaHiddenStateReadout::FinalHiddenStates,
                                     }
                                 })
                             })

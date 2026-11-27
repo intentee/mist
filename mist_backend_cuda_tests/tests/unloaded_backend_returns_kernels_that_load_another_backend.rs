@@ -4,6 +4,7 @@ use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
+use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
@@ -15,7 +16,14 @@ use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafe
 #[test]
 fn unloaded_backend_returns_kernels_that_load_another_backend() {
     let architecture = tiny_cuda_qwen3_5_architecture();
-    let backend = tiny_cuda_backend(&architecture, 8, 3, CudaLogitReadout::Enabled).unwrap();
+    let backend = tiny_cuda_backend(
+        &architecture,
+        8,
+        3,
+        CudaLogitReadout::Enabled,
+        &CudaHiddenStateReadout::FinalHiddenStates,
+    )
+    .unwrap();
     let profile = backend.profile();
     let shard = WrittenShard::write(
         &SyntheticSafetensorsShard { seed: 1 }
@@ -34,6 +42,7 @@ fn unloaded_backend_returns_kernels_that_load_another_backend() {
         backend.unload().unwrap(),
         &weights.decoder_layout,
         CudaLogitReadout::Enabled,
+        &CudaHiddenStateReadout::FinalHiddenStates,
         Rtx5090.memory_budget_bytes(),
         128,
     )

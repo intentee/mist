@@ -1,3 +1,4 @@
+use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_memory_layout::cuda_logit_regions::CudaLogitRegions;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
@@ -22,6 +23,7 @@ fn untied_lm_head_and_logits_are_not_laid_out_when_logit_readout_is_disabled() {
         tiny_step_capacity(),
         tiny_tokens_per_kv_page(),
         CudaLogitReadout::Disabled,
+        &CudaHiddenStateReadout::FinalHiddenStates,
         tiny_cache_capacity(),
         0,
     )

@@ -7,6 +7,10 @@ pub mod cuda_model_server;
 #[cfg(feature = "cuda")]
 pub mod cuda_model_server_error;
 #[cfg(feature = "cuda")]
+mod decision_head;
+#[cfg(feature = "cuda")]
+mod decision_head_readout;
+#[cfg(feature = "cuda")]
 pub mod engine_checkpoint_files;
 #[cfg(feature = "cuda")]
 mod generation_vocabulary;

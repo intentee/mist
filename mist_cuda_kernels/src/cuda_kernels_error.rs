@@ -40,6 +40,13 @@ pub enum CudaKernelsError {
         readout_row_capacity: NonZeroU32,
     },
     #[error(
+        "the readout program's chunk of {chunk_row_count} rows exceeds the {chunk_row_capacity} rows its planes hold"
+    )]
+    ReadoutProgramChunkRowsExceedChunkCapacity {
+        chunk_row_count: NonZeroU32,
+        chunk_row_capacity: NonZeroU32,
+    },
+    #[error(
         "the readout gather's {final_hidden_row_count} final hidden rows exceed the step capacity of {final_hidden_row_capacity} the launch list was validated at"
     )]
     ReadoutGatherFinalHiddenRowsExceedStepCapacity {

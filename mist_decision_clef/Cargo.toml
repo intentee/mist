@@ -16,6 +16,7 @@ mist_decision_rows = { workspace = true }
 mist_dtype = { workspace = true }
 mist_model_architecture_qwen3_5 = { workspace = true }
 mist_model_variant = { workspace = true }
+mist_readout_program = { workspace = true }
 mist_safetensors_checkpoint = { workspace = true }
 mist_tensor_schema = { workspace = true }
 mist_tokenizer = { workspace = true }
@@ -25,6 +26,7 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+mist_dtype_bf16 = { workspace = true }
 mist_token_byte_table_tests = { workspace = true }
 mist_tokenizer_json = { workspace = true }
 

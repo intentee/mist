@@ -7,7 +7,7 @@ use mist_decision::question_scores::QuestionScores;
 use mist_decision::rendered_round::RenderedRound;
 use mist_decision_clef::clef_question_spans::ClefQuestionSpans;
 use mist_decision_clef::token_span::TokenSpan;
-use mist_decision_clef_tests::prior_only_clef_decision_codec::prior_only_clef_decision_codec;
+use mist_decision_clef_tests::prior_only_clef::PriorOnlyClef;
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 use mist_vector_operations::dot_product::dot_product;
 use mist_vector_operations::elementwise_sum::elementwise_sum;
@@ -24,7 +24,10 @@ fn mean_of_copies(vector: &[f64], count: usize) -> Vec<f64> {
 
 #[test]
 fn clef_prior_scores_options_by_their_lexical_similarity_to_the_question() {
-    let codec = prior_only_clef_decision_codec().unwrap();
+    let PriorOnlyClef {
+        decision_codec: codec,
+        readout_program,
+    } = PriorOnlyClef::write().unwrap();
     let request = DecisionRequest {
         state: "s".to_owned(),
         questions: vec![
@@ -94,7 +97,10 @@ fn clef_prior_scores_options_by_their_lexical_similarity_to_the_question() {
                 &request,
                 &pending_round,
                 &[DecisionRowReadoutVectors {
-                    vectors: vec![hidden_state; pending_round.token_ids.len()],
+                    vectors: vec![
+                        readout_program.execute(&hidden_state).unwrap();
+                        pending_round.token_ids.len()
+                    ],
                 }]
             )
             .unwrap(),

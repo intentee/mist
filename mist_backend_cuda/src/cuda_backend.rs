@@ -14,6 +14,7 @@ use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::forward_pass_counts::ForwardPassCounts;
 use mist_cuda_kernels::readout_gather_counts::ReadoutGatherCounts;
+use mist_cuda_kernels::readout_program_counts::ReadoutProgramCounts;
 use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::region_copy::RegionCopy;
@@ -26,9 +27,12 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 
 use crate::cuda_backend_error::CudaBackendError;
+use crate::cuda_hidden_state_readout_launches::CudaHiddenStateReadoutLaunches;
 use crate::cuda_logit_projection::CudaLogitProjection;
 use crate::cuda_model_weights::CudaModelWeights;
+use crate::cuda_readout_program_launches::CudaReadoutProgramLaunches;
 use crate::cuda_readout_row_sizes::CudaReadoutRowSizes;
+use crate::cuda_returned_readout_plane::CudaReturnedReadoutPlane;
 use crate::cuda_round_launches::CudaRoundLaunches;
 use crate::cuda_state_slot_regions::CudaStateSlotRegions;
 use crate::encoded_weight_upload::encoded_weight_upload;
@@ -385,18 +389,26 @@ impl CudaBackend {
                 })
             })
             .and_then(|()| self.read_out_logits(logit_readouts, readouts))
-            .and_then(|()| {
-                self.downloaded(
-                    &workspace.readout_rows,
-                    logit_readouts.len().saturating_mul(hidden_row_byte_count),
-                    hidden_state_readouts
-                        .len()
-                        .saturating_mul(hidden_row_byte_count),
-                    &Bf16Dtype,
-                )
-                .map(|values| {
-                    Self::insert_rows(readouts, hidden_state_readouts, &values, hidden_width);
-                })
+            .and_then(|()| match &self.round_launches.hidden_state_readout {
+                CudaHiddenStateReadoutLaunches::FinalHiddenStates => self
+                    .downloaded(
+                        &workspace.readout_rows,
+                        logit_readouts.len().saturating_mul(hidden_row_byte_count),
+                        hidden_state_readouts
+                            .len()
+                            .saturating_mul(hidden_row_byte_count),
+                        &Bf16Dtype,
+                    )
+                    .map(|values| {
+                        Self::insert_rows(readouts, hidden_state_readouts, &values, hidden_width);
+                    }),
+                CudaHiddenStateReadoutLaunches::Program(readout_program) => self
+                    .read_out_through_program(
+                        readout_program,
+                        logit_readouts.len(),
+                        hidden_state_readouts,
+                        readouts,
+                    ),
             })
     }
 
@@ -451,6 +463,105 @@ impl CudaBackend {
                 )
             }
         }
+    }
+
+    fn read_out_through_program(
+        &self,
+        CudaReadoutProgramLaunches {
+            kernel_launch_list,
+            final_hidden_rows,
+            returned_planes,
+            returned_width,
+            chunk_row_capacity,
+        }: &CudaReadoutProgramLaunches,
+        first_readout_row: usize,
+        hidden_state_readouts: &[RoundReadout],
+        readouts: &mut BTreeMap<ReadoutKey, Vec<f64>>,
+    ) -> Result<(), CudaBackendError> {
+        let hidden_row_byte_count = self.readout_row_sizes.hidden_row_byte_count;
+
+        hidden_state_readouts
+            .chunks(chunk_row_capacity.get())
+            .try_fold(first_readout_row, |chunk_first_row, chunk| {
+                let chunk_byte_count = chunk.len().saturating_mul(hidden_row_byte_count);
+
+                u32::try_from(chunk.len())
+                    .map_err(CudaBackendError::ReadoutChunkRowsExceedU32)
+                    .and_then(|chunk_rows| {
+                        NonZeroU32::new(chunk_rows).ok_or(CudaBackendError::ReadoutChunkEmpty)
+                    })
+                    .and_then(|chunk_rows| {
+                        self.memory
+                            .workspace
+                            .readout_rows
+                            .sub_region(
+                                chunk_first_row.saturating_mul(hidden_row_byte_count),
+                                chunk_byte_count,
+                            )
+                            .and_then(|source| {
+                                final_hidden_rows.sub_region(0, chunk_byte_count).map(
+                                    |destination| RegionCopy {
+                                        source,
+                                        destination,
+                                    },
+                                )
+                            })
+                            .map_err(CudaBackendError::ReadoutChunkNotCarved)
+                            .and_then(
+                                |RegionCopy {
+                                     source,
+                                     destination,
+                                 }| {
+                                    self.kernels
+                                        .device()
+                                        .copy_within_device(&source, &destination)
+                                        .map_err(CudaBackendError::ReadoutChunkNotCopied)
+                                },
+                            )
+                            .and_then(|()| {
+                                kernel_launch_list
+                                    .launch_all(&self.kernels, ReadoutProgramCounts { chunk_rows })
+                                    .map_err(CudaBackendError::KernelFailed)
+                            })
+                    })
+                    .and_then(|()| {
+                        returned_planes
+                            .iter()
+                            .map(|CudaReturnedReadoutPlane { rows, width }| {
+                                self.downloaded(
+                                    rows,
+                                    0,
+                                    chunk
+                                        .len()
+                                        .saturating_mul(*width)
+                                        .saturating_mul(size_of::<f32>()),
+                                    &F32Dtype,
+                                )
+                            })
+                            .collect::<Result<Vec<Vec<f64>>, CudaBackendError>>()
+                    })
+                    .map(|plane_values| {
+                        let values: Vec<f64> = (0..chunk.len())
+                            .flat_map(|row_index| {
+                                plane_values.iter().zip(returned_planes).flat_map(
+                                    move |(values, CudaReturnedReadoutPlane { width, .. })| {
+                                        values
+                                            .chunks(*width)
+                                            .nth(row_index)
+                                            .into_iter()
+                                            .flatten()
+                                            .copied()
+                                    },
+                                )
+                            })
+                            .collect();
+
+                        Self::insert_rows(readouts, chunk, &values, *returned_width);
+
+                        chunk_first_row.saturating_add(chunk.len())
+                    })
+            })
+            .map(drop)
     }
 
     fn save_round_snapshots(
@@ -583,23 +694,25 @@ impl CudaBackend {
                 weight_uploads
                     .iter()
                     .try_for_each(|WeightUpload { region, source }| {
-                        encoded_weight_upload(source, &located_tensors).and_then(|bytes| {
-                            let size_mismatch = CudaBackendError::WeightUploadSizeMismatch {
-                                upload_source: source.clone(),
-                                upload_byte_count: bytes.len(),
-                                region_byte_count: region.byte_count,
-                            };
+                        encoded_weight_upload(source, region.byte_count, &located_tensors).and_then(
+                            |bytes| {
+                                let size_mismatch = CudaBackendError::WeightUploadSizeMismatch {
+                                    upload_source: source.clone(),
+                                    upload_byte_count: bytes.len(),
+                                    region_byte_count: region.byte_count,
+                                };
 
-                            (bytes.len() == region.byte_count)
-                                .then_some(bytes)
-                                .ok_or(size_mismatch)
-                                .and_then(|bytes| {
-                                    kernels
-                                        .device()
-                                        .copy_to_device(region, 0, &bytes)
-                                        .map_err(CudaBackendError::WeightNotWritten)
-                                })
-                        })
+                                (bytes.len() == region.byte_count)
+                                    .then_some(bytes)
+                                    .ok_or(size_mismatch)
+                                    .and_then(|bytes| {
+                                        kernels
+                                            .device()
+                                            .copy_to_device(region, 0, &bytes)
+                                            .map_err(CudaBackendError::WeightNotWritten)
+                                    })
+                            },
+                        )
                     })
             })
     }

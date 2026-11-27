@@ -16,8 +16,8 @@ cuda = [
   "dep:mist_backend_cuda",
   "dep:mist_cuda_driver_api",
   "dep:mist_cuda_kernels",
-  "dep:mist_cuda_memory_layout",
   "dep:mist_cuda_kernels_tests",
+  "dep:mist_cuda_memory_layout",
   "dep:mist_decoder_layout",
   "dep:mist_device_profile",
   "dep:mist_device_profile_rtx_5090",
@@ -27,6 +27,7 @@ cuda = [
   "dep:mist_model_architecture_qwen3_5",
   "dep:mist_model_architecture_qwen3_5_tests",
   "dep:mist_model_architecture_qwen3_tests",
+  "dep:mist_readout_program",
   "dep:mist_reference_transformer",
   "dep:mist_safetensors_checkpoint",
   "dep:mist_safetensors_checkpoint_tests",
@@ -44,8 +45,8 @@ mist_backend = { workspace = true, optional = true }
 mist_backend_cuda = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
-mist_cuda_memory_layout = { workspace = true, optional = true }
 mist_cuda_kernels_tests = { workspace = true, optional = true }
+mist_cuda_memory_layout = { workspace = true, optional = true }
 mist_decoder_layout = { workspace = true, optional = true }
 mist_device_profile = { workspace = true, optional = true }
 mist_device_profile_rtx_5090 = { workspace = true, optional = true }
@@ -55,6 +56,7 @@ mist_model_architecture_qwen3 = { workspace = true, optional = true }
 mist_model_architecture_qwen3_5 = { workspace = true, optional = true }
 mist_model_architecture_qwen3_5_tests = { workspace = true, optional = true }
 mist_model_architecture_qwen3_tests = { workspace = true, optional = true }
+mist_readout_program = { workspace = true, optional = true }
 mist_reference_transformer = { workspace = true, optional = true }
 mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_safetensors_checkpoint_tests = { workspace = true, optional = true }

@@ -1,3 +1,4 @@
+use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
@@ -29,6 +30,7 @@ fn delta_rule_state_declared_in_a_dtype_the_kernels_do_not_store_is_rejected() {
             tiny_step_capacity(),
             tiny_tokens_per_kv_page(),
             CudaLogitReadout::Enabled,
+            &CudaHiddenStateReadout::FinalHiddenStates,
             0
         ),
         Err(CudaMemoryLayoutError::DeltaRuleStateDtypeUnsupported {

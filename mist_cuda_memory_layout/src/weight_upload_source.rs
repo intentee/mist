@@ -19,4 +19,5 @@ pub enum WeightUploadSource {
         row_ranges: Vec<RowRange>,
         device_format: DeviceWeightFormat,
     },
+    Zeros,
 }

@@ -4,6 +4,7 @@ use mist_decision::decision_question_kind::DecisionQuestionKind;
 use mist_decision::decision_request::DecisionRequest;
 use mist_decision::rendered_round::RenderedRound;
 use mist_decision_clef::clef_error::ClefError;
+use mist_decision_clef_tests::tiny_clef::TinyClef;
 use mist_decision_clef_tests::tiny_clef_decision_engine::tiny_clef_decision_engine;
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 
@@ -31,7 +32,20 @@ fn hidden_states_shorter_than_the_prompt_are_rejected() {
             &request,
             &pending_round,
             &[DecisionRowReadoutVectors {
-                vectors: vec![vec![0.0; 8]; 3]
+                vectors: vec![
+                    vec![
+                        0.0;
+                        TinyClef::default()
+                            .head_layout
+                            .readout_program()
+                            .unwrap()
+                            .returned_width()
+                            .get()
+                            .try_into()
+                            .unwrap()
+                    ];
+                    3
+                ]
             }]
         ),
         Err(ClefError::SpanOutsideHiddenStates {

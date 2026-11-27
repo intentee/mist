@@ -85,6 +85,7 @@ fn selected_row_bytes(
 /// Returns the [`CudaBackendError`] of a tensor that is missing, unreadable or not decodable, of rows outside it, or of values BF16 cannot hold exactly.
 pub fn encoded_weight_upload(
     source: &WeightUploadSource,
+    region_byte_count: usize,
     located_tensors: &BTreeMap<&str, &LocatedTensor>,
 ) -> Result<Vec<u8>, CudaBackendError> {
     match source {
@@ -145,5 +146,6 @@ pub fn encoded_weight_upload(
                     })
             })
         }
+        WeightUploadSource::Zeros => Ok(vec![0; region_byte_count]),
     }
 }

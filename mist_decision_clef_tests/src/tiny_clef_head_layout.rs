@@ -1,7 +1,7 @@
 use std::num::NonZeroU16;
 
 use mist_decision_clef::clef_head_layout::ClefHeadLayout;
-use mist_dtype_f32::f32_dtype::F32Dtype;
+use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 
 #[must_use]
 pub const fn tiny_clef_head_layout() -> ClefHeadLayout {
@@ -13,6 +13,6 @@ pub const fn tiny_clef_head_layout() -> ClefHeadLayout {
         attention_head_count: NonZeroU16::MIN.saturating_add(1),
         feedforward_width: NonZeroU16::MIN.saturating_add(7),
         layer_norm_epsilon: 1e-5,
-        dtype: &F32Dtype,
+        dtype: &Bf16Dtype,
     }
 }

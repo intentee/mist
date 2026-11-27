@@ -1,10 +1,19 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
-use std::path::PathBuf;
+use std::ops::Range;
 
 use mist_affine_map::affine_map::AffineMap;
+use mist_readout_program::readout_affine::ReadoutAffine;
+use mist_readout_program::readout_bias::ReadoutBias;
+use mist_readout_program::readout_layer_norm::ReadoutLayerNorm;
+use mist_readout_program::readout_operation::ReadoutOperation;
+use mist_readout_program::readout_program::ReadoutProgram;
+use mist_readout_program::readout_step::ReadoutStep;
+use mist_readout_program::readout_tensor_rows::ReadoutTensorRows;
 use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
+use mist_safetensors_checkpoint::tensor_byte_span::TensorByteSpan;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
+use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 use mist_vector_operations::layer_norm::LayerNorm;
 
 use crate::clef_affine_parameter::ClefAffineParameter;
@@ -18,6 +27,7 @@ use crate::clef_head_tensor::ClefHeadTensor;
 use crate::evidence_routing_layer::EvidenceRoutingLayer;
 use crate::field_decoder_layer::FieldDecoderLayer;
 use crate::multi_head_attention::MultiHeadAttention;
+use crate::self_attention::SelfAttention;
 
 pub struct ClefHeadTensorValues {
     pub values: BTreeMap<String, Vec<f64>>,
@@ -25,20 +35,33 @@ pub struct ClefHeadTensorValues {
 }
 
 impl ClefHeadTensorValues {
-    pub fn read(shard_paths: &[PathBuf], layout: ClefHeadLayout) -> Result<Self, ClefError> {
-        ValidatedSafetensorsCheckpoint::read_headers_and_validate(&layout, shard_paths)
-            .and_then(|ValidatedSafetensorsCheckpoint { tensors }| {
-                tensors
-                    .into_iter()
-                    .map(|located_tensor: LocatedTensor| {
-                        located_tensor
-                            .read_values()
-                            .map(|values| (located_tensor.schema_entry.name, values))
+    pub fn read(
+        ValidatedSafetensorsCheckpoint { tensors }: &ValidatedSafetensorsCheckpoint,
+        layout: ClefHeadLayout,
+        readout_program: &ReadoutProgram,
+    ) -> Result<Self, ClefError> {
+        let device_rows = Self::device_rows(readout_program);
+
+        tensors
+            .iter()
+            .try_fold(BTreeMap::new(), |mut values, located_tensor| {
+                let name = &located_tensor.schema_entry.name;
+                let host_rows = Self::host_rows(
+                    located_tensor,
+                    device_rows.get(name).map_or(&[][..], Vec::as_slice),
+                );
+
+                if host_rows.is_empty() {
+                    Ok(values)
+                } else {
+                    Self::read_rows(located_tensor, &host_rows).map(|tensor_values| {
+                        values.insert(name.clone(), tensor_values);
+
+                        values
                     })
-                    .collect()
+                }
             })
             .map(|values| Self { values, layout })
-            .map_err(ClefError::HeadCheckpointNotLoadable)
     }
 
     pub fn evidence_routing_layer(
@@ -54,8 +77,6 @@ impl ClefHeadTensorValues {
         };
         let [query_norm_weight, query_norm_bias] =
             affine_tensors(ClefEvidenceRoutingLayerTensor::QueryNorm);
-        let [memory_norm_weight, memory_norm_bias] =
-            affine_tensors(ClefEvidenceRoutingLayerTensor::MemoryNorm);
         let [feedforward_norm_weight, feedforward_norm_bias] =
             affine_tensors(ClefEvidenceRoutingLayerTensor::FeedforwardNorm);
         let [input_weight, input_bias] =
@@ -68,8 +89,6 @@ impl ClefHeadTensorValues {
         self.take_all([
             query_norm_weight,
             query_norm_bias,
-            memory_norm_weight,
-            memory_norm_bias,
             in_weight,
             in_bias,
             out_weight,
@@ -85,8 +104,6 @@ impl ClefHeadTensorValues {
             |[
                 query_norm_weight,
                 query_norm_bias,
-                memory_norm_weight,
-                memory_norm_bias,
                 in_weight,
                 in_bias,
                 out_weight,
@@ -98,10 +115,9 @@ impl ClefHeadTensorValues {
                 output_weight,
                 output_bias,
             ]| {
-                self.attention([in_weight, in_bias, out_weight, out_bias])
+                self.cross_attention([in_weight, in_bias, out_weight, out_bias])
                     .map(|attention| EvidenceRoutingLayer {
                         query_norm: self.width_norm([query_norm_weight, query_norm_bias]),
-                        memory_norm: self.width_norm([memory_norm_weight, memory_norm_bias]),
                         attention,
                         feedforward_norm: self
                             .width_norm([feedforward_norm_weight, feedforward_norm_bias]),
@@ -191,9 +207,9 @@ impl ClefHeadTensorValues {
                 output_weight,
                 output_bias,
             ]| {
-                self.attention([self_in_weight, self_in_bias, self_out_weight, self_out_bias])
+                self.self_attention([self_in_weight, self_in_bias, self_out_weight, self_out_bias])
                     .and_then(|self_attention| {
-                        self.attention([
+                        self.cross_attention([
                             cross_in_weight,
                             cross_in_bias,
                             cross_out_weight,
@@ -276,50 +292,6 @@ impl ClefHeadTensorValues {
         [ClefAffineParameter::Weight, ClefAffineParameter::Bias]
     }
 
-    fn attention(
-        &self,
-        [in_weight, in_bias, out_weight, out_bias]: [Vec<f64>; 4],
-    ) -> Result<MultiHeadAttention, ClefError> {
-        let width = self.layout.width.get();
-        let attention_head_count = self.layout.attention_head_count;
-        let width_size = NonZeroUsize::from(self.layout.width);
-
-        if width % attention_head_count != 0 {
-            return Err(ClefError::WidthNotDivisibleByAttentionHeadCount {
-                width,
-                attention_head_count: attention_head_count.get(),
-            });
-        }
-
-        let head_width = width / attention_head_count;
-
-        Self::three_blocks(
-            &in_weight,
-            width_size.get().saturating_mul(width_size.get()),
-        )
-        .and_then(|[query_weight, key_weight, value_weight]| {
-            Self::three_blocks(&in_bias, width_size.get()).map(
-                |[query_bias, key_bias, value_bias]| {
-                    let projection = |weight, bias| AffineMap {
-                        weight,
-                        bias,
-                        input_width: width_size,
-                    };
-
-                    MultiHeadAttention {
-                        query_projection: projection(query_weight, query_bias),
-                        key_projection: projection(key_weight, key_bias),
-                        value_projection: projection(value_weight, value_bias),
-                        output_projection: projection(out_weight, out_bias),
-                        head_count: usize::from(attention_head_count.get()),
-                        head_width: usize::from(head_width),
-                        score_scale: f64::from(head_width).sqrt().recip(),
-                    }
-                },
-            )
-        })
-    }
-
     const fn attention_parameters() -> [ClefAttentionParameter; 4] {
         [
             ClefAttentionParameter::InProjectionWeight,
@@ -327,6 +299,49 @@ impl ClefHeadTensorValues {
             ClefAttentionParameter::OutProjectionWeight,
             ClefAttentionParameter::OutProjectionBias,
         ]
+    }
+
+    fn cross_attention(
+        &self,
+        [query_weight, query_bias, out_weight, out_bias]: [Vec<f64>; 4],
+    ) -> Result<MultiHeadAttention, ClefError> {
+        self.multi_head_attention(
+            self.width_projection(query_weight, query_bias),
+            self.width_projection(out_weight, out_bias),
+        )
+    }
+
+    fn device_rows(readout_program: &ReadoutProgram) -> BTreeMap<String, Vec<Range<u64>>> {
+        readout_program
+            .steps()
+            .iter()
+            .flat_map(|ReadoutStep { operation, .. }| match operation {
+                ReadoutOperation::Affine(ReadoutAffine { weight, bias, .. }) => match bias {
+                    ReadoutBias::Rows(bias) => vec![weight, bias],
+                    ReadoutBias::Zero => vec![weight],
+                },
+                ReadoutOperation::LayerNorm(ReadoutLayerNorm { weight, bias, .. }) => {
+                    vec![weight, bias]
+                }
+            })
+            .fold(
+                BTreeMap::new(),
+                |mut device_rows: BTreeMap<String, Vec<Range<u64>>>,
+                 ReadoutTensorRows {
+                     tensor_name,
+                     first_row,
+                     row_count,
+                 }| {
+                    let first_row = u64::from(*first_row);
+
+                    device_rows
+                        .entry(tensor_name.clone())
+                        .or_default()
+                        .push(first_row..first_row.saturating_add(u64::from(row_count.get())));
+
+                    device_rows
+                },
+            )
     }
 
     fn feedforward(
@@ -347,7 +362,131 @@ impl ClefHeadTensorValues {
         }
     }
 
+    fn host_rows(
+        LocatedTensor { schema_entry, .. }: &LocatedTensor,
+        device_rows: &[Range<u64>],
+    ) -> Vec<Range<u64>> {
+        let row_count = match schema_entry.shape.as_slice() {
+            [] => 1,
+            [row_count, ..] => *row_count,
+        };
+        let mut sorted_device_rows = device_rows.to_vec();
+
+        sorted_device_rows.sort_by_key(|Range { start, .. }| *start);
+
+        let mut host_rows = Vec::new();
+        let mut next_row = 0;
+
+        for Range { start, end } in sorted_device_rows {
+            if start > next_row {
+                host_rows.push(next_row..start);
+            }
+
+            next_row = next_row.max(end);
+        }
+
+        if next_row < row_count {
+            host_rows.push(next_row..row_count);
+        }
+
+        host_rows
+    }
+
+    fn multi_head_attention(
+        &self,
+        query_projection: AffineMap,
+        output_projection: AffineMap,
+    ) -> Result<MultiHeadAttention, ClefError> {
+        let width = self.layout.width.get();
+        let attention_head_count = self.layout.attention_head_count;
+
+        if width % attention_head_count != 0 {
+            return Err(ClefError::WidthNotDivisibleByAttentionHeadCount {
+                width,
+                attention_head_count: attention_head_count.get(),
+            });
+        }
+
+        let head_width = width / attention_head_count;
+
+        Ok(MultiHeadAttention {
+            query_projection,
+            output_projection,
+            head_count: usize::from(attention_head_count.get()),
+            head_width: usize::from(head_width),
+            score_scale: f64::from(head_width).sqrt().recip(),
+        })
+    }
+
+    fn read_rows(
+        located_tensor: &LocatedTensor,
+        host_rows: &[Range<u64>],
+    ) -> Result<Vec<f64>, ClefError> {
+        let TensorSchemaEntry { name, shape, dtype } = &located_tensor.schema_entry;
+        let row_element_count = shape.iter().skip(1).product::<u64>();
+        let byte_count_overflow = ClefError::HeadTensorRowsByteCountOverflow { name: name.clone() };
+        let bytes_not_decodable = ClefError::HeadTensorBytesNotDecodable { name: name.clone() };
+
+        host_rows
+            .iter()
+            .map(|Range { start, end }| {
+                start
+                    .checked_mul(row_element_count)
+                    .and_then(|start_element| dtype.checked_storage_bytes(start_element))
+                    .and_then(|start_byte| {
+                        end.checked_sub(*start)
+                            .and_then(|row_count| row_count.checked_mul(row_element_count))
+                            .and_then(|element_count| dtype.checked_storage_bytes(element_count))
+                            .map(|length| TensorByteSpan {
+                                start: start_byte,
+                                length,
+                            })
+                    })
+            })
+            .collect::<Option<Vec<TensorByteSpan>>>()
+            .ok_or(byte_count_overflow)
+            .and_then(|spans| {
+                located_tensor
+                    .read_spans(&spans)
+                    .map_err(ClefError::HeadCheckpointNotLoadable)
+            })
+            .and_then(|bytes| dtype.decode_to_f64(&bytes).ok_or(bytes_not_decodable))
+    }
+
+    fn self_attention(
+        &self,
+        [in_weight, in_bias, out_weight, out_bias]: [Vec<f64>; 4],
+    ) -> Result<SelfAttention, ClefError> {
+        let width = usize::from(self.layout.width.get());
+
+        Self::three_blocks(&in_weight, width.saturating_mul(width)).and_then(
+            |[query_weight, key_weight, value_weight]| {
+                Self::three_blocks(&in_bias, width).and_then(
+                    |[query_bias, key_bias, value_bias]| {
+                        self.multi_head_attention(
+                            self.width_projection(query_weight, query_bias),
+                            self.width_projection(out_weight, out_bias),
+                        )
+                        .map(|attention| SelfAttention {
+                            attention,
+                            key_projection: self.width_projection(key_weight, key_bias),
+                            value_projection: self.width_projection(value_weight, value_bias),
+                        })
+                    },
+                )
+            },
+        )
+    }
+
     fn width_norm(&self, parameters: [Vec<f64>; 2]) -> LayerNorm {
         self.layer_norm(parameters, self.layout.width.get())
+    }
+
+    fn width_projection(&self, weight: Vec<f64>, bias: Vec<f64>) -> AffineMap {
+        AffineMap {
+            weight,
+            bias,
+            input_width: NonZeroUsize::from(self.layout.width),
+        }
     }
 }

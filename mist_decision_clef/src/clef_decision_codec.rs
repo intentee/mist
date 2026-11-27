@@ -1,5 +1,4 @@
 use std::iter;
-use std::path::PathBuf;
 
 use mist_decision::choice_option::ChoiceOption;
 use mist_decision::decision_codec::DecisionCodec;
@@ -14,6 +13,7 @@ use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_decision_rows::whole_decision_row::WholeDecisionRow;
 use mist_decision_rows::whole_decision_row_readout::WholeDecisionRowReadout;
+use mist_readout_program::readout_program::ReadoutProgram;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
@@ -62,17 +62,20 @@ impl ClefDecisionCodec {
 
     /// # Errors
     ///
-    /// Returns the [`ClefError`] of a tokenizer that lacks a chat marker or cannot encode a constant text of the prompt, or of a joint head or output embeddings that cannot be read from the checkpoint files.
+    /// Returns the [`ClefError`] of a tokenizer that lacks a chat marker or cannot encode a constant text of the prompt, or of a joint head or output embeddings that cannot be read from their validated checkpoints.
     pub fn read(
         variant: &dyn ClefModelVariant,
         backbone_checkpoint: &ValidatedSafetensorsCheckpoint,
-        head_shard_paths: &[PathBuf],
+        head_checkpoint: &ValidatedSafetensorsCheckpoint,
+        readout_program: &ReadoutProgram,
         tokenizer: ModelTokenizer,
     ) -> Result<Self, ClefError> {
-        ClefJointHead::read(head_shard_paths, *variant.head_layout()).and_then(|head| {
-            ClefOutputEmbeddings::read(variant.backbone_architecture(), backbone_checkpoint)
-                .and_then(|output_embeddings| Self::new(tokenizer, head, output_embeddings))
-        })
+        ClefJointHead::read(head_checkpoint, *variant.head_layout(), readout_program).and_then(
+            |head| {
+                ClefOutputEmbeddings::read(variant.backbone_architecture(), backbone_checkpoint)
+                    .and_then(|output_embeddings| Self::new(tokenizer, head, output_embeddings))
+            },
+        )
     }
 
     fn option_pieces(

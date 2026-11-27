@@ -13,11 +13,13 @@ use mist_reference_transformer::reference_transformer::ReferenceTransformer;
 
 use crate::kv_cell_location::KvCellLocation;
 use crate::reference_backend_error::ReferenceBackendError;
+use crate::reference_hidden_state_readout::ReferenceHiddenStateReadout;
 use crate::reference_page::ReferencePage;
 
 #[derive(Debug)]
 pub struct ReferenceBackend {
     transformer: ReferenceTransformer,
+    hidden_state_readout: ReferenceHiddenStateReadout,
     profile: BackendProfile,
     state_slot_token_ids: BTreeMap<u32, Vec<u32>>,
     pages: BTreeMap<u32, ReferencePage>,
@@ -39,6 +41,7 @@ impl ReferenceBackend {
                 u32::try_from(profile.state_slot_count)
                     .map(|state_slot_count| Self {
                         transformer,
+                        hidden_state_readout: ReferenceHiddenStateReadout::FinalHiddenStates,
                         profile,
                         state_slot_token_ids: (0..state_slot_count)
                             .map(|state_slot| (state_slot, Vec::new()))
@@ -49,6 +52,17 @@ impl ReferenceBackend {
                     })
                     .map_err(ReferenceBackendError::StateSlotCountExceedsU32)
             })
+    }
+
+    #[must_use]
+    pub fn with_hidden_state_readout(
+        self,
+        hidden_state_readout: ReferenceHiddenStateReadout,
+    ) -> Self {
+        Self {
+            hidden_state_readout,
+            ..self
+        }
     }
 
     #[must_use]
@@ -258,12 +272,22 @@ impl ReferenceBackend {
                     usize::try_from(new_token_offset)
                         .map_err(ReferenceBackendError::PositionExceedsUsize)
                         .and_then(|row_index| {
-                            new_final_hidden_states.get(row_index).cloned().ok_or(
+                            new_final_hidden_states.get(row_index).ok_or(
                                 ReferenceBackendError::NewTokenOffsetOutsideNewTokens {
                                     new_token_offset,
                                     new_token_count: new_token_ids.len(),
                                 },
                             )
+                        })
+                        .and_then(|final_hidden_state| match &self.hidden_state_readout {
+                            ReferenceHiddenStateReadout::FinalHiddenStates => {
+                                Ok(final_hidden_state.clone())
+                            }
+                            ReferenceHiddenStateReadout::Program(readout_program) => {
+                                readout_program
+                                    .execute(final_hidden_state)
+                                    .map_err(ReferenceBackendError::ReadoutProgramNotExecuted)
+                            }
                         })
                 })
                 .collect(),

@@ -1,7 +1,9 @@
 use std::slice;
 
+use mist_backend_reference::reference_hidden_state_readout::ReferenceHiddenStateReadout;
 use mist_decision_clef::clef_decision_codec::ClefDecisionCodec;
 use mist_engine_driver_tests::tiny_engine_driver_parts::TinyEngineDriverParts;
+use mist_readout_program_reference::reference_readout_program::ReferenceReadoutProgram;
 use mist_reference_model_qwen3_5::qwen3_5_reference_model::Qwen3_5ReferenceModel;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_serving_capacity_plan_tests::tiny_byte_level_capacity_plan::tiny_byte_level_capacity_plan;
@@ -32,12 +34,28 @@ pub fn tiny_clef_decision_engine() -> Result<TinyDecisionEngine<ClefDecisionCode
         backbone_shard_paths,
     )
     .map_err(TinyClefError::BackboneNotValidated)?;
+    let head_checkpoint = ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+        &tiny_clef.head_layout,
+        slice::from_ref(&head_shard.path),
+    )
+    .map_err(TinyClefError::HeadNotValidated)?;
+    let readout_program = tiny_clef
+        .head_layout
+        .readout_program()
+        .map_err(TinyClefError::Clef)?;
+    let reference_readout_program =
+        ReferenceReadoutProgram::read(&readout_program, &head_checkpoint)
+            .map_err(TinyClefError::ReadoutProgramNotReadable)?;
 
     Ok(TinyDecisionEngine {
         engine: TinyEngineDriverParts::for_byte_level_transformer(
             transformer,
             tiny_byte_level_capacity_plan(),
         )
+        .map(|engine_driver_parts| TinyEngineDriverParts {
+            hidden_state_readout: ReferenceHiddenStateReadout::Program(reference_readout_program),
+            ..engine_driver_parts
+        })
         .and_then(TinyEngineDriverParts::into_engine)
         .map_err(TinyClefError::EngineNotBuildable)?,
         decision_codec: TokenizerJson::read(&tiny_byte_level_tokenizer_path())
@@ -49,7 +67,8 @@ pub fn tiny_clef_decision_engine() -> Result<TinyDecisionEngine<ClefDecisionCode
                 ClefDecisionCodec::read(
                     &tiny_clef,
                     &backbone_checkpoint,
-                    slice::from_ref(&head_shard.path),
+                    &head_checkpoint,
+                    &readout_program,
                     tokenizer,
                 )
                 .map_err(TinyClefError::Clef)
