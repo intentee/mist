@@ -23,7 +23,6 @@ use crate::sequence_segment::SequenceSegment;
 pub struct PlannedSequence<'step> {
     pub scheduled: &'step ScheduledSequence,
     pub state_slot: &'step CudaStateSlot,
-    pub kv_page_table: &'step [u32],
     pub initial_saves: Vec<&'step RecurrentStateSnapshotSave>,
     pub segments: Vec<SequenceSegment<'step>>,
     pub readout_requests: Vec<ReadoutRequest>,
@@ -38,7 +37,7 @@ impl<'step> PlannedSequence<'step> {
         cache_capacity: CudaCacheCapacity,
         max_kv_pages_per_sequence: usize,
         CudaStateSlotRegions { state_slots, .. }: &'step CudaStateSlotRegions,
-        resident_kv_page_tables: &'step BTreeMap<u32, Vec<u32>>,
+        resident_kv_page_table_lengths: &'step BTreeMap<u32, usize>,
     ) -> Result<Self, CudaBackendError> {
         let state_slot_index = scheduled.state_slot;
         let state_slot_count = cache_capacity.state_slots.get();
@@ -52,25 +51,30 @@ impl<'step> PlannedSequence<'step> {
             .and_then(|state_slot| {
                 match &scheduled.kv_page_table_source {
                     KvPageTableSource::Assigned { kv_pages } => {
-                        Self::checked_assigned_kv_page_table(
+                        Self::checked_assigned_kv_page_table_length(
                             state_slot_index,
                             kv_pages,
                             cache_capacity,
                             max_kv_pages_per_sequence,
                         )
                     }
-                    KvPageTableSource::Resident => resident_kv_page_tables
+                    KvPageTableSource::Resident => resident_kv_page_table_lengths
                         .get(&state_slot_index)
-                        .map(Vec::as_slice)
+                        .copied()
                         .ok_or(CudaBackendError::KvPageTableNotResident {
                             state_slot: state_slot_index,
                         }),
                 }
-                .and_then(|kv_page_table| {
+                .and_then(|kv_page_table_length| {
                     u32::try_from(scheduled.new_token_ids.len())
                         .map_err(CudaBackendError::NewTokenCountExceedsU32)
                         .and_then(|new_token_count| {
-                            Self::planned(scheduled, state_slot, kv_page_table, new_token_count)
+                            Self::planned(
+                                scheduled,
+                                state_slot,
+                                kv_page_table_length,
+                                new_token_count,
+                            )
                         })
                 })
             })
@@ -79,29 +83,41 @@ impl<'step> PlannedSequence<'step> {
     fn planned(
         scheduled: &'step ScheduledSequence,
         state_slot: &'step CudaStateSlot,
-        kv_page_table: &'step [u32],
+        kv_page_table_length: usize,
         new_token_count: u32,
     ) -> Result<Self, CudaBackendError> {
-        Self::tokens(scheduled, kv_page_table).and_then(|tokens| {
-            Self::readout_requests(scheduled, new_token_count).and_then(|readout_requests| {
-                Self::segments(scheduled, new_token_count, tokens).map(
-                    |SegmentedSequence {
-                         initial_saves,
-                         segments,
-                     }| Self {
-                        scheduled,
-                        state_slot,
-                        kv_page_table,
-                        initial_saves,
-                        segments,
-                        readout_requests,
-                    },
-                )
+        Self::tokens(scheduled)
+            .and_then(|tokens| {
+                tokens
+                    .last()
+                    .map_or(Ok(()), |&SegmentToken { position, .. }| {
+                        Self::ensure_position_within_kv_page_table(
+                            scheduled.state_slot,
+                            kv_page_table_length,
+                            position,
+                        )
+                    })
+                    .map(|()| tokens)
             })
-        })
+            .and_then(|tokens| {
+                Self::readout_requests(scheduled, new_token_count).and_then(|readout_requests| {
+                    Self::segments(scheduled, new_token_count, tokens).map(
+                        |SegmentedSequence {
+                             initial_saves,
+                             segments,
+                         }| Self {
+                            scheduled,
+                            state_slot,
+                            initial_saves,
+                            segments,
+                            readout_requests,
+                        },
+                    )
+                })
+            })
     }
 
-    fn checked_assigned_kv_page_table(
+    fn checked_assigned_kv_page_table_length(
         state_slot: u32,
         kv_pages: &[u32],
         CudaCacheCapacity {
@@ -109,7 +125,7 @@ impl<'step> PlannedSequence<'step> {
             ..
         }: CudaCacheCapacity,
         max_kv_pages_per_sequence: usize,
-    ) -> Result<&[u32], CudaBackendError> {
+    ) -> Result<usize, CudaBackendError> {
         let kv_page_count = kv_page_count.get();
 
         if kv_pages.len() > max_kv_pages_per_sequence {
@@ -125,12 +141,30 @@ impl<'step> PlannedSequence<'step> {
         kv_pages
             .iter()
             .find(|&&kv_page| kv_page >= kv_page_count)
-            .map_or(Ok(kv_pages), |&kv_page| {
+            .map_or(Ok(kv_pages.len()), |&kv_page| {
                 Err(CudaBackendError::KvPageOutsideCache {
                     state_slot,
                     kv_page,
                     kv_page_count,
                 })
+            })
+    }
+
+    fn ensure_position_within_kv_page_table(
+        state_slot: u32,
+        kv_page_table_length: usize,
+        position: u32,
+    ) -> Result<(), CudaBackendError> {
+        usize::try_from(position / TOKENS_PER_KV_PAGE)
+            .map_err(CudaBackendError::PageTableIndexExceedsUsize)
+            .and_then(|page_table_index| {
+                (page_table_index < kv_page_table_length)
+                    .then_some(())
+                    .ok_or(CudaBackendError::KvPageTableTooShort {
+                        state_slot,
+                        kv_page_table_length,
+                        position,
+                    })
             })
     }
 
@@ -265,7 +299,6 @@ impl<'step> PlannedSequence<'step> {
             new_token_ids,
             ..
         }: &ScheduledSequence,
-        kv_page_table: &[u32],
     ) -> Result<Vec<SegmentToken>, CudaBackendError> {
         new_token_ids
             .iter()
@@ -277,32 +310,10 @@ impl<'step> PlannedSequence<'step> {
                         state_slot: *state_slot,
                         first_new_token_position: *first_new_token_position,
                     })
-                    .and_then(|position| {
-                        usize::try_from(position / TOKENS_PER_KV_PAGE)
-                            .map_err(CudaBackendError::PageTableIndexExceedsUsize)
-                            .and_then(|page_table_index| {
-                                kv_page_table.get(page_table_index).ok_or(
-                                    CudaBackendError::KvPageTableTooShort {
-                                        state_slot: *state_slot,
-                                        kv_page_table_length: kv_page_table.len(),
-                                        position,
-                                    },
-                                )
-                            })
-                            .and_then(|&kv_page| {
-                                kv_page
-                                    .checked_mul(TOKENS_PER_KV_PAGE.get())
-                                    .and_then(|page_start| {
-                                        page_start.checked_add(position % TOKENS_PER_KV_PAGE)
-                                    })
-                                    .ok_or(CudaBackendError::KeyValueSlotExceedsU32 { kv_page })
-                            })
-                            .map(|key_value_slot| SegmentToken {
-                                new_token_offset,
-                                token_id,
-                                position,
-                                key_value_slot,
-                            })
+                    .map(|position| SegmentToken {
+                        new_token_offset,
+                        token_id,
+                        position,
                     })
             })
             .collect()

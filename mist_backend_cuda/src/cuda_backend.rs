@@ -60,7 +60,7 @@ pub struct CudaBackend {
     profile: BackendProfile,
     readout_row_sizes: CudaReadoutRowSizes,
     state_slot_regions: CudaStateSlotRegions,
-    resident_kv_page_tables: BTreeMap<u32, Vec<u32>>,
+    resident_kv_page_table_lengths: BTreeMap<u32, usize>,
     round_launches: CudaRoundLaunches,
 }
 
@@ -138,7 +138,7 @@ impl CudaBackend {
                                                     },
                                                     readout_row_sizes,
                                                     state_slot_regions,
-                                                    resident_kv_page_tables: BTreeMap::new(),
+                                                    resident_kv_page_table_lengths: BTreeMap::new(),
                                                     round_launches,
                                                 },
                                             )
@@ -328,8 +328,8 @@ impl CudaBackend {
         } in sequences
         {
             if let KvPageTableSource::Assigned { kv_pages } = kv_page_table_source {
-                self.resident_kv_page_tables
-                    .insert(*state_slot, kv_pages.clone());
+                self.resident_kv_page_table_lengths
+                    .insert(*state_slot, kv_pages.len());
             }
         }
     }
@@ -702,12 +702,6 @@ impl CudaBackend {
             .and_then(|()| write(&regions.token_positions, &metadata.token_positions))
             .and_then(|()| {
                 write(
-                    &regions.token_key_value_slots,
-                    &metadata.token_key_value_slots,
-                )
-            })
-            .and_then(|()| {
-                write(
                     &regions.token_page_table_offsets,
                     &metadata.token_page_table_offsets,
                 )
@@ -801,7 +795,7 @@ impl Backend for CudaBackend {
             &self.host_step_capacity,
             self.cache_capacity,
             &self.state_slot_regions,
-            &self.resident_kv_page_tables,
+            &self.resident_kv_page_table_lengths,
         )
         .and_then(|plan| self.execute(&plan))
         .inspect(|_| self.make_assigned_kv_page_tables_resident(step))

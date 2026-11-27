@@ -1,8 +1,12 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
+use crate::buffer_requirement::BufferRequirement;
 use crate::count_expression::CountExpression;
+use crate::cuda_kernels_error::CudaKernelsError;
+use crate::kernel_buffer_argument::KernelBufferArgument;
 
 #[derive(Clone, Copy, Debug)]
 pub struct TokenKeyRanges<TCount = NonZeroU32> {
@@ -28,5 +32,49 @@ impl<TCount: CountExpression> TokenKeyRanges<TCount> {
             token_page_table_offsets,
             token_positions,
         }
+    }
+}
+
+impl TokenKeyRanges {
+    pub(crate) fn ensure_buffers(
+        &self,
+        token_count: NonZeroU32,
+        page_table_argument: KernelBufferArgument,
+        token_page_table_offsets_argument: KernelBufferArgument,
+        token_positions_argument: KernelBufferArgument,
+    ) -> Result<(), CudaKernelsError> {
+        let &Self {
+            page_table,
+            page_table_entry_count,
+            token_page_table_offsets,
+            token_positions,
+        } = self;
+        let token_byte_count = checked_region_byte_count(&[token_count.get()], size_of::<u32>());
+
+        BufferRequirement {
+            argument: page_table_argument,
+            allocation: page_table,
+            required_byte_count: checked_region_byte_count(
+                &[page_table_entry_count.get()],
+                size_of::<u32>(),
+            ),
+        }
+        .ensure_satisfied()
+        .and_then(|()| {
+            BufferRequirement {
+                argument: token_page_table_offsets_argument,
+                allocation: token_page_table_offsets,
+                required_byte_count: token_byte_count,
+            }
+            .ensure_satisfied()
+        })
+        .and_then(|()| {
+            BufferRequirement {
+                argument: token_positions_argument,
+                allocation: token_positions,
+                required_byte_count: token_byte_count,
+            }
+            .ensure_satisfied()
+        })
     }
 }

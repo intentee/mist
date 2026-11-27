@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::key_value_slots::KeyValueSlots;
+use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
 use mist_cuda_kernels::write_key_value_slots::WriteKeyValueSlots;
 
 #[test]
@@ -11,10 +12,17 @@ fn written_key_value_slots_hold_the_new_tokens() {
     let device = kernels.device();
     let new_keys: Vec<u8> = (1_u16..=8).flat_map(u16::to_le_bytes).collect();
     let new_values: Vec<u8> = (101_u16..=108).flat_map(u16::to_le_bytes).collect();
-    let token_slots: Vec<u8> = [3_u32, 0].into_iter().flat_map(u32::to_le_bytes).collect();
+    let page_table: Vec<u8> = [1_u32, 0].into_iter().flat_map(u32::to_le_bytes).collect();
+    let token_page_table_offsets: Vec<u8> =
+        [0_u32, 0].into_iter().flat_map(u32::to_le_bytes).collect();
+    let token_positions: Vec<u8> = [1_u32, 2].into_iter().flat_map(u32::to_le_bytes).collect();
     let new_keys_allocation = device.allocate_memory(new_keys.len()).unwrap();
     let new_values_allocation = device.allocate_memory(new_values.len()).unwrap();
-    let token_slots_allocation = device.allocate_memory(token_slots.len()).unwrap();
+    let page_table_allocation = device.allocate_memory(page_table.len()).unwrap();
+    let token_page_table_offsets_allocation = device
+        .allocate_memory(token_page_table_offsets.len())
+        .unwrap();
+    let token_positions_allocation = device.allocate_memory(token_positions.len()).unwrap();
     let key_slots_allocation = device.allocate_memory(32).unwrap();
     let value_slots_allocation = device.allocate_memory(32).unwrap();
     let mut slots = [0_u8; 64];
@@ -26,7 +34,17 @@ fn written_key_value_slots_hold_the_new_tokens() {
         .copy_to_device(&new_values_allocation, 0, &new_values)
         .unwrap();
     device
-        .copy_to_device(&token_slots_allocation, 0, &token_slots)
+        .copy_to_device(&page_table_allocation, 0, &page_table)
+        .unwrap();
+    device
+        .copy_to_device(
+            &token_page_table_offsets_allocation,
+            0,
+            &token_page_table_offsets,
+        )
+        .unwrap();
+    device
+        .copy_to_device(&token_positions_allocation, 0, &token_positions)
         .unwrap();
     device
         .copy_to_device(&key_slots_allocation, 0, &[0; 32])
@@ -38,7 +56,6 @@ fn written_key_value_slots_hold_the_new_tokens() {
         .write_key_value_slots(WriteKeyValueSlots {
             new_keys: *new_keys_allocation,
             new_values: *new_values_allocation,
-            token_slots: *token_slots_allocation,
             token_count: NonZeroU32::new(2).unwrap(),
             key_value_slots: KeyValueSlots {
                 key_slots: *key_slots_allocation,
@@ -47,6 +64,12 @@ fn written_key_value_slots_hold_the_new_tokens() {
                 tokens_per_page: NonZeroU32::new(2).unwrap(),
                 key_value_head_count: NonZeroU32::new(2).unwrap(),
                 head_dimension: NonZeroU32::new(2).unwrap(),
+            },
+            token_key_ranges: TokenKeyRanges {
+                page_table: *page_table_allocation,
+                page_table_entry_count: NonZeroU32::new(2).unwrap(),
+                token_page_table_offsets: *token_page_table_offsets_allocation,
+                token_positions: *token_positions_allocation,
             },
         })
         .unwrap();

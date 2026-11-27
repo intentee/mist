@@ -1080,12 +1080,21 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             head_dimension: *head_dimension,
         };
 
+        let token_key_ranges = TokenKeyRanges {
+            page_table: self.memory.workspace.kv_page_tables,
+            page_table_entry_count: ForwardPassCountExpression::Fixed(
+                self.kv_page_table_entry_count,
+            ),
+            token_page_table_offsets: metadata.token_page_table_offsets,
+            token_positions: metadata.token_positions,
+        };
+
         self.push_launch(KernelLaunch::WriteKeyValueSlots(WriteKeyValueSlots {
             new_keys: attention.normalized_keys,
             new_values: attention.values,
-            token_slots: metadata.token_key_value_slots,
             token_count: ROUND_TOKENS,
             key_value_slots,
+            token_key_ranges,
         }))
         .and_then(|()| {
             self.push_launch(KernelLaunch::AttendHeads(AttendHeads {
@@ -1093,14 +1102,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 query_head_count: *query_head_count,
                 token_count: ROUND_TOKENS,
                 key_value_slots,
-                token_key_ranges: TokenKeyRanges {
-                    page_table: self.memory.workspace.kv_page_tables,
-                    page_table_entry_count: ForwardPassCountExpression::Fixed(
-                        self.kv_page_table_entry_count,
-                    ),
-                    token_page_table_offsets: metadata.token_page_table_offsets,
-                    token_positions: metadata.token_positions,
-                },
+                token_key_ranges,
                 scale: *score_scale,
                 output: attention.attended,
             }))

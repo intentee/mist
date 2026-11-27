@@ -24,7 +24,6 @@ impl RoundBatchBuilder {
             metadata: RoundMetadata {
                 token_ids: Vec::new(),
                 token_positions: Vec::new(),
-                token_key_value_slots: Vec::new(),
                 token_page_table_offsets: Vec::new(),
                 readout_row_indices: Vec::new(),
                 sequence_token_starts: Vec::new(),
@@ -71,15 +70,11 @@ impl RoundBatchBuilder {
         }: &RoundSegment<'_, '_>,
     ) {
         for &SegmentToken {
-            token_id,
-            position,
-            key_value_slot,
-            ..
+            token_id, position, ..
         } in tokens
         {
             self.metadata.token_ids.push(token_id);
             self.metadata.token_positions.push(position);
-            self.metadata.token_key_value_slots.push(key_value_slot);
             self.metadata
                 .token_page_table_offsets
                 .push(*kv_page_table_offset);

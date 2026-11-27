@@ -336,7 +336,6 @@ impl MemoryLayoutBuilder {
             metadata: CudaStepMetadataRegions {
                 token_ids: self.u32_elements(tokens),
                 token_positions: self.u32_elements(tokens),
-                token_key_value_slots: self.u32_elements(tokens),
                 token_page_table_offsets: self.u32_elements(tokens),
                 readout_row_indices: self.u32_elements(tokens),
                 sequence_token_starts: self.u32_elements(batch_row_capacity.get()),

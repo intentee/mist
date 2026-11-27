@@ -902,28 +902,36 @@ impl CudaKernels {
         WriteKeyValueSlots {
             new_keys,
             new_values,
-            token_slots,
             token_count,
             key_value_slots:
                 KeyValueSlots {
                     key_slots,
                     value_slots,
                     slot_count,
+                    tokens_per_page,
                     key_value_head_count,
                     head_dimension,
-                    ..
+                },
+            token_key_ranges:
+                TokenKeyRanges {
+                    page_table,
+                    page_table_entry_count,
+                    token_page_table_offsets,
+                    token_positions,
                 },
         }: WriteKeyValueSlots,
     ) -> Result<(), CudaKernelsError> {
-        let token_count = token_count.get();
-        let slot_count = slot_count.get();
         let slot_element_count = key_value_head_count
             .get()
             .saturating_mul(head_dimension.get());
         let mut new_keys_pointer = new_keys.device_pointer;
         let mut new_values_pointer = new_values.device_pointer;
-        let mut token_slots_pointer = token_slots.device_pointer;
-        let mut slot_count_argument = slot_count;
+        let mut page_table_pointer = page_table.device_pointer;
+        let mut page_table_entry_count_argument = page_table_entry_count.get();
+        let mut token_page_table_offsets_pointer = token_page_table_offsets.device_pointer;
+        let mut token_positions_pointer = token_positions.device_pointer;
+        let mut tokens_per_page_argument = tokens_per_page.get();
+        let mut slot_count_argument = slot_count.get();
         let mut slot_element_count_argument = slot_element_count;
         let mut key_slots_pointer = key_slots.device_pointer;
         let mut value_slots_pointer = value_slots.device_pointer;
@@ -931,14 +939,18 @@ impl CudaKernels {
         self.launch(
             CudaKernel::WriteKeyValueSlots,
             LaunchShape {
-                block_count_x: token_count,
+                block_count_x: token_count.get(),
                 block_count_y: 1,
                 threads_per_block: slot_element_count.min(MAX_THREADS_PER_BLOCK),
             },
             &mut [
                 (&raw mut new_keys_pointer).cast(),
                 (&raw mut new_values_pointer).cast(),
-                (&raw mut token_slots_pointer).cast(),
+                (&raw mut page_table_pointer).cast(),
+                (&raw mut page_table_entry_count_argument).cast(),
+                (&raw mut token_page_table_offsets_pointer).cast(),
+                (&raw mut token_positions_pointer).cast(),
+                (&raw mut tokens_per_page_argument).cast(),
                 (&raw mut slot_count_argument).cast(),
                 (&raw mut slot_element_count_argument).cast(),
                 (&raw mut key_slots_pointer).cast(),

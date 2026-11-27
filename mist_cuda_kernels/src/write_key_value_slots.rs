@@ -8,14 +8,15 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::key_value_slots::KeyValueSlots;
+use crate::token_key_ranges::TokenKeyRanges;
 
 #[derive(Clone, Copy, Debug)]
 pub struct WriteKeyValueSlots<TCount = NonZeroU32> {
     pub new_keys: CudaDeviceRegion,
     pub new_values: CudaDeviceRegion,
-    pub token_slots: CudaDeviceRegion,
     pub token_count: TCount,
     pub key_value_slots: KeyValueSlots,
+    pub token_key_ranges: TokenKeyRanges<TCount>,
 }
 
 impl<TCount: CountExpression> WriteKeyValueSlots<TCount> {
@@ -24,17 +25,17 @@ impl<TCount: CountExpression> WriteKeyValueSlots<TCount> {
         let Self {
             new_keys,
             new_values,
-            token_slots,
             token_count,
             key_value_slots,
+            token_key_ranges,
         } = self;
 
         WriteKeyValueSlots {
             new_keys,
             new_values,
-            token_slots,
             token_count: token_count.resolve(counts),
             key_value_slots,
+            token_key_ranges: token_key_ranges.resolve(counts),
         }
     }
 }
@@ -44,7 +45,6 @@ impl WriteKeyValueSlots {
         let &Self {
             new_keys,
             new_values,
-            token_slots,
             token_count,
             key_value_slots:
                 KeyValueSlots {
@@ -55,17 +55,16 @@ impl WriteKeyValueSlots {
                     head_dimension,
                     ..
                 },
+            token_key_ranges,
         } = self;
 
-        let token_count = token_count.get();
-        let slot_count = slot_count.get();
         let slot_element_count = key_value_head_count
             .get()
             .saturating_mul(head_dimension.get());
         let new_byte_count =
-            checked_region_byte_count(&[token_count, slot_element_count], size_of::<u16>());
+            checked_region_byte_count(&[token_count.get(), slot_element_count], size_of::<u16>());
         let slot_byte_count =
-            checked_region_byte_count(&[slot_count, slot_element_count], size_of::<u16>());
+            checked_region_byte_count(&[slot_count.get(), slot_element_count], size_of::<u16>());
 
         BufferRequirement {
             argument: KernelBufferArgument::WriteKeyValueSlotsNewKeys,
@@ -82,12 +81,12 @@ impl WriteKeyValueSlots {
             .ensure_satisfied()
         })
         .and_then(|()| {
-            BufferRequirement {
-                argument: KernelBufferArgument::WriteKeyValueSlotsTokenSlots,
-                allocation: token_slots,
-                required_byte_count: checked_region_byte_count(&[token_count], size_of::<u32>()),
-            }
-            .ensure_satisfied()
+            token_key_ranges.ensure_buffers(
+                token_count,
+                KernelBufferArgument::WriteKeyValueSlotsPageTable,
+                KernelBufferArgument::WriteKeyValueSlotsTokenPageTableOffsets,
+                KernelBufferArgument::WriteKeyValueSlotsTokenPositions,
+            )
         })
         .and_then(|()| {
             BufferRequirement {

@@ -107,8 +107,6 @@ pub enum CudaBackendError {
     KvPageTableRegionNotCarved(#[source] CudaDeviceRegionError),
     #[error("an assigned KV page table cannot be written to the device")]
     KvPageTableNotWritten(#[source] CudaDriverError),
-    #[error("the KV slot of page {kv_page} does not fit 32 bits")]
-    KeyValueSlotExceedsU32 { kv_page: u32 },
     #[error(
         "the {max_kv_pages_per_sequence} KV pages of one sequence times {batch_row_capacity} batch rows do not fit 32 bits"
     )]

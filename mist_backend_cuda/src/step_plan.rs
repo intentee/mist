@@ -28,7 +28,7 @@ impl<'step> StepPlan<'step> {
         }: &HostStepCapacity,
         cache_capacity: CudaCacheCapacity,
         state_slot_regions: &'step CudaStateSlotRegions,
-        resident_kv_page_tables: &'step BTreeMap<u32, Vec<u32>>,
+        resident_kv_page_table_lengths: &'step BTreeMap<u32, usize>,
     ) -> Result<Self, CudaBackendError> {
         let token_count = sequences
             .iter()
@@ -69,7 +69,7 @@ impl<'step> StepPlan<'step> {
                             cache_capacity,
                             max_kv_pages_per_sequence,
                             state_slot_regions,
-                            resident_kv_page_tables,
+                            resident_kv_page_table_lengths,
                         )
                     })
                     .collect::<Result<Vec<PlannedSequence<'step>>, CudaBackendError>>()

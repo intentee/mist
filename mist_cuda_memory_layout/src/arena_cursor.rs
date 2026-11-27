@@ -37,6 +37,13 @@ impl ArenaCursor {
         })
     }
 
+    /// # Errors
+    ///
+    /// Returns the first [`CudaMemoryLayoutError`] met while laying out regions.
+    pub fn end_device_pointer(self) -> Result<u64, CudaMemoryLayoutError> {
+        self.next_device_pointer
+    }
+
     pub fn nonzero_or_reject(
         &mut self,
         value: Option<NonZeroU32>,
@@ -47,13 +54,6 @@ impl ArenaCursor {
 
             NonZeroU32::MIN
         })
-    }
-
-    /// # Errors
-    ///
-    /// Returns the first [`CudaMemoryLayoutError`] met while laying out regions.
-    pub fn end_device_pointer(self) -> Result<u64, CudaMemoryLayoutError> {
-        self.next_device_pointer
     }
 
     pub fn placed_array(

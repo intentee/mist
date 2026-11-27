@@ -2,6 +2,7 @@
 
 #include <cuda_bf16.h>
 
+#include "key_value_slot.cuh"
 #include "reductions.cuh"
 
 extern "C" __global__ void attend_heads(
@@ -35,21 +36,13 @@ extern "C" __global__ void attend_heads(
     double accumulated = 0.0;
 
     for (std::uint32_t key_position = 0; key_position <= position; ++key_position) {
-        const std::uint64_t page_table_entry =
-            static_cast<std::uint64_t>(page_table_offset) + key_position / tokens_per_page;
-
-        if (page_table_entry >= page_table_entry_count) {
-            __trap();
-        }
-
-        const std::uint64_t slot =
-            static_cast<std::uint64_t>(page_table[page_table_entry]) * tokens_per_page +
-            key_position % tokens_per_page;
-
-        if (slot >= slot_count) {
-            __trap();
-        }
-
+        const std::uint64_t slot = mist::key_value_slot(
+            page_table,
+            page_table_entry_count,
+            page_table_offset,
+            key_position,
+            tokens_per_page,
+            slot_count);
         const std::uint64_t key_value_element =
             (slot * key_value_head_count + key_value_head) * head_dimension + threadIdx.x;
         const double score = __dmul_rn(

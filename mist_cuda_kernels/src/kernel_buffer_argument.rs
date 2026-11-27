@@ -82,6 +82,8 @@ pub enum KernelBufferArgument {
     WriteKeyValueSlotsKeySlots,
     WriteKeyValueSlotsNewKeys,
     WriteKeyValueSlotsNewValues,
-    WriteKeyValueSlotsTokenSlots,
+    WriteKeyValueSlotsPageTable,
+    WriteKeyValueSlotsTokenPageTableOffsets,
+    WriteKeyValueSlotsTokenPositions,
     WriteKeyValueSlotsValueSlots,
 }

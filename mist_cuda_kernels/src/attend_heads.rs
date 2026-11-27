@@ -68,13 +68,7 @@ impl AttendHeads {
                     head_dimension,
                     ..
                 },
-            token_key_ranges:
-                TokenKeyRanges {
-                    page_table,
-                    page_table_entry_count,
-                    token_page_table_offsets,
-                    token_positions,
-                },
+            token_key_ranges,
             output,
             ..
         } = self;
@@ -95,7 +89,6 @@ impl AttendHeads {
             ],
             size_of::<u16>(),
         );
-        let token_byte_count = checked_region_byte_count(&[token_count.get()], size_of::<u32>());
 
         BufferRequirement {
             argument: KernelBufferArgument::AttendHeadsQueries,
@@ -128,31 +121,12 @@ impl AttendHeads {
             .ensure_satisfied()
         })
         .and_then(|()| {
-            BufferRequirement {
-                argument: KernelBufferArgument::AttendHeadsPageTable,
-                allocation: page_table,
-                required_byte_count: checked_region_byte_count(
-                    &[page_table_entry_count.get()],
-                    size_of::<u32>(),
-                ),
-            }
-            .ensure_satisfied()
-        })
-        .and_then(|()| {
-            BufferRequirement {
-                argument: KernelBufferArgument::AttendHeadsTokenPageTableOffsets,
-                allocation: token_page_table_offsets,
-                required_byte_count: token_byte_count,
-            }
-            .ensure_satisfied()
-        })
-        .and_then(|()| {
-            BufferRequirement {
-                argument: KernelBufferArgument::AttendHeadsTokenPositions,
-                allocation: token_positions,
-                required_byte_count: token_byte_count,
-            }
-            .ensure_satisfied()
+            token_key_ranges.ensure_buffers(
+                token_count,
+                KernelBufferArgument::AttendHeadsPageTable,
+                KernelBufferArgument::AttendHeadsTokenPageTableOffsets,
+                KernelBufferArgument::AttendHeadsTokenPositions,
+            )
         })
     }
 
