@@ -9,7 +9,7 @@ fn write_past_the_allocation_is_rejected() {
 
     assert!(matches!(
         device.copy_to_device(&allocation, 6, &[0; 4]),
-        Err(CudaDriverError::CopyToDeviceRangeOutsideRegion(
+        Err(CudaDriverError::CopyToDeviceRangeNotCarved(
             CudaDeviceRegionError::SubRegionOutsideRegion {
                 byte_offset: 6,
                 byte_count: 4,

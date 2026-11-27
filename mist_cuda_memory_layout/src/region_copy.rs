@@ -117,11 +117,11 @@ mod tests {
     }
 
     #[test]
-    fn remainder_past_the_device_address_space_is_rejected() {
+    fn fragment_remainder_whose_address_exceeds_u64_is_rejected() {
         assert_eq!(
             RegionCopy::pairing(&[region(u64::MAX, 2)], &[region(0, 1), region(10, 1)]),
             Err(CudaMemoryLayoutError::RegionCopyRemainderNotCarved(
-                CudaDeviceRegionError::SubRegionPastDeviceAddressSpace {
+                CudaDeviceRegionError::SubRegionAddressExceedsU64 {
                     device_pointer: u64::MAX,
                     byte_offset: 1,
                 }

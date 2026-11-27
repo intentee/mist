@@ -2,9 +2,9 @@ use std::collections::BTreeSet;
 
 use mist_backend::backend_step::BackendStep;
 use mist_backend::scheduled_sequence::ScheduledSequence;
+use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 
 use crate::cuda_backend_error::CudaBackendError;
-use crate::cuda_cache_counts::CudaCacheCounts;
 use crate::cuda_state_slot_regions::CudaStateSlotRegions;
 use crate::host_step_capacity::HostStepCapacity;
 use crate::planned_sequence::PlannedSequence;
@@ -25,7 +25,7 @@ impl<'step> StepPlan<'step> {
             batch_row_capacity,
             page_table_entry_capacity,
         }: &HostStepCapacity,
-        cache_counts: &CudaCacheCounts,
+        cache_capacity: CudaCacheCapacity,
         state_slot_regions: &'step CudaStateSlotRegions,
     ) -> Result<Self, CudaBackendError> {
         let token_count = sequences
@@ -74,7 +74,7 @@ impl<'step> StepPlan<'step> {
                 sequences
                     .iter()
                     .map(|scheduled| {
-                        PlannedSequence::new(scheduled, cache_counts, state_slot_regions)
+                        PlannedSequence::new(scheduled, cache_capacity, state_slot_regions)
                     })
                     .collect::<Result<Vec<PlannedSequence<'step>>, CudaBackendError>>()
             })

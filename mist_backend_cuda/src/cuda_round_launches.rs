@@ -6,25 +6,25 @@ use mist_cuda_kernels::kernel_launch_list::KernelLaunchList;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
 use mist_cuda_kernels::readout_gather_count_expression::ReadoutGatherCountExpression;
 use mist_cuda_kernels::readout_gather_counts::ReadoutGatherCounts;
+use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_step_capacity::CudaStepCapacity;
 
 use crate::cuda_backend_error::CudaBackendError;
-use crate::cuda_cache_counts::CudaCacheCounts;
 use crate::cuda_forward_pass_builder::CudaForwardPassBuilder;
 use crate::cuda_logit_projection::CudaLogitProjection;
 
 #[derive(Clone, Debug)]
-pub struct CudaStepLaunches {
+pub struct CudaRoundLaunches {
     pub forward_pass: KernelLaunchList<ForwardPassCountExpression>,
     pub readout_gather: KernelLaunchList<ReadoutGatherCountExpression>,
     pub logit_projection: CudaLogitProjection,
 }
 
-impl CudaStepLaunches {
+impl CudaRoundLaunches {
     pub fn of_memory_layout(
         memory: &CudaMemoryLayout,
-        cache_counts: &CudaCacheCounts,
+        cache_capacity: CudaCacheCapacity,
         step_capacity: &CudaStepCapacity,
     ) -> Result<Self, CudaBackendError> {
         let &CudaStepCapacity {
@@ -39,14 +39,14 @@ impl CudaStepLaunches {
 
         CudaForwardPassBuilder::new(
             memory,
-            cache_counts,
+            cache_capacity,
             ForwardPassCounts {
                 tokens: token_budget,
                 sequences: batch_row_capacity,
                 page_table_entries: page_table_entry_capacity,
             },
         )
-        .into_launch_list()
+        .and_then(CudaForwardPassBuilder::into_launch_list)
         .and_then(|forward_pass| {
             readout_gather
                 .push(KernelLaunch::GatherEmbeddingRows(GatherEmbeddingRows {

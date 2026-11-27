@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
+use std::num::NonZeroU64;
 
 use mist_backend::backend::Backend;
 use mist_backend::backend_profile::BackendProfile;
@@ -25,12 +26,11 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 
 use crate::cuda_backend_error::CudaBackendError;
-use crate::cuda_cache_counts::CudaCacheCounts;
 use crate::cuda_logit_projection::CudaLogitProjection;
 use crate::cuda_model_weights::CudaModelWeights;
 use crate::cuda_readout_row_sizes::CudaReadoutRowSizes;
+use crate::cuda_round_launches::CudaRoundLaunches;
 use crate::cuda_state_slot_regions::CudaStateSlotRegions;
-use crate::cuda_step_launches::CudaStepLaunches;
 use crate::encoded_weight_upload::encoded_weight_upload;
 use crate::host_step_capacity::HostStepCapacity;
 use crate::planned_sequence::PlannedSequence;
@@ -48,11 +48,11 @@ pub struct CudaBackend {
     arena: CudaDeviceAllocation,
     memory: CudaMemoryLayout,
     host_step_capacity: HostStepCapacity,
-    cache_counts: CudaCacheCounts,
+    cache_capacity: CudaCacheCapacity,
     profile: BackendProfile,
     readout_row_sizes: CudaReadoutRowSizes,
     state_slot_regions: CudaStateSlotRegions,
-    step_launches: CudaStepLaunches,
+    round_launches: CudaRoundLaunches,
 }
 
 impl CudaBackend {
@@ -66,7 +66,7 @@ impl CudaBackend {
     ) -> Result<Self, CudaBackendError> {
         HostStepCapacity::of_cuda_step_capacity(&reserved_backend.step_capacity).and_then(
             |host_step_capacity| {
-                CudaCacheCounts::of_capacity_plan(capacity_plan).and_then(|cache_counts| {
+                Self::cache_capacity(capacity_plan).and_then(|cache_capacity| {
                     let ReservedCudaBackend {
                         kernels,
                         arena,
@@ -75,10 +75,7 @@ impl CudaBackend {
                         step_capacity,
                     } = reserved_backend;
                     fixed_layout
-                        .place_caches(CudaCacheCapacity {
-                            kv_page_count: cache_counts.kv_pages.get(),
-                            state_slot_count: cache_counts.state_slots.get(),
-                        })
+                        .place_caches(cache_capacity)
                         .map_err(CudaBackendError::DeviceMemoryNotLaidOut)
                         .and_then(|memory| {
                             let laid_out_byte_count = memory
@@ -103,20 +100,20 @@ impl CudaBackend {
                         .and_then(|memory| {
                             CudaReadoutRowSizes::of_embedding_layout(&memory.embedding.layout)
                                 .and_then(|readout_row_sizes| {
-                                    CudaStateSlotRegions::of_memory_layout(&memory, &cache_counts)
+                                    CudaStateSlotRegions::of_memory_layout(&memory, cache_capacity)
                                         .and_then(|state_slot_regions| {
-                                            CudaStepLaunches::of_memory_layout(
+                                            CudaRoundLaunches::of_memory_layout(
                                                 &memory,
-                                                &cache_counts,
+                                                cache_capacity,
                                                 &step_capacity,
                                             )
                                             .map(
-                                                |step_launches| Self {
+                                                |round_launches| Self {
                                                     kernels,
                                                     arena,
                                                     memory,
                                                     host_step_capacity,
-                                                    cache_counts,
+                                                    cache_capacity,
                                                     profile: BackendProfile {
                                                         state_slot_count: capacity_plan
                                                             .state_slot_count,
@@ -124,7 +121,7 @@ impl CudaBackend {
                                                     },
                                                     readout_row_sizes,
                                                     state_slot_regions,
-                                                    step_launches,
+                                                    round_launches,
                                                 },
                                             )
                                         })
@@ -160,13 +157,40 @@ impl CudaBackend {
             .map(|()| kernels)
     }
 
+    fn cache_capacity(
+        &CapacityPlan {
+            kv_page_count,
+            state_slot_count,
+            ..
+        }: &CapacityPlan,
+    ) -> Result<CudaCacheCapacity, CudaBackendError> {
+        NonZeroU64::new(state_slot_count)
+            .ok_or(CudaBackendError::CapacityPlanWithoutStateSlots)
+            .and_then(|state_slot_count| {
+                NonZeroU32::try_from(state_slot_count)
+                    .map_err(CudaBackendError::CapacityPlanStateSlotsExceedU32)
+            })
+            .and_then(|state_slots| {
+                NonZeroU64::new(kv_page_count)
+                    .ok_or(CudaBackendError::CapacityPlanWithoutKvPages)
+                    .and_then(|kv_page_count| {
+                        NonZeroU32::try_from(kv_page_count)
+                            .map_err(CudaBackendError::CapacityPlanKvPagesExceedU32)
+                    })
+                    .map(|kv_pages| CudaCacheCapacity {
+                        kv_pages,
+                        state_slots,
+                    })
+            })
+    }
+
     fn copy_state(
         &self,
         sources: &[CudaDeviceRegion],
         destinations: &[CudaDeviceRegion],
     ) -> Result<(), CudaBackendError> {
         RegionCopy::pairing(sources, destinations)
-            .map_err(CudaBackendError::StateCopyNotPaired)
+            .map_err(CudaBackendError::StateCopyRemainderNotCarved)
             .and_then(|copies| {
                 copies.iter().try_for_each(
                     |RegionCopy {
@@ -213,7 +237,7 @@ impl CudaBackend {
                     RoundBatch::new(plan, round_index).and_then(|round| {
                         self.upload_metadata(&round)
                             .and_then(|()| {
-                                self.step_launches
+                                self.round_launches
                                     .forward_pass
                                     .launch_all(
                                         &self.kernels,
@@ -280,7 +304,7 @@ impl CudaBackend {
         &self,
         state_pages: &[u32],
     ) -> Result<Vec<CudaDeviceRegion>, CudaBackendError> {
-        let kv_page_count = self.cache_counts.kv_pages.get();
+        let kv_page_count = self.cache_capacity.kv_pages.get();
 
         state_pages
             .iter()
@@ -348,7 +372,7 @@ impl CudaBackend {
             .map_err(CudaBackendError::ReadoutCountExceedsU32)
             .and_then(|readout_count| {
                 NonZeroU32::new(readout_count).map_or(Ok(()), |readout_rows| {
-                    self.step_launches
+                    self.round_launches
                         .readout_gather
                         .launch_all(
                             &self.kernels,
@@ -381,7 +405,7 @@ impl CudaBackend {
         logit_readouts: &[RoundReadout],
         readouts: &mut BTreeMap<ReadoutKey, Vec<f64>>,
     ) -> Result<(), CudaBackendError> {
-        match self.step_launches.logit_projection {
+        match self.round_launches.logit_projection {
             CudaLogitProjection::Enabled(logit_projection) => logit_readouts
                 .chunks(self.host_step_capacity.batch_row_capacity.get())
                 .try_fold(0_usize, |first_input_row, chunk| {
@@ -596,7 +620,7 @@ impl Backend for CudaBackend {
         StepPlan::new(
             step,
             &self.host_step_capacity,
-            &self.cache_counts,
+            self.cache_capacity,
             &self.state_slot_regions,
         )
         .and_then(|plan| self.execute(&plan))

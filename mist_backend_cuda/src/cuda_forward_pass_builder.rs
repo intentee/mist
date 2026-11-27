@@ -30,6 +30,7 @@ use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
 use mist_cuda_kernels::write_key_value_slots::WriteKeyValueSlots;
 use mist_cuda_memory_layout::cuda_attention_regions::CudaAttentionRegions;
 use mist_cuda_memory_layout::cuda_attention_weight_regions::CudaAttentionWeightRegions;
+use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_memory_layout::cuda_delta_net_regions::CudaDeltaNetRegions;
 use mist_cuda_memory_layout::cuda_delta_net_weight_regions::CudaDeltaNetWeightRegions;
 use mist_cuda_memory_layout::cuda_embedding_regions::CudaEmbeddingRegions;
@@ -62,7 +63,6 @@ use mist_dtype::safetensors_dtype::SafetensorsDtype;
 use crate::attention_shape::AttentionShape;
 use crate::constants::TOKENS_PER_KV_PAGE;
 use crate::cuda_backend_error::CudaBackendError;
-use crate::cuda_cache_counts::CudaCacheCounts;
 use crate::delta_net_shape::DeltaNetShape;
 use crate::projection_output::ProjectionOutput;
 
@@ -72,22 +72,35 @@ const ROUND_TOKENS: ForwardPassCountExpression =
 #[derive(Debug)]
 pub struct CudaForwardPassBuilder<'backend> {
     memory: &'backend CudaMemoryLayout,
-    cache_counts: &'backend CudaCacheCounts,
+    cache_capacity: CudaCacheCapacity,
+    kv_slot_count: NonZeroU32,
     launch_list_builder: RefCell<KernelLaunchListBuilder<ForwardPassCountExpression>>,
 }
 
 impl<'backend> CudaForwardPassBuilder<'backend> {
-    #[must_use]
-    pub const fn new(
+    /// # Errors
+    ///
+    /// Returns [`CudaBackendError::CapacityPlanKvSlotsExceedU32`] when the KV slots of the cache do not fit 32 bits.
+    pub fn new(
         memory: &'backend CudaMemoryLayout,
-        cache_counts: &'backend CudaCacheCounts,
+        cache_capacity: CudaCacheCapacity,
         step_capacity: ForwardPassCounts,
-    ) -> Self {
-        Self {
-            memory,
-            cache_counts,
-            launch_list_builder: RefCell::new(KernelLaunchListBuilder::new(step_capacity)),
-        }
+    ) -> Result<Self, CudaBackendError> {
+        let kv_slots_exceed_u32 = CudaBackendError::CapacityPlanKvSlotsExceedU32 {
+            kv_page_count: cache_capacity.kv_pages.get(),
+            tokens_per_kv_page: TOKENS_PER_KV_PAGE.get(),
+        };
+
+        cache_capacity
+            .kv_pages
+            .checked_mul(TOKENS_PER_KV_PAGE)
+            .ok_or(kv_slots_exceed_u32)
+            .map(|kv_slot_count| Self {
+                memory,
+                cache_capacity,
+                kv_slot_count,
+                launch_list_builder: RefCell::new(KernelLaunchListBuilder::new(step_capacity)),
+            })
     }
 
     /// # Errors
@@ -252,7 +265,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     sequences: self.state_slot_sequences(),
                     states: ConvolutionStates {
                         states: *states,
-                        state_slot_count: self.cache_counts.state_slots,
+                        state_slot_count: self.cache_capacity.state_slots,
                         channel_count,
                         kernel_size: *convolution_kernel_size,
                     },
@@ -838,7 +851,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 sequences: self.state_slot_sequences(),
                 states: DeltaRuleStates {
                     states: delta_rule.region,
-                    state_slot_count: self.cache_counts.state_slots,
+                    state_slot_count: self.cache_capacity.state_slots,
                     value_head_count: *value_head_count,
                     query_key_head_count: *query_key_head_count,
                     key_dimension: *query_key_head_dimension,
@@ -1083,7 +1096,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         let key_value_slots = KeyValueSlots {
             key_slots: keys.region,
             value_slots: values.region,
-            slot_count: self.cache_counts.key_value_slots,
+            slot_count: self.kv_slot_count,
             tokens_per_page: TOKENS_PER_KV_PAGE,
             key_value_head_count: *key_value_head_count,
             head_dimension: *head_dimension,

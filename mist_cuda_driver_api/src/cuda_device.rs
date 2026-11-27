@@ -166,7 +166,7 @@ impl CudaDevice {
     ) -> Result<(), CudaDriverError> {
         region
             .sub_region(byte_offset, bytes.len())
-            .map_err(CudaDriverError::CopyFromDeviceRangeOutsideRegion)
+            .map_err(CudaDriverError::CopyFromDeviceRangeNotCarved)
             .and_then(
                 |CudaDeviceRegion {
                      device_pointer: device_address,
@@ -199,7 +199,7 @@ impl CudaDevice {
     ) -> Result<(), CudaDriverError> {
         region
             .sub_region(byte_offset, bytes.len())
-            .map_err(CudaDriverError::CopyToDeviceRangeOutsideRegion)
+            .map_err(CudaDriverError::CopyToDeviceRangeNotCarved)
             .and_then(
                 |CudaDeviceRegion {
                      device_pointer: device_address,

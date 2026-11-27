@@ -28,7 +28,7 @@ impl CudaDeviceRegion {
             })
             .and_then(|device_offset| {
                 self.device_pointer.checked_add(device_offset).ok_or(
-                    CudaDeviceRegionError::SubRegionPastDeviceAddressSpace {
+                    CudaDeviceRegionError::SubRegionAddressExceedsU64 {
                         device_pointer: self.device_pointer,
                         byte_offset: device_offset,
                     },
@@ -63,14 +63,14 @@ mod tests {
     }
 
     #[test]
-    fn sub_region_past_the_device_address_space_is_rejected() {
+    fn sub_region_whose_address_exceeds_u64_is_rejected() {
         assert_eq!(
             CudaDeviceRegion {
                 device_pointer: u64::MAX,
                 byte_count: 2,
             }
             .sub_region(1, 1),
-            Err(CudaDeviceRegionError::SubRegionPastDeviceAddressSpace {
+            Err(CudaDeviceRegionError::SubRegionAddressExceedsU64 {
                 device_pointer: u64::MAX,
                 byte_offset: 1,
             })

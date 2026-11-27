@@ -12,10 +12,10 @@ use crate::cuda_status::CudaStatus;
 pub enum CudaDriverError {
     #[error("the compute capability of the device cannot be queried: CUDA status {}", .0.code)]
     ComputeCapabilityNotQueried(CudaStatus),
-    #[error("the range of device memory to be read lies outside its region")]
-    CopyFromDeviceRangeOutsideRegion(#[source] CudaDeviceRegionError),
-    #[error("the range of device memory to be written lies outside its region")]
-    CopyToDeviceRangeOutsideRegion(#[source] CudaDeviceRegionError),
+    #[error("the range of device memory to be read cannot be carved from its region")]
+    CopyFromDeviceRangeNotCarved(#[source] CudaDeviceRegionError),
+    #[error("the range of device memory to be written cannot be carved from its region")]
+    CopyToDeviceRangeNotCarved(#[source] CudaDeviceRegionError),
     #[error(
         "copying within the device needs regions of one size, not {source_byte_count} and {destination_byte_count} bytes"
     )]

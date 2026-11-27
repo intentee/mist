@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 
 use crate::cuda_backend_error::CudaBackendError;
-use crate::cuda_cache_counts::CudaCacheCounts;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CudaStateSlotRegions {
@@ -15,7 +15,7 @@ pub struct CudaStateSlotRegions {
 impl CudaStateSlotRegions {
     pub fn of_memory_layout(
         memory: &CudaMemoryLayout,
-        &CudaCacheCounts { state_slots, .. }: &CudaCacheCounts,
+        CudaCacheCapacity { state_slots, .. }: CudaCacheCapacity,
     ) -> Result<Self, CudaBackendError> {
         let state_slot_count = state_slots.get();
 

@@ -6,10 +6,10 @@ use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_backend::sequence_readout::SequenceReadout;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 
 use crate::constants::TOKENS_PER_KV_PAGE;
 use crate::cuda_backend_error::CudaBackendError;
-use crate::cuda_cache_counts::CudaCacheCounts;
 use crate::cuda_state_slot_regions::CudaStateSlotRegions;
 use crate::offset_save::OffsetSave;
 use crate::readout_kind::ReadoutKind;
@@ -34,14 +34,14 @@ impl<'step> PlannedSequence<'step> {
     /// Returns the [`CudaBackendError`] of a state slot, KV page, token id, position, snapshot or readout the backend cannot serve.
     pub fn new(
         scheduled: &'step ScheduledSequence,
-        cache_counts: &CudaCacheCounts,
+        cache_capacity: CudaCacheCapacity,
         CudaStateSlotRegions {
             fragments_by_state_slot,
             ..
         }: &'step CudaStateSlotRegions,
     ) -> Result<Self, CudaBackendError> {
         let state_slot = scheduled.state_slot;
-        let state_slot_count = cache_counts.state_slots.get();
+        let state_slot_count = cache_capacity.state_slots.get();
 
         fragments_by_state_slot
             .get(&state_slot)
@@ -50,7 +50,7 @@ impl<'step> PlannedSequence<'step> {
                 state_slot_count,
             })
             .and_then(|state_slot_fragments| {
-                Self::checked_kv_page_table(scheduled, cache_counts).and_then(
+                Self::checked_kv_page_table(scheduled, cache_capacity).and_then(
                     |kv_page_table_length| {
                         u32::try_from(scheduled.new_token_ids.len())
                             .map_err(CudaBackendError::NewTokenCountExceedsU32)
@@ -98,7 +98,7 @@ impl<'step> PlannedSequence<'step> {
             kv_page_table,
             ..
         }: &ScheduledSequence,
-        &CudaCacheCounts { kv_pages, .. }: &CudaCacheCounts,
+        CudaCacheCapacity { kv_pages, .. }: CudaCacheCapacity,
     ) -> Result<u32, CudaBackendError> {
         let kv_page_count = kv_pages.get();
 

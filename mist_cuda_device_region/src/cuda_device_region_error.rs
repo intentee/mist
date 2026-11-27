@@ -4,6 +4,13 @@ use thiserror::Error;
 
 #[derive(Clone, Copy, Debug, Error, Eq, PartialEq)]
 pub enum CudaDeviceRegionError {
+    #[error(
+        "the sub-region at offset {byte_offset} of the region at device pointer {device_pointer} has an address that does not fit 64 bits"
+    )]
+    SubRegionAddressExceedsU64 {
+        device_pointer: u64,
+        byte_offset: u64,
+    },
     #[error("the sub-region offset does not fit a 64-bit device address")]
     SubRegionOffsetExceedsU64(#[source] TryFromIntError),
     #[error(
@@ -13,12 +20,5 @@ pub enum CudaDeviceRegionError {
         byte_offset: usize,
         byte_count: usize,
         region_byte_count: usize,
-    },
-    #[error(
-        "the sub-region at offset {byte_offset} of the region at device pointer {device_pointer} lies past the device address space"
-    )]
-    SubRegionPastDeviceAddressSpace {
-        device_pointer: u64,
-        byte_offset: u64,
     },
 }

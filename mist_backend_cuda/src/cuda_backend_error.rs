@@ -161,8 +161,8 @@ pub enum CudaBackendError {
     },
     #[error("the state page {state_page} is outside the {kv_page_count} KV pages")]
     StatePageOutsideCache { state_page: u32, kv_page_count: u32 },
-    #[error("the fragments of a recurrent state copy cannot be paired")]
-    StateCopyNotPaired(#[source] CudaMemoryLayoutError),
+    #[error("the remainder of a recurrent state fragment cannot be carved after a partial copy")]
+    StateCopyRemainderNotCarved(#[source] CudaMemoryLayoutError),
     #[error("recurrent state cannot be copied within the device")]
     StateNotCopied(#[source] CudaDriverError),
     #[error("a state slot cannot be zeroed")]
