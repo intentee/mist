@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use serde::Deserialize;
 use serde_json::Value;
 
 use mist_output_validator_json_schema::json_schema_output_validator::JsonSchemaOutputValidator;
@@ -7,6 +8,9 @@ use mist_output_validator_json_schema::json_schema_output_validator::JsonSchemaO
 use crate::tool_declaration::ToolDeclaration;
 use crate::tool_error::ToolError;
 use crate::tool_parameter::ToolParameter;
+use crate::tool_parameter_type::ToolParameterType;
+use crate::tool_parameters_schema::ToolParametersSchema;
+use crate::tool_parameters_schema_type::ToolParametersSchemaType;
 use crate::validated_tool::ValidatedTool;
 
 #[derive(Clone, Debug)]
@@ -45,6 +49,28 @@ impl ValidatedToolDeclarations {
         &self.tools
     }
 
+    fn declared_parameter_type(
+        name: &str,
+        parameter_name: &str,
+        schema: &Value,
+    ) -> Result<ToolParameterType, ToolError> {
+        schema
+            .get("type")
+            .ok_or_else(|| ToolError::ToolParameterTypeMissing {
+                name: name.to_owned(),
+                parameter_name: parameter_name.to_owned(),
+            })
+            .and_then(|declared_type| {
+                ToolParameterType::deserialize(declared_type).map_err(|source| {
+                    ToolError::ToolParameterTypeNotOneJsonType {
+                        name: name.to_owned(),
+                        parameter_name: parameter_name.to_owned(),
+                        source,
+                    }
+                })
+            })
+    }
+
     fn validated_tool(declaration: ToolDeclaration) -> Result<ValidatedTool, ToolError> {
         let name_is_allowed = (1..=64).contains(&declaration.name.len())
             && declaration.name.chars().all(|character| {
@@ -57,44 +83,46 @@ impl ValidatedToolDeclarations {
             });
         }
 
-        let required_names: BTreeSet<&str> = declaration
-            .parameters_schema
-            .get("required")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect();
-        let is_object_schema = declaration
-            .parameters_schema
-            .get("type")
-            .and_then(Value::as_str)
-            == Some("object");
-        let Some(properties) = declaration
-            .parameters_schema
-            .get("properties")
-            .and_then(Value::as_object)
-            .filter(|_properties| is_object_schema)
-        else {
-            return Err(ToolError::ToolParametersNotAnObjectSchema {
-                name: declaration.name,
-            });
-        };
-        let parameters: Vec<ToolParameter> = properties
-            .iter()
-            .map(|(parameter_name, schema)| ToolParameter {
-                name: parameter_name.clone(),
-                schema: schema.clone(),
-                required: required_names.contains(parameter_name.as_str()),
-            })
-            .collect();
-
-        JsonSchemaOutputValidator::new(&declaration.parameters_schema)
+        let arguments_validator = JsonSchemaOutputValidator::new(&declaration.parameters_schema)
             .map_err(|source| ToolError::ToolParametersNotCompilable {
                 name: declaration.name.clone(),
                 source,
+            })?;
+        let ToolParametersSchema {
+            schema_type: ToolParametersSchemaType::Object,
+            properties,
+            required,
+        } = ToolParametersSchema::deserialize(&declaration.parameters_schema).map_err(
+            |source| ToolError::ToolParametersNotAnObjectSchema {
+                name: declaration.name.clone(),
+                source,
+            },
+        )?;
+
+        if let Some(parameter_name) = required
+            .iter()
+            .find(|parameter_name| !properties.contains_key(*parameter_name))
+        {
+            return Err(ToolError::RequiredParameterWithoutProperty {
+                name: declaration.name,
+                parameter_name: parameter_name.clone(),
+            });
+        }
+
+        properties
+            .into_iter()
+            .map(|(parameter_name, schema)| {
+                Self::declared_parameter_type(&declaration.name, &parameter_name, &schema).map(
+                    |declared_type| ToolParameter {
+                        required: required.contains(&parameter_name),
+                        name: parameter_name,
+                        schema,
+                        declared_type,
+                    },
+                )
             })
-            .map(|arguments_validator| ValidatedTool {
+            .collect::<Result<Vec<ToolParameter>, ToolError>>()
+            .map(|parameters| ValidatedTool {
                 declaration,
                 parameters,
                 arguments_validator,
@@ -113,6 +141,7 @@ mod tests {
     use crate::tool_declaration::ToolDeclaration;
     use crate::tool_error::ToolError;
     use crate::tool_parameter::ToolParameter;
+    use crate::tool_parameter_type::ToolParameterType;
 
     fn declaration(name: &str, parameters_schema: Value) -> ToolDeclaration {
         ToolDeclaration {
@@ -149,11 +178,13 @@ mod tests {
                 ToolParameter {
                     name: "days".to_owned(),
                     schema: json!({"type": "integer"}),
+                    declared_type: ToolParameterType::Integer,
                     required: false,
                 },
                 ToolParameter {
                     name: "city".to_owned(),
                     schema: json!({"type": "string"}),
+                    declared_type: ToolParameterType::String,
                     required: true,
                 },
             ])
@@ -206,6 +237,42 @@ mod tests {
                 json!({"type": "object", "properties": {"b": {"type": 5}}})
             )]),
             Err(ToolError::ToolParametersNotCompilable { .. })
+        ));
+    }
+
+    #[test]
+    fn parameter_without_a_declared_type_is_rejected() {
+        assert!(matches!(
+            ValidatedToolDeclarations::new(vec![declaration(
+                "a",
+                json!({"type": "object", "properties": {"b": {"enum": ["c"]}}})
+            )]),
+            Err(ToolError::ToolParameterTypeMissing { name, parameter_name })
+                if [name.as_str(), parameter_name.as_str()] == ["a", "b"]
+        ));
+    }
+
+    #[test]
+    fn parameter_declaring_several_types_is_rejected() {
+        assert!(matches!(
+            ValidatedToolDeclarations::new(vec![declaration(
+                "a",
+                json!({"type": "object", "properties": {"b": {"type": ["string", "null"]}}})
+            )]),
+            Err(ToolError::ToolParameterTypeNotOneJsonType { name, parameter_name, .. })
+                if [name.as_str(), parameter_name.as_str()] == ["a", "b"]
+        ));
+    }
+
+    #[test]
+    fn required_name_without_a_property_is_rejected() {
+        assert!(matches!(
+            ValidatedToolDeclarations::new(vec![declaration(
+                "a",
+                json!({"type": "object", "properties": {}, "required": ["b"]})
+            )]),
+            Err(ToolError::RequiredParameterWithoutProperty { name, parameter_name })
+                if [name.as_str(), parameter_name.as_str()] == ["a", "b"]
         ));
     }
 

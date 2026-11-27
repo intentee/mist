@@ -56,17 +56,14 @@ impl QwenXmlToolCallFormat {
                 ToolParameter {
                     name,
                     schema,
+                    declared_type,
                     required,
                 },
             ) in parameters.iter().enumerate()
             {
                 let value_rule_name = format!("f{tool_index}p{parameter_index}");
                 let parameter_rule_name = format!("{value_rule_name}_parameter");
-                let value_kind = if schema.get("type").and_then(Value::as_str) == Some("string") {
-                    ParameterValueKind::Text
-                } else {
-                    ParameterValueKind::Json
-                };
+                let value_kind = ParameterValueKind::of_declared_type(*declared_type);
 
                 rules.push(match value_kind {
                     ParameterValueKind::Json => format!(

@@ -3,5 +3,8 @@ pub mod tool_call;
 pub mod tool_declaration;
 pub mod tool_error;
 pub mod tool_parameter;
+pub mod tool_parameter_type;
+mod tool_parameters_schema;
+mod tool_parameters_schema_type;
 pub mod validated_tool;
 pub mod validated_tool_declarations;
