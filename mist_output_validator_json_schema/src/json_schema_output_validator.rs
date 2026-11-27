@@ -1,3 +1,4 @@
+use jsonschema::Draft;
 use jsonschema::Validator;
 use serde_json::Value;
 
@@ -11,12 +12,17 @@ pub struct JsonSchemaOutputValidator {
 impl JsonSchemaOutputValidator {
     /// # Errors
     ///
-    /// Returns [`JsonSchemaOutputValidatorError::SchemaNotCompilable`] when the schema is not a valid JSON Schema.
+    /// Returns [`JsonSchemaOutputValidatorError::SchemaDraftNotSupported`] when the schema declares a draft other than 2020-12, or [`JsonSchemaOutputValidatorError::SchemaNotCompilable`] when it is not a valid draft 2020-12 schema.
     pub fn new(schema: &Value) -> Result<Self, JsonSchemaOutputValidatorError> {
-        jsonschema::validator_for(schema)
-            .map(|validator| Self { validator })
-            .map_err(Box::new)
-            .map_err(JsonSchemaOutputValidatorError::SchemaNotCompilable)
+        match Draft::Draft202012.detect(schema) {
+            Draft::Draft202012 => jsonschema::draft202012::new(schema)
+                .map(|validator| Self { validator })
+                .map_err(Box::new)
+                .map_err(JsonSchemaOutputValidatorError::SchemaNotCompilable),
+            declared_draft => {
+                Err(JsonSchemaOutputValidatorError::SchemaDraftNotSupported { declared_draft })
+            }
+        }
     }
 
     /// # Errors
@@ -40,6 +46,7 @@ impl JsonSchemaOutputValidator {
 
 #[cfg(test)]
 mod tests {
+    use jsonschema::Draft;
     use serde_json::json;
 
     use super::JsonSchemaOutputValidator;
@@ -75,6 +82,19 @@ mod tests {
         assert!(matches!(
             object_with_name_validator().validate("{"),
             Err(JsonSchemaOutputValidatorError::OutputNotJson(_))
+        ));
+    }
+
+    #[test]
+    fn schema_declaring_another_draft_is_rejected() {
+        assert!(matches!(
+            JsonSchemaOutputValidator::new(&json!({
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object"
+            })),
+            Err(JsonSchemaOutputValidatorError::SchemaDraftNotSupported {
+                declared_draft: Draft::Draft7
+            })
         ));
     }
 
