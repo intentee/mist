@@ -19,6 +19,7 @@ use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_gate_parameters::DeltaRuleGateParameters;
 use crate::delta_rule_states::DeltaRuleStates;
+use crate::delta_rule_token_gates::DeltaRuleTokenGates;
 use crate::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
@@ -127,6 +128,16 @@ impl CudaKernels {
     #[must_use]
     pub const fn cuda_toolkit_version() -> CudaVersion {
         include!(concat!(env!("OUT_DIR"), "/kernels_cuda_toolkit_version.rs"))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of tokens and heads past `u32`, of a buffer too small for its tokens or heads, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn delta_rule_token_gates(
+        &self,
+        delta_rule_token_gates: DeltaRuleTokenGates,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(KernelLaunch::DeltaRuleTokenGates(delta_rule_token_gates))
     }
 
     #[must_use]
@@ -505,6 +516,52 @@ impl CudaKernels {
         )
     }
 
+    pub(crate) fn launch_delta_rule_token_gates(
+        &self,
+        arguments: DeltaRuleTokenGates,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let DeltaRuleTokenGates {
+            decay_inputs,
+            beta_inputs,
+            gate_parameters: DeltaRuleGateParameters { a_logs, dt_biases },
+            value_head_count,
+            token_gates,
+            ..
+        } = arguments;
+        let mut pointers = [
+            decay_inputs.device_pointer,
+            beta_inputs.device_pointer,
+            a_logs.device_pointer,
+            dt_biases.device_pointer,
+        ];
+        let mut counts = [
+            arguments.saturating_token_head_count(),
+            value_head_count.get(),
+        ];
+        let mut token_gates_pointer = token_gates.device_pointer;
+        let [
+            decay_inputs_pointer,
+            beta_inputs_pointer,
+            a_logs_pointer,
+            dt_biases_pointer,
+        ] = &mut pointers;
+        let [token_head_count_argument, value_head_count_argument] = &mut counts;
+
+        self.launch(
+            planned,
+            &mut [
+                ptr::from_mut(decay_inputs_pointer).cast(),
+                ptr::from_mut(beta_inputs_pointer).cast(),
+                ptr::from_mut(a_logs_pointer).cast(),
+                ptr::from_mut(dt_biases_pointer).cast(),
+                ptr::from_mut(token_head_count_argument).cast(),
+                ptr::from_mut(value_head_count_argument).cast(),
+                (&raw mut token_gates_pointer).cast(),
+            ],
+        )
+    }
+
     pub(crate) fn launch_f32_affine_rows(
         &self,
         AffineRows {
@@ -567,11 +624,9 @@ impl CudaKernels {
                     queries,
                     keys,
                     values,
-                    decay_inputs,
-                    beta_inputs,
+                    token_gates,
                     token_count,
                 },
-            gate_parameters: DeltaRuleGateParameters { a_logs, dt_biases },
             sequences:
                 StateSlotSequences {
                     token_starts,
@@ -596,10 +651,7 @@ impl CudaKernels {
             queries.device_pointer,
             keys.device_pointer,
             values.device_pointer,
-            decay_inputs.device_pointer,
-            beta_inputs.device_pointer,
-            a_logs.device_pointer,
-            dt_biases.device_pointer,
+            token_gates.device_pointer,
             token_starts.device_pointer,
             token_counts.device_pointer,
             state_slots.device_pointer,
@@ -616,10 +668,7 @@ impl CudaKernels {
             queries_pointer,
             keys_pointer,
             values_pointer,
-            decay_inputs_pointer,
-            beta_inputs_pointer,
-            a_logs_pointer,
-            dt_biases_pointer,
+            token_gates_pointer,
             token_starts_pointer,
             token_counts_pointer,
             state_slots_pointer,
@@ -639,10 +688,7 @@ impl CudaKernels {
                 ptr::from_mut(queries_pointer).cast(),
                 ptr::from_mut(keys_pointer).cast(),
                 ptr::from_mut(values_pointer).cast(),
-                ptr::from_mut(decay_inputs_pointer).cast(),
-                ptr::from_mut(beta_inputs_pointer).cast(),
-                ptr::from_mut(a_logs_pointer).cast(),
-                ptr::from_mut(dt_biases_pointer).cast(),
+                ptr::from_mut(token_gates_pointer).cast(),
                 ptr::from_mut(token_starts_pointer).cast(),
                 ptr::from_mut(token_counts_pointer).cast(),
                 ptr::from_mut(state_slots_pointer).cast(),
@@ -756,6 +802,9 @@ impl CudaKernels {
             }
             KernelLaunch::F32WeightLogitRows(arguments) => {
                 self.launch_f32_weight_logit_rows(arguments, planned)
+            }
+            KernelLaunch::DeltaRuleTokenGates(arguments) => {
+                self.launch_delta_rule_token_gates(arguments, planned)
             }
             KernelLaunch::GatedDeltaRuleHeads(arguments) => {
                 self.launch_gated_delta_rule_heads(arguments, planned)

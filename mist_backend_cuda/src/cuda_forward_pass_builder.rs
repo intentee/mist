@@ -8,6 +8,7 @@ use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
 use mist_cuda_kernels::convolution_states::ConvolutionStates;
 use mist_cuda_kernels::delta_rule_gate_parameters::DeltaRuleGateParameters;
 use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
+use mist_cuda_kernels::delta_rule_token_gates::DeltaRuleTokenGates;
 use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use mist_cuda_kernels::forward_pass_count_expression::ForwardPassCountExpression;
 use mist_cuda_kernels::forward_pass_counts::ForwardPassCounts;
@@ -813,18 +814,26 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         )
         .and_then(|()| normalize(&delta_net.convolved_keys, 1.0, &delta_net.normalized_keys))
         .and_then(|()| {
+            self.push_launch(KernelLaunch::DeltaRuleTokenGates(DeltaRuleTokenGates {
+                decay_inputs: delta_net.decay_inputs,
+                beta_inputs: delta_net.beta_inputs,
+                gate_parameters: DeltaRuleGateParameters {
+                    a_logs: *a_logs,
+                    dt_biases: *dt_biases,
+                },
+                token_count: ROUND_TOKENS,
+                value_head_count: *value_head_count,
+                token_gates: delta_net.token_gates,
+            }))
+        })
+        .and_then(|()| {
             self.push_launch(KernelLaunch::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
                 token_inputs: DeltaRuleTokenInputs {
                     queries: delta_net.normalized_queries,
                     keys: delta_net.normalized_keys,
                     values: delta_net.convolved_values,
-                    decay_inputs: delta_net.decay_inputs,
-                    beta_inputs: delta_net.beta_inputs,
+                    token_gates: delta_net.token_gates,
                     token_count: ROUND_TOKENS,
-                },
-                gate_parameters: DeltaRuleGateParameters {
-                    a_logs: *a_logs,
-                    dt_biases: *dt_biases,
                 },
                 sequences: self.state_slot_sequences(),
                 states: DeltaRuleStates {

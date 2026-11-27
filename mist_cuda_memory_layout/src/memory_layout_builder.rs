@@ -20,6 +20,7 @@ use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::rms_norm_layout::RmsNormLayout;
 use mist_decoder_layout::shared_delta_net_layout::SharedDeltaNetLayout;
+use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
 use mist_highest_vocabulary_logit_row::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
 use mist_readout_program::readout_affine::ReadoutAffine;
@@ -607,6 +608,11 @@ impl MemoryLayoutBuilder {
             output_gates: self.bf16_activations(tokens, value_width),
             beta_inputs: self.bf16_activations(tokens, value_heads),
             decay_inputs: self.bf16_activations(tokens, value_heads),
+            token_gates: self.fixed_cursor.region_of_elements(
+                &[tokens, value_heads],
+                size_of::<DeltaRuleTokenGate>(),
+                FIXED_REGION_ALIGNMENT,
+            ),
             delta_outputs: self.bf16_activations(tokens, value_width),
             normalized_outputs: self.bf16_activations(tokens, value_width),
         }

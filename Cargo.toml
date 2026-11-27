@@ -37,6 +37,7 @@ members = [
   "mist_decision_rows",
   "mist_decision_tests",
   "mist_decoder_layout",
+  "mist_delta_rule_token_gate",
   "mist_device_profile",
   "mist_device_profile_rtx_5090",
   "mist_dtype",
@@ -172,6 +173,7 @@ mist_decision_openjev_tests = { path = "mist_decision_openjev_tests" }
 mist_decision_rows = { path = "mist_decision_rows" }
 mist_decision_tests = { path = "mist_decision_tests" }
 mist_decoder_layout = { path = "mist_decoder_layout" }
+mist_delta_rule_token_gate = { path = "mist_delta_rule_token_gate" }
 mist_device_profile = { path = "mist_device_profile" }
 mist_device_profile_rtx_5090 = { path = "mist_device_profile_rtx_5090" }
 mist_dtype = { path = "mist_dtype" }

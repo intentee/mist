@@ -13,6 +13,7 @@ pub struct CudaDeltaNetWorkspaceRegions {
     pub output_gates: CudaDeviceRegion,
     pub beta_inputs: CudaDeviceRegion,
     pub decay_inputs: CudaDeviceRegion,
+    pub token_gates: CudaDeviceRegion,
     pub delta_outputs: CudaDeviceRegion,
     pub normalized_outputs: CudaDeviceRegion,
 }

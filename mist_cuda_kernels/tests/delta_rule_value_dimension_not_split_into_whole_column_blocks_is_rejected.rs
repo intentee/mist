@@ -3,7 +3,6 @@ use std::num::NonZeroU32;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
-use mist_cuda_kernels::delta_rule_gate_parameters::DeltaRuleGateParameters;
 use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
 use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use mist_cuda_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
@@ -21,13 +20,8 @@ fn delta_rule_value_dimension_not_split_into_whole_column_blocks_is_rejected() {
                 queries: *allocation,
                 keys: *allocation,
                 values: *allocation,
-                decay_inputs: *allocation,
-                beta_inputs: *allocation,
+                token_gates: *allocation,
                 token_count: NonZeroU32::MIN,
-            },
-            gate_parameters: DeltaRuleGateParameters {
-                a_logs: *allocation,
-                dt_biases: *allocation,
             },
             sequences: StateSlotSequences {
                 token_starts: *allocation,

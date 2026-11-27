@@ -20,10 +20,11 @@ const PROJECTION_TILE_CHUNK_INPUT_COLUMNS: u32 = 128;
 const PROJECTION_TILE_VECTOR_LOAD_BYTES: u32 = 16;
 const DELTA_RULE_COLUMN_PART_ROWS: u32 = 16;
 
-const KERNEL_NAMES: [&str; 26] = [
+const KERNEL_NAMES: [&str; 27] = [
     "add_elements",
     "attend_heads",
     "causal_convolve_channels",
+    "delta_rule_token_gates",
     "f32_affine_row_tiles",
     "f32_affine_rows",
     "f32_layer_norm_rows",

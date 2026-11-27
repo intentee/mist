@@ -12,6 +12,7 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_states::DeltaRuleStates;
+use crate::delta_rule_token_gates::DeltaRuleTokenGates;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use crate::gated_rms_norm_rows::GatedRmsNormRows;
@@ -37,6 +38,7 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
     F32AffineRows(AffineRows<TCount>),
     F32LayerNormRows(LayerNormRows<TCount>),
     F32WeightLogitRows(LinearRows<TCount>),
+    DeltaRuleTokenGates(DeltaRuleTokenGates<TCount>),
     GatedDeltaRuleHeads(GatedDeltaRuleHeads<TCount>),
     GatedRmsNormRows(GatedRmsNormRows<TCount>),
     GatherEmbeddingRows(GatherEmbeddingRows<TCount>),
@@ -69,6 +71,9 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             }
             Self::F32WeightLogitRows(arguments) => {
                 KernelLaunch::F32WeightLogitRows(arguments.resolve(counts))
+            }
+            Self::DeltaRuleTokenGates(arguments) => {
+                KernelLaunch::DeltaRuleTokenGates(arguments.resolve(counts))
             }
             Self::GatedDeltaRuleHeads(arguments) => {
                 KernelLaunch::GatedDeltaRuleHeads(arguments.resolve(counts))
@@ -111,6 +116,7 @@ impl KernelLaunch {
             Self::AddElements(_) | Self::SigmoidGateElements(_) | Self::SwigluElements(_) => {
                 FixedLaunchShape::elementwise()
             }
+            Self::DeltaRuleTokenGates(_) => FixedLaunchShape::single_warp_blocks(),
             Self::AttendHeads(AttendHeads {
                 query_head_count,
                 kv_cells: KvCells { head_dimension, .. },
@@ -213,6 +219,12 @@ impl KernelLaunch {
                     F32_WEIGHT_LOGIT_ROWS_KERNEL.rows_kernel,
                     F32_WEIGHT_LOGIT_ROWS_KERNEL.row_tiles_kernel,
                 ),
+            Self::DeltaRuleTokenGates(arguments) => fixed_shape.planned_launch(
+                CudaKernel::DeltaRuleTokenGates,
+                arguments
+                    .saturating_token_head_count()
+                    .div_ceil(fixed_shape.threads_per_block),
+            ),
             Self::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
                 sequences: StateSlotSequences { sequence_count, .. },
                 ..
@@ -281,6 +293,7 @@ impl KernelLaunch {
             Self::F32WeightLogitRows(arguments) => {
                 arguments.validate_f32_weight_logit_rows(fixed_shape)
             }
+            Self::DeltaRuleTokenGates(arguments) => arguments.validate(),
             Self::GatedDeltaRuleHeads(arguments) => arguments.validate(),
             Self::GatedRmsNormRows(arguments) => arguments.validate(),
             Self::GatherEmbeddingRows(arguments) => arguments.validate_gather_embedding_rows(),

@@ -4,9 +4,11 @@ use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::delta_rule_gate_parameters::DeltaRuleGateParameters;
 use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
+use mist_cuda_kernels::delta_rule_token_gates::DeltaRuleTokenGates;
 use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use mist_cuda_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use mist_cuda_kernels::state_slot_sequences::StateSlotSequences;
+use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_reference_transformer::delta_rule_decay_factor::delta_rule_decay_factor;
@@ -79,20 +81,34 @@ impl GatedDeltaRuleCase {
             |&DeltaRuleCaseSequence { state_slot, .. }| state_slot,
         ))?;
         let outputs = case_device_memory.allocated(value_bytes.len())?;
+        let token_gates = case_device_memory.allocated(
+            self.decay_inputs
+                .len()
+                .checked_mul(size_of::<DeltaRuleTokenGate>())
+                .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?,
+        )?;
 
+        kernels
+            .delta_rule_token_gates(DeltaRuleTokenGates {
+                decay_inputs: *decay_inputs,
+                beta_inputs: *beta_inputs,
+                gate_parameters: DeltaRuleGateParameters {
+                    a_logs: *a_logs,
+                    dt_biases: *dt_biases,
+                },
+                token_count: self.token_count,
+                value_head_count: self.value_head_count,
+                token_gates: *token_gates,
+            })
+            .map_err(CudaKernelsTestsError::KernelNotRun)?;
         kernels
             .gated_delta_rule_heads(GatedDeltaRuleHeads {
                 token_inputs: DeltaRuleTokenInputs {
                     queries: *queries,
                     keys: *keys,
                     values: *values,
-                    decay_inputs: *decay_inputs,
-                    beta_inputs: *beta_inputs,
+                    token_gates: *token_gates,
                     token_count: self.token_count,
-                },
-                gate_parameters: DeltaRuleGateParameters {
-                    a_logs: *a_logs,
-                    dt_biases: *dt_biases,
                 },
                 sequences: StateSlotSequences {
                     token_starts: *token_starts,

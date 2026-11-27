@@ -1,8 +1,8 @@
-#include <cmath>
 #include <cstdint>
 
 #include <cuda_bf16.h>
 
+#include "delta_rule_token_gate.cuh"
 #include "kernel_arguments.cuh"
 #include "reductions.cuh"
 
@@ -10,13 +10,6 @@ namespace {
 
 constexpr unsigned int max_threads_per_block = 1024;
 constexpr unsigned int column_part_rows = MIST_DELTA_RULE_COLUMN_PART_ROWS;
-constexpr double pytorch_softplus_threshold = 20.0;
-
-struct TokenGates {
-    float decay;
-    float beta;
-};
-
 struct ColumnPart {
     std::uint32_t column;
     std::uint32_t part;
@@ -32,29 +25,6 @@ struct TokenKeysAndQueries {
 };
 
 using BufferedTokenKeysAndQueries = TokenKeysAndQueries[2];
-
-__device__ double softplus(const double value)
-{
-    return value > pytorch_softplus_threshold ? value : log1p(exp(value));
-}
-
-__device__ double widened(const __nv_bfloat16 value)
-{
-    return static_cast<double>(__bfloat162float(value));
-}
-
-__device__ TokenGates token_gates(
-    const __nv_bfloat16 decay_input,
-    const __nv_bfloat16 beta_input,
-    const mist::DecayRate decay_rate,
-    const mist::DtBias dt_bias)
-{
-    return TokenGates {
-        __double2float_rn(
-            exp(__dmul_rn(-decay_rate.value, softplus(__dadd_rn(widened(decay_input), dt_bias.value))))),
-        __double2float_rn(__ddiv_rn(1.0, __dadd_rn(1.0, exp(-widened(beta_input))))),
-    };
-}
 
 __device__ float column_part_sum(float part_sum, const ColumnPart column_part)
 {
@@ -123,7 +93,7 @@ __device__ void store_column_part(
 
 __device__ float advanced_column_part(
     ColumnPartState& column_state,
-    const TokenGates gates,
+    const mist::DeltaRuleTokenGate gates,
     const float value,
     const TokenKeysAndQueries& token,
     const ColumnPart column_part)
@@ -157,10 +127,7 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
     const mist::Queries<const __nv_bfloat16> queries,
     const mist::Keys<const __nv_bfloat16> keys,
     const mist::Values<const __nv_bfloat16> values,
-    const mist::DecayInputs<const __nv_bfloat16> decay_inputs,
-    const mist::BetaInputs<const __nv_bfloat16> beta_inputs,
-    const mist::ALogs<const double> a_logs,
-    const mist::DtBiases<const double> dt_biases,
+    const mist::DeltaRuleTokenGate* const token_gates,
     const mist::SequenceTokenStarts<const std::uint32_t> sequence_token_starts,
     const mist::SequenceTokenCounts<const std::uint32_t> sequence_token_counts,
     const mist::SequenceStateSlots<const std::uint32_t> sequence_state_slots,
@@ -172,7 +139,6 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
     float* const states,
     __nv_bfloat16* const outputs)
 {
-    __shared__ TokenGates chunk_gates[max_threads_per_block];
     __shared__ BufferedTokenKeysAndQueries token_buffers;
 
     const std::uint32_t parts_per_column = (key_dimension.value + column_part_rows - 1) / column_part_rows;
@@ -196,54 +162,35 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
 
     float* const state = states + (((static_cast<std::uint64_t>(state_slot) * value_head_count) + head) *
                                       key_dimension.value * value_dimension.value);
-    const mist::DecayRate decay_rate {exp(a_logs.elements[head])};
-    const mist::DtBias dt_bias {dt_biases.elements[head]};
     ColumnPartState column_state;
 
     zero_padded_rows(token_buffers, key_dimension, column_part);
     load_column_part(column_state, state, key_dimension, value_dimension.value, column_part);
 
-    for (std::uint32_t chunk_start = 0; chunk_start < sequence_token_count; chunk_start += blockDim.x) {
-        const std::uint32_t chunk_token_count = min(sequence_token_count - chunk_start, blockDim.x);
+    for (std::uint32_t sequence_token = 0; sequence_token < sequence_token_count; ++sequence_token) {
+        const std::uint32_t buffer = sequence_token % 2;
+        const std::uint64_t token = first_token + sequence_token;
+        const std::uint64_t head_index = (token * value_head_count) + head;
+        const std::uint64_t query_key_offset =
+            ((token * query_key_head_count.value) + query_key_head) * key_dimension.value;
 
-        if (threadIdx.x < chunk_token_count) {
-            const std::uint64_t head_index =
-                (static_cast<std::uint64_t>(first_token + chunk_start + threadIdx.x) * value_head_count) + head;
-
-            chunk_gates[threadIdx.x] = token_gates(
-                decay_inputs.elements[head_index],
-                beta_inputs.elements[head_index],
-                decay_rate,
-                dt_bias);
-        }
-
-        for (std::uint32_t chunk_token = 0; chunk_token < chunk_token_count; ++chunk_token) {
-            const std::uint32_t buffer = chunk_token % 2;
-            const std::uint64_t token = first_token + chunk_start + chunk_token;
-            const std::uint64_t head_index = (token * value_head_count) + head;
-            const std::uint64_t query_key_offset =
-                ((token * query_key_head_count.value) + query_key_head) * key_dimension.value;
-
-            for (std::uint32_t row = threadIdx.x; row < key_dimension.value; row += blockDim.x) {
-                token_buffers[buffer].keys[row] = __bfloat162float(keys.elements[query_key_offset + row]);
-                token_buffers[buffer].queries[row] = __bfloat162float(queries.elements[query_key_offset + row]);
-            }
-
-            __syncthreads();
-
-            const float output = advanced_column_part(
-                column_state,
-                chunk_gates[chunk_token],
-                __bfloat162float(values.elements[(head_index * value_dimension.value) + column_part.column]),
-                token_buffers[buffer],
-                column_part);
-
-            if (column_part.part == 0) {
-                outputs[(head_index * value_dimension.value) + column_part.column] = __float2bfloat16_rn(output);
-            }
+        for (std::uint32_t row = threadIdx.x; row < key_dimension.value; row += blockDim.x) {
+            token_buffers[buffer].keys[row] = __bfloat162float(keys.elements[query_key_offset + row]);
+            token_buffers[buffer].queries[row] = __bfloat162float(queries.elements[query_key_offset + row]);
         }
 
         __syncthreads();
+
+        const float output = advanced_column_part(
+            column_state,
+            token_gates[head_index],
+            __bfloat162float(values.elements[(head_index * value_dimension.value) + column_part.column]),
+            token_buffers[buffer],
+            column_part);
+
+        if (column_part.part == 0) {
+            outputs[(head_index * value_dimension.value) + column_part.column] = __float2bfloat16_rn(output);
+        }
     }
 
     store_column_part(column_state, state, key_dimension, value_dimension.value, column_part);

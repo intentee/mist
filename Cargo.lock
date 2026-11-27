@@ -2065,6 +2065,7 @@ dependencies = [
  "mist_cuda_build",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
+ "mist_delta_rule_token_gate",
  "mist_highest_vocabulary_logit_row",
  "serde_json",
  "thiserror",
@@ -2077,6 +2078,7 @@ dependencies = [
  "mist_allowed_token_id_set",
  "mist_cuda_driver_api",
  "mist_cuda_kernels",
+ "mist_delta_rule_token_gate",
  "mist_dtype",
  "mist_dtype_bf16",
  "mist_dtype_f32",
@@ -2095,6 +2097,7 @@ version = "0.1.0"
 dependencies = [
  "mist_cuda_device_region",
  "mist_decoder_layout",
+ "mist_delta_rule_token_gate",
  "mist_dtype",
  "mist_highest_vocabulary_logit_row",
  "mist_readout_program",
@@ -2427,6 +2430,10 @@ version = "0.1.0"
 dependencies = [
  "mist_dtype",
 ]
+
+[[package]]
+name = "mist_delta_rule_token_gate"
+version = "0.1.0"
 
 [[package]]
 name = "mist_device_profile"

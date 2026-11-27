@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::DELTA_RULE_BLOCK_COLUMNS;
@@ -11,7 +12,6 @@ use crate::constants::MAX_THREADS_PER_BLOCK;
 use crate::constants::THREADS_PER_WARP;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::delta_rule_gate_parameters::DeltaRuleGateParameters;
 use crate::delta_rule_states::DeltaRuleStates;
 use crate::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use crate::kernel_buffer_argument::KernelBufferArgument;
@@ -20,7 +20,6 @@ use crate::state_slot_sequences::StateSlotSequences;
 #[derive(Clone, Copy, Debug)]
 pub struct GatedDeltaRuleHeads<TCount = NonZeroU32> {
     pub token_inputs: DeltaRuleTokenInputs<TCount>,
-    pub gate_parameters: DeltaRuleGateParameters,
     pub sequences: StateSlotSequences<TCount>,
     pub states: DeltaRuleStates,
     pub outputs: CudaDeviceRegion,
@@ -31,7 +30,6 @@ impl<TCount: CountExpression> GatedDeltaRuleHeads<TCount> {
     pub fn resolve(self, counts: TCount::Counts) -> GatedDeltaRuleHeads {
         let Self {
             token_inputs,
-            gate_parameters,
             sequences,
             states,
             outputs,
@@ -39,7 +37,6 @@ impl<TCount: CountExpression> GatedDeltaRuleHeads<TCount> {
 
         GatedDeltaRuleHeads {
             token_inputs: token_inputs.resolve(counts),
-            gate_parameters,
             sequences: sequences.resolve(counts),
             states,
             outputs,
@@ -148,7 +145,6 @@ impl GatedDeltaRuleHeads {
 
     fn ensure_state_buffers(&self) -> Result<(), CudaKernelsError> {
         let &Self {
-            gate_parameters: DeltaRuleGateParameters { a_logs, dt_biases },
             sequences:
                 StateSlotSequences {
                     token_starts,
@@ -167,22 +163,10 @@ impl GatedDeltaRuleHeads {
                 },
             ..
         } = self;
-        let gate_parameter_byte_count =
-            checked_region_byte_count(&[value_head_count.get()], size_of::<f64>());
         let sequence_byte_count =
             checked_region_byte_count(&[sequence_count.get()], size_of::<u32>());
 
         [
-            BufferRequirement {
-                argument: KernelBufferArgument::GatedDeltaRuleHeadsALogs,
-                allocation: a_logs,
-                required_byte_count: gate_parameter_byte_count,
-            },
-            BufferRequirement {
-                argument: KernelBufferArgument::GatedDeltaRuleHeadsDtBiases,
-                allocation: dt_biases,
-                required_byte_count: gate_parameter_byte_count,
-            },
             BufferRequirement {
                 argument: KernelBufferArgument::GatedDeltaRuleHeadsSequenceTokenStarts,
                 allocation: token_starts,
@@ -223,8 +207,7 @@ impl GatedDeltaRuleHeads {
                     queries,
                     keys,
                     values,
-                    decay_inputs,
-                    beta_inputs,
+                    token_gates,
                     token_count,
                 },
             states:
@@ -251,8 +234,6 @@ impl GatedDeltaRuleHeads {
             &[token_count, value_head_count, value_dimension],
             size_of::<u16>(),
         );
-        let gate_input_byte_count =
-            checked_region_byte_count(&[token_count, value_head_count], size_of::<u16>());
 
         [
             BufferRequirement {
@@ -276,14 +257,12 @@ impl GatedDeltaRuleHeads {
                 required_byte_count: value_byte_count,
             },
             BufferRequirement {
-                argument: KernelBufferArgument::GatedDeltaRuleHeadsDecayInputs,
-                allocation: decay_inputs,
-                required_byte_count: gate_input_byte_count,
-            },
-            BufferRequirement {
-                argument: KernelBufferArgument::GatedDeltaRuleHeadsBetaInputs,
-                allocation: beta_inputs,
-                required_byte_count: gate_input_byte_count,
+                argument: KernelBufferArgument::GatedDeltaRuleHeadsTokenGates,
+                allocation: token_gates,
+                required_byte_count: checked_region_byte_count(
+                    &[token_count, value_head_count],
+                    size_of::<DeltaRuleTokenGate>(),
+                ),
             },
         ]
         .into_iter()

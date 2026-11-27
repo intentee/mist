@@ -137,6 +137,13 @@ pub enum CudaKernelsError {
         max_grid_block_count_y: u32,
     },
     #[error(
+        "delta_rule_token_gates runs one thread per token and value head, but {token_count} tokens of {value_head_count} heads exceed u32"
+    )]
+    DeltaRuleTokenGatesTokenHeadCountExceedsU32 {
+        token_count: u32,
+        value_head_count: u32,
+    },
+    #[error(
         "gated_delta_rule_heads runs blocks of {block_column_count} state columns, which do not divide the value dimension {value_dimension}"
     )]
     GatedDeltaRuleHeadsValueDimensionNotWholeColumnBlocks {
