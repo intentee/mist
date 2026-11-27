@@ -15,6 +15,7 @@ pub mod generation_outcome;
 pub mod generation_request;
 pub mod inference_engine;
 pub mod inference_engine_error;
+mod kv_page_table_residency;
 pub mod log_probability_request;
 pub mod output_constraint;
 mod pending_sequence;

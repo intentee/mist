@@ -1,3 +1,4 @@
+use crate::cuda_state_slot::CudaStateSlot;
 use crate::planned_sequence::PlannedSequence;
 use crate::readout_key::ReadoutKey;
 use crate::readout_kind::ReadoutKind;
@@ -14,7 +15,6 @@ pub struct RoundBatchBuilder {
     pub logit_readouts: Vec<RoundReadout>,
     pub hidden_state_readouts: Vec<RoundReadout>,
     pub token_count: u32,
-    pub page_table_entry_count: u32,
 }
 
 impl RoundBatchBuilder {
@@ -27,7 +27,6 @@ impl RoundBatchBuilder {
                 token_key_value_slots: Vec::new(),
                 token_page_table_offsets: Vec::new(),
                 readout_row_indices: Vec::new(),
-                page_table: Vec::new(),
                 sequence_token_starts: Vec::new(),
                 sequence_token_counts: Vec::new(),
                 sequence_state_slots: Vec::new(),
@@ -35,7 +34,6 @@ impl RoundBatchBuilder {
             logit_readouts: Vec::new(),
             hidden_state_readouts: Vec::new(),
             token_count: 0,
-            page_table_entry_count: 0,
         }
     }
 
@@ -55,7 +53,11 @@ impl RoundBatchBuilder {
             planned:
                 PlannedSequence {
                     scheduled,
-                    kv_page_table_length,
+                    state_slot:
+                        CudaStateSlot {
+                            kv_page_table_offset,
+                            ..
+                        },
                     readout_requests,
                     ..
                 },
@@ -80,7 +82,7 @@ impl RoundBatchBuilder {
             self.metadata.token_key_value_slots.push(key_value_slot);
             self.metadata
                 .token_page_table_offsets
-                .push(self.page_table_entry_count);
+                .push(*kv_page_table_offset);
         }
 
         for (
@@ -110,7 +112,6 @@ impl RoundBatchBuilder {
             }
         }
 
-        self.metadata.page_table.extend(&scheduled.kv_page_table);
         self.metadata.sequence_token_starts.push(self.token_count);
         self.metadata
             .sequence_token_counts
@@ -119,8 +120,5 @@ impl RoundBatchBuilder {
             .sequence_state_slots
             .push(scheduled.state_slot);
         self.token_count = self.token_count.saturating_add(*segment_token_count);
-        self.page_table_entry_count = self
-            .page_table_entry_count
-            .saturating_add(*kv_page_table_length);
     }
 }

@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 
 use mist_backend::backend::Backend;
 use mist_backend::backend_profile::BackendProfile;
 use mist_backend::backend_step::BackendStep;
 use mist_backend::backend_step_output::BackendStepOutput;
+use mist_backend::kv_page_table_source::KvPageTableSource;
 use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
 use mist_backend::recurrent_state_source::RecurrentStateSource;
 use mist_backend::scheduled_sequence::ScheduledSequence;
@@ -14,14 +16,16 @@ use mist_reference_transformer::reference_transformer::ReferenceTransformer;
 use crate::kv_cell_location::KvCellLocation;
 use crate::reference_backend_error::ReferenceBackendError;
 use crate::reference_hidden_state_readout::ReferenceHiddenStateReadout;
+use crate::reference_kv_page_table::ReferenceKvPageTable;
 use crate::reference_page::ReferencePage;
+use crate::reference_state_slot::ReferenceStateSlot;
 
 #[derive(Debug)]
 pub struct ReferenceBackend {
     transformer: ReferenceTransformer,
     hidden_state_readout: ReferenceHiddenStateReadout,
     profile: BackendProfile,
-    state_slot_token_ids: BTreeMap<u32, Vec<u32>>,
+    state_slots: BTreeMap<u32, ReferenceStateSlot>,
     pages: BTreeMap<u32, ReferencePage>,
     forwarded_token_count: usize,
     embedding_row_count: u32,
@@ -43,8 +47,16 @@ impl ReferenceBackend {
                         transformer,
                         hidden_state_readout: ReferenceHiddenStateReadout::FinalHiddenStates,
                         profile,
-                        state_slot_token_ids: (0..state_slot_count)
-                            .map(|state_slot| (state_slot, Vec::new()))
+                        state_slots: (0..state_slot_count)
+                            .map(|state_slot| {
+                                (
+                                    state_slot,
+                                    ReferenceStateSlot {
+                                        token_ids: Vec::new(),
+                                        kv_page_table: ReferenceKvPageTable::NotAssigned,
+                                    },
+                                )
+                            })
                             .collect(),
                         pages: BTreeMap::new(),
                         forwarded_token_count: 0,
@@ -71,16 +83,13 @@ impl ReferenceBackend {
     }
 
     fn check_recurrent_state_source(
-        &self,
+        transformer: &ReferenceTransformer,
+        pages: &BTreeMap<u32, ReferencePage>,
         state_slot: u32,
+        resident_token_ids: &[u32],
         recurrent_state_source: &RecurrentStateSource,
         kv_prefix_token_ids: &[u32],
     ) -> Result<(), ReferenceBackendError> {
-        let resident_token_ids = self
-            .state_slot_token_ids
-            .get(&state_slot)
-            .ok_or(ReferenceBackendError::StateSlotOutsideProfile { state_slot })?;
-
         match recurrent_state_source {
             RecurrentStateSource::Zeroed => {
                 if kv_prefix_token_ids.is_empty() {
@@ -100,13 +109,13 @@ impl ReferenceBackend {
                 }
             }
             RecurrentStateSource::Snapshot { state_pages } => {
-                if state_pages.is_empty() && self.transformer.carries_recurrent_state() {
+                if state_pages.is_empty() && transformer.carries_recurrent_state() {
                     return Err(ReferenceBackendError::SnapshotWithoutStatePages { state_slot });
                 }
 
                 state_pages
                     .iter()
-                    .try_for_each(|&state_page| match self.pages.get(&state_page) {
+                    .try_for_each(|&state_page| match pages.get(&state_page) {
                         Some(ReferencePage::RecurrentState { token_ids }) => {
                             if token_ids == kv_prefix_token_ids {
                                 Ok(())
@@ -126,12 +135,10 @@ impl ReferenceBackend {
     }
 
     fn kv_cell_location(
-        &self,
         kv_page_table: &[u32],
+        tokens_per_kv_page: NonZeroU64,
         position: u64,
     ) -> Result<KvCellLocation, ReferenceBackendError> {
-        let tokens_per_kv_page = self.profile.tokens_per_kv_page;
-
         usize::try_from(position / tokens_per_kv_page)
             .map_err(ReferenceBackendError::PositionExceedsUsize)
             .and_then(|page_index| {
@@ -149,13 +156,13 @@ impl ReferenceBackend {
     }
 
     fn kv_cell_token_id(
-        &self,
+        pages: &BTreeMap<u32, ReferencePage>,
         KvCellLocation {
             kv_page,
             page_offset,
         }: KvCellLocation,
     ) -> Result<u32, ReferenceBackendError> {
-        match self.pages.get(&kv_page) {
+        match pages.get(&kv_page) {
             Some(ReferencePage::KvCells { token_ids }) => token_ids
                 .get(&page_offset)
                 .copied()
@@ -174,96 +181,38 @@ impl ReferenceBackend {
     }
 
     fn kv_prefix_token_ids(
-        &self,
+        pages: &BTreeMap<u32, ReferencePage>,
         kv_page_table: &[u32],
+        tokens_per_kv_page: NonZeroU64,
         first_new_token_position: u32,
     ) -> Result<Vec<u32>, ReferenceBackendError> {
         (0..u64::from(first_new_token_position))
             .map(|position| {
-                self.kv_cell_location(kv_page_table, position)
-                    .and_then(|location| self.kv_cell_token_id(location))
+                Self::kv_cell_location(kv_page_table, tokens_per_kv_page, position)
+                    .and_then(|location| Self::kv_cell_token_id(pages, location))
             })
             .collect()
     }
 
-    fn run_sequence(
-        &mut self,
-        ScheduledSequence {
-            state_slot,
-            kv_page_table,
-            first_new_token_position,
-            new_token_ids,
-            readout,
-            recurrent_state_source,
-            recurrent_state_snapshot_saves,
-        }: &ScheduledSequence,
-    ) -> Result<SequenceReadoutVectors, ReferenceBackendError> {
-        let mut tokens = self.kv_prefix_token_ids(kv_page_table, *first_new_token_position)?;
-        let held_token_count = tokens.len();
-
-        self.check_recurrent_state_source(*state_slot, recurrent_state_source, &tokens)?;
-        tokens.extend(new_token_ids);
-        self.forwarded_token_count = self
-            .forwarded_token_count
-            .saturating_add(new_token_ids.len());
-
-        for (position, &token_id) in (u64::from(*first_new_token_position)..).zip(new_token_ids) {
-            let location = self.kv_cell_location(kv_page_table, position)?;
-
-            self.write_kv_cell(location, token_id);
-        }
-
-        for RecurrentStateSnapshotSave {
-            token_count,
-            state_pages,
-        } in recurrent_state_snapshot_saves
-        {
-            let snapshot_tokens = usize::try_from(*token_count)
-                .map_err(ReferenceBackendError::PositionExceedsUsize)
-                .and_then(|snapshot_length| {
-                    (snapshot_length >= held_token_count)
-                        .then(|| tokens.get(..snapshot_length))
-                        .flatten()
-                        .ok_or(ReferenceBackendError::SnapshotTokenCountOutsideStep {
-                            token_count: *token_count,
-                            first_new_token_position: *first_new_token_position,
-                            new_token_count: new_token_ids.len(),
-                        })
-                })?;
-
-            for &state_page in state_pages {
-                self.pages.insert(
-                    state_page,
-                    ReferencePage::RecurrentState {
-                        token_ids: snapshot_tokens.to_vec(),
-                    },
-                );
-            }
-        }
-
-        let new_final_hidden_states = self
-            .transformer
-            .final_hidden_states(&tokens)
-            .map_err(ReferenceBackendError::ReferenceTransformer)?
-            .split_off(held_token_count);
-
-        self.state_slot_token_ids.insert(*state_slot, tokens);
-
+    fn readout_vectors(
+        transformer: &ReferenceTransformer,
+        hidden_state_readout: &ReferenceHiddenStateReadout,
+        readout: &SequenceReadout,
+        new_final_hidden_states: &[Vec<f64>],
+    ) -> Result<Vec<Vec<f64>>, ReferenceBackendError> {
         match readout {
             SequenceReadout::Nothing => Ok(Vec::new()),
             SequenceReadout::LastNewTokenLogits => Ok(new_final_hidden_states
                 .last()
                 .map(|final_hidden_state| {
-                    self.transformer
-                        .logits_of_final_hidden_state(final_hidden_state)
+                    transformer.logits_of_final_hidden_state(final_hidden_state)
                 })
                 .into_iter()
                 .collect()),
             SequenceReadout::EveryNewTokenLogits => Ok(new_final_hidden_states
                 .iter()
                 .map(|final_hidden_state| {
-                    self.transformer
-                        .logits_of_final_hidden_state(final_hidden_state)
+                    transformer.logits_of_final_hidden_state(final_hidden_state)
                 })
                 .collect()),
             SequenceReadout::FinalHiddenStates { new_token_offsets } => new_token_offsets
@@ -275,11 +224,11 @@ impl ReferenceBackend {
                             new_final_hidden_states.get(row_index).ok_or(
                                 ReferenceBackendError::NewTokenOffsetOutsideNewTokens {
                                     new_token_offset,
-                                    new_token_count: new_token_ids.len(),
+                                    new_token_count: new_final_hidden_states.len(),
                                 },
                             )
                         })
-                        .and_then(|final_hidden_state| match &self.hidden_state_readout {
+                        .and_then(|final_hidden_state| match hidden_state_readout {
                             ReferenceHiddenStateReadout::FinalHiddenStates => {
                                 Ok(final_hidden_state.clone())
                             }
@@ -292,25 +241,157 @@ impl ReferenceBackend {
                 })
                 .collect(),
         }
+    }
+
+    fn run_sequence(
+        &mut self,
+        ScheduledSequence {
+            state_slot,
+            kv_page_table_source,
+            first_new_token_position,
+            new_token_ids,
+            readout,
+            recurrent_state_source,
+            recurrent_state_snapshot_saves,
+        }: &ScheduledSequence,
+    ) -> Result<SequenceReadoutVectors, ReferenceBackendError> {
+        let Self {
+            transformer,
+            hidden_state_readout,
+            profile,
+            state_slots,
+            pages,
+            forwarded_token_count,
+            ..
+        } = self;
+        let tokens_per_kv_page = profile.tokens_per_kv_page;
+        let ReferenceStateSlot {
+            token_ids: resident_token_ids,
+            kv_page_table,
+        } = state_slots.get_mut(state_slot).ok_or(
+            ReferenceBackendError::StateSlotOutsideProfile {
+                state_slot: *state_slot,
+            },
+        )?;
+
+        match kv_page_table_source {
+            KvPageTableSource::Assigned { kv_pages } => {
+                *kv_page_table = ReferenceKvPageTable::Assigned {
+                    kv_pages: kv_pages.clone(),
+                };
+            }
+            KvPageTableSource::Resident => {}
+        }
+
+        let ReferenceKvPageTable::Assigned { kv_pages } = kv_page_table else {
+            return Err(ReferenceBackendError::KvPageTableNotResident {
+                state_slot: *state_slot,
+            });
+        };
+        let mut tokens = Self::kv_prefix_token_ids(
+            pages,
+            kv_pages,
+            tokens_per_kv_page,
+            *first_new_token_position,
+        )?;
+        let held_token_count = tokens.len();
+
+        Self::check_recurrent_state_source(
+            transformer,
+            pages,
+            *state_slot,
+            resident_token_ids,
+            recurrent_state_source,
+            &tokens,
+        )?;
+        tokens.extend(new_token_ids);
+        *forwarded_token_count = forwarded_token_count.saturating_add(new_token_ids.len());
+
+        for (position, &token_id) in (u64::from(*first_new_token_position)..).zip(new_token_ids) {
+            let location = Self::kv_cell_location(kv_pages, tokens_per_kv_page, position)?;
+
+            Self::write_kv_cell(pages, location, token_id);
+        }
+
+        Self::save_snapshots(
+            pages,
+            &tokens,
+            held_token_count,
+            *first_new_token_position,
+            new_token_ids.len(),
+            recurrent_state_snapshot_saves,
+        )?;
+
+        let new_final_hidden_states = transformer
+            .final_hidden_states(&tokens)
+            .map_err(ReferenceBackendError::ReferenceTransformer)?
+            .split_off(held_token_count);
+
+        *resident_token_ids = tokens;
+
+        Self::readout_vectors(
+            transformer,
+            hidden_state_readout,
+            readout,
+            &new_final_hidden_states,
+        )
         .map(|vectors| SequenceReadoutVectors { vectors })
     }
 
+    fn save_snapshots(
+        pages: &mut BTreeMap<u32, ReferencePage>,
+        tokens: &[u32],
+        held_token_count: usize,
+        first_new_token_position: u32,
+        new_token_count: usize,
+        recurrent_state_snapshot_saves: &[RecurrentStateSnapshotSave],
+    ) -> Result<(), ReferenceBackendError> {
+        recurrent_state_snapshot_saves.iter().try_for_each(
+            |RecurrentStateSnapshotSave {
+                 token_count,
+                 state_pages,
+             }| {
+                usize::try_from(*token_count)
+                    .map_err(ReferenceBackendError::PositionExceedsUsize)
+                    .and_then(|snapshot_length| {
+                        (snapshot_length >= held_token_count)
+                            .then(|| tokens.get(..snapshot_length))
+                            .flatten()
+                            .ok_or(ReferenceBackendError::SnapshotTokenCountOutsideStep {
+                                token_count: *token_count,
+                                first_new_token_position,
+                                new_token_count,
+                            })
+                    })
+                    .map(|snapshot_tokens| {
+                        for &state_page in state_pages {
+                            pages.insert(
+                                state_page,
+                                ReferencePage::RecurrentState {
+                                    token_ids: snapshot_tokens.to_vec(),
+                                },
+                            );
+                        }
+                    })
+            },
+        )
+    }
+
     fn write_kv_cell(
-        &mut self,
+        pages: &mut BTreeMap<u32, ReferencePage>,
         KvCellLocation {
             kv_page,
             page_offset,
         }: KvCellLocation,
         token_id: u32,
     ) {
-        let mut token_ids = match self.pages.remove(&kv_page) {
+        let mut token_ids = match pages.remove(&kv_page) {
             Some(ReferencePage::KvCells { token_ids }) => token_ids,
             Some(ReferencePage::RecurrentState { .. }) | None => BTreeMap::new(),
         };
 
         token_ids.insert(page_offset, token_id);
-        self.pages
-            .insert(kv_page, ReferencePage::KvCells { token_ids });
+        pages.insert(kv_page, ReferencePage::KvCells { token_ids });
     }
 }
 
@@ -346,6 +427,7 @@ mod tests {
     use mist_backend::backend_profile::BackendProfile;
     use mist_backend::backend_step::BackendStep;
     use mist_backend::backend_step_output::BackendStepOutput;
+    use mist_backend::kv_page_table_source::KvPageTableSource;
     use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
     use mist_backend::recurrent_state_source::RecurrentStateSource;
     use mist_backend::scheduled_sequence::ScheduledSequence;
@@ -391,7 +473,9 @@ mod tests {
     ) -> ScheduledSequence {
         ScheduledSequence {
             state_slot,
-            kv_page_table,
+            kv_page_table_source: KvPageTableSource::Assigned {
+                kv_pages: kv_page_table,
+            },
             first_new_token_position,
             new_token_ids,
             readout: SequenceReadout::LastNewTokenLogits,
@@ -406,19 +490,29 @@ mod tests {
         readout: SequenceReadout,
     ) -> BackendStep {
         BackendStep {
-            sequences: vec![ScheduledSequence {
-                readout,
-                ..sequence(
-                    0,
-                    (0..8).collect(),
-                    first_new_token_position,
-                    new_token_ids,
-                    if first_new_token_position == 0 {
-                        RecurrentStateSource::Zeroed
-                    } else {
-                        RecurrentStateSource::Resident
-                    },
-                )
+            sequences: vec![if first_new_token_position == 0 {
+                ScheduledSequence {
+                    readout,
+                    ..sequence(
+                        0,
+                        (0..8).collect(),
+                        0,
+                        new_token_ids,
+                        RecurrentStateSource::Zeroed,
+                    )
+                }
+            } else {
+                ScheduledSequence {
+                    readout,
+                    kv_page_table_source: KvPageTableSource::Resident,
+                    ..sequence(
+                        0,
+                        Vec::new(),
+                        first_new_token_position,
+                        new_token_ids,
+                        RecurrentStateSource::Resident,
+                    )
+                }
             }],
         }
     }
@@ -583,15 +677,34 @@ mod tests {
     #[test]
     fn new_tokens_that_skip_positions_are_rejected() {
         assert!(matches!(
-            reference_backend(tiny_qwen3_5_transformer()).run_step(&step(
-                5,
-                vec![3],
-                SequenceReadout::LastNewTokenLogits
-            )),
+            run(
+                &mut reference_backend(tiny_qwen3_5_transformer()),
+                sequence(
+                    0,
+                    (0..8).collect(),
+                    5,
+                    vec![3],
+                    RecurrentStateSource::Resident
+                )
+            ),
             Err(ReferenceBackendError::KvCellNotWritten {
                 kv_page: 0,
                 page_offset: 0,
             })
+        ));
+    }
+
+    #[test]
+    fn resident_kv_page_table_of_a_state_slot_never_assigned_one_is_rejected() {
+        assert!(matches!(
+            run(
+                &mut reference_backend(tiny_qwen3_5_transformer()),
+                ScheduledSequence {
+                    kv_page_table_source: KvPageTableSource::Resident,
+                    ..sequence(0, Vec::new(), 0, vec![3], RecurrentStateSource::Zeroed)
+                }
+            ),
+            Err(ReferenceBackendError::KvPageTableNotResident { state_slot: 0 })
         ));
     }
 

@@ -13,7 +13,6 @@ pub struct RoundBatch<'plan, 'step> {
     pub metadata: RoundMetadata,
     pub token_count: NonZeroU32,
     pub sequence_count: NonZeroU32,
-    pub page_table_entry_count: NonZeroU32,
     pub logit_readouts: Vec<RoundReadout>,
     pub hidden_state_readouts: Vec<RoundReadout>,
 }
@@ -52,7 +51,6 @@ impl<'plan, 'step> RoundBatch<'plan, 'step> {
             logit_readouts,
             hidden_state_readouts,
             token_count,
-            page_table_entry_count,
         } = builder;
 
         let round_without_tokens = CudaBackendError::RoundWithoutTokens { round_index };
@@ -62,18 +60,13 @@ impl<'plan, 'step> RoundBatch<'plan, 'step> {
             .and_then(|sequence_count| {
                 NonZeroU32::new(token_count)
                     .and_then(|token_count| {
-                        NonZeroU32::new(sequence_count).and_then(|sequence_count| {
-                            NonZeroU32::new(page_table_entry_count).map(|page_table_entry_count| {
-                                Self {
-                                    segments,
-                                    metadata,
-                                    token_count,
-                                    sequence_count,
-                                    page_table_entry_count,
-                                    logit_readouts,
-                                    hidden_state_readouts,
-                                }
-                            })
+                        NonZeroU32::new(sequence_count).map(|sequence_count| Self {
+                            segments,
+                            metadata,
+                            token_count,
+                            sequence_count,
+                            logit_readouts,
+                            hidden_state_readouts,
                         })
                     })
                     .ok_or(round_without_tokens)

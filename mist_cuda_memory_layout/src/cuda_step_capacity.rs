@@ -4,5 +4,6 @@ use std::num::NonZeroU32;
 pub struct CudaStepCapacity {
     pub token_budget: NonZeroU32,
     pub batch_row_capacity: NonZeroU32,
-    pub page_table_entry_capacity: NonZeroU32,
+    pub max_kv_pages_per_sequence: NonZeroU32,
+    pub kv_page_table_entry_count: NonZeroU32,
 }

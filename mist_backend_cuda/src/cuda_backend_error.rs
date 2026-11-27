@@ -1,3 +1,4 @@
+use std::num::NonZeroU32;
 use std::num::NonZeroUsize;
 use std::num::TryFromIntError;
 
@@ -77,24 +78,42 @@ pub enum CudaBackendError {
     },
     #[error("the KV pages of the decoder hold no bytes, because it has no attention layer")]
     DecoderWithoutFullAttentionLayers,
-    #[error("the KV page table entries of a step do not fit usize")]
-    PageTableEntryCapacityExceedsUsize(#[source] TryFromIntError),
+    #[error("the KV pages of one sequence do not fit usize")]
+    MaxKvPagesPerSequenceExceedsUsize(#[source] TryFromIntError),
     #[error("the KV page table index of a token position does not fit usize")]
     PageTableIndexExceedsUsize(#[source] TryFromIntError),
     #[error(
         "a step reads out {requested_row_count} logit rows from a backend whose logit readout is disabled and which holds no LM head"
     )]
     LogitReadoutDisabled { requested_row_count: usize },
-    #[error("a KV page table does not fit 32 bits")]
-    KvPageTableLengthExceedsU32(#[source] TryFromIntError),
+    #[error("state slot {state_slot} has no KV page table assigned to keep resident")]
+    KvPageTableNotResident { state_slot: u32 },
+    #[error(
+        "the KV page table assigned to state slot {state_slot} has {kv_page_table_length} pages, more than the {max_kv_pages_per_sequence} pages of one sequence"
+    )]
+    KvPageTableLongerThanMaxKvPagesPerSequence {
+        state_slot: u32,
+        kv_page_table_length: usize,
+        max_kv_pages_per_sequence: usize,
+    },
+    #[error("the KV page table offset of state slot {state_slot} does not fit 32 bits")]
+    KvPageTableOffsetExceedsU32 { state_slot: u32 },
+    #[error("the KV page table region of state slot {state_slot} has a byte range past usize")]
+    KvPageTableRegionByteCountOverflow { state_slot: u32 },
+    #[error(
+        "a state slot's KV page table region cannot be carved from the resident KV page tables"
+    )]
+    KvPageTableRegionNotCarved(#[source] CudaDeviceRegionError),
+    #[error("an assigned KV page table cannot be written to the device")]
+    KvPageTableNotWritten(#[source] CudaDriverError),
     #[error("the KV slot of page {kv_page} does not fit 32 bits")]
     KeyValueSlotExceedsU32 { kv_page: u32 },
     #[error(
         "the {max_kv_pages_per_sequence} KV pages of one sequence times {batch_row_capacity} batch rows do not fit 32 bits"
     )]
-    PageTableCapacityExceedsU32 {
-        max_kv_pages_per_sequence: u32,
-        batch_row_capacity: u32,
+    KvPageTableEntryCountExceedsU32 {
+        max_kv_pages_per_sequence: NonZeroU32,
+        batch_row_capacity: NonZeroU32,
     },
     #[error("the KV pages of one sequence of the maximum context do not fit 32 bits")]
     MaxKvPagesPerSequenceExceedsU32(#[source] TryFromIntError),
@@ -195,13 +214,6 @@ pub enum CudaBackendError {
     StateSlotScheduledTwice { state_slot: u32 },
     #[error("the step metadata cannot be written to the device")]
     StepMetadataNotWritten(#[source] CudaDriverError),
-    #[error(
-        "the step's {page_table_entry_count} KV page table entries exceed its {page_table_entry_capacity} entries"
-    )]
-    StepPageTableEntriesPastCapacity {
-        page_table_entry_count: usize,
-        page_table_entry_capacity: usize,
-    },
     #[error("the step's {sequence_count} sequences exceed the {batch_row_capacity} batch rows")]
     StepSequencesPastBatchRows {
         sequence_count: usize,

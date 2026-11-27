@@ -14,7 +14,6 @@ fn kernel_launch_whose_buffers_cannot_hold_the_step_capacity_is_rejected() {
     let mut launch_list_builder = KernelLaunchListBuilder::new(ForwardPassCounts {
         tokens: NonZeroU32::new(3).unwrap(),
         sequences: NonZeroU32::MIN,
-        page_table_entries: NonZeroU32::MIN,
     });
 
     assert!(matches!(

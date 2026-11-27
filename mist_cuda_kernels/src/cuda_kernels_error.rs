@@ -26,13 +26,6 @@ pub enum CudaKernelsError {
     #[error("a logit chunk reads rows outside its input rows")]
     LogitChunkOutsideInputRows(#[source] CudaDeviceRegionError),
     #[error(
-        "the forward pass's {page_table_entry_count} page table entries exceed the step capacity of {page_table_entry_capacity} the launch list was validated at"
-    )]
-    ForwardPassPageTableEntriesExceedStepCapacity {
-        page_table_entry_count: NonZeroU32,
-        page_table_entry_capacity: NonZeroU32,
-    },
-    #[error(
         "the readout gather's {readout_row_count} gathered rows exceed the step capacity of {readout_row_capacity} the launch list was validated at"
     )]
     ReadoutGatherReadoutRowsExceedStepCapacity {

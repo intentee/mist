@@ -25,6 +25,8 @@ mod cuda_returned_readout_plane;
 #[cfg(feature = "cuda")]
 mod cuda_round_launches;
 #[cfg(feature = "cuda")]
+mod cuda_state_slot;
+#[cfg(feature = "cuda")]
 mod cuda_state_slot_regions;
 #[cfg(feature = "cuda")]
 mod delta_net_shape;

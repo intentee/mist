@@ -3,6 +3,7 @@ pub mod backend_memory_footprint;
 pub mod backend_profile;
 pub mod backend_step;
 pub mod backend_step_output;
+pub mod kv_page_table_source;
 pub mod recurrent_state_snapshot_save;
 pub mod recurrent_state_source;
 pub mod scheduled_sequence;

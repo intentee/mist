@@ -13,6 +13,8 @@ pub enum ReferenceBackendError {
     KvCellNotWritten { kv_page: u32, page_offset: u64 },
     #[error("the KV page {kv_page} holds a recurrent state snapshot, not KV cells")]
     KvPageHoldsRecurrentState { kv_page: u32 },
+    #[error("state slot {state_slot} has no KV page table assigned to keep resident")]
+    KvPageTableNotResident { state_slot: u32 },
     #[error("the {kv_page_count} pages of the KV page table do not reach position {position}")]
     KvPageTableTooShort { position: u64, kv_page_count: usize },
     #[error(

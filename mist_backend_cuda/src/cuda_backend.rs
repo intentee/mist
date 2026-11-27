@@ -6,8 +6,10 @@ use mist_backend::backend::Backend;
 use mist_backend::backend_profile::BackendProfile;
 use mist_backend::backend_step::BackendStep;
 use mist_backend::backend_step_output::BackendStepOutput;
+use mist_backend::kv_page_table_source::KvPageTableSource;
 use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
 use mist_backend::recurrent_state_source::RecurrentStateSource;
+use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_backend::sequence_readout_vectors::SequenceReadoutVectors;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
@@ -34,6 +36,7 @@ use crate::cuda_readout_program_launches::CudaReadoutProgramLaunches;
 use crate::cuda_readout_row_sizes::CudaReadoutRowSizes;
 use crate::cuda_returned_readout_plane::CudaReturnedReadoutPlane;
 use crate::cuda_round_launches::CudaRoundLaunches;
+use crate::cuda_state_slot::CudaStateSlot;
 use crate::cuda_state_slot_regions::CudaStateSlotRegions;
 use crate::encoded_weight_upload::encoded_weight_upload;
 use crate::host_step_capacity::HostStepCapacity;
@@ -56,6 +59,7 @@ pub struct CudaBackend {
     profile: BackendProfile,
     readout_row_sizes: CudaReadoutRowSizes,
     state_slot_regions: CudaStateSlotRegions,
+    resident_kv_page_tables: BTreeMap<u32, Vec<u32>>,
     round_launches: CudaRoundLaunches,
 }
 
@@ -104,8 +108,13 @@ impl CudaBackend {
                         .and_then(|memory| {
                             CudaReadoutRowSizes::of_embedding_layout(&memory.embedding.layout)
                                 .and_then(|readout_row_sizes| {
-                                    CudaStateSlotRegions::of_memory_layout(&memory, cache_capacity)
-                                        .and_then(|state_slot_regions| {
+                                    CudaStateSlotRegions::of_memory_layout(
+                                        &memory,
+                                        cache_capacity,
+                                        &step_capacity,
+                                    )
+                                    .and_then(
+                                        |state_slot_regions| {
                                             CudaRoundLaunches::of_memory_layout(
                                                 &memory,
                                                 cache_capacity,
@@ -125,10 +134,12 @@ impl CudaBackend {
                                                     },
                                                     readout_row_sizes,
                                                     state_slot_regions,
+                                                    resident_kv_page_tables: BTreeMap::new(),
                                                     round_launches,
                                                 },
                                             )
-                                        })
+                                        },
+                                    )
                                 })
                         })
                 })
@@ -235,7 +246,10 @@ impl CudaBackend {
 
         plan.sequences
             .iter()
-            .try_for_each(|planned| self.prepare_state(planned))
+            .try_for_each(|planned| {
+                self.upload_assigned_kv_page_table(planned)
+                    .and_then(|()| self.prepare_state(planned))
+            })
             .and_then(|()| {
                 (0..plan.round_count()).try_for_each(|round_index| {
                     RoundBatch::new(plan, round_index).and_then(|round| {
@@ -248,7 +262,6 @@ impl CudaBackend {
                                         ForwardPassCounts {
                                             tokens: round.token_count,
                                             sequences: round.sequence_count,
-                                            page_table_entries: round.page_table_entry_count,
                                         },
                                     )
                                     .map_err(CudaBackendError::KernelFailed)
@@ -328,7 +341,11 @@ impl CudaBackend {
         &self,
         PlannedSequence {
             scheduled,
-            state_slot_fragments,
+            state_slot:
+                CudaStateSlot {
+                    recurrent_state_fragments,
+                    ..
+                },
             initial_saves,
             ..
         }: &PlannedSequence<'_>,
@@ -337,18 +354,22 @@ impl CudaBackend {
             RecurrentStateSource::Resident => Ok(()),
             RecurrentStateSource::Snapshot { state_pages } => self
                 .snapshot_fragments(state_pages)
-                .and_then(|page_fragments| self.copy_state(&page_fragments, state_slot_fragments)),
-            RecurrentStateSource::Zeroed => state_slot_fragments.iter().try_for_each(|fragment| {
-                self.kernels
-                    .device()
-                    .zero_memory(fragment)
-                    .map_err(CudaBackendError::StateSlotNotZeroed)
-            }),
+                .and_then(|page_fragments| {
+                    self.copy_state(&page_fragments, recurrent_state_fragments)
+                }),
+            RecurrentStateSource::Zeroed => {
+                recurrent_state_fragments.iter().try_for_each(|fragment| {
+                    self.kernels
+                        .device()
+                        .zero_memory(fragment)
+                        .map_err(CudaBackendError::StateSlotNotZeroed)
+                })
+            }
         }
         .and_then(|()| {
             initial_saves
                 .iter()
-                .try_for_each(|save| self.save_snapshot(state_slot_fragments, save))
+                .try_for_each(|save| self.save_snapshot(recurrent_state_fragments, save))
         })
     }
 
@@ -564,6 +585,20 @@ impl CudaBackend {
             .map(drop)
     }
 
+    fn record_assigned_kv_page_tables(&mut self, BackendStep { sequences }: &BackendStep) {
+        for ScheduledSequence {
+            state_slot,
+            kv_page_table_source,
+            ..
+        } in sequences
+        {
+            if let KvPageTableSource::Assigned { kv_pages } = kv_page_table_source {
+                self.resident_kv_page_tables
+                    .insert(*state_slot, kv_pages.clone());
+            }
+        }
+    }
+
     fn save_round_snapshots(
         &self,
         RoundBatch { segments, .. }: &RoundBatch<'_, '_>,
@@ -574,9 +609,9 @@ impl CudaBackend {
                  segment: SequenceSegment { saves, .. },
                  ..
              }| {
-                saves
-                    .iter()
-                    .try_for_each(|save| self.save_snapshot(planned.state_slot_fragments, save))
+                saves.iter().try_for_each(|save| {
+                    self.save_snapshot(&planned.state_slot.recurrent_state_fragments, save)
+                })
             },
         )
     }
@@ -610,6 +645,35 @@ impl CudaBackend {
                     bytes_per_state_slot,
                 })
         })
+    }
+
+    fn upload_assigned_kv_page_table(
+        &self,
+        PlannedSequence {
+            scheduled,
+            state_slot:
+                CudaStateSlot {
+                    kv_page_table_region,
+                    ..
+                },
+            ..
+        }: &PlannedSequence<'_>,
+    ) -> Result<(), CudaBackendError> {
+        match &scheduled.kv_page_table_source {
+            KvPageTableSource::Assigned { kv_pages } => self
+                .kernels
+                .device()
+                .copy_to_device(
+                    kv_page_table_region,
+                    0,
+                    &kv_pages
+                        .iter()
+                        .flat_map(|kv_page| kv_page.to_le_bytes())
+                        .collect::<Vec<u8>>(),
+                )
+                .map_err(CudaBackendError::KvPageTableNotWritten),
+            KvPageTableSource::Resident => Ok(()),
+        }
     }
 
     fn upload_metadata(
@@ -646,7 +710,6 @@ impl CudaBackend {
                 )
             })
             .and_then(|()| write(&regions.readout_row_indices, &metadata.readout_row_indices))
-            .and_then(|()| write(&regions.page_table, &metadata.page_table))
             .and_then(|()| {
                 write(
                     &regions.sequence_token_starts,
@@ -735,7 +798,9 @@ impl Backend for CudaBackend {
             &self.host_step_capacity,
             self.cache_capacity,
             &self.state_slot_regions,
+            &self.resident_kv_page_tables,
         )
         .and_then(|plan| self.execute(&plan))
+        .inspect(|_| self.record_assigned_kv_page_tables(step))
     }
 }

@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 use std::num::TryFromIntError;
 
+use mist_backend::kv_page_table_source::KvPageTableSource;
 use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
 use mist_backend::recurrent_state_source::RecurrentStateSource;
 use mist_backend::scheduled_sequence::ScheduledSequence;
@@ -15,6 +16,7 @@ use mist_sequence_memory_reservations::kv_pages_reservation_outcome::KvPagesRese
 use mist_sequence_memory_reservations::sequence_reservation::SequenceReservation;
 
 use crate::finished_sequence_memory::FinishedSequenceMemory;
+use crate::kv_page_table_residency::KvPageTableResidency;
 use crate::planned_state_snapshot::PlannedStateSnapshot;
 use crate::resident_sequence_step::ResidentSequenceStep;
 use crate::sequence_step_commit::SequenceStepCommit;
@@ -24,6 +26,7 @@ use crate::step_token_span::StepTokenSpan;
 pub struct ResidentSequence {
     state_slot: u32,
     kv_page_table: Vec<u32>,
+    kv_page_table_residency: KvPageTableResidency,
     unshared_kv_pages: BTreeSet<u32>,
     referenced_node_path: Vec<PrefixNodeId>,
     next_recurrent_state_source: RecurrentStateSource,
@@ -50,6 +53,7 @@ impl ResidentSequence {
         Self {
             state_slot,
             kv_page_table: kv_page_table.into_iter().chain(kv_pages.clone()).collect(),
+            kv_page_table_residency: KvPageTableResidency::NotAssigned,
             unshared_kv_pages: kv_pages.into_iter().collect(),
             referenced_node_path: node_path,
             next_recurrent_state_source: if token_count == 0 {
@@ -73,6 +77,7 @@ impl ResidentSequence {
         tokens_per_kv_page: NonZeroUsize,
     ) {
         self.cached_token_count = next_cached_token_count;
+        self.kv_page_table_residency = KvPageTableResidency::Resident;
         self.next_recurrent_state_source = RecurrentStateSource::Resident;
         self.cache_filled_kv_pages(
             known_token_ids,
@@ -154,7 +159,14 @@ impl ResidentSequence {
                         SequenceStepPlan {
                             scheduled_sequence: ScheduledSequence {
                                 state_slot: self.state_slot,
-                                kv_page_table: self.kv_page_table.clone(),
+                                kv_page_table_source: match self.kv_page_table_residency {
+                                    KvPageTableResidency::NotAssigned => {
+                                        KvPageTableSource::Assigned {
+                                            kv_pages: self.kv_page_table.clone(),
+                                        }
+                                    }
+                                    KvPageTableResidency::Resident => KvPageTableSource::Resident,
+                                },
                                 first_new_token_position,
                                 new_token_ids: known_token_ids
                                     .iter()

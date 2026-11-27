@@ -14,7 +14,6 @@ fn forward_pass_tokens_exceeding_the_step_capacity_are_rejected() {
         KernelLaunchListBuilder::<ForwardPassCountExpression>::new(ForwardPassCounts {
             tokens: NonZeroU32::new(4).unwrap(),
             sequences: NonZeroU32::new(2).unwrap(),
-            page_table_entries: NonZeroU32::new(8).unwrap(),
         })
         .finish();
 
@@ -24,7 +23,6 @@ fn forward_pass_tokens_exceeding_the_step_capacity_are_rejected() {
             ForwardPassCounts {
                 tokens: NonZeroU32::new(5).unwrap(),
                 sequences: NonZeroU32::new(2).unwrap(),
-                page_table_entries: NonZeroU32::new(8).unwrap(),
             },
         ),
         Err(CudaKernelsError::ForwardPassTokensExceedStepCapacity { .. })

@@ -1,3 +1,4 @@
+use mist_backend::kv_page_table_source::KvPageTableSource;
 use mist_backend::recurrent_state_source::RecurrentStateSource;
 use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_backend_cuda_tests::prefill_sequence::prefill_sequence;
@@ -42,6 +43,7 @@ fn ungated_attention_prefill_split_across_steps_gives_identical_logits() {
         vec![ScheduledSequence {
             first_new_token_position: 2,
             recurrent_state_source: RecurrentStateSource::Resident,
+            kv_page_table_source: KvPageTableSource::Resident,
             ..prefill_sequence(0, vec![0], vec![11, 2, 5])
         }],
     )

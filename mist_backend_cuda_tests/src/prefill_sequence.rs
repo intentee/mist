@@ -1,3 +1,4 @@
+use mist_backend::kv_page_table_source::KvPageTableSource;
 use mist_backend::recurrent_state_source::RecurrentStateSource;
 use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_backend::sequence_readout::SequenceReadout;
@@ -10,7 +11,9 @@ pub const fn prefill_sequence(
 ) -> ScheduledSequence {
     ScheduledSequence {
         state_slot,
-        kv_page_table,
+        kv_page_table_source: KvPageTableSource::Assigned {
+            kv_pages: kv_page_table,
+        },
         first_new_token_position: 0,
         new_token_ids,
         readout: SequenceReadout::EveryNewTokenLogits,

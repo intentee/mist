@@ -303,7 +303,8 @@ impl MemoryLayoutBuilder {
         CudaStepCapacity {
             token_budget,
             batch_row_capacity,
-            page_table_entry_capacity,
+            kv_page_table_entry_count,
+            ..
         }: CudaStepCapacity,
     ) -> CudaStepWorkspaceRegions {
         let tokens = token_budget.get();
@@ -316,11 +317,11 @@ impl MemoryLayoutBuilder {
                 token_key_value_slots: self.u32_elements(tokens),
                 token_page_table_offsets: self.u32_elements(tokens),
                 readout_row_indices: self.u32_elements(tokens),
-                page_table: self.u32_elements(page_table_entry_capacity.get()),
                 sequence_token_starts: self.u32_elements(batch_row_capacity.get()),
                 sequence_token_counts: self.u32_elements(batch_row_capacity.get()),
                 sequence_state_slots: self.u32_elements(batch_row_capacity.get()),
             },
+            kv_page_tables: self.u32_elements(kv_page_table_entry_count.get()),
             hidden: self.bf16_activations(tokens, width.get()),
             residual: self.bf16_activations(tokens, width.get()),
             normalized: self.bf16_activations(tokens, width.get()),

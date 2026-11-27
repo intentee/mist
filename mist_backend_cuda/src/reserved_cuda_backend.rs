@@ -92,26 +92,25 @@ impl ReservedCudaBackend {
     }
 
     fn step_capacity(max_kv_pages_per_sequence: u64) -> Result<CudaStepCapacity, CudaBackendError> {
-        let batch_row_capacity = MAX_BATCH_ROWS.get();
-
         u32::try_from(max_kv_pages_per_sequence)
             .map_err(CudaBackendError::MaxKvPagesPerSequenceExceedsU32)
             .and_then(|max_kv_pages_per_sequence| {
-                max_kv_pages_per_sequence
-                    .checked_mul(batch_row_capacity)
-                    .ok_or(CudaBackendError::PageTableCapacityExceedsU32 {
-                        max_kv_pages_per_sequence,
-                        batch_row_capacity,
-                    })
-            })
-            .and_then(|page_table_entry_count| {
-                NonZeroU32::new(page_table_entry_count)
+                NonZeroU32::new(max_kv_pages_per_sequence)
                     .ok_or(CudaBackendError::ZeroMaxContextTokens)
             })
-            .map(|page_table_entry_capacity| CudaStepCapacity {
-                token_budget: STEP_TOKEN_BUDGET,
-                batch_row_capacity: MAX_BATCH_ROWS,
-                page_table_entry_capacity,
+            .and_then(|max_kv_pages_per_sequence| {
+                max_kv_pages_per_sequence
+                    .checked_mul(MAX_BATCH_ROWS)
+                    .ok_or(CudaBackendError::KvPageTableEntryCountExceedsU32 {
+                        max_kv_pages_per_sequence,
+                        batch_row_capacity: MAX_BATCH_ROWS,
+                    })
+                    .map(|kv_page_table_entry_count| CudaStepCapacity {
+                        token_budget: STEP_TOKEN_BUDGET,
+                        batch_row_capacity: MAX_BATCH_ROWS,
+                        max_kv_pages_per_sequence,
+                        kv_page_table_entry_count,
+                    })
             })
     }
 }

@@ -74,6 +74,7 @@ pub struct CudaForwardPassBuilder<'backend> {
     memory: &'backend CudaMemoryLayout,
     cache_capacity: CudaCacheCapacity,
     kv_slot_count: NonZeroU32,
+    kv_page_table_entry_count: NonZeroU32,
     launch_list_builder: RefCell<KernelLaunchListBuilder<ForwardPassCountExpression>>,
 }
 
@@ -85,6 +86,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         memory: &'backend CudaMemoryLayout,
         cache_capacity: CudaCacheCapacity,
         step_capacity: ForwardPassCounts,
+        kv_page_table_entry_count: NonZeroU32,
     ) -> Result<Self, CudaBackendError> {
         let kv_slots_exceed_u32 = CudaBackendError::CapacityPlanKvSlotsExceedU32 {
             kv_page_count: cache_capacity.kv_pages.get(),
@@ -99,6 +101,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 memory,
                 cache_capacity,
                 kv_slot_count,
+                kv_page_table_entry_count,
                 launch_list_builder: RefCell::new(KernelLaunchListBuilder::new(step_capacity)),
             })
     }
@@ -1116,8 +1119,10 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 token_count: ROUND_TOKENS,
                 key_value_slots,
                 token_key_ranges: TokenKeyRanges {
-                    page_table: metadata.page_table,
-                    page_table_entry_count: ForwardPassCountExpression::PageTableEntries,
+                    page_table: self.memory.workspace.kv_page_tables,
+                    page_table_entry_count: ForwardPassCountExpression::Fixed(
+                        self.kv_page_table_entry_count,
+                    ),
                     token_page_table_offsets: metadata.token_page_table_offsets,
                     token_positions: metadata.token_positions,
                 },

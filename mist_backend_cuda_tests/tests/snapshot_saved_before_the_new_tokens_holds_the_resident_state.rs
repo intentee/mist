@@ -1,3 +1,4 @@
+use mist_backend::kv_page_table_source::KvPageTableSource;
 use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
 use mist_backend::recurrent_state_source::RecurrentStateSource;
 use mist_backend::scheduled_sequence::ScheduledSequence;
@@ -26,6 +27,7 @@ fn snapshot_saved_before_the_new_tokens_holds_the_resident_state() {
         vec![ScheduledSequence {
             first_new_token_position: 2,
             recurrent_state_source: RecurrentStateSource::Resident,
+            kv_page_table_source: KvPageTableSource::Resident,
             recurrent_state_snapshot_saves: vec![RecurrentStateSnapshotSave {
                 token_count: 2,
                 state_pages: vec![4],

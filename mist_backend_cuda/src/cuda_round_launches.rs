@@ -32,7 +32,8 @@ impl CudaRoundLaunches {
         let &CudaStepCapacity {
             token_budget,
             batch_row_capacity,
-            page_table_entry_capacity,
+            kv_page_table_entry_count,
+            ..
         } = step_capacity;
         let mut readout_gather = KernelLaunchListBuilder::new(ReadoutGatherCounts {
             final_hidden_state_rows: token_budget,
@@ -45,8 +46,8 @@ impl CudaRoundLaunches {
             ForwardPassCounts {
                 tokens: token_budget,
                 sequences: batch_row_capacity,
-                page_table_entries: page_table_entry_capacity,
             },
+            kv_page_table_entry_count,
         )
         .and_then(CudaForwardPassBuilder::into_launch_list)
         .and_then(|forward_pass| {
