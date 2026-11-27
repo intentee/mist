@@ -6,11 +6,27 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum TokenByteTableError {
+    #[error(
+        "added token {token_id} is {added_token:?}, but the vocabulary declares that id as {vocabulary_token:?}"
+    )]
+    AddedTokenContradictsVocabularyToken {
+        token_id: usize,
+        added_token: String,
+        vocabulary_token: String,
+    },
     #[error("the added tokens of the tokenizer {} are not added-token entries", tokenizer_path.display())]
     AddedTokensUnparsable {
         tokenizer_path: PathBuf,
         #[source]
         source: serde_json::Error,
+    },
+    #[error(
+        "the vocabulary declares token id {token_id} for both {first_token:?} and {second_token:?}"
+    )]
+    TokenIdOfTwoVocabularyTokens {
+        token_id: usize,
+        first_token: String,
+        second_token: String,
     },
     #[error("the token id does not fit in a memory-sized index")]
     TokenIdExceedsUsize(#[source] TryFromIntError),
@@ -21,6 +37,14 @@ pub enum TokenByteTableError {
         tokenizer_path: PathBuf,
         #[source]
         source: Box<dyn StdError + Send + Sync>,
+    },
+    #[error("vocabulary token {token_id} has no bytes")]
+    VocabularyTokenWithoutBytes { token_id: usize },
+    #[error("the model vocabulary of the tokenizer {} is not a map of tokens to ids", tokenizer_path.display())]
+    VocabularyUnparsable {
+        tokenizer_path: PathBuf,
+        #[source]
+        source: serde_json::Error,
     },
     #[error(
         "the tokenizer has {vocabulary_size} tokens, more than the {logit_count} logits of the model"

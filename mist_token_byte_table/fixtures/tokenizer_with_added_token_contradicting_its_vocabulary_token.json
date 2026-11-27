@@ -1,0 +1,1 @@
+{"added_tokens": [{"id": 0, "content": "<x>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": true}], "decoder": {"type": "ByteLevel"}, "model": {"vocab": {"a": 0}}}

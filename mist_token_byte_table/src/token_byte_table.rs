@@ -1,4 +1,6 @@
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
+use std::iter;
 
 use llguidance::token_bytes_from_tokenizer_json;
 use serde::Deserialize;
@@ -10,6 +12,8 @@ use crate::added_token::AddedToken;
 use crate::token_byte_table_error::TokenByteTableError;
 use crate::token_bytes::TokenBytes;
 use crate::tokenizer_added_tokens::TokenizerAddedTokens;
+use crate::tokenizer_model::TokenizerModel;
+use crate::tokenizer_vocabulary::TokenizerVocabulary;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TokenByteTable {
@@ -32,6 +36,17 @@ impl TokenByteTable {
                 tokenizer_path: tokenizer_path.clone(),
                 source,
             })?;
+        let TokenizerVocabulary {
+            model: TokenizerModel { vocab },
+        } = TokenizerVocabulary::deserialize(value).map_err(|source| {
+            TokenByteTableError::VocabularyUnparsable {
+                tokenizer_path: tokenizer_path.clone(),
+                source,
+            }
+        })?;
+        let vocabulary_tokens = Self::vocabulary_tokens_by_id(vocab)?;
+        let control_token_contents =
+            Self::control_token_contents(added_tokens, &vocabulary_tokens)?;
         let vocabulary_token_bytes = token_bytes_from_tokenizer_json(value).map_err(|source| {
             TokenByteTableError::TokenBytesNotExtractable {
                 tokenizer_path: tokenizer_path.clone(),
@@ -46,33 +61,31 @@ impl TokenByteTable {
             });
         }
 
-        let control_token_contents: BTreeMap<usize, String> = added_tokens
+        vocabulary_token_bytes
             .into_iter()
-            .map(|AddedToken { id, content }| (id, content))
-            .collect();
-
-        Ok(Self {
-            entries: vocabulary_token_bytes
-                .into_iter()
-                .chain(std::iter::repeat_with(Vec::new))
-                .take(logit_count)
-                .enumerate()
-                .map(|(token_id, bytes)| {
-                    control_token_contents.get(&token_id).map_or_else(
-                        || {
-                            if bytes.is_empty() {
-                                TokenBytes::Unassigned
-                            } else {
-                                TokenBytes::text(bytes)
-                            }
-                        },
-                        |content| TokenBytes::Control {
+            .chain(iter::repeat_with(Vec::new))
+            .take(logit_count)
+            .enumerate()
+            .map(|(token_id, bytes)| {
+                control_token_contents.get(&token_id).map_or_else(
+                    || {
+                        if !vocabulary_tokens.contains_key(&token_id) {
+                            Ok(TokenBytes::Unassigned)
+                        } else if bytes.is_empty() {
+                            Err(TokenByteTableError::VocabularyTokenWithoutBytes { token_id })
+                        } else {
+                            Ok(TokenBytes::text(bytes))
+                        }
+                    },
+                    |content| {
+                        Ok(TokenBytes::Control {
                             content: content.clone(),
-                        },
-                    )
-                })
-                .collect(),
-        })
+                        })
+                    },
+                )
+            })
+            .collect::<Result<Vec<TokenBytes>, TokenByteTableError>>()
+            .map(|entries| Self { entries })
     }
 
     #[must_use]
@@ -118,6 +131,49 @@ impl TokenByteTable {
                 .collect(),
         }
     }
+
+    fn control_token_contents(
+        added_tokens: Vec<AddedToken>,
+        vocabulary_tokens: &BTreeMap<usize, String>,
+    ) -> Result<BTreeMap<usize, String>, TokenByteTableError> {
+        added_tokens
+            .into_iter()
+            .map(
+                |AddedToken { id, content }| match vocabulary_tokens.get(&id) {
+                    Some(vocabulary_token) if *vocabulary_token != content => {
+                        Err(TokenByteTableError::AddedTokenContradictsVocabularyToken {
+                            token_id: id,
+                            added_token: content,
+                            vocabulary_token: vocabulary_token.clone(),
+                        })
+                    }
+                    Some(_) | None => Ok((id, content)),
+                },
+            )
+            .collect()
+    }
+
+    fn vocabulary_tokens_by_id(
+        vocab: BTreeMap<String, usize>,
+    ) -> Result<BTreeMap<usize, String>, TokenByteTableError> {
+        vocab.into_iter().try_fold(
+            BTreeMap::new(),
+            |mut vocabulary_tokens, (token, token_id)| match vocabulary_tokens.entry(token_id) {
+                Entry::Vacant(vacant_entry) => {
+                    vacant_entry.insert(token);
+
+                    Ok(vocabulary_tokens)
+                }
+                Entry::Occupied(occupied_entry) => {
+                    Err(TokenByteTableError::TokenIdOfTwoVocabularyTokens {
+                        token_id,
+                        first_token: occupied_entry.get().clone(),
+                        second_token: token,
+                    })
+                }
+            },
+        )
+    }
 }
 
 #[cfg(test)]
@@ -159,6 +215,80 @@ mod tests {
             ),
             Err(TokenByteTableError::TokenBytesNotExtractable { .. })
         ));
+    }
+
+    #[test]
+    fn vocabulary_that_is_not_a_token_map_is_rejected() {
+        assert!(matches!(
+            TokenByteTable::new(
+                &fixture_tokenizer_json("tokenizer_with_vocabulary_list.json"),
+                1
+            ),
+            Err(TokenByteTableError::VocabularyUnparsable { .. })
+        ));
+    }
+
+    #[test]
+    fn token_id_of_two_vocabulary_tokens_is_rejected() {
+        assert!(matches!(
+            TokenByteTable::new(
+                &fixture_tokenizer_json("tokenizer_with_two_vocabulary_tokens_of_one_id.json"),
+                1
+            ),
+            Err(TokenByteTableError::TokenIdOfTwoVocabularyTokens {
+                token_id: 0,
+                first_token,
+                second_token,
+            }) if [first_token.as_str(), second_token.as_str()] == ["a", "b"]
+        ));
+    }
+
+    #[test]
+    fn added_token_contradicting_its_vocabulary_token_is_rejected() {
+        assert!(matches!(
+            TokenByteTable::new(
+                &fixture_tokenizer_json(
+                    "tokenizer_with_added_token_contradicting_its_vocabulary_token.json"
+                ),
+                1
+            ),
+            Err(TokenByteTableError::AddedTokenContradictsVocabularyToken {
+                token_id: 0,
+                added_token,
+                vocabulary_token,
+            }) if [added_token.as_str(), vocabulary_token.as_str()] == ["<x>", "a"]
+        ));
+    }
+
+    #[test]
+    fn vocabulary_token_without_bytes_is_rejected() {
+        assert!(matches!(
+            TokenByteTable::new(
+                &fixture_tokenizer_json("tokenizer_with_empty_vocabulary_token.json"),
+                1
+            ),
+            Err(TokenByteTableError::VocabularyTokenWithoutBytes { token_id: 0 })
+        ));
+    }
+
+    #[test]
+    fn token_ids_the_tokenizer_does_not_declare_are_unassigned() {
+        assert_eq!(
+            TokenByteTable::new(
+                &fixture_tokenizer_json("tokenizer_with_undeclared_token_ids.json"),
+                4
+            )
+            .map(|TokenByteTable { entries }| entries)
+            .ok(),
+            Some(vec![
+                TokenBytes::text(b"a".to_vec()),
+                TokenBytes::Unassigned,
+                TokenBytes::Control {
+                    content: "<c>".to_owned(),
+                },
+                TokenBytes::Unassigned,
+            ])
+        );
     }
 
     #[test]
