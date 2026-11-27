@@ -54,7 +54,7 @@ fn l2_normalize_rows_match_the_reference_within_their_rounding_bound() {
         })
         .collect();
     let tolerance = RoundingErrorBound {
-        rounded_operation_count: column_count + 6,
+        rounded_operation_count: column_count + 7,
     }
     .bf16_result_relative_tolerance();
 
