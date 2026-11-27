@@ -7,9 +7,9 @@ use crate::buffer_requirement::BufferRequirement;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::MAX_THREADS_PER_BLOCK;
 use crate::convolution_states::ConvolutionStates;
+use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::schedule_count::ScheduleCount;
 use crate::state_slot_sequences::StateSlotSequences;
 
 #[derive(Clone, Copy, Debug)]
@@ -22,9 +22,9 @@ pub struct CausalConvolveChannels<TCount = NonZeroU32> {
     pub outputs: CudaDeviceRegion,
 }
 
-impl<TCount: ScheduleCount> CausalConvolveChannels<TCount> {
+impl<TCount: CountExpression> CausalConvolveChannels<TCount> {
     #[must_use]
-    pub fn resolved(self, counts: TCount::Counts) -> CausalConvolveChannels {
+    pub fn resolve(self, counts: TCount::Counts) -> CausalConvolveChannels {
         let Self {
             inputs,
             channel_kernels,
@@ -38,7 +38,7 @@ impl<TCount: ScheduleCount> CausalConvolveChannels<TCount> {
             inputs,
             channel_kernels,
             token_count: token_count.resolve(counts),
-            sequences: sequences.resolved(counts),
+            sequences: sequences.resolve(counts),
             states,
             outputs,
         }
@@ -144,7 +144,7 @@ impl CausalConvolveChannels {
                     },
                 ]
                 .into_iter()
-                .try_for_each(BufferRequirement::ensure_held)
+                .try_for_each(BufferRequirement::ensure_satisfied)
             })
     }
 }

@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
+use crate::count_values::CountValues;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::schedule_counts::ScheduleCounts;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RoundCounts {
@@ -10,7 +10,7 @@ pub struct RoundCounts {
     pub page_table_entries: NonZeroU32,
 }
 
-impl ScheduleCounts for RoundCounts {
+impl CountValues for RoundCounts {
     fn ensure_within(
         self,
         Self {
@@ -26,22 +26,20 @@ impl ScheduleCounts for RoundCounts {
         } = self;
 
         if token_count > token_capacity {
-            Err(CudaKernelsError::RoundTokensPastScheduleCapacity {
+            Err(CudaKernelsError::RoundTokensPastStepCapacity {
                 token_count,
                 token_capacity,
             })
         } else if sequence_count > sequence_capacity {
-            Err(CudaKernelsError::RoundSequencesPastScheduleCapacity {
+            Err(CudaKernelsError::RoundSequencesPastStepCapacity {
                 sequence_count,
                 sequence_capacity,
             })
         } else if page_table_entry_count > page_table_entry_capacity {
-            Err(
-                CudaKernelsError::RoundPageTableEntriesPastScheduleCapacity {
-                    page_table_entry_count,
-                    page_table_entry_capacity,
-                },
-            )
+            Err(CudaKernelsError::RoundPageTableEntriesPastStepCapacity {
+                page_table_entry_count,
+                page_table_entry_capacity,
+            })
         } else {
             Ok(())
         }

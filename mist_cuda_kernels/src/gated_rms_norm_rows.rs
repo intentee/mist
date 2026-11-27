@@ -4,9 +4,9 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
+use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::schedule_count::ScheduleCount;
 
 #[derive(Clone, Copy, Debug)]
 pub struct GatedRmsNormRows<TCount = NonZeroU32> {
@@ -19,9 +19,9 @@ pub struct GatedRmsNormRows<TCount = NonZeroU32> {
     pub output_rows: CudaDeviceRegion,
 }
 
-impl<TCount: ScheduleCount> GatedRmsNormRows<TCount> {
+impl<TCount: CountExpression> GatedRmsNormRows<TCount> {
     #[must_use]
-    pub fn resolved(self, counts: TCount::Counts) -> GatedRmsNormRows {
+    pub fn resolve(self, counts: TCount::Counts) -> GatedRmsNormRows {
         let Self {
             input_rows,
             gate_rows,
@@ -83,6 +83,6 @@ impl GatedRmsNormRows {
             },
         ]
         .into_iter()
-        .try_for_each(BufferRequirement::ensure_held)
+        .try_for_each(BufferRequirement::ensure_satisfied)
     }
 }

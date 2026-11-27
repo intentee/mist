@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
+use crate::count_expression::CountExpression;
 use crate::readout_counts::ReadoutCounts;
-use crate::schedule_count::ScheduleCount;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReadoutCount {
@@ -9,7 +9,7 @@ pub enum ReadoutCount {
     Tokens,
 }
 
-impl ScheduleCount for ReadoutCount {
+impl CountExpression for ReadoutCount {
     type Counts = ReadoutCounts;
 
     fn resolve(

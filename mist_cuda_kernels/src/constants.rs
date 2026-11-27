@@ -8,19 +8,19 @@ use crate::projection_kernel::ProjectionKernel;
 pub const MAX_GRID_BLOCK_COUNT_Y: c_uint = 65_535;
 pub const MAX_THREADS_PER_BLOCK: c_uint = 1024;
 pub const THREADS_PER_WARP: c_uint = 32;
-pub const BF16_EMBEDDING_GATHER: GatherKernel = GatherKernel {
+pub const GATHER_EMBEDDING_ROWS_KERNEL: GatherKernel = GatherKernel {
     embedding_element_bytes: size_of::<u16>(),
     embedding_rows_argument: KernelBufferArgument::GatherEmbeddingRowsEmbeddingRows,
     token_ids_argument: KernelBufferArgument::GatherEmbeddingRowsTokenIds,
     gathered_rows_argument: KernelBufferArgument::GatherEmbeddingRowsGatheredRows,
 };
-pub const F32_EMBEDDING_GATHER: GatherKernel = GatherKernel {
+pub const GATHER_F32_EMBEDDING_ROWS_KERNEL: GatherKernel = GatherKernel {
     embedding_element_bytes: size_of::<f32>(),
     embedding_rows_argument: KernelBufferArgument::GatherF32EmbeddingRowsEmbeddingRows,
     token_ids_argument: KernelBufferArgument::GatherF32EmbeddingRowsTokenIds,
     gathered_rows_argument: KernelBufferArgument::GatherF32EmbeddingRowsGatheredRows,
 };
-pub const F32_WEIGHT_LOGIT_ROWS_PROJECTION: ProjectionKernel = ProjectionKernel {
+pub const F32_WEIGHT_LOGIT_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
     kernel: CudaKernel::F32WeightLogitRows,
     weight_element_bytes: size_of::<f32>(),
     output_element_bytes: size_of::<f32>(),
@@ -28,7 +28,7 @@ pub const F32_WEIGHT_LOGIT_ROWS_PROJECTION: ProjectionKernel = ProjectionKernel 
     weight_argument: KernelBufferArgument::F32WeightLogitRowsWeight,
     output_rows_argument: KernelBufferArgument::F32WeightLogitRowsOutputRows,
 };
-pub const LINEAR_ROWS_PROJECTION: ProjectionKernel = ProjectionKernel {
+pub const LINEAR_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
     kernel: CudaKernel::LinearRows,
     weight_element_bytes: size_of::<u16>(),
     output_element_bytes: size_of::<u16>(),
@@ -36,7 +36,7 @@ pub const LINEAR_ROWS_PROJECTION: ProjectionKernel = ProjectionKernel {
     weight_argument: KernelBufferArgument::LinearRowsWeight,
     output_rows_argument: KernelBufferArgument::LinearRowsOutputRows,
 };
-pub const LOGIT_ROWS_PROJECTION: ProjectionKernel = ProjectionKernel {
+pub const LOGIT_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
     kernel: CudaKernel::LogitRows,
     weight_element_bytes: size_of::<u16>(),
     output_element_bytes: size_of::<f32>(),

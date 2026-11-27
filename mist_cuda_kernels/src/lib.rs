@@ -3,13 +3,21 @@ pub mod add_elements;
 #[cfg(feature = "cuda")]
 pub mod attend_heads;
 #[cfg(feature = "cuda")]
+mod binary_elementwise_buffers;
+#[cfg(feature = "cuda")]
 mod buffer_requirement;
 #[cfg(feature = "cuda")]
 pub mod causal_convolve_channels;
 #[cfg(feature = "cuda")]
+pub mod chunked_logit_projection;
+#[cfg(feature = "cuda")]
 mod constants;
 #[cfg(feature = "cuda")]
 pub mod convolution_states;
+#[cfg(feature = "cuda")]
+pub mod count_expression;
+#[cfg(feature = "cuda")]
+pub mod count_values;
 #[cfg(feature = "cuda")]
 pub mod cuda_kernel;
 #[cfg(feature = "cuda")]
@@ -23,8 +31,6 @@ pub mod delta_rule_states;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_token_inputs;
 #[cfg(feature = "cuda")]
-mod element_pair;
-#[cfg(feature = "cuda")]
 pub mod gated_delta_rule_heads;
 #[cfg(feature = "cuda")]
 pub mod gated_rms_norm_rows;
@@ -35,13 +41,15 @@ mod gather_kernel;
 #[cfg(feature = "cuda")]
 pub mod kernel_buffer_argument;
 #[cfg(feature = "cuda")]
+pub mod kernel_launch;
+#[cfg(feature = "cuda")]
 pub mod key_value_slots;
 #[cfg(feature = "cuda")]
 pub mod l2_normalize_rows;
 #[cfg(feature = "cuda")]
-pub mod launch_schedule;
+pub mod launch_sequence;
 #[cfg(feature = "cuda")]
-pub mod launch_schedule_builder;
+pub mod launch_sequence_builder;
 #[cfg(feature = "cuda")]
 mod launch_shape;
 #[cfg(feature = "cuda")]
@@ -49,9 +57,7 @@ pub mod linear_rows;
 #[cfg(feature = "cuda")]
 mod loaded_kernel;
 #[cfg(feature = "cuda")]
-pub mod logit_chunks;
-#[cfg(feature = "cuda")]
-pub mod logit_weight;
+pub mod logit_weight_dtype;
 #[cfg(feature = "cuda")]
 pub mod low_rank_updated_linear_rows;
 #[cfg(feature = "cuda")]
@@ -68,12 +74,6 @@ pub mod rotate_heads;
 pub mod round_count;
 #[cfg(feature = "cuda")]
 pub mod round_counts;
-#[cfg(feature = "cuda")]
-pub mod schedule_count;
-#[cfg(feature = "cuda")]
-pub mod schedule_counts;
-#[cfg(feature = "cuda")]
-pub mod scheduled_launch;
 #[cfg(feature = "cuda")]
 pub mod sigmoid_gate_elements;
 #[cfg(feature = "cuda")]

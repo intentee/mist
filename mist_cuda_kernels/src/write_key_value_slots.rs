@@ -4,10 +4,10 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
+use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::key_value_slots::KeyValueSlots;
-use crate::schedule_count::ScheduleCount;
 
 #[derive(Clone, Copy, Debug)]
 pub struct WriteKeyValueSlots<TCount = NonZeroU32> {
@@ -18,9 +18,9 @@ pub struct WriteKeyValueSlots<TCount = NonZeroU32> {
     pub key_value_slots: KeyValueSlots,
 }
 
-impl<TCount: ScheduleCount> WriteKeyValueSlots<TCount> {
+impl<TCount: CountExpression> WriteKeyValueSlots<TCount> {
     #[must_use]
-    pub fn resolved(self, counts: TCount::Counts) -> WriteKeyValueSlots {
+    pub fn resolve(self, counts: TCount::Counts) -> WriteKeyValueSlots {
         let Self {
             new_keys,
             new_values,
@@ -72,14 +72,14 @@ impl WriteKeyValueSlots {
             allocation: new_keys,
             required_byte_count: new_byte_count,
         }
-        .ensure_held()
+        .ensure_satisfied()
         .and_then(|()| {
             BufferRequirement {
                 argument: KernelBufferArgument::WriteKeyValueSlotsNewValues,
                 allocation: new_values,
                 required_byte_count: new_byte_count,
             }
-            .ensure_held()
+            .ensure_satisfied()
         })
         .and_then(|()| {
             BufferRequirement {
@@ -87,7 +87,7 @@ impl WriteKeyValueSlots {
                 allocation: token_slots,
                 required_byte_count: checked_region_byte_count(&[token_count], size_of::<u32>()),
             }
-            .ensure_held()
+            .ensure_satisfied()
         })
         .and_then(|()| {
             BufferRequirement {
@@ -95,7 +95,7 @@ impl WriteKeyValueSlots {
                 allocation: key_slots,
                 required_byte_count: slot_byte_count,
             }
-            .ensure_held()
+            .ensure_satisfied()
         })
         .and_then(|()| {
             BufferRequirement {
@@ -103,7 +103,7 @@ impl WriteKeyValueSlots {
                 allocation: value_slots,
                 required_byte_count: slot_byte_count,
             }
-            .ensure_held()
+            .ensure_satisfied()
         })
     }
 }

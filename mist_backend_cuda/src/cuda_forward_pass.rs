@@ -12,17 +12,17 @@ use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use mist_cuda_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use mist_cuda_kernels::gated_rms_norm_rows::GatedRmsNormRows;
 use mist_cuda_kernels::gather_embedding_rows::GatherEmbeddingRows;
+use mist_cuda_kernels::kernel_launch::KernelLaunch;
 use mist_cuda_kernels::key_value_slots::KeyValueSlots;
 use mist_cuda_kernels::l2_normalize_rows::L2NormalizeRows;
-use mist_cuda_kernels::launch_schedule::LaunchSchedule;
-use mist_cuda_kernels::launch_schedule_builder::LaunchScheduleBuilder;
+use mist_cuda_kernels::launch_sequence::LaunchSequence;
+use mist_cuda_kernels::launch_sequence_builder::LaunchSequenceBuilder;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_kernels::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
 use mist_cuda_kernels::rms_norm_rows::RmsNormRows;
 use mist_cuda_kernels::rotate_heads::RotateHeads;
 use mist_cuda_kernels::round_count::RoundCount;
 use mist_cuda_kernels::round_counts::RoundCounts;
-use mist_cuda_kernels::scheduled_launch::ScheduledLaunch;
 use mist_cuda_kernels::sigmoid_gate_elements::SigmoidGateElements;
 use mist_cuda_kernels::state_slot_sequences::StateSlotSequences;
 use mist_cuda_kernels::swiglu_elements::SwigluElements;
@@ -65,13 +65,13 @@ use crate::delta_net_shape::DeltaNetShape;
 use crate::projection_output::ProjectionOutput;
 use crate::step_limits::StepLimits;
 
-const ROUND_TOKENS: RoundCount = RoundCount::TokenMultiple(NonZeroU32::MIN);
+const ROUND_TOKENS: RoundCount = RoundCount::TokensTimes(NonZeroU32::MIN);
 
 #[derive(Debug)]
 pub struct CudaForwardPass<'backend> {
     memory: &'backend CudaMemoryLayout,
     limits: &'backend StepLimits,
-    schedule_builder: RefCell<LaunchScheduleBuilder<RoundCount>>,
+    sequence_builder: RefCell<LaunchSequenceBuilder<RoundCount>>,
 }
 
 impl<'backend> CudaForwardPass<'backend> {
@@ -79,21 +79,21 @@ impl<'backend> CudaForwardPass<'backend> {
     pub const fn new(
         memory: &'backend CudaMemoryLayout,
         limits: &'backend StepLimits,
-        capacity: RoundCounts,
+        round_capacity: RoundCounts,
     ) -> Self {
         Self {
             memory,
             limits,
-            schedule_builder: RefCell::new(LaunchScheduleBuilder::new(capacity)),
+            sequence_builder: RefCell::new(LaunchSequenceBuilder::new(round_capacity)),
         }
     }
 
     /// # Errors
     ///
     /// Returns the [`CudaBackendError`] of widths whose element counts exceed 32 bits, or of a kernel launch whose arguments are invalid at the capacity.
-    pub fn into_launch_schedule(self) -> Result<LaunchSchedule<RoundCount>, CudaBackendError> {
-        self.schedule_layers()
-            .map(|()| self.schedule_builder.into_inner().finish())
+    pub fn into_launch_sequence(self) -> Result<LaunchSequence<RoundCount>, CudaBackendError> {
+        self.push_launches()
+            .map(|()| self.sequence_builder.into_inner().finish())
     }
 
     fn attend(
@@ -131,9 +131,9 @@ impl<'backend> CudaForwardPass<'backend> {
                         .map(|rotated_pair_count| AttentionShape {
                             query_width,
                             key_value_width,
-                            query_rows: RoundCount::TokenMultiple(*query_head_count),
-                            key_value_rows: RoundCount::TokenMultiple(*key_value_head_count),
-                            query_elements: RoundCount::TokenMultiple(query_width),
+                            query_rows: RoundCount::TokensTimes(*query_head_count),
+                            key_value_rows: RoundCount::TokensTimes(*key_value_head_count),
+                            query_elements: RoundCount::TokensTimes(query_width),
                             rotated_pair_count,
                         })
                 },
@@ -175,7 +175,7 @@ impl<'backend> CudaForwardPass<'backend> {
                         states: &CudaDeviceRegion,
                         channel_count: NonZeroU32,
                         outputs: &CudaDeviceRegion| {
-            self.schedule(ScheduledLaunch::CausalConvolveChannels(
+            self.push_launch(KernelLaunch::CausalConvolveChannels(
                 CausalConvolveChannels {
                     inputs: *inputs,
                     channel_kernels: *channel_kernels,
@@ -237,8 +237,8 @@ impl<'backend> CudaForwardPass<'backend> {
                     DeltaNetShape {
                         query_key_width,
                         value_width,
-                        query_key_rows: RoundCount::TokenMultiple(*query_key_head_count),
-                        value_rows: RoundCount::TokenMultiple(*value_head_count),
+                        query_key_rows: RoundCount::TokensTimes(*query_key_head_count),
+                        value_rows: RoundCount::TokensTimes(*value_head_count),
                     }
                 })
             },
@@ -354,7 +354,7 @@ impl<'backend> CudaForwardPass<'backend> {
                 )
                 .and_then(|()| self.attend(layout, weights, cache, hidden_width, attention_shape))
                 .and_then(|()| {
-                    self.schedule(ScheduledLaunch::SigmoidGateElements(SigmoidGateElements {
+                    self.push_launch(KernelLaunch::SigmoidGateElements(SigmoidGateElements {
                         values: attention.attended,
                         gates: attention.gates,
                         element_count: attention_shape.query_elements,
@@ -467,7 +467,7 @@ impl<'backend> CudaForwardPass<'backend> {
                 } = low_rank_update.as_ref();
                 let low_rank_rows = &self.memory.workspace.low_rank_rows;
 
-                self.schedule(ScheduledLaunch::F32WeightLogitRows(LinearRows {
+                self.push_launch(KernelLaunch::F32WeightLogitRows(LinearRows {
                     input_rows: *input_rows,
                     weight: *down,
                     row_count,
@@ -484,7 +484,7 @@ impl<'backend> CudaForwardPass<'backend> {
                                 output_rows,
                             },
                         )| {
-                            self.schedule(ScheduledLaunch::LowRankUpdatedLinearRows(
+                            self.push_launch(KernelLaunch::LowRankUpdatedLinearRows(
                                 LowRankUpdatedLinearRows {
                                     linear_rows: LinearRows {
                                         input_rows: *input_rows,
@@ -512,7 +512,7 @@ impl<'backend> CudaForwardPass<'backend> {
                         output_rows,
                     },
                 )| {
-                    self.schedule(ScheduledLaunch::LinearRows(LinearRows {
+                    self.push_launch(KernelLaunch::LinearRows(LinearRows {
                         input_rows: *input_rows,
                         weight: *piece,
                         row_count,
@@ -659,7 +659,7 @@ impl<'backend> CudaForwardPass<'backend> {
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
 
-        self.schedule(ScheduledLaunch::GatedRmsNormRows(GatedRmsNormRows {
+        self.push_launch(KernelLaunch::GatedRmsNormRows(GatedRmsNormRows {
             input_rows: delta_net.delta_outputs,
             gate_rows: delta_net.output_gates,
             scale: *norm_scale,
@@ -706,6 +706,76 @@ impl<'backend> CudaForwardPass<'backend> {
         )
     }
 
+    fn push_launch(&self, launch: KernelLaunch<RoundCount>) -> Result<(), CudaBackendError> {
+        self.sequence_builder
+            .borrow_mut()
+            .push(launch)
+            .map_err(CudaBackendError::KernelLaunchInvalidAtStepCapacity)
+    }
+
+    fn push_launches(&self) -> Result<(), CudaBackendError> {
+        let CudaMemoryLayout {
+            embedding:
+                CudaEmbeddingRegions {
+                    layout:
+                        EmbeddingLayout {
+                            row_count,
+                            width,
+                            dtype,
+                            ..
+                        },
+                    rows,
+                },
+            attention:
+                CudaAttentionRegions {
+                    layout: attention_layout,
+                    ..
+                },
+            layers,
+            final_norm,
+            workspace,
+            ..
+        } = self.memory;
+
+        Self::attention_shape(attention_layout)
+            .and_then(|attention_shape| {
+                let gather_embedding_rows = GatherEmbeddingRows {
+                    embedding_rows: *rows,
+                    embedding_row_count: RoundCount::Fixed(*row_count),
+                    column_count: *width,
+                    token_ids: workspace.metadata.token_ids,
+                    token_count: ROUND_TOKENS,
+                    gathered_rows: workspace.hidden,
+                };
+
+                match dtype {
+                    SafetensorsDtype::Bf16 => {
+                        self.push_launch(KernelLaunch::GatherEmbeddingRows(gather_embedding_rows))
+                    }
+                    SafetensorsDtype::F32 => self
+                        .push_launch(KernelLaunch::GatherF32EmbeddingRows(gather_embedding_rows)),
+                }
+                .map(|()| attention_shape)
+            })
+            .and_then(|attention_shape| {
+                self.run_layers(
+                    layers,
+                    *width,
+                    RoundCount::TokensTimes(*width),
+                    attention_shape,
+                )
+            })
+            .and_then(|()| {
+                self.rms_norm(
+                    final_norm,
+                    &workspace.hidden,
+                    ROUND_TOKENS,
+                    *width,
+                    &workspace.final_hidden,
+                )
+            })
+    }
+
     fn rms_norm(
         &self,
         CudaRmsNormRegions { layout, scale }: &CudaRmsNormRegions,
@@ -733,7 +803,7 @@ impl<'backend> CudaForwardPass<'backend> {
         column_count: NonZeroU32,
         output_rows: &CudaDeviceRegion,
     ) -> Result<(), CudaBackendError> {
-        self.schedule(ScheduledLaunch::RmsNormRows(RmsNormRows {
+        self.push_launch(KernelLaunch::RmsNormRows(RmsNormRows {
             input_rows: *input_rows,
             scale: *scale,
             epsilon,
@@ -752,7 +822,7 @@ impl<'backend> CudaForwardPass<'backend> {
         head_column_count: NonZeroU32,
         rotated_pair_count: NonZeroU32,
     ) -> Result<(), CudaBackendError> {
-        self.schedule(ScheduledLaunch::RotateHeads(RotateHeads {
+        self.push_launch(KernelLaunch::RotateHeads(RotateHeads {
             heads: *heads,
             positions: self.memory.workspace.metadata.token_positions,
             inverse_frequencies: *inverse_frequencies,
@@ -789,7 +859,7 @@ impl<'backend> CudaForwardPass<'backend> {
     ) -> Result<(), CudaBackendError> {
         let normalize =
             |input_rows: &CudaDeviceRegion, scale: f64, output_rows: &CudaDeviceRegion| {
-                self.schedule(ScheduledLaunch::L2NormalizeRows(L2NormalizeRows {
+                self.push_launch(KernelLaunch::L2NormalizeRows(L2NormalizeRows {
                     input_rows: *input_rows,
                     row_count: query_key_rows,
                     column_count: *query_key_head_dimension,
@@ -806,7 +876,7 @@ impl<'backend> CudaForwardPass<'backend> {
         )
         .and_then(|()| normalize(&delta_net.convolved_keys, 1.0, &delta_net.normalized_keys))
         .and_then(|()| {
-            self.schedule(ScheduledLaunch::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
+            self.push_launch(KernelLaunch::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
                 token_inputs: DeltaRuleTokenInputs {
                     queries: delta_net.normalized_queries,
                     keys: delta_net.normalized_keys,
@@ -866,7 +936,7 @@ impl<'backend> CudaForwardPass<'backend> {
         )
         .and_then(|()| mix_tokens(token_mixer))
         .and_then(|()| {
-            self.schedule(ScheduledLaunch::AddElements(AddElements {
+            self.push_launch(KernelLaunch::AddElements(AddElements {
                 left: workspace.hidden,
                 right: workspace.mixed,
                 element_count: hidden_elements,
@@ -905,9 +975,9 @@ impl<'backend> CudaForwardPass<'backend> {
                     }],
                 )
             })
-            .map(|()| RoundCount::TokenMultiple(intermediate_width))
+            .map(|()| RoundCount::TokensTimes(intermediate_width))
             .and_then(|intermediate_elements| {
-                self.schedule(ScheduledLaunch::SwigluElements(SwigluElements {
+                self.push_launch(KernelLaunch::SwigluElements(SwigluElements {
                     gate: workspace.mlp.gates,
                     up: workspace.mlp.ups,
                     element_count: intermediate_elements,
@@ -924,7 +994,7 @@ impl<'backend> CudaForwardPass<'backend> {
                 )
             })
             .and_then(|()| {
-                self.schedule(ScheduledLaunch::AddElements(AddElements {
+                self.push_launch(KernelLaunch::AddElements(AddElements {
                     left: workspace.residual,
                     right: workspace.mixed,
                     element_count: hidden_elements,
@@ -963,77 +1033,6 @@ impl<'backend> CudaForwardPass<'backend> {
                 })
             }
         }
-    }
-
-    fn schedule(&self, launch: ScheduledLaunch<RoundCount>) -> Result<(), CudaBackendError> {
-        self.schedule_builder
-            .borrow_mut()
-            .push(launch)
-            .map_err(CudaBackendError::KernelLaunchNotValid)
-    }
-
-    fn schedule_layers(&self) -> Result<(), CudaBackendError> {
-        let CudaMemoryLayout {
-            embedding:
-                CudaEmbeddingRegions {
-                    layout:
-                        EmbeddingLayout {
-                            row_count,
-                            width,
-                            dtype,
-                            ..
-                        },
-                    rows,
-                },
-            attention:
-                CudaAttentionRegions {
-                    layout: attention_layout,
-                    ..
-                },
-            layers,
-            final_norm,
-            workspace,
-            ..
-        } = self.memory;
-
-        Self::attention_shape(attention_layout)
-            .and_then(|attention_shape| {
-                let gather_embedding_rows = GatherEmbeddingRows {
-                    embedding_rows: *rows,
-                    embedding_row_count: RoundCount::Fixed(*row_count),
-                    column_count: *width,
-                    token_ids: workspace.metadata.token_ids,
-                    token_count: ROUND_TOKENS,
-                    gathered_rows: workspace.hidden,
-                };
-
-                match dtype {
-                    SafetensorsDtype::Bf16 => {
-                        self.schedule(ScheduledLaunch::GatherEmbeddingRows(gather_embedding_rows))
-                    }
-                    SafetensorsDtype::F32 => self.schedule(
-                        ScheduledLaunch::GatherF32EmbeddingRows(gather_embedding_rows),
-                    ),
-                }
-                .map(|()| attention_shape)
-            })
-            .and_then(|attention_shape| {
-                self.run_layers(
-                    layers,
-                    *width,
-                    RoundCount::TokenMultiple(*width),
-                    attention_shape,
-                )
-            })
-            .and_then(|()| {
-                self.rms_norm(
-                    final_norm,
-                    &workspace.hidden,
-                    ROUND_TOKENS,
-                    *width,
-                    &workspace.final_hidden,
-                )
-            })
     }
 
     const fn state_slot_sequences(&self) -> StateSlotSequences<RoundCount> {
@@ -1077,7 +1076,7 @@ impl<'backend> CudaForwardPass<'backend> {
             head_dimension: *head_dimension,
         };
 
-        self.schedule(ScheduledLaunch::WriteKeyValueSlots(WriteKeyValueSlots {
+        self.push_launch(KernelLaunch::WriteKeyValueSlots(WriteKeyValueSlots {
             new_keys: attention.normalized_keys,
             new_values: attention.values,
             token_slots: metadata.token_key_value_slots,
@@ -1085,7 +1084,7 @@ impl<'backend> CudaForwardPass<'backend> {
             key_value_slots,
         }))
         .and_then(|()| {
-            self.schedule(ScheduledLaunch::AttendHeads(AttendHeads {
+            self.push_launch(KernelLaunch::AttendHeads(AttendHeads {
                 queries: attention.normalized_queries,
                 query_head_count: *query_head_count,
                 token_count: ROUND_TOKENS,

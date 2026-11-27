@@ -4,9 +4,9 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
+use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::schedule_count::ScheduleCount;
 
 #[derive(Clone, Copy, Debug)]
 pub struct L2NormalizeRows<TCount = NonZeroU32> {
@@ -18,9 +18,9 @@ pub struct L2NormalizeRows<TCount = NonZeroU32> {
     pub output_rows: CudaDeviceRegion,
 }
 
-impl<TCount: ScheduleCount> L2NormalizeRows<TCount> {
+impl<TCount: CountExpression> L2NormalizeRows<TCount> {
     #[must_use]
-    pub fn resolved(self, counts: TCount::Counts) -> L2NormalizeRows {
+    pub fn resolve(self, counts: TCount::Counts) -> L2NormalizeRows {
         let Self {
             input_rows,
             row_count,
@@ -68,6 +68,6 @@ impl L2NormalizeRows {
             },
         ]
         .into_iter()
-        .try_for_each(BufferRequirement::ensure_held)
+        .try_for_each(BufferRequirement::ensure_satisfied)
     }
 }

@@ -11,7 +11,7 @@ pub struct BufferRequirement {
 }
 
 impl BufferRequirement {
-    pub(crate) fn ensure_held(self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn ensure_satisfied(self) -> Result<(), CudaKernelsError> {
         let Self {
             argument: buffer,
             allocation:

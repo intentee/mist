@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
-use crate::schedule_count::ScheduleCount;
+use crate::count_expression::CountExpression;
 
 #[derive(Clone, Copy, Debug)]
 pub struct TokenKeyRanges<TCount = NonZeroU32> {
@@ -12,9 +12,9 @@ pub struct TokenKeyRanges<TCount = NonZeroU32> {
     pub token_positions: CudaDeviceRegion,
 }
 
-impl<TCount: ScheduleCount> TokenKeyRanges<TCount> {
+impl<TCount: CountExpression> TokenKeyRanges<TCount> {
     #[must_use]
-    pub fn resolved(self, counts: TCount::Counts) -> TokenKeyRanges {
+    pub fn resolve(self, counts: TCount::Counts) -> TokenKeyRanges {
         let Self {
             page_table,
             page_table_entry_count,

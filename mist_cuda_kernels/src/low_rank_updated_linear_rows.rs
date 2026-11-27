@@ -4,11 +4,11 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
+use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::linear_rows::LinearRows;
-use crate::schedule_count::ScheduleCount;
 
 #[derive(Clone, Copy, Debug)]
 pub struct LowRankUpdatedLinearRows<TCount = NonZeroU32> {
@@ -19,9 +19,9 @@ pub struct LowRankUpdatedLinearRows<TCount = NonZeroU32> {
     pub scale: f64,
 }
 
-impl<TCount: ScheduleCount> LowRankUpdatedLinearRows<TCount> {
+impl<TCount: CountExpression> LowRankUpdatedLinearRows<TCount> {
     #[must_use]
-    pub fn resolved(self, counts: TCount::Counts) -> LowRankUpdatedLinearRows {
+    pub fn resolve(self, counts: TCount::Counts) -> LowRankUpdatedLinearRows {
         let Self {
             linear_rows,
             low_rank_rows,
@@ -31,7 +31,7 @@ impl<TCount: ScheduleCount> LowRankUpdatedLinearRows<TCount> {
         } = self;
 
         LowRankUpdatedLinearRows {
-            linear_rows: linear_rows.resolved(counts),
+            linear_rows: linear_rows.resolve(counts),
             low_rank_rows,
             up_weight,
             rank,
@@ -116,7 +116,7 @@ impl LowRankUpdatedLinearRows {
                     },
                 ]
                 .into_iter()
-                .try_for_each(BufferRequirement::ensure_held)
+                .try_for_each(BufferRequirement::ensure_satisfied)
             })
     }
 }

@@ -1,17 +1,17 @@
 use std::num::NonZeroU32;
 
+use crate::count_expression::CountExpression;
 use crate::round_counts::RoundCounts;
-use crate::schedule_count::ScheduleCount;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RoundCount {
     Fixed(NonZeroU32),
     PageTableEntries,
     Sequences,
-    TokenMultiple(NonZeroU32),
+    TokensTimes(NonZeroU32),
 }
 
-impl ScheduleCount for RoundCount {
+impl CountExpression for RoundCount {
     type Counts = RoundCounts;
 
     fn resolve(
@@ -26,7 +26,7 @@ impl ScheduleCount for RoundCount {
             Self::Fixed(count) => count,
             Self::PageTableEntries => page_table_entries,
             Self::Sequences => sequences,
-            Self::TokenMultiple(multiple) => tokens.saturating_mul(multiple),
+            Self::TokensTimes(multiple) => tokens.saturating_mul(multiple),
         }
     }
 }

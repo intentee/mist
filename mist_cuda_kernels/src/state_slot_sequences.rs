@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
-use crate::schedule_count::ScheduleCount;
+use crate::count_expression::CountExpression;
 
 #[derive(Clone, Copy, Debug)]
 pub struct StateSlotSequences<TCount = NonZeroU32> {
@@ -12,9 +12,9 @@ pub struct StateSlotSequences<TCount = NonZeroU32> {
     pub sequence_count: TCount,
 }
 
-impl<TCount: ScheduleCount> StateSlotSequences<TCount> {
+impl<TCount: CountExpression> StateSlotSequences<TCount> {
     #[must_use]
-    pub fn resolved(self, counts: TCount::Counts) -> StateSlotSequences {
+    pub fn resolve(self, counts: TCount::Counts) -> StateSlotSequences {
         let Self {
             token_starts,
             token_counts,

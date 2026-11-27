@@ -4,15 +4,15 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
-use crate::constants::F32_WEIGHT_LOGIT_ROWS_PROJECTION;
-use crate::constants::LINEAR_ROWS_PROJECTION;
-use crate::constants::LOGIT_ROWS_PROJECTION;
+use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
+use crate::constants::LINEAR_ROWS_KERNEL;
+use crate::constants::LOGIT_ROWS_KERNEL;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
+use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::launch_shape::LaunchShape;
 use crate::projection_kernel::ProjectionKernel;
-use crate::schedule_count::ScheduleCount;
 
 #[derive(Clone, Copy, Debug)]
 pub struct LinearRows<TCount = NonZeroU32> {
@@ -24,9 +24,9 @@ pub struct LinearRows<TCount = NonZeroU32> {
     pub output_rows: CudaDeviceRegion,
 }
 
-impl<TCount: ScheduleCount> LinearRows<TCount> {
+impl<TCount: CountExpression> LinearRows<TCount> {
     #[must_use]
-    pub fn resolved(self, counts: TCount::Counts) -> LinearRows {
+    pub fn resolve(self, counts: TCount::Counts) -> LinearRows {
         let Self {
             input_rows,
             weight,
@@ -71,15 +71,15 @@ impl LinearRows {
     }
 
     pub(crate) fn validate_f32_weight_logit_rows(&self) -> Result<(), CudaKernelsError> {
-        self.validate_projection(F32_WEIGHT_LOGIT_ROWS_PROJECTION)
+        self.validate_projection(F32_WEIGHT_LOGIT_ROWS_KERNEL)
     }
 
     pub(crate) fn validate_linear_rows(&self) -> Result<(), CudaKernelsError> {
-        self.validate_projection(LINEAR_ROWS_PROJECTION)
+        self.validate_projection(LINEAR_ROWS_KERNEL)
     }
 
     pub(crate) fn validate_logit_rows(&self) -> Result<(), CudaKernelsError> {
-        self.validate_projection(LOGIT_ROWS_PROJECTION)
+        self.validate_projection(LOGIT_ROWS_KERNEL)
     }
 
     fn validate_projection(
@@ -135,7 +135,7 @@ impl LinearRows {
                 },
             ]
             .into_iter()
-            .try_for_each(BufferRequirement::ensure_held)
+            .try_for_each(BufferRequirement::ensure_satisfied)
         })
     }
 }

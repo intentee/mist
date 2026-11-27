@@ -1,6 +1,6 @@
+use mist_cuda_kernels::chunked_logit_projection::ChunkedLogitProjection;
 use mist_cuda_kernels::linear_rows::LinearRows;
-use mist_cuda_kernels::logit_chunks::LogitChunks;
-use mist_cuda_kernels::logit_weight::LogitWeight;
+use mist_cuda_kernels::logit_weight_dtype::LogitWeightDtype;
 use mist_cuda_memory_layout::cuda_lm_head_weight::CudaLmHeadWeight;
 use mist_cuda_memory_layout::cuda_logit_regions::CudaLogitRegions;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
@@ -10,12 +10,12 @@ use mist_dtype::safetensors_dtype::SafetensorsDtype;
 use crate::cuda_backend_error::CudaBackendError;
 
 #[derive(Clone, Copy, Debug)]
-pub enum CudaLogitChunks {
-    LaidOut(LogitChunks),
+pub enum CudaLogitProjection {
+    LaidOut(ChunkedLogitProjection),
     NotLaidOut,
 }
 
-impl CudaLogitChunks {
+impl CudaLogitProjection {
     pub fn of_memory_layout(
         CudaMemoryLayout {
             embedding,
@@ -31,7 +31,7 @@ impl CudaLogitChunks {
             CudaLogitRegions::LaidOut {
                 lm_head: CudaLmHeadWeight { rows, dtype },
                 logits,
-            } => LogitChunks::new(
+            } => ChunkedLogitProjection::new(
                 LinearRows {
                     input_rows: workspace.readout_rows,
                     weight: rows,
@@ -41,12 +41,12 @@ impl CudaLogitChunks {
                     output_rows: logits,
                 },
                 match dtype {
-                    SafetensorsDtype::Bf16 => LogitWeight::Bf16,
-                    SafetensorsDtype::F32 => LogitWeight::F32,
+                    SafetensorsDtype::Bf16 => LogitWeightDtype::Bf16,
+                    SafetensorsDtype::F32 => LogitWeightDtype::F32,
                 },
             )
             .map(Self::LaidOut)
-            .map_err(CudaBackendError::KernelLaunchNotValid),
+            .map_err(CudaBackendError::KernelLaunchInvalidAtStepCapacity),
             CudaLogitRegions::NotLaidOut => Ok(Self::NotLaidOut),
         }
     }

@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
-use crate::schedule_count::ScheduleCount;
+use crate::count_expression::CountExpression;
 
 #[derive(Clone, Copy, Debug)]
 pub struct DeltaRuleTokenInputs<TCount = NonZeroU32> {
@@ -14,9 +14,9 @@ pub struct DeltaRuleTokenInputs<TCount = NonZeroU32> {
     pub token_count: TCount,
 }
 
-impl<TCount: ScheduleCount> DeltaRuleTokenInputs<TCount> {
+impl<TCount: CountExpression> DeltaRuleTokenInputs<TCount> {
     #[must_use]
-    pub fn resolved(self, counts: TCount::Counts) -> DeltaRuleTokenInputs {
+    pub fn resolve(self, counts: TCount::Counts) -> DeltaRuleTokenInputs {
         let Self {
             queries,
             keys,

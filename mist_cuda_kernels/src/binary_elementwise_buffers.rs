@@ -8,21 +8,21 @@ use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
 #[derive(Clone, Copy, Debug)]
-pub struct ElementPair {
-    pub first: CudaDeviceRegion,
-    pub second: CudaDeviceRegion,
+pub struct BinaryElementwiseBuffers {
+    pub first_input: CudaDeviceRegion,
+    pub second_input: CudaDeviceRegion,
     pub element_count: NonZeroU32,
     pub output: CudaDeviceRegion,
 }
 
-impl ElementPair {
+impl BinaryElementwiseBuffers {
     pub(crate) fn validate(
         &self,
-        [first_argument, second_argument, output_argument]: [KernelBufferArgument; 3],
+        [first_input_argument, second_input_argument, output_argument]: [KernelBufferArgument; 3],
     ) -> Result<(), CudaKernelsError> {
         let &Self {
-            first,
-            second,
+            first_input,
+            second_input,
             element_count,
             output,
         } = self;
@@ -30,13 +30,13 @@ impl ElementPair {
 
         [
             BufferRequirement {
-                argument: first_argument,
-                allocation: first,
+                argument: first_input_argument,
+                allocation: first_input,
                 required_byte_count: byte_count,
             },
             BufferRequirement {
-                argument: second_argument,
-                allocation: second,
+                argument: second_input_argument,
+                allocation: second_input,
                 required_byte_count: byte_count,
             },
             BufferRequirement {
@@ -46,6 +46,6 @@ impl ElementPair {
             },
         ]
         .into_iter()
-        .try_for_each(BufferRequirement::ensure_held)
+        .try_for_each(BufferRequirement::ensure_satisfied)
     }
 }

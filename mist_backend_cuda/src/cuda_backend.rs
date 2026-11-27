@@ -25,8 +25,8 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 
 use crate::cuda_backend_error::CudaBackendError;
-use crate::cuda_launch_plan::CudaLaunchPlan;
-use crate::cuda_logit_chunks::CudaLogitChunks;
+use crate::cuda_launch_sequences::CudaLaunchSequences;
+use crate::cuda_logit_projection::CudaLogitProjection;
 use crate::cuda_model_weights::CudaModelWeights;
 use crate::cuda_readout_row_sizes::CudaReadoutRowSizes;
 use crate::cuda_state_slot_regions::CudaStateSlotRegions;
@@ -50,7 +50,7 @@ pub struct CudaBackend {
     profile: BackendProfile,
     readout_row_sizes: CudaReadoutRowSizes,
     state_slot_regions: CudaStateSlotRegions,
-    launch_plan: CudaLaunchPlan,
+    launch_sequences: CudaLaunchSequences,
 }
 
 impl CudaBackend {
@@ -103,13 +103,13 @@ impl CudaBackend {
                             |readout_row_sizes| {
                                 CudaStateSlotRegions::of_memory_layout(&memory, &limits).and_then(
                                     |state_slot_regions| {
-                                        CudaLaunchPlan::of_memory_layout(
+                                        CudaLaunchSequences::of_memory_layout(
                                             &memory,
                                             &limits,
                                             &step_capacity,
                                         )
                                         .map(
-                                            |launch_plan| Self {
+                                            |launch_sequences| Self {
                                                 kernels,
                                                 arena,
                                                 memory,
@@ -121,7 +121,7 @@ impl CudaBackend {
                                                 },
                                                 readout_row_sizes,
                                                 state_slot_regions,
-                                                launch_plan,
+                                                launch_sequences,
                                             },
                                         )
                                     },
@@ -208,9 +208,9 @@ impl CudaBackend {
                     RoundBatch::new(plan, round_index).and_then(|round| {
                         self.upload_metadata(&round)
                             .and_then(|()| {
-                                self.launch_plan
+                                self.launch_sequences
                                     .forward
-                                    .run(
+                                    .replay(
                                         &self.kernels,
                                         RoundCounts {
                                             tokens: round.token_count,
@@ -341,9 +341,9 @@ impl CudaBackend {
             .map_err(CudaBackendError::ReadoutCountExceedsU32)
             .and_then(|readout_count| {
                 NonZeroU32::new(readout_count).map_or(Ok(()), |readout_rows| {
-                    self.launch_plan
+                    self.launch_sequences
                         .readout_gather
-                        .run(
+                        .replay(
                             &self.kernels,
                             ReadoutCounts {
                                 tokens: *token_count,
@@ -374,24 +374,23 @@ impl CudaBackend {
         logit_readouts: &[RoundReadout],
         readouts: &mut BTreeMap<ReadoutKey, Vec<f64>>,
     ) -> Result<(), CudaBackendError> {
-        match self.launch_plan.logit_chunks {
-            CudaLogitChunks::LaidOut(logit_chunks) => logit_readouts
+        match self.launch_sequences.logit_projection {
+            CudaLogitProjection::LaidOut(logit_projection) => logit_readouts
                 .chunks(self.limits.batch_row_capacity.get())
-                .zip((0_usize..).step_by(self.limits.batch_row_capacity.get()))
-                .try_for_each(|(chunk, first_row)| {
+                .try_fold(0_usize, |first_input_row, chunk| {
                     u32::try_from(chunk.len())
                         .map_err(CudaBackendError::ReadoutChunkRowsExceedU32)
                         .and_then(|row_count| {
                             NonZeroU32::new(row_count).ok_or(CudaBackendError::ReadoutChunkEmpty)
                         })
                         .and_then(|row_count| {
-                            logit_chunks
-                                .launch_chunk(&self.kernels, first_row, row_count)
+                            logit_projection
+                                .launch_chunk(&self.kernels, first_input_row, row_count)
                                 .map_err(CudaBackendError::KernelFailed)
                         })
                         .and_then(|()| {
                             self.downloaded(
-                                &logit_chunks.logits(),
+                                &logit_projection.logits(),
                                 0,
                                 chunk
                                     .len()
@@ -406,9 +405,12 @@ impl CudaBackend {
                                 &values,
                                 self.readout_row_sizes.vocabulary_width,
                             );
+
+                            first_input_row.saturating_add(chunk.len())
                         })
-                }),
-            CudaLogitChunks::NotLaidOut => {
+                })
+                .map(drop),
+            CudaLogitProjection::NotLaidOut => {
                 let requested_row_count = logit_readouts.len();
 
                 (requested_row_count == 0).then_some(()).ok_or(

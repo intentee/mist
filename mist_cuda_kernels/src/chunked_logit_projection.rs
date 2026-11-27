@@ -5,26 +5,26 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::linear_rows::LinearRows;
-use crate::logit_weight::LogitWeight;
+use crate::logit_weight_dtype::LogitWeightDtype;
 
 #[derive(Clone, Copy, Debug)]
-pub struct LogitChunks {
+pub struct ChunkedLogitProjection {
     projection: LinearRows,
-    logit_weight: LogitWeight,
+    logit_weight: LogitWeightDtype,
     input_row_byte_count: usize,
 }
 
-impl LogitChunks {
+impl ChunkedLogitProjection {
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of a projection whose rows, weight or logits cannot hold a chunk of its row count, or whose input width does not fit usize.
     pub fn new(
         projection: LinearRows,
-        logit_weight: LogitWeight,
+        logit_weight: LogitWeightDtype,
     ) -> Result<Self, CudaKernelsError> {
         match logit_weight {
-            LogitWeight::Bf16 => projection.validate_logit_rows(),
-            LogitWeight::F32 => projection.validate_f32_weight_logit_rows(),
+            LogitWeightDtype::Bf16 => projection.validate_logit_rows(),
+            LogitWeightDtype::F32 => projection.validate_f32_weight_logit_rows(),
         }
         .and_then(|()| {
             usize::try_from(projection.input_column_count.get())
@@ -43,7 +43,7 @@ impl LogitChunks {
     pub fn launch_chunk(
         &self,
         kernels: &CudaKernels,
-        first_row: usize,
+        first_input_row: usize,
         row_count: NonZeroU32,
     ) -> Result<(), CudaKernelsError> {
         let LinearRows {
@@ -54,7 +54,7 @@ impl LogitChunks {
 
         (row_count <= chunk_row_capacity)
             .then_some(())
-            .ok_or(CudaKernelsError::LogitChunkRowsPastCapacity {
+            .ok_or(CudaKernelsError::LogitChunkRowsPastChunkCapacity {
                 row_count,
                 chunk_row_capacity,
             })
@@ -65,7 +65,7 @@ impl LogitChunks {
             .and_then(|chunk_rows| {
                 input_rows
                     .sub_region(
-                        first_row.saturating_mul(self.input_row_byte_count),
+                        first_input_row.saturating_mul(self.input_row_byte_count),
                         chunk_rows.saturating_mul(self.input_row_byte_count),
                     )
                     .map_err(CudaKernelsError::LogitChunkOutsideInputRows)
@@ -78,8 +78,8 @@ impl LogitChunks {
                 };
 
                 match self.logit_weight {
-                    LogitWeight::Bf16 => kernels.launch_logit_rows(chunk),
-                    LogitWeight::F32 => kernels.launch_f32_weight_logit_rows(chunk),
+                    LogitWeightDtype::Bf16 => kernels.launch_logit_rows(chunk),
+                    LogitWeightDtype::F32 => kernels.launch_f32_weight_logit_rows(chunk),
                 }
             })
     }

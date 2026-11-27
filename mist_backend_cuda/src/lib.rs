@@ -7,9 +7,9 @@ pub mod cuda_backend_error;
 #[cfg(feature = "cuda")]
 mod cuda_forward_pass;
 #[cfg(feature = "cuda")]
-mod cuda_launch_plan;
+mod cuda_launch_sequences;
 #[cfg(feature = "cuda")]
-mod cuda_logit_chunks;
+mod cuda_logit_projection;
 #[cfg(feature = "cuda")]
 pub mod cuda_model_weights;
 #[cfg(feature = "cuda")]

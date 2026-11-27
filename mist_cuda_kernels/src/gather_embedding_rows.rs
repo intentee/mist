@@ -4,11 +4,11 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
-use crate::constants::BF16_EMBEDDING_GATHER;
-use crate::constants::F32_EMBEDDING_GATHER;
+use crate::constants::GATHER_EMBEDDING_ROWS_KERNEL;
+use crate::constants::GATHER_F32_EMBEDDING_ROWS_KERNEL;
+use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::gather_kernel::GatherKernel;
-use crate::schedule_count::ScheduleCount;
 
 #[derive(Clone, Copy, Debug)]
 pub struct GatherEmbeddingRows<TCount = NonZeroU32> {
@@ -20,9 +20,9 @@ pub struct GatherEmbeddingRows<TCount = NonZeroU32> {
     pub gathered_rows: CudaDeviceRegion,
 }
 
-impl<TCount: ScheduleCount> GatherEmbeddingRows<TCount> {
+impl<TCount: CountExpression> GatherEmbeddingRows<TCount> {
     #[must_use]
-    pub fn resolved(self, counts: TCount::Counts) -> GatherEmbeddingRows {
+    pub fn resolve(self, counts: TCount::Counts) -> GatherEmbeddingRows {
         let Self {
             embedding_rows,
             embedding_row_count,
@@ -45,11 +45,11 @@ impl<TCount: ScheduleCount> GatherEmbeddingRows<TCount> {
 
 impl GatherEmbeddingRows {
     pub(crate) fn validate_gather_embedding_rows(&self) -> Result<(), CudaKernelsError> {
-        self.validate_gather(BF16_EMBEDDING_GATHER)
+        self.validate_gather(GATHER_EMBEDDING_ROWS_KERNEL)
     }
 
     pub(crate) fn validate_gather_f32_embedding_rows(&self) -> Result<(), CudaKernelsError> {
-        self.validate_gather(F32_EMBEDDING_GATHER)
+        self.validate_gather(GATHER_F32_EMBEDDING_ROWS_KERNEL)
     }
 
     fn validate_gather(
@@ -97,6 +97,6 @@ impl GatherEmbeddingRows {
             },
         ]
         .into_iter()
-        .try_for_each(BufferRequirement::ensure_held)
+        .try_for_each(BufferRequirement::ensure_satisfied)
     }
 }

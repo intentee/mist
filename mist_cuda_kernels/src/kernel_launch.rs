@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 use crate::add_elements::AddElements;
 use crate::attend_heads::AttendHeads;
 use crate::causal_convolve_channels::CausalConvolveChannels;
+use crate::count_expression::CountExpression;
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
@@ -13,13 +14,12 @@ use crate::linear_rows::LinearRows;
 use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
 use crate::rms_norm_rows::RmsNormRows;
 use crate::rotate_heads::RotateHeads;
-use crate::schedule_count::ScheduleCount;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
 use crate::swiglu_elements::SwigluElements;
 use crate::write_key_value_slots::WriteKeyValueSlots;
 
 #[derive(Clone, Copy, Debug)]
-pub enum ScheduledLaunch<TCount = NonZeroU32> {
+pub enum KernelLaunch<TCount = NonZeroU32> {
     AddElements(AddElements<TCount>),
     AttendHeads(AttendHeads<TCount>),
     CausalConvolveChannels(CausalConvolveChannels<TCount>),
@@ -38,61 +38,53 @@ pub enum ScheduledLaunch<TCount = NonZeroU32> {
     WriteKeyValueSlots(WriteKeyValueSlots<TCount>),
 }
 
-impl<TCount: ScheduleCount> ScheduledLaunch<TCount> {
+impl<TCount: CountExpression> KernelLaunch<TCount> {
     #[must_use]
-    pub fn resolved(self, counts: TCount::Counts) -> ScheduledLaunch {
+    pub fn resolve(self, counts: TCount::Counts) -> KernelLaunch {
         match self {
-            Self::AddElements(arguments) => {
-                ScheduledLaunch::AddElements(arguments.resolved(counts))
-            }
-            Self::AttendHeads(arguments) => {
-                ScheduledLaunch::AttendHeads(arguments.resolved(counts))
-            }
+            Self::AddElements(arguments) => KernelLaunch::AddElements(arguments.resolve(counts)),
+            Self::AttendHeads(arguments) => KernelLaunch::AttendHeads(arguments.resolve(counts)),
             Self::CausalConvolveChannels(arguments) => {
-                ScheduledLaunch::CausalConvolveChannels(arguments.resolved(counts))
+                KernelLaunch::CausalConvolveChannels(arguments.resolve(counts))
             }
             Self::F32WeightLogitRows(arguments) => {
-                ScheduledLaunch::F32WeightLogitRows(arguments.resolved(counts))
+                KernelLaunch::F32WeightLogitRows(arguments.resolve(counts))
             }
             Self::GatedDeltaRuleHeads(arguments) => {
-                ScheduledLaunch::GatedDeltaRuleHeads(arguments.resolved(counts))
+                KernelLaunch::GatedDeltaRuleHeads(arguments.resolve(counts))
             }
             Self::GatedRmsNormRows(arguments) => {
-                ScheduledLaunch::GatedRmsNormRows(arguments.resolved(counts))
+                KernelLaunch::GatedRmsNormRows(arguments.resolve(counts))
             }
             Self::GatherEmbeddingRows(arguments) => {
-                ScheduledLaunch::GatherEmbeddingRows(arguments.resolved(counts))
+                KernelLaunch::GatherEmbeddingRows(arguments.resolve(counts))
             }
             Self::GatherF32EmbeddingRows(arguments) => {
-                ScheduledLaunch::GatherF32EmbeddingRows(arguments.resolved(counts))
+                KernelLaunch::GatherF32EmbeddingRows(arguments.resolve(counts))
             }
             Self::L2NormalizeRows(arguments) => {
-                ScheduledLaunch::L2NormalizeRows(arguments.resolved(counts))
+                KernelLaunch::L2NormalizeRows(arguments.resolve(counts))
             }
-            Self::LinearRows(arguments) => ScheduledLaunch::LinearRows(arguments.resolved(counts)),
+            Self::LinearRows(arguments) => KernelLaunch::LinearRows(arguments.resolve(counts)),
             Self::LowRankUpdatedLinearRows(arguments) => {
-                ScheduledLaunch::LowRankUpdatedLinearRows(arguments.resolved(counts))
+                KernelLaunch::LowRankUpdatedLinearRows(arguments.resolve(counts))
             }
-            Self::RmsNormRows(arguments) => {
-                ScheduledLaunch::RmsNormRows(arguments.resolved(counts))
-            }
-            Self::RotateHeads(arguments) => {
-                ScheduledLaunch::RotateHeads(arguments.resolved(counts))
-            }
+            Self::RmsNormRows(arguments) => KernelLaunch::RmsNormRows(arguments.resolve(counts)),
+            Self::RotateHeads(arguments) => KernelLaunch::RotateHeads(arguments.resolve(counts)),
             Self::SigmoidGateElements(arguments) => {
-                ScheduledLaunch::SigmoidGateElements(arguments.resolved(counts))
+                KernelLaunch::SigmoidGateElements(arguments.resolve(counts))
             }
             Self::SwigluElements(arguments) => {
-                ScheduledLaunch::SwigluElements(arguments.resolved(counts))
+                KernelLaunch::SwigluElements(arguments.resolve(counts))
             }
             Self::WriteKeyValueSlots(arguments) => {
-                ScheduledLaunch::WriteKeyValueSlots(arguments.resolved(counts))
+                KernelLaunch::WriteKeyValueSlots(arguments.resolve(counts))
             }
         }
     }
 }
 
-impl ScheduledLaunch {
+impl KernelLaunch {
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.

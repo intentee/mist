@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
+use crate::count_values::CountValues;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::schedule_counts::ScheduleCounts;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReadoutCounts {
@@ -9,7 +9,7 @@ pub struct ReadoutCounts {
     pub readout_rows: NonZeroU32,
 }
 
-impl ScheduleCounts for ReadoutCounts {
+impl CountValues for ReadoutCounts {
     fn ensure_within(
         self,
         Self {
@@ -23,12 +23,12 @@ impl ScheduleCounts for ReadoutCounts {
         } = self;
 
         if token_count > token_capacity {
-            Err(CudaKernelsError::RoundTokensPastScheduleCapacity {
+            Err(CudaKernelsError::RoundTokensPastStepCapacity {
                 token_count,
                 token_capacity,
             })
         } else if readout_row_count > readout_row_capacity {
-            Err(CudaKernelsError::ReadoutRowsPastScheduleCapacity {
+            Err(CudaKernelsError::ReadoutRowsPastStepCapacity {
                 readout_row_count,
                 readout_row_capacity,
             })

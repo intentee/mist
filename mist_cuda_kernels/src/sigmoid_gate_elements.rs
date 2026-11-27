@@ -2,10 +2,10 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
+use crate::binary_elementwise_buffers::BinaryElementwiseBuffers;
+use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::element_pair::ElementPair;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::schedule_count::ScheduleCount;
 
 #[derive(Clone, Copy, Debug)]
 pub struct SigmoidGateElements<TCount = NonZeroU32> {
@@ -15,9 +15,9 @@ pub struct SigmoidGateElements<TCount = NonZeroU32> {
     pub output: CudaDeviceRegion,
 }
 
-impl<TCount: ScheduleCount> SigmoidGateElements<TCount> {
+impl<TCount: CountExpression> SigmoidGateElements<TCount> {
     #[must_use]
-    pub fn resolved(self, counts: TCount::Counts) -> SigmoidGateElements {
+    pub fn resolve(self, counts: TCount::Counts) -> SigmoidGateElements {
         let Self {
             values,
             gates,
@@ -35,7 +35,7 @@ impl<TCount: ScheduleCount> SigmoidGateElements<TCount> {
 }
 
 impl SigmoidGateElements {
-    pub(crate) const fn element_pair(&self) -> ElementPair {
+    pub(crate) const fn binary_elementwise_buffers(&self) -> BinaryElementwiseBuffers {
         let &Self {
             values,
             gates,
@@ -43,16 +43,16 @@ impl SigmoidGateElements {
             output,
         } = self;
 
-        ElementPair {
-            first: values,
-            second: gates,
+        BinaryElementwiseBuffers {
+            first_input: values,
+            second_input: gates,
             element_count,
             output,
         }
     }
 
     pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
-        self.element_pair().validate([
+        self.binary_elementwise_buffers().validate([
             KernelBufferArgument::SigmoidGateElementsValues,
             KernelBufferArgument::SigmoidGateElementsGates,
             KernelBufferArgument::SigmoidGateElementsOutput,

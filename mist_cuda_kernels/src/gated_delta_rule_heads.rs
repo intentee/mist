@@ -6,12 +6,12 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::MAX_THREADS_PER_BLOCK;
+use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_gate_parameters::DeltaRuleGateParameters;
 use crate::delta_rule_states::DeltaRuleStates;
 use crate::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::schedule_count::ScheduleCount;
 use crate::state_slot_sequences::StateSlotSequences;
 
 #[derive(Clone, Copy, Debug)]
@@ -23,9 +23,9 @@ pub struct GatedDeltaRuleHeads<TCount = NonZeroU32> {
     pub outputs: CudaDeviceRegion,
 }
 
-impl<TCount: ScheduleCount> GatedDeltaRuleHeads<TCount> {
+impl<TCount: CountExpression> GatedDeltaRuleHeads<TCount> {
     #[must_use]
-    pub fn resolved(self, counts: TCount::Counts) -> GatedDeltaRuleHeads {
+    pub fn resolve(self, counts: TCount::Counts) -> GatedDeltaRuleHeads {
         let Self {
             token_inputs,
             gate_parameters,
@@ -35,9 +35,9 @@ impl<TCount: ScheduleCount> GatedDeltaRuleHeads<TCount> {
         } = self;
 
         GatedDeltaRuleHeads {
-            token_inputs: token_inputs.resolved(counts),
+            token_inputs: token_inputs.resolve(counts),
             gate_parameters,
-            sequences: sequences.resolved(counts),
+            sequences: sequences.resolve(counts),
             states,
             outputs,
         }
@@ -170,7 +170,7 @@ impl GatedDeltaRuleHeads {
             },
         ]
         .into_iter()
-        .try_for_each(BufferRequirement::ensure_held)
+        .try_for_each(BufferRequirement::ensure_satisfied)
     }
 
     fn ensure_token_buffers(&self) -> Result<(), CudaKernelsError> {
@@ -244,6 +244,6 @@ impl GatedDeltaRuleHeads {
             },
         ]
         .into_iter()
-        .try_for_each(BufferRequirement::ensure_held)
+        .try_for_each(BufferRequirement::ensure_satisfied)
     }
 }

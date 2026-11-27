@@ -2,16 +2,16 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_kernels::chunked_logit_projection::ChunkedLogitProjection;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels::linear_rows::LinearRows;
-use mist_cuda_kernels::logit_chunks::LogitChunks;
-use mist_cuda_kernels::logit_weight::LogitWeight;
+use mist_cuda_kernels::logit_weight_dtype::LogitWeightDtype;
 
 #[test]
 fn logit_chunk_rows_past_the_chunk_capacity_are_rejected() {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
-    let logit_chunks = LogitChunks::new(
+    let logit_chunks = ChunkedLogitProjection::new(
         LinearRows {
             input_rows: CudaDeviceRegion {
                 device_pointer: 0,
@@ -29,12 +29,12 @@ fn logit_chunk_rows_past_the_chunk_capacity_are_rejected() {
                 byte_count: 40,
             },
         },
-        LogitWeight::Bf16,
+        LogitWeightDtype::Bf16,
     )
     .unwrap();
 
     assert!(matches!(
         logit_chunks.launch_chunk(&kernels, 0, NonZeroU32::new(3).unwrap()),
-        Err(CudaKernelsError::LogitChunkRowsPastCapacity { .. })
+        Err(CudaKernelsError::LogitChunkRowsPastChunkCapacity { .. })
     ));
 }

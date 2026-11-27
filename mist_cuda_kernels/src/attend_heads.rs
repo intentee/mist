@@ -7,10 +7,10 @@ use crate::buffer_requirement::BufferRequirement;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::MAX_THREADS_PER_BLOCK;
 use crate::constants::THREADS_PER_WARP;
+use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::key_value_slots::KeyValueSlots;
-use crate::schedule_count::ScheduleCount;
 use crate::token_key_ranges::TokenKeyRanges;
 
 #[derive(Clone, Copy, Debug)]
@@ -24,9 +24,9 @@ pub struct AttendHeads<TCount = NonZeroU32> {
     pub output: CudaDeviceRegion,
 }
 
-impl<TCount: ScheduleCount> AttendHeads<TCount> {
+impl<TCount: CountExpression> AttendHeads<TCount> {
     #[must_use]
-    pub fn resolved(self, counts: TCount::Counts) -> AttendHeads {
+    pub fn resolve(self, counts: TCount::Counts) -> AttendHeads {
         let Self {
             queries,
             query_head_count,
@@ -42,7 +42,7 @@ impl<TCount: ScheduleCount> AttendHeads<TCount> {
             query_head_count,
             token_count: token_count.resolve(counts),
             key_value_slots,
-            token_key_ranges: token_key_ranges.resolved(counts),
+            token_key_ranges: token_key_ranges.resolve(counts),
             scale,
             output,
         }
@@ -102,14 +102,14 @@ impl AttendHeads {
             allocation: queries,
             required_byte_count: query_byte_count,
         }
-        .ensure_held()
+        .ensure_satisfied()
         .and_then(|()| {
             BufferRequirement {
                 argument: KernelBufferArgument::AttendHeadsOutput,
                 allocation: output,
                 required_byte_count: query_byte_count,
             }
-            .ensure_held()
+            .ensure_satisfied()
         })
         .and_then(|()| {
             BufferRequirement {
@@ -117,7 +117,7 @@ impl AttendHeads {
                 allocation: key_slots,
                 required_byte_count: slot_byte_count,
             }
-            .ensure_held()
+            .ensure_satisfied()
         })
         .and_then(|()| {
             BufferRequirement {
@@ -125,7 +125,7 @@ impl AttendHeads {
                 allocation: value_slots,
                 required_byte_count: slot_byte_count,
             }
-            .ensure_held()
+            .ensure_satisfied()
         })
         .and_then(|()| {
             BufferRequirement {
@@ -136,7 +136,7 @@ impl AttendHeads {
                     size_of::<u32>(),
                 ),
             }
-            .ensure_held()
+            .ensure_satisfied()
         })
         .and_then(|()| {
             BufferRequirement {
@@ -144,7 +144,7 @@ impl AttendHeads {
                 allocation: token_page_table_offsets,
                 required_byte_count: token_byte_count,
             }
-            .ensure_held()
+            .ensure_satisfied()
         })
         .and_then(|()| {
             BufferRequirement {
@@ -152,7 +152,7 @@ impl AttendHeads {
                 allocation: token_positions,
                 required_byte_count: token_byte_count,
             }
-            .ensure_held()
+            .ensure_satisfied()
         })
     }
 

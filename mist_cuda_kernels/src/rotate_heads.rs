@@ -6,9 +6,9 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::MAX_THREADS_PER_BLOCK;
+use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::schedule_count::ScheduleCount;
 
 #[derive(Clone, Copy, Debug)]
 pub struct RotateHeads<TCount = NonZeroU32> {
@@ -21,9 +21,9 @@ pub struct RotateHeads<TCount = NonZeroU32> {
     pub rotated_pair_count: NonZeroU32,
 }
 
-impl<TCount: ScheduleCount> RotateHeads<TCount> {
+impl<TCount: CountExpression> RotateHeads<TCount> {
     #[must_use]
-    pub fn resolved(self, counts: TCount::Counts) -> RotateHeads {
+    pub fn resolve(self, counts: TCount::Counts) -> RotateHeads {
         let Self {
             heads,
             positions,
@@ -96,7 +96,7 @@ impl RotateHeads {
                         size_of::<u16>(),
                     ),
                 }
-                .ensure_held()
+                .ensure_satisfied()
             })
             .and_then(|()| {
                 BufferRequirement {
@@ -107,7 +107,7 @@ impl RotateHeads {
                         size_of::<u32>(),
                     ),
                 }
-                .ensure_held()
+                .ensure_satisfied()
             })
             .and_then(|()| {
                 BufferRequirement {
@@ -118,7 +118,7 @@ impl RotateHeads {
                         size_of::<f64>(),
                     ),
                 }
-                .ensure_held()
+                .ensure_satisfied()
             })
     }
 }
