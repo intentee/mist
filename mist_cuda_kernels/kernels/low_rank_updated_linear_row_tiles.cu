@@ -27,21 +27,22 @@ extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads)
     __shared__ __align__(16) mist::ProjectionTileStaging<float, float, mist::threads_per_warp>
         update_staging;
     const mist::ProjectionTile tile = mist::projection_tile(row_count.value, output_column_count.value);
-    float bases[mist::projection_tile_rows][mist::projection_tile_columns_per_warp];
-    float updates[mist::projection_tile_rows][mist::projection_tile_columns_per_warp];
+    mist::ProjectionTileSums bases;
+    mist::ProjectionTileSums updates;
+    mist::ProjectionLaneSums lane_bases;
+    mist::ProjectionLaneSums lane_updates;
 
     mist::accumulate_projection_tile(
         input_rows, weight, input_column_count.value, tile, base_staging, bases);
+    mist::reduce_scatter_projection_sums(bases, lane_bases);
     mist::accumulate_projection_tile(
         low_rank_rows, up_weight, rank.value, tile, update_staging, updates);
+    mist::reduce_scatter_projection_sums(updates, lane_updates);
     mist::store_projection_tile(
         tile,
         output_column_count.value,
-        [&](const std::uint64_t output_index,
-            const std::uint32_t tile_row,
-            const std::uint32_t warp_column,
-            const std::uint32_t) {
-            output_rows[output_index] = __float2bfloat16_rn(__fmaf_rn(
-                __double2float_rn(scale.value), updates[tile_row][warp_column], bases[tile_row][warp_column]));
+        [&](const std::uint64_t output_index, const std::uint32_t lane_output, const std::uint32_t) {
+            output_rows[output_index] = __float2bfloat16_rn(
+                __fmaf_rn(__double2float_rn(scale.value), lane_updates[lane_output], lane_bases[lane_output]));
         });
 }

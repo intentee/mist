@@ -16,17 +16,16 @@ extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads) line
     __shared__ __align__(16) mist::ProjectionTileStaging<__nv_bfloat16, __nv_bfloat16, mist::projection_tile_chunk_input_columns>
         staging;
     const mist::ProjectionTile tile = mist::projection_tile(row_count.value, output_column_count.value);
-    float sums[mist::projection_tile_rows][mist::projection_tile_columns_per_warp];
+    mist::ProjectionTileSums sums;
+    mist::ProjectionLaneSums lane_sums;
 
     mist::accumulate_projection_tile(
         input_rows, weight, input_column_count.value, tile, staging, sums);
+    mist::reduce_scatter_projection_sums(sums, lane_sums);
     mist::store_projection_tile(
         tile,
         output_column_count.value,
-        [&](const std::uint64_t output_index,
-            const std::uint32_t tile_row,
-            const std::uint32_t warp_column,
-            const std::uint32_t) {
-            output_rows[output_index] = __float2bfloat16_rn(sums[tile_row][warp_column]);
+        [&](const std::uint64_t output_index, const std::uint32_t lane_output, const std::uint32_t) {
+            output_rows[output_index] = __float2bfloat16_rn(lane_sums[lane_output]);
         });
 }
