@@ -65,7 +65,12 @@ impl LinearRows {
             self.input_column_count,
             weight_element_bytes,
         ) {
-            RowTiling::Available
+            RowTiling::Available {
+                column_block_count: self
+                    .output_column_count
+                    .get()
+                    .div_ceil(PROJECTION_TILE.columns()),
+            }
         } else {
             RowTiling::Unavailable
         }

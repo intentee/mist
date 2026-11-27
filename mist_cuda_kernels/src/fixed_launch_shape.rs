@@ -4,6 +4,8 @@ use std::num::NonZeroU32;
 use crate::constants::DELTA_RULE_COLUMN_PART_ROWS;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::MAX_THREADS_PER_BLOCK;
+use crate::constants::PROJECTION_ROWS_KERNEL_MAX_ROW_COUNT;
+use crate::constants::PROJECTION_ROWS_KERNEL_WARPS;
 use crate::constants::PROJECTION_TILE;
 use crate::constants::THREADS_PER_WARP;
 use crate::cuda_kernel::CudaKernel;
@@ -69,7 +71,7 @@ impl FixedLaunchShape {
     }
 
     pub(crate) const fn projection(output_column_count: NonZeroU32, row_tiling: RowTiling) -> Self {
-        let max_output_columns_per_block = PROJECTION_TILE.columns();
+        let max_output_columns_per_block = PROJECTION_ROWS_KERNEL_WARPS;
         let output_column_count = output_column_count.get();
         let output_columns_per_block = if output_column_count < max_output_columns_per_block {
             output_column_count
@@ -140,15 +142,19 @@ impl FixedLaunchShape {
         let row_count = row_count.get();
 
         match self.row_tiling {
-            RowTiling::Available if row_count > PROJECTION_TILE.rows => PlannedKernelLaunch {
-                kernel: row_tiles_kernel,
-                shape: LaunchShape {
-                    block_count_x: row_count.div_ceil(PROJECTION_TILE.rows),
-                    block_count_y: self.block_count_y,
-                    threads_per_block: PROJECTION_TILE.warps.saturating_mul(THREADS_PER_WARP),
-                },
-            },
-            RowTiling::Available | RowTiling::Unavailable => {
+            RowTiling::Available { column_block_count }
+                if row_count > PROJECTION_ROWS_KERNEL_MAX_ROW_COUNT =>
+            {
+                PlannedKernelLaunch {
+                    kernel: row_tiles_kernel,
+                    shape: LaunchShape {
+                        block_count_x: row_count.div_ceil(PROJECTION_TILE.rows),
+                        block_count_y: column_block_count,
+                        threads_per_block: PROJECTION_TILE.warps.saturating_mul(THREADS_PER_WARP),
+                    },
+                }
+            }
+            RowTiling::Available { .. } | RowTiling::Unavailable => {
                 self.planned_launch(rows_kernel, row_count)
             }
         }

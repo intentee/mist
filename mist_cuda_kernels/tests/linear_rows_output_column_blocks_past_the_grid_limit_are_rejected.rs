@@ -18,7 +18,7 @@ fn linear_rows_output_column_blocks_past_the_grid_limit_are_rejected() {
             weight: *allocation,
             row_count: NonZeroU32::MIN,
             input_column_count: NonZeroU32::MIN,
-            output_column_count: NonZeroU32::new(65_535 * 32 + 1).unwrap(),
+            output_column_count: NonZeroU32::new(65_535 * 8 + 1).unwrap(),
             output_rows: *allocation,
         }),
         Err(

@@ -55,13 +55,13 @@ impl LowRankUpdatedLinearRows {
         } = self;
 
         match linear_rows.row_tiling(LINEAR_ROWS_KERNEL) {
-            RowTiling::Available
+            RowTiling::Available { column_block_count }
                 if PROJECTION_TILE.admits_vector_loads(low_rank_rows, rank, size_of::<f32>())
                     && PROJECTION_TILE.admits_vector_loads(up_weight, rank, size_of::<f32>()) =>
             {
-                RowTiling::Available
+                RowTiling::Available { column_block_count }
             }
-            RowTiling::Available | RowTiling::Unavailable => RowTiling::Unavailable,
+            RowTiling::Available { .. } | RowTiling::Unavailable => RowTiling::Unavailable,
         }
     }
 
