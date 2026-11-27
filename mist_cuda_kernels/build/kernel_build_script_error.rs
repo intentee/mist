@@ -9,6 +9,9 @@ pub enum KernelBuildScriptError {
     #[error("a CUDA kernel cannot be compiled")]
     KernelNotCompiled(#[source] CudaBuildError),
     #[cfg(target_os = "linux")]
+    #[error("the CUDA version of the kernels cannot be written for the library")]
+    KernelsCudaVersionNotWritten(#[source] std::io::Error),
+    #[cfg(target_os = "linux")]
     #[error("cargo did not set OUT_DIR for the build script")]
     OutDirNotSet,
 }

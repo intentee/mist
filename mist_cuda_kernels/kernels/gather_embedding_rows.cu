@@ -1,3 +1,5 @@
+#include "pinned_cuda_toolkit.cuh"
+
 #include <cstdint>
 
 extern "C" __global__ void gather_embedding_rows(

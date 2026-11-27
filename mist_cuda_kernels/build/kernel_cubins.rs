@@ -1,7 +1,10 @@
 use std::env;
 use std::path::PathBuf;
 
+use std::fs;
+
 use mist_cuda_build::cuda_gpu_architecture::CudaGpuArchitecture;
+use mist_cuda_build::cuda_toolkit::CudaToolkit;
 use mist_cuda_build::nvcc_cubin_compilation::NvccCubinCompilation;
 
 use crate::kernel_build_script_error::KernelBuildScriptError;
@@ -43,6 +46,8 @@ impl KernelCubins {
     }
 
     pub fn compile(&self) -> Result<(), KernelBuildScriptError> {
+        let cuda_toolkit = CudaToolkit::Cuda13_2;
+
         KERNEL_NAMES
             .into_iter()
             .try_for_each(|kernel_name| {
@@ -50,9 +55,21 @@ impl KernelCubins {
                     source_path: PathBuf::from("kernels").join(format!("{kernel_name}.cu")),
                     cubin_path: self.out_dir.join(format!("{kernel_name}.cubin")),
                     gpu_architecture: CudaGpuArchitecture::Sm120,
+                    cuda_toolkit,
                 }
                 .compile()
             })
             .map_err(KernelBuildScriptError::KernelNotCompiled)
+            .and_then(|()| {
+                fs::write(
+                    self.out_dir.join("kernels_cuda_version.rs"),
+                    format!(
+                        "CudaVersion {{ major: {}, minor: {} }}",
+                        cuda_toolkit.major_version(),
+                        cuda_toolkit.minor_version()
+                    ),
+                )
+                .map_err(KernelBuildScriptError::KernelsCudaVersionNotWritten)
+            })
     }
 }

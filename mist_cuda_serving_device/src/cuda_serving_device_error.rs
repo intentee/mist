@@ -11,6 +11,15 @@ pub enum CudaServingDeviceError {
     DeviceNotOpenable(#[source] CudaDriverError),
     #[error("the properties of the device cannot be queried")]
     DevicePropertiesNotQueried(#[source] CudaDriverError),
+    #[error(
+        "the device holds {total_memory_bytes} bytes, less than the {memory_budget_bytes}-byte budget of its profile"
+    )]
+    DeviceMemoryBelowBudget {
+        total_memory_bytes: u64,
+        memory_budget_bytes: u64,
+    },
+    #[error("the memory the device reports does not fit 64 bits")]
+    DeviceMemoryExceedsU64(#[source] std::num::TryFromIntError),
     #[error("the device is not supported")]
     DeviceNotSupported(#[source] SupportedDevicesError),
     #[error(

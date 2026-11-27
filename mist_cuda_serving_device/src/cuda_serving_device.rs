@@ -1,16 +1,10 @@
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_properties::CudaDeviceProperties;
-use mist_cuda_driver_api::cuda_version::CudaVersion;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_supported_devices::supported_devices::SupportedDevices;
 
 use crate::cuda_serving_device_error::CudaServingDeviceError;
-
-const KERNELS_CUDA_VERSION: CudaVersion = CudaVersion {
-    major: 13,
-    minor: 2,
-};
 
 #[derive(Debug)]
 pub struct CudaServingDevice<'devices> {
@@ -21,7 +15,7 @@ pub struct CudaServingDevice<'devices> {
 impl<'devices> CudaServingDevice<'devices> {
     /// # Errors
     ///
-    /// Returns the [`CudaServingDeviceError`] of a device that cannot be opened or queried or is not the only visible one, that is not supported, whose driver is older than the kernels, or that cannot load them.
+    /// Returns the [`CudaServingDeviceError`] of a device that cannot be opened or queried or is not the only visible one, that is not supported, whose driver is older than the kernels, that holds less memory than its profile's budget, or that cannot load the kernels.
     pub fn open(
         supported_devices: &'devices SupportedDevices,
     ) -> Result<Self, CudaServingDeviceError> {
@@ -34,6 +28,7 @@ impl<'devices> CudaServingDevice<'devices> {
                     .and_then(
                         |CudaDeviceProperties {
                              name,
+                             total_memory_bytes,
                              driver_cuda_version,
                              ..
                          }| {
@@ -41,11 +36,29 @@ impl<'devices> CudaServingDevice<'devices> {
                                 .profile(&name)
                                 .map_err(CudaServingDeviceError::DeviceNotSupported)
                                 .and_then(|device_profile| {
-                                    (driver_cuda_version >= KERNELS_CUDA_VERSION)
+                                    let kernels_cuda_version = CudaKernels::cuda_version();
+
+                                    (driver_cuda_version >= kernels_cuda_version)
                                         .then_some(device_profile)
                                         .ok_or(CudaServingDeviceError::DriverOlderThanKernels {
                                             driver_cuda_version,
-                                            kernels_cuda_version: KERNELS_CUDA_VERSION,
+                                            kernels_cuda_version,
+                                        })
+                                })
+                                .and_then(|device_profile| {
+                                    let memory_budget_bytes = device_profile.memory_budget_bytes();
+
+                                    u64::try_from(total_memory_bytes)
+                                        .map_err(CudaServingDeviceError::DeviceMemoryExceedsU64)
+                                        .and_then(|total_memory_bytes| {
+                                            (total_memory_bytes >= memory_budget_bytes)
+                                                .then_some(device_profile)
+                                                .ok_or(
+                                                    CudaServingDeviceError::DeviceMemoryBelowBudget {
+                                                        total_memory_bytes,
+                                                        memory_budget_bytes,
+                                                    },
+                                                )
                                         })
                                 })
                         },

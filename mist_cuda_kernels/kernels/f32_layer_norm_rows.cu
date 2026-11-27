@@ -1,3 +1,5 @@
+#include "pinned_cuda_toolkit.cuh"
+
 #include <cstdint>
 
 #include "layer_norm_row.cuh"

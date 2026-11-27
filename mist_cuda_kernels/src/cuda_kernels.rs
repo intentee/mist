@@ -7,6 +7,7 @@ use std::ptr;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_status::CudaStatus;
+use mist_cuda_driver_api::cuda_version::CudaVersion;
 
 use crate::add_elements::AddElements;
 use crate::affine_rows::AffineRows;
@@ -122,6 +123,11 @@ impl CudaKernels {
         causal_convolve_channels
             .validate()
             .and_then(|()| self.launch_causal_convolve_channels(causal_convolve_channels))
+    }
+
+    #[must_use]
+    pub const fn cuda_version() -> CudaVersion {
+        include!(concat!(env!("OUT_DIR"), "/kernels_cuda_version.rs"))
     }
 
     #[must_use]
