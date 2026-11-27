@@ -3,5 +3,5 @@ pub mod located_tensor;
 pub mod safetensors_checkpoint_error;
 pub mod safetensors_shard_header;
 pub mod safetensors_tensor_entry;
-pub mod tensor_byte_span;
+pub mod tensor_byte_range;
 pub mod validated_safetensors_checkpoint;

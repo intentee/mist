@@ -8,7 +8,7 @@ use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_rotary_inverse_frequencies::rotary_inverse_frequencies::RotaryInverseFrequencies;
 use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
-use mist_safetensors_checkpoint::tensor_byte_span::TensorByteSpan;
+use mist_safetensors_checkpoint::tensor_byte_range::TensorByteRange;
 
 use crate::cuda_backend_error::CudaBackendError;
 
@@ -66,16 +66,19 @@ fn selected_row_bytes(
                     .and_then(|row_byte_count| {
                         row_byte_count
                             .checked_mul(u64::from(first_row))
-                            .zip(row_byte_count.checked_mul(u64::from(row_count)))
+                            .and_then(|offset| {
+                                row_byte_count
+                                    .checked_mul(u64::from(row_count))
+                                    .map(|length| TensorByteRange { offset, length })
+                            })
                     })
-                    .map(|(start, length)| TensorByteSpan { start, length })
                     .ok_or(rows_outside_tensor)
             },
         )
-        .collect::<Result<Vec<TensorByteSpan>, CudaBackendError>>()
-        .and_then(|spans| {
+        .collect::<Result<Vec<TensorByteRange>, CudaBackendError>>()
+        .and_then(|byte_ranges| {
             located_tensor
-                .read_spans(&spans)
+                .read_ranges(&byte_ranges)
                 .map_err(CudaBackendError::WeightTensorNotReadable)
         })
 }

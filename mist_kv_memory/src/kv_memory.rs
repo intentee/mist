@@ -7,9 +7,9 @@ use mist_prefix_cache::prefix_parent::PrefixParent;
 use mist_prefix_cache::state_snapshot_attachment::StateSnapshotAttachment;
 use mist_sequence_memory_reservations::kv_page_demand::KvPageDemand;
 use mist_sequence_memory_reservations::kv_pages_reservation_outcome::KvPagesReservationOutcome;
-use mist_sequence_memory_reservations::reservation_outcome::ReservationOutcome;
 use mist_sequence_memory_reservations::sequence_memory_reservations::SequenceMemoryReservations;
 use mist_sequence_memory_reservations::sequence_reservation::SequenceReservation;
+use mist_sequence_memory_reservations::sequence_reservation_outcome::SequenceReservationOutcome;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 
 use crate::kv_memory_occupancy::KvMemoryOccupancy;
@@ -73,7 +73,7 @@ impl KvMemory {
         referenced_node_path: &[PrefixNodeId],
     ) {
         self.prefix_cache.release(referenced_node_path);
-        self.reservations.release(reservation);
+        self.reservations.release_sequence(reservation);
     }
 
     pub fn reserve_sequence(
@@ -99,14 +99,14 @@ impl KvMemory {
                 .release_kv_pages(self.prefix_cache.reclaim_pages(shortfall));
         }
 
-        match self.reservations.reserve(demand) {
-            ReservationOutcome::Reserved(reservation) => {
+        match self.reservations.reserve_sequence(demand) {
+            SequenceReservationOutcome::Reserved(reservation) => {
                 SequenceMemoryReservation::Reserved(SequenceMemory {
                     reservation,
                     resumable_prefix,
                 })
             }
-            ReservationOutcome::NotEnoughUnreservedKvPages {
+            SequenceReservationOutcome::NotEnoughUnreservedKvPages {
                 required,
                 unreserved,
             } => {
@@ -117,7 +117,7 @@ impl KvMemory {
                     available: unreserved.saturating_add(evictable_page_count),
                 }
             }
-            ReservationOutcome::NoUnreservedStateSlot => {
+            SequenceReservationOutcome::NoUnreservedStateSlot => {
                 self.prefix_cache.release(&resumable_prefix.node_path);
 
                 SequenceMemoryReservation::NoUnreservedStateSlot

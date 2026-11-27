@@ -6,9 +6,9 @@ use mist_kv_memory::kv_memory::KvMemory;
 use mist_kv_memory::sequence_memory_reservation::SequenceMemoryReservation;
 use mist_prefix_cache::prefix_node_id::PrefixNodeId;
 use mist_sequence_memory_reservations::kv_page_demand::KvPageDemand;
-use mist_sequence_memory_reservations::reservation_outcome::ReservationOutcome;
 use mist_sequence_memory_reservations::sequence_memory_reservations::SequenceMemoryReservations;
 use mist_sequence_memory_reservations::sequence_reservation::SequenceReservation;
+use mist_sequence_memory_reservations::sequence_reservation_outcome::SequenceReservationOutcome;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 
 use crate::admission_controller_error::AdmissionControllerError;
@@ -71,7 +71,7 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
                 .kv_memory
                 .reserve_sequence(request.prompt_token_ids(), demand)
             {
-                self.queue_reservations.release(queue_reservation);
+                self.queue_reservations.release_sequence(queue_reservation);
                 admitted.push(AdmittedRequest {
                     request,
                     sequence_memory,
@@ -119,8 +119,8 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
             }));
         }
 
-        match self.queue_reservations.reserve(demand) {
-            ReservationOutcome::Reserved(queue_reservation) => {
+        match self.queue_reservations.reserve_sequence(demand) {
+            SequenceReservationOutcome::Reserved(queue_reservation) => {
                 self.queued_requests.push_back(QueuedRequest {
                     request,
                     demand,
@@ -129,14 +129,14 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
 
                 Ok(SubmissionOutcome::Queued)
             }
-            ReservationOutcome::NotEnoughUnreservedKvPages {
+            SequenceReservationOutcome::NotEnoughUnreservedKvPages {
                 required,
                 unreserved,
             } => Err(AdmissionControllerError::QueueOverCapacityKvPages {
                 required,
                 queue_unreserved: unreserved,
             }),
-            ReservationOutcome::NoUnreservedStateSlot => {
+            SequenceReservationOutcome::NoUnreservedStateSlot => {
                 Err(AdmissionControllerError::QueueOverCapacityStateSlots)
             }
         }

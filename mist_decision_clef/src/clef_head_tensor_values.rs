@@ -11,7 +11,7 @@ use mist_readout_program::readout_program::ReadoutProgram;
 use mist_readout_program::readout_step::ReadoutStep;
 use mist_readout_program::readout_tensor_rows::ReadoutTensorRows;
 use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
-use mist_safetensors_checkpoint::tensor_byte_span::TensorByteSpan;
+use mist_safetensors_checkpoint::tensor_byte_range::TensorByteRange;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 use mist_vector_operations::layer_norm::LayerNorm;
@@ -437,17 +437,17 @@ impl ClefHeadTensorValues {
                         end.checked_sub(*start)
                             .and_then(|row_count| row_count.checked_mul(row_element_count))
                             .and_then(|element_count| dtype.checked_storage_bytes(element_count))
-                            .map(|length| TensorByteSpan {
-                                start: start_byte,
+                            .map(|length| TensorByteRange {
+                                offset: start_byte,
                                 length,
                             })
                     })
             })
-            .collect::<Option<Vec<TensorByteSpan>>>()
+            .collect::<Option<Vec<TensorByteRange>>>()
             .ok_or(byte_count_overflow)
-            .and_then(|spans| {
+            .and_then(|byte_ranges| {
                 located_tensor
-                    .read_spans(&spans)
+                    .read_ranges(&byte_ranges)
                     .map_err(ClefError::HeadCheckpointNotLoadable)
             })
             .and_then(|bytes| dtype.decode_to_f64(&bytes).ok_or(bytes_not_decodable))

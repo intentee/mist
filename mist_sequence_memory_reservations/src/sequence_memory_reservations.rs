@@ -6,9 +6,9 @@ use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 
 use crate::kv_page_demand::KvPageDemand;
 use crate::kv_pages_reservation_outcome::KvPagesReservationOutcome;
-use crate::reservation_outcome::ReservationOutcome;
 use crate::sequence_memory_reservations_error::SequenceMemoryReservationsError;
 use crate::sequence_reservation::SequenceReservation;
+use crate::sequence_reservation_outcome::SequenceReservationOutcome;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SequenceMemoryReservations {
@@ -68,7 +68,11 @@ impl SequenceMemoryReservations {
         Ok(KvPageDemand::new(worst_case_kv_pages))
     }
 
-    pub fn release(
+    pub fn release_kv_pages(&mut self, kv_pages: Vec<u32>) {
+        self.unreserved_kv_pages.extend(kv_pages);
+    }
+
+    pub fn release_sequence(
         &mut self,
         SequenceReservation {
             state_slot,
@@ -77,34 +81,6 @@ impl SequenceMemoryReservations {
     ) {
         self.unreserved_state_slots.insert(state_slot);
         self.release_kv_pages(kv_pages);
-    }
-
-    pub fn release_kv_pages(&mut self, kv_pages: Vec<u32>) {
-        self.unreserved_kv_pages.extend(kv_pages);
-    }
-
-    pub fn reserve(&mut self, demand: KvPageDemand) -> ReservationOutcome {
-        let required = demand.kv_pages();
-        let unreserved = self.unreserved_kv_page_count();
-
-        if required > unreserved {
-            return ReservationOutcome::NotEnoughUnreservedKvPages {
-                required,
-                unreserved,
-            };
-        }
-
-        self.unreserved_state_slots.pop_first().map_or(
-            ReservationOutcome::NoUnreservedStateSlot,
-            |state_slot| {
-                ReservationOutcome::Reserved(SequenceReservation {
-                    state_slot,
-                    kv_pages: (0..required)
-                        .map_while(|_| self.unreserved_kv_pages.pop_first())
-                        .collect(),
-                })
-            },
-        )
     }
 
     pub fn reserve_kv_pages(&mut self, required: u64) -> KvPagesReservationOutcome {
@@ -122,6 +98,30 @@ impl SequenceMemoryReservations {
                 .map_while(|_| self.unreserved_kv_pages.pop_first())
                 .collect(),
         }
+    }
+
+    pub fn reserve_sequence(&mut self, demand: KvPageDemand) -> SequenceReservationOutcome {
+        let required = demand.kv_pages();
+        let unreserved = self.unreserved_kv_page_count();
+
+        if required > unreserved {
+            return SequenceReservationOutcome::NotEnoughUnreservedKvPages {
+                required,
+                unreserved,
+            };
+        }
+
+        self.unreserved_state_slots.pop_first().map_or(
+            SequenceReservationOutcome::NoUnreservedStateSlot,
+            |state_slot| {
+                SequenceReservationOutcome::Reserved(SequenceReservation {
+                    state_slot,
+                    kv_pages: (0..required)
+                        .map_while(|_| self.unreserved_kv_pages.pop_first())
+                        .collect(),
+                })
+            },
+        )
     }
 
     #[must_use]
@@ -143,9 +143,9 @@ mod tests {
 
     use super::SequenceMemoryReservations;
     use crate::kv_pages_reservation_outcome::KvPagesReservationOutcome;
-    use crate::reservation_outcome::ReservationOutcome;
     use crate::sequence_memory_reservations_error::SequenceMemoryReservationsError;
     use crate::sequence_reservation::SequenceReservation;
+    use crate::sequence_reservation_outcome::SequenceReservationOutcome;
 
     fn reservations() -> SequenceMemoryReservations {
         SequenceMemoryReservations::new(&tiny_capacity_plan(), &tiny_backend_profile()).unwrap()
@@ -154,12 +154,12 @@ mod tests {
     fn reserve_tokens(
         reservations: &mut SequenceMemoryReservations,
         worst_case_sequence_tokens: u64,
-    ) -> ReservationOutcome {
+    ) -> SequenceReservationOutcome {
         let demand = reservations
             .kv_page_demand(worst_case_sequence_tokens)
             .unwrap();
 
-        reservations.reserve(demand)
+        reservations.reserve_sequence(demand)
     }
 
     #[test]
@@ -172,11 +172,11 @@ mod tests {
                 reserve_tokens(&mut reservations, 1),
             ],
             [
-                ReservationOutcome::Reserved(SequenceReservation {
+                SequenceReservationOutcome::Reserved(SequenceReservation {
                     state_slot: 0,
                     kv_pages: vec![0, 1],
                 }),
-                ReservationOutcome::Reserved(SequenceReservation {
+                SequenceReservationOutcome::Reserved(SequenceReservation {
                     state_slot: 1,
                     kv_pages: vec![2],
                 }),
@@ -193,8 +193,8 @@ mod tests {
             reservations.unreserved_state_slot_count(),
         );
 
-        if let ReservationOutcome::Reserved(reservation) = outcome {
-            reservations.release(reservation);
+        if let SequenceReservationOutcome::Reserved(reservation) = outcome {
+            reservations.release_sequence(reservation);
         }
 
         assert_eq!(
@@ -253,7 +253,7 @@ mod tests {
 
         assert_eq!(
             reserve_tokens(&mut reservations, 6),
-            ReservationOutcome::NotEnoughUnreservedKvPages {
+            SequenceReservationOutcome::NotEnoughUnreservedKvPages {
                 required: 3,
                 unreserved: 1,
             }
@@ -268,7 +268,7 @@ mod tests {
 
         assert_eq!(
             reserve_tokens(&mut reservations, 1),
-            ReservationOutcome::NoUnreservedStateSlot
+            SequenceReservationOutcome::NoUnreservedStateSlot
         );
     }
 

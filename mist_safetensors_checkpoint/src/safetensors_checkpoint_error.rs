@@ -94,11 +94,11 @@ pub enum SafetensorsCheckpointError {
         found: Vec<u64>,
     },
     #[error(
-        "the span of {length} bytes at {start} does not lie within the {tensor_length} bytes of the tensor {name}"
+        "the byte range of {length} bytes at {offset} does not lie within the {tensor_length} bytes of the tensor {name}"
     )]
-    TensorSpanOutsideTensor {
+    TensorByteRangeOutsideTensor {
         name: String,
-        start: u64,
+        offset: u64,
         length: u64,
         tensor_length: u64,
     },
