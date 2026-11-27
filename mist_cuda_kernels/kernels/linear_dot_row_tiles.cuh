@@ -16,7 +16,6 @@ namespace mist {
 constexpr std::uint32_t projection_tile_rows = MIST_PROJECTION_TILE_ROWS;
 constexpr std::uint32_t projection_tile_warps = MIST_PROJECTION_TILE_WARPS;
 constexpr std::uint32_t projection_tile_columns_per_warp = MIST_PROJECTION_TILE_COLUMNS_PER_WARP;
-constexpr std::uint32_t projection_tile_chunk_input_columns = MIST_PROJECTION_TILE_CHUNK_INPUT_COLUMNS;
 constexpr std::uint32_t projection_tile_threads = projection_tile_warps * threads_per_warp;
 constexpr std::uint32_t projection_tile_columns =
     projection_tile_warps * projection_tile_columns_per_warp;
@@ -139,6 +138,28 @@ __device__ inline void stage_projection_chunk(
     }
 }
 
+template <typename Element>
+using LaneColumns = Element[projection_lane_columns];
+
+template <typename Element, std::uint32_t ChunkInputColumns>
+__device__ inline void load_lane_columns(
+    const Element (&staged_row)[ChunkInputColumns],
+    const std::uint32_t chunk_column,
+    float (&widened_columns)[projection_lane_columns])
+{
+    LaneColumns<Element> columns;
+
+    std::memcpy(
+        &columns,
+        __builtin_assume_aligned(&staged_row[chunk_column], sizeof(LaneColumns<Element>)),
+        sizeof(LaneColumns<Element>));
+
+#pragma unroll
+    for (std::uint32_t lane_column = 0; lane_column < projection_lane_columns; ++lane_column) {
+        widened_columns[lane_column] = widened(columns[lane_column]);
+    }
+}
+
 template <typename Input, typename Weight, std::uint32_t ChunkInputColumns>
 __device__ inline void accumulate_projection_chunk(
     const ProjectionChunkStaging<Input, Weight, ChunkInputColumns>& staging,
@@ -146,38 +167,42 @@ __device__ inline void accumulate_projection_chunk(
     const std::uint32_t input_column_count,
     ProjectionTileSums& sums)
 {
+    static_assert(ChunkInputColumns % projection_lane_columns == 0);
+
     const std::uint32_t lane = threadIdx.x % threads_per_warp;
     const std::uint32_t warp_first_column = warp_first_tile_column();
 
-#pragma unroll
-    for (std::uint32_t lane_step = 0; lane_step < ChunkInputColumns / threads_per_warp;
-         ++lane_step) {
-        const std::uint32_t chunk_column = lane + (lane_step * threads_per_warp);
-
+    for (std::uint32_t chunk_column = lane * projection_lane_columns; chunk_column < ChunkInputColumns;
+         chunk_column += projection_tile_chunk_input_columns) {
         if (chunk_first_column + chunk_column < input_column_count) {
-            float inputs[projection_tile_rows];
-            float weights[projection_tile_columns_per_warp];
+            float inputs[projection_tile_rows][projection_lane_columns];
+            float weights[projection_tile_columns_per_warp][projection_lane_columns];
 
 #pragma unroll
             for (std::uint32_t tile_row = 0; tile_row < projection_tile_rows; ++tile_row) {
-                inputs[tile_row] = widened(staging.inputs[tile_row][chunk_column]);
+                load_lane_columns(staging.inputs[tile_row], chunk_column, inputs[tile_row]);
             }
 
 #pragma unroll
             for (std::uint32_t warp_column = 0; warp_column < projection_tile_columns_per_warp;
                  ++warp_column) {
-                weights[warp_column] =
-                    widened(staging.weights[warp_first_column + warp_column][chunk_column]);
+                load_lane_columns(
+                    staging.weights[warp_first_column + warp_column], chunk_column, weights[warp_column]);
             }
 
 #pragma unroll
-            for (std::uint32_t tile_row = 0; tile_row < projection_tile_rows; ++tile_row) {
+            for (std::uint32_t lane_column = 0; lane_column < projection_lane_columns; ++lane_column) {
 #pragma unroll
-                for (std::uint32_t warp_column = 0;
-                     warp_column < projection_tile_columns_per_warp;
-                     ++warp_column) {
-                    sums[tile_row][warp_column] = __fmaf_rn(
-                        inputs[tile_row], weights[warp_column], sums[tile_row][warp_column]);
+                for (std::uint32_t tile_row = 0; tile_row < projection_tile_rows; ++tile_row) {
+#pragma unroll
+                    for (std::uint32_t warp_column = 0;
+                         warp_column < projection_tile_columns_per_warp;
+                         ++warp_column) {
+                        sums[tile_row][warp_column] = __fmaf_rn(
+                            inputs[tile_row][lane_column],
+                            weights[warp_column][lane_column],
+                            sums[tile_row][warp_column]);
+                    }
                 }
             }
         }

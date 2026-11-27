@@ -3,6 +3,7 @@
 #include <cuda_bf16.h>
 
 #include "kernel_arguments.cuh"
+#include "linear_dot.cuh"
 #include "linear_dot_row_tiles.cuh"
 
 extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads) f32_affine_row_tiles(

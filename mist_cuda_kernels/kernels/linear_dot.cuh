@@ -9,6 +9,11 @@
 
 namespace mist {
 
+constexpr std::uint32_t projection_tile_chunk_input_columns = MIST_PROJECTION_TILE_CHUNK_INPUT_COLUMNS;
+constexpr std::uint32_t projection_lane_columns = projection_tile_chunk_input_columns / threads_per_warp;
+
+static_assert(projection_tile_chunk_input_columns % threads_per_warp == 0);
+
 __device__ inline float widened(const __nv_bfloat16 value)
 {
     return __bfloat162float(value);
@@ -37,13 +42,20 @@ __device__ inline float linear_dot(
 {
     float lane_sum = 0.0F;
 
-    for (std::uint32_t input_column = threadIdx.x % threads_per_warp;
-         input_column < input_column_count;
-         input_column += threads_per_warp) {
-        lane_sum = __fmaf_rn(
-            widened(input_row[input_column]),
-            widened(weight_row[input_column]),
-            lane_sum);
+    for (std::uint32_t first_input_column = (threadIdx.x % threads_per_warp) * projection_lane_columns;
+         first_input_column < input_column_count;
+         first_input_column += projection_tile_chunk_input_columns) {
+#pragma unroll
+        for (std::uint32_t lane_column = 0; lane_column < projection_lane_columns; ++lane_column) {
+            const std::uint32_t input_column = first_input_column + lane_column;
+
+            if (input_column < input_column_count) {
+                lane_sum = __fmaf_rn(
+                    widened(input_row[input_column]),
+                    widened(weight_row[input_column]),
+                    lane_sum);
+            }
+        }
     }
 
     return warp_sum(lane_sum);

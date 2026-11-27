@@ -3,6 +3,7 @@
 #include <cuda_bf16.h>
 
 #include "kernel_arguments.cuh"
+#include "linear_dot.cuh"
 #include "linear_dot_row_tiles.cuh"
 #include "reductions.cuh"
 
