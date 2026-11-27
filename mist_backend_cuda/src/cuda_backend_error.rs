@@ -146,6 +146,8 @@ pub enum CudaBackendError {
     },
     #[error("the round {round_index} of a step holds no tokens")]
     RoundWithoutTokens { round_index: usize },
+    #[error("the width a readout program returns does not fit usize")]
+    ReadoutReturnedWidthExceedsUsize(#[source] TryFromIntError),
     #[error("a chunk of logit readouts holds no rows")]
     ReadoutChunkEmpty,
     #[error("the rows of a chunk of logit readouts do not fit 32 bits")]

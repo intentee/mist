@@ -213,6 +213,7 @@ impl MemoryLayoutBuilder {
                     final_hidden_state_rows,
                     steps,
                     chunk_row_capacity,
+                    returned_width: readout_program.returned_width(),
                 })
             }
         }

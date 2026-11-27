@@ -9,4 +9,5 @@ pub struct CudaReadoutProgramRegions {
     pub final_hidden_state_rows: CudaDeviceRegion,
     pub steps: Vec<CudaReadoutStepRegions>,
     pub chunk_row_capacity: NonZeroU32,
+    pub returned_width: NonZeroU32,
 }

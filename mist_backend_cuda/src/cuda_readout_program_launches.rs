@@ -34,6 +34,7 @@ impl CudaReadoutProgramLaunches {
             final_hidden_state_rows,
             steps,
             chunk_row_capacity,
+            returned_width,
         }: &CudaReadoutProgramRegions,
     ) -> Result<Self, CudaBackendError> {
         steps
@@ -82,15 +83,16 @@ impl CudaReadoutProgramLaunches {
                     .and_then(|returned_planes| {
                         NonZeroUsize::try_from(*chunk_row_capacity)
                             .map_err(CudaBackendError::ReadoutChunkRowCapacityExceedsUsize)
-                            .map(|chunk_row_capacity| Self {
-                                kernel_launch_list: launch_list_builder.finish(),
-                                final_hidden_state_rows: *final_hidden_state_rows,
-                                returned_width: returned_planes
-                                    .iter()
-                                    .map(|CudaReturnedReadoutPlane { width, .. }| *width)
-                                    .sum(),
-                                returned_planes,
-                                chunk_row_capacity,
+                            .and_then(|chunk_row_capacity| {
+                                usize::try_from(returned_width.get())
+                                    .map_err(CudaBackendError::ReadoutReturnedWidthExceedsUsize)
+                                    .map(|returned_width| Self {
+                                        kernel_launch_list: launch_list_builder.finish(),
+                                        final_hidden_state_rows: *final_hidden_state_rows,
+                                        returned_planes,
+                                        returned_width,
+                                        chunk_row_capacity,
+                                    })
                             })
                     })
             })
