@@ -33,7 +33,7 @@ impl CudaStepLaunches {
             page_table_entry_capacity,
         } = step_capacity;
         let mut readout_gather = KernelLaunchListBuilder::new(ReadoutCounts {
-            tokens: token_budget,
+            final_hidden_rows: token_budget,
             readout_rows: token_budget,
         });
 
@@ -51,7 +51,7 @@ impl CudaStepLaunches {
             readout_gather
                 .push(KernelLaunch::GatherEmbeddingRows(GatherEmbeddingRows {
                     embedding_rows: memory.workspace.final_hidden,
-                    embedding_row_count: ReadoutCountExpression::Tokens,
+                    embedding_row_count: ReadoutCountExpression::FinalHiddenRows,
                     column_count: memory.embedding.layout.width,
                     token_ids: memory.workspace.metadata.readout_row_indices,
                     token_count: ReadoutCountExpression::ReadoutRows,

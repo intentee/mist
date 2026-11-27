@@ -5,8 +5,8 @@ use crate::readout_counts::ReadoutCounts;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReadoutCountExpression {
+    FinalHiddenRows,
     ReadoutRows,
-    Tokens,
 }
 
 impl CountExpression for ReadoutCountExpression {
@@ -15,13 +15,13 @@ impl CountExpression for ReadoutCountExpression {
     fn resolve(
         self,
         ReadoutCounts {
-            tokens,
+            final_hidden_rows,
             readout_rows,
         }: ReadoutCounts,
     ) -> NonZeroU32 {
         match self {
+            Self::FinalHiddenRows => final_hidden_rows,
             Self::ReadoutRows => readout_rows,
-            Self::Tokens => tokens,
         }
     }
 }

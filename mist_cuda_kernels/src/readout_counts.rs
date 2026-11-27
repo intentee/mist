@@ -5,7 +5,7 @@ use crate::cuda_kernels_error::CudaKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReadoutCounts {
-    pub tokens: NonZeroU32,
+    pub final_hidden_rows: NonZeroU32,
     pub readout_rows: NonZeroU32,
 }
 
@@ -13,19 +13,19 @@ impl CountValues for ReadoutCounts {
     fn ensure_within(
         self,
         Self {
-            tokens: token_capacity,
+            final_hidden_rows: final_hidden_row_capacity,
             readout_rows: readout_row_capacity,
         }: Self,
     ) -> Result<(), CudaKernelsError> {
         let Self {
-            tokens: token_count,
+            final_hidden_rows: final_hidden_row_count,
             readout_rows: readout_row_count,
         } = self;
 
-        if token_count > token_capacity {
-            Err(CudaKernelsError::ReadoutTokensExceedStepCapacity {
-                token_count,
-                token_capacity,
+        if final_hidden_row_count > final_hidden_row_capacity {
+            Err(CudaKernelsError::ReadoutFinalHiddenRowsExceedStepCapacity {
+                final_hidden_row_count,
+                final_hidden_row_capacity,
             })
         } else if readout_row_count > readout_row_capacity {
             Err(CudaKernelsError::ReadoutRowsExceedStepCapacity {

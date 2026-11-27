@@ -346,7 +346,7 @@ impl CudaBackend {
                         .launch_all(
                             &self.kernels,
                             ReadoutCounts {
-                                tokens: *token_count,
+                                final_hidden_rows: *token_count,
                                 readout_rows,
                             },
                         )

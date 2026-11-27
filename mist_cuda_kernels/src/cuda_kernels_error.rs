@@ -40,11 +40,11 @@ pub enum CudaKernelsError {
         readout_row_capacity: NonZeroU32,
     },
     #[error(
-        "the readout's {token_count} tokens exceed the step capacity of {token_capacity} the launch list was validated at"
+        "the readout's {final_hidden_row_count} final hidden rows exceed the step capacity of {final_hidden_row_capacity} the launch list was validated at"
     )]
-    ReadoutTokensExceedStepCapacity {
-        token_count: NonZeroU32,
-        token_capacity: NonZeroU32,
+    ReadoutFinalHiddenRowsExceedStepCapacity {
+        final_hidden_row_count: NonZeroU32,
+        final_hidden_row_capacity: NonZeroU32,
     },
     #[error(
         "the round's {sequence_count} sequences exceed the step capacity of {sequence_capacity} the launch list was validated at"
