@@ -235,6 +235,7 @@ impl CudaKernels {
                 logit_rows,
                 fixed_shape.with_block_count_x(logit_rows.row_count.get()),
             )
+            .and_then(|()| self.await_kernel(CudaKernel::LogitRows))
         })
     }
 
@@ -297,6 +298,38 @@ impl CudaKernels {
     /// Returns the [`CudaKernelsError`] of a buffer too small for its tokens or slots, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a token slot past the slots.
     pub fn write_kv_cells(&self, write_kv_cells: WriteKvCells) -> Result<(), CudaKernelsError> {
         self.validated_launch(KernelLaunch::WriteKvCells(write_kv_cells))
+    }
+
+    pub(crate) fn await_kernel(&self, kernel: CudaKernel) -> Result<(), CudaKernelsError> {
+        self.device
+            .make_current()
+            .map_err(CudaKernelsError::ContextNotMadeCurrent)
+            .and_then(|()| {
+                let status = CudaStatus {
+                    code: unsafe { cu_ctx_synchronize() },
+                };
+
+                status
+                    .is_success()
+                    .then_some(())
+                    .ok_or(CudaKernelsError::KernelNotCompleted { kernel, status })
+            })
+    }
+
+    pub(crate) fn await_launch_list(&self) -> Result<(), CudaKernelsError> {
+        self.device
+            .make_current()
+            .map_err(CudaKernelsError::ContextNotMadeCurrent)
+            .and_then(|()| {
+                let status = CudaStatus {
+                    code: unsafe { cu_ctx_synchronize() },
+                };
+
+                status
+                    .is_success()
+                    .then_some(())
+                    .ok_or(CudaKernelsError::LaunchListNotCompleted { status })
+            })
     }
 
     pub(crate) fn launch_add_elements(
@@ -1006,16 +1039,6 @@ impl CudaKernels {
                             .then_some(())
                             .ok_or(CudaKernelsError::KernelNotLaunched { kernel, status })
                     })
-                    .and_then(|()| {
-                        let status = CudaStatus {
-                            code: unsafe { cu_ctx_synchronize() },
-                        };
-
-                        status
-                            .is_success()
-                            .then_some(())
-                            .ok_or(CudaKernelsError::KernelNotCompleted { kernel, status })
-                    })
             })
     }
 
@@ -1198,11 +1221,14 @@ impl CudaKernels {
     fn validated_launch(&self, launch: KernelLaunch) -> Result<(), CudaKernelsError> {
         let fixed_shape = launch.fixed_launch_shape();
 
-        launch.validate(fixed_shape).and_then(|()| {
-            self.launch_kernel(
-                launch,
-                fixed_shape.with_block_count_x(launch.block_count_x()),
-            )
-        })
+        launch
+            .validate(fixed_shape)
+            .and_then(|()| {
+                self.launch_kernel(
+                    launch,
+                    fixed_shape.with_block_count_x(launch.block_count_x()),
+                )
+            })
+            .and_then(|()| self.await_kernel(launch.cuda_kernel()))
     }
 }

@@ -4,13 +4,12 @@ use mist_backend_cuda_tests::step_vectors::step_vectors;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
 use mist_cuda_driver_api::cuda_status::CudaStatus;
-use mist_cuda_kernels::cuda_kernel::CudaKernel;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 
 #[test]
-fn token_id_outside_the_embedding_traps_the_embedding_gather_kernel() {
+fn token_id_outside_the_embedding_traps_the_forward_pass() {
     assert!(matches!(
         step_vectors(
             &mut tiny_cuda_backend(
@@ -23,9 +22,8 @@ fn token_id_outside_the_embedding_traps_the_embedding_gather_kernel() {
             .unwrap(),
             vec![prefill_sequence(0, vec![0], vec![3, 32])],
         ),
-        Err(CudaBackendError::KernelFailed(
-            CudaKernelsError::KernelNotCompleted {
-                kernel: CudaKernel::GatherEmbeddingRows,
+        Err(CudaBackendError::ForwardPassFailed(
+            CudaKernelsError::LaunchListNotCompleted {
                 status: CudaStatus { code: 719 }
             }
         ))

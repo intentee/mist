@@ -8,6 +8,7 @@ use crate::causal_convolve_channels::CausalConvolveChannels;
 use crate::constants::MAX_THREADS_PER_BLOCK;
 use crate::convolution_states::ConvolutionStates;
 use crate::count_expression::CountExpression;
+use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_states::DeltaRuleStates;
 use crate::fixed_launch_shape::FixedLaunchShape;
@@ -138,6 +139,30 @@ impl KernelLaunch {
                 ..
             })
             | Self::RmsNormRows(RmsNormRows { row_count, .. }) => row_count.get(),
+        }
+    }
+
+    pub(crate) const fn cuda_kernel(&self) -> CudaKernel {
+        match self {
+            Self::AddElements(_) => CudaKernel::AddElements,
+            Self::AttendHeads(_) => CudaKernel::AttendHeads,
+            Self::CausalConvolveChannels(_) => CudaKernel::CausalConvolveChannels,
+            Self::F32AffineRows(_) => CudaKernel::F32AffineRows,
+            Self::F32LayerNormRows(_) => CudaKernel::F32LayerNormRows,
+            Self::F32WeightLogitRows(_) => CudaKernel::F32WeightLogitRows,
+            Self::GatedDeltaRuleHeads(_) => CudaKernel::GatedDeltaRuleHeads,
+            Self::GatedRmsNormRows(_) => CudaKernel::GatedRmsNormRows,
+            Self::GatherEmbeddingRows(_) => CudaKernel::GatherEmbeddingRows,
+            Self::GatherF32EmbeddingRows(_) => CudaKernel::GatherF32EmbeddingRows,
+            Self::L2NormalizeRows(_) => CudaKernel::L2NormalizeRows,
+            Self::LayerNormRows(_) => CudaKernel::LayerNormRows,
+            Self::LinearRows(_) => CudaKernel::LinearRows,
+            Self::LowRankUpdatedLinearRows(_) => CudaKernel::LowRankUpdatedLinearRows,
+            Self::RmsNormRows(_) => CudaKernel::RmsNormRows,
+            Self::RotateHeads(_) => CudaKernel::RotateHeads,
+            Self::SigmoidGateElements(_) => CudaKernel::SigmoidGateElements,
+            Self::SwigluElements(_) => CudaKernel::SwigluElements,
+            Self::WriteKvCells(_) => CudaKernel::WriteKvCells,
         }
     }
 

@@ -19,20 +19,23 @@ impl<TCountExpression: CountExpression> KernelLaunchList<TCountExpression> {
         kernels: &CudaKernels,
         counts: TCountExpression::Counts,
     ) -> Result<(), CudaKernelsError> {
-        counts.ensure_within(self.step_capacity).and_then(|()| {
-            self.launches.iter().try_for_each(
-                |&ShapedKernelLaunch {
-                     launch,
-                     fixed_shape,
-                 }| {
-                    let launch = launch.resolve(counts);
+        counts
+            .ensure_within(self.step_capacity)
+            .and_then(|()| {
+                self.launches.iter().try_for_each(
+                    |&ShapedKernelLaunch {
+                         launch,
+                         fixed_shape,
+                     }| {
+                        let launch = launch.resolve(counts);
 
-                    kernels.launch_kernel(
-                        launch,
-                        fixed_shape.with_block_count_x(launch.block_count_x()),
-                    )
-                },
-            )
-        })
+                        kernels.launch_kernel(
+                            launch,
+                            fixed_shape.with_block_count_x(launch.block_count_x()),
+                        )
+                    },
+                )
+            })
+            .and_then(|()| kernels.await_launch_list())
     }
 }

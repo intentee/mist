@@ -277,7 +277,7 @@ impl CudaBackend {
                                             sequences: round.sequence_count,
                                         },
                                     )
-                                    .map_err(CudaBackendError::KernelFailed)
+                                    .map_err(CudaBackendError::ForwardPassFailed)
                             })
                             .and_then(|()| self.read_out(&round, &mut readouts))
                             .and_then(|()| self.save_round_snapshots(&round))
@@ -417,7 +417,7 @@ impl CudaBackend {
                                 readout_rows,
                             },
                         )
-                        .map_err(CudaBackendError::KernelFailed)
+                        .map_err(CudaBackendError::ReadoutGatherFailed)
                 })
             })
             .and_then(|()| self.read_out_logits(logit_readouts, readouts))
@@ -461,7 +461,7 @@ impl CudaBackend {
                         .and_then(|row_count| {
                             logit_projection
                                 .launch_chunk(&self.kernels, first_input_row, row_count)
-                                .map_err(CudaBackendError::KernelFailed)
+                                .map_err(CudaBackendError::LogitChunkFailed)
                         })
                         .and_then(|()| {
                             self.downloaded(
@@ -553,7 +553,7 @@ impl CudaBackend {
                             .and_then(|()| {
                                 kernel_launch_list
                                     .launch_all(&self.kernels, ReadoutProgramCounts { chunk_rows })
-                                    .map_err(CudaBackendError::KernelFailed)
+                                    .map_err(CudaBackendError::ReadoutProgramFailed)
                             })
                     })
                     .and_then(|()| {

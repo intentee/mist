@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
+use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
@@ -87,10 +88,12 @@ impl ChunkedLogitProjection {
                 let shape = self.fixed_shape.with_block_count_x(row_count.get());
 
                 match self.weight_dtype {
-                    LogitProjectionWeightDtype::Bf16 => kernels.launch_logit_rows(chunk, shape),
-                    LogitProjectionWeightDtype::F32 => {
-                        kernels.launch_f32_weight_logit_rows(chunk, shape)
-                    }
+                    LogitProjectionWeightDtype::Bf16 => kernels
+                        .launch_logit_rows(chunk, shape)
+                        .and_then(|()| kernels.await_kernel(CudaKernel::LogitRows)),
+                    LogitProjectionWeightDtype::F32 => kernels
+                        .launch_f32_weight_logit_rows(chunk, shape)
+                        .and_then(|()| kernels.await_kernel(CudaKernel::F32WeightLogitRows)),
                 }
             })
     }

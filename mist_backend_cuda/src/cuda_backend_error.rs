@@ -53,8 +53,14 @@ pub enum CudaBackendError {
     DeviceNotClosed(#[source] CudaDriverError),
     #[error("a region of the device arena cannot be addressed")]
     DeviceRegionNotAddressable(#[source] CudaDeviceRegionError),
-    #[error("a kernel of the step fails")]
-    KernelFailed(#[source] CudaKernelsError),
+    #[error("the forward pass of a step fails")]
+    ForwardPassFailed(#[source] CudaKernelsError),
+    #[error("the readout gather of a step fails")]
+    ReadoutGatherFailed(#[source] CudaKernelsError),
+    #[error("the readout program of a step fails")]
+    ReadoutProgramFailed(#[source] CudaKernelsError),
+    #[error("a logit chunk of a step fails")]
+    LogitChunkFailed(#[source] CudaKernelsError),
     #[error("a kernel launch of the forward pass is invalid at the step capacity")]
     KernelLaunchInvalidAtStepCapacity(#[source] CudaKernelsError),
     #[error("the sequences of a round do not fit 32 bits")]
