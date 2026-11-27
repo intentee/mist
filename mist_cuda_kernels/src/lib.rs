@@ -33,6 +33,8 @@ pub mod delta_rule_states;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_token_inputs;
 #[cfg(feature = "cuda")]
+mod fixed_launch_shape;
+#[cfg(feature = "cuda")]
 pub mod forward_pass_count_expression;
 #[cfg(feature = "cuda")]
 pub mod forward_pass_counts;
@@ -84,6 +86,8 @@ pub mod readout_program_counts;
 pub mod rms_norm_rows;
 #[cfg(feature = "cuda")]
 pub mod rotate_heads;
+#[cfg(feature = "cuda")]
+mod shaped_kernel_launch;
 #[cfg(feature = "cuda")]
 pub mod sigmoid_gate_elements;
 #[cfg(feature = "cuda")]

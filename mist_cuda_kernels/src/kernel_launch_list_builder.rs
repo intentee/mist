@@ -2,11 +2,12 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_launch::KernelLaunch;
 use crate::kernel_launch_list::KernelLaunchList;
+use crate::shaped_kernel_launch::ShapedKernelLaunch;
 
 #[derive(Clone, Debug)]
 pub struct KernelLaunchListBuilder<TCountExpression: CountExpression> {
     step_capacity: TCountExpression::Counts,
-    launches: Vec<KernelLaunch<TCountExpression>>,
+    launches: Vec<ShapedKernelLaunch<TCountExpression>>,
 }
 
 impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression> {
@@ -35,9 +36,14 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
     ///
     /// Returns the [`CudaKernelsError`] of a launch whose arguments are invalid at the step capacity, which every round the list launches must fit.
     pub fn push(&mut self, launch: KernelLaunch<TCountExpression>) -> Result<(), CudaKernelsError> {
-        launch
-            .resolve(self.step_capacity)
-            .validate()
-            .map(|()| self.launches.push(launch))
+        let launch_at_capacity = launch.resolve(self.step_capacity);
+        let fixed_shape = launch_at_capacity.fixed_launch_shape();
+
+        launch_at_capacity.validate(fixed_shape).map(|()| {
+            self.launches.push(ShapedKernelLaunch {
+                launch,
+                fixed_shape,
+            });
+        })
     }
 }

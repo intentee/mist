@@ -1,15 +1,20 @@
+use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
 use crate::add_elements::AddElements;
 use crate::affine_rows::AffineRows;
 use crate::attend_heads::AttendHeads;
 use crate::causal_convolve_channels::CausalConvolveChannels;
+use crate::constants::MAX_THREADS_PER_BLOCK;
+use crate::convolution_states::ConvolutionStates;
 use crate::count_expression::CountExpression;
-use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
+use crate::delta_rule_states::DeltaRuleStates;
+use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use crate::gated_rms_norm_rows::GatedRmsNormRows;
 use crate::gather_embedding_rows::GatherEmbeddingRows;
+use crate::key_value_slots::KeyValueSlots;
 use crate::l2_normalize_rows::L2NormalizeRows;
 use crate::layer_norm_rows::LayerNormRows;
 use crate::linear_rows::LinearRows;
@@ -17,6 +22,7 @@ use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
 use crate::rms_norm_rows::RmsNormRows;
 use crate::rotate_heads::RotateHeads;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
+use crate::state_slot_sequences::StateSlotSequences;
 use crate::swiglu_elements::SwigluElements;
 use crate::write_key_value_slots::WriteKeyValueSlots;
 
@@ -99,52 +105,132 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
 }
 
 impl KernelLaunch {
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsError`] of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
-    pub fn launch(self, kernels: &CudaKernels) -> Result<(), CudaKernelsError> {
+    pub(crate) const fn block_count_x(&self) -> c_uint {
         match self {
-            Self::AddElements(arguments) => kernels.launch_add_elements(arguments),
-            Self::AttendHeads(arguments) => kernels.launch_attend_heads(arguments),
-            Self::CausalConvolveChannels(arguments) => {
-                kernels.launch_causal_convolve_channels(arguments)
+            Self::AddElements(AddElements { element_count, .. })
+            | Self::SigmoidGateElements(SigmoidGateElements { element_count, .. })
+            | Self::SwigluElements(SwigluElements { element_count, .. }) => {
+                element_count.get().div_ceil(MAX_THREADS_PER_BLOCK)
             }
-            Self::F32AffineRows(arguments) => kernels.launch_f32_affine_rows(arguments),
-            Self::F32LayerNormRows(arguments) => kernels.launch_f32_layer_norm_rows(arguments),
-            Self::F32WeightLogitRows(arguments) => kernels.launch_f32_weight_logit_rows(arguments),
-            Self::GatedDeltaRuleHeads(arguments) => {
-                kernels.launch_gated_delta_rule_heads(arguments)
+            Self::AttendHeads(AttendHeads { token_count, .. })
+            | Self::GatherEmbeddingRows(GatherEmbeddingRows { token_count, .. })
+            | Self::GatherF32EmbeddingRows(GatherEmbeddingRows { token_count, .. })
+            | Self::RotateHeads(RotateHeads { token_count, .. })
+            | Self::WriteKeyValueSlots(WriteKeyValueSlots { token_count, .. }) => token_count.get(),
+            Self::CausalConvolveChannels(CausalConvolveChannels {
+                sequences: StateSlotSequences { sequence_count, .. },
+                ..
+            })
+            | Self::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
+                sequences: StateSlotSequences { sequence_count, .. },
+                ..
+            }) => sequence_count.get(),
+            Self::F32AffineRows(AffineRows {
+                projection: LinearRows { row_count, .. },
+                ..
+            })
+            | Self::F32LayerNormRows(LayerNormRows { row_count, .. })
+            | Self::F32WeightLogitRows(LinearRows { row_count, .. })
+            | Self::GatedRmsNormRows(GatedRmsNormRows { row_count, .. })
+            | Self::L2NormalizeRows(L2NormalizeRows { row_count, .. })
+            | Self::LayerNormRows(LayerNormRows { row_count, .. })
+            | Self::LinearRows(LinearRows { row_count, .. })
+            | Self::LowRankUpdatedLinearRows(LowRankUpdatedLinearRows {
+                linear_rows: LinearRows { row_count, .. },
+                ..
+            })
+            | Self::RmsNormRows(RmsNormRows { row_count, .. }) => row_count.get(),
+        }
+    }
+
+    pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
+        match self {
+            Self::AddElements(_) | Self::SigmoidGateElements(_) | Self::SwigluElements(_) => {
+                FixedLaunchShape::elementwise()
             }
-            Self::GatedRmsNormRows(arguments) => kernels.launch_gated_rms_norm_rows(arguments),
-            Self::GatherEmbeddingRows(arguments) => kernels.launch_gather_embedding_rows(arguments),
-            Self::GatherF32EmbeddingRows(arguments) => {
-                kernels.launch_gather_f32_embedding_rows(arguments)
+            Self::AttendHeads(AttendHeads {
+                query_head_count,
+                key_value_slots: KeyValueSlots { head_dimension, .. },
+                ..
+            }) => FixedLaunchShape::grid(*query_head_count, *head_dimension),
+            Self::CausalConvolveChannels(CausalConvolveChannels {
+                states: ConvolutionStates { channel_count, .. },
+                ..
+            }) => FixedLaunchShape::channel_blocks(*channel_count),
+            Self::F32AffineRows(AffineRows {
+                projection:
+                    LinearRows {
+                        output_column_count,
+                        ..
+                    },
+                ..
+            })
+            | Self::F32WeightLogitRows(LinearRows {
+                output_column_count,
+                ..
+            })
+            | Self::LinearRows(LinearRows {
+                output_column_count,
+                ..
+            })
+            | Self::LowRankUpdatedLinearRows(LowRankUpdatedLinearRows {
+                linear_rows:
+                    LinearRows {
+                        output_column_count,
+                        ..
+                    },
+                ..
+            }) => FixedLaunchShape::projection(*output_column_count),
+            Self::F32LayerNormRows(LayerNormRows { column_count, .. })
+            | Self::GatedRmsNormRows(GatedRmsNormRows { column_count, .. })
+            | Self::L2NormalizeRows(L2NormalizeRows { column_count, .. })
+            | Self::LayerNormRows(LayerNormRows { column_count, .. })
+            | Self::RmsNormRows(RmsNormRows { column_count, .. }) => {
+                FixedLaunchShape::whole_warp_row(*column_count)
             }
-            Self::L2NormalizeRows(arguments) => kernels.launch_l2_normalize_rows(arguments),
-            Self::LayerNormRows(arguments) => kernels.launch_layer_norm_rows(arguments),
-            Self::LinearRows(arguments) => kernels.launch_linear_rows(arguments),
-            Self::LowRankUpdatedLinearRows(arguments) => {
-                kernels.launch_low_rank_updated_linear_rows(arguments)
+            Self::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
+                states:
+                    DeltaRuleStates {
+                        value_head_count,
+                        value_dimension,
+                        ..
+                    },
+                ..
+            }) => FixedLaunchShape::grid(*value_head_count, *value_dimension),
+            Self::GatherEmbeddingRows(GatherEmbeddingRows { column_count, .. })
+            | Self::GatherF32EmbeddingRows(GatherEmbeddingRows { column_count, .. }) => {
+                FixedLaunchShape::capped_row(*column_count)
             }
-            Self::RmsNormRows(arguments) => kernels.launch_rms_norm_rows(arguments),
-            Self::RotateHeads(arguments) => kernels.launch_rotate_heads(arguments),
-            Self::SigmoidGateElements(arguments) => kernels.launch_sigmoid_gate_elements(arguments),
-            Self::SwigluElements(arguments) => kernels.launch_swiglu_elements(arguments),
-            Self::WriteKeyValueSlots(arguments) => kernels.launch_write_key_value_slots(arguments),
+            Self::RotateHeads(RotateHeads {
+                head_count,
+                rotated_pair_count,
+                ..
+            }) => FixedLaunchShape::grid(*head_count, *rotated_pair_count),
+            Self::WriteKeyValueSlots(WriteKeyValueSlots {
+                key_value_slots:
+                    KeyValueSlots {
+                        key_value_head_count,
+                        head_dimension,
+                        ..
+                    },
+                ..
+            }) => FixedLaunchShape::grid(*key_value_head_count, *head_dimension),
         }
     }
 
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of arguments the kernel cannot be launched with.
-    pub fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
         match self {
             Self::AddElements(arguments) => arguments.validate(),
             Self::AttendHeads(arguments) => arguments.validate(),
-            Self::CausalConvolveChannels(arguments) => arguments.validate(),
-            Self::F32AffineRows(arguments) => arguments.validate(),
+            Self::CausalConvolveChannels(arguments) => arguments.validate(fixed_shape),
+            Self::F32AffineRows(arguments) => arguments.validate(fixed_shape),
             Self::F32LayerNormRows(arguments) => arguments.validate_f32_layer_norm_rows(),
-            Self::F32WeightLogitRows(arguments) => arguments.validate_f32_weight_logit_rows(),
+            Self::F32WeightLogitRows(arguments) => {
+                arguments.validate_f32_weight_logit_rows(fixed_shape)
+            }
             Self::GatedDeltaRuleHeads(arguments) => arguments.validate(),
             Self::GatedRmsNormRows(arguments) => arguments.validate(),
             Self::GatherEmbeddingRows(arguments) => arguments.validate_gather_embedding_rows(),
@@ -153,8 +239,8 @@ impl KernelLaunch {
             }
             Self::L2NormalizeRows(arguments) => arguments.validate(),
             Self::LayerNormRows(arguments) => arguments.validate_layer_norm_rows(),
-            Self::LinearRows(arguments) => arguments.validate_linear_rows(),
-            Self::LowRankUpdatedLinearRows(arguments) => arguments.validate(),
+            Self::LinearRows(arguments) => arguments.validate_linear_rows(fixed_shape),
+            Self::LowRankUpdatedLinearRows(arguments) => arguments.validate(fixed_shape),
             Self::RmsNormRows(arguments) => arguments.validate(),
             Self::RotateHeads(arguments) => arguments.validate(),
             Self::SigmoidGateElements(arguments) => arguments.validate(),

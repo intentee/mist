@@ -4,6 +4,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
+use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::linear_rows::LinearRows;
 use crate::logit_projection_weight_dtype::LogitProjectionWeightDtype;
 
@@ -12,6 +13,7 @@ pub struct ChunkedLogitProjection {
     projection: LinearRows,
     weight_dtype: LogitProjectionWeightDtype,
     input_row_byte_count: usize,
+    fixed_shape: FixedLaunchShape,
 }
 
 impl ChunkedLogitProjection {
@@ -22,9 +24,13 @@ impl ChunkedLogitProjection {
         projection: LinearRows,
         weight_dtype: LogitProjectionWeightDtype,
     ) -> Result<Self, CudaKernelsError> {
+        let fixed_shape = FixedLaunchShape::projection(projection.output_column_count);
+
         match weight_dtype {
-            LogitProjectionWeightDtype::Bf16 => projection.validate_logit_rows(),
-            LogitProjectionWeightDtype::F32 => projection.validate_f32_weight_logit_rows(),
+            LogitProjectionWeightDtype::Bf16 => projection.validate_logit_rows(fixed_shape),
+            LogitProjectionWeightDtype::F32 => {
+                projection.validate_f32_weight_logit_rows(fixed_shape)
+            }
         }
         .and_then(|()| {
             usize::try_from(projection.input_column_count.get())
@@ -34,6 +40,7 @@ impl ChunkedLogitProjection {
             projection,
             weight_dtype,
             input_row_byte_count: input_column_count.saturating_mul(size_of::<u16>()),
+            fixed_shape,
         })
     }
 
@@ -77,9 +84,13 @@ impl ChunkedLogitProjection {
                     ..self.projection
                 };
 
+                let shape = self.fixed_shape.with_block_count_x(row_count.get());
+
                 match self.weight_dtype {
-                    LogitProjectionWeightDtype::Bf16 => kernels.launch_logit_rows(chunk),
-                    LogitProjectionWeightDtype::F32 => kernels.launch_f32_weight_logit_rows(chunk),
+                    LogitProjectionWeightDtype::Bf16 => kernels.launch_logit_rows(chunk, shape),
+                    LogitProjectionWeightDtype::F32 => {
+                        kernels.launch_f32_weight_logit_rows(chunk, shape)
+                    }
                 }
             })
     }

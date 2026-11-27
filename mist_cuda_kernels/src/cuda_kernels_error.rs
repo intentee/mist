@@ -61,6 +61,20 @@ pub enum CudaKernelsError {
         token_capacity: NonZeroU32,
     },
     #[error(
+        "write_key_value_slots needs one thread per head dimension, but {head_dimension} dimensions pass the block limit of {max_threads_per_block} threads"
+    )]
+    WriteKeyValueSlotsHeadDimensionPastBlockLimit {
+        head_dimension: u32,
+        max_threads_per_block: u32,
+    },
+    #[error(
+        "write_key_value_slots runs one block row per key-value head, but {key_value_head_count} key-value heads exceed the grid's {max_grid_block_count_y} rows"
+    )]
+    WriteKeyValueSlotsKeyValueHeadCountPastGridLimit {
+        key_value_head_count: u32,
+        max_grid_block_count_y: u32,
+    },
+    #[error(
         "attend_heads needs one thread per head dimension, but {head_dimension} dimensions pass the block limit of {max_threads_per_block} threads"
     )]
     AttendHeadsHeadDimensionPastBlockLimit {

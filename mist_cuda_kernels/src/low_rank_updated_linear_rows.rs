@@ -7,6 +7,7 @@ use crate::buffer_requirement::BufferRequirement;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
+use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::linear_rows::LinearRows;
 
@@ -41,7 +42,7 @@ impl<TCount: CountExpression> LowRankUpdatedLinearRows<TCount> {
 }
 
 impl LowRankUpdatedLinearRows {
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
         let &Self {
             linear_rows:
                 LinearRows {
@@ -70,7 +71,7 @@ impl LowRankUpdatedLinearRows {
             rank.get(),
         ];
 
-        self.linear_rows
+        fixed_shape
             .ensure_projection_grid(CudaKernel::LowRankUpdatedLinearRows)
             .and_then(|()| {
                 [

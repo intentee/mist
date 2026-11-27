@@ -8,11 +8,9 @@ use crate::constants::F32_AFFINE_ROWS_KERNEL;
 use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
 use crate::constants::LINEAR_ROWS_KERNEL;
 use crate::constants::LOGIT_ROWS_KERNEL;
-use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::count_expression::CountExpression;
-use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::launch_shape::LaunchShape;
+use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::projection_kernel::ProjectionKernel;
 
 #[derive(Clone, Copy, Debug)]
@@ -49,42 +47,32 @@ impl<TCount: CountExpression> LinearRows<TCount> {
 }
 
 impl LinearRows {
-    pub(crate) fn ensure_projection_grid(
+    pub(crate) fn validate_affine_rows(
         &self,
-        kernel: CudaKernel,
+        fixed_shape: FixedLaunchShape,
     ) -> Result<(), CudaKernelsError> {
-        let output_column_block_count =
-            self.output_column_count
-                .get()
-                .div_ceil(LaunchShape::output_columns_per_block(
-                    self.output_column_count,
-                ));
-
-        (output_column_block_count <= MAX_GRID_BLOCK_COUNT_Y)
-            .then_some(())
-            .ok_or(
-                CudaKernelsError::ProjectionOutputColumnBlocksPastGridLimit {
-                    kernel,
-                    output_column_block_count,
-                    max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
-                },
-            )
+        self.validate_projection(F32_AFFINE_ROWS_KERNEL, fixed_shape)
     }
 
-    pub(crate) fn validate_affine_rows(&self) -> Result<(), CudaKernelsError> {
-        self.validate_projection(F32_AFFINE_ROWS_KERNEL)
+    pub(crate) fn validate_f32_weight_logit_rows(
+        &self,
+        fixed_shape: FixedLaunchShape,
+    ) -> Result<(), CudaKernelsError> {
+        self.validate_projection(F32_WEIGHT_LOGIT_ROWS_KERNEL, fixed_shape)
     }
 
-    pub(crate) fn validate_f32_weight_logit_rows(&self) -> Result<(), CudaKernelsError> {
-        self.validate_projection(F32_WEIGHT_LOGIT_ROWS_KERNEL)
+    pub(crate) fn validate_linear_rows(
+        &self,
+        fixed_shape: FixedLaunchShape,
+    ) -> Result<(), CudaKernelsError> {
+        self.validate_projection(LINEAR_ROWS_KERNEL, fixed_shape)
     }
 
-    pub(crate) fn validate_linear_rows(&self) -> Result<(), CudaKernelsError> {
-        self.validate_projection(LINEAR_ROWS_KERNEL)
-    }
-
-    pub(crate) fn validate_logit_rows(&self) -> Result<(), CudaKernelsError> {
-        self.validate_projection(LOGIT_ROWS_KERNEL)
+    pub(crate) fn validate_logit_rows(
+        &self,
+        fixed_shape: FixedLaunchShape,
+    ) -> Result<(), CudaKernelsError> {
+        self.validate_projection(LOGIT_ROWS_KERNEL, fixed_shape)
     }
 
     fn validate_projection(
@@ -98,6 +86,7 @@ impl LinearRows {
             weight_argument,
             output_rows_argument,
         }: ProjectionKernel,
+        fixed_shape: FixedLaunchShape,
     ) -> Result<(), CudaKernelsError> {
         let &Self {
             input_rows,
@@ -113,7 +102,7 @@ impl LinearRows {
             output_column_count.get(),
         ];
 
-        self.ensure_projection_grid(kernel).and_then(|()| {
+        fixed_shape.ensure_projection_grid(kernel).and_then(|()| {
             [
                 BufferRequirement {
                     argument: input_rows_argument,

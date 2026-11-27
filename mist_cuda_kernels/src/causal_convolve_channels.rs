@@ -5,10 +5,10 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
-use crate::constants::MAX_THREADS_PER_BLOCK;
 use crate::convolution_states::ConvolutionStates;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
+use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::state_slot_sequences::StateSlotSequences;
 
@@ -46,7 +46,7 @@ impl<TCount: CountExpression> CausalConvolveChannels<TCount> {
 }
 
 impl CausalConvolveChannels {
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
         let &Self {
             inputs,
             channel_kernels,
@@ -81,8 +81,10 @@ impl CausalConvolveChannels {
             kernel_size.get(),
             sequence_count.get(),
         ];
-        let threads_per_block = channel_count.min(MAX_THREADS_PER_BLOCK);
-        let channel_block_count = channel_count.div_ceil(threads_per_block);
+        let FixedLaunchShape {
+            block_count_y: channel_block_count,
+            ..
+        } = fixed_shape;
         let activation_byte_count =
             checked_region_byte_count(&[token_count, channel_count], size_of::<u16>());
         let sequence_byte_count = checked_region_byte_count(&[sequence_count], size_of::<u32>());

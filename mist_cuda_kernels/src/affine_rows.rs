@@ -6,6 +6,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use crate::buffer_requirement::BufferRequirement;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
+use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::linear_rows::LinearRows;
 
@@ -28,10 +29,10 @@ impl<TCount: CountExpression> AffineRows<TCount> {
 }
 
 impl AffineRows {
-    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
         let &Self { projection, bias } = self;
 
-        projection.validate_affine_rows().and_then(|()| {
+        projection.validate_affine_rows(fixed_shape).and_then(|()| {
             BufferRequirement {
                 argument: KernelBufferArgument::F32AffineRowsBias,
                 allocation: bias,
