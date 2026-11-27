@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include <cuda_bf16.h>
+#include <cuda_pipeline.h>
 
 #include "kernel_arguments.cuh"
 #include "linear_dot.cuh"
@@ -19,6 +20,7 @@ constexpr std::uint32_t projection_tile_chunk_input_columns = MIST_PROJECTION_TI
 constexpr std::uint32_t projection_tile_threads = projection_tile_warps * threads_per_warp;
 constexpr std::uint32_t projection_tile_columns =
     projection_tile_warps * projection_tile_columns_per_warp;
+constexpr std::uint32_t projection_tile_staged_chunks = 2;
 
 static_assert(sizeof(uint4) == MIST_PROJECTION_TILE_VECTOR_LOAD_BYTES);
 
@@ -30,13 +32,16 @@ struct ProjectionTile {
 };
 
 template <typename Input, typename Weight, std::uint32_t ChunkInputColumns>
-struct ProjectionTileStaging {
-    static constexpr std::uint32_t chunk_input_columns = ChunkInputColumns;
-
+struct ProjectionChunkStaging {
     static_assert(ChunkInputColumns % threads_per_warp == 0);
 
     Input inputs[projection_tile_rows][ChunkInputColumns];
     Weight weights[projection_tile_columns][ChunkInputColumns];
+};
+
+template <typename Input, typename Weight, std::uint32_t ChunkInputColumns>
+struct ProjectionTileStaging {
+    ProjectionChunkStaging<Input, Weight, ChunkInputColumns> chunks[projection_tile_staged_chunks];
 };
 
 __device__ inline std::uint32_t lesser(const std::uint32_t left, const std::uint32_t right)
@@ -82,27 +87,19 @@ __device__ inline void stage_projection_chunk(
         const std::uint32_t row = vector_index / chunk_vectors;
         const std::uint32_t chunk_column = (vector_index % chunk_vectors) * vector_elements;
         const std::uint32_t input_column = chunk_first_column + chunk_column;
-        uint4 vector = make_uint4(0, 0, 0, 0);
+        const bool holds_data = row < row_count.value && input_column < input_column_count.value;
 
-        if (row < row_count.value && input_column < input_column_count.value) {
-            std::memcpy(
-                &vector,
-                __builtin_assume_aligned(
-                    rows + ((static_cast<std::uint64_t>(row) * input_column_count.value) + input_column),
-                    sizeof(uint4)),
-                sizeof(uint4));
-        }
-
-        std::memcpy(
-            __builtin_assume_aligned(&staged[row][chunk_column], sizeof(uint4)),
-            &vector,
-            sizeof(uint4));
+        __pipeline_memcpy_async(
+            &staged[row][chunk_column],
+            holds_data ? rows + ((static_cast<std::uint64_t>(row) * input_column_count.value) + input_column) : rows,
+            sizeof(uint4),
+            holds_data ? 0 : sizeof(uint4));
     }
 }
 
 template <typename Input, typename Weight, std::uint32_t ChunkInputColumns>
 __device__ inline void accumulate_projection_chunk(
-    const ProjectionTileStaging<Input, Weight, ChunkInputColumns>& staging,
+    const ProjectionChunkStaging<Input, Weight, ChunkInputColumns>& staging,
     const std::uint32_t chunk_first_column,
     const std::uint32_t input_column_count,
     float (&sums)[projection_tile_rows][projection_tile_columns_per_warp])
@@ -162,22 +159,52 @@ __device__ inline void accumulate_projection_tile(
         }
     }
 
-    for (std::uint32_t chunk_first_column = 0; chunk_first_column < input_column_count;
-         chunk_first_column += ChunkInputColumns) {
+    const auto stage_chunk = [&](const std::uint32_t chunk_first_column,
+                                 ProjectionChunkStaging<Input, Weight, ChunkInputColumns>& chunk) {
         stage_projection_chunk(
             input_rows + (static_cast<std::uint64_t>(tile.first_row) * input_column_count),
             RowCount {tile.row_count},
             InputColumnCount {input_column_count},
             chunk_first_column,
-            staging.inputs);
+            chunk.inputs);
         stage_projection_chunk(
             weight + (static_cast<std::uint64_t>(tile.first_column) * input_column_count),
             RowCount {tile.column_count},
             InputColumnCount {input_column_count},
             chunk_first_column,
-            staging.weights);
+            chunk.weights);
+        __pipeline_commit();
+    };
+
+    for (std::uint32_t staged_chunk = 0; staged_chunk + 1 < projection_tile_staged_chunks; ++staged_chunk) {
+        if (staged_chunk * ChunkInputColumns < input_column_count) {
+            stage_chunk(staged_chunk * ChunkInputColumns, staging.chunks[staged_chunk]);
+        } else {
+            __pipeline_commit();
+        }
+    }
+
+    for (std::uint32_t chunk_first_column = 0; chunk_first_column < input_column_count;
+         chunk_first_column += ChunkInputColumns) {
+        const std::uint32_t chunk_index = chunk_first_column / ChunkInputColumns;
+        const std::uint32_t ahead_chunk_first_column =
+            chunk_first_column + ((projection_tile_staged_chunks - 1) * ChunkInputColumns);
+
+        if (ahead_chunk_first_column < input_column_count) {
+            stage_chunk(
+                ahead_chunk_first_column,
+                staging.chunks[(chunk_index + projection_tile_staged_chunks - 1) % projection_tile_staged_chunks]);
+        } else {
+            __pipeline_commit();
+        }
+
+        __pipeline_wait_prior(projection_tile_staged_chunks - 1);
         __syncthreads();
-        accumulate_projection_chunk(staging, chunk_first_column, input_column_count, sums);
+        accumulate_projection_chunk(
+            staging.chunks[chunk_index % projection_tile_staged_chunks],
+            chunk_first_column,
+            input_column_count,
+            sums);
         __syncthreads();
     }
 
