@@ -74,17 +74,25 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) attend_heads
         const auto tile_key_count = static_cast<std::uint32_t>(
             min(static_cast<std::uint64_t>(last_position) - first_position + 1, static_cast<std::uint64_t>(head_dimension)));
         auto score = mist::Maximum::identity<float>();
+        const std::uint32_t warp_first_key = warp * mist::threads_per_warp;
+        const std::uint32_t warp_key_count =
+            warp_first_key < tile_key_count ? min(mist::threads_per_warp, tile_key_count - warp_first_key) : 0;
+        std::uint64_t lane_cell = 0;
 
-        for (std::uint32_t tile_key = warp * mist::threads_per_warp;
-             tile_key < min((warp + 1) * mist::threads_per_warp, tile_key_count);
-             ++tile_key) {
-            const std::uint64_t cell = mist::kv_cell(
+        if (lane < warp_key_count) {
+            lane_cell = mist::kv_cell(
                 page_table,
                 page_table_entry_count,
                 page_table_offset,
-                static_cast<std::uint32_t>(first_position + tile_key),
+                static_cast<std::uint32_t>(first_position + warp_first_key + lane),
                 tokens_per_page,
                 cell_count);
+            tile_cells[warp_first_key + lane] = lane_cell;
+        }
+
+#pragma unroll 4
+        for (std::uint32_t warp_key = 0; warp_key < warp_key_count; ++warp_key) {
+            const std::uint64_t cell = __shfl_sync(mist::full_warp_mask, lane_cell, static_cast<int>(warp_key));
             const float key_score = __fmul_rn(
                 query_key_dot(
                     query,
@@ -92,9 +100,8 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) attend_heads
                     head_dimension),
                 score_scale);
 
-            if (lane == tile_key % mist::threads_per_warp) {
+            if (lane == warp_key) {
                 score = key_score;
-                tile_cells[tile_key] = cell;
             }
         }
 

@@ -43,6 +43,26 @@ __device__ RowRanking combined_ranking(const RowRanking left, const RowRanking r
     return combined;
 }
 
+__device__ RowRanking token_ranked(
+    const RowRanking ranking,
+    const std::uint32_t token_id,
+    const float logit,
+    const bool in_vocabulary)
+{
+    const bool finite = isfinite(logit);
+    const bool first_non_finite = !finite && ranking.has_non_finite_logit == 0;
+    const bool new_highest =
+        finite && in_vocabulary && (ranking.has_vocabulary_logit == 0 || logit > ranking.logit);
+
+    return RowRanking {
+        first_non_finite ? 1U : ranking.has_non_finite_logit,
+        first_non_finite ? token_id : ranking.non_finite_token_id,
+        new_highest ? 1U : ranking.has_vocabulary_logit,
+        new_highest ? token_id : ranking.token_id,
+        new_highest ? logit : ranking.logit,
+    };
+}
+
 __device__ RowRanking lane_ranking(const RowRanking ranking, const int lane_offset)
 {
     return RowRanking {
@@ -78,20 +98,13 @@ extern "C" __global__ void highest_vocabulary_logit_rows(
     const unsigned int warp = threadIdx.x / mist::threads_per_warp;
     RowRanking ranking = unranked_row();
 
+#pragma unroll 4
     for (std::uint32_t token_id = threadIdx.x; token_id < logit_row_width; token_id += blockDim.x) {
         const float logit = logit_row[token_id];
+        const bool in_vocabulary =
+            ((vocabulary_token_bits[token_id / token_ids_per_bitmask_word] >> (token_id % token_ids_per_bitmask_word)) & 1U) != 0;
 
-        if (!isfinite(logit)) {
-            if (ranking.has_non_finite_logit == 0) {
-                ranking.has_non_finite_logit = 1;
-                ranking.non_finite_token_id = token_id;
-            }
-        } else if (((vocabulary_token_bits[token_id / token_ids_per_bitmask_word] >> (token_id % token_ids_per_bitmask_word)) & 1U) != 0 &&
-                   (ranking.has_vocabulary_logit == 0 || logit > ranking.logit)) {
-            ranking.has_vocabulary_logit = 1;
-            ranking.token_id = token_id;
-            ranking.logit = logit;
-        }
+        ranking = token_ranked(ranking, token_id, logit, in_vocabulary);
     }
 
     ranking = warp_ranking(ranking);
