@@ -7,8 +7,6 @@ pub mod cuda_backend_error;
 #[cfg(feature = "cuda")]
 mod cuda_forward_pass_builder;
 #[cfg(feature = "cuda")]
-mod cuda_kernel_launches;
-#[cfg(feature = "cuda")]
 mod cuda_logit_projection;
 #[cfg(feature = "cuda")]
 pub mod cuda_model_weights;
@@ -16,6 +14,8 @@ pub mod cuda_model_weights;
 mod cuda_readout_row_sizes;
 #[cfg(feature = "cuda")]
 mod cuda_state_slot_regions;
+#[cfg(feature = "cuda")]
+mod cuda_step_launches;
 #[cfg(feature = "cuda")]
 mod delta_net_shape;
 #[cfg(feature = "cuda")]

@@ -37,11 +37,6 @@ impl ChunkedLogitProjection {
         })
     }
 
-    #[must_use]
-    pub const fn chunk_logits(&self) -> CudaDeviceRegion {
-        self.projection.output_rows
-    }
-
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of a chunk with more rows than the logits hold or with rows outside the input rows, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
@@ -59,7 +54,7 @@ impl ChunkedLogitProjection {
 
         (row_count <= chunk_row_capacity)
             .then_some(())
-            .ok_or(CudaKernelsError::LogitChunkRowsPastChunkCapacity {
+            .ok_or(CudaKernelsError::LogitChunkRowsExceedChunkCapacity {
                 row_count,
                 chunk_row_capacity,
             })
@@ -87,5 +82,10 @@ impl ChunkedLogitProjection {
                     LogitWeightDtype::F32 => kernels.launch_f32_weight_logit_rows(chunk),
                 }
             })
+    }
+
+    #[must_use]
+    pub const fn logit_chunk(&self) -> CudaDeviceRegion {
+        self.projection.output_rows
     }
 }

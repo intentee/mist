@@ -13,9 +13,9 @@ use crate::kernel_buffer_argument::KernelBufferArgument;
 #[derive(Debug, Error)]
 pub enum CudaKernelsError {
     #[error(
-        "a logit chunk of {row_count} rows passes the {chunk_row_capacity} rows the logits hold"
+        "a logit chunk of {row_count} rows exceeds the {chunk_row_capacity} rows the logits hold"
     )]
-    LogitChunkRowsPastChunkCapacity {
+    LogitChunkRowsExceedChunkCapacity {
         row_count: NonZeroU32,
         chunk_row_capacity: NonZeroU32,
     },
@@ -26,37 +26,37 @@ pub enum CudaKernelsError {
     #[error("a logit chunk reads rows outside its input rows")]
     LogitChunkOutsideInputRows(#[source] CudaDeviceRegionError),
     #[error(
-        "the round's {page_table_entry_count} page table entries pass the {page_table_entry_capacity} the launch list was validated at"
+        "the round's {page_table_entry_count} page table entries exceed the step capacity of {page_table_entry_capacity} the launch list was validated at"
     )]
-    RoundPageTableEntriesPastStepCapacity {
+    RoundPageTableEntriesExceedStepCapacity {
         page_table_entry_count: NonZeroU32,
         page_table_entry_capacity: NonZeroU32,
     },
     #[error(
-        "the round's {readout_row_count} readout rows pass the {readout_row_capacity} the launch list was validated at"
+        "the round's {readout_row_count} readout rows exceed the step capacity of {readout_row_capacity} the launch list was validated at"
     )]
-    ReadoutRowsPastStepCapacity {
+    ReadoutRowsExceedStepCapacity {
         readout_row_count: NonZeroU32,
         readout_row_capacity: NonZeroU32,
     },
     #[error(
-        "the readout's {token_count} tokens pass the {token_capacity} the launch list was validated at"
+        "the readout's {token_count} tokens exceed the step capacity of {token_capacity} the launch list was validated at"
     )]
-    ReadoutTokensPastStepCapacity {
+    ReadoutTokensExceedStepCapacity {
         token_count: NonZeroU32,
         token_capacity: NonZeroU32,
     },
     #[error(
-        "the round's {sequence_count} sequences pass the {sequence_capacity} the launch list was validated at"
+        "the round's {sequence_count} sequences exceed the step capacity of {sequence_capacity} the launch list was validated at"
     )]
-    RoundSequencesPastStepCapacity {
+    RoundSequencesExceedStepCapacity {
         sequence_count: NonZeroU32,
         sequence_capacity: NonZeroU32,
     },
     #[error(
-        "the round's {token_count} tokens pass the {token_capacity} the launch list was validated at"
+        "the round's {token_count} tokens exceed the step capacity of {token_capacity} the launch list was validated at"
     )]
-    RoundTokensPastStepCapacity {
+    RoundTokensExceedStepCapacity {
         token_count: NonZeroU32,
         token_capacity: NonZeroU32,
     },

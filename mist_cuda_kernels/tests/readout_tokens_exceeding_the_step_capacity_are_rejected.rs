@@ -8,7 +8,7 @@ use mist_cuda_kernels::readout_count_expression::ReadoutCountExpression;
 use mist_cuda_kernels::readout_counts::ReadoutCounts;
 
 #[test]
-fn readout_rows_past_the_step_capacity_are_rejected() {
+fn readout_tokens_exceeding_the_step_capacity_are_rejected() {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let kernel_launch_list =
         KernelLaunchListBuilder::<ReadoutCountExpression>::new(ReadoutCounts {
@@ -21,10 +21,10 @@ fn readout_rows_past_the_step_capacity_are_rejected() {
         kernel_launch_list.launch_all(
             &kernels,
             ReadoutCounts {
-                tokens: NonZeroU32::new(4).unwrap(),
-                readout_rows: NonZeroU32::new(3).unwrap(),
+                tokens: NonZeroU32::new(5).unwrap(),
+                readout_rows: NonZeroU32::new(2).unwrap(),
             },
         ),
-        Err(CudaKernelsError::ReadoutRowsPastStepCapacity { .. })
+        Err(CudaKernelsError::ReadoutTokensExceedStepCapacity { .. })
     ));
 }

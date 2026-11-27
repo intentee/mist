@@ -11,8 +11,8 @@ use mist_backend::sequence_readout_vectors::SequenceReadoutVectors;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels::per_round_counts::PerRoundCounts;
 use mist_cuda_kernels::readout_counts::ReadoutCounts;
-use mist_cuda_kernels::round_counts::RoundCounts;
 use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::region_copy::RegionCopy;
@@ -25,11 +25,11 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 
 use crate::cuda_backend_error::CudaBackendError;
-use crate::cuda_kernel_launches::CudaKernelLaunches;
 use crate::cuda_logit_projection::CudaLogitProjection;
 use crate::cuda_model_weights::CudaModelWeights;
 use crate::cuda_readout_row_sizes::CudaReadoutRowSizes;
 use crate::cuda_state_slot_regions::CudaStateSlotRegions;
+use crate::cuda_step_launches::CudaStepLaunches;
 use crate::encoded_weight_upload::encoded_weight_upload;
 use crate::planned_sequence::PlannedSequence;
 use crate::readout_key::ReadoutKey;
@@ -50,7 +50,7 @@ pub struct CudaBackend {
     profile: BackendProfile,
     readout_row_sizes: CudaReadoutRowSizes,
     state_slot_regions: CudaStateSlotRegions,
-    kernel_launches: CudaKernelLaunches,
+    step_launches: CudaStepLaunches,
 }
 
 impl CudaBackend {
@@ -103,13 +103,13 @@ impl CudaBackend {
                             |readout_row_sizes| {
                                 CudaStateSlotRegions::of_memory_layout(&memory, &limits).and_then(
                                     |state_slot_regions| {
-                                        CudaKernelLaunches::of_memory_layout(
+                                        CudaStepLaunches::of_memory_layout(
                                             &memory,
                                             &limits,
                                             &step_capacity,
                                         )
                                         .map(
-                                            |kernel_launches| Self {
+                                            |step_launches| Self {
                                                 kernels,
                                                 arena,
                                                 memory,
@@ -121,7 +121,7 @@ impl CudaBackend {
                                                 },
                                                 readout_row_sizes,
                                                 state_slot_regions,
-                                                kernel_launches,
+                                                step_launches,
                                             },
                                         )
                                     },
@@ -208,11 +208,11 @@ impl CudaBackend {
                     RoundBatch::new(plan, round_index).and_then(|round| {
                         self.upload_metadata(&round)
                             .and_then(|()| {
-                                self.kernel_launches
+                                self.step_launches
                                     .forward
                                     .launch_all(
                                         &self.kernels,
-                                        RoundCounts {
+                                        PerRoundCounts {
                                             tokens: round.token_count,
                                             sequences: round.sequence_count,
                                             page_table_entries: round.page_table_entry_count,
@@ -341,7 +341,7 @@ impl CudaBackend {
             .map_err(CudaBackendError::ReadoutCountExceedsU32)
             .and_then(|readout_count| {
                 NonZeroU32::new(readout_count).map_or(Ok(()), |readout_rows| {
-                    self.kernel_launches
+                    self.step_launches
                         .readout_gather
                         .launch_all(
                             &self.kernels,
@@ -374,7 +374,7 @@ impl CudaBackend {
         logit_readouts: &[RoundReadout],
         readouts: &mut BTreeMap<ReadoutKey, Vec<f64>>,
     ) -> Result<(), CudaBackendError> {
-        match self.kernel_launches.logit_projection {
+        match self.step_launches.logit_projection {
             CudaLogitProjection::Enabled(logit_projection) => logit_readouts
                 .chunks(self.limits.batch_row_capacity.get())
                 .try_fold(0_usize, |first_input_row, chunk| {
@@ -390,7 +390,7 @@ impl CudaBackend {
                         })
                         .and_then(|()| {
                             self.downloaded(
-                                &logit_projection.chunk_logits(),
+                                &logit_projection.logit_chunk(),
                                 0,
                                 chunk
                                     .len()

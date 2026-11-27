@@ -61,6 +61,10 @@ pub mod logit_weight_dtype;
 #[cfg(feature = "cuda")]
 pub mod low_rank_updated_linear_rows;
 #[cfg(feature = "cuda")]
+pub mod per_round_count_expression;
+#[cfg(feature = "cuda")]
+pub mod per_round_counts;
+#[cfg(feature = "cuda")]
 mod projection_kernel;
 #[cfg(feature = "cuda")]
 pub mod readout_count_expression;
@@ -70,10 +74,6 @@ pub mod readout_counts;
 pub mod rms_norm_rows;
 #[cfg(feature = "cuda")]
 pub mod rotate_heads;
-#[cfg(feature = "cuda")]
-pub mod round_count_expression;
-#[cfg(feature = "cuda")]
-pub mod round_counts;
 #[cfg(feature = "cuda")]
 pub mod sigmoid_gate_elements;
 #[cfg(feature = "cuda")]

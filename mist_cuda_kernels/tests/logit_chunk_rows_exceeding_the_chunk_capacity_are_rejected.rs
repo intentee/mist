@@ -9,7 +9,7 @@ use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_kernels::logit_weight_dtype::LogitWeightDtype;
 
 #[test]
-fn logit_chunk_rows_past_the_chunk_capacity_are_rejected() {
+fn logit_chunk_rows_exceeding_the_chunk_capacity_are_rejected() {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let logit_chunks = ChunkedLogitProjection::new(
         LinearRows {
@@ -35,6 +35,6 @@ fn logit_chunk_rows_past_the_chunk_capacity_are_rejected() {
 
     assert!(matches!(
         logit_chunks.launch_chunk(&kernels, 0, NonZeroU32::new(3).unwrap()),
-        Err(CudaKernelsError::LogitChunkRowsPastChunkCapacity { .. })
+        Err(CudaKernelsError::LogitChunkRowsExceedChunkCapacity { .. })
     ));
 }

@@ -1,26 +1,26 @@
 use std::num::NonZeroU32;
 
 use crate::count_expression::CountExpression;
-use crate::round_counts::RoundCounts;
+use crate::per_round_counts::PerRoundCounts;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RoundCountExpression {
+pub enum PerRoundCountExpression {
     Fixed(NonZeroU32),
     PageTableEntries,
     Sequences,
     TokensMultipliedBy(NonZeroU32),
 }
 
-impl CountExpression for RoundCountExpression {
-    type Values = RoundCounts;
+impl CountExpression for PerRoundCountExpression {
+    type Values = PerRoundCounts;
 
     fn resolve(
         self,
-        RoundCounts {
+        PerRoundCounts {
             tokens,
             sequences,
             page_table_entries,
-        }: RoundCounts,
+        }: PerRoundCounts,
     ) -> NonZeroU32 {
         match self {
             Self::Fixed(count) => count,

@@ -5,5 +5,5 @@ use crate::count_values::CountValues;
 pub trait CountExpression: Copy {
     type Values: CountValues;
 
-    fn resolve(self, values: Self::Values) -> NonZeroU32;
+    fn resolve(self, counts: Self::Values) -> NonZeroU32;
 }

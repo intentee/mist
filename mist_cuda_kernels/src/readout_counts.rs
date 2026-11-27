@@ -23,12 +23,12 @@ impl CountValues for ReadoutCounts {
         } = self;
 
         if token_count > token_capacity {
-            Err(CudaKernelsError::ReadoutTokensPastStepCapacity {
+            Err(CudaKernelsError::ReadoutTokensExceedStepCapacity {
                 token_count,
                 token_capacity,
             })
         } else if readout_row_count > readout_row_capacity {
-            Err(CudaKernelsError::ReadoutRowsPastStepCapacity {
+            Err(CudaKernelsError::ReadoutRowsExceedStepCapacity {
                 readout_row_count,
                 readout_row_capacity,
             })
