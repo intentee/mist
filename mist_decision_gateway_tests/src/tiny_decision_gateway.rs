@@ -34,7 +34,7 @@ impl<TDecisionCodec: DecisionCodec> TinyDecisionGateway<TDecisionCodec> {
                 first_row: DecisionRow {
                     suffix_token_ids: vec![2],
                     readout: DecisionRowReadout::FinalHiddenStates {
-                        suffix_token_offsets: vec![0],
+                        row_token_offsets: vec![1],
                     },
                 },
                 later_rows: Vec::new(),

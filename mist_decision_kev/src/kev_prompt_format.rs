@@ -61,24 +61,34 @@ impl KevPromptFormat {
                     .encode(&request.state)
                     .map_err(KevError::TextNotEncodable)
                     .and_then(|state_token_ids| {
-                        self.question_row(&mut memoizing_tokenizer, first)
-                            .and_then(|first_row| {
-                                later
-                                    .iter()
-                                    .map(|question| {
-                                        self.question_row(&mut memoizing_tokenizer, question)
-                                    })
-                                    .collect::<Result<Vec<DecisionRow>, KevError>>()
-                                    .map(|later_rows| DecisionRowsRequest {
-                                        shared_prefix_token_ids: iter::once(
-                                            self.markers.state_start,
-                                        )
-                                        .chain(state_token_ids)
-                                        .collect(),
-                                        first_row,
-                                        later_rows,
-                                    })
-                            })
+                        let shared_prefix_token_ids: Vec<u32> =
+                            iter::once(self.markers.state_start)
+                                .chain(state_token_ids)
+                                .collect();
+                        let shared_prefix_token_count = shared_prefix_token_ids.len();
+
+                        self.question_row(
+                            &mut memoizing_tokenizer,
+                            shared_prefix_token_count,
+                            first,
+                        )
+                        .and_then(|first_row| {
+                            later
+                                .iter()
+                                .map(|question| {
+                                    self.question_row(
+                                        &mut memoizing_tokenizer,
+                                        shared_prefix_token_count,
+                                        question,
+                                    )
+                                })
+                                .collect::<Result<Vec<DecisionRow>, KevError>>()
+                                .map(|later_rows| DecisionRowsRequest {
+                                    shared_prefix_token_ids,
+                                    first_row,
+                                    later_rows,
+                                })
+                        })
                     })
             })
     }
@@ -114,6 +124,7 @@ impl KevPromptFormat {
     fn question_row(
         &self,
         memoizing_tokenizer: &mut MemoizingTokenizer,
+        shared_prefix_token_count: usize,
         question: &DecisionQuestion,
     ) -> Result<DecisionRow, KevError> {
         let option_pieces = self.option_pieces(question);
@@ -137,23 +148,23 @@ impl KevPromptFormat {
                         let mut token_ids: Vec<u32> = iter::once(self.markers.question_start)
                             .chain(instruction_token_ids)
                             .collect();
-                        let mut suffix_token_offsets = Vec::new();
+                        let mut row_token_offsets = Vec::new();
 
                         for option in option_token_ids {
                             token_ids.push(self.markers.option_start);
                             token_ids.extend(option);
-                            suffix_token_offsets.push(token_ids.len());
+                            row_token_offsets
+                                .push(shared_prefix_token_count.saturating_add(token_ids.len()));
                             token_ids.push(self.markers.option_end);
                         }
 
-                        suffix_token_offsets.push(token_ids.len());
+                        row_token_offsets
+                            .push(shared_prefix_token_count.saturating_add(token_ids.len()));
                         token_ids.push(self.markers.decision_point);
 
                         DecisionRow {
                             suffix_token_ids: token_ids,
-                            readout: DecisionRowReadout::FinalHiddenStates {
-                                suffix_token_offsets,
-                            },
+                            readout: DecisionRowReadout::FinalHiddenStates { row_token_offsets },
                         }
                     })
             })

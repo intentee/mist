@@ -25,6 +25,7 @@ use crate::resident_sequence_step::ResidentSequenceStep;
 use crate::sequence_advance::SequenceAdvance;
 use crate::sequence_step_commit::SequenceStepCommit;
 use crate::sequence_step_plan::SequenceStepPlan;
+use crate::step_token_span::StepTokenSpan;
 
 pub struct AdmittedDecision {
     pub decision_id: DecisionId,
@@ -146,26 +147,24 @@ impl AdmittedDecision {
         state_snapshot_interval_tokens: NonZeroUsize,
         kv_memory: &mut KvMemory,
     ) -> Result<SequenceStepPlan, TryFromIntError> {
-        let first_new_token_index = self.resident_sequence.cached_token_count();
-        let next_cached_token_count = first_new_token_index.saturating_add(token_count);
+        let token_span = self.resident_sequence.step_token_span(token_count);
 
-        self.step_readout(first_new_token_index, next_cached_token_count)
-            .and_then(|readout| {
-                self.fork_snapshot_saves(first_new_token_index, next_cached_token_count)
-                    .and_then(|fork_snapshot_saves| {
-                        self.resident_sequence.plan_step(
-                            &self.known_token_ids,
-                            ResidentSequenceStep {
-                                token_count,
-                                cacheable_token_count: self.shared_prefix_token_count,
-                                readout,
-                                fork_snapshot_saves,
-                            },
-                            state_snapshot_interval_tokens,
-                            kv_memory,
-                        )
-                    })
-            })
+        self.step_readout(token_span).and_then(|readout| {
+            self.fork_snapshot_saves(token_span)
+                .and_then(|fork_snapshot_saves| {
+                    self.resident_sequence.plan_step(
+                        &self.known_token_ids,
+                        ResidentSequenceStep {
+                            token_span,
+                            cacheable_token_count: self.shared_prefix_token_count,
+                            readout,
+                            fork_snapshot_saves,
+                        },
+                        state_snapshot_interval_tokens,
+                        kv_memory,
+                    )
+                })
+        })
     }
 
     pub const fn token_counts(&self) -> SequenceTokenCounts {
@@ -202,8 +201,11 @@ impl AdmittedDecision {
 
     fn fork_snapshot_saves(
         &self,
-        first_new_token_index: usize,
-        next_cached_token_count: usize,
+        StepTokenSpan {
+            first_new_token_index,
+            next_cached_token_count,
+            ..
+        }: StepTokenSpan,
     ) -> Result<Vec<RecurrentStateSnapshotSave>, TryFromIntError> {
         match &self.fork {
             DecisionFork::Forked { fork_kv_pages }
@@ -223,22 +225,21 @@ impl AdmittedDecision {
 
     fn step_readout(
         &self,
-        first_new_token_index: usize,
-        next_cached_token_count: usize,
+        StepTokenSpan {
+            first_new_token_index,
+            next_cached_token_count,
+            ..
+        }: StepTokenSpan,
     ) -> Result<SequenceReadout, TryFromIntError> {
         match &self.readout {
-            DecisionRowReadout::FinalHiddenStates {
-                suffix_token_offsets,
-            } => suffix_token_offsets
+            DecisionRowReadout::FinalHiddenStates { row_token_offsets } => row_token_offsets
                 .iter()
+                .filter(|row_token_offset| {
+                    (first_new_token_index..next_cached_token_count).contains(row_token_offset)
+                })
                 .map(|row_token_offset| {
-                    self.shared_prefix_token_count
-                        .saturating_add(*row_token_offset)
+                    u32::try_from(row_token_offset.saturating_sub(first_new_token_index))
                 })
-                .filter(|token_index| {
-                    (first_new_token_index..next_cached_token_count).contains(token_index)
-                })
-                .map(|token_index| u32::try_from(token_index.saturating_sub(first_new_token_index)))
                 .collect::<Result<Vec<u32>, TryFromIntError>>()
                 .map(|new_token_offsets| SequenceReadout::FinalHiddenStates { new_token_offsets }),
             DecisionRowReadout::LastTokenLogits => {

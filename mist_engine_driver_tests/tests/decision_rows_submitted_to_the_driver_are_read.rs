@@ -15,7 +15,7 @@ async fn decision_rows_submitted_to_the_driver_are_read() {
             first_row: DecisionRow {
                 suffix_token_ids: vec![1, 2],
                 readout: DecisionRowReadout::FinalHiddenStates {
-                    suffix_token_offsets: vec![1],
+                    row_token_offsets: vec![1],
                 },
             },
             later_rows: Vec::new(),

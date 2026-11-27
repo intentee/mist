@@ -99,7 +99,7 @@ fn clef_prompt_lays_out_every_question_of_the_schema() {
             first_row: DecisionRow {
                 suffix_token_ids: pending_round.token_ids.clone(),
                 readout: DecisionRowReadout::FinalHiddenStates {
-                    suffix_token_offsets: (0..pending_round.token_ids.len()).collect(),
+                    row_token_offsets: (0..pending_round.token_ids.len()).collect(),
                 },
             },
             later_rows: Vec::new(),

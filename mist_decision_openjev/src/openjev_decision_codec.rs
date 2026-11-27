@@ -15,10 +15,10 @@ use mist_decision::option_score::OptionScore;
 use mist_decision::question_scores::QuestionScores;
 use mist_decision::rendered_round::RenderedRound;
 use mist_decision::validated_questions::ValidatedQuestions;
+use mist_decision_rows::decision_row_readout::DecisionRowReadout;
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_decision_rows::whole_decision_row::WholeDecisionRow;
-use mist_decision_rows::whole_decision_row_readout::WholeDecisionRowReadout;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 
 use crate::openjev_calibration::OpenJevCalibration;
@@ -254,9 +254,9 @@ impl OpenJevDecisionCodec {
                     .map_err(OpenJevError::PromptNotEncodable)
             })
             .map(|token_ids| WholeDecisionRow {
-                shareable_token_count: token_ids.len().saturating_sub(1),
+                shareable_token_count: token_ids.len(),
                 token_ids,
-                readout: WholeDecisionRowReadout::LastTokenLogits,
+                readout: DecisionRowReadout::LastTokenLogits,
             })
     }
 

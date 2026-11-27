@@ -18,11 +18,9 @@ fn kev_prompt_lays_out_the_options_of_every_question_kind() {
         ModelTokenizer::new(&TokenizerJson::read(&tiny_byte_level_tokenizer_path()).unwrap())
             .unwrap();
     let encode = |text: &str| tokenizer.encode(text).unwrap();
-    let row = |parts: Vec<Vec<u32>>, suffix_token_offsets: Vec<usize>| DecisionRow {
+    let row = |parts: Vec<Vec<u32>>, row_token_offsets: Vec<usize>| DecisionRow {
         suffix_token_ids: parts.concat(),
-        readout: DecisionRowReadout::FinalHiddenStates {
-            suffix_token_offsets,
-        },
+        readout: DecisionRowReadout::FinalHiddenStates { row_token_offsets },
     };
     let request = DecisionRequest {
         state: "ticket".to_owned(),
@@ -78,7 +76,7 @@ fn kev_prompt_lays_out_the_options_of_every_question_kind() {
                     encode("b: c"),
                     vec![259, 260],
                 ],
-                vec![7, 13, 14],
+                vec![14, 20, 21],
             ),
             later_rows: vec![
                 row(
@@ -91,7 +89,7 @@ fn kev_prompt_lays_out_the_options_of_every_question_kind() {
                         encode("yes"),
                         vec![259, 260],
                     ],
-                    vec![14, 19, 20],
+                    vec![21, 26, 27],
                 ),
                 row(
                     vec![
@@ -103,7 +101,7 @@ fn kev_prompt_lays_out_the_options_of_every_question_kind() {
                         encode("high"),
                         vec![259, 260],
                     ],
-                    vec![10, 16, 17],
+                    vec![17, 23, 24],
                 ),
             ],
         }

@@ -9,10 +9,10 @@ use mist_decision::decision_request::DecisionRequest;
 use mist_decision::question_scores::QuestionScores;
 use mist_decision::rendered_round::RenderedRound;
 use mist_decision::validated_questions::ValidatedQuestions;
+use mist_decision_rows::decision_row_readout::DecisionRowReadout;
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_decision_rows::whole_decision_row::WholeDecisionRow;
-use mist_decision_rows::whole_decision_row_readout::WholeDecisionRowReadout;
 use mist_readout_program::readout_program::ReadoutProgram;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
@@ -335,10 +335,10 @@ impl ClefDecisionCodec {
                 rows_request: DecisionRowsRequest::sharing_common_prefix(
                     WholeDecisionRow {
                         token_ids: pending_round.token_ids.clone(),
-                        readout: WholeDecisionRowReadout::FinalHiddenStates {
-                            token_offsets: (0..pending_round.token_ids.len()).collect(),
+                        readout: DecisionRowReadout::FinalHiddenStates {
+                            row_token_offsets: (0..pending_round.token_ids.len()).collect(),
                         },
-                        shareable_token_count: 0,
+                        shareable_token_count: pending_round.token_ids.len(),
                     },
                     Vec::new(),
                 ),

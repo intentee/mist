@@ -20,6 +20,14 @@ pub enum InferenceEngineError<TBackendError> {
     #[error("the backend failed to run a step")]
     BackendStepFailed(#[source] TBackendError),
     #[error(
+        "the readout offset {row_token_offset} of decision row {row_index} is in the {shared_prefix_token_count} tokens of the shared prefix, which the row does not compute"
+    )]
+    DecisionRowReadoutOffsetInSharedPrefix {
+        row_index: usize,
+        row_token_offset: usize,
+        shared_prefix_token_count: usize,
+    },
+    #[error(
         "the readout offset {row_token_offset} of decision row {row_index} is outside its {row_token_count} tokens"
     )]
     DecisionRowReadoutOffsetOutsideRow {

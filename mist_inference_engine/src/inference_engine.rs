@@ -190,7 +190,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 
     /// # Errors
     ///
-    /// Returns the [`InferenceEngineError`] of a row without tokens, of a readout offset outside its row or out of order, of a token outside the embedding, or of a request that admission control rejects.
+    /// Returns the [`InferenceEngineError`] of a row without tokens, of a readout offset in the shared prefix, outside its row or out of order, of a token outside the embedding, or of a request that admission control rejects.
     pub fn submit_decision_rows(
         &mut self,
         request: DecisionRowsRequest,
@@ -202,7 +202,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         } = &request;
 
         for (row_index, row) in iter::once(first_row).chain(later_rows).enumerate() {
-            Self::validate_decision_row(row_index, row)?;
+            Self::validate_decision_row(row_index, shared_prefix_token_ids.len(), row)?;
         }
 
         self.ensure_token_ids_in_vocabulary(shared_prefix_token_ids.iter().chain(
@@ -383,31 +383,46 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 
     fn validate_decision_row(
         row_index: usize,
+        shared_prefix_token_count: usize,
         DecisionRow {
-            suffix_token_ids: token_ids,
+            suffix_token_ids,
             readout,
         }: &DecisionRow,
     ) -> Result<(), InferenceEngineError<TBackend::Error>> {
-        if token_ids.is_empty() {
+        if suffix_token_ids.is_empty() {
             return Err(InferenceEngineError::DecisionRowWithoutTokens { row_index });
         }
 
         match readout {
-            DecisionRowReadout::FinalHiddenStates {
-                suffix_token_offsets,
-            } => {
-                if let Some(&row_token_offset) = suffix_token_offsets
+            DecisionRowReadout::FinalHiddenStates { row_token_offsets } => {
+                let row_token_count =
+                    shared_prefix_token_count.saturating_add(suffix_token_ids.len());
+
+                if let Some(&row_token_offset) = row_token_offsets
                     .iter()
-                    .find(|row_token_offset| **row_token_offset >= token_ids.len())
+                    .find(|row_token_offset| **row_token_offset < shared_prefix_token_count)
+                {
+                    return Err(
+                        InferenceEngineError::DecisionRowReadoutOffsetInSharedPrefix {
+                            row_index,
+                            row_token_offset,
+                            shared_prefix_token_count,
+                        },
+                    );
+                }
+
+                if let Some(&row_token_offset) = row_token_offsets
+                    .iter()
+                    .find(|row_token_offset| **row_token_offset >= row_token_count)
                 {
                     return Err(InferenceEngineError::DecisionRowReadoutOffsetOutsideRow {
                         row_index,
                         row_token_offset,
-                        row_token_count: token_ids.len(),
+                        row_token_count,
                     });
                 }
 
-                if suffix_token_offsets
+                if row_token_offsets
                     .windows(2)
                     .any(|pair| pair.first() >= pair.last())
                 {
@@ -501,12 +516,10 @@ mod tests {
         .unwrap()
     }
 
-    fn hidden_state_row(token_ids: Vec<u32>, suffix_token_offsets: Vec<usize>) -> DecisionRow {
+    fn hidden_state_row(token_ids: Vec<u32>, row_token_offsets: Vec<usize>) -> DecisionRow {
         DecisionRow {
             suffix_token_ids: token_ids,
-            readout: DecisionRowReadout::FinalHiddenStates {
-                suffix_token_offsets,
-            },
+            readout: DecisionRowReadout::FinalHiddenStates { row_token_offsets },
         }
     }
 
@@ -541,8 +554,8 @@ mod tests {
     fn two_row_decision_request() -> DecisionRowsRequest {
         decision_rows_request(
             vec![1, 2, 3],
-            hidden_state_row(vec![4, 5], vec![0, 1]),
-            vec![hidden_state_row(vec![6, 7, 8], vec![2])],
+            hidden_state_row(vec![4, 5], vec![3, 4]),
+            vec![hidden_state_row(vec![6, 7, 8], vec![5])],
         )
     }
 
@@ -994,7 +1007,7 @@ mod tests {
         engine
             .submit_decision_rows(decision_rows_request(
                 vec![1],
-                hidden_state_row(vec![2], vec![0]),
+                hidden_state_row(vec![2], vec![1]),
                 Vec::new(),
             ))
             .unwrap();
@@ -1012,7 +1025,7 @@ mod tests {
         assert!(matches!(
             long_context_engine().submit_decision_rows(decision_rows_request(
                 vec![1],
-                hidden_state_row(vec![2], vec![0]),
+                hidden_state_row(vec![2], vec![1]),
                 vec![hidden_state_row(Vec::new(), Vec::new())],
             )),
             Err(InferenceEngineError::DecisionRowWithoutTokens { row_index: 1 })
@@ -1024,14 +1037,32 @@ mod tests {
         assert!(matches!(
             long_context_engine().submit_decision_rows(decision_rows_request(
                 vec![1],
-                hidden_state_row(vec![2, 3], vec![2]),
+                hidden_state_row(vec![2, 3], vec![3]),
                 Vec::new(),
             )),
             Err(InferenceEngineError::DecisionRowReadoutOffsetOutsideRow {
                 row_index: 0,
-                row_token_offset: 2,
-                row_token_count: 2,
+                row_token_offset: 3,
+                row_token_count: 3,
             })
+        ));
+    }
+
+    #[test]
+    fn decision_readout_offset_in_the_shared_prefix_is_rejected() {
+        assert!(matches!(
+            long_context_engine().submit_decision_rows(decision_rows_request(
+                vec![1],
+                hidden_state_row(vec![2, 3], vec![0]),
+                Vec::new(),
+            )),
+            Err(
+                InferenceEngineError::DecisionRowReadoutOffsetInSharedPrefix {
+                    row_index: 0,
+                    row_token_offset: 0,
+                    shared_prefix_token_count: 1,
+                }
+            )
         ));
     }
 
@@ -1040,7 +1071,7 @@ mod tests {
         assert!(matches!(
             long_context_engine().submit_decision_rows(decision_rows_request(
                 vec![1],
-                hidden_state_row(vec![2, 3], vec![1, 0]),
+                hidden_state_row(vec![2, 3], vec![2, 1]),
                 Vec::new(),
             )),
             Err(
@@ -1056,8 +1087,8 @@ mod tests {
         assert!(matches!(
             long_context_engine().submit_decision_rows(decision_rows_request(
                 vec![1],
-                hidden_state_row(vec![2], vec![0]),
-                vec![hidden_state_row(vec![u32::MAX], vec![0])],
+                hidden_state_row(vec![2], vec![1]),
+                vec![hidden_state_row(vec![u32::MAX], vec![1])],
             )),
             Err(InferenceEngineError::PromptTokenIdOutsideEmbedding {
                 token_id: u32::MAX,

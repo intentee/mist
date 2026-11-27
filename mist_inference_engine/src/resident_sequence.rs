@@ -19,6 +19,7 @@ use crate::planned_state_snapshot::PlannedStateSnapshot;
 use crate::resident_sequence_step::ResidentSequenceStep;
 use crate::sequence_step_commit::SequenceStepCommit;
 use crate::sequence_step_plan::SequenceStepPlan;
+use crate::step_token_span::StepTokenSpan;
 
 pub struct ResidentSequence {
     state_slot: u32,
@@ -100,7 +101,12 @@ impl ResidentSequence {
         &self,
         known_token_ids: &[u32],
         ResidentSequenceStep {
-            token_count,
+            token_span:
+                StepTokenSpan {
+                    first_new_token_index,
+                    new_token_count,
+                    next_cached_token_count,
+                },
             cacheable_token_count,
             readout,
             fork_snapshot_saves,
@@ -108,9 +114,7 @@ impl ResidentSequence {
         state_snapshot_interval_tokens: NonZeroUsize,
         kv_memory: &mut KvMemory,
     ) -> Result<SequenceStepPlan, TryFromIntError> {
-        let next_cached_token_count = self.cached_token_count.saturating_add(token_count);
-        let planned_state_snapshots: Vec<PlannedStateSnapshot> = (self
-            .cached_token_count
+        let planned_state_snapshots: Vec<PlannedStateSnapshot> = (first_new_token_index
             .saturating_add(1)
             .next_multiple_of(state_snapshot_interval_tokens.get())
             ..=next_cached_token_count.min(cacheable_token_count))
@@ -145,7 +149,7 @@ impl ResidentSequence {
             )
             .collect::<Result<Vec<RecurrentStateSnapshotSave>, TryFromIntError>>()
             .and_then(|cache_snapshot_saves| {
-                u32::try_from(self.cached_token_count).and_then(|first_new_token_position| {
+                u32::try_from(first_new_token_index).and_then(|first_new_token_position| {
                     u32::try_from(next_cached_token_count).map(|next_token_position| {
                         SequenceStepPlan {
                             scheduled_sequence: ScheduledSequence {
@@ -154,8 +158,8 @@ impl ResidentSequence {
                                 first_new_token_position,
                                 new_token_ids: known_token_ids
                                     .iter()
-                                    .skip(self.cached_token_count)
-                                    .take(token_count)
+                                    .skip(first_new_token_index)
+                                    .take(new_token_count)
                                     .copied()
                                     .collect(),
                                 readout,
@@ -183,6 +187,14 @@ impl ResidentSequence {
     ) {
         self.cached_token_count = cached_token_count;
         self.next_recurrent_state_source = recurrent_state_source;
+    }
+
+    pub const fn step_token_span(&self, new_token_count: usize) -> StepTokenSpan {
+        StepTokenSpan {
+            first_new_token_index: self.cached_token_count,
+            new_token_count,
+            next_cached_token_count: self.cached_token_count.saturating_add(new_token_count),
+        }
     }
 
     fn cache_filled_kv_pages(

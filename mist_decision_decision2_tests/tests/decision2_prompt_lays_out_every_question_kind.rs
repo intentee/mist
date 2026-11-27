@@ -29,13 +29,13 @@ fn decision2_prompt_lays_out_every_question_kind() {
 
         for option in options.iter().copied().chain([SUFFIX]) {
             token_ids.extend(encode(option));
-            readout_offsets.push(token_ids.len() - 1 - shared_prefix.len());
+            readout_offsets.push(token_ids.len() - 1);
         }
 
         DecisionRow {
             suffix_token_ids: token_ids.split_off(shared_prefix.len()),
             readout: DecisionRowReadout::FinalHiddenStates {
-                suffix_token_offsets: readout_offsets,
+                row_token_offsets: readout_offsets,
             },
         }
     };

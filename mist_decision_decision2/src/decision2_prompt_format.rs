@@ -5,9 +5,9 @@ use mist_decision::decision_question::DecisionQuestion;
 use mist_decision::decision_question_kind::DecisionQuestionKind;
 use mist_decision::decision_request::DecisionRequest;
 use mist_decision::validated_questions::ValidatedQuestions;
+use mist_decision_rows::decision_row_readout::DecisionRowReadout;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_decision_rows::whole_decision_row::WholeDecisionRow;
-use mist_decision_rows::whole_decision_row_readout::WholeDecisionRowReadout;
 use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::text_piece::TextPiece;
 
@@ -205,8 +205,8 @@ impl Decision2PromptFormat {
 
         WholeDecisionRow {
             token_ids,
-            readout: WholeDecisionRowReadout::FinalHiddenStates {
-                token_offsets: readout_offsets,
+            readout: DecisionRowReadout::FinalHiddenStates {
+                row_token_offsets: readout_offsets,
             },
             shareable_token_count: prefix_token_count,
         }

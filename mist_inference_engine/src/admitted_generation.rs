@@ -154,17 +154,14 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         state_snapshot_interval_tokens: NonZeroUsize,
         kv_memory: &mut KvMemory,
     ) -> Result<SequenceStepPlan, TryFromIntError> {
+        let token_span = self.resident_sequence.step_token_span(token_count);
+
         self.resident_sequence.plan_step(
             &self.known_token_ids,
             ResidentSequenceStep {
-                token_count,
+                token_span,
                 cacheable_token_count: self.known_token_ids.len(),
-                readout: if self
-                    .resident_sequence
-                    .cached_token_count()
-                    .saturating_add(token_count)
-                    == self.known_token_ids.len()
-                {
+                readout: if token_span.next_cached_token_count == self.known_token_ids.len() {
                     SequenceReadout::LastNewTokenLogits
                 } else {
                     SequenceReadout::Nothing
