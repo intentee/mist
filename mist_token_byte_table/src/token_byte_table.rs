@@ -5,7 +5,7 @@ use std::iter;
 use llguidance::token_bytes_from_tokenizer_json;
 use serde::Deserialize;
 
-use mist_token_constraint::allowed_token_id_set::AllowedTokenIdSet;
+use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
 use crate::added_token::AddedToken;

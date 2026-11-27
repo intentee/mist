@@ -19,6 +19,8 @@ pub mod element_pair_case;
 #[cfg(feature = "cuda")]
 pub mod gated_delta_rule_case;
 #[cfg(feature = "cuda")]
+pub mod highest_vocabulary_logit_case;
+#[cfg(feature = "cuda")]
 pub mod kernel_case_device_memory;
 #[cfg(feature = "cuda")]
 pub mod layer_norm_rows_case;

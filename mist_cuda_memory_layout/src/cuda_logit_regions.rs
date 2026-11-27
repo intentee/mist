@@ -7,6 +7,8 @@ pub enum CudaLogitRegions {
     LaidOut {
         lm_head: CudaLmHeadWeight,
         logits: CudaDeviceRegion,
+        vocabulary_token_bits: CudaDeviceRegion,
+        highest_logits: CudaDeviceRegion,
     },
     NotLaidOut,
 }

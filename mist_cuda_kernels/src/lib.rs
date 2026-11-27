@@ -47,6 +47,8 @@ pub mod gather_embedding_rows;
 #[cfg(feature = "cuda")]
 mod gather_kernel;
 #[cfg(feature = "cuda")]
+pub mod highest_vocabulary_logit_rows;
+#[cfg(feature = "cuda")]
 pub mod kernel_buffer_argument;
 #[cfg(feature = "cuda")]
 pub mod kernel_launch;

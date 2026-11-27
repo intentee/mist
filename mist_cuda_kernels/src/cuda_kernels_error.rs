@@ -19,6 +19,22 @@ pub enum CudaKernelsError {
         row_count: NonZeroU32,
         chunk_row_capacity: NonZeroU32,
     },
+    #[error("the width of a logit row does not fit usize")]
+    LogitRowWidthExceedsUsize(#[source] TryFromIntError),
+    #[error("the rows a logit chunk holds do not fit usize")]
+    LogitChunkRowCapacityExceedsUsize(#[source] TryFromIntError),
+    #[error("a row count of highest logit rows does not fit usize")]
+    HighestLogitRowCountExceedsUsize(#[source] TryFromIntError),
+    #[error(
+        "{row_count} highest logit rows from chunk row {first_chunk_row} exceed the {chunk_row_capacity} rows the logits hold"
+    )]
+    HighestLogitRowsExceedChunkCapacity {
+        first_chunk_row: usize,
+        row_count: NonZeroU32,
+        chunk_row_capacity: NonZeroU32,
+    },
+    #[error("highest logit rows lie outside the logits of a chunk")]
+    HighestLogitRowsOutsideLogitChunk(#[source] CudaDeviceRegionError),
     #[error("the input column count of the logits does not fit usize")]
     LogitInputColumnCountExceedsUsize(#[source] TryFromIntError),
     #[error("the rows of a logit chunk do not fit usize")]
@@ -125,6 +141,10 @@ pub enum CudaKernelsError {
         value_head_count: u32,
         query_key_head_count: u32,
     },
+    #[error(
+        "{byte_count} bytes of highest vocabulary logits are not whole rows of the kernel's output"
+    )]
+    HighestVocabularyLogitBytesNotWholeRows { byte_count: usize },
     #[error("the {kernel:?} kernel is not among the loaded kernels")]
     KernelAbsentFromLoadedKernels { kernel: CudaKernel },
     #[error("the {buffer:?} buffer needs a byte count that overflows usize")]

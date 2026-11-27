@@ -10,6 +10,7 @@ doctest = false
 
 [dependencies]
 mist_admission_controller = { workspace = true }
+mist_allowed_token_id_set = { workspace = true }
 mist_backend = { workspace = true }
 mist_decision_rows = { workspace = true }
 mist_kv_memory = { workspace = true }

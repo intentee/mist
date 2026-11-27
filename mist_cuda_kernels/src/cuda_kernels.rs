@@ -24,6 +24,7 @@ use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use crate::gated_rms_norm_rows::GatedRmsNormRows;
 use crate::gather_embedding_rows::GatherEmbeddingRows;
+use crate::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
 use crate::kernel_launch::KernelLaunch;
 use crate::kv_cells::KvCells;
 use crate::l2_normalize_rows::L2NormalizeRows;
@@ -199,6 +200,18 @@ impl CudaKernels {
     ) -> Result<(), CudaKernelsError> {
         self.validated_launch(KernelLaunch::GatherF32EmbeddingRows(
             gather_f32_embedding_rows,
+        ))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its logit rows, vocabulary token bits or highest logits, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn highest_vocabulary_logit_rows(
+        &self,
+        highest_vocabulary_logit_rows: HighestVocabularyLogitRows,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(KernelLaunch::HighestVocabularyLogitRows(
+            highest_vocabulary_logit_rows,
         ))
     }
 
@@ -685,6 +698,33 @@ impl CudaKernels {
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub(crate) fn launch_highest_vocabulary_logit_rows(
+        &self,
+        HighestVocabularyLogitRows {
+            logit_rows,
+            vocabulary_token_bits,
+            logit_row_width,
+            highest_logits,
+            ..
+        }: HighestVocabularyLogitRows,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let mut logit_rows_pointer = logit_rows.device_pointer;
+        let mut vocabulary_token_bits_pointer = vocabulary_token_bits.device_pointer;
+        let mut token_count_argument = logit_row_width.get();
+        let mut highest_logits_pointer = highest_logits.device_pointer;
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut logit_rows_pointer).cast(),
+                (&raw mut vocabulary_token_bits_pointer).cast(),
+                (&raw mut token_count_argument).cast(),
+                (&raw mut highest_logits_pointer).cast(),
+            ],
+        )
+    }
+
     pub(crate) fn launch_kernel(
         &self,
         launch: KernelLaunch,
@@ -716,6 +756,9 @@ impl CudaKernels {
             }
             KernelLaunch::GatherF32EmbeddingRows(arguments) => {
                 self.launch_gather_f32_embedding_rows(arguments, planned)
+            }
+            KernelLaunch::HighestVocabularyLogitRows(arguments) => {
+                self.launch_highest_vocabulary_logit_rows(arguments, planned)
             }
             KernelLaunch::L2NormalizeRows(arguments) => {
                 self.launch_l2_normalize_rows(arguments, planned)

@@ -2,11 +2,18 @@ use std::num::TryFromIntError;
 
 use thiserror::Error;
 
+use mist_highest_vocabulary_logit_row::highest_vocabulary_logit_row_error::HighestVocabularyLogitRowError;
+use mist_token_sampler::finite_logits_error::FiniteLogitsError;
+
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 
 #[derive(Debug, Error)]
 pub enum CudaKernelsTestsError {
+    #[error("the highest vocabulary logits downloaded from the kernel cannot be decoded")]
+    HighestLogitsNotDecodable(#[source] HighestVocabularyLogitRowError),
+    #[error("the greedy sampler finds no highest logit in a row")]
+    SamplerHighestLogitNotFound(#[source] FiniteLogitsError),
     #[error("arithmetic on the dimensions of a kernel case overflows")]
     CaseArithmeticOverflow,
     #[error("the residue an element of a kernel case is generated from does not fit u16")]

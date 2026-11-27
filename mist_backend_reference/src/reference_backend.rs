@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
+use std::sync::Arc;
 
+use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_backend::backend::Backend;
 use mist_backend::backend_profile::BackendProfile;
 use mist_backend::backend_step::BackendStep;
@@ -10,8 +12,9 @@ use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
 use mist_backend::recurrent_state_source::RecurrentStateSource;
 use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_backend::sequence_readout::SequenceReadout;
-use mist_backend::sequence_readout_vectors::SequenceReadoutVectors;
+use mist_backend::sequence_readout_output::SequenceReadoutOutput;
 use mist_reference_transformer::reference_transformer::ReferenceTransformer;
+use mist_token_sampler::highest_logit::HighestLogit;
 
 use crate::kv_cell_location::KvCellLocation;
 use crate::reference_backend_error::ReferenceBackendError;
@@ -29,6 +32,7 @@ pub struct ReferenceBackend {
     pages: BTreeMap<u32, ReferencePage>,
     forwarded_token_count: usize,
     embedding_row_count: u32,
+    vocabulary_token_ids: Arc<AllowedTokenIdSet>,
 }
 
 impl ReferenceBackend {
@@ -38,6 +42,7 @@ impl ReferenceBackend {
     pub fn new(
         transformer: ReferenceTransformer,
         profile: BackendProfile,
+        vocabulary_token_ids: Arc<AllowedTokenIdSet>,
     ) -> Result<Self, ReferenceBackendError> {
         u32::try_from(transformer.embedding_row_count())
             .map_err(ReferenceBackendError::EmbeddingRowCountExceedsU32)
@@ -61,6 +66,7 @@ impl ReferenceBackend {
                         pages: BTreeMap::new(),
                         forwarded_token_count: 0,
                         embedding_row_count,
+                        vocabulary_token_ids,
                     })
                     .map_err(ReferenceBackendError::StateSlotCountExceedsU32)
             })
@@ -198,27 +204,47 @@ impl ReferenceBackend {
             .collect()
     }
 
-    fn readout_vectors(
+    fn readout_output(
         transformer: &ReferenceTransformer,
         hidden_state_readout: &ReferenceHiddenStateReadout,
+        vocabulary_token_ids: &AllowedTokenIdSet,
         readout: &SequenceReadout,
         new_final_hidden_states: &[Vec<f64>],
-    ) -> Result<Vec<Vec<f64>>, ReferenceBackendError> {
-        match readout {
-            SequenceReadout::Nothing => Ok(Vec::new()),
-            SequenceReadout::LastNewTokenLogits => Ok(new_final_hidden_states
+    ) -> Result<SequenceReadoutOutput, ReferenceBackendError> {
+        let last_new_token_logits = || {
+            new_final_hidden_states
                 .last()
                 .map(|final_hidden_state| {
                     transformer.logits_of_final_hidden_state(final_hidden_state)
                 })
                 .into_iter()
-                .collect()),
-            SequenceReadout::EveryNewTokenLogits => Ok(new_final_hidden_states
-                .iter()
-                .map(|final_hidden_state| {
-                    transformer.logits_of_final_hidden_state(final_hidden_state)
+        };
+
+        match readout {
+            SequenceReadout::LastNewTokenHighestVocabularyLogit => last_new_token_logits()
+                .map(|logits| {
+                    HighestLogit::of_logits(logits, |token_id| {
+                        vocabulary_token_ids.contains(token_id)
+                    })
+                    .map_err(ReferenceBackendError::HighestVocabularyLogitNotFound)
                 })
-                .collect()),
+                .collect::<Result<Vec<HighestLogit>, ReferenceBackendError>>()
+                .map(|highest_vocabulary_logits| SequenceReadoutOutput {
+                    vectors: Vec::new(),
+                    highest_vocabulary_logits,
+                }),
+            SequenceReadout::LastNewTokenLogits => {
+                Ok(Self::vectors_output(last_new_token_logits().collect()))
+            }
+            SequenceReadout::Nothing => Ok(Self::vectors_output(Vec::new())),
+            SequenceReadout::EveryNewTokenLogits => Ok(Self::vectors_output(
+                new_final_hidden_states
+                    .iter()
+                    .map(|final_hidden_state| {
+                        transformer.logits_of_final_hidden_state(final_hidden_state)
+                    })
+                    .collect(),
+            )),
             SequenceReadout::FinalHiddenStates { new_token_offsets } => new_token_offsets
                 .iter()
                 .map(|&new_token_offset| {
@@ -243,7 +269,8 @@ impl ReferenceBackend {
                             }
                         })
                 })
-                .collect(),
+                .collect::<Result<Vec<Vec<f64>>, ReferenceBackendError>>()
+                .map(Self::vectors_output),
         }
     }
 
@@ -258,7 +285,7 @@ impl ReferenceBackend {
             recurrent_state_source,
             recurrent_state_snapshot_saves,
         }: &ScheduledSequence,
-    ) -> Result<SequenceReadoutVectors, ReferenceBackendError> {
+    ) -> Result<SequenceReadoutOutput, ReferenceBackendError> {
         let Self {
             transformer,
             hidden_state_readout,
@@ -266,6 +293,7 @@ impl ReferenceBackend {
             state_slots,
             pages,
             forwarded_token_count,
+            vocabulary_token_ids,
             ..
         } = self;
         let tokens_per_kv_page = profile.tokens_per_kv_page;
@@ -333,13 +361,13 @@ impl ReferenceBackend {
 
         *resident_token_ids = tokens;
 
-        Self::readout_vectors(
+        Self::readout_output(
             transformer,
             hidden_state_readout,
+            vocabulary_token_ids,
             readout,
             &new_final_hidden_states,
         )
-        .map(|vectors| SequenceReadoutVectors { vectors })
     }
 
     fn save_snapshots(
@@ -381,6 +409,13 @@ impl ReferenceBackend {
         )
     }
 
+    const fn vectors_output(vectors: Vec<Vec<f64>>) -> SequenceReadoutOutput {
+        SequenceReadoutOutput {
+            vectors,
+            highest_vocabulary_logits: Vec::new(),
+        }
+    }
+
     fn write_kv_cell(
         pages: &mut BTreeMap<u32, ReferencePage>,
         KvCellLocation {
@@ -417,15 +452,21 @@ impl Backend for ReferenceBackend {
         sequences
             .iter()
             .map(|sequence| self.run_sequence(sequence))
-            .collect::<Result<Vec<SequenceReadoutVectors>, ReferenceBackendError>>()
+            .collect::<Result<Vec<SequenceReadoutOutput>, ReferenceBackendError>>()
             .map(|sequences| BackendStepOutput { sequences })
+    }
+
+    fn vocabulary_token_ids(&self) -> &Arc<AllowedTokenIdSet> {
+        &self.vocabulary_token_ids
     }
 }
 
 #[cfg(test)]
 mod tests {
     use std::num::NonZeroU64;
+    use std::sync::Arc;
 
+    use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
     use mist_backend::backend::Backend;
     use mist_backend::backend_memory_footprint::BackendMemoryFootprint;
     use mist_backend::backend_profile::BackendProfile;
@@ -458,6 +499,9 @@ mod tests {
                     bytes_per_state_slot: 1,
                 },
             },
+            Arc::new(AllowedTokenIdSet {
+                bit_words: Vec::new(),
+            }),
         )
         .unwrap()
     }

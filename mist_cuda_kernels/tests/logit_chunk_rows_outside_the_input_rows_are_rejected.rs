@@ -30,6 +30,14 @@ fn logit_chunk_rows_outside_the_input_rows_are_rejected() {
             },
         },
         LogitProjectionWeightDtype::Bf16,
+        CudaDeviceRegion {
+            device_pointer: 0,
+            byte_count: 4,
+        },
+        CudaDeviceRegion {
+            device_pointer: 0,
+            byte_count: 40,
+        },
     )
     .unwrap();
 

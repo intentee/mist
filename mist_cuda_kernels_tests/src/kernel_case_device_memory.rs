@@ -30,16 +30,26 @@ impl KernelCaseDeviceMemory<'_> {
         allocation: &CudaDeviceAllocation,
         dtype: &dyn Dtype,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
+        self.downloaded_bytes(allocation).and_then(|bytes| {
+            dtype
+                .decode_to_f64(&bytes)
+                .ok_or(CudaKernelsTestsError::DownloadedByteCountNotDtypeMultiple)
+        })
+    }
+
+    /// # Errors
+    ///
+    /// Returns [`CudaKernelsTestsError::DeviceMemoryNotRead`] when the device memory cannot be read.
+    pub fn downloaded_bytes(
+        self,
+        allocation: &CudaDeviceAllocation,
+    ) -> Result<Vec<u8>, CudaKernelsTestsError> {
         let mut bytes = vec![0_u8; allocation.byte_count];
 
         self.device
             .copy_from_device(allocation, 0, &mut bytes)
             .map_err(CudaKernelsTestsError::DeviceMemoryNotRead)
-            .and_then(|()| {
-                dtype
-                    .decode_to_f64(&bytes)
-                    .ok_or(CudaKernelsTestsError::DownloadedByteCountNotDtypeMultiple)
-            })
+            .map(|()| bytes)
     }
 
     /// # Errors

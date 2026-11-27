@@ -5,7 +5,7 @@ use std::num::TryFromIntError;
 
 use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
 use mist_backend::sequence_readout::SequenceReadout;
-use mist_backend::sequence_readout_vectors::SequenceReadoutVectors;
+use mist_backend::sequence_readout_output::SequenceReadoutOutput;
 use mist_decision_rows::decision_row::DecisionRow;
 use mist_decision_rows::decision_row_readout::DecisionRowReadout;
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
@@ -93,7 +93,7 @@ impl AdmittedDecision {
             planned_state_snapshots,
             ..
         }: SequenceStepCommit,
-        SequenceReadoutVectors { vectors }: SequenceReadoutVectors,
+        SequenceReadoutOutput { vectors, .. }: SequenceReadoutOutput,
         kv_memory: &mut KvMemory,
         tokens_per_kv_page: NonZeroUsize,
         events: &mut Vec<EngineEvent<TTokenConstraintError>>,

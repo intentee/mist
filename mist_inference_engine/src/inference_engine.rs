@@ -1,7 +1,6 @@
 use std::iter;
 use std::mem;
 use std::num::NonZeroUsize;
-use std::sync::Arc;
 
 use mist_admission_controller::admission_controller::AdmissionController;
 use mist_admission_controller::submission_outcome::SubmissionOutcome;
@@ -9,14 +8,14 @@ use mist_backend::backend::Backend;
 use mist_backend::backend_step::BackendStep;
 use mist_backend::backend_step_output::BackendStepOutput;
 use mist_backend::scheduled_sequence::ScheduledSequence;
-use mist_backend::sequence_readout_vectors::SequenceReadoutVectors;
+use mist_backend::sequence_readout_output::SequenceReadoutOutput;
+use mist_backend::sequence_readout_shape::SequenceReadoutShape;
 use mist_decision_rows::decision_row::DecisionRow;
 use mist_decision_rows::decision_row_readout::DecisionRowReadout;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_step_scheduler::sequence_token_counts::SequenceTokenCounts;
 use mist_step_scheduler::step_scheduler::StepScheduler;
-use mist_token_constraint::allowed_token_id_set::AllowedTokenIdSet;
 use mist_token_constraint::token_constraint::TokenConstraint;
 
 use crate::admitted_sequence::AdmittedSequence;
@@ -42,7 +41,6 @@ pub struct InferenceEngine<TBackend: Backend, TTokenConstraint: TokenConstraint>
     fork_kv_page_count: usize,
     admitted_sequences: Vec<AdmittedSequence<TTokenConstraint>>,
     next_arrival_index: u64,
-    vocabulary_token_ids: Arc<AllowedTokenIdSet>,
 }
 
 impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
@@ -54,7 +52,6 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
     pub fn new(
         backend: TBackend,
         capacity_plan: &CapacityPlan,
-        vocabulary_token_ids: AllowedTokenIdSet,
     ) -> Result<Self, InferenceEngineError<TBackend::Error>> {
         let backend_profile = backend.profile();
 
@@ -92,7 +89,6 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                                         fork_kv_page_count,
                                         admitted_sequences: Vec::new(),
                                         next_arrival_index: 0,
-                                        vocabulary_token_ids: Arc::new(vocabulary_token_ids),
                                     })
                                     .map_err(InferenceEngineError::StepSchedulerNotCreatable)
                                 })
@@ -170,14 +166,14 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             .map_err(InferenceEngineError::SequencePositionExceedsU32)
             .and_then(|assignments| {
                 let scheduled_sequence_count = sequences.len();
-                let requested_vector_counts: Vec<usize> = sequences
+                let requested_readout_shapes: Vec<SequenceReadoutShape> = sequences
                     .iter()
                     .map(
                         |ScheduledSequence {
                              readout,
                              new_token_ids,
                              ..
-                         }| readout.vector_count(new_token_ids.len()),
+                         }| readout.output_shape(new_token_ids.len()),
                     )
                     .collect();
 
@@ -195,17 +191,18 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                             })
                     })
                     .and_then(|backend_step_output| {
-                        let returned_vector_counts: Vec<usize> = backend_step_output
-                            .sequences
-                            .iter()
-                            .map(|SequenceReadoutVectors { vectors }| vectors.len())
-                            .collect();
+                        let returned_readout_shapes: Vec<SequenceReadoutShape> =
+                            backend_step_output
+                                .sequences
+                                .iter()
+                                .map(SequenceReadoutOutput::shape)
+                                .collect();
 
-                        (returned_vector_counts == requested_vector_counts)
+                        (returned_readout_shapes == requested_readout_shapes)
                             .then_some(backend_step_output)
-                            .ok_or(InferenceEngineError::BackendReadoutVectorCountsMismatch {
-                                requested_vector_counts,
-                                returned_vector_counts,
+                            .ok_or(InferenceEngineError::BackendReadoutShapesMismatch {
+                                requested_readout_shapes,
+                                returned_readout_shapes,
                             })
                     })
                     .map(|backend_step_output| {
@@ -322,7 +319,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 if let SubmissionOutcome::Admitted(admitted_request) = submission_outcome {
                     self.admitted_sequences.push(AdmittedSequence::new(
                         admitted_request,
-                        &self.vocabulary_token_ids,
+                        self.backend.vocabulary_token_ids(),
                     ));
                 }
 
@@ -379,7 +376,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                     .finish_sequence(private_reservation, &referenced_node_path)
                     .into_iter()
                     .map(|admitted_request| {
-                        AdmittedSequence::new(admitted_request, &self.vocabulary_token_ids)
+                        AdmittedSequence::new(admitted_request, self.backend.vocabulary_token_ids())
                     }),
             );
         }
@@ -399,7 +396,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                     token_id,
                     embedding_row_count,
                 })
-            } else if self.vocabulary_token_ids.contains(token_id) {
+            } else if self.backend.vocabulary_token_ids().contains(token_id) {
                 Ok(())
             } else {
                 Err(InferenceEngineError::PromptTokenIdUnassigned { token_id })
@@ -471,7 +468,9 @@ mod tests {
     use std::collections::BTreeSet;
     use std::iter;
     use std::num::NonZeroUsize;
+    use std::sync::Arc;
 
+    use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
     use mist_backend::backend_profile::BackendProfile;
     use mist_backend_reference::reference_backend::ReferenceBackend;
     use mist_decision_rows::decision_row::DecisionRow;
@@ -485,7 +484,6 @@ mod tests {
     use mist_token_byte_table::token_byte_table::TokenByteTable;
     use mist_token_byte_table::token_bytes::TokenBytes;
     use mist_token_byte_table_tests::tiny_token_byte_table::tiny_token_byte_table;
-    use mist_token_constraint::allowed_token_id_set::AllowedTokenIdSet;
     use mist_token_constraint::output_grammar::OutputGrammar;
     use mist_token_constraint::token_constraint_compiler::TokenConstraintCompiler;
     use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
@@ -520,9 +518,13 @@ mod tests {
         vocabulary_token_ids: AllowedTokenIdSet,
     ) -> InferenceEngine<ReferenceBackend, LlguidanceTokenConstraint> {
         InferenceEngine::new(
-            ReferenceBackend::new(transformer, tiny_backend_profile()).unwrap(),
+            ReferenceBackend::new(
+                transformer,
+                tiny_backend_profile(),
+                Arc::new(vocabulary_token_ids),
+            )
+            .unwrap(),
             &tiny_capacity_plan(),
-            vocabulary_token_ids,
         )
         .unwrap()
     }
@@ -534,10 +536,10 @@ mod tests {
                     .unwrap()
                     .transformer,
                 tiny_backend_profile(),
+                Arc::new(tiny_vocabulary_token_ids()),
             )
             .unwrap(),
             &tiny_long_context_capacity_plan(),
-            tiny_vocabulary_token_ids(),
         )
         .unwrap()
     }
@@ -870,10 +872,10 @@ mod tests {
                     state_slot_count: 0,
                     ..tiny_backend_profile()
                 },
+                Arc::new(tiny_vocabulary_token_ids()),
             )
             .unwrap(),
             &tiny_capacity_plan(),
-            tiny_vocabulary_token_ids(),
         )
         .unwrap();
 

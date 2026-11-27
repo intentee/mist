@@ -1,7 +1,10 @@
 use std::collections::BTreeMap;
+use std::iter;
 use std::num::NonZeroU32;
 use std::num::NonZeroU64;
+use std::sync::Arc;
 
+use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_backend::backend::Backend;
 use mist_backend::backend_profile::BackendProfile;
 use mist_backend::backend_step::BackendStep;
@@ -10,23 +13,28 @@ use mist_backend::kv_page_table_source::KvPageTableSource;
 use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
 use mist_backend::recurrent_state_source::RecurrentStateSource;
 use mist_backend::scheduled_sequence::ScheduledSequence;
-use mist_backend::sequence_readout_vectors::SequenceReadoutVectors;
+use mist_backend::sequence_readout_output::SequenceReadoutOutput;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
+use mist_cuda_kernels::chunked_logit_projection::ChunkedLogitProjection;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::forward_pass_counts::ForwardPassCounts;
 use mist_cuda_kernels::readout_gather_counts::ReadoutGatherCounts;
 use mist_cuda_kernels::readout_program_counts::ReadoutProgramCounts;
 use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
+use mist_cuda_memory_layout::cuda_logit_regions::CudaLogitRegions;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::region_copy::RegionCopy;
 use mist_cuda_memory_layout::weight_upload::WeightUpload;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
+use mist_highest_vocabulary_logit_row::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
 use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
+use mist_token_sampler::highest_logit::HighestLogit;
+use mist_token_sampler::token_logit::TokenLogit;
 
 use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_fixed_memory::CudaFixedMemory;
@@ -44,6 +52,8 @@ use crate::encoded_weight_upload::encoded_weight_upload;
 use crate::host_step_capacity::HostStepCapacity;
 use crate::planned_sequence::PlannedSequence;
 use crate::readout_key::ReadoutKey;
+use crate::readout_kind::ReadoutKind;
+use crate::readout_request::ReadoutRequest;
 use crate::reserved_cuda_backend::ReservedCudaBackend;
 use crate::round_batch::RoundBatch;
 use crate::round_readout::RoundReadout;
@@ -64,6 +74,7 @@ pub struct CudaBackend {
     kv_page_fragments: CudaKvPageFragments,
     resident_kv_page_table_lengths: BTreeMap<u32, usize>,
     round_launches: CudaRoundLaunches,
+    vocabulary_token_ids: Arc<AllowedTokenIdSet>,
 }
 
 impl CudaBackend {
@@ -74,6 +85,7 @@ impl CudaBackend {
         reserved_backend: ReservedCudaBackend,
         weights: &CudaModelWeights,
         capacity_plan: &CapacityPlan,
+        vocabulary_token_ids: Arc<AllowedTokenIdSet>,
     ) -> Result<Self, CudaBackendError> {
         HostStepCapacity::of_cuda_step_capacity(&reserved_backend.fixed_memory.step_capacity)
             .and_then(|host_step_capacity| {
@@ -109,6 +121,13 @@ impl CudaBackend {
                         })
                         .and_then(|memory| {
                             Self::upload_weights(&kernels, weights, &memory.weight_uploads)
+                                .and_then(|()| {
+                                    Self::upload_vocabulary_token_bits(
+                                        &kernels,
+                                        &memory,
+                                        &vocabulary_token_ids,
+                                    )
+                                })
                                 .map(|()| memory)
                         })
                         .and_then(|memory| {
@@ -149,6 +168,7 @@ impl CudaBackend {
                                                         resident_kv_page_table_lengths:
                                                             BTreeMap::new(),
                                                         round_launches,
+                                                        vocabulary_token_ids,
                                                     })
                                                 },
                                             )
@@ -241,21 +261,32 @@ impl CudaBackend {
         byte_count: usize,
         dtype: &dyn Dtype,
     ) -> Result<Vec<f64>, CudaBackendError> {
-        let mut bytes = vec![0_u8; byte_count];
-
-        self.kernels
-            .device()
-            .copy_from_device(region, byte_offset, &mut bytes)
-            .map_err(CudaBackendError::ReadoutNotRead)
-            .and_then(|()| {
+        self.downloaded_bytes(region, byte_offset, byte_count)
+            .and_then(|bytes| {
                 dtype
                     .decode_to_f64(&bytes)
                     .ok_or(CudaBackendError::ReadoutBytesNotDecodable)
             })
     }
 
+    fn downloaded_bytes(
+        &self,
+        region: &CudaDeviceRegion,
+        byte_offset: usize,
+        byte_count: usize,
+    ) -> Result<Vec<u8>, CudaBackendError> {
+        let mut bytes = vec![0_u8; byte_count];
+
+        self.kernels
+            .device()
+            .copy_from_device(region, byte_offset, &mut bytes)
+            .map_err(CudaBackendError::ReadoutNotRead)
+            .map(|()| bytes)
+    }
+
     fn execute(&self, plan: &StepPlan<'_>) -> Result<BackendStepOutput, CudaBackendError> {
         let mut readouts = BTreeMap::new();
+        let mut highest_readouts = BTreeMap::new();
 
         plan.sequences
             .iter()
@@ -279,7 +310,9 @@ impl CudaBackend {
                                     )
                                     .map_err(CudaBackendError::ForwardPassFailed)
                             })
-                            .and_then(|()| self.read_out(&round, &mut readouts))
+                            .and_then(|()| {
+                                self.read_out(&round, &mut readouts, &mut highest_readouts)
+                            })
                             .and_then(|()| self.save_round_snapshots(&round))
                     })
                 })
@@ -295,25 +328,77 @@ impl CudaBackend {
                                 readout_requests, ..
                             },
                         )| {
-                            (0..readout_requests.len())
-                                .map(|request_index| {
-                                    readouts
-                                        .remove(&ReadoutKey {
-                                            sequence_index,
-                                            request_index,
-                                        })
-                                        .ok_or(CudaBackendError::ReadoutNotProduced {
-                                            sequence_index,
-                                            request_index,
-                                        })
-                                })
-                                .collect::<Result<Vec<Vec<f64>>, CudaBackendError>>()
-                                .map(|vectors| SequenceReadoutVectors { vectors })
+                            readout_requests.iter().enumerate().try_fold(
+                                SequenceReadoutOutput {
+                                    vectors: Vec::new(),
+                                    highest_vocabulary_logits: Vec::new(),
+                                },
+                                |mut output, (request_index, &ReadoutRequest { kind, .. })| {
+                                    let key = ReadoutKey {
+                                        sequence_index,
+                                        request_index,
+                                    };
+                                    let not_produced = CudaBackendError::ReadoutNotProduced {
+                                        sequence_index,
+                                        request_index,
+                                    };
+
+                                    match kind {
+                                        ReadoutKind::HighestVocabularyLogit => highest_readouts
+                                            .remove(&key)
+                                            .ok_or(not_produced)
+                                            .map(|highest_vocabulary_logit| {
+                                                output
+                                                    .highest_vocabulary_logits
+                                                    .push(highest_vocabulary_logit);
+
+                                                output
+                                            }),
+                                        ReadoutKind::FinalHiddenState | ReadoutKind::Logits => {
+                                            readouts.remove(&key).ok_or(not_produced).map(
+                                                |vector| {
+                                                    output.vectors.push(vector);
+
+                                                    output
+                                                },
+                                            )
+                                        }
+                                    }
+                                },
+                            )
                         },
                     )
-                    .collect::<Result<Vec<SequenceReadoutVectors>, CudaBackendError>>()
+                    .collect::<Result<Vec<SequenceReadoutOutput>, CudaBackendError>>()
             })
             .map(|sequences| BackendStepOutput { sequences })
+    }
+
+    fn highest_logit(
+        ReadoutKey {
+            sequence_index,
+            request_index,
+        }: ReadoutKey,
+        highest_row: HighestVocabularyLogitRow,
+    ) -> Result<HighestLogit, CudaBackendError> {
+        match highest_row {
+            HighestVocabularyLogitRow::Finite { token_id, logit } => {
+                Ok(HighestLogit::Finite(TokenLogit {
+                    token_id,
+                    logit: f64::from(logit),
+                }))
+            }
+            HighestVocabularyLogitRow::NonFinite {
+                lowest_non_finite_token_id,
+            } => Ok(HighestLogit::NonFinite {
+                lowest_non_finite_token_id,
+            }),
+            HighestVocabularyLogitRow::NoVocabularyLogit => {
+                Err(CudaBackendError::RowHoldingNoVocabularyLogit {
+                    sequence_index,
+                    request_index,
+                })
+            }
+        }
     }
 
     fn insert_rows(
@@ -393,6 +478,7 @@ impl CudaBackend {
             ..
         }: &RoundBatch<'_, '_>,
         readouts: &mut BTreeMap<ReadoutKey, Vec<f64>>,
+        highest_readouts: &mut BTreeMap<ReadoutKey, HighestLogit>,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
         let CudaReadoutRowSizes {
@@ -420,7 +506,7 @@ impl CudaBackend {
                         .map_err(CudaBackendError::ReadoutGatherFailed)
                 })
             })
-            .and_then(|()| self.read_out_logits(logit_readouts, readouts))
+            .and_then(|()| self.read_out_logits(logit_readouts, readouts, highest_readouts))
             .and_then(|()| match &self.round_launches.hidden_state_readout {
                 CudaHiddenStateReadoutLaunches::FinalHiddenStates => self
                     .downloaded(
@@ -444,10 +530,86 @@ impl CudaBackend {
             })
     }
 
+    fn read_out_highest_vocabulary_logits(
+        &self,
+        logit_projection: &ChunkedLogitProjection,
+        first_highest_logit_chunk_row: usize,
+        highest_logit_readouts: &[RoundReadout],
+        highest_readouts: &mut BTreeMap<ReadoutKey, HighestLogit>,
+    ) -> Result<(), CudaBackendError> {
+        let highest_row_byte_count = HighestVocabularyLogitRow::row_byte_count();
+        let Some(highest_logit_row_count) = NonZeroU32::new(
+            u32::try_from(highest_logit_readouts.len())
+                .map_err(CudaBackendError::HighestLogitRowCountExceedsU32)?,
+        ) else {
+            return Ok(());
+        };
+
+        logit_projection
+            .find_highest_vocabulary_logits(
+                &self.kernels,
+                first_highest_logit_chunk_row,
+                highest_logit_row_count,
+            )
+            .map_err(CudaBackendError::HighestVocabularyLogitRowsFailed)
+            .and_then(|()| {
+                self.downloaded_bytes(
+                    &logit_projection.highest_logits_region(),
+                    first_highest_logit_chunk_row.saturating_mul(highest_row_byte_count),
+                    highest_logit_readouts
+                        .len()
+                        .saturating_mul(highest_row_byte_count),
+                )
+            })
+            .and_then(|bytes| {
+                HighestVocabularyLogitRow::decoded_rows(&bytes)
+                    .map_err(CudaBackendError::HighestLogitsNotDecodable)
+            })
+            .and_then(|highest_rows| {
+                highest_logit_readouts
+                    .iter()
+                    .zip(highest_rows)
+                    .try_for_each(|(&RoundReadout { key, .. }, highest_row)| {
+                        Self::highest_logit(key, highest_row).map(|highest_logit| {
+                            highest_readouts.insert(key, highest_logit);
+                        })
+                    })
+            })
+    }
+
+    fn read_out_logit_chunk(
+        &self,
+        logit_projection: &ChunkedLogitProjection,
+        full_readouts: &[RoundReadout],
+        readouts: &mut BTreeMap<ReadoutKey, Vec<f64>>,
+    ) -> Result<(), CudaBackendError> {
+        if full_readouts.is_empty() {
+            return Ok(());
+        }
+
+        self.downloaded(
+            &logit_projection.logit_chunk_region(),
+            0,
+            full_readouts
+                .len()
+                .saturating_mul(self.readout_row_sizes.logit_row_byte_count),
+            &F32Dtype,
+        )
+        .map(|values| {
+            Self::insert_rows(
+                readouts,
+                full_readouts,
+                &values,
+                self.readout_row_sizes.vocabulary_width,
+            );
+        })
+    }
+
     fn read_out_logits(
         &self,
         logit_readouts: &[RoundReadout],
         readouts: &mut BTreeMap<ReadoutKey, Vec<f64>>,
+        highest_readouts: &mut BTreeMap<ReadoutKey, HighestLogit>,
     ) -> Result<(), CudaBackendError> {
         match self.round_launches.logit_projection {
             CudaLogitProjection::Enabled(logit_projection) => logit_readouts
@@ -464,25 +626,26 @@ impl CudaBackend {
                                 .map_err(CudaBackendError::LogitChunkFailed)
                         })
                         .and_then(|()| {
-                            self.downloaded(
-                                &logit_projection.logit_chunk_region(),
-                                0,
-                                chunk
-                                    .len()
-                                    .saturating_mul(self.readout_row_sizes.logit_row_byte_count),
-                                &F32Dtype,
-                            )
-                        })
-                        .map(|values| {
-                            Self::insert_rows(
-                                readouts,
-                                chunk,
-                                &values,
-                                self.readout_row_sizes.vocabulary_width,
-                            );
+                            let full_row_count = chunk
+                                .iter()
+                                .take_while(|&&RoundReadout { kind, .. }| {
+                                    kind == ReadoutKind::Logits
+                                })
+                                .count();
+                            let (full_readouts, highest_logit_readouts) =
+                                chunk.split_at(full_row_count);
 
-                            first_input_row.saturating_add(chunk.len())
+                            self.read_out_logit_chunk(&logit_projection, full_readouts, readouts)
+                                .and_then(|()| {
+                                    self.read_out_highest_vocabulary_logits(
+                                        &logit_projection,
+                                        full_row_count,
+                                        highest_logit_readouts,
+                                        highest_readouts,
+                                    )
+                                })
                         })
+                        .map(|()| first_input_row.saturating_add(chunk.len()))
                 })
                 .map(drop),
             CudaLogitProjection::Disabled => {
@@ -705,6 +868,33 @@ impl CudaBackend {
             })
     }
 
+    fn upload_vocabulary_token_bits(
+        kernels: &CudaKernels,
+        CudaMemoryLayout { logit_regions, .. }: &CudaMemoryLayout,
+        AllowedTokenIdSet { bit_words }: &AllowedTokenIdSet,
+    ) -> Result<(), CudaBackendError> {
+        match logit_regions {
+            CudaLogitRegions::LaidOut {
+                vocabulary_token_bits,
+                ..
+            } => kernels
+                .device()
+                .copy_to_device(
+                    vocabulary_token_bits,
+                    0,
+                    &bit_words
+                        .iter()
+                        .copied()
+                        .chain(iter::repeat(0))
+                        .flat_map(u32::to_le_bytes)
+                        .take(vocabulary_token_bits.byte_count)
+                        .collect::<Vec<u8>>(),
+                )
+                .map_err(CudaBackendError::VocabularyTokenBitsNotUploaded),
+            CudaLogitRegions::NotLaidOut => Ok(()),
+        }
+    }
+
     fn upload_weights(
         kernels: &CudaKernels,
         CudaModelWeights { checkpoints, .. }: &CudaModelWeights,
@@ -777,5 +967,9 @@ impl Backend for CudaBackend {
         )
         .and_then(|plan| self.execute(&plan))
         .inspect(|_| self.make_assigned_kv_page_tables_resident(step))
+    }
+
+    fn vocabulary_token_ids(&self) -> &Arc<AllowedTokenIdSet> {
+        &self.vocabulary_token_ids
     }
 }

@@ -1,0 +1,118 @@
+#include "pinned_cuda_toolkit.cuh"
+
+#include <cstdint>
+
+#include "reductions.cuh"
+
+namespace {
+
+constexpr std::uint32_t highest_logit_word_count = 5;
+
+struct RowRanking {
+    std::uint32_t has_non_finite_logit;
+    std::uint32_t non_finite_token_id;
+    std::uint32_t has_vocabulary_logit;
+    std::uint32_t token_id;
+    float logit;
+};
+
+__device__ RowRanking unranked_row()
+{
+    return RowRanking {0, 0, 0, 0, 0.0F};
+}
+
+__device__ RowRanking combined_ranking(const RowRanking left, const RowRanking right)
+{
+    RowRanking combined = left;
+
+    if (right.has_non_finite_logit != 0 &&
+        (left.has_non_finite_logit == 0 || right.non_finite_token_id < left.non_finite_token_id)) {
+        combined.has_non_finite_logit = 1;
+        combined.non_finite_token_id = right.non_finite_token_id;
+    }
+
+    if (right.has_vocabulary_logit != 0 &&
+        (left.has_vocabulary_logit == 0 || right.logit > left.logit ||
+         (right.logit == left.logit && right.token_id < left.token_id))) {
+        combined.has_vocabulary_logit = 1;
+        combined.token_id = right.token_id;
+        combined.logit = right.logit;
+    }
+
+    return combined;
+}
+
+__device__ RowRanking lane_ranking(const RowRanking ranking, const unsigned int lane_offset)
+{
+    return RowRanking {
+        __shfl_xor_sync(mist::full_warp_mask, ranking.has_non_finite_logit, lane_offset),
+        __shfl_xor_sync(mist::full_warp_mask, ranking.non_finite_token_id, lane_offset),
+        __shfl_xor_sync(mist::full_warp_mask, ranking.has_vocabulary_logit, lane_offset),
+        __shfl_xor_sync(mist::full_warp_mask, ranking.token_id, lane_offset),
+        __shfl_xor_sync(mist::full_warp_mask, ranking.logit, lane_offset),
+    };
+}
+
+__device__ RowRanking warp_ranking(RowRanking ranking)
+{
+    for (unsigned int lane_offset = mist::threads_per_warp / 2; lane_offset > 0; lane_offset /= 2) {
+        ranking = combined_ranking(ranking, lane_ranking(ranking, lane_offset));
+    }
+
+    return ranking;
+}
+
+}
+
+extern "C" __global__ void highest_vocabulary_logit_rows(
+    const float* const logit_rows,
+    const std::uint32_t* const vocabulary_token_bits,
+    const std::uint32_t logit_row_width,
+    std::uint32_t* const highest_logits)
+{
+    __shared__ RowRanking warp_rankings[mist::threads_per_warp];
+
+    const float* const logit_row = logit_rows + static_cast<std::uint64_t>(blockIdx.x) * logit_row_width;
+    const unsigned int lane = threadIdx.x % mist::threads_per_warp;
+    const unsigned int warp = threadIdx.x / mist::threads_per_warp;
+    RowRanking ranking = unranked_row();
+
+    for (std::uint32_t token_id = threadIdx.x; token_id < logit_row_width; token_id += blockDim.x) {
+        const float logit = logit_row[token_id];
+
+        if (!isfinite(logit)) {
+            if (ranking.has_non_finite_logit == 0) {
+                ranking.has_non_finite_logit = 1;
+                ranking.non_finite_token_id = token_id;
+            }
+        } else if (((vocabulary_token_bits[token_id / 32] >> (token_id % 32)) & 1U) != 0 &&
+                   (ranking.has_vocabulary_logit == 0 || logit > ranking.logit)) {
+            ranking.has_vocabulary_logit = 1;
+            ranking.token_id = token_id;
+            ranking.logit = logit;
+        }
+    }
+
+    ranking = warp_ranking(ranking);
+
+    if (lane == 0) {
+        warp_rankings[warp] = ranking;
+    }
+
+    __syncthreads();
+
+    if (warp == 0) {
+        ranking = warp_ranking(
+            lane < blockDim.x / mist::threads_per_warp ? warp_rankings[lane] : unranked_row());
+
+        if (lane == 0) {
+            std::uint32_t* const highest_logit = highest_logits + static_cast<std::uint64_t>(blockIdx.x) * highest_logit_word_count;
+
+            highest_logit[0] = ranking.has_non_finite_logit;
+            highest_logit[1] = ranking.non_finite_token_id;
+            highest_logit[2] = ranking.has_vocabulary_logit;
+            highest_logit[3] = ranking.token_id;
+            highest_logit[4] = __float_as_uint(ranking.logit);
+        }
+    }
+}

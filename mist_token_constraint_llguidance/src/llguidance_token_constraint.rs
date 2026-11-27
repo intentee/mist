@@ -2,7 +2,7 @@ use std::error::Error as StdError;
 
 use llguidance::Matcher;
 
-use mist_token_constraint::allowed_token_id_set::AllowedTokenIdSet;
+use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_token_constraint::grammar_capture::GrammarCapture;
 use mist_token_constraint::token_constraint::TokenConstraint;
 

@@ -2,7 +2,7 @@ use mist_backend::backend::Backend;
 use mist_backend::backend_step::BackendStep;
 use mist_backend::backend_step_output::BackendStepOutput;
 use mist_backend::scheduled_sequence::ScheduledSequence;
-use mist_backend::sequence_readout_vectors::SequenceReadoutVectors;
+use mist_backend::sequence_readout_output::SequenceReadoutOutput;
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
 
@@ -18,7 +18,7 @@ pub fn step_vectors(
         .map(|BackendStepOutput { sequences }| {
             sequences
                 .into_iter()
-                .map(|SequenceReadoutVectors { vectors }| vectors)
+                .map(|SequenceReadoutOutput { vectors, .. }| vectors)
                 .collect()
         })
 }

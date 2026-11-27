@@ -12,13 +12,16 @@ doctest = false
 
 [features]
 cuda = [
+  "dep:mist_allowed_token_id_set",
   "dep:mist_cuda_driver_api",
   "dep:mist_cuda_kernels",
   "dep:mist_dtype",
   "dep:mist_dtype_bf16",
   "dep:mist_dtype_f32",
+  "dep:mist_highest_vocabulary_logit_row",
   "dep:mist_reference_transformer",
   "dep:mist_rotary_inverse_frequencies",
+  "dep:mist_token_sampler",
   "dep:mist_vector_operations",
   "dep:thiserror",
   "mist_cuda_driver_api/cuda",
@@ -26,13 +29,16 @@ cuda = [
 ]
 
 [dependencies]
+mist_allowed_token_id_set = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
 mist_dtype = { workspace = true, optional = true }
 mist_dtype_bf16 = { workspace = true, optional = true }
 mist_dtype_f32 = { workspace = true, optional = true }
+mist_highest_vocabulary_logit_row = { workspace = true, optional = true }
 mist_reference_transformer = { workspace = true, optional = true }
 mist_rotary_inverse_frequencies = { workspace = true, optional = true }
+mist_token_sampler = { workspace = true, optional = true }
 mist_vector_operations = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 

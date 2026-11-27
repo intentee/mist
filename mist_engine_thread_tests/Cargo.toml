@@ -11,6 +11,7 @@ version.workspace = true
 doctest = false
 
 [dependencies]
+mist_allowed_token_id_set = { workspace = true }
 mist_backend = { workspace = true }
 mist_backend_reference = { workspace = true }
 mist_decision_rows = { workspace = true }
@@ -25,7 +26,6 @@ mist_serving_capacity_plan = { workspace = true }
 mist_serving_capacity_plan_tests = { workspace = true }
 mist_token_byte_table = { workspace = true }
 mist_token_byte_table_tests = { workspace = true }
-mist_token_constraint = { workspace = true }
 mist_token_constraint_llguidance = { workspace = true }
 mist_token_sampler_greedy = { workspace = true }
 thiserror = { workspace = true }

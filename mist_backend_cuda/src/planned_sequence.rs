@@ -198,6 +198,14 @@ impl<'step> PlannedSequence<'step> {
                         })
                 })
                 .collect(),
+            SequenceReadout::LastNewTokenHighestVocabularyLogit => Ok(new_token_count
+                .checked_sub(1)
+                .map(|new_token_offset| ReadoutRequest {
+                    new_token_offset,
+                    kind: ReadoutKind::HighestVocabularyLogit,
+                })
+                .into_iter()
+                .collect()),
             SequenceReadout::LastNewTokenLogits => Ok(new_token_count
                 .checked_sub(1)
                 .map(logits)

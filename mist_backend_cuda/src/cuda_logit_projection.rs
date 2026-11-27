@@ -31,6 +31,8 @@ impl CudaLogitProjection {
             CudaLogitRegions::LaidOut {
                 lm_head: CudaLmHeadWeight { rows, dtype },
                 logits,
+                vocabulary_token_bits,
+                highest_logits,
             } => ChunkedLogitProjection::new(
                 LinearRows {
                     input_rows: workspace.readout_rows,
@@ -44,6 +46,8 @@ impl CudaLogitProjection {
                     SafetensorsDtype::Bf16 => LogitProjectionWeightDtype::Bf16,
                     SafetensorsDtype::F32 => LogitProjectionWeightDtype::F32,
                 },
+                vocabulary_token_bits,
+                highest_logits,
             )
             .map(Self::Enabled)
             .map_err(CudaBackendError::KernelLaunchInvalidAtStepCapacity),

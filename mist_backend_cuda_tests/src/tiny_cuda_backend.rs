@@ -1,3 +1,7 @@
+use std::num::NonZeroU32;
+use std::sync::Arc;
+
+use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_backend::backend_memory_footprint::BackendMemoryFootprint;
 use mist_backend::backend_profile::BackendProfile;
 use mist_backend_cuda::cuda_backend::CudaBackend;
@@ -17,15 +21,13 @@ use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafe
 
 use crate::tiny_cuda_backend_error::TinyCudaBackendError;
 
-/// # Errors
-///
-/// Returns the [`TinyCudaBackendError`] of a synthetic shard, device, kernels or backend that cannot be set up.
-pub fn tiny_cuda_backend(
+fn tiny_cuda_backend_of_vocabulary(
     architecture: &dyn ModelArchitecture,
     kv_page_count: u64,
     state_slot_count: u64,
     logit_readout: CudaLogitReadout,
     hidden_state_readout: &CudaHiddenStateReadout,
+    vocabulary_of_embedding_rows: impl FnOnce(NonZeroU32) -> AllowedTokenIdSet,
 ) -> Result<CudaBackend, TinyCudaBackendError> {
     let max_context_tokens: u64 = 128;
     let shard = SyntheticSafetensorsShard { seed: 1 }
@@ -74,6 +76,58 @@ pub fn tiny_cuda_backend(
         kv_pages_per_state_snapshot: bytes_per_state_slot.div_ceil(bytes_per_kv_page.get()),
     };
 
-    CudaBackend::load(reserved_backend, &weights, &capacity_plan)
-        .map_err(TinyCudaBackendError::BackendNotLoaded)
+    let vocabulary_token_ids =
+        vocabulary_of_embedding_rows(weights.decoder_layout.embedding.row_count);
+
+    CudaBackend::load(
+        reserved_backend,
+        &weights,
+        &capacity_plan,
+        Arc::new(vocabulary_token_ids),
+    )
+    .map_err(TinyCudaBackendError::BackendNotLoaded)
+}
+
+/// # Errors
+///
+/// Returns the [`TinyCudaBackendError`] of a synthetic shard, device, kernels or backend that cannot be set up.
+pub fn tiny_cuda_backend(
+    architecture: &dyn ModelArchitecture,
+    kv_page_count: u64,
+    state_slot_count: u64,
+    logit_readout: CudaLogitReadout,
+    hidden_state_readout: &CudaHiddenStateReadout,
+) -> Result<CudaBackend, TinyCudaBackendError> {
+    tiny_cuda_backend_of_vocabulary(
+        architecture,
+        kv_page_count,
+        state_slot_count,
+        logit_readout,
+        hidden_state_readout,
+        |embedding_row_count| AllowedTokenIdSet {
+            bit_words: (0..embedding_row_count.get().div_ceil(u32::BITS))
+                .map(|_| u32::MAX)
+                .collect(),
+        },
+    )
+}
+
+/// # Errors
+///
+/// Returns the [`TinyCudaBackendError`] of a synthetic shard, device, kernels or backend that cannot be set up.
+pub fn tiny_cuda_backend_with_empty_vocabulary(
+    architecture: &dyn ModelArchitecture,
+    kv_page_count: u64,
+    state_slot_count: u64,
+) -> Result<CudaBackend, TinyCudaBackendError> {
+    tiny_cuda_backend_of_vocabulary(
+        architecture,
+        kv_page_count,
+        state_slot_count,
+        CudaLogitReadout::Enabled,
+        &CudaHiddenStateReadout::FinalHiddenStates,
+        |_| AllowedTokenIdSet {
+            bit_words: Vec::new(),
+        },
+    )
 }

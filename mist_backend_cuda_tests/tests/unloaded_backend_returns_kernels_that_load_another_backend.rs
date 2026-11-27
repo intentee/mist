@@ -1,3 +1,6 @@
+use std::sync::Arc;
+
+use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_backend::backend::Backend;
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
@@ -59,6 +62,9 @@ fn unloaded_backend_returns_kernels_that_load_another_backend() {
                 max_kv_pages_per_sequence: 2,
                 kv_pages_per_state_snapshot: 1,
             },
+            Arc::new(AllowedTokenIdSet {
+                bit_words: Vec::new(),
+            }),
         )
         .unwrap()
         .profile(),

@@ -16,7 +16,7 @@ const PROJECTION_TILE_COLUMNS_PER_WARP: u32 = 8;
 const PROJECTION_TILE_CHUNK_INPUT_COLUMNS: u32 = 256;
 const PROJECTION_TILE_VECTOR_LOAD_BYTES: u32 = 16;
 
-const KERNEL_NAMES: [&str; 25] = [
+const KERNEL_NAMES: [&str; 26] = [
     "add_elements",
     "attend_heads",
     "causal_convolve_channels",
@@ -29,6 +29,7 @@ const KERNEL_NAMES: [&str; 25] = [
     "gated_rms_norm_rows",
     "gather_embedding_rows",
     "gather_f32_embedding_rows",
+    "highest_vocabulary_logit_rows",
     "l2_normalize_rows",
     "layer_norm_rows",
     "linear_row_tiles",

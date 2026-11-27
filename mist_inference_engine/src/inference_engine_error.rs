@@ -3,6 +3,8 @@ use std::num::TryFromIntError;
 
 use thiserror::Error;
 
+use mist_backend::sequence_readout_shape::SequenceReadoutShape;
+
 use mist_admission_controller::admission_controller_error::AdmissionControllerError;
 use mist_step_scheduler::step_scheduler_error::StepSchedulerError;
 
@@ -18,11 +20,11 @@ pub enum InferenceEngineError<TBackendError> {
         output_sequence_count: usize,
     },
     #[error(
-        "the backend returned {returned_vector_counts:?} readout vectors per sequence where the step requested {requested_vector_counts:?}"
+        "the backend returned readouts shaped {returned_readout_shapes:?} where the step requested {requested_readout_shapes:?}"
     )]
-    BackendReadoutVectorCountsMismatch {
-        requested_vector_counts: Vec<usize>,
-        returned_vector_counts: Vec<usize>,
+    BackendReadoutShapesMismatch {
+        requested_readout_shapes: Vec<SequenceReadoutShape>,
+        returned_readout_shapes: Vec<SequenceReadoutShape>,
     },
     #[error("the backend failed to run a step")]
     BackendStepFailed(#[source] TBackendError),

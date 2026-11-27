@@ -9,6 +9,7 @@ use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_memory_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
 use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
+use mist_highest_vocabulary_logit_row::highest_vocabulary_logit_row_error::HighestVocabularyLogitRowError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
 
@@ -61,6 +62,21 @@ pub enum CudaBackendError {
     ReadoutProgramFailed(#[source] CudaKernelsError),
     #[error("a logit chunk of a step fails")]
     LogitChunkFailed(#[source] CudaKernelsError),
+    #[error("the highest vocabulary logits of a logit chunk cannot be found")]
+    HighestVocabularyLogitRowsFailed(#[source] CudaKernelsError),
+    #[error("the highest logit rows of a logit chunk do not fit u32")]
+    HighestLogitRowCountExceedsU32(#[source] TryFromIntError),
+    #[error("the highest vocabulary logits read from the device cannot be decoded")]
+    HighestLogitsNotDecodable(#[source] HighestVocabularyLogitRowError),
+    #[error(
+        "readout {request_index} of sequence {sequence_index} has no logit of a vocabulary token"
+    )]
+    RowHoldingNoVocabularyLogit {
+        sequence_index: usize,
+        request_index: usize,
+    },
+    #[error("the vocabulary's token bits cannot be uploaded to the device")]
+    VocabularyTokenBitsNotUploaded(#[source] CudaDriverError),
     #[error("a kernel launch of the forward pass is invalid at the step capacity")]
     KernelLaunchInvalidAtStepCapacity(#[source] CudaKernelsError),
     #[error("the sequences of a round do not fit 32 bits")]

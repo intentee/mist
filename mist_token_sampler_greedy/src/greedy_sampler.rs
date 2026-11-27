@@ -1,4 +1,5 @@
 use mist_token_sampler::finite_logits::FiniteLogits;
+use mist_token_sampler::sampler_logit_readout::SamplerLogitReadout;
 use mist_token_sampler::token_logit::TokenLogit;
 use mist_token_sampler::token_sampler::TokenSampler;
 
@@ -6,6 +7,10 @@ use mist_token_sampler::token_sampler::TokenSampler;
 pub struct GreedySampler;
 
 impl TokenSampler for GreedySampler {
+    fn logit_readout(&self) -> SamplerLogitReadout {
+        SamplerLogitReadout::HighestAllowedLogit
+    }
+
     fn sample(&self, logits: &FiniteLogits, _sequence_position: u32) -> TokenLogit {
         logits.highest()
     }

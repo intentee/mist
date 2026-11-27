@@ -1904,13 +1904,22 @@ name = "mist_affine_map"
 version = "0.1.0"
 
 [[package]]
+name = "mist_allowed_token_id_set"
+version = "0.1.0"
+
+[[package]]
 name = "mist_backend"
 version = "0.1.0"
+dependencies = [
+ "mist_allowed_token_id_set",
+ "mist_token_sampler",
+]
 
 [[package]]
 name = "mist_backend_cuda"
 version = "0.1.0"
 dependencies = [
+ "mist_allowed_token_id_set",
  "mist_backend",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
@@ -1921,12 +1930,14 @@ dependencies = [
  "mist_dtype",
  "mist_dtype_bf16",
  "mist_dtype_f32",
+ "mist_highest_vocabulary_logit_row",
  "mist_model_architecture",
  "mist_model_variant",
  "mist_readout_program",
  "mist_rotary_inverse_frequencies",
  "mist_safetensors_checkpoint",
  "mist_serving_capacity_plan",
+ "mist_token_sampler",
  "thiserror",
 ]
 
@@ -1934,6 +1945,7 @@ dependencies = [
 name = "mist_backend_cuda_tests"
 version = "0.1.0"
 dependencies = [
+ "mist_allowed_token_id_set",
  "mist_backend",
  "mist_backend_cuda",
  "mist_cuda_driver_api",
@@ -1961,6 +1973,7 @@ dependencies = [
  "mist_safetensors_checkpoint_tests",
  "mist_serving_capacity_plan",
  "mist_synthetic_safetensors_shard",
+ "mist_token_sampler",
  "thiserror",
 ]
 
@@ -1968,11 +1981,13 @@ dependencies = [
 name = "mist_backend_reference"
 version = "0.1.0"
 dependencies = [
+ "mist_allowed_token_id_set",
  "mist_backend",
  "mist_readout_program_reference",
  "mist_reference_model_qwen3",
  "mist_reference_model_qwen3_5",
  "mist_reference_transformer",
+ "mist_token_sampler",
  "thiserror",
 ]
 
@@ -2049,6 +2064,7 @@ dependencies = [
  "mist_cuda_build",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
+ "mist_highest_vocabulary_logit_row",
  "thiserror",
 ]
 
@@ -2056,13 +2072,16 @@ dependencies = [
 name = "mist_cuda_kernels_tests"
 version = "0.1.0"
 dependencies = [
+ "mist_allowed_token_id_set",
  "mist_cuda_driver_api",
  "mist_cuda_kernels",
  "mist_dtype",
  "mist_dtype_bf16",
  "mist_dtype_f32",
+ "mist_highest_vocabulary_logit_row",
  "mist_reference_transformer",
  "mist_rotary_inverse_frequencies",
+ "mist_token_sampler",
  "mist_vector_operations",
  "thiserror",
 ]
@@ -2074,6 +2093,7 @@ dependencies = [
  "mist_cuda_device_region",
  "mist_decoder_layout",
  "mist_dtype",
+ "mist_highest_vocabulary_logit_row",
  "mist_readout_program",
  "thiserror",
 ]
@@ -2102,7 +2122,6 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "futures-util",
- "mist_backend",
  "mist_backend_cuda",
  "mist_chat_output",
  "mist_chat_prompt",
@@ -2465,6 +2484,7 @@ dependencies = [
 name = "mist_engine_thread_tests"
 version = "0.1.0"
 dependencies = [
+ "mist_allowed_token_id_set",
  "mist_backend",
  "mist_backend_reference",
  "mist_decision_rows",
@@ -2480,7 +2500,6 @@ dependencies = [
  "mist_serving_capacity_plan_tests",
  "mist_token_byte_table",
  "mist_token_byte_table_tests",
- "mist_token_constraint",
  "mist_token_constraint_llguidance",
  "mist_token_sampler_greedy",
  "thiserror",
@@ -2523,6 +2542,13 @@ dependencies = [
  "mist_token_byte_table",
  "mist_token_byte_table_tests",
  "mist_token_constraint_llguidance",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_highest_vocabulary_logit_row"
+version = "0.1.0"
+dependencies = [
  "thiserror",
 ]
 
@@ -2730,6 +2756,7 @@ name = "mist_inference_engine"
 version = "0.1.0"
 dependencies = [
  "mist_admission_controller",
+ "mist_allowed_token_id_set",
  "mist_backend",
  "mist_backend_reference",
  "mist_decision_rows",
@@ -3212,7 +3239,7 @@ name = "mist_token_byte_table"
 version = "0.1.0"
 dependencies = [
  "llguidance",
- "mist_token_constraint",
+ "mist_allowed_token_id_set",
  "mist_tokenizer_json",
  "serde",
  "serde_json",
@@ -3234,6 +3261,7 @@ dependencies = [
 name = "mist_token_constraint"
 version = "0.1.0"
 dependencies = [
+ "mist_allowed_token_id_set",
  "serde_json",
 ]
 
@@ -3242,6 +3270,7 @@ name = "mist_token_constraint_llguidance"
 version = "0.1.0"
 dependencies = [
  "llguidance",
+ "mist_allowed_token_id_set",
  "mist_token_byte_table",
  "mist_token_constraint",
  "thiserror",

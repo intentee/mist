@@ -10,9 +10,11 @@ version.workspace = true
 doctest = false
 
 [dependencies]
+mist_allowed_token_id_set = { workspace = true }
 mist_backend = { workspace = true }
 mist_readout_program_reference = { workspace = true }
 mist_reference_transformer = { workspace = true }
+mist_token_sampler = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

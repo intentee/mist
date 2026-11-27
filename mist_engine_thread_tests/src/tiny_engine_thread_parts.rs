@@ -1,5 +1,7 @@
 use std::num::NonZeroUsize;
+use std::sync::Arc;
 
+use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_backend::backend_profile::BackendProfile;
 use mist_backend_reference::reference_backend::ReferenceBackend;
 use mist_backend_reference::reference_hidden_state_readout::ReferenceHiddenStateReadout;
@@ -21,7 +23,6 @@ use mist_token_byte_table::token_byte_table::TokenByteTable;
 use mist_token_byte_table_tests::tiny_byte_level_token_byte_table::tiny_byte_level_token_byte_table;
 use mist_token_byte_table_tests::tiny_token_byte_table::tiny_token_byte_table;
 use mist_token_byte_table_tests::tiny_token_byte_table_error::TinyTokenByteTableError;
-use mist_token_constraint::allowed_token_id_set::AllowedTokenIdSet;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 
 use crate::greedy_generation_request::greedy_generation_request;
@@ -187,13 +188,12 @@ impl TinyEngineThreadParts {
         vocabulary_token_ids: AllowedTokenIdSet,
     ) -> Result<InferenceEngine<ReferenceBackend, LlguidanceTokenConstraint>, TinyEngineThreadError>
     {
-        ReferenceBackend::new(transformer, backend_profile)
+        ReferenceBackend::new(transformer, backend_profile, Arc::new(vocabulary_token_ids))
             .map_err(TinyEngineThreadError::BackendNotCreatable)
             .and_then(|backend| {
                 InferenceEngine::new(
                     backend.with_hidden_state_readout(hidden_state_readout),
                     capacity_plan,
-                    vocabulary_token_ids,
                 )
                 .map_err(TinyEngineThreadError::EngineNotCreatable)
             })

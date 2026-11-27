@@ -1,6 +1,7 @@
 use std::error::Error;
 
-use crate::allowed_token_id_set::AllowedTokenIdSet;
+use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
+
 use crate::grammar_capture::GrammarCapture;
 
 pub trait TokenConstraint {

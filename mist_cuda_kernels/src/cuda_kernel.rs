@@ -14,6 +14,7 @@ pub enum CudaKernel {
     GatedRmsNormRows,
     GatherEmbeddingRows,
     GatherF32EmbeddingRows,
+    HighestVocabularyLogitRows,
     L2NormalizeRows,
     LayerNormRows,
     LinearRowTiles,
@@ -31,7 +32,7 @@ pub enum CudaKernel {
 
 impl CudaKernel {
     #[must_use]
-    pub const fn all() -> [Self; 25] {
+    pub const fn all() -> [Self; 26] {
         [
             Self::AddElements,
             Self::AttendHeads,
@@ -45,6 +46,7 @@ impl CudaKernel {
             Self::GatedRmsNormRows,
             Self::GatherEmbeddingRows,
             Self::GatherF32EmbeddingRows,
+            Self::HighestVocabularyLogitRows,
             Self::L2NormalizeRows,
             Self::LayerNormRows,
             Self::LinearRowTiles,
@@ -97,6 +99,12 @@ impl CudaKernel {
             Self::GatherF32EmbeddingRows => {
                 include_bytes!(concat!(env!("OUT_DIR"), "/gather_f32_embedding_rows.cubin"))
             }
+            Self::HighestVocabularyLogitRows => {
+                include_bytes!(concat!(
+                    env!("OUT_DIR"),
+                    "/highest_vocabulary_logit_rows.cubin"
+                ))
+            }
             Self::L2NormalizeRows => {
                 include_bytes!(concat!(env!("OUT_DIR"), "/l2_normalize_rows.cubin"))
             }
@@ -146,6 +154,7 @@ impl CudaKernel {
             Self::GatedRmsNormRows => c"gated_rms_norm_rows",
             Self::GatherEmbeddingRows => c"gather_embedding_rows",
             Self::GatherF32EmbeddingRows => c"gather_f32_embedding_rows",
+            Self::HighestVocabularyLogitRows => c"highest_vocabulary_logit_rows",
             Self::L2NormalizeRows => c"l2_normalize_rows",
             Self::LayerNormRows => c"layer_norm_rows",
             Self::LinearRowTiles => c"linear_row_tiles",
@@ -177,19 +186,20 @@ impl CudaKernel {
             Self::GatedRmsNormRows => 9,
             Self::GatherEmbeddingRows => 10,
             Self::GatherF32EmbeddingRows => 11,
-            Self::L2NormalizeRows => 12,
-            Self::LayerNormRows => 13,
-            Self::LinearRowTiles => 14,
-            Self::LinearRows => 15,
-            Self::LogitRowTiles => 16,
-            Self::LogitRows => 17,
-            Self::LowRankUpdatedLinearRowTiles => 18,
-            Self::LowRankUpdatedLinearRows => 19,
-            Self::RmsNormRows => 20,
-            Self::RotateHeads => 21,
-            Self::SigmoidGateElements => 22,
-            Self::SwigluElements => 23,
-            Self::WriteKvCells => 24,
+            Self::HighestVocabularyLogitRows => 12,
+            Self::L2NormalizeRows => 13,
+            Self::LayerNormRows => 14,
+            Self::LinearRowTiles => 15,
+            Self::LinearRows => 16,
+            Self::LogitRowTiles => 17,
+            Self::LogitRows => 18,
+            Self::LowRankUpdatedLinearRowTiles => 19,
+            Self::LowRankUpdatedLinearRows => 20,
+            Self::RmsNormRows => 21,
+            Self::RotateHeads => 22,
+            Self::SigmoidGateElements => 23,
+            Self::SwigluElements => 24,
+            Self::WriteKvCells => 25,
         }
     }
 }

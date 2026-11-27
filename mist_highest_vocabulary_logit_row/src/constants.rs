@@ -1,0 +1,1 @@
+pub const HIGHEST_VOCABULARY_LOGIT_ROW_WORD_COUNT: usize = 5;

@@ -13,6 +13,7 @@ use crate::sequence_segment::SequenceSegment;
 pub struct RoundBatchBuilder {
     pub metadata: RoundMetadata,
     pub logit_readouts: Vec<RoundReadout>,
+    pub highest_logit_readouts: Vec<RoundReadout>,
     pub hidden_state_readouts: Vec<RoundReadout>,
     pub token_count: u32,
 }
@@ -31,12 +32,14 @@ impl RoundBatchBuilder {
                 sequence_state_slots: Vec::new(),
             },
             logit_readouts: Vec::new(),
+            highest_logit_readouts: Vec::new(),
             hidden_state_readouts: Vec::new(),
             token_count: 0,
         }
     }
 
     pub fn finish_readout_rows(&mut self) {
+        self.logit_readouts.append(&mut self.highest_logit_readouts);
         self.metadata.readout_row_indices = self
             .logit_readouts
             .iter()
@@ -98,10 +101,14 @@ impl RoundBatchBuilder {
                         request_index,
                     },
                     round_row: self.token_count.saturating_add(offset_in_segment),
+                    kind,
                 };
 
                 match kind {
                     ReadoutKind::FinalHiddenState => self.hidden_state_readouts.push(readout),
+                    ReadoutKind::HighestVocabularyLogit => {
+                        self.highest_logit_readouts.push(readout);
+                    }
                     ReadoutKind::Logits => self.logit_readouts.push(readout),
                 }
             }

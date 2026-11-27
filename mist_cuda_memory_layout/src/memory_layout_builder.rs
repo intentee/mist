@@ -21,6 +21,7 @@ use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::rms_norm_layout::RmsNormLayout;
 use mist_decoder_layout::shared_delta_net_layout::SharedDeltaNetLayout;
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
+use mist_highest_vocabulary_logit_row::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
 use mist_readout_program::readout_affine::ReadoutAffine;
 use mist_readout_program::readout_bias::ReadoutBias;
 use mist_readout_program::readout_instruction::ReadoutInstruction;
@@ -299,6 +300,16 @@ impl MemoryLayoutBuilder {
                 logits: self.fixed_cursor.region_of_elements(
                     &[batch_row_capacity.get(), row_count.get()],
                     size_of::<f32>(),
+                    FIXED_REGION_ALIGNMENT,
+                ),
+                vocabulary_token_bits: self.fixed_cursor.region_of_elements(
+                    &[row_count.get().div_ceil(u32::BITS)],
+                    size_of::<u32>(),
+                    FIXED_REGION_ALIGNMENT,
+                ),
+                highest_logits: self.fixed_cursor.region_of_elements(
+                    &[batch_row_capacity.get()],
+                    HighestVocabularyLogitRow::row_byte_count(),
                     FIXED_REGION_ALIGNMENT,
                 ),
             },

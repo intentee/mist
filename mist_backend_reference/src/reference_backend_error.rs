@@ -4,9 +4,12 @@ use thiserror::Error;
 
 use mist_readout_program_reference::reference_readout_program_error::ReferenceReadoutProgramError;
 use mist_reference_transformer::reference_transformer_error::ReferenceTransformerError;
+use mist_token_sampler::finite_logits_error::FiniteLogitsError;
 
 #[derive(Debug, Error)]
 pub enum ReferenceBackendError {
+    #[error("the highest vocabulary logit of a row cannot be found")]
+    HighestVocabularyLogitNotFound(#[source] FiniteLogitsError),
     #[error("the model's embedding rows cannot be numbered with 32-bit token ids")]
     EmbeddingRowCountExceedsU32(#[source] TryFromIntError),
     #[error("the token at offset {page_offset} of the KV page {kv_page} was never written")]

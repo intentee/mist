@@ -1,0 +1,48 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_kernels::chunked_logit_projection::ChunkedLogitProjection;
+use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
+use mist_cuda_kernels::linear_rows::LinearRows;
+use mist_cuda_kernels::logit_projection_weight_dtype::LogitProjectionWeightDtype;
+
+#[test]
+fn highest_logit_rows_exceeding_the_chunk_capacity_are_rejected() {
+    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let logit_chunks = ChunkedLogitProjection::new(
+        LinearRows {
+            input_rows: CudaDeviceRegion {
+                device_pointer: 0,
+                byte_count: 48,
+            },
+            weight: CudaDeviceRegion {
+                device_pointer: 0,
+                byte_count: 40,
+            },
+            row_count: NonZeroU32::new(2).unwrap(),
+            input_column_count: NonZeroU32::new(4).unwrap(),
+            output_column_count: NonZeroU32::new(5).unwrap(),
+            output_rows: CudaDeviceRegion {
+                device_pointer: 0,
+                byte_count: 40,
+            },
+        },
+        LogitProjectionWeightDtype::Bf16,
+        CudaDeviceRegion {
+            device_pointer: 0,
+            byte_count: 4,
+        },
+        CudaDeviceRegion {
+            device_pointer: 0,
+            byte_count: 40,
+        },
+    )
+    .unwrap();
+
+    assert!(matches!(
+        logit_chunks.find_highest_vocabulary_logits(&kernels, 1, NonZeroU32::new(2).unwrap()),
+        Err(CudaKernelsError::HighestLogitRowsExceedChunkCapacity { .. })
+    ));
+}

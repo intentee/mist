@@ -19,6 +19,22 @@ impl FiniteLogits {
             .and_then(|_| Self::from_u32_indexable(logits))
     }
 
+    /// # Errors
+    ///
+    /// Returns [`FiniteLogitsError::NonFiniteLogit`] for a logit that is not finite.
+    pub const fn of_single_token(token_logit: TokenLogit) -> Result<Self, FiniteLogitsError> {
+        if token_logit.logit.is_finite() {
+            Ok(Self {
+                first: token_logit,
+                rest: Vec::new(),
+            })
+        } else {
+            Err(FiniteLogitsError::NonFiniteLogit {
+                token_id: token_logit.token_id,
+            })
+        }
+    }
+
     fn from_u32_indexable(logits: Vec<f64>) -> Result<Self, FiniteLogitsError> {
         if let Some(token_id) = (0_u32..)
             .zip(&logits)
@@ -85,6 +101,33 @@ mod tests {
             FiniteLogits::new(vec![0.5, f64::NAN, 1.0]),
             Err(FiniteLogitsError::NonFiniteLogit { token_id: 1 })
         ));
+    }
+
+    #[test]
+    fn single_token_with_a_non_finite_logit_is_rejected_with_its_token_id() {
+        assert!(matches!(
+            FiniteLogits::of_single_token(TokenLogit {
+                token_id: 7,
+                logit: f64::INFINITY,
+            }),
+            Err(FiniteLogitsError::NonFiniteLogit { token_id: 7 })
+        ));
+    }
+
+    #[test]
+    fn single_token_holds_only_its_logit() {
+        let token_logit = TokenLogit {
+            token_id: 7,
+            logit: 0.5,
+        };
+
+        assert_eq!(
+            FiniteLogits::of_single_token(token_logit)
+                .unwrap()
+                .token_logits()
+                .collect::<Vec<TokenLogit>>(),
+            [token_logit]
+        );
     }
 
     #[test]

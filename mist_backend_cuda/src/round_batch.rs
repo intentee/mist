@@ -51,6 +51,7 @@ impl<'plan, 'step> RoundBatch<'plan, 'step> {
             logit_readouts,
             hidden_state_readouts,
             token_count,
+            ..
         } = builder;
 
         let round_without_tokens = CudaBackendError::RoundWithoutTokens { round_index };

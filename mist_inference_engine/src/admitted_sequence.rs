@@ -3,10 +3,10 @@ use std::num::TryFromIntError;
 use std::sync::Arc;
 
 use mist_admission_controller::admitted_request::AdmittedRequest;
-use mist_backend::sequence_readout_vectors::SequenceReadoutVectors;
+use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
+use mist_backend::sequence_readout_output::SequenceReadoutOutput;
 use mist_kv_memory::kv_memory::KvMemory;
 use mist_step_scheduler::sequence_token_counts::SequenceTokenCounts;
-use mist_token_constraint::allowed_token_id_set::AllowedTokenIdSet;
 use mist_token_constraint::token_constraint::TokenConstraint;
 
 use crate::admitted_decision::AdmittedDecision;
@@ -56,17 +56,29 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
     pub fn advance(
         self,
         commit: SequenceStepCommit,
-        output_rows: SequenceReadoutVectors,
+        readout_output: SequenceReadoutOutput,
         kv_memory: &mut KvMemory,
         tokens_per_kv_page: NonZeroUsize,
         events: &mut Vec<EngineEvent<TTokenConstraint::Error>>,
     ) -> SequenceAdvance<Self> {
         match self {
             Self::Decision(decision_rows) => decision_rows
-                .advance(commit, output_rows, kv_memory, tokens_per_kv_page, events)
+                .advance(
+                    commit,
+                    readout_output,
+                    kv_memory,
+                    tokens_per_kv_page,
+                    events,
+                )
                 .continuing_as(Self::Decision),
             Self::Generation(generation) => generation
-                .advance(commit, output_rows, kv_memory, tokens_per_kv_page, events)
+                .advance(
+                    commit,
+                    readout_output,
+                    kv_memory,
+                    tokens_per_kv_page,
+                    events,
+                )
                 .continuing_as(Self::Generation),
         }
     }

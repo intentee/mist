@@ -9,6 +9,8 @@ version.workspace = true
 doctest = false
 
 [dependencies]
+mist_allowed_token_id_set = { workspace = true }
+mist_token_sampler = { workspace = true }
 
 [lints]
 workspace = true

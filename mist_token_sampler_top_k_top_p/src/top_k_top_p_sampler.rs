@@ -3,6 +3,7 @@ use std::num::NonZeroUsize;
 
 use mist_philox::philox4x32_10::Philox4x32_10;
 use mist_token_sampler::finite_logits::FiniteLogits;
+use mist_token_sampler::sampler_logit_readout::SamplerLogitReadout;
 use mist_token_sampler::token_logit::TokenLogit;
 use mist_token_sampler::token_sampler::TokenSampler;
 
@@ -62,6 +63,10 @@ impl TopKTopPSampler {
 }
 
 impl TokenSampler for TopKTopPSampler {
+    fn logit_readout(&self) -> SamplerLogitReadout {
+        SamplerLogitReadout::EveryLogit
+    }
+
     fn sample(&self, logits: &FiniteLogits, sequence_position: u32) -> TokenLogit {
         let TopKTopPParameters {
             temperature, top_p, ..
