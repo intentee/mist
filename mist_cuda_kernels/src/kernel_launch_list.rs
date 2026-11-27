@@ -29,10 +29,7 @@ impl<TCountExpression: CountExpression> KernelLaunchList<TCountExpression> {
                      }| {
                         let launch = launch.resolve(counts);
 
-                        kernels.launch_kernel(
-                            launch,
-                            fixed_shape.with_block_count_x(launch.block_count_x()),
-                        )
+                        kernels.launch_kernel(launch, launch.planned_launch(fixed_shape))
                     },
                 )
             })

@@ -55,6 +55,29 @@ impl LowRankUpdateCase {
 
     /// # Errors
     ///
+    /// Returns the [`CudaKernelsTestsError`] of a rank or input width that does not fit `usize`.
+    pub fn each_row_alone(&self) -> Result<Vec<Self>, CudaKernelsTestsError> {
+        usize::try_from(self.rank.get())
+            .map_err(CudaKernelsTestsError::DimensionExceedsUsize)
+            .and_then(|rank| {
+                self.linear_rows_case
+                    .each_row_alone()
+                    .map(|linear_rows_cases| {
+                        linear_rows_cases
+                            .into_iter()
+                            .zip(self.low_rank_rows.chunks(rank))
+                            .map(|(linear_rows_case, low_rank_row)| Self {
+                                linear_rows_case,
+                                low_rank_rows: low_rank_row.to_vec(),
+                                ..self.clone()
+                            })
+                            .collect()
+                    })
+            })
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`CudaKernelsTestsError`] of an output size that overflows or does not fit `usize`, of device memory that cannot be allocated, written or read, or of a kernel that does not run.
     pub fn kernel_output_rows(
         &self,

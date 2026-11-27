@@ -5,10 +5,13 @@ use crate::gather_kernel::GatherKernel;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::layer_norm_kernel::LayerNormKernel;
 use crate::projection_kernel::ProjectionKernel;
+use crate::projection_tile::ProjectionTile;
 
 pub const MAX_GRID_BLOCK_COUNT_Y: c_uint = 65_535;
 pub const MAX_THREADS_PER_BLOCK: c_uint = 1024;
 pub const THREADS_PER_WARP: c_uint = 32;
+pub const PROJECTION_TILE: ProjectionTile =
+    include!(concat!(env!("OUT_DIR"), "/projection_tile.rs"));
 pub const GATHER_EMBEDDING_ROWS_KERNEL: GatherKernel = GatherKernel {
     embedding_element_bytes: size_of::<u16>(),
     embedding_rows_argument: KernelBufferArgument::GatherEmbeddingRowsEmbeddingRows,
@@ -22,7 +25,8 @@ pub const GATHER_F32_EMBEDDING_ROWS_KERNEL: GatherKernel = GatherKernel {
     gathered_rows_argument: KernelBufferArgument::GatherF32EmbeddingRowsGatheredRows,
 };
 pub const F32_AFFINE_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
-    kernel: CudaKernel::F32AffineRows,
+    rows_kernel: CudaKernel::F32AffineRows,
+    row_tiles_kernel: CudaKernel::F32AffineRowTiles,
     input_element_bytes: size_of::<f32>(),
     weight_element_bytes: size_of::<u16>(),
     output_element_bytes: size_of::<f32>(),
@@ -38,7 +42,8 @@ pub const F32_LAYER_NORM_ROWS_KERNEL: LayerNormKernel = LayerNormKernel {
     output_rows_argument: KernelBufferArgument::F32LayerNormRowsOutputRows,
 };
 pub const F32_WEIGHT_LOGIT_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
-    kernel: CudaKernel::F32WeightLogitRows,
+    rows_kernel: CudaKernel::F32WeightLogitRows,
+    row_tiles_kernel: CudaKernel::F32WeightLogitRowTiles,
     input_element_bytes: size_of::<u16>(),
     weight_element_bytes: size_of::<f32>(),
     output_element_bytes: size_of::<f32>(),
@@ -54,7 +59,8 @@ pub const LAYER_NORM_ROWS_KERNEL: LayerNormKernel = LayerNormKernel {
     output_rows_argument: KernelBufferArgument::LayerNormRowsOutputRows,
 };
 pub const LINEAR_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
-    kernel: CudaKernel::LinearRows,
+    rows_kernel: CudaKernel::LinearRows,
+    row_tiles_kernel: CudaKernel::LinearRowTiles,
     input_element_bytes: size_of::<u16>(),
     weight_element_bytes: size_of::<u16>(),
     output_element_bytes: size_of::<u16>(),
@@ -63,7 +69,8 @@ pub const LINEAR_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
     output_rows_argument: KernelBufferArgument::LinearRowsOutputRows,
 };
 pub const LOGIT_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
-    kernel: CudaKernel::LogitRows,
+    rows_kernel: CudaKernel::LogitRows,
+    row_tiles_kernel: CudaKernel::LogitRowTiles,
     input_element_bytes: size_of::<u16>(),
     weight_element_bytes: size_of::<u16>(),
     output_element_bytes: size_of::<f32>(),

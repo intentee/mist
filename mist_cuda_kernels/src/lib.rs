@@ -73,7 +73,11 @@ pub mod logit_projection_weight_dtype;
 #[cfg(feature = "cuda")]
 pub mod low_rank_updated_linear_rows;
 #[cfg(feature = "cuda")]
+mod planned_kernel_launch;
+#[cfg(feature = "cuda")]
 mod projection_kernel;
+#[cfg(feature = "cuda")]
+mod projection_tile;
 #[cfg(feature = "cuda")]
 pub mod readout_gather_count_expression;
 #[cfg(feature = "cuda")]
@@ -86,6 +90,8 @@ pub mod readout_program_counts;
 pub mod rms_norm_rows;
 #[cfg(feature = "cuda")]
 pub mod rotate_heads;
+#[cfg(feature = "cuda")]
+mod row_tiling;
 #[cfg(feature = "cuda")]
 mod shaped_kernel_launch;
 #[cfg(feature = "cuda")]

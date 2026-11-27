@@ -7,11 +7,12 @@ use crate::buffer_requirement::BufferRequirement;
 use crate::constants::F32_AFFINE_ROWS_KERNEL;
 use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
 use crate::constants::LINEAR_ROWS_KERNEL;
-use crate::constants::LOGIT_ROWS_KERNEL;
+use crate::constants::PROJECTION_TILE;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::projection_kernel::ProjectionKernel;
+use crate::row_tiling::RowTiling;
 
 #[derive(Clone, Copy, Debug)]
 pub struct LinearRows<TCount = NonZeroU32> {
@@ -47,6 +48,29 @@ impl<TCount: CountExpression> LinearRows<TCount> {
 }
 
 impl LinearRows {
+    pub(crate) fn row_tiling(
+        &self,
+        ProjectionKernel {
+            input_element_bytes,
+            weight_element_bytes,
+            ..
+        }: ProjectionKernel,
+    ) -> RowTiling {
+        if PROJECTION_TILE.admits_vector_loads(
+            self.input_rows,
+            self.input_column_count,
+            input_element_bytes,
+        ) && PROJECTION_TILE.admits_vector_loads(
+            self.weight,
+            self.input_column_count,
+            weight_element_bytes,
+        ) {
+            RowTiling::Available
+        } else {
+            RowTiling::Unavailable
+        }
+    }
+
     pub(crate) fn validate_affine_rows(
         &self,
         fixed_shape: FixedLaunchShape,
@@ -68,23 +92,17 @@ impl LinearRows {
         self.validate_projection(LINEAR_ROWS_KERNEL, fixed_shape)
     }
 
-    pub(crate) fn validate_logit_rows(
-        &self,
-        fixed_shape: FixedLaunchShape,
-    ) -> Result<(), CudaKernelsError> {
-        self.validate_projection(LOGIT_ROWS_KERNEL, fixed_shape)
-    }
-
-    fn validate_projection(
+    pub(crate) fn validate_projection(
         &self,
         ProjectionKernel {
-            kernel,
+            rows_kernel,
             input_element_bytes,
             weight_element_bytes,
             output_element_bytes,
             input_rows_argument,
             weight_argument,
             output_rows_argument,
+            ..
         }: ProjectionKernel,
         fixed_shape: FixedLaunchShape,
     ) -> Result<(), CudaKernelsError> {
@@ -102,35 +120,37 @@ impl LinearRows {
             output_column_count.get(),
         ];
 
-        fixed_shape.ensure_projection_grid(kernel).and_then(|()| {
-            [
-                BufferRequirement {
-                    argument: input_rows_argument,
-                    allocation: input_rows,
-                    required_byte_count: checked_region_byte_count(
-                        &[row_count, input_column_count],
-                        input_element_bytes,
-                    ),
-                },
-                BufferRequirement {
-                    argument: weight_argument,
-                    allocation: weight,
-                    required_byte_count: checked_region_byte_count(
-                        &[output_column_count, input_column_count],
-                        weight_element_bytes,
-                    ),
-                },
-                BufferRequirement {
-                    argument: output_rows_argument,
-                    allocation: output_rows,
-                    required_byte_count: checked_region_byte_count(
-                        &[row_count, output_column_count],
-                        output_element_bytes,
-                    ),
-                },
-            ]
-            .into_iter()
-            .try_for_each(BufferRequirement::ensure_satisfied)
-        })
+        fixed_shape
+            .ensure_projection_grid(rows_kernel)
+            .and_then(|()| {
+                [
+                    BufferRequirement {
+                        argument: input_rows_argument,
+                        allocation: input_rows,
+                        required_byte_count: checked_region_byte_count(
+                            &[row_count, input_column_count],
+                            input_element_bytes,
+                        ),
+                    },
+                    BufferRequirement {
+                        argument: weight_argument,
+                        allocation: weight,
+                        required_byte_count: checked_region_byte_count(
+                            &[output_column_count, input_column_count],
+                            weight_element_bytes,
+                        ),
+                    },
+                    BufferRequirement {
+                        argument: output_rows_argument,
+                        allocation: output_rows,
+                        required_byte_count: checked_region_byte_count(
+                            &[row_count, output_column_count],
+                            output_element_bytes,
+                        ),
+                    },
+                ]
+                .into_iter()
+                .try_for_each(BufferRequirement::ensure_satisfied)
+            })
     }
 }

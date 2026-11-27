@@ -12,6 +12,9 @@ pub enum KernelBuildScriptError {
     #[error("the CUDA version of the kernels cannot be written for the library")]
     KernelsCudaToolkitVersionNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
+    #[error("the projection tile of the row-tile kernels cannot be written for the library")]
+    ProjectionTileNotWritten(#[source] std::io::Error),
+    #[cfg(target_os = "linux")]
     #[error("cargo did not set OUT_DIR for the build script")]
     OutDirNotSet,
 }

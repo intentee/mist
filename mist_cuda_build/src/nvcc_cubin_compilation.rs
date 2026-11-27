@@ -4,6 +4,7 @@ use std::process::Command;
 use crate::cuda_build_error::CudaBuildError;
 use crate::cuda_gpu_architecture::CudaGpuArchitecture;
 use crate::cuda_toolkit::CudaToolkit;
+use crate::nvcc_macro_definition::NvccMacroDefinition;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NvccCubinCompilation {
@@ -11,6 +12,7 @@ pub struct NvccCubinCompilation {
     pub cubin_path: PathBuf,
     pub gpu_architecture: CudaGpuArchitecture,
     pub cuda_toolkit: CudaToolkit,
+    pub macro_definitions: Vec<NvccMacroDefinition>,
 }
 
 impl NvccCubinCompilation {
@@ -34,6 +36,11 @@ impl NvccCubinCompilation {
                 "--define-macro=MIST_CUDA_TOOLKIT_MINOR={}",
                 self.cuda_toolkit.minor_version()
             ))
+            .args(
+                self.macro_definitions
+                    .iter()
+                    .map(NvccMacroDefinition::nvcc_argument),
+            )
             .args(["--Werror", "all-warnings", "--output-file"])
             .arg(&self.cubin_path)
             .arg(&self.source_path)

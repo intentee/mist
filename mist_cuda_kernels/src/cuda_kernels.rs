@@ -13,6 +13,7 @@ use crate::add_elements::AddElements;
 use crate::affine_rows::AffineRows;
 use crate::attend_heads::AttendHeads;
 use crate::causal_convolve_channels::CausalConvolveChannels;
+use crate::constants::LOGIT_ROWS_KERNEL;
 use crate::convolution_states::ConvolutionStates;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -31,6 +32,7 @@ use crate::layer_norm_rows::LayerNormRows;
 use crate::linear_rows::LinearRows;
 use crate::loaded_kernel::LoadedKernel;
 use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
+use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::rms_norm_rows::RmsNormRows;
 use crate::rotate_heads::RotateHeads;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
@@ -228,15 +230,22 @@ impl CudaKernels {
     ///
     /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its rows, weight or F32 logits, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn logit_rows(&self, logit_rows: LinearRows) -> Result<(), CudaKernelsError> {
-        let fixed_shape = FixedLaunchShape::projection(logit_rows.output_column_count);
+        let fixed_shape = FixedLaunchShape::projection(
+            logit_rows.output_column_count,
+            logit_rows.row_tiling(LOGIT_ROWS_KERNEL),
+        );
+        let planned = fixed_shape.planned_projection_launch(
+            logit_rows.row_count,
+            LOGIT_ROWS_KERNEL.rows_kernel,
+            LOGIT_ROWS_KERNEL.row_tiles_kernel,
+        );
 
-        logit_rows.validate_logit_rows(fixed_shape).and_then(|()| {
-            self.launch_logit_rows(
-                logit_rows,
-                fixed_shape.with_block_count_x(logit_rows.row_count.get()),
-            )
-            .and_then(|()| self.await_kernel(CudaKernel::LogitRows))
-        })
+        logit_rows
+            .validate_projection(LOGIT_ROWS_KERNEL, fixed_shape)
+            .and_then(|()| {
+                self.launch_projection(logit_rows, planned)
+                    .and_then(|()| self.await_kernel(planned.kernel))
+            })
     }
 
     /// # Errors
@@ -340,14 +349,9 @@ impl CudaKernels {
             element_count,
             output,
         }: AddElements,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
-        self.launch_element_pair(
-            CudaKernel::AddElements,
-            [left, right, output],
-            element_count,
-            shape,
-        )
+        self.launch_element_pair([left, right, output], element_count, planned)
     }
 
     pub(crate) fn launch_attend_heads(
@@ -374,7 +378,7 @@ impl CudaKernels {
             output,
             ..
         }: AttendHeads,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         let mut queries_pointer = queries.device_pointer;
         let mut key_cells_pointer = key_cells.device_pointer;
@@ -390,8 +394,7 @@ impl CudaKernels {
         let mut output_pointer = output.device_pointer;
 
         self.launch(
-            CudaKernel::AttendHeads,
-            shape,
+            planned,
             &mut [
                 (&raw mut queries_pointer).cast(),
                 (&raw mut key_cells_pointer).cast(),
@@ -431,7 +434,7 @@ impl CudaKernels {
                 },
             outputs,
         }: CausalConvolveChannels,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         let [token_count, state_slot_count, channel_count, kernel_size] = [
             token_count.get(),
@@ -464,8 +467,7 @@ impl CudaKernels {
         let [states_pointer, outputs_pointer] = &mut output_pointers;
 
         self.launch(
-            CudaKernel::CausalConvolveChannels,
-            shape,
+            planned,
             &mut [
                 ptr::from_mut(inputs_pointer).cast(),
                 ptr::from_mut(channel_kernels_pointer).cast(),
@@ -489,31 +491,32 @@ impl CudaKernels {
                 LinearRows {
                     input_rows,
                     weight,
+                    row_count,
                     input_column_count,
                     output_column_count,
                     output_rows,
-                    ..
                 },
             bias,
         }: AffineRows,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         let mut input_rows_pointer = input_rows.device_pointer;
         let mut weight_pointer = weight.device_pointer;
         let mut bias_pointer = bias.device_pointer;
         let mut input_column_count_argument = input_column_count.get();
         let mut output_column_count_argument = output_column_count.get();
+        let mut row_count_argument = row_count.get();
         let mut output_rows_pointer = output_rows.device_pointer;
 
         self.launch(
-            CudaKernel::F32AffineRows,
-            shape,
+            planned,
             &mut [
                 (&raw mut input_rows_pointer).cast(),
                 (&raw mut weight_pointer).cast(),
                 (&raw mut bias_pointer).cast(),
                 (&raw mut input_column_count_argument).cast(),
                 (&raw mut output_column_count_argument).cast(),
+                (&raw mut row_count_argument).cast(),
                 (&raw mut output_rows_pointer).cast(),
             ],
         )
@@ -522,17 +525,17 @@ impl CudaKernels {
     pub(crate) fn launch_f32_layer_norm_rows(
         &self,
         f32_layer_norm_rows: LayerNormRows,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
-        self.launch_layer_norm(CudaKernel::F32LayerNormRows, f32_layer_norm_rows, shape)
+        self.launch_layer_norm(f32_layer_norm_rows, planned)
     }
 
     pub(crate) fn launch_f32_weight_logit_rows(
         &self,
         f32_weight_logit_rows: LinearRows,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
-        self.launch_projection(CudaKernel::F32WeightLogitRows, f32_weight_logit_rows, shape)
+        self.launch_projection(f32_weight_logit_rows, planned)
     }
 
     pub(crate) fn launch_gated_delta_rule_heads(
@@ -565,7 +568,7 @@ impl CudaKernels {
                 },
             outputs,
         }: GatedDeltaRuleHeads,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         let mut pointers = [
             queries.device_pointer,
@@ -607,8 +610,7 @@ impl CudaKernels {
         let [states_pointer, outputs_pointer] = &mut output_pointers;
 
         self.launch(
-            CudaKernel::GatedDeltaRuleHeads,
-            shape,
+            planned,
             &mut [
                 ptr::from_mut(queries_pointer).cast(),
                 ptr::from_mut(keys_pointer).cast(),
@@ -641,7 +643,7 @@ impl CudaKernels {
             output_rows,
             ..
         }: GatedRmsNormRows,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         let column_count = column_count.get();
         let mut input_rows_pointer = input_rows.device_pointer;
@@ -652,8 +654,7 @@ impl CudaKernels {
         let mut output_rows_pointer = output_rows.device_pointer;
 
         self.launch(
-            CudaKernel::GatedRmsNormRows,
-            shape,
+            planned,
             &mut [
                 (&raw mut input_rows_pointer).cast(),
                 (&raw mut gate_rows_pointer).cast(),
@@ -668,25 +669,17 @@ impl CudaKernels {
     pub(crate) fn launch_gather_embedding_rows(
         &self,
         gather_embedding_rows: GatherEmbeddingRows,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
-        self.launch_gather(
-            CudaKernel::GatherEmbeddingRows,
-            gather_embedding_rows,
-            shape,
-        )
+        self.launch_gather(gather_embedding_rows, planned)
     }
 
     pub(crate) fn launch_gather_f32_embedding_rows(
         &self,
         gather_f32_embedding_rows: GatherEmbeddingRows,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
-        self.launch_gather(
-            CudaKernel::GatherF32EmbeddingRows,
-            gather_f32_embedding_rows,
-            shape,
-        )
+        self.launch_gather(gather_f32_embedding_rows, planned)
     }
 
     /// # Errors
@@ -695,50 +688,54 @@ impl CudaKernels {
     pub(crate) fn launch_kernel(
         &self,
         launch: KernelLaunch,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         match launch {
-            KernelLaunch::AddElements(arguments) => self.launch_add_elements(arguments, shape),
-            KernelLaunch::AttendHeads(arguments) => self.launch_attend_heads(arguments, shape),
+            KernelLaunch::AddElements(arguments) => self.launch_add_elements(arguments, planned),
+            KernelLaunch::AttendHeads(arguments) => self.launch_attend_heads(arguments, planned),
             KernelLaunch::CausalConvolveChannels(arguments) => {
-                self.launch_causal_convolve_channels(arguments, shape)
+                self.launch_causal_convolve_channels(arguments, planned)
             }
-            KernelLaunch::F32AffineRows(arguments) => self.launch_f32_affine_rows(arguments, shape),
+            KernelLaunch::F32AffineRows(arguments) => {
+                self.launch_f32_affine_rows(arguments, planned)
+            }
             KernelLaunch::F32LayerNormRows(arguments) => {
-                self.launch_f32_layer_norm_rows(arguments, shape)
+                self.launch_f32_layer_norm_rows(arguments, planned)
             }
             KernelLaunch::F32WeightLogitRows(arguments) => {
-                self.launch_f32_weight_logit_rows(arguments, shape)
+                self.launch_f32_weight_logit_rows(arguments, planned)
             }
             KernelLaunch::GatedDeltaRuleHeads(arguments) => {
-                self.launch_gated_delta_rule_heads(arguments, shape)
+                self.launch_gated_delta_rule_heads(arguments, planned)
             }
             KernelLaunch::GatedRmsNormRows(arguments) => {
-                self.launch_gated_rms_norm_rows(arguments, shape)
+                self.launch_gated_rms_norm_rows(arguments, planned)
             }
             KernelLaunch::GatherEmbeddingRows(arguments) => {
-                self.launch_gather_embedding_rows(arguments, shape)
+                self.launch_gather_embedding_rows(arguments, planned)
             }
             KernelLaunch::GatherF32EmbeddingRows(arguments) => {
-                self.launch_gather_f32_embedding_rows(arguments, shape)
+                self.launch_gather_f32_embedding_rows(arguments, planned)
             }
             KernelLaunch::L2NormalizeRows(arguments) => {
-                self.launch_l2_normalize_rows(arguments, shape)
+                self.launch_l2_normalize_rows(arguments, planned)
             }
-            KernelLaunch::LayerNormRows(arguments) => self.launch_layer_norm_rows(arguments, shape),
-            KernelLaunch::LinearRows(arguments) => self.launch_linear_rows(arguments, shape),
+            KernelLaunch::LayerNormRows(arguments) => {
+                self.launch_layer_norm_rows(arguments, planned)
+            }
+            KernelLaunch::LinearRows(arguments) => self.launch_linear_rows(arguments, planned),
             KernelLaunch::LowRankUpdatedLinearRows(arguments) => {
-                self.launch_low_rank_updated_linear_rows(arguments, shape)
+                self.launch_low_rank_updated_linear_rows(arguments, planned)
             }
-            KernelLaunch::RmsNormRows(arguments) => self.launch_rms_norm_rows(arguments, shape),
-            KernelLaunch::RotateHeads(arguments) => self.launch_rotate_heads(arguments, shape),
+            KernelLaunch::RmsNormRows(arguments) => self.launch_rms_norm_rows(arguments, planned),
+            KernelLaunch::RotateHeads(arguments) => self.launch_rotate_heads(arguments, planned),
             KernelLaunch::SigmoidGateElements(arguments) => {
-                self.launch_sigmoid_gate_elements(arguments, shape)
+                self.launch_sigmoid_gate_elements(arguments, planned)
             }
             KernelLaunch::SwigluElements(arguments) => {
-                self.launch_swiglu_elements(arguments, shape)
+                self.launch_swiglu_elements(arguments, planned)
             }
-            KernelLaunch::WriteKvCells(arguments) => self.launch_write_kv_cells(arguments, shape),
+            KernelLaunch::WriteKvCells(arguments) => self.launch_write_kv_cells(arguments, planned),
         }
     }
 
@@ -752,7 +749,7 @@ impl CudaKernels {
             output_rows,
             ..
         }: L2NormalizeRows,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         let column_count = column_count.get();
         let mut input_rows_pointer = input_rows.device_pointer;
@@ -762,8 +759,7 @@ impl CudaKernels {
         let mut output_rows_pointer = output_rows.device_pointer;
 
         self.launch(
-            CudaKernel::L2NormalizeRows,
-            shape,
+            planned,
             &mut [
                 (&raw mut input_rows_pointer).cast(),
                 (&raw mut epsilon_argument).cast(),
@@ -777,25 +773,17 @@ impl CudaKernels {
     pub(crate) fn launch_layer_norm_rows(
         &self,
         layer_norm_rows: LayerNormRows,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
-        self.launch_layer_norm(CudaKernel::LayerNormRows, layer_norm_rows, shape)
+        self.launch_layer_norm(layer_norm_rows, planned)
     }
 
     pub(crate) fn launch_linear_rows(
         &self,
         linear_rows: LinearRows,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
-        self.launch_projection(CudaKernel::LinearRows, linear_rows, shape)
-    }
-
-    pub(crate) fn launch_logit_rows(
-        &self,
-        logit_rows: LinearRows,
-        shape: LaunchShape,
-    ) -> Result<(), CudaKernelsError> {
-        self.launch_projection(CudaKernel::LogitRows, logit_rows, shape)
+        self.launch_projection(linear_rows, planned)
     }
 
     pub(crate) fn launch_low_rank_updated_linear_rows(
@@ -805,19 +793,18 @@ impl CudaKernels {
                 LinearRows {
                     input_rows,
                     weight,
+                    row_count,
                     input_column_count,
                     output_column_count,
                     output_rows,
-                    ..
                 },
             low_rank_rows,
             up_weight,
             rank,
             scale,
         }: LowRankUpdatedLinearRows,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
-        let kernel = CudaKernel::LowRankUpdatedLinearRows;
         let mut input_rows_pointer = input_rows.device_pointer;
         let mut weight_pointer = weight.device_pointer;
         let mut low_rank_rows_pointer = low_rank_rows.device_pointer;
@@ -826,11 +813,11 @@ impl CudaKernels {
         let mut input_column_count_argument = input_column_count.get();
         let mut output_column_count_argument = output_column_count.get();
         let mut rank_argument = rank.get();
+        let mut row_count_argument = row_count.get();
         let mut output_rows_pointer = output_rows.device_pointer;
 
         self.launch(
-            kernel,
-            shape,
+            planned,
             &mut [
                 (&raw mut input_rows_pointer).cast(),
                 (&raw mut weight_pointer).cast(),
@@ -840,6 +827,39 @@ impl CudaKernels {
                 (&raw mut input_column_count_argument).cast(),
                 (&raw mut output_column_count_argument).cast(),
                 (&raw mut rank_argument).cast(),
+                (&raw mut row_count_argument).cast(),
+                (&raw mut output_rows_pointer).cast(),
+            ],
+        )
+    }
+
+    pub(crate) fn launch_projection(
+        &self,
+        LinearRows {
+            input_rows,
+            weight,
+            row_count,
+            input_column_count,
+            output_column_count,
+            output_rows,
+        }: LinearRows,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let mut input_rows_pointer = input_rows.device_pointer;
+        let mut weight_pointer = weight.device_pointer;
+        let mut input_column_count_argument = input_column_count.get();
+        let mut output_column_count_argument = output_column_count.get();
+        let mut row_count_argument = row_count.get();
+        let mut output_rows_pointer = output_rows.device_pointer;
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut input_rows_pointer).cast(),
+                (&raw mut weight_pointer).cast(),
+                (&raw mut input_column_count_argument).cast(),
+                (&raw mut output_column_count_argument).cast(),
+                (&raw mut row_count_argument).cast(),
                 (&raw mut output_rows_pointer).cast(),
             ],
         )
@@ -855,7 +875,7 @@ impl CudaKernels {
             output_rows,
             ..
         }: RmsNormRows,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         let mut input_rows_pointer = input_rows.device_pointer;
         let mut scale_pointer = scale.device_pointer;
@@ -864,8 +884,7 @@ impl CudaKernels {
         let mut output_rows_pointer = output_rows.device_pointer;
 
         self.launch(
-            CudaKernel::RmsNormRows,
-            shape,
+            planned,
             &mut [
                 (&raw mut input_rows_pointer).cast(),
                 (&raw mut scale_pointer).cast(),
@@ -886,7 +905,7 @@ impl CudaKernels {
             rotated_pair_count,
             ..
         }: RotateHeads,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         let head_column_count = head_column_count.get();
         let rotated_pair_count = rotated_pair_count.get();
@@ -897,8 +916,7 @@ impl CudaKernels {
         let mut rotated_pair_count_argument = rotated_pair_count;
 
         self.launch(
-            CudaKernel::RotateHeads,
-            shape,
+            planned,
             &mut [
                 (&raw mut heads_pointer).cast(),
                 (&raw mut positions_pointer).cast(),
@@ -917,14 +935,9 @@ impl CudaKernels {
             element_count,
             output,
         }: SigmoidGateElements,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
-        self.launch_element_pair(
-            CudaKernel::SigmoidGateElements,
-            [values, gates, output],
-            element_count,
-            shape,
-        )
+        self.launch_element_pair([values, gates, output], element_count, planned)
     }
 
     pub(crate) fn launch_swiglu_elements(
@@ -935,14 +948,9 @@ impl CudaKernels {
             element_count,
             output,
         }: SwigluElements,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
-        self.launch_element_pair(
-            CudaKernel::SwigluElements,
-            [gate, up, output],
-            element_count,
-            shape,
-        )
+        self.launch_element_pair([gate, up, output], element_count, planned)
     }
 
     pub(crate) fn launch_write_kv_cells(
@@ -967,7 +975,7 @@ impl CudaKernels {
                 },
             ..
         }: WriteKvCells,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         let mut new_keys_pointer = new_keys.device_pointer;
         let mut new_values_pointer = new_values.device_pointer;
@@ -981,8 +989,7 @@ impl CudaKernels {
         let mut value_cells_pointer = value_cells.device_pointer;
 
         self.launch(
-            CudaKernel::WriteKvCells,
-            shape,
+            planned,
             &mut [
                 (&raw mut new_keys_pointer).cast(),
                 (&raw mut new_values_pointer).cast(),
@@ -1000,12 +1007,15 @@ impl CudaKernels {
 
     fn launch(
         &self,
-        kernel: CudaKernel,
-        LaunchShape {
-            block_count_x,
-            block_count_y,
-            threads_per_block,
-        }: LaunchShape,
+        PlannedKernelLaunch {
+            kernel,
+            shape:
+                LaunchShape {
+                    block_count_x,
+                    block_count_y,
+                    threads_per_block,
+                },
+        }: PlannedKernelLaunch,
         kernel_parameters: &mut [*mut c_void],
     ) -> Result<(), CudaKernelsError> {
         self.loaded_kernels
@@ -1044,10 +1054,9 @@ impl CudaKernels {
 
     fn launch_element_pair(
         &self,
-        kernel: CudaKernel,
         [first, second, output]: [CudaDeviceRegion; 3],
         element_count: NonZeroU32,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         let element_count = element_count.get();
         let mut first_pointer = first.device_pointer;
@@ -1056,8 +1065,7 @@ impl CudaKernels {
         let mut output_pointer = output.device_pointer;
 
         self.launch(
-            kernel,
-            shape,
+            planned,
             &mut [
                 (&raw mut first_pointer).cast(),
                 (&raw mut second_pointer).cast(),
@@ -1069,7 +1077,6 @@ impl CudaKernels {
 
     fn launch_gather(
         &self,
-        kernel: CudaKernel,
         GatherEmbeddingRows {
             embedding_rows,
             embedding_row_count,
@@ -1078,7 +1085,7 @@ impl CudaKernels {
             gathered_rows,
             ..
         }: GatherEmbeddingRows,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         let mut embedding_rows_pointer = embedding_rows.device_pointer;
         let mut embedding_row_count = embedding_row_count.get();
@@ -1087,8 +1094,7 @@ impl CudaKernels {
         let mut gathered_rows_pointer = gathered_rows.device_pointer;
 
         self.launch(
-            kernel,
-            shape,
+            planned,
             &mut [
                 (&raw mut embedding_rows_pointer).cast(),
                 (&raw mut embedding_row_count).cast(),
@@ -1101,7 +1107,6 @@ impl CudaKernels {
 
     fn launch_layer_norm(
         &self,
-        kernel: CudaKernel,
         LayerNormRows {
             input_rows,
             weight,
@@ -1111,7 +1116,7 @@ impl CudaKernels {
             output_rows,
             ..
         }: LayerNormRows,
-        shape: LaunchShape,
+        planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         let mut input_rows_pointer = input_rows.device_pointer;
         let mut weight_pointer = weight.device_pointer;
@@ -1121,46 +1126,13 @@ impl CudaKernels {
         let mut output_rows_pointer = output_rows.device_pointer;
 
         self.launch(
-            kernel,
-            shape,
+            planned,
             &mut [
                 (&raw mut input_rows_pointer).cast(),
                 (&raw mut weight_pointer).cast(),
                 (&raw mut bias_pointer).cast(),
                 (&raw mut epsilon).cast(),
                 (&raw mut column_count).cast(),
-                (&raw mut output_rows_pointer).cast(),
-            ],
-        )
-    }
-
-    fn launch_projection(
-        &self,
-        kernel: CudaKernel,
-        LinearRows {
-            input_rows,
-            weight,
-            input_column_count,
-            output_column_count,
-            output_rows,
-            ..
-        }: LinearRows,
-        shape: LaunchShape,
-    ) -> Result<(), CudaKernelsError> {
-        let mut input_rows_pointer = input_rows.device_pointer;
-        let mut weight_pointer = weight.device_pointer;
-        let mut input_column_count_argument = input_column_count.get();
-        let mut output_column_count_argument = output_column_count.get();
-        let mut output_rows_pointer = output_rows.device_pointer;
-
-        self.launch(
-            kernel,
-            shape,
-            &mut [
-                (&raw mut input_rows_pointer).cast(),
-                (&raw mut weight_pointer).cast(),
-                (&raw mut input_column_count_argument).cast(),
-                (&raw mut output_column_count_argument).cast(),
                 (&raw mut output_rows_pointer).cast(),
             ],
         )
@@ -1220,15 +1192,11 @@ impl CudaKernels {
 
     fn validated_launch(&self, launch: KernelLaunch) -> Result<(), CudaKernelsError> {
         let fixed_shape = launch.fixed_launch_shape();
+        let planned = launch.planned_launch(fixed_shape);
 
         launch
             .validate(fixed_shape)
-            .and_then(|()| {
-                self.launch_kernel(
-                    launch,
-                    fixed_shape.with_block_count_x(launch.block_count_x()),
-                )
-            })
-            .and_then(|()| self.await_kernel(launch.cuda_kernel()))
+            .and_then(|()| self.launch_kernel(launch, planned))
+            .and_then(|()| self.await_kernel(planned.kernel))
     }
 }

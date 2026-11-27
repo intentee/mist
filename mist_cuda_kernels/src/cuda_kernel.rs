@@ -5,8 +5,10 @@ pub enum CudaKernel {
     AddElements,
     AttendHeads,
     CausalConvolveChannels,
+    F32AffineRowTiles,
     F32AffineRows,
     F32LayerNormRows,
+    F32WeightLogitRowTiles,
     F32WeightLogitRows,
     GatedDeltaRuleHeads,
     GatedRmsNormRows,
@@ -14,8 +16,11 @@ pub enum CudaKernel {
     GatherF32EmbeddingRows,
     L2NormalizeRows,
     LayerNormRows,
+    LinearRowTiles,
     LinearRows,
+    LogitRowTiles,
     LogitRows,
+    LowRankUpdatedLinearRowTiles,
     LowRankUpdatedLinearRows,
     RmsNormRows,
     RotateHeads,
@@ -26,13 +31,15 @@ pub enum CudaKernel {
 
 impl CudaKernel {
     #[must_use]
-    pub const fn all() -> [Self; 20] {
+    pub const fn all() -> [Self; 25] {
         [
             Self::AddElements,
             Self::AttendHeads,
             Self::CausalConvolveChannels,
+            Self::F32AffineRowTiles,
             Self::F32AffineRows,
             Self::F32LayerNormRows,
+            Self::F32WeightLogitRowTiles,
             Self::F32WeightLogitRows,
             Self::GatedDeltaRuleHeads,
             Self::GatedRmsNormRows,
@@ -40,8 +47,11 @@ impl CudaKernel {
             Self::GatherF32EmbeddingRows,
             Self::L2NormalizeRows,
             Self::LayerNormRows,
+            Self::LinearRowTiles,
             Self::LinearRows,
+            Self::LogitRowTiles,
             Self::LogitRows,
+            Self::LowRankUpdatedLinearRowTiles,
             Self::LowRankUpdatedLinearRows,
             Self::RmsNormRows,
             Self::RotateHeads,
@@ -59,12 +69,19 @@ impl CudaKernel {
             Self::CausalConvolveChannels => {
                 include_bytes!(concat!(env!("OUT_DIR"), "/causal_convolve_channels.cubin"))
             }
+            Self::F32AffineRowTiles => {
+                include_bytes!(concat!(env!("OUT_DIR"), "/f32_affine_row_tiles.cubin"))
+            }
             Self::F32AffineRows => {
                 include_bytes!(concat!(env!("OUT_DIR"), "/f32_affine_rows.cubin"))
             }
             Self::F32LayerNormRows => {
                 include_bytes!(concat!(env!("OUT_DIR"), "/f32_layer_norm_rows.cubin"))
             }
+            Self::F32WeightLogitRowTiles => include_bytes!(concat!(
+                env!("OUT_DIR"),
+                "/f32_weight_logit_row_tiles.cubin"
+            )),
             Self::F32WeightLogitRows => {
                 include_bytes!(concat!(env!("OUT_DIR"), "/f32_weight_logit_rows.cubin"))
             }
@@ -86,8 +103,18 @@ impl CudaKernel {
             Self::LayerNormRows => {
                 include_bytes!(concat!(env!("OUT_DIR"), "/layer_norm_rows.cubin"))
             }
+            Self::LinearRowTiles => {
+                include_bytes!(concat!(env!("OUT_DIR"), "/linear_row_tiles.cubin"))
+            }
             Self::LinearRows => include_bytes!(concat!(env!("OUT_DIR"), "/linear_rows.cubin")),
+            Self::LogitRowTiles => {
+                include_bytes!(concat!(env!("OUT_DIR"), "/logit_row_tiles.cubin"))
+            }
             Self::LogitRows => include_bytes!(concat!(env!("OUT_DIR"), "/logit_rows.cubin")),
+            Self::LowRankUpdatedLinearRowTiles => include_bytes!(concat!(
+                env!("OUT_DIR"),
+                "/low_rank_updated_linear_row_tiles.cubin"
+            )),
             Self::LowRankUpdatedLinearRows => include_bytes!(concat!(
                 env!("OUT_DIR"),
                 "/low_rank_updated_linear_rows.cubin"
@@ -100,9 +127,7 @@ impl CudaKernel {
             Self::SwigluElements => {
                 include_bytes!(concat!(env!("OUT_DIR"), "/swiglu_elements.cubin"))
             }
-            Self::WriteKvCells => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/write_kv_cells.cubin"))
-            }
+            Self::WriteKvCells => include_bytes!(concat!(env!("OUT_DIR"), "/write_kv_cells.cubin")),
         }
     }
 
@@ -112,8 +137,10 @@ impl CudaKernel {
             Self::AddElements => c"add_elements",
             Self::AttendHeads => c"attend_heads",
             Self::CausalConvolveChannels => c"causal_convolve_channels",
+            Self::F32AffineRowTiles => c"f32_affine_row_tiles",
             Self::F32AffineRows => c"f32_affine_rows",
             Self::F32LayerNormRows => c"f32_layer_norm_rows",
+            Self::F32WeightLogitRowTiles => c"f32_weight_logit_row_tiles",
             Self::F32WeightLogitRows => c"f32_weight_logit_rows",
             Self::GatedDeltaRuleHeads => c"gated_delta_rule_heads",
             Self::GatedRmsNormRows => c"gated_rms_norm_rows",
@@ -121,8 +148,11 @@ impl CudaKernel {
             Self::GatherF32EmbeddingRows => c"gather_f32_embedding_rows",
             Self::L2NormalizeRows => c"l2_normalize_rows",
             Self::LayerNormRows => c"layer_norm_rows",
+            Self::LinearRowTiles => c"linear_row_tiles",
             Self::LinearRows => c"linear_rows",
+            Self::LogitRowTiles => c"logit_row_tiles",
             Self::LogitRows => c"logit_rows",
+            Self::LowRankUpdatedLinearRowTiles => c"low_rank_updated_linear_row_tiles",
             Self::LowRankUpdatedLinearRows => c"low_rank_updated_linear_rows",
             Self::RmsNormRows => c"rms_norm_rows",
             Self::RotateHeads => c"rotate_heads",
@@ -138,23 +168,28 @@ impl CudaKernel {
             Self::AddElements => 0,
             Self::AttendHeads => 1,
             Self::CausalConvolveChannels => 2,
-            Self::F32AffineRows => 3,
-            Self::F32LayerNormRows => 4,
-            Self::F32WeightLogitRows => 5,
-            Self::GatedDeltaRuleHeads => 6,
-            Self::GatedRmsNormRows => 7,
-            Self::GatherEmbeddingRows => 8,
-            Self::GatherF32EmbeddingRows => 9,
-            Self::L2NormalizeRows => 10,
-            Self::LayerNormRows => 11,
-            Self::LinearRows => 12,
-            Self::LogitRows => 13,
-            Self::LowRankUpdatedLinearRows => 14,
-            Self::RmsNormRows => 15,
-            Self::RotateHeads => 16,
-            Self::SigmoidGateElements => 17,
-            Self::SwigluElements => 18,
-            Self::WriteKvCells => 19,
+            Self::F32AffineRowTiles => 3,
+            Self::F32AffineRows => 4,
+            Self::F32LayerNormRows => 5,
+            Self::F32WeightLogitRowTiles => 6,
+            Self::F32WeightLogitRows => 7,
+            Self::GatedDeltaRuleHeads => 8,
+            Self::GatedRmsNormRows => 9,
+            Self::GatherEmbeddingRows => 10,
+            Self::GatherF32EmbeddingRows => 11,
+            Self::L2NormalizeRows => 12,
+            Self::LayerNormRows => 13,
+            Self::LinearRowTiles => 14,
+            Self::LinearRows => 15,
+            Self::LogitRowTiles => 16,
+            Self::LogitRows => 17,
+            Self::LowRankUpdatedLinearRowTiles => 18,
+            Self::LowRankUpdatedLinearRows => 19,
+            Self::RmsNormRows => 20,
+            Self::RotateHeads => 21,
+            Self::SigmoidGateElements => 22,
+            Self::SwigluElements => 23,
+            Self::WriteKvCells => 24,
         }
     }
 }

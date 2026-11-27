@@ -22,6 +22,68 @@ pub struct LinearRowsCase {
 impl LinearRowsCase {
     /// # Errors
     ///
+    /// Returns the [`CudaKernelsTestsError`] of a generated value that does not fit `u16`.
+    pub fn spanning_row_tiles(
+        input_dtype: &'static dyn Dtype,
+        weight_dtype: &'static dyn Dtype,
+    ) -> Result<Self, CudaKernelsTestsError> {
+        let row_count = NonZeroU32::MIN.saturating_add(19);
+        let input_column_count = NonZeroU32::MIN.saturating_add(1511);
+        let output_column_count = NonZeroU32::MIN.saturating_add(1099);
+        let values_of =
+            |count: NonZeroU32, multiplier: u32, modulus: NonZeroU32, scale: f32, offset: f32| {
+                (0..count.get().saturating_mul(input_column_count.get()))
+                    .map(|index| {
+                        u16::try_from(index.wrapping_mul(multiplier) % modulus)
+                            .map(|value| f32::from(value) / scale - offset)
+                            .map_err(CudaKernelsTestsError::CaseElementResidueExceedsU16)
+                    })
+                    .collect::<Result<Vec<f32>, CudaKernelsTestsError>>()
+            };
+
+        Ok(Self {
+            input_rows: values_of(
+                row_count,
+                7919,
+                NonZeroU32::MIN.saturating_add(2000),
+                1000.0,
+                1.0,
+            )?,
+            input_dtype,
+            weight: values_of(
+                output_column_count,
+                104_729,
+                NonZeroU32::MIN.saturating_add(2002),
+                2000.0,
+                0.5,
+            )?,
+            weight_dtype,
+            row_count,
+            input_column_count,
+            output_column_count,
+        })
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of an input width that does not fit `usize`.
+    pub fn each_row_alone(&self) -> Result<Vec<Self>, CudaKernelsTestsError> {
+        usize::try_from(self.input_column_count.get())
+            .map_err(CudaKernelsTestsError::DimensionExceedsUsize)
+            .map(|input_column_count| {
+                self.input_rows
+                    .chunks(input_column_count)
+                    .map(|input_row| Self {
+                        input_rows: input_row.to_vec(),
+                        row_count: NonZeroU32::MIN,
+                        ..self.clone()
+                    })
+                    .collect()
+            })
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`CudaKernelsTestsError`] of an output size that overflows or does not fit `usize`, of device memory that cannot be allocated, written or read, or of a kernel that does not run.
     pub fn kernel_output_rows(
         &self,

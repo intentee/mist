@@ -11,6 +11,7 @@ extern "C" __global__ void f32_weight_logit_rows(
     const float* const weight,
     const std::uint32_t input_column_count,
     const std::uint32_t output_column_count,
+    const std::uint32_t row_count,
     float* const output_rows)
 {
     const std::uint32_t output_column = mist::warp_output_column();
@@ -19,13 +20,15 @@ extern "C" __global__ void f32_weight_logit_rows(
         return;
     }
 
-    const float sum = mist::linear_dot(
-        input_rows + static_cast<std::uint64_t>(blockIdx.x) * input_column_count,
-        weight + static_cast<std::uint64_t>(output_column) * input_column_count,
-        input_column_count);
+    for (std::uint32_t row = blockIdx.x; row < row_count; row += gridDim.x) {
+        const float sum = mist::linear_dot(
+            input_rows + static_cast<std::uint64_t>(row) * input_column_count,
+            weight + static_cast<std::uint64_t>(output_column) * input_column_count,
+            input_column_count);
 
-    if (mist::first_lane_of_warp()) {
-        output_rows[static_cast<std::uint64_t>(blockIdx.x) * output_column_count + output_column] =
-            sum;
+        if (mist::first_lane_of_warp()) {
+            output_rows[static_cast<std::uint64_t>(row) * output_column_count + output_column] =
+                sum;
+        }
     }
 }

@@ -6,15 +6,24 @@ use std::fs;
 use mist_cuda_build::cuda_gpu_architecture::CudaGpuArchitecture;
 use mist_cuda_build::cuda_toolkit::CudaToolkit;
 use mist_cuda_build::nvcc_cubin_compilation::NvccCubinCompilation;
+use mist_cuda_build::nvcc_macro_definition::NvccMacroDefinition;
 
 use crate::kernel_build_script_error::KernelBuildScriptError;
 
-const KERNEL_NAMES: [&str; 20] = [
+const PROJECTION_TILE_ROWS: u32 = 8;
+const PROJECTION_TILE_WARPS: u32 = 4;
+const PROJECTION_TILE_COLUMNS_PER_WARP: u32 = 8;
+const PROJECTION_TILE_CHUNK_INPUT_COLUMNS: u32 = 256;
+const PROJECTION_TILE_VECTOR_LOAD_BYTES: u32 = 16;
+
+const KERNEL_NAMES: [&str; 25] = [
     "add_elements",
     "attend_heads",
     "causal_convolve_channels",
+    "f32_affine_row_tiles",
     "f32_affine_rows",
     "f32_layer_norm_rows",
+    "f32_weight_logit_row_tiles",
     "f32_weight_logit_rows",
     "gated_delta_rule_heads",
     "gated_rms_norm_rows",
@@ -22,8 +31,11 @@ const KERNEL_NAMES: [&str; 20] = [
     "gather_f32_embedding_rows",
     "l2_normalize_rows",
     "layer_norm_rows",
+    "linear_row_tiles",
     "linear_rows",
+    "logit_row_tiles",
     "logit_rows",
+    "low_rank_updated_linear_row_tiles",
     "low_rank_updated_linear_rows",
     "rms_norm_rows",
     "rotate_heads",
@@ -56,6 +68,7 @@ impl KernelCubins {
                     cubin_path: self.out_dir.join(format!("{kernel_name}.cubin")),
                     gpu_architecture: CudaGpuArchitecture::Sm120,
                     cuda_toolkit,
+                    macro_definitions: Self::projection_tile_macro_definitions(),
                 }
                 .compile()
             })
@@ -71,5 +84,39 @@ impl KernelCubins {
                 )
                 .map_err(KernelBuildScriptError::KernelsCudaToolkitVersionNotWritten)
             })
+            .and_then(|()| {
+                fs::write(
+                    self.out_dir.join("projection_tile.rs"),
+                    format!(
+                        "ProjectionTile {{ rows: {PROJECTION_TILE_ROWS}, warps: {PROJECTION_TILE_WARPS}, columns_per_warp: {PROJECTION_TILE_COLUMNS_PER_WARP}, vector_load_bytes: {PROJECTION_TILE_VECTOR_LOAD_BYTES} }}"
+                    ),
+                )
+                .map_err(KernelBuildScriptError::ProjectionTileNotWritten)
+            })
+    }
+
+    fn projection_tile_macro_definitions() -> Vec<NvccMacroDefinition> {
+        vec![
+            NvccMacroDefinition {
+                name: "MIST_PROJECTION_TILE_ROWS".to_owned(),
+                value: PROJECTION_TILE_ROWS,
+            },
+            NvccMacroDefinition {
+                name: "MIST_PROJECTION_TILE_WARPS".to_owned(),
+                value: PROJECTION_TILE_WARPS,
+            },
+            NvccMacroDefinition {
+                name: "MIST_PROJECTION_TILE_COLUMNS_PER_WARP".to_owned(),
+                value: PROJECTION_TILE_COLUMNS_PER_WARP,
+            },
+            NvccMacroDefinition {
+                name: "MIST_PROJECTION_TILE_CHUNK_INPUT_COLUMNS".to_owned(),
+                value: PROJECTION_TILE_CHUNK_INPUT_COLUMNS,
+            },
+            NvccMacroDefinition {
+                name: "MIST_PROJECTION_TILE_VECTOR_LOAD_BYTES".to_owned(),
+                value: PROJECTION_TILE_VECTOR_LOAD_BYTES,
+            },
+        ]
     }
 }

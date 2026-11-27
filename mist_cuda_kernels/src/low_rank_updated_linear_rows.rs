@@ -4,12 +4,15 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
+use crate::constants::LINEAR_ROWS_KERNEL;
+use crate::constants::PROJECTION_TILE;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::linear_rows::LinearRows;
+use crate::row_tiling::RowTiling;
 
 #[derive(Clone, Copy, Debug)]
 pub struct LowRankUpdatedLinearRows<TCount = NonZeroU32> {
@@ -42,6 +45,26 @@ impl<TCount: CountExpression> LowRankUpdatedLinearRows<TCount> {
 }
 
 impl LowRankUpdatedLinearRows {
+    pub(crate) fn row_tiling(&self) -> RowTiling {
+        let &Self {
+            linear_rows,
+            low_rank_rows,
+            up_weight,
+            rank,
+            ..
+        } = self;
+
+        match linear_rows.row_tiling(LINEAR_ROWS_KERNEL) {
+            RowTiling::Available
+                if PROJECTION_TILE.admits_vector_loads(low_rank_rows, rank, size_of::<f32>())
+                    && PROJECTION_TILE.admits_vector_loads(up_weight, rank, size_of::<f32>()) =>
+            {
+                RowTiling::Available
+            }
+            RowTiling::Available | RowTiling::Unavailable => RowTiling::Unavailable,
+        }
+    }
+
     pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
         let &Self {
             linear_rows:

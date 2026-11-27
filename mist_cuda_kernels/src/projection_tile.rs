@@ -1,0 +1,32 @@
+use std::ffi::c_uint;
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ProjectionTile {
+    pub rows: c_uint,
+    pub warps: c_uint,
+    pub columns_per_warp: c_uint,
+    pub vector_load_bytes: u16,
+}
+
+impl ProjectionTile {
+    pub(crate) fn admits_vector_loads(
+        self,
+        CudaDeviceRegion { device_pointer, .. }: CudaDeviceRegion,
+        row_element_count: NonZeroU32,
+        element_byte_count: usize,
+    ) -> bool {
+        device_pointer.is_multiple_of(u64::from(self.vector_load_bytes))
+            && checked_region_byte_count(&[row_element_count.get()], element_byte_count)
+                .is_some_and(|row_byte_count| {
+                    row_byte_count.is_multiple_of(usize::from(self.vector_load_bytes))
+                })
+    }
+
+    pub(crate) const fn columns(self) -> c_uint {
+        self.warps.saturating_mul(self.columns_per_warp)
+    }
+}

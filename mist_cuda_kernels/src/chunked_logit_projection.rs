@@ -2,17 +2,19 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
-use crate::cuda_kernel::CudaKernel;
+use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
+use crate::constants::LOGIT_ROWS_KERNEL;
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::linear_rows::LinearRows;
 use crate::logit_projection_weight_dtype::LogitProjectionWeightDtype;
+use crate::projection_kernel::ProjectionKernel;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ChunkedLogitProjection {
     projection: LinearRows,
-    weight_dtype: LogitProjectionWeightDtype,
+    projection_kernel: ProjectionKernel,
     input_row_byte_count: usize,
     fixed_shape: FixedLaunchShape,
 }
@@ -25,24 +27,27 @@ impl ChunkedLogitProjection {
         projection: LinearRows,
         weight_dtype: LogitProjectionWeightDtype,
     ) -> Result<Self, CudaKernelsError> {
-        let fixed_shape = FixedLaunchShape::projection(projection.output_column_count);
+        let projection_kernel = match weight_dtype {
+            LogitProjectionWeightDtype::Bf16 => LOGIT_ROWS_KERNEL,
+            LogitProjectionWeightDtype::F32 => F32_WEIGHT_LOGIT_ROWS_KERNEL,
+        };
+        let fixed_shape = FixedLaunchShape::projection(
+            projection.output_column_count,
+            projection.row_tiling(projection_kernel),
+        );
 
-        match weight_dtype {
-            LogitProjectionWeightDtype::Bf16 => projection.validate_logit_rows(fixed_shape),
-            LogitProjectionWeightDtype::F32 => {
-                projection.validate_f32_weight_logit_rows(fixed_shape)
-            }
-        }
-        .and_then(|()| {
-            usize::try_from(projection.input_column_count.get())
-                .map_err(CudaKernelsError::LogitInputColumnCountExceedsUsize)
-        })
-        .map(|input_column_count| Self {
-            projection,
-            weight_dtype,
-            input_row_byte_count: input_column_count.saturating_mul(size_of::<u16>()),
-            fixed_shape,
-        })
+        projection
+            .validate_projection(projection_kernel, fixed_shape)
+            .and_then(|()| {
+                usize::try_from(projection.input_column_count.get())
+                    .map_err(CudaKernelsError::LogitInputColumnCountExceedsUsize)
+            })
+            .map(|input_column_count| Self {
+                projection,
+                projection_kernel,
+                input_row_byte_count: input_column_count.saturating_mul(size_of::<u16>()),
+                fixed_shape,
+            })
     }
 
     /// # Errors
@@ -85,16 +90,15 @@ impl ChunkedLogitProjection {
                     ..self.projection
                 };
 
-                let shape = self.fixed_shape.with_block_count_x(row_count.get());
+                let planned = self.fixed_shape.planned_projection_launch(
+                    row_count,
+                    self.projection_kernel.rows_kernel,
+                    self.projection_kernel.row_tiles_kernel,
+                );
 
-                match self.weight_dtype {
-                    LogitProjectionWeightDtype::Bf16 => kernels
-                        .launch_logit_rows(chunk, shape)
-                        .and_then(|()| kernels.await_kernel(CudaKernel::LogitRows)),
-                    LogitProjectionWeightDtype::F32 => kernels
-                        .launch_f32_weight_logit_rows(chunk, shape)
-                        .and_then(|()| kernels.await_kernel(CudaKernel::F32WeightLogitRows)),
-                }
+                kernels
+                    .launch_projection(chunk, planned)
+                    .and_then(|()| kernels.await_kernel(planned.kernel))
             })
     }
 

@@ -16,6 +16,21 @@ pub struct AffineRowsCase {
 impl AffineRowsCase {
     /// # Errors
     ///
+    /// Returns the [`CudaKernelsTestsError`] of an input width that does not fit `usize`.
+    pub fn each_row_alone(&self) -> Result<Vec<Self>, CudaKernelsTestsError> {
+        self.projection.each_row_alone().map(|projections| {
+            projections
+                .into_iter()
+                .map(|projection| Self {
+                    projection,
+                    bias: self.bias.clone(),
+                })
+                .collect()
+        })
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`CudaKernelsTestsError`] of device memory that cannot be allocated, written or read, of an output size that overflows, or of a kernel that does not run.
     pub fn kernel_output_rows(
         &self,
