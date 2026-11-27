@@ -5,11 +5,11 @@ use mist_highest_vocabulary_logit_row::highest_vocabulary_logit_row::HighestVoca
 
 use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
 use crate::constants::LOGIT_ROWS_KERNEL;
+use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
-use crate::kernel_launch::KernelLaunch;
 use crate::linear_rows::LinearRows;
 use crate::logit_projection_weight_dtype::LogitProjectionWeightDtype;
 use crate::projection_kernel::ProjectionKernel;
@@ -51,8 +51,7 @@ impl ChunkedLogitProjection {
             logit_row_width: projection.output_column_count,
             highest_logits,
         };
-        let highest_logit_rows_shape =
-            KernelLaunch::HighestVocabularyLogitRows(highest_logit_rows).fixed_launch_shape();
+        let highest_logit_rows_shape = highest_logit_rows.fixed_launch_shape();
 
         projection
             .validate_projection(projection_kernel, fixed_shape)
@@ -128,11 +127,12 @@ impl ChunkedLogitProjection {
                     .map_err(CudaKernelsError::HighestLogitRowsOutsideLogitChunk)
             })
             .and_then(|highest_rows| {
-                let launch = KernelLaunch::HighestVocabularyLogitRows(highest_rows);
-                let planned = launch.planned_launch(self.highest_logit_rows_shape);
+                let planned = self
+                    .highest_logit_rows_shape
+                    .planned_launch(CudaKernel::HighestVocabularyLogitRows, row_count.get());
 
                 kernels
-                    .launch_kernel(launch, planned)
+                    .launch_highest_vocabulary_logit_rows(highest_rows, planned)
                     .and_then(|()| kernels.await_kernel(planned.kernel))
             })
     }

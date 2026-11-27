@@ -18,6 +18,8 @@ pub enum TinyCudaBackendError {
     BackendNotLoaded(#[source] CudaBackendError),
     #[error("the tiny architecture has no decoder layout")]
     DecoderLayoutNotDerivable,
+    #[error("the embedding width of the tiny architecture does not fit usize")]
+    EmbeddingWidthExceedsUsize(#[source] std::num::TryFromIntError),
     #[error("the device cannot be opened")]
     DeviceNotOpened(#[source] CudaDriverError),
     #[error("the kernels cannot be loaded")]

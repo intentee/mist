@@ -16,7 +16,6 @@ use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use crate::gated_rms_norm_rows::GatedRmsNormRows;
 use crate::gather_embedding_rows::GatherEmbeddingRows;
-use crate::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
 use crate::kv_cells::KvCells;
 use crate::l2_normalize_rows::L2NormalizeRows;
 use crate::layer_norm_rows::LayerNormRows;
@@ -42,7 +41,6 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
     GatedRmsNormRows(GatedRmsNormRows<TCount>),
     GatherEmbeddingRows(GatherEmbeddingRows<TCount>),
     GatherF32EmbeddingRows(GatherEmbeddingRows<TCount>),
-    HighestVocabularyLogitRows(HighestVocabularyLogitRows<TCount>),
     L2NormalizeRows(L2NormalizeRows<TCount>),
     LayerNormRows(LayerNormRows<TCount>),
     LinearRows(LinearRows<TCount>),
@@ -83,9 +81,6 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             }
             Self::GatherF32EmbeddingRows(arguments) => {
                 KernelLaunch::GatherF32EmbeddingRows(arguments.resolve(counts))
-            }
-            Self::HighestVocabularyLogitRows(arguments) => {
-                KernelLaunch::HighestVocabularyLogitRows(arguments.resolve(counts))
             }
             Self::L2NormalizeRows(arguments) => {
                 KernelLaunch::L2NormalizeRows(arguments.resolve(counts))
@@ -143,10 +138,6 @@ impl KernelLaunch {
             ),
             Self::F32LayerNormRows(LayerNormRows { column_count, .. })
             | Self::GatedRmsNormRows(GatedRmsNormRows { column_count, .. })
-            | Self::HighestVocabularyLogitRows(HighestVocabularyLogitRows {
-                logit_row_width: column_count,
-                ..
-            })
             | Self::L2NormalizeRows(L2NormalizeRows { column_count, .. })
             | Self::LayerNormRows(LayerNormRows { column_count, .. })
             | Self::RmsNormRows(RmsNormRows { column_count, .. }) => {
@@ -230,9 +221,6 @@ impl KernelLaunch {
             Self::GatherF32EmbeddingRows(GatherEmbeddingRows { token_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::GatherF32EmbeddingRows, token_count.get())
             }
-            Self::HighestVocabularyLogitRows(HighestVocabularyLogitRows { row_count, .. }) => {
-                fixed_shape.planned_launch(CudaKernel::HighestVocabularyLogitRows, row_count.get())
-            }
             Self::L2NormalizeRows(L2NormalizeRows { row_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::L2NormalizeRows, row_count.get())
             }
@@ -294,7 +282,6 @@ impl KernelLaunch {
             Self::GatherF32EmbeddingRows(arguments) => {
                 arguments.validate_gather_f32_embedding_rows()
             }
-            Self::HighestVocabularyLogitRows(arguments) => arguments.validate(),
             Self::L2NormalizeRows(arguments) => arguments.validate(),
             Self::LayerNormRows(arguments) => arguments.validate_layer_norm_rows(),
             Self::LinearRows(arguments) => arguments.validate_linear_rows(fixed_shape),

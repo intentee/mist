@@ -538,42 +538,43 @@ impl CudaBackend {
         highest_readouts: &mut BTreeMap<ReadoutKey, HighestLogit>,
     ) -> Result<(), CudaBackendError> {
         let highest_row_byte_count = HighestVocabularyLogitRow::row_byte_count();
-        let Some(highest_logit_row_count) = NonZeroU32::new(
-            u32::try_from(highest_logit_readouts.len())
-                .map_err(CudaBackendError::HighestLogitRowCountExceedsU32)?,
-        ) else {
-            return Ok(());
-        };
 
-        logit_projection
-            .find_highest_vocabulary_logits(
-                &self.kernels,
-                first_highest_logit_chunk_row,
-                highest_logit_row_count,
-            )
-            .map_err(CudaBackendError::HighestVocabularyLogitRowsFailed)
-            .and_then(|()| {
-                self.downloaded_bytes(
-                    &logit_projection.highest_logits_region(),
-                    first_highest_logit_chunk_row.saturating_mul(highest_row_byte_count),
-                    highest_logit_readouts
-                        .len()
-                        .saturating_mul(highest_row_byte_count),
-                )
-            })
-            .and_then(|bytes| {
-                HighestVocabularyLogitRow::decoded_rows(&bytes)
-                    .map_err(CudaBackendError::HighestLogitsNotDecodable)
-            })
-            .and_then(|highest_rows| {
-                highest_logit_readouts
-                    .iter()
-                    .zip(highest_rows)
-                    .try_for_each(|(&RoundReadout { key, .. }, highest_row)| {
-                        Self::highest_logit(key, highest_row).map(|highest_logit| {
-                            highest_readouts.insert(key, highest_logit);
+        u32::try_from(highest_logit_readouts.len())
+            .map_err(CudaBackendError::HighestLogitRowCountExceedsU32)
+            .and_then(|highest_logit_row_count| {
+                NonZeroU32::new(highest_logit_row_count).map_or(Ok(()), |highest_logit_row_count| {
+                    logit_projection
+                        .find_highest_vocabulary_logits(
+                            &self.kernels,
+                            first_highest_logit_chunk_row,
+                            highest_logit_row_count,
+                        )
+                        .map_err(CudaBackendError::HighestVocabularyLogitRowsFailed)
+                        .and_then(|()| {
+                            self.downloaded_bytes(
+                                &logit_projection.highest_logits_region(),
+                                first_highest_logit_chunk_row
+                                    .saturating_mul(highest_row_byte_count),
+                                highest_logit_readouts
+                                    .len()
+                                    .saturating_mul(highest_row_byte_count),
+                            )
                         })
-                    })
+                        .and_then(|bytes| {
+                            HighestVocabularyLogitRow::decoded_rows(&bytes)
+                                .map_err(CudaBackendError::HighestLogitsNotDecodable)
+                        })
+                        .and_then(|highest_rows| {
+                            highest_logit_readouts
+                                .iter()
+                                .zip(highest_rows)
+                                .try_for_each(|(&RoundReadout { key, .. }, highest_row)| {
+                                    Self::highest_logit(key, highest_row).map(|highest_logit| {
+                                        highest_readouts.insert(key, highest_logit);
+                                    })
+                                })
+                        })
+                })
             })
     }
 

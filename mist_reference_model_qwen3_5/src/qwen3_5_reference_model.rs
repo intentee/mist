@@ -9,7 +9,6 @@ use mist_model_architecture_qwen3_5::qwen3_5_tensor_name::Qwen3_5TensorName;
 use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
 use mist_reference_transformer::reference_tensor_values::ReferenceTensorValues;
 use mist_reference_transformer::reference_transformer::ReferenceTransformer;
-use mist_safetensors_checkpoint::safetensors_tensor_entry::SafetensorsTensorEntry;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
 
@@ -69,25 +68,8 @@ impl Qwen3_5ReferenceModel {
             tied_embeddings: false,
             ..tiny_qwen3_5_architecture()
         };
-        let mut contents = SyntheticSafetensorsShard { seed: 1 }
-            .generate_contents(&architecture)
-            .map_err(Qwen3_5ReferenceModelError::SyntheticShardNotGenerated)?;
         let embedding_name =
             Qwen3_5TensorName::EmbedTokens.checkpoint_name(&architecture.checkpoint_layout);
-        let SafetensorsTensorEntry {
-            data_offsets: [embedding_begin, _],
-            ..
-        } = contents
-            .header
-            .get(&embedding_name)
-            .cloned()
-            .ok_or(Qwen3_5ReferenceModelError::EmbeddingHeaderEntryMissing {
-                name: embedding_name,
-            })
-            .and_then(|entry| {
-                serde_json::from_value(entry)
-                    .map_err(Qwen3_5ReferenceModelError::EmbeddingHeaderEntryUnparsable)
-            })?;
         let non_finite_row = architecture
             .checkpoint_weight_dtypes
             .embedding
@@ -95,19 +77,12 @@ impl Qwen3_5ReferenceModel {
                 f32::NAN;
                 Self::usize_dimension(architecture.hidden_size)?
             ]);
-        let row_begin = Self::usize_dimension(embedding_begin)?
-            .checked_add(
-                token_id
-                    .checked_mul(non_finite_row.len())
-                    .ok_or(Qwen3_5ReferenceModelError::DimensionArithmeticOverflow)?,
-            )
-            .ok_or(Qwen3_5ReferenceModelError::DimensionArithmeticOverflow)?;
-
-        contents
-            .data
-            .get_mut(row_begin..row_begin.saturating_add(non_finite_row.len()))
-            .ok_or(Qwen3_5ReferenceModelError::EmbeddingRowOutsideShardData { token_id })?
-            .copy_from_slice(&non_finite_row);
+        let contents = SyntheticSafetensorsShard { seed: 1 }
+            .generate_contents(&architecture)
+            .and_then(|contents| {
+                contents.with_row_replaced(&embedding_name, token_id, &non_finite_row)
+            })
+            .map_err(Qwen3_5ReferenceModelError::SyntheticShardNotGenerated)?;
 
         WrittenShard::write(&contents)
             .map_err(Qwen3_5ReferenceModelError::SyntheticShardNotWritten)

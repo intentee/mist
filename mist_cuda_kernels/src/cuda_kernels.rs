@@ -210,9 +210,17 @@ impl CudaKernels {
         &self,
         highest_vocabulary_logit_rows: HighestVocabularyLogitRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::HighestVocabularyLogitRows(
-            highest_vocabulary_logit_rows,
-        ))
+        let planned = highest_vocabulary_logit_rows
+            .fixed_launch_shape()
+            .planned_launch(
+                CudaKernel::HighestVocabularyLogitRows,
+                highest_vocabulary_logit_rows.row_count.get(),
+            );
+
+        highest_vocabulary_logit_rows.validate().and_then(|()| {
+            self.launch_highest_vocabulary_logit_rows(highest_vocabulary_logit_rows, planned)
+                .and_then(|()| self.await_kernel(planned.kernel))
+        })
     }
 
     /// # Errors
@@ -756,9 +764,6 @@ impl CudaKernels {
             }
             KernelLaunch::GatherF32EmbeddingRows(arguments) => {
                 self.launch_gather_f32_embedding_rows(arguments, planned)
-            }
-            KernelLaunch::HighestVocabularyLogitRows(arguments) => {
-                self.launch_highest_vocabulary_logit_rows(arguments, planned)
             }
             KernelLaunch::L2NormalizeRows(arguments) => {
                 self.launch_l2_normalize_rows(arguments, planned)
