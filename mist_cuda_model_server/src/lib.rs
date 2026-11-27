@@ -22,3 +22,5 @@ mod opened_tokenizer;
 mod prepared_generation_server;
 #[cfg(feature = "cuda")]
 mod ready_cuda_engine;
+#[cfg(feature = "cuda")]
+pub mod started_cuda_model_server;

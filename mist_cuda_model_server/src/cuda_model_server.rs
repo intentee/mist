@@ -3,7 +3,6 @@ use std::path::PathBuf;
 use futures_util::TryFutureExt;
 use futures_util::future;
 
-use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
@@ -20,9 +19,7 @@ use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_lora_adapter::lora_adapter_tensor_schemas::LoraAdapterTensorSchemas;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
-use mist_server::mist_server::MistServer;
 use mist_supported_models::supported_model::SupportedModel;
-use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 
 use crate::cuda_decision_server::CudaDecisionServer;
@@ -32,6 +29,7 @@ use crate::decision_head::DecisionHead;
 use crate::decision_head_readout::DecisionHeadReadout;
 use crate::engine_checkpoint_files::EngineCheckpointFiles;
 use crate::opened_tokenizer::OpenedTokenizer;
+use crate::started_cuda_model_server::StartedCudaModelServer;
 
 pub struct CudaModelServer<'model> {
     pub supported_model: &'model SupportedModel,
@@ -46,14 +44,14 @@ impl CudaModelServer<'_> {
     pub async fn start(
         self,
         kernels: CudaKernels,
-    ) -> Result<MistServer<CudaBackend, LlguidanceTokenConstraint>, CudaModelServerError> {
+    ) -> Result<StartedCudaModelServer, CudaModelServerError> {
         let Self {
             supported_model,
             device_profile,
             checkpoint_file_paths,
         } = self;
 
-        match supported_model {
+        let mist_server = match supported_model {
             SupportedModel::Clef(variant) => {
                 future::ready(Self::base_decision_server(
                     variant.as_ref(),
@@ -130,7 +128,9 @@ impl CudaModelServer<'_> {
                 )
                 .await
             }
-        }
+        };
+
+        mist_server.map(StartedCudaModelServer::new)
     }
 
     fn base_decision_server<'variant, TDecisionCodec>(

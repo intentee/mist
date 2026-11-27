@@ -3,6 +3,8 @@
 mod decision_rows_submitted_after_the_engine_stopped_are_rejected;
 mod decision_rows_submitted_to_the_driver_are_read;
 mod decision_rows_the_engine_rejects_are_reported;
+mod driver_awaited_until_ready_is_ready;
+mod driver_awaited_until_ready_returns_its_warmup_failure;
 mod driver_becomes_ready_after_its_warmup;
 mod failing_warmup_step_stops_the_engine;
 mod generation_submitted_to_an_idle_driver_is_served;

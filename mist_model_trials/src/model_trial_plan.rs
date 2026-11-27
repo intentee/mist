@@ -1,5 +1,7 @@
 use std::convert::Infallible;
 #[cfg(feature = "cuda")]
+use std::future::Future;
+#[cfg(feature = "cuda")]
 use std::panic::AssertUnwindSafe;
 #[cfg(feature = "cuda")]
 use std::path::Path;
@@ -18,6 +20,8 @@ use tokio::runtime::Builder;
 use tokio::time;
 
 use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
+#[cfg(feature = "cuda")]
+use mist_cuda_model_server_tests::served_model::ServedModel;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_huggingface_download::huggingface_download_error::HuggingFaceDownloadError;
 use mist_huggingface_download::huggingface_downloader::HuggingFaceDownloader;
@@ -34,6 +38,8 @@ use crate::named_trial::NamedTrial;
 use crate::provisioned_checkpoint::ProvisionedCheckpoint;
 #[cfg(feature = "cuda")]
 use crate::served_trial_fn::ServedTrialFn;
+#[cfg(feature = "cuda")]
+use crate::serving_process_trial_fn::ServingProcessTrialFn;
 use crate::trial_outcome::TrialOutcome;
 
 const TRIAL_TIME_LIMIT: Duration = Duration::from_secs(20);
@@ -43,6 +49,8 @@ pub struct ModelTrialPlan<'models> {
     pub checkpoint_trials: Vec<NamedTrial<fn(&ProvisionedCheckpoint)>>,
     #[cfg(feature = "cuda")]
     pub served_trials: Vec<NamedTrial<ServedTrialFn>>,
+    #[cfg(feature = "cuda")]
+    pub serving_process_trials: Vec<NamedTrial<ServingProcessTrialFn>>,
     #[cfg(feature = "cuda")]
     pub mist_binary: &'models Path,
 }
@@ -81,8 +89,14 @@ impl ModelTrialPlan<'_> {
         let checkpoint_failures = {
             self.served_trials
                 .sort_by_key(|&NamedTrial { trial_name, .. }| trial_name);
+            self.serving_process_trials
+                .sort_by_key(|&NamedTrial { trial_name, .. }| trial_name);
 
-            [checkpoint_failures, self.served_trial_failures()?].concat()
+            [
+                checkpoint_failures,
+                self.serving_trial_failures(provisioned_checkpoint.file_paths.clone())?,
+            ]
+            .concat()
         };
 
         Ok(checkpoint_failures)
@@ -90,6 +104,21 @@ impl ModelTrialPlan<'_> {
 
     pub fn served_model_id(&self) -> &'static str {
         self.supported_model.variant().served_model_id()
+    }
+
+    #[cfg(feature = "cuda")]
+    async fn async_trial_outcome(trial: impl Future<Output = ()>) -> TrialOutcome {
+        let started = Instant::now();
+
+        match time::timeout(TRIAL_TIME_LIMIT, AssertUnwindSafe(trial).catch_unwind()).await {
+            Ok(Ok(())) => TrialOutcome::Passed {
+                elapsed: started.elapsed(),
+            },
+            Ok(Err(_panic_payload)) => TrialOutcome::Panicked {
+                elapsed: started.elapsed(),
+            },
+            Err(_elapsed) => TrialOutcome::OverTimeLimit,
+        }
     }
 
     fn checkpoint_trial_failure(
@@ -206,67 +235,100 @@ impl ModelTrialPlan<'_> {
     }
 
     #[cfg(feature = "cuda")]
-    fn run_trials_against(
+    async fn run_trials_against(
         &self,
-        served_process: &MistServeProcess,
+        served_model: &ServedModel,
+    ) -> Result<Vec<FailedTrial>, ModelTrialsError> {
+        let mut failed_trials = Vec::new();
+
+        for &NamedTrial { trial_name, run } in &self.served_trials {
+            let outcome = Self::async_trial_outcome(run(served_model)).await;
+
+            failed_trials.extend(self.reported_failure(trial_name, &outcome)?);
+        }
+
+        Ok(failed_trials)
+    }
+
+    #[cfg(feature = "cuda")]
+    async fn served_trial_failures(
+        &self,
+        checkpoint_file_paths: CheckpointFilePaths,
     ) -> Result<Vec<FailedTrial>, ModelTrialsError> {
         let served_model_id = self.served_model_id();
-        let runtime = Builder::new_multi_thread()
+        let started = Instant::now();
+        let served_model = ServedModel::start(self.supported_model, checkpoint_file_paths)
+            .await
+            .map_err(|source| ModelTrialsError::ModelNotServed {
+                served_model_id,
+                source: Box::new(source),
+            })?;
+
+        println!("{served_model_id}: served in {:.2?}", started.elapsed());
+
+        let trial_failures = self.run_trials_against(&served_model).await;
+        let shutdown = served_model.shut_down().await.map_err(|source| {
+            ModelTrialsError::ServedModelNotShutDown {
+                served_model_id,
+                source: Box::new(source),
+            }
+        });
+
+        match trial_failures {
+            Ok(failed_trials) => shutdown.map(|()| failed_trials),
+            Err(trials_error) => match shutdown {
+                Ok(()) => Err(trials_error),
+                Err(shutdown_error) => Err(ModelTrialsError::TrialsErroredAndShutdownFailed {
+                    served_model_id,
+                    trials_error: Box::new(trials_error),
+                    shutdown_error: Box::new(shutdown_error),
+                }),
+            },
+        }
+    }
+
+    #[cfg(feature = "cuda")]
+    async fn serving_process_trial_failures(&self) -> Result<Vec<FailedTrial>, ModelTrialsError> {
+        let served_model_id = self.served_model_id();
+        let mut failed_trials = Vec::new();
+
+        for &NamedTrial { trial_name, run } in &self.serving_process_trials {
+            let started = Instant::now();
+            let mist_serve_process =
+                MistServeProcess::start(self.mist_binary, served_model_id).await?;
+
+            println!(
+                "{served_model_id}: {trial_name} has its mist serve process serving in {:.2?}",
+                started.elapsed()
+            );
+
+            let outcome = Self::async_trial_outcome(run(mist_serve_process)).await;
+
+            failed_trials.extend(self.reported_failure(trial_name, &outcome)?);
+        }
+
+        Ok(failed_trials)
+    }
+
+    #[cfg(feature = "cuda")]
+    fn serving_trial_failures(
+        &self,
+        checkpoint_file_paths: CheckpointFilePaths,
+    ) -> Result<Vec<FailedTrial>, ModelTrialsError> {
+        let served_model_id = self.served_model_id();
+
+        Builder::new_multi_thread()
             .enable_all()
             .build()
             .map_err(|source| ModelTrialsError::RuntimeNotBuildable {
                 served_model_id,
                 source,
-            })?;
+            })?
+            .block_on(async {
+                let served_failures = self.served_trial_failures(checkpoint_file_paths).await?;
+                let serving_process_failures = self.serving_process_trial_failures().await?;
 
-        runtime.block_on(async {
-            let mut failed_trials = Vec::new();
-
-            for &NamedTrial { trial_name, run } in &self.served_trials {
-                let started = Instant::now();
-                let outcome = match time::timeout(
-                    TRIAL_TIME_LIMIT,
-                    AssertUnwindSafe(run(served_process)).catch_unwind(),
-                )
-                .await
-                {
-                    Ok(Ok(())) => TrialOutcome::Passed {
-                        elapsed: started.elapsed(),
-                    },
-                    Ok(Err(_panic_payload)) => TrialOutcome::Panicked {
-                        elapsed: started.elapsed(),
-                    },
-                    Err(_elapsed) => TrialOutcome::OverTimeLimit,
-                };
-
-                failed_trials.extend(self.reported_failure(trial_name, &outcome)?);
-            }
-
-            Ok(failed_trials)
-        })
-    }
-
-    #[cfg(feature = "cuda")]
-    fn served_trial_failures(&self) -> Result<Vec<FailedTrial>, ModelTrialsError> {
-        let served_model_id = self.served_model_id();
-        let started = Instant::now();
-        let served_process = MistServeProcess::start(self.mist_binary, served_model_id)?;
-
-        println!("{served_model_id}: served in {:.2?}", started.elapsed());
-
-        let trial_failures = self.run_trials_against(&served_process);
-        let interruption = served_process.interrupt_and_wait();
-
-        match trial_failures {
-            Ok(failed_trials) => interruption.map(|()| failed_trials),
-            Err(trials_error) => match interruption {
-                Ok(()) => Err(trials_error),
-                Err(interrupt_error) => Err(ModelTrialsError::TrialsErroredAndInterruptFailed {
-                    served_model_id,
-                    trials_error: Box::new(trials_error),
-                    interrupt_error: Box::new(interrupt_error),
-                }),
-            },
-        }
+                Ok([served_failures, serving_process_failures].concat())
+            })
     }
 }

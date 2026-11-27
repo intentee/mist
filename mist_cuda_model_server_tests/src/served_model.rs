@@ -4,23 +4,19 @@ use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
-use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
 use mist_cuda_model_server::cuda_model_server::CudaModelServer;
+use mist_cuda_model_server::cuda_model_server_error::CudaModelServerError;
 use mist_cuda_serving_device::cuda_serving_device::CudaServingDevice;
-use mist_server::mist_server_error::MistServerError;
 use mist_supported_devices::supported_devices::SupportedDevices;
 use mist_supported_models::supported_model::SupportedModel;
-use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
 
 use crate::served_model_error::ServedModelError;
 
 pub struct ServedModel {
     pub address: SocketAddr,
     shutdown_sender: oneshot::Sender<()>,
-    serving: JoinHandle<
-        Result<CudaBackend, MistServerError<CudaBackend, LlguidanceTokenConstraintError>>,
-    >,
+    serving: JoinHandle<Result<(), CudaModelServerError>>,
 }
 
 impl ServedModel {
@@ -37,7 +33,7 @@ impl ServedModel {
             device_profile,
         } = CudaServingDevice::open(&supported_devices)
             .map_err(ServedModelError::DeviceNotOpenable)?;
-        let mist_server = CudaModelServer {
+        let started_server = CudaModelServer {
             supported_model,
             device_profile,
             checkpoint_file_paths,
@@ -52,7 +48,7 @@ impl ServedModel {
             .local_addr()
             .map_err(ServedModelError::ListeningAddressNotReported)?;
         let (shutdown_sender, shutdown_receiver) = oneshot::channel::<()>();
-        let serving = tokio::spawn(mist_server.serve(listener, async move {
+        let serving = tokio::spawn(started_server.serve_until(listener, async move {
             drop(shutdown_receiver.await);
         }));
 
@@ -65,7 +61,7 @@ impl ServedModel {
 
     /// # Errors
     ///
-    /// Returns the [`ServedModelError`] of a server that stopped before its shutdown or failed while serving, or of a backend that cannot be closed.
+    /// Returns the [`ServedModelError`] of a server that stopped before its shutdown, or that failed while serving or closing its backend.
     pub async fn shut_down(self) -> Result<(), ServedModelError> {
         let Self {
             address: _,
@@ -81,6 +77,5 @@ impl ServedModel {
             .await
             .map_err(ServedModelError::ServingTaskNotJoined)?
             .map_err(ServedModelError::ServingFailed)
-            .and_then(|backend| backend.close().map_err(ServedModelError::BackendNotClosed))
     }
 }

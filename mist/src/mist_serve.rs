@@ -9,7 +9,6 @@ use tokio::runtime::Builder;
 use tokio::signal::unix;
 use tokio::signal::unix::SignalKind;
 
-use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
 use mist_cuda_model_server::cuda_model_server::CudaModelServer;
 use mist_cuda_serving_device::cuda_serving_device::CudaServingDevice;
@@ -75,7 +74,7 @@ impl MistServe<'_> {
         }
         .start(kernels)
         .map_err(MistCommandError::ServerNotStartable)
-        .and_then(|mist_server| {
+        .and_then(|started_server| {
             TcpListener::bind(self.listen_address)
                 .map_err(MistCommandError::ListenerNotBound)
                 .and_then(|listener| {
@@ -97,17 +96,12 @@ impl MistServe<'_> {
                             }),
                     )
                     .and_then(|mut interrupts| {
-                        mist_server
-                            .serve(listener, async move {
+                        started_server
+                            .serve_until(listener, async move {
                                 interrupts.recv().await;
                             })
                             .map_err(MistCommandError::ServingFailed)
                     })
-                })
-                .and_then(|backend| {
-                    future::ready(
-                        CudaBackend::close(backend).map_err(MistCommandError::BackendNotClosed),
-                    )
                 })
         })
         .await

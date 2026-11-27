@@ -6,6 +6,8 @@ use mist_token_constraint_llguidance::llguidance_token_constraint_error::Llguida
 
 #[derive(Debug, Error)]
 pub enum TinyDecisionGatewayError {
+    #[error("the tiny decision engine stopped while warming up")]
+    DriverNotReady(#[source] EngineDriverError<ReferenceBackend, LlguidanceTokenConstraintError>),
     #[error("the tiny decision engine driver cannot be started")]
     DriverNotStartable(
         #[source] EngineDriverError<ReferenceBackend, LlguidanceTokenConstraintError>,

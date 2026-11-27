@@ -56,6 +56,14 @@ impl ModelTrialAttribute {
                 })
             }),
             ModelTrialFixture::Served => Err(ModelTrialMacroError::ServedTrialIsNotAsync),
+            ModelTrialFixture::ServingProcess if is_async => Ok(quote! {
+                ::mist_model_trials::fixture_trial::FixtureTrial::ServingProcess(|mist_serve_process| {
+                    ::std::boxed::Box::pin(#trial_name(mist_serve_process))
+                })
+            }),
+            ModelTrialFixture::ServingProcess => {
+                Err(ModelTrialMacroError::ServingProcessTrialIsNotAsync)
+            }
         }
         .and_then(|fixture_trial| {
             if models.is_empty() {

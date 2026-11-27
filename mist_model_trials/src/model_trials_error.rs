@@ -1,9 +1,15 @@
 use std::io;
+#[cfg(feature = "cuda")]
+use std::net::AddrParseError;
+#[cfg(feature = "cuda")]
+use std::num::TryFromIntError;
 use std::time::Duration;
 
 use thiserror::Error;
 
 use mist_checkpoint_file_paths::checkpoint_file_paths_error::CheckpointFilePathsError;
+#[cfg(feature = "cuda")]
+use mist_cuda_model_server_tests::served_model_error::ServedModelError;
 use mist_huggingface_download::huggingface_download_error::HuggingFaceDownloadError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
 use mist_tokenizer_json::tokenizer_json_error::TokenizerJsonError;
@@ -17,6 +23,13 @@ pub enum ModelTrialsError {
         served_model_id: &'static str,
         #[source]
         source: HuggingFaceDownloadError,
+    },
+    #[cfg(feature = "cuda")]
+    #[error("{served_model_id} cannot be served")]
+    ModelNotServed {
+        served_model_id: &'static str,
+        #[source]
+        source: Box<ServedModelError>,
     },
     #[error("trial {trial_name} names {served_model_id}, which is not a supported model")]
     ModelNotSupported {
@@ -35,35 +48,37 @@ pub enum ModelTrialsError {
     ArgumentsNotParsed(#[source] clap::Error),
     #[cfg(feature = "cuda")]
     #[error(
-        "the served trials of {served_model_id} failed, and so did interrupting its mist serve process afterwards: {interrupt_error}"
+        "the served trials of {served_model_id} failed, and so did shutting down its served model afterwards: {shutdown_error}"
     )]
-    TrialsErroredAndInterruptFailed {
+    TrialsErroredAndShutdownFailed {
         served_model_id: &'static str,
         #[source]
         trials_error: Box<Self>,
-        interrupt_error: Box<Self>,
+        shutdown_error: Box<Self>,
     },
     #[cfg(feature = "cuda")]
-    #[error("no local address can be reserved to serve {served_model_id} at")]
-    ServingAddressNotReserved {
+    #[error("the served model of {served_model_id} cannot be shut down")]
+    ServedModelNotShutDown {
         served_model_id: &'static str,
         #[source]
-        source: io::Error,
+        source: Box<ServedModelError>,
+    },
+    #[cfg(feature = "cuda")]
+    #[error(
+        "the mist serve process of {served_model_id} announced {announced_address:?}, which is not a socket address"
+    )]
+    ServingAddressNotParsed {
+        served_model_id: &'static str,
+        announced_address: String,
+        #[source]
+        source: AddrParseError,
     },
     #[cfg(feature = "cuda")]
     #[error("the interrupt of the mist serve process of {served_model_id} cannot be sent")]
     ServingInterruptNotSent {
         served_model_id: &'static str,
         #[source]
-        source: io::Error,
-    },
-    #[cfg(feature = "cuda")]
-    #[error(
-        "the kill command that interrupts the mist serve process of {served_model_id} exited with {kill_status}"
-    )]
-    ServingInterruptCommandFailed {
-        served_model_id: &'static str,
-        kill_status: std::process::ExitStatus,
+        source: rustix::io::Errno,
     },
     #[cfg(feature = "cuda")]
     #[error("the announcement of the mist serve process of {served_model_id} cannot be read")]
@@ -81,11 +96,21 @@ pub enum ModelTrialsError {
         announcement: String,
     },
     #[cfg(feature = "cuda")]
-    #[error("the mist serve process of {served_model_id} exited with {exit_status}")]
-    ServingProcessFailed {
+    #[error("the mist serve process of {served_model_id} was already awaited")]
+    ServingProcessAlreadyAwaited { served_model_id: &'static str },
+    #[cfg(feature = "cuda")]
+    #[error(
+        "the process id {process_id} of the mist serve process of {served_model_id} does not fit i32"
+    )]
+    ServingProcessIdExceedsI32 {
         served_model_id: &'static str,
-        exit_status: std::process::ExitStatus,
+        process_id: u32,
+        #[source]
+        source: TryFromIntError,
     },
+    #[cfg(feature = "cuda")]
+    #[error("the mist serve process of {served_model_id} has process id 0")]
+    ServingProcessIdZero { served_model_id: &'static str },
     #[cfg(feature = "cuda")]
     #[error("the mist serve process of {served_model_id} cannot be spawned")]
     ServingProcessNotSpawned {

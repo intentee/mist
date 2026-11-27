@@ -40,10 +40,11 @@ impl<TDecisionCodec: DecisionCodec> TinyDecisionGateway<TDecisionCodec> {
                 later_rows: Vec::new(),
             }),
         )
-        .map_err(TinyDecisionGatewayError::DriverNotStartable)?;
-        let mut engine_client = engine_driver.client();
-
-        engine_client.until_ready().await;
+        .map_err(TinyDecisionGatewayError::DriverNotStartable)?
+        .until_ready()
+        .await
+        .map_err(TinyDecisionGatewayError::DriverNotReady)?;
+        let engine_client = engine_driver.client();
 
         Ok(Self {
             engine_driver,

@@ -9,11 +9,11 @@ use mist_checkpoint_file_paths::checkpoint_file_paths_error::CheckpointFilePaths
 use mist_decision_clef::clef_error::ClefError;
 use mist_decision_decision2::decision2_error::Decision2Error;
 use mist_decision_kev::kev_error::KevError;
-use mist_engine_client::engine_readiness::EngineReadiness;
 use mist_engine_driver::engine_driver_error::EngineDriverError;
 use mist_generation_gateway::generation_gateway_error::GenerationGatewayError;
 use mist_inference_engine::inference_engine_error::InferenceEngineError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
+use mist_server::mist_server_error::MistServerError;
 use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
 use mist_token_byte_table::token_byte_table_error::TokenByteTableError;
 use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
@@ -22,6 +22,10 @@ use mist_tokenizer_json::tokenizer_json_error::TokenizerJsonError;
 
 #[derive(Debug, Error)]
 pub enum CudaModelServerError {
+    #[error("the backend cannot be closed after serving")]
+    BackendNotClosed(#[source] CudaBackendError),
+    #[error("the server failed while serving")]
+    ServingFailed(#[source] MistServerError<CudaBackend, LlguidanceTokenConstraintError>),
     #[error("the tokenizer lacks a marker that splits chat output")]
     ChatOutputMarkersNotInVocabulary(#[source] ChatOutputError),
     #[error("the device memory of the CUDA backend cannot be reserved")]
@@ -42,8 +46,8 @@ pub enum CudaModelServerError {
     EndOfGenerationTokenNotInVocabulary(#[source] TokenizerError),
     #[error("the inference engine cannot be built")]
     EngineNotBuildable(#[source] InferenceEngineError<CudaBackendError>),
-    #[error("the engine finished warming up as {readiness:?}, not ready")]
-    EngineNotReady { readiness: EngineReadiness },
+    #[error("the engine stopped while warming up")]
+    EngineNotWarmedUp(#[source] EngineDriverError<CudaBackend, LlguidanceTokenConstraintError>),
     #[error("the engine cannot be started")]
     EngineNotStartable(#[source] EngineDriverError<CudaBackend, LlguidanceTokenConstraintError>),
     #[error("the model's embedding rows do not fit usize")]

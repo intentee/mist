@@ -1,11 +1,15 @@
-use std::io::BufRead;
-use std::io::BufReader;
 use std::net::SocketAddr;
-use std::net::TcpListener;
 use std::path::Path;
-use std::process::Child;
-use std::process::Command;
+use std::process::ExitStatus;
 use std::process::Stdio;
+
+use rustix::process;
+use rustix::process::Pid;
+use rustix::process::Signal;
+use tokio::io::AsyncBufReadExt;
+use tokio::io::BufReader;
+use tokio::process::Child;
+use tokio::process::Command;
 
 use crate::model_trials_error::ModelTrialsError;
 
@@ -18,101 +22,90 @@ pub struct MistServeProcess {
 impl MistServeProcess {
     /// # Errors
     ///
-    /// Returns the [`ModelTrialsError`] of an address that cannot be reserved, of a `mist serve` process that cannot be spawned, or of one that does not announce that it serves the model at that address.
-    pub fn start(
+    /// Returns the [`ModelTrialsError`] of a `mist serve` process that cannot be spawned, or of one that does not announce the address it serves the model at.
+    pub async fn start(
         mist_binary: &Path,
         served_model_id: &'static str,
     ) -> Result<Self, ModelTrialsError> {
-        let address = TcpListener::bind("127.0.0.1:0")
-            .and_then(|listener| listener.local_addr())
-            .map_err(|source| ModelTrialsError::ServingAddressNotReserved {
-                served_model_id,
-                source,
-            })?;
-        let mut process = Command::new(mist_binary)
-            .args(["serve", served_model_id, &address.to_string()])
+        let mut process = Command::new("setpriv")
+            .args(["--pdeathsig", "INT", "--"])
+            .arg(mist_binary)
+            .args(["serve", served_model_id, "127.0.0.1:0"])
             .stdout(Stdio::piped())
+            .kill_on_drop(true)
             .spawn()
             .map_err(|source| ModelTrialsError::ServingProcessNotSpawned {
                 served_model_id,
                 source,
             })?;
-        let mut announcement = String::new();
-
-        process
+        let output = process
             .stdout
             .take()
-            .ok_or(ModelTrialsError::ServingProcessStdoutNotPiped { served_model_id })
-            .and_then(|output| {
-                BufReader::new(output)
-                    .read_line(&mut announcement)
-                    .map_err(|source| ModelTrialsError::ServingAnnouncementNotRead {
-                        served_model_id,
-                        source,
-                    })
+            .ok_or(ModelTrialsError::ServingProcessStdoutNotPiped { served_model_id })?;
+        let mut announcement = String::new();
+
+        BufReader::new(output)
+            .read_line(&mut announcement)
+            .await
+            .map_err(|source| ModelTrialsError::ServingAnnouncementNotRead {
+                served_model_id,
+                source,
             })?;
 
-        if announcement == format!("mist serves {served_model_id} at {address}\n") {
-            Ok(Self {
-                address,
+        let announced_address = announcement
+            .strip_prefix(&format!("mist serves {served_model_id} at "))
+            .and_then(|announced_address| announced_address.strip_suffix('\n'))
+            .ok_or_else(|| ModelTrialsError::UnexpectedServingAnnouncement {
                 served_model_id,
-                process,
-            })
-        } else {
-            process
-                .kill()
-                .and_then(|()| process.wait())
-                .map_err(|source| ModelTrialsError::ServingProcessExitNotAwaited {
-                    served_model_id,
-                    source,
-                })?;
+                announcement: announcement.clone(),
+            })?;
+        let address = announced_address.parse::<SocketAddr>().map_err(|source| {
+            ModelTrialsError::ServingAddressNotParsed {
+                served_model_id,
+                announced_address: announced_address.to_owned(),
+                source,
+            }
+        })?;
 
-            Err(ModelTrialsError::UnexpectedServingAnnouncement {
-                served_model_id,
-                announcement,
-            })
-        }
+        Ok(Self {
+            address,
+            served_model_id,
+            process,
+        })
     }
 
     /// # Errors
     ///
-    /// Returns the [`ModelTrialsError`] of an interrupt that cannot be sent, or of a `mist serve` process that does not exit successfully after it.
-    pub fn interrupt_and_wait(mut self) -> Result<(), ModelTrialsError> {
+    /// Returns the [`ModelTrialsError`] of an interrupt that cannot be sent to the `mist serve` process, or of its exit that cannot be awaited.
+    pub async fn interrupt_and_wait(mut self) -> Result<ExitStatus, ModelTrialsError> {
         let served_model_id = self.served_model_id;
+        let process_id = self
+            .process
+            .id()
+            .ok_or(ModelTrialsError::ServingProcessAlreadyAwaited { served_model_id })?;
+        let raw_process_id = i32::try_from(process_id).map_err(|source| {
+            ModelTrialsError::ServingProcessIdExceedsI32 {
+                served_model_id,
+                process_id,
+                source,
+            }
+        })?;
+        let pid = Pid::from_raw(raw_process_id)
+            .ok_or(ModelTrialsError::ServingProcessIdZero { served_model_id })?;
 
-        Command::new("kill")
-            .args(["-INT", &self.process.id().to_string()])
-            .status()
-            .map_err(|source| ModelTrialsError::ServingInterruptNotSent {
+        process::kill_process(pid, Signal::INT).map_err(|source| {
+            ModelTrialsError::ServingInterruptNotSent {
                 served_model_id,
                 source,
-            })
-            .and_then(|kill_status| {
-                if kill_status.success() {
-                    Ok(())
-                } else {
-                    Err(ModelTrialsError::ServingInterruptCommandFailed {
-                        served_model_id,
-                        kill_status,
-                    })
-                }
-            })?;
+            }
+        })?;
 
         self.process
             .wait()
+            .await
             .map_err(|source| ModelTrialsError::ServingProcessExitNotAwaited {
                 served_model_id,
                 source,
-            })
-            .and_then(|exit_status| {
-                if exit_status.success() {
-                    Ok(())
-                } else {
-                    Err(ModelTrialsError::ServingProcessFailed {
-                        served_model_id,
-                        exit_status,
-                    })
-                }
             })
     }
 }

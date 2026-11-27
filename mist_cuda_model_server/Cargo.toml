@@ -27,7 +27,6 @@ cuda = [
   "dep:mist_decision_kev",
   "dep:mist_decision_rows",
   "dep:mist_device_profile",
-  "dep:mist_engine_client",
   "dep:mist_engine_driver",
   "dep:mist_generation_gateway",
   "dep:mist_http_native",
@@ -49,6 +48,7 @@ cuda = [
   "dep:mist_tokenizer",
   "dep:mist_tokenizer_json",
   "dep:thiserror",
+  "dep:tokio",
   "mist_backend_cuda/cuda",
   "mist_cuda_kernels/cuda",
 ]
@@ -71,7 +71,6 @@ mist_decision_kev = { workspace = true, optional = true }
 mist_decision_gateway = { workspace = true, optional = true }
 mist_decision_rows = { workspace = true, optional = true }
 mist_device_profile = { workspace = true, optional = true }
-mist_engine_client = { workspace = true, optional = true }
 mist_engine_driver = { workspace = true, optional = true }
 mist_generation_gateway = { workspace = true, optional = true }
 mist_http_native = { workspace = true, optional = true }
@@ -92,6 +91,7 @@ mist_token_sampler_greedy = { workspace = true, optional = true }
 mist_tokenizer = { workspace = true, optional = true }
 mist_tokenizer_json = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true, features = ["net"] }
 mist_readout_program = { workspace = true, optional = true }
 
 [lints]

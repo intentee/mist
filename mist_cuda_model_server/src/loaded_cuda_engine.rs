@@ -9,7 +9,6 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_device_profile::device_profile::DeviceProfile;
-use mist_engine_client::engine_readiness::EngineReadiness;
 use mist_engine_driver::engine_driver::EngineDriver;
 use mist_engine_driver::engine_warmup::EngineWarmup;
 use mist_http_native::native_status_api::NativeStatusApi;
@@ -93,21 +92,19 @@ impl LoadedCudaEngine {
                     .map_err(CudaModelServerError::EngineNotStartable)
             }),
         )
-        .and_then(|engine_driver| async move {
-            let mut engine_client = engine_driver.client();
-            let readiness = engine_client.until_ready().await;
-
-            (readiness == EngineReadiness::Ready)
-                .then_some(ReadyCudaEngine {
-                    status_router: NativeStatusApi {
-                        engine_client,
-                        capacity_plan,
-                    }
-                    .into_router(),
-                    engine_driver,
-                    token_byte_table,
-                })
-                .ok_or(CudaModelServerError::EngineNotReady { readiness })
+        .and_then(|engine_driver| {
+            engine_driver
+                .until_ready()
+                .map_err(CudaModelServerError::EngineNotWarmedUp)
+        })
+        .map_ok(|engine_driver| ReadyCudaEngine {
+            status_router: NativeStatusApi {
+                engine_client: engine_driver.client(),
+                capacity_plan,
+            }
+            .into_router(),
+            engine_driver,
+            token_byte_table,
         })
         .await
     }

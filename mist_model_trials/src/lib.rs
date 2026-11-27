@@ -12,4 +12,6 @@ mod named_trial;
 pub mod provisioned_checkpoint;
 #[cfg(feature = "cuda")]
 pub mod served_trial_fn;
+#[cfg(feature = "cuda")]
+pub mod serving_process_trial_fn;
 mod trial_outcome;

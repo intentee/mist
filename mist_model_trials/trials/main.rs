@@ -2,6 +2,8 @@ mod chat_prompt;
 mod decision_codecs;
 mod llguidance_token_constraint;
 mod mist_fetch;
+#[cfg(feature = "cuda")]
+mod mist_serve;
 mod published_checkpoint_validation;
 mod qwen3_5_chat_prompt_renderer;
 #[cfg(feature = "cuda")]

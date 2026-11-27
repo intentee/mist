@@ -20,6 +20,7 @@ cuda = [
   "dep:futures-util",
   "dep:mist_cuda_model_server_tests",
   "dep:mist_http_test_client",
+  "dep:rustix",
   "dep:tokio",
   "mist_cuda_model_server_tests/cuda",
 ]
@@ -61,9 +62,10 @@ mist_token_constraint_llguidance = { workspace = true }
 mist_tokenizer = { workspace = true }
 mist_tokenizer_json = { workspace = true }
 mist_tool_call = { workspace = true }
+rustix = { workspace = true, optional = true, features = ["process", "std"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, optional = true, features = ["rt-multi-thread", "time"] }
+tokio = { workspace = true, optional = true, features = ["io-util", "process", "rt-multi-thread", "time"] }
 
 [lints]
 workspace = true

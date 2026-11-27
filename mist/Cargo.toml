@@ -20,15 +20,11 @@ path = "tests/main.rs"
 [features]
 cuda = [
   "dep:futures-util",
-  "dep:mist_backend_cuda",
   "dep:mist_checkpoint_file_paths",
   "dep:mist_cuda_model_server",
   "dep:mist_cuda_serving_device",
-  "dep:mist_server",
   "dep:mist_supported_devices",
-  "dep:mist_token_constraint_llguidance",
   "dep:tokio",
-  "mist_backend_cuda/cuda",
   "mist_cuda_model_server/cuda",
   "mist_cuda_serving_device/cuda",
 ]
@@ -36,15 +32,12 @@ cuda = [
 [dependencies]
 clap = { workspace = true }
 futures-util = { workspace = true, optional = true }
-mist_backend_cuda = { workspace = true, optional = true }
 mist_checkpoint_file_paths = { workspace = true, optional = true }
 mist_cuda_model_server = { workspace = true, optional = true }
 mist_cuda_serving_device = { workspace = true, optional = true }
 mist_huggingface_download = { workspace = true }
-mist_server = { workspace = true, optional = true }
 mist_supported_devices = { workspace = true, optional = true }
 mist_supported_models = { workspace = true }
-mist_token_constraint_llguidance = { workspace = true, optional = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, optional = true, features = ["net", "rt-multi-thread", "signal"] }
 

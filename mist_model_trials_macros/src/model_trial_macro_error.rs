@@ -8,4 +8,6 @@ pub enum ModelTrialMacroError {
     NoModelNamed,
     #[error("a served trial talks to its server over HTTP, so it is an async fn")]
     ServedTrialIsNotAsync,
+    #[error("a serving process trial awaits its mist serve process, so it is an async fn")]
+    ServingProcessTrialIsNotAsync,
 }

@@ -37,6 +37,8 @@ impl ModelTrialsHarness {
                 #[cfg(feature = "cuda")]
                 served_trials: Vec::new(),
                 #[cfg(feature = "cuda")]
+                serving_process_trials: Vec::new(),
+                #[cfg(feature = "cuda")]
                 mist_binary: &mist_binary,
             })
             .collect::<Vec<ModelTrialPlan>>();
@@ -63,6 +65,11 @@ impl ModelTrialsHarness {
                 #[cfg(feature = "cuda")]
                 FixtureTrial::Served(run) => {
                     plan.served_trials.push(NamedTrial { trial_name, run });
+                }
+                #[cfg(feature = "cuda")]
+                FixtureTrial::ServingProcess(run) => {
+                    plan.serving_process_trials
+                        .push(NamedTrial { trial_name, run });
                 }
             }
         }

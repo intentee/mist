@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::convert;
 use std::thread;
 use std::thread::JoinHandle;
 
@@ -53,6 +54,21 @@ where
                 engine_thread,
             })
             .map_err(EngineDriverError::ThreadNotSpawnable)
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`EngineDriverError`] the engine stopped with before it became ready, or [`EngineDriverError::StoppedBeforeReady`] with its backend when it stopped without a failure.
+    pub async fn until_ready(
+        self,
+    ) -> Result<Self, EngineDriverError<TBackend, TTokenConstraint::Error>> {
+        match self.client().until_ready().await {
+            EngineReadiness::Ready => Ok(self),
+            EngineReadiness::Stopped | EngineReadiness::WarmingUp => Err(self
+                .shutdown()
+                .map(Box::new)
+                .map_or_else(convert::identity, EngineDriverError::StoppedBeforeReady)),
+        }
     }
 
     #[must_use]

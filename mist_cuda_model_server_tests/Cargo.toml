@@ -12,38 +12,31 @@ doctest = false
 
 [features]
 cuda = [
-  "dep:mist_backend_cuda",
   "dep:mist_backend_cuda_tests",
   "dep:mist_checkpoint_file_paths",
   "dep:mist_cuda_model_server",
   "dep:mist_cuda_serving_device",
   "dep:mist_decision_clef_tests",
   "dep:mist_model_architecture_qwen3_5",
-  "dep:mist_server",
   "dep:mist_supported_devices",
   "dep:mist_supported_models",
-  "dep:mist_token_constraint_llguidance",
   "dep:serde_json",
   "dep:thiserror",
   "dep:tokio",
-  "mist_backend_cuda/cuda",
   "mist_backend_cuda_tests/cuda",
   "mist_cuda_model_server/cuda",
   "mist_cuda_serving_device/cuda",
 ]
 
 [dependencies]
-mist_backend_cuda = { workspace = true, optional = true }
 mist_backend_cuda_tests = { workspace = true, optional = true }
 mist_checkpoint_file_paths = { workspace = true, optional = true }
 mist_cuda_model_server = { workspace = true, optional = true }
 mist_cuda_serving_device = { workspace = true, optional = true }
 mist_decision_clef_tests = { workspace = true, optional = true }
 mist_model_architecture_qwen3_5 = { workspace = true, optional = true }
-mist_server = { workspace = true, optional = true }
 mist_supported_devices = { workspace = true, optional = true }
 mist_supported_models = { workspace = true, optional = true }
-mist_token_constraint_llguidance = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["macros", "net", "rt", "sync"] }
