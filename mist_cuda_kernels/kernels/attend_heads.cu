@@ -7,7 +7,30 @@
 #include "kv_cell.cuh"
 #include "reductions.cuh"
 
-extern "C" __global__ void attend_heads(
+namespace {
+
+constexpr unsigned int max_threads_per_block = 1024;
+
+using QueryColumns = float[max_threads_per_block];
+
+__device__ float query_key_dot(
+    const QueryColumns& query,
+    const __nv_bfloat16* const key,
+    const std::uint32_t head_dimension)
+{
+    const unsigned int lane = threadIdx.x % mist::threads_per_warp;
+    float lane_sum = 0.0F;
+
+    for (std::uint32_t column = lane; column < head_dimension; column += mist::threads_per_warp) {
+        lane_sum = __fmaf_rn(query[column], __bfloat162float(key[column]), lane_sum);
+    }
+
+    return mist::warp_sum(lane_sum);
+}
+
+}
+
+extern "C" __global__ void __launch_bounds__(max_threads_per_block) attend_heads(
     const mist::Queries<const __nv_bfloat16> queries,
     const mist::KeyCells<const __nv_bfloat16> key_cells,
     const mist::ValueCells<const __nv_bfloat16> value_cells,
@@ -21,53 +44,91 @@ extern "C" __global__ void attend_heads(
     const mist::AttentionScale scale,
     __nv_bfloat16* const output)
 {
-    __shared__ mist::BlockSumScratch<double> warp_sums;
+    __shared__ QueryColumns query;
+    __shared__ float tile_weights[max_threads_per_block];
+    __shared__ std::uint64_t tile_cells[max_threads_per_block];
+    __shared__ mist::BlockReductionScratch<float> warp_maxima;
+    __shared__ mist::BlockReductionScratch<float> warp_sums;
 
     const std::uint32_t query_head_count = gridDim.y;
     const std::uint32_t head_dimension = blockDim.x;
+    const unsigned int lane = threadIdx.x % mist::threads_per_warp;
+    const unsigned int warp = threadIdx.x / mist::threads_per_warp;
     const std::uint32_t key_value_head =
         blockIdx.y / (query_head_count / key_value_head_count.value);
     const std::uint64_t query_element =
         (((static_cast<std::uint64_t>(blockIdx.x) * query_head_count) + blockIdx.y) * head_dimension) +
         threadIdx.x;
-    const auto query = static_cast<double>(__bfloat162float(queries.elements[query_element]));
-    const std::uint32_t position = token_positions.elements[blockIdx.x];
-    const std::uint32_t page_table_offset = token_page_table_offsets.elements[blockIdx.x];
-    double running_maximum = 0.0;
-    double weight_sum = 0.0;
-    double accumulated = 0.0;
+    const std::uint32_t last_position = token_positions.elements[blockIdx.x];
+    const mist::PageTableOffset page_table_offset {token_page_table_offsets.elements[blockIdx.x]};
+    const float score_scale = __double2float_rn(scale.value);
+    float running_maximum = 0.0F;
+    float weight_sum = 0.0F;
+    float accumulated = 0.0F;
 
-    for (std::uint32_t key_position = 0; key_position <= position; ++key_position) {
-        const std::uint64_t cell = mist::kv_cell(
-            page_table,
-            page_table_entry_count,
-            mist::PageTableOffset {page_table_offset},
-            key_position,
-            tokens_per_page,
-            cell_count);
-        const std::uint64_t key_value_element =
-            (((cell * key_value_head_count.value) + key_value_head) * head_dimension) + threadIdx.x;
-        const double score = __dmul_rn(
-            mist::block_sum(
-                __dmul_rn(query, static_cast<double>(__bfloat162float(key_cells.elements[key_value_element]))),
-                warp_sums),
-            scale.value);
-        const auto value = static_cast<double>(__bfloat162float(value_cells.elements[key_value_element]));
+    query[threadIdx.x] = __bfloat162float(queries.elements[query_element]);
 
-        if (key_position == 0) {
-            running_maximum = score;
-            weight_sum = 1.0;
-            accumulated = value;
-        } else {
-            const double new_maximum = fmax(running_maximum, score);
-            const double correction = exp(__dsub_rn(running_maximum, new_maximum));
-            const double weight = exp(__dsub_rn(score, new_maximum));
+    __syncthreads();
 
-            weight_sum = __dadd_rn(__dmul_rn(weight_sum, correction), weight);
-            accumulated = __dadd_rn(__dmul_rn(accumulated, correction), __dmul_rn(weight, value));
-            running_maximum = new_maximum;
+    for (std::uint64_t first_position = 0; first_position <= last_position; first_position += head_dimension) {
+        const auto tile_key_count = static_cast<std::uint32_t>(
+            min(static_cast<std::uint64_t>(last_position) - first_position + 1, static_cast<std::uint64_t>(head_dimension)));
+        auto score = mist::Maximum::identity<float>();
+
+        for (std::uint32_t tile_key = warp * mist::threads_per_warp;
+             tile_key < min((warp + 1) * mist::threads_per_warp, tile_key_count);
+             ++tile_key) {
+            const std::uint64_t cell = mist::kv_cell(
+                page_table,
+                page_table_entry_count,
+                page_table_offset,
+                static_cast<std::uint32_t>(first_position + tile_key),
+                tokens_per_page,
+                cell_count);
+            const float key_score = __fmul_rn(
+                query_key_dot(
+                    query,
+                    key_cells.elements + (((cell * key_value_head_count.value) + key_value_head) * head_dimension),
+                    head_dimension),
+                score_scale);
+
+            if (lane == tile_key % mist::threads_per_warp) {
+                score = key_score;
+                tile_cells[tile_key] = cell;
+            }
         }
+
+        const float tile_maximum = mist::block_maximum(score, warp_maxima);
+        const float new_maximum = first_position == 0 ? tile_maximum : fmaxf(running_maximum, tile_maximum);
+        const float weight = threadIdx.x < tile_key_count ? expf(__fsub_rn(score, new_maximum)) : 0.0F;
+
+        tile_weights[threadIdx.x] = weight;
+
+        const float tile_weight_sum = mist::block_sum(weight, warp_sums);
+
+        if (first_position == 0) {
+            weight_sum = tile_weight_sum;
+        } else {
+            const float correction = expf(__fsub_rn(running_maximum, new_maximum));
+
+            weight_sum = __fmaf_rn(weight_sum, correction, tile_weight_sum);
+            accumulated = __fmul_rn(accumulated, correction);
+        }
+
+        running_maximum = new_maximum;
+
+        for (std::uint32_t tile_key = 0; tile_key < tile_key_count; ++tile_key) {
+            accumulated = __fmaf_rn(
+                tile_weights[tile_key],
+                __bfloat162float(
+                    value_cells.elements
+                        [(((tile_cells[tile_key] * key_value_head_count.value) + key_value_head) * head_dimension) +
+                         threadIdx.x]),
+                accumulated);
+        }
+
+        __syncthreads();
     }
 
-    output[query_element] = __double2bfloat16(__ddiv_rn(accumulated, weight_sum));
+    output[query_element] = __float2bfloat16_rn(__fdiv_rn(accumulated, weight_sum));
 }

@@ -12,7 +12,7 @@ extern "C" __global__ void l2_normalize_rows(
     const mist::ColumnCount column_count,
     __nv_bfloat16* const output_rows)
 {
-    __shared__ mist::BlockSumScratch<double> warp_sums;
+    __shared__ mist::BlockReductionScratch<double> warp_sums;
 
     const std::uint64_t row_offset = static_cast<std::uint64_t>(blockIdx.x) * column_count.value;
     double sum_of_squares = 0.0;

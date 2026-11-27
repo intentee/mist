@@ -28,7 +28,7 @@ __device__ inline void layer_norm_row(
     const Epsilon epsilon,
     const ColumnCount column_count,
     float* const output_rows,
-    BlockSumScratch<double>& warp_sums)
+    BlockReductionScratch<double>& warp_sums)
 {
 
     const std::uint64_t row_offset = static_cast<std::uint64_t>(blockIdx.x) * column_count.value;
