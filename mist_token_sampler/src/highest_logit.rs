@@ -70,6 +70,14 @@ mod tests {
     }
 
     #[test]
+    fn empty_logits_are_rejected() {
+        assert!(matches!(
+            HighestLogit::of_logits(Vec::new(), |_| true),
+            Err(FiniteLogitsError::EmptyLogits)
+        ));
+    }
+
+    #[test]
     fn logits_with_no_allowed_token_are_rejected() {
         assert!(matches!(
             HighestLogit::of_logits(vec![1.0], |_| false),
