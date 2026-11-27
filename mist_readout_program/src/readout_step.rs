@@ -4,12 +4,12 @@ use crate::readout_affine::ReadoutAffine;
 use crate::readout_layer_norm::ReadoutLayerNorm;
 use crate::readout_operation::ReadoutOperation;
 use crate::readout_plane::ReadoutPlane;
-use crate::readout_step_output::ReadoutStepOutput;
+use crate::readout_plane_disposition::ReadoutPlaneDisposition;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReadoutStep {
     pub operation: ReadoutOperation,
-    pub output: ReadoutStepOutput,
+    pub disposition: ReadoutPlaneDisposition,
 }
 
 impl ReadoutStep {

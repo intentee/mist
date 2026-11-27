@@ -15,12 +15,12 @@ impl CountExpression for ReadoutGatherCountExpression {
     fn resolve(
         self,
         ReadoutGatherCounts {
-            final_hidden_rows,
+            final_hidden_state_rows,
             readout_rows,
         }: ReadoutGatherCounts,
     ) -> NonZeroU32 {
         match self {
-            Self::FinalHiddenRows => final_hidden_rows,
+            Self::FinalHiddenRows => final_hidden_state_rows,
             Self::ReadoutRows => readout_rows,
         }
     }

@@ -18,9 +18,9 @@ fn main() -> Result<(), KernelBuildScriptError> {
         .and_then(|out_dir| {
             [
                 "add_elements",
-                "affine_rows",
                 "attend_heads",
                 "causal_convolve_channels",
+                "f32_affine_rows",
                 "f32_layer_norm_rows",
                 "f32_weight_logit_rows",
                 "gated_delta_rule_heads",

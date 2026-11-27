@@ -4,7 +4,7 @@
 
 #include "linear_dot.cuh"
 
-extern "C" __global__ void affine_rows(
+extern "C" __global__ void f32_affine_rows(
     const float* const input_rows,
     const __nv_bfloat16* const weight,
     const float* const bias,

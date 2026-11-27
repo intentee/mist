@@ -1,12 +1,12 @@
-use crate::clef_attention_memory::ClefAttentionMemory;
+use crate::clef_attention_keys_and_values::ClefAttentionKeysAndValues;
 use crate::clef_error::ClefError;
 use crate::clef_head_layout::ClefHeadLayout;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClefReadoutPlanes {
-    pub normalized: Vec<Vec<f64>>,
-    pub routing_memories: Vec<ClefAttentionMemory>,
-    pub decoder_memories: Vec<ClefAttentionMemory>,
+    pub normalized_hidden_states: Vec<Vec<f64>>,
+    pub routing_keys_and_values: Vec<ClefAttentionKeysAndValues>,
+    pub decoder_keys_and_values: Vec<ClefAttentionKeysAndValues>,
 }
 
 impl ClefReadoutPlanes {
@@ -37,13 +37,13 @@ impl ClefReadoutPlanes {
                 })
             })
             .map(|()| {
-                let mut normalized = Vec::with_capacity(readout_vectors.len());
-                let mut memories = vec![ClefAttentionMemory::default(); layer_count];
+                let mut normalized_hidden_states = Vec::with_capacity(readout_vectors.len());
+                let mut memories = vec![ClefAttentionKeysAndValues::default(); layer_count];
 
                 for readout_vector in readout_vectors {
                     let mut values = readout_vector.iter().copied();
 
-                    normalized.push(values.by_ref().take(hidden_dimension).collect());
+                    normalized_hidden_states.push(values.by_ref().take(hidden_dimension).collect());
 
                     for memory in &mut memories {
                         memory.keys.push(values.by_ref().take(width).collect());
@@ -51,12 +51,12 @@ impl ClefReadoutPlanes {
                     }
                 }
 
-                let decoder_memories = memories.split_off(routing_layer_count);
+                let decoder_keys_and_values = memories.split_off(routing_layer_count);
 
                 Self {
-                    normalized,
-                    routing_memories: memories,
-                    decoder_memories,
+                    normalized_hidden_states,
+                    routing_keys_and_values: memories,
+                    decoder_keys_and_values,
                 }
             })
     }

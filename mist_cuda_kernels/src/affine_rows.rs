@@ -33,7 +33,7 @@ impl AffineRows {
 
         projection.validate_affine_rows().and_then(|()| {
             BufferRequirement {
-                argument: KernelBufferArgument::AffineRowsBias,
+                argument: KernelBufferArgument::F32AffineRowsBias,
                 allocation: bias,
                 required_byte_count: checked_region_byte_count(
                     &[projection.output_column_count.get()],

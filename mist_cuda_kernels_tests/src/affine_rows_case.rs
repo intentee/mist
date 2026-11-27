@@ -26,7 +26,7 @@ impl AffineRowsCase {
 
         self.projection
             .kernel_output_rows(case_device_memory, &F32Dtype, |projection| {
-                kernels.affine_rows(AffineRows {
+                kernels.f32_affine_rows(AffineRows {
                     projection,
                     bias: *bias,
                 })

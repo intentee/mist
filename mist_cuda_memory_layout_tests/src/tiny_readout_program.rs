@@ -5,10 +5,10 @@ use mist_readout_program::readout_bias::ReadoutBias;
 use mist_readout_program::readout_layer_norm::ReadoutLayerNorm;
 use mist_readout_program::readout_operation::ReadoutOperation;
 use mist_readout_program::readout_plane::ReadoutPlane;
+use mist_readout_program::readout_plane_disposition::ReadoutPlaneDisposition;
 use mist_readout_program::readout_program::ReadoutProgram;
 use mist_readout_program::readout_program_error::ReadoutProgramError;
 use mist_readout_program::readout_step::ReadoutStep;
-use mist_readout_program::readout_step_output::ReadoutStepOutput;
 use mist_readout_program::readout_tensor_rows::ReadoutTensorRows;
 
 fn tensor_rows(tensor_name: &str, row_count: NonZeroU32) -> ReadoutTensorRows {
@@ -33,12 +33,12 @@ pub fn tiny_readout_program(
         vec![
             ReadoutStep {
                 operation: ReadoutOperation::LayerNorm(ReadoutLayerNorm {
-                    input: ReadoutPlane::FinalHiddenState,
+                    input: ReadoutPlane::FinalHiddenStates,
                     weight: tensor_rows("head_norm.weight", input_width),
                     bias: tensor_rows("head_norm.bias", input_width),
                     epsilon: 1e-5,
                 }),
-                output: ReadoutStepOutput::Returned,
+                disposition: ReadoutPlaneDisposition::Returned,
             },
             ReadoutStep {
                 operation: ReadoutOperation::Affine(ReadoutAffine {
@@ -47,7 +47,7 @@ pub fn tiny_readout_program(
                     weight: tensor_rows("projection.weight", projected_width),
                     bias: ReadoutBias::Zero,
                 }),
-                output: ReadoutStepOutput::Intermediate,
+                disposition: ReadoutPlaneDisposition::Intermediate,
             },
             ReadoutStep {
                 operation: ReadoutOperation::Affine(ReadoutAffine {
@@ -56,7 +56,7 @@ pub fn tiny_readout_program(
                     weight: tensor_rows("output.weight", output_width),
                     bias: ReadoutBias::Rows(tensor_rows("output.bias", output_width)),
                 }),
-                output: ReadoutStepOutput::Returned,
+                disposition: ReadoutPlaneDisposition::Returned,
             },
         ],
     )

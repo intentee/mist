@@ -1,5 +1,5 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ReadoutStepOutput {
+pub enum ReadoutPlaneDisposition {
     Intermediate,
     Returned,
 }

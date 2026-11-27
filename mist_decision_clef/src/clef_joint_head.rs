@@ -310,9 +310,9 @@ impl ClefJointHead {
     fn question_logits_of_planes(
         &self,
         ClefReadoutPlanes {
-            normalized,
-            routing_memories,
-            decoder_memories,
+            normalized_hidden_states,
+            routing_keys_and_values,
+            decoder_keys_and_values,
         }: &ClefReadoutPlanes,
         ClefPendingRound {
             token_ids,
@@ -320,13 +320,15 @@ impl ClefJointHead {
         }: &ClefPendingRound,
         output_embeddings: &ClefOutputEmbeddings,
     ) -> Result<Vec<Vec<f64>>, ClefError> {
-        let global = normalized.last().ok_or(ClefError::HiddenStatesMissing)?;
+        let global = normalized_hidden_states
+            .last()
+            .ok_or(ClefError::HiddenStatesMissing)?;
         let mut decoded_output_embedding_rows = BTreeMap::new();
         let question_vectors = questions
             .iter()
             .map(|question_spans| {
                 self.question_vectors(
-                    normalized,
+                    normalized_hidden_states,
                     token_ids,
                     question_spans,
                     output_embeddings,
@@ -337,7 +339,7 @@ impl ClefJointHead {
         let routed_options = self
             .evidence_routing_layers
             .iter()
-            .zip(routing_memories)
+            .zip(routing_keys_and_values)
             .fold(
                 question_vectors
                     .iter()
@@ -372,7 +374,7 @@ impl ClefJointHead {
         Ok(self
             .field_decoder_layers
             .iter()
-            .zip(decoder_memories)
+            .zip(decoder_keys_and_values)
             .fold(fields, |fields, (layer, memory)| {
                 layer.decode(&fields, memory)
             })
@@ -385,7 +387,7 @@ impl ClefJointHead {
 
     fn question_vectors(
         &self,
-        normalized: &[Vec<f64>],
+        normalized_hidden_states: &[Vec<f64>],
         token_ids: &[u32],
         ClefQuestionSpans {
             question_span,
@@ -395,13 +397,13 @@ impl ClefJointHead {
         output_embeddings: &ClefOutputEmbeddings,
         decoded_output_embedding_rows: &mut BTreeMap<u32, Vec<f64>>,
     ) -> Result<ClefQuestionVectors, ClefError> {
-        Self::span_mean(normalized, *question_span).and_then(|question| {
+        Self::span_mean(normalized_hidden_states, *question_span).and_then(|question| {
             let option_question = self.option_question_projection.apply(&question);
 
             option_spans
                 .iter()
                 .map(|&option_span| {
-                    Self::span_mean(normalized, option_span).and_then(|context| {
+                    Self::span_mean(normalized_hidden_states, option_span).and_then(|context| {
                         token_ids
                             .get(option_span.start..option_span.end)
                             .ok_or(ClefError::SpanOutsideTokenIds {
@@ -441,15 +443,15 @@ impl ClefJointHead {
     }
 
     fn span_mean(
-        normalized: &[Vec<f64>],
+        normalized_hidden_states: &[Vec<f64>],
         TokenSpan { start, end }: TokenSpan,
     ) -> Result<Vec<f64>, ClefError> {
-        normalized
+        normalized_hidden_states
             .get(start..end)
             .ok_or(ClefError::SpanOutsideHiddenStates {
                 start,
                 end,
-                hidden_state_count: normalized.len(),
+                hidden_state_count: normalized_hidden_states.len(),
             })
             .and_then(vector_mean)
     }

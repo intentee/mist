@@ -105,15 +105,6 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its F32 rows, weight, F32 bias or F32 output, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
-    pub fn affine_rows(&self, affine_rows: AffineRows) -> Result<(), CudaKernelsError> {
-        affine_rows
-            .validate()
-            .and_then(|()| self.launch_affine_rows(affine_rows))
-    }
-
-    /// # Errors
-    ///
     /// Returns the [`CudaKernelsError`] of a head shape the launch cannot take, of query heads that do not divide among the key-value heads, of a buffer too small for its tokens, slots or page table, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a page table entry or slot past its buffer.
     pub fn attend_heads(&self, attend_heads: AttendHeads) -> Result<(), CudaKernelsError> {
         attend_heads
@@ -136,6 +127,15 @@ impl CudaKernels {
     #[must_use]
     pub const fn device(&self) -> &CudaDevice {
         &self.device
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its F32 rows, weight, F32 bias or F32 output, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn f32_affine_rows(&self, f32_affine_rows: AffineRows) -> Result<(), CudaKernelsError> {
+        f32_affine_rows
+            .validate()
+            .and_then(|()| self.launch_f32_affine_rows(f32_affine_rows))
     }
 
     /// # Errors
@@ -339,42 +339,6 @@ impl CudaKernels {
         )
     }
 
-    pub(crate) fn launch_affine_rows(
-        &self,
-        AffineRows {
-            projection:
-                LinearRows {
-                    input_rows,
-                    weight,
-                    row_count,
-                    input_column_count,
-                    output_column_count,
-                    output_rows,
-                },
-            bias,
-        }: AffineRows,
-    ) -> Result<(), CudaKernelsError> {
-        let mut input_rows_pointer = input_rows.device_pointer;
-        let mut weight_pointer = weight.device_pointer;
-        let mut bias_pointer = bias.device_pointer;
-        let mut input_column_count_argument = input_column_count.get();
-        let mut output_column_count_argument = output_column_count.get();
-        let mut output_rows_pointer = output_rows.device_pointer;
-
-        self.launch(
-            CudaKernel::AffineRows,
-            LaunchShape::projection(row_count, output_column_count),
-            &mut [
-                (&raw mut input_rows_pointer).cast(),
-                (&raw mut weight_pointer).cast(),
-                (&raw mut bias_pointer).cast(),
-                (&raw mut input_column_count_argument).cast(),
-                (&raw mut output_column_count_argument).cast(),
-                (&raw mut output_rows_pointer).cast(),
-            ],
-        )
-    }
-
     pub(crate) fn launch_attend_heads(
         &self,
         AttendHeads {
@@ -519,6 +483,42 @@ impl CudaKernels {
                 ptr::from_mut(kernel_size_argument).cast(),
                 ptr::from_mut(states_pointer).cast(),
                 ptr::from_mut(outputs_pointer).cast(),
+            ],
+        )
+    }
+
+    pub(crate) fn launch_f32_affine_rows(
+        &self,
+        AffineRows {
+            projection:
+                LinearRows {
+                    input_rows,
+                    weight,
+                    row_count,
+                    input_column_count,
+                    output_column_count,
+                    output_rows,
+                },
+            bias,
+        }: AffineRows,
+    ) -> Result<(), CudaKernelsError> {
+        let mut input_rows_pointer = input_rows.device_pointer;
+        let mut weight_pointer = weight.device_pointer;
+        let mut bias_pointer = bias.device_pointer;
+        let mut input_column_count_argument = input_column_count.get();
+        let mut output_column_count_argument = output_column_count.get();
+        let mut output_rows_pointer = output_rows.device_pointer;
+
+        self.launch(
+            CudaKernel::F32AffineRows,
+            LaunchShape::projection(row_count, output_column_count),
+            &mut [
+                (&raw mut input_rows_pointer).cast(),
+                (&raw mut weight_pointer).cast(),
+                (&raw mut bias_pointer).cast(),
+                (&raw mut input_column_count_argument).cast(),
+                (&raw mut output_column_count_argument).cast(),
+                (&raw mut output_rows_pointer).cast(),
             ],
         )
     }

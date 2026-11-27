@@ -35,7 +35,7 @@ impl CudaRoundLaunches {
             page_table_entry_capacity,
         } = step_capacity;
         let mut readout_gather = KernelLaunchListBuilder::new(ReadoutGatherCounts {
-            final_hidden_rows: token_budget,
+            final_hidden_state_rows: token_budget,
             readout_rows: token_budget,
         });
 

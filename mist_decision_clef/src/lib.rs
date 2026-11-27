@@ -1,5 +1,5 @@
 pub mod clef_affine_parameter;
-mod clef_attention_memory;
+mod clef_attention_keys_and_values;
 pub mod clef_attention_parameter;
 pub mod clef_decision_codec;
 pub mod clef_error;

@@ -3,9 +3,9 @@ use std::ffi::CStr;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CudaKernel {
     AddElements,
-    AffineRows,
     AttendHeads,
     CausalConvolveChannels,
+    F32AffineRows,
     F32LayerNormRows,
     F32WeightLogitRows,
     GatedDeltaRuleHeads,
@@ -29,9 +29,9 @@ impl CudaKernel {
     pub const fn all() -> [Self; 20] {
         [
             Self::AddElements,
-            Self::AffineRows,
             Self::AttendHeads,
             Self::CausalConvolveChannels,
+            Self::F32AffineRows,
             Self::F32LayerNormRows,
             Self::F32WeightLogitRows,
             Self::GatedDeltaRuleHeads,
@@ -55,10 +55,12 @@ impl CudaKernel {
     pub const fn cubin(self) -> &'static [u8] {
         match self {
             Self::AddElements => include_bytes!(concat!(env!("OUT_DIR"), "/add_elements.cubin")),
-            Self::AffineRows => include_bytes!(concat!(env!("OUT_DIR"), "/affine_rows.cubin")),
             Self::AttendHeads => include_bytes!(concat!(env!("OUT_DIR"), "/attend_heads.cubin")),
             Self::CausalConvolveChannels => {
                 include_bytes!(concat!(env!("OUT_DIR"), "/causal_convolve_channels.cubin"))
+            }
+            Self::F32AffineRows => {
+                include_bytes!(concat!(env!("OUT_DIR"), "/f32_affine_rows.cubin"))
             }
             Self::F32LayerNormRows => {
                 include_bytes!(concat!(env!("OUT_DIR"), "/f32_layer_norm_rows.cubin"))
@@ -108,9 +110,9 @@ impl CudaKernel {
     pub const fn function_name(self) -> &'static CStr {
         match self {
             Self::AddElements => c"add_elements",
-            Self::AffineRows => c"affine_rows",
             Self::AttendHeads => c"attend_heads",
             Self::CausalConvolveChannels => c"causal_convolve_channels",
+            Self::F32AffineRows => c"f32_affine_rows",
             Self::F32LayerNormRows => c"f32_layer_norm_rows",
             Self::F32WeightLogitRows => c"f32_weight_logit_rows",
             Self::GatedDeltaRuleHeads => c"gated_delta_rule_heads",
@@ -134,9 +136,9 @@ impl CudaKernel {
     pub const fn ordinal(self) -> usize {
         match self {
             Self::AddElements => 0,
-            Self::AffineRows => 1,
-            Self::AttendHeads => 2,
-            Self::CausalConvolveChannels => 3,
+            Self::AttendHeads => 1,
+            Self::CausalConvolveChannels => 2,
+            Self::F32AffineRows => 3,
             Self::F32LayerNormRows => 4,
             Self::F32WeightLogitRows => 5,
             Self::GatedDeltaRuleHeads => 6,

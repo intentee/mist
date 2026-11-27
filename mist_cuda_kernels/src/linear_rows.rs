@@ -4,7 +4,7 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
-use crate::constants::AFFINE_ROWS_KERNEL;
+use crate::constants::F32_AFFINE_ROWS_KERNEL;
 use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
 use crate::constants::LINEAR_ROWS_KERNEL;
 use crate::constants::LOGIT_ROWS_KERNEL;
@@ -72,7 +72,7 @@ impl LinearRows {
     }
 
     pub(crate) fn validate_affine_rows(&self) -> Result<(), CudaKernelsError> {
-        self.validate_projection(AFFINE_ROWS_KERNEL)
+        self.validate_projection(F32_AFFINE_ROWS_KERNEL)
     }
 
     pub(crate) fn validate_f32_weight_logit_rows(&self) -> Result<(), CudaKernelsError> {

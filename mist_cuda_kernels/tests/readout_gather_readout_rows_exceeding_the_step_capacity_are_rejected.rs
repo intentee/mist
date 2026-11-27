@@ -12,7 +12,7 @@ fn readout_gather_readout_rows_exceeding_the_step_capacity_are_rejected() {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let kernel_launch_list =
         KernelLaunchListBuilder::<ReadoutGatherCountExpression>::new(ReadoutGatherCounts {
-            final_hidden_rows: NonZeroU32::new(4).unwrap(),
+            final_hidden_state_rows: NonZeroU32::new(4).unwrap(),
             readout_rows: NonZeroU32::new(2).unwrap(),
         })
         .finish();
@@ -21,7 +21,7 @@ fn readout_gather_readout_rows_exceeding_the_step_capacity_are_rejected() {
         kernel_launch_list.launch_all(
             &kernels,
             ReadoutGatherCounts {
-                final_hidden_rows: NonZeroU32::new(4).unwrap(),
+                final_hidden_state_rows: NonZeroU32::new(4).unwrap(),
                 readout_rows: NonZeroU32::new(3).unwrap(),
             },
         ),

@@ -177,7 +177,7 @@ impl MemoryLayoutBuilder {
                     );
                 }
 
-                let final_hidden_rows = self.fixed_cursor.region_of_elements(
+                let final_hidden_state_rows = self.fixed_cursor.region_of_elements(
                     &[chunk_row_capacity.get(), hidden_width.get()],
                     size_of::<u16>(),
                     FIXED_REGION_ALIGNMENT,
@@ -189,7 +189,7 @@ impl MemoryLayoutBuilder {
                     .collect();
 
                 CudaHiddenStateReadoutRegions::Program(CudaReadoutProgramRegions {
-                    final_hidden_rows,
+                    final_hidden_state_rows,
                     steps,
                     chunk_row_capacity,
                 })
@@ -949,7 +949,7 @@ impl MemoryLayoutBuilder {
                     operation: CudaReadoutOperationRegions::Affine { weight, bias },
                     output_rows,
                     output_width,
-                    output: step.output,
+                    disposition: step.disposition,
                 }
             }
             ReadoutOperation::LayerNorm(ReadoutLayerNorm {
@@ -971,7 +971,7 @@ impl MemoryLayoutBuilder {
                 },
                 output_rows,
                 output_width,
-                output: step.output,
+                disposition: step.disposition,
             },
         }
     }

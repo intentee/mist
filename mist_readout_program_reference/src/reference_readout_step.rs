@@ -1,5 +1,5 @@
 use mist_readout_program::readout_plane::ReadoutPlane;
-use mist_readout_program::readout_step_output::ReadoutStepOutput;
+use mist_readout_program::readout_plane_disposition::ReadoutPlaneDisposition;
 
 use crate::reference_readout_operation::ReferenceReadoutOperation;
 
@@ -7,5 +7,5 @@ use crate::reference_readout_operation::ReferenceReadoutOperation;
 pub struct ReferenceReadoutStep {
     pub input: ReadoutPlane,
     pub operation: ReferenceReadoutOperation,
-    pub output: ReadoutStepOutput,
+    pub disposition: ReadoutPlaneDisposition,
 }

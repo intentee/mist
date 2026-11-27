@@ -13,14 +13,14 @@ pub struct MultiHeadAttention {
 impl MultiHeadAttention {
     pub fn attend(
         &self,
-        queries: &[Vec<f64>],
+        query_inputs: &[Vec<f64>],
         keys: &[Vec<f64>],
         values: &[Vec<f64>],
     ) -> Vec<Vec<f64>> {
         let key_heads = self.split_heads(keys);
         let value_heads = self.split_heads(values);
 
-        queries
+        query_inputs
             .iter()
             .map(|query_input| {
                 let attended: Vec<f64> = self

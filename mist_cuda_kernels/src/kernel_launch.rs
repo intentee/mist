@@ -23,9 +23,9 @@ use crate::write_key_value_slots::WriteKeyValueSlots;
 #[derive(Clone, Copy, Debug)]
 pub enum KernelLaunch<TCount = NonZeroU32> {
     AddElements(AddElements<TCount>),
-    AffineRows(AffineRows<TCount>),
     AttendHeads(AttendHeads<TCount>),
     CausalConvolveChannels(CausalConvolveChannels<TCount>),
+    F32AffineRows(AffineRows<TCount>),
     F32LayerNormRows(LayerNormRows<TCount>),
     F32WeightLogitRows(LinearRows<TCount>),
     GatedDeltaRuleHeads(GatedDeltaRuleHeads<TCount>),
@@ -52,7 +52,9 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             Self::CausalConvolveChannels(arguments) => {
                 KernelLaunch::CausalConvolveChannels(arguments.resolve(counts))
             }
-            Self::AffineRows(arguments) => KernelLaunch::AffineRows(arguments.resolve(counts)),
+            Self::F32AffineRows(arguments) => {
+                KernelLaunch::F32AffineRows(arguments.resolve(counts))
+            }
             Self::F32LayerNormRows(arguments) => {
                 KernelLaunch::F32LayerNormRows(arguments.resolve(counts))
             }
@@ -107,7 +109,7 @@ impl KernelLaunch {
             Self::CausalConvolveChannels(arguments) => {
                 kernels.launch_causal_convolve_channels(arguments)
             }
-            Self::AffineRows(arguments) => kernels.launch_affine_rows(arguments),
+            Self::F32AffineRows(arguments) => kernels.launch_f32_affine_rows(arguments),
             Self::F32LayerNormRows(arguments) => kernels.launch_f32_layer_norm_rows(arguments),
             Self::F32WeightLogitRows(arguments) => kernels.launch_f32_weight_logit_rows(arguments),
             Self::GatedDeltaRuleHeads(arguments) => {
@@ -140,7 +142,7 @@ impl KernelLaunch {
             Self::AddElements(arguments) => arguments.validate(),
             Self::AttendHeads(arguments) => arguments.validate(),
             Self::CausalConvolveChannels(arguments) => arguments.validate(),
-            Self::AffineRows(arguments) => arguments.validate(),
+            Self::F32AffineRows(arguments) => arguments.validate(),
             Self::F32LayerNormRows(arguments) => arguments.validate_f32_layer_norm_rows(),
             Self::F32WeightLogitRows(arguments) => arguments.validate_f32_weight_logit_rows(),
             Self::GatedDeltaRuleHeads(arguments) => arguments.validate(),

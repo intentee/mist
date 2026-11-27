@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_readout_program::readout_plane::ReadoutPlane;
-use mist_readout_program::readout_step_output::ReadoutStepOutput;
+use mist_readout_program::readout_plane_disposition::ReadoutPlaneDisposition;
 
 use crate::cuda_readout_operation_regions::CudaReadoutOperationRegions;
 
@@ -13,5 +13,5 @@ pub struct CudaReadoutStepRegions {
     pub operation: CudaReadoutOperationRegions,
     pub output_rows: CudaDeviceRegion,
     pub output_width: NonZeroU32,
-    pub output: ReadoutStepOutput,
+    pub disposition: ReadoutPlaneDisposition,
 }

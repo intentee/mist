@@ -13,9 +13,9 @@ use mist_readout_program::readout_affine::ReadoutAffine;
 use mist_readout_program::readout_bias::ReadoutBias;
 use mist_readout_program::readout_operation::ReadoutOperation;
 use mist_readout_program::readout_plane::ReadoutPlane;
+use mist_readout_program::readout_plane_disposition::ReadoutPlaneDisposition;
 use mist_readout_program::readout_program::ReadoutProgram;
 use mist_readout_program::readout_step::ReadoutStep;
-use mist_readout_program::readout_step_output::ReadoutStepOutput;
 use mist_readout_program::readout_tensor_rows::ReadoutTensorRows;
 
 #[test]
@@ -26,7 +26,7 @@ fn readout_program_projecting_the_final_hidden_states_is_rejected() {
         hidden_width,
         vec![ReadoutStep {
             operation: ReadoutOperation::Affine(ReadoutAffine {
-                input: ReadoutPlane::FinalHiddenState,
+                input: ReadoutPlane::FinalHiddenStates,
                 input_width: hidden_width,
                 weight: ReadoutTensorRows {
                     tensor_name: Qwen3_5TensorName::Layer {
@@ -40,7 +40,7 @@ fn readout_program_projecting_the_final_hidden_states_is_rejected() {
                 },
                 bias: ReadoutBias::Zero,
             }),
-            output: ReadoutStepOutput::Returned,
+            disposition: ReadoutPlaneDisposition::Returned,
         }],
     )
     .unwrap();

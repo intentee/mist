@@ -381,7 +381,7 @@ impl CudaBackend {
                         .launch_all(
                             &self.kernels,
                             ReadoutGatherCounts {
-                                final_hidden_rows: *token_count,
+                                final_hidden_state_rows: *token_count,
                                 readout_rows,
                             },
                         )
@@ -469,7 +469,7 @@ impl CudaBackend {
         &self,
         CudaReadoutProgramLaunches {
             kernel_launch_list,
-            final_hidden_rows,
+            final_hidden_state_rows,
             returned_planes,
             returned_width,
             chunk_row_capacity,
@@ -499,7 +499,7 @@ impl CudaBackend {
                                 chunk_byte_count,
                             )
                             .and_then(|source| {
-                                final_hidden_rows.sub_region(0, chunk_byte_count).map(
+                                final_hidden_state_rows.sub_region(0, chunk_byte_count).map(
                                     |destination| RegionCopy {
                                         source,
                                         destination,

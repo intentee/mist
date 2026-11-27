@@ -7,9 +7,9 @@ use mist_readout_program::readout_bias::ReadoutBias;
 use mist_readout_program::readout_layer_norm::ReadoutLayerNorm;
 use mist_readout_program::readout_operation::ReadoutOperation;
 use mist_readout_program::readout_plane::ReadoutPlane;
+use mist_readout_program::readout_plane_disposition::ReadoutPlaneDisposition;
 use mist_readout_program::readout_program::ReadoutProgram;
 use mist_readout_program::readout_step::ReadoutStep;
-use mist_readout_program::readout_step_output::ReadoutStepOutput;
 use mist_readout_program::readout_tensor_rows::ReadoutTensorRows;
 use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
@@ -41,7 +41,11 @@ impl ReferenceReadoutProgram {
         let mut tensor_values = BTreeMap::new();
         let mut steps = Vec::with_capacity(program.steps().len());
 
-        for ReadoutStep { operation, output } in program.steps() {
+        for ReadoutStep {
+            operation,
+            disposition,
+        } in program.steps()
+        {
             let (input, operation) = match operation {
                 ReadoutOperation::Affine(ReadoutAffine {
                     input,
@@ -101,7 +105,7 @@ impl ReferenceReadoutProgram {
             steps.push(ReferenceReadoutStep {
                 input,
                 operation,
-                output: *output,
+                disposition: *disposition,
             });
         }
 
@@ -120,7 +124,7 @@ impl ReferenceReadoutProgram {
 
         for (step_index, step) in self.steps.iter().enumerate() {
             let input = match step.input {
-                ReadoutPlane::FinalHiddenState => final_hidden_state,
+                ReadoutPlane::FinalHiddenStates => final_hidden_state,
                 ReadoutPlane::StepOutput {
                     step_index: read_step_index,
                 } => planes
@@ -132,7 +136,7 @@ impl ReferenceReadoutProgram {
                 ReferenceReadoutOperation::LayerNorm(norm) => norm.normalize(input),
             };
 
-            if step.output == ReadoutStepOutput::Returned {
+            if step.disposition == ReadoutPlaneDisposition::Returned {
                 returned.extend_from_slice(&output);
             }
 

@@ -21,14 +21,14 @@ pub const GATHER_F32_EMBEDDING_ROWS_KERNEL: GatherKernel = GatherKernel {
     token_ids_argument: KernelBufferArgument::GatherF32EmbeddingRowsTokenIds,
     gathered_rows_argument: KernelBufferArgument::GatherF32EmbeddingRowsGatheredRows,
 };
-pub const AFFINE_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
-    kernel: CudaKernel::AffineRows,
+pub const F32_AFFINE_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
+    kernel: CudaKernel::F32AffineRows,
     input_element_bytes: size_of::<f32>(),
     weight_element_bytes: size_of::<u16>(),
     output_element_bytes: size_of::<f32>(),
-    input_rows_argument: KernelBufferArgument::AffineRowsInputRows,
-    weight_argument: KernelBufferArgument::AffineRowsWeight,
-    output_rows_argument: KernelBufferArgument::AffineRowsOutputRows,
+    input_rows_argument: KernelBufferArgument::F32AffineRowsInputRows,
+    weight_argument: KernelBufferArgument::F32AffineRowsWeight,
+    output_rows_argument: KernelBufferArgument::F32AffineRowsOutputRows,
 };
 pub const F32_LAYER_NORM_ROWS_KERNEL: LayerNormKernel = LayerNormKernel {
     input_element_bytes: size_of::<f32>(),

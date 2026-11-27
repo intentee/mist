@@ -10,7 +10,7 @@ use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 
 #[test]
-fn affine_rows_match_the_reference_within_their_rounding_bound() {
+fn f32_affine_rows_match_the_reference_within_their_rounding_bound() {
     let input_column_count: u32 = 1500;
     let case = AffineRowsCase {
         projection: LinearRowsCase {

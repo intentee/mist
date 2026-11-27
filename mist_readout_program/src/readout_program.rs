@@ -5,9 +5,9 @@ use crate::readout_bias::ReadoutBias;
 use crate::readout_layer_norm::ReadoutLayerNorm;
 use crate::readout_operation::ReadoutOperation;
 use crate::readout_plane::ReadoutPlane;
+use crate::readout_plane_disposition::ReadoutPlaneDisposition;
 use crate::readout_program_error::ReadoutProgramError;
 use crate::readout_step::ReadoutStep;
-use crate::readout_step_output::ReadoutStepOutput;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReadoutProgram {
@@ -44,7 +44,9 @@ impl ReadoutProgram {
             .and_then(|_plane_widths| {
                 steps
                     .iter()
-                    .filter(|ReadoutStep { output, .. }| *output == ReadoutStepOutput::Returned)
+                    .filter(|ReadoutStep { disposition, .. }| {
+                        *disposition == ReadoutPlaneDisposition::Returned
+                    })
                     .try_fold(0_u32, |returned_width, step| {
                         returned_width
                             .checked_add(step.output_width().get())
@@ -83,7 +85,7 @@ impl ReadoutProgram {
         plane: ReadoutPlane,
     ) -> Result<NonZeroU32, ReadoutProgramError> {
         match plane {
-            ReadoutPlane::FinalHiddenState => Ok(input_width),
+            ReadoutPlane::FinalHiddenStates => Ok(input_width),
             ReadoutPlane::StepOutput {
                 step_index: read_step_index,
             } => plane_widths.get(read_step_index).copied().ok_or(
@@ -155,9 +157,9 @@ mod tests {
     use crate::readout_layer_norm::ReadoutLayerNorm;
     use crate::readout_operation::ReadoutOperation;
     use crate::readout_plane::ReadoutPlane;
+    use crate::readout_plane_disposition::ReadoutPlaneDisposition;
     use crate::readout_program_error::ReadoutProgramError;
     use crate::readout_step::ReadoutStep;
-    use crate::readout_step_output::ReadoutStepOutput;
     use crate::readout_tensor_rows::ReadoutTensorRows;
 
     fn width(count: u32) -> NonZeroU32 {
@@ -176,7 +178,7 @@ mod tests {
         input: ReadoutPlane,
         weight_rows: u32,
         bias_rows: u32,
-        output: ReadoutStepOutput,
+        disposition: ReadoutPlaneDisposition,
     ) -> ReadoutStep {
         ReadoutStep {
             operation: ReadoutOperation::LayerNorm(ReadoutLayerNorm {
@@ -185,7 +187,7 @@ mod tests {
                 bias: rows("norm.bias", bias_rows),
                 epsilon: 1e-5,
             }),
-            output,
+            disposition,
         }
     }
 
@@ -202,7 +204,7 @@ mod tests {
                 weight: rows("projection.weight", weight_rows),
                 bias,
             }),
-            output: ReadoutStepOutput::Returned,
+            disposition: ReadoutPlaneDisposition::Returned,
         }
     }
 
@@ -213,13 +215,13 @@ mod tests {
                 width(4),
                 vec![
                     layer_norm(
-                        ReadoutPlane::FinalHiddenState,
+                        ReadoutPlane::FinalHiddenStates,
                         4,
                         4,
-                        ReadoutStepOutput::Returned
+                        ReadoutPlaneDisposition::Returned
                     ),
                     ReadoutStep {
-                        output: ReadoutStepOutput::Intermediate,
+                        disposition: ReadoutPlaneDisposition::Intermediate,
                         ..affine(
                             ReadoutPlane::StepOutput { step_index: 0 },
                             4,
@@ -249,7 +251,7 @@ mod tests {
                     ReadoutPlane::StepOutput { step_index: 0 },
                     4,
                     4,
-                    ReadoutStepOutput::Returned
+                    ReadoutPlaneDisposition::Returned
                 )]
             ),
             Err(ReadoutProgramError::StepReadsUnwrittenPlane {
@@ -265,7 +267,7 @@ mod tests {
             ReadoutProgram::new(
                 width(4),
                 vec![affine(
-                    ReadoutPlane::FinalHiddenState,
+                    ReadoutPlane::FinalHiddenStates,
                     3,
                     2,
                     ReadoutBias::Zero
@@ -285,7 +287,7 @@ mod tests {
             ReadoutProgram::new(
                 width(4),
                 vec![affine(
-                    ReadoutPlane::FinalHiddenState,
+                    ReadoutPlane::FinalHiddenStates,
                     4,
                     2,
                     ReadoutBias::Rows(rows("projection.bias", 3))
@@ -305,10 +307,10 @@ mod tests {
             ReadoutProgram::new(
                 width(4),
                 vec![layer_norm(
-                    ReadoutPlane::FinalHiddenState,
+                    ReadoutPlane::FinalHiddenStates,
                     3,
                     3,
-                    ReadoutStepOutput::Returned
+                    ReadoutPlaneDisposition::Returned
                 )]
             ),
             Err(ReadoutProgramError::LayerNormWeightRowsMismatch {
@@ -325,10 +327,10 @@ mod tests {
             ReadoutProgram::new(
                 width(4),
                 vec![layer_norm(
-                    ReadoutPlane::FinalHiddenState,
+                    ReadoutPlane::FinalHiddenStates,
                     4,
                     3,
-                    ReadoutStepOutput::Returned
+                    ReadoutPlaneDisposition::Returned
                 )]
             ),
             Err(ReadoutProgramError::LayerNormBiasRowsMismatch {
@@ -345,10 +347,10 @@ mod tests {
             ReadoutProgram::new(
                 width(4),
                 vec![layer_norm(
-                    ReadoutPlane::FinalHiddenState,
+                    ReadoutPlane::FinalHiddenStates,
                     4,
                     4,
-                    ReadoutStepOutput::Intermediate
+                    ReadoutPlaneDisposition::Intermediate
                 )]
             ),
             Err(ReadoutProgramError::NothingReturned)
@@ -358,10 +360,10 @@ mod tests {
     #[test]
     fn returned_planes_wider_than_32_bits_are_rejected() {
         let returned_layer_norm = layer_norm(
-            ReadoutPlane::FinalHiddenState,
+            ReadoutPlane::FinalHiddenStates,
             u32::MAX,
             u32::MAX,
-            ReadoutStepOutput::Returned,
+            ReadoutPlaneDisposition::Returned,
         );
 
         assert_eq!(

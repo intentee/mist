@@ -1,7 +1,7 @@
 use mist_vector_operations::elementwise_sum::elementwise_sum;
 use mist_vector_operations::layer_norm::LayerNorm;
 
-use crate::clef_attention_memory::ClefAttentionMemory;
+use crate::clef_attention_keys_and_values::ClefAttentionKeysAndValues;
 use crate::clef_feedforward::ClefFeedforward;
 use crate::multi_head_attention::MultiHeadAttention;
 
@@ -16,7 +16,7 @@ impl EvidenceRoutingLayer {
     pub fn route(
         &self,
         queries: &[Vec<f64>],
-        ClefAttentionMemory { keys, values }: &ClefAttentionMemory,
+        ClefAttentionKeysAndValues { keys, values }: &ClefAttentionKeysAndValues,
     ) -> Vec<Vec<f64>> {
         let normalized_queries: Vec<Vec<f64>> = queries
             .iter()

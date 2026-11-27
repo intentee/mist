@@ -1,5 +1,5 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReadoutPlane {
-    FinalHiddenState,
+    FinalHiddenStates,
     StepOutput { step_index: usize },
 }
