@@ -9,6 +9,8 @@ use mist_cuda_kernels::convolution_states::ConvolutionStates;
 use mist_cuda_kernels::delta_rule_gate_parameters::DeltaRuleGateParameters;
 use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
 use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
+use mist_cuda_kernels::forward_pass_count_expression::ForwardPassCountExpression;
+use mist_cuda_kernels::forward_pass_counts::ForwardPassCounts;
 use mist_cuda_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use mist_cuda_kernels::gated_rms_norm_rows::GatedRmsNormRows;
 use mist_cuda_kernels::gather_embedding_rows::GatherEmbeddingRows;
@@ -19,8 +21,6 @@ use mist_cuda_kernels::key_value_slots::KeyValueSlots;
 use mist_cuda_kernels::l2_normalize_rows::L2NormalizeRows;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_kernels::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
-use mist_cuda_kernels::per_round_count_expression::PerRoundCountExpression;
-use mist_cuda_kernels::per_round_counts::PerRoundCounts;
 use mist_cuda_kernels::rms_norm_rows::RmsNormRows;
 use mist_cuda_kernels::rotate_heads::RotateHeads;
 use mist_cuda_kernels::sigmoid_gate_elements::SigmoidGateElements;
@@ -65,14 +65,14 @@ use crate::delta_net_shape::DeltaNetShape;
 use crate::projection_output::ProjectionOutput;
 use crate::step_limits::StepLimits;
 
-const ROUND_TOKENS: PerRoundCountExpression =
-    PerRoundCountExpression::TokensMultipliedBy(NonZeroU32::MIN);
+const ROUND_TOKENS: ForwardPassCountExpression =
+    ForwardPassCountExpression::TokensMultipliedBy(NonZeroU32::MIN);
 
 #[derive(Debug)]
 pub struct CudaForwardPassBuilder<'backend> {
     memory: &'backend CudaMemoryLayout,
     limits: &'backend StepLimits,
-    launch_list_builder: RefCell<KernelLaunchListBuilder<PerRoundCountExpression>>,
+    launch_list_builder: RefCell<KernelLaunchListBuilder<ForwardPassCountExpression>>,
 }
 
 impl<'backend> CudaForwardPassBuilder<'backend> {
@@ -80,7 +80,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
     pub const fn new(
         memory: &'backend CudaMemoryLayout,
         limits: &'backend StepLimits,
-        step_capacity: PerRoundCounts,
+        step_capacity: ForwardPassCounts,
     ) -> Self {
         Self {
             memory,
@@ -94,7 +94,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
     /// Returns the [`CudaBackendError`] of widths whose element counts exceed 32 bits, or of a kernel launch whose arguments are invalid at the capacity.
     pub fn into_launch_list(
         self,
-    ) -> Result<KernelLaunchList<PerRoundCountExpression>, CudaBackendError> {
+    ) -> Result<KernelLaunchList<ForwardPassCountExpression>, CudaBackendError> {
         let CudaMemoryLayout {
             embedding:
                 CudaEmbeddingRegions {
@@ -122,7 +122,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             .and_then(|attention_shape| {
                 let gather_embedding_rows = GatherEmbeddingRows {
                     embedding_rows: *rows,
-                    embedding_row_count: PerRoundCountExpression::Fixed(*row_count),
+                    embedding_row_count: ForwardPassCountExpression::Fixed(*row_count),
                     column_count: *width,
                     token_ids: workspace.metadata.token_ids,
                     token_count: ROUND_TOKENS,
@@ -142,7 +142,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 self.push_layers(
                     layers,
                     *width,
-                    PerRoundCountExpression::TokensMultipliedBy(*width),
+                    ForwardPassCountExpression::TokensMultipliedBy(*width),
                     attention_shape,
                 )
             })
@@ -193,13 +193,13 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         .map(|rotated_pair_count| AttentionShape {
                             query_width,
                             key_value_width,
-                            query_rows: PerRoundCountExpression::TokensMultipliedBy(
+                            query_rows: ForwardPassCountExpression::TokensMultipliedBy(
                                 *query_head_count,
                             ),
-                            key_value_rows: PerRoundCountExpression::TokensMultipliedBy(
+                            key_value_rows: ForwardPassCountExpression::TokensMultipliedBy(
                                 *key_value_head_count,
                             ),
-                            query_elements: PerRoundCountExpression::TokensMultipliedBy(
+                            query_elements: ForwardPassCountExpression::TokensMultipliedBy(
                                 query_width,
                             ),
                             rotated_pair_count,
@@ -305,10 +305,12 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     DeltaNetShape {
                         query_key_width,
                         value_width,
-                        query_key_rows: PerRoundCountExpression::TokensMultipliedBy(
+                        query_key_rows: ForwardPassCountExpression::TokensMultipliedBy(
                             *query_key_head_count,
                         ),
-                        value_rows: PerRoundCountExpression::TokensMultipliedBy(*value_head_count),
+                        value_rows: ForwardPassCountExpression::TokensMultipliedBy(
+                            *value_head_count,
+                        ),
                     }
                 })
             },
@@ -455,7 +457,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             key_norm_scale,
             ..
         }: &CudaAttentionWeightRegions,
-        token_count: PerRoundCountExpression,
+        token_count: ForwardPassCountExpression,
         AttentionShape {
             query_rows,
             key_value_rows,
@@ -523,7 +525,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         &self,
         input_rows: &CudaDeviceRegion,
         CudaProjectionWeights { pieces, adaptation }: &CudaProjectionWeights<PIECE_COUNT>,
-        row_count: PerRoundCountExpression,
+        row_count: ForwardPassCountExpression,
         input_column_count: NonZeroU32,
         outputs: [ProjectionOutput<'_>; PIECE_COUNT],
     ) -> Result<(), CudaBackendError> {
@@ -598,7 +600,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
     fn project_attention_inputs(
         &self,
         CudaAttentionWeightRegions { key, value, .. }: &CudaAttentionWeightRegions,
-        token_count: PerRoundCountExpression,
+        token_count: ForwardPassCountExpression,
         hidden_width: NonZeroU32,
         AttentionShape {
             key_value_width, ..
@@ -652,7 +654,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             decay,
             ..
         }: &CudaDeltaNetWeightRegions,
-        token_count: PerRoundCountExpression,
+        token_count: ForwardPassCountExpression,
         hidden_width: NonZeroU32,
         DeltaNetShape {
             query_key_width,
@@ -724,7 +726,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         CudaDeltaNetWeightRegions {
             norm_scale, output, ..
         }: &CudaDeltaNetWeightRegions,
-        token_count: PerRoundCountExpression,
+        token_count: ForwardPassCountExpression,
         DeltaNetShape { value_rows, .. }: DeltaNetShape,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
@@ -761,7 +763,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 },
             ..
         }: &ProjectionLayout,
-        row_count: PerRoundCountExpression,
+        row_count: ForwardPassCountExpression,
         output_rows: &CudaDeviceRegion,
     ) -> Result<(), CudaBackendError> {
         self.project(
@@ -848,7 +850,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
     fn push_launch(
         &self,
-        launch: KernelLaunch<PerRoundCountExpression>,
+        launch: KernelLaunch<ForwardPassCountExpression>,
     ) -> Result<(), CudaBackendError> {
         self.launch_list_builder
             .borrow_mut()
@@ -874,7 +876,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 },
         }: &CudaLayerRegions<TTokenMixer>,
         hidden_width: NonZeroU32,
-        hidden_elements: PerRoundCountExpression,
+        hidden_elements: ForwardPassCountExpression,
         mix_tokens: &dyn Fn(&TTokenMixer) -> Result<(), CudaBackendError>,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
@@ -928,7 +930,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     }],
                 )
             })
-            .map(|()| PerRoundCountExpression::TokensMultipliedBy(intermediate_width))
+            .map(|()| ForwardPassCountExpression::TokensMultipliedBy(intermediate_width))
             .and_then(|intermediate_elements| {
                 self.push_launch(KernelLaunch::SwigluElements(SwigluElements {
                     gate: workspace.mlp.gates,
@@ -961,7 +963,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         &self,
         layers: &CudaLayersRegions,
         hidden_width: NonZeroU32,
-        hidden_elements: PerRoundCountExpression,
+        hidden_elements: ForwardPassCountExpression,
         attention_shape: AttentionShape,
     ) -> Result<(), CudaBackendError> {
         match layers {
@@ -992,7 +994,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         &self,
         CudaRmsNormRegions { layout, scale }: &CudaRmsNormRegions,
         input_rows: &CudaDeviceRegion,
-        row_count: PerRoundCountExpression,
+        row_count: ForwardPassCountExpression,
         column_count: NonZeroU32,
         output_rows: &CudaDeviceRegion,
     ) -> Result<(), CudaBackendError> {
@@ -1011,7 +1013,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         input_rows: &CudaDeviceRegion,
         scale: &CudaDeviceRegion,
         epsilon: f64,
-        row_count: PerRoundCountExpression,
+        row_count: ForwardPassCountExpression,
         column_count: NonZeroU32,
         output_rows: &CudaDeviceRegion,
     ) -> Result<(), CudaBackendError> {
@@ -1029,7 +1031,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         &self,
         heads: &CudaDeviceRegion,
         inverse_frequencies: &CudaDeviceRegion,
-        token_count: PerRoundCountExpression,
+        token_count: ForwardPassCountExpression,
         head_count: NonZeroU32,
         head_column_count: NonZeroU32,
         rotated_pair_count: NonZeroU32,
@@ -1045,14 +1047,14 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }))
     }
 
-    const fn state_slot_sequences(&self) -> StateSlotSequences<PerRoundCountExpression> {
+    const fn state_slot_sequences(&self) -> StateSlotSequences<ForwardPassCountExpression> {
         let metadata = &self.memory.workspace.metadata;
 
         StateSlotSequences {
             token_starts: metadata.sequence_token_starts,
             token_counts: metadata.sequence_token_counts,
             state_slots: metadata.sequence_state_slots,
-            sequence_count: PerRoundCountExpression::Sequences,
+            sequence_count: ForwardPassCountExpression::Sequences,
         }
     }
 
@@ -1101,7 +1103,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 key_value_slots,
                 token_key_ranges: TokenKeyRanges {
                     page_table: metadata.page_table,
-                    page_table_entry_count: PerRoundCountExpression::PageTableEntries,
+                    page_table_entry_count: ForwardPassCountExpression::PageTableEntries,
                     token_page_table_offsets: metadata.token_page_table_offsets,
                     token_positions: metadata.token_positions,
                 },

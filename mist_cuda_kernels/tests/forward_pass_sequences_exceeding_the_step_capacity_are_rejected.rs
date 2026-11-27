@@ -3,15 +3,15 @@ use std::num::NonZeroU32;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
+use mist_cuda_kernels::forward_pass_count_expression::ForwardPassCountExpression;
+use mist_cuda_kernels::forward_pass_counts::ForwardPassCounts;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
-use mist_cuda_kernels::per_round_count_expression::PerRoundCountExpression;
-use mist_cuda_kernels::per_round_counts::PerRoundCounts;
 
 #[test]
-fn round_tokens_exceeding_the_step_capacity_are_rejected() {
+fn forward_pass_sequences_exceeding_the_step_capacity_are_rejected() {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let kernel_launch_list =
-        KernelLaunchListBuilder::<PerRoundCountExpression>::new(PerRoundCounts {
+        KernelLaunchListBuilder::<ForwardPassCountExpression>::new(ForwardPassCounts {
             tokens: NonZeroU32::new(4).unwrap(),
             sequences: NonZeroU32::new(2).unwrap(),
             page_table_entries: NonZeroU32::new(8).unwrap(),
@@ -21,12 +21,12 @@ fn round_tokens_exceeding_the_step_capacity_are_rejected() {
     assert!(matches!(
         kernel_launch_list.launch_all(
             &kernels,
-            PerRoundCounts {
-                tokens: NonZeroU32::new(5).unwrap(),
-                sequences: NonZeroU32::new(2).unwrap(),
+            ForwardPassCounts {
+                tokens: NonZeroU32::new(4).unwrap(),
+                sequences: NonZeroU32::new(3).unwrap(),
                 page_table_entries: NonZeroU32::new(8).unwrap(),
             },
         ),
-        Err(CudaKernelsError::RoundTokensExceedStepCapacity { .. })
+        Err(CudaKernelsError::ForwardPassSequencesExceedStepCapacity { .. })
     ));
 }

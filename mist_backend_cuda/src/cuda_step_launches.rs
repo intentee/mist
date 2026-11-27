@@ -1,9 +1,9 @@
+use mist_cuda_kernels::forward_pass_count_expression::ForwardPassCountExpression;
+use mist_cuda_kernels::forward_pass_counts::ForwardPassCounts;
 use mist_cuda_kernels::gather_embedding_rows::GatherEmbeddingRows;
 use mist_cuda_kernels::kernel_launch::KernelLaunch;
 use mist_cuda_kernels::kernel_launch_list::KernelLaunchList;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
-use mist_cuda_kernels::per_round_count_expression::PerRoundCountExpression;
-use mist_cuda_kernels::per_round_counts::PerRoundCounts;
 use mist_cuda_kernels::readout_count_expression::ReadoutCountExpression;
 use mist_cuda_kernels::readout_counts::ReadoutCounts;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
@@ -16,7 +16,7 @@ use crate::step_limits::StepLimits;
 
 #[derive(Clone, Debug)]
 pub struct CudaStepLaunches {
-    pub forward: KernelLaunchList<PerRoundCountExpression>,
+    pub forward: KernelLaunchList<ForwardPassCountExpression>,
     pub readout_gather: KernelLaunchList<ReadoutCountExpression>,
     pub logit_projection: CudaLogitProjection,
 }
@@ -40,7 +40,7 @@ impl CudaStepLaunches {
         CudaForwardPassBuilder::new(
             memory,
             limits,
-            PerRoundCounts {
+            ForwardPassCounts {
                 tokens: token_budget,
                 sequences: batch_row_capacity,
                 page_table_entries: page_table_entry_capacity,

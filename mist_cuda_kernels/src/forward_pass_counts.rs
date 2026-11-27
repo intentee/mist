@@ -4,13 +4,13 @@ use crate::count_values::CountValues;
 use crate::cuda_kernels_error::CudaKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct PerRoundCounts {
+pub struct ForwardPassCounts {
     pub tokens: NonZeroU32,
     pub sequences: NonZeroU32,
     pub page_table_entries: NonZeroU32,
 }
 
-impl CountValues for PerRoundCounts {
+impl CountValues for ForwardPassCounts {
     fn ensure_within(
         self,
         Self {
@@ -26,20 +26,22 @@ impl CountValues for PerRoundCounts {
         } = self;
 
         if token_count > token_capacity {
-            Err(CudaKernelsError::RoundTokensExceedStepCapacity {
+            Err(CudaKernelsError::ForwardPassTokensExceedStepCapacity {
                 token_count,
                 token_capacity,
             })
         } else if sequence_count > sequence_capacity {
-            Err(CudaKernelsError::RoundSequencesExceedStepCapacity {
+            Err(CudaKernelsError::ForwardPassSequencesExceedStepCapacity {
                 sequence_count,
                 sequence_capacity,
             })
         } else if page_table_entry_count > page_table_entry_capacity {
-            Err(CudaKernelsError::RoundPageTableEntriesExceedStepCapacity {
-                page_table_entry_count,
-                page_table_entry_capacity,
-            })
+            Err(
+                CudaKernelsError::ForwardPassPageTableEntriesExceedStepCapacity {
+                    page_table_entry_count,
+                    page_table_entry_capacity,
+                },
+            )
         } else {
             Ok(())
         }

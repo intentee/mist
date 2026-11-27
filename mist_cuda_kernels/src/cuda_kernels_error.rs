@@ -26,14 +26,14 @@ pub enum CudaKernelsError {
     #[error("a logit chunk reads rows outside its input rows")]
     LogitChunkOutsideInputRows(#[source] CudaDeviceRegionError),
     #[error(
-        "the round's {page_table_entry_count} page table entries exceed the step capacity of {page_table_entry_capacity} the launch list was validated at"
+        "the forward pass's {page_table_entry_count} page table entries exceed the step capacity of {page_table_entry_capacity} the launch list was validated at"
     )]
-    RoundPageTableEntriesExceedStepCapacity {
+    ForwardPassPageTableEntriesExceedStepCapacity {
         page_table_entry_count: NonZeroU32,
         page_table_entry_capacity: NonZeroU32,
     },
     #[error(
-        "the round's {readout_row_count} readout rows exceed the step capacity of {readout_row_capacity} the launch list was validated at"
+        "the readout's {readout_row_count} gathered rows exceed the step capacity of {readout_row_capacity} the launch list was validated at"
     )]
     ReadoutRowsExceedStepCapacity {
         readout_row_count: NonZeroU32,
@@ -47,16 +47,16 @@ pub enum CudaKernelsError {
         final_hidden_row_capacity: NonZeroU32,
     },
     #[error(
-        "the round's {sequence_count} sequences exceed the step capacity of {sequence_capacity} the launch list was validated at"
+        "the forward pass's {sequence_count} sequences exceed the step capacity of {sequence_capacity} the launch list was validated at"
     )]
-    RoundSequencesExceedStepCapacity {
+    ForwardPassSequencesExceedStepCapacity {
         sequence_count: NonZeroU32,
         sequence_capacity: NonZeroU32,
     },
     #[error(
-        "the round's {token_count} tokens exceed the step capacity of {token_capacity} the launch list was validated at"
+        "the forward pass's {token_count} tokens exceed the step capacity of {token_capacity} the launch list was validated at"
     )]
-    RoundTokensExceedStepCapacity {
+    ForwardPassTokensExceedStepCapacity {
         token_count: NonZeroU32,
         token_capacity: NonZeroU32,
     },

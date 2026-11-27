@@ -1,26 +1,26 @@
 use std::num::NonZeroU32;
 
 use crate::count_expression::CountExpression;
-use crate::per_round_counts::PerRoundCounts;
+use crate::forward_pass_counts::ForwardPassCounts;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PerRoundCountExpression {
+pub enum ForwardPassCountExpression {
     Fixed(NonZeroU32),
     PageTableEntries,
     Sequences,
     TokensMultipliedBy(NonZeroU32),
 }
 
-impl CountExpression for PerRoundCountExpression {
-    type Values = PerRoundCounts;
+impl CountExpression for ForwardPassCountExpression {
+    type Values = ForwardPassCounts;
 
     fn resolve(
         self,
-        PerRoundCounts {
+        ForwardPassCounts {
             tokens,
             sequences,
             page_table_entries,
-        }: PerRoundCounts,
+        }: ForwardPassCounts,
     ) -> NonZeroU32 {
         match self {
             Self::Fixed(count) => count,

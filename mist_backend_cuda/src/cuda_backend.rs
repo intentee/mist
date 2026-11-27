@@ -11,7 +11,7 @@ use mist_backend::sequence_readout_vectors::SequenceReadoutVectors;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::per_round_counts::PerRoundCounts;
+use mist_cuda_kernels::forward_pass_counts::ForwardPassCounts;
 use mist_cuda_kernels::readout_counts::ReadoutCounts;
 use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
@@ -212,7 +212,7 @@ impl CudaBackend {
                                     .forward
                                     .launch_all(
                                         &self.kernels,
-                                        PerRoundCounts {
+                                        ForwardPassCounts {
                                             tokens: round.token_count,
                                             sequences: round.sequence_count,
                                             page_table_entries: round.page_table_entry_count,

@@ -31,6 +31,10 @@ pub mod delta_rule_states;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_token_inputs;
 #[cfg(feature = "cuda")]
+pub mod forward_pass_count_expression;
+#[cfg(feature = "cuda")]
+pub mod forward_pass_counts;
+#[cfg(feature = "cuda")]
 pub mod gated_delta_rule_heads;
 #[cfg(feature = "cuda")]
 pub mod gated_rms_norm_rows;
@@ -60,10 +64,6 @@ mod loaded_kernel;
 pub mod logit_weight_dtype;
 #[cfg(feature = "cuda")]
 pub mod low_rank_updated_linear_rows;
-#[cfg(feature = "cuda")]
-pub mod per_round_count_expression;
-#[cfg(feature = "cuda")]
-pub mod per_round_counts;
 #[cfg(feature = "cuda")]
 mod projection_kernel;
 #[cfg(feature = "cuda")]
