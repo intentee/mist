@@ -29,6 +29,7 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 
 use crate::cuda_backend_error::CudaBackendError;
+use crate::cuda_fixed_memory::CudaFixedMemory;
 use crate::cuda_hidden_state_readout_launches::CudaHiddenStateReadoutLaunches;
 use crate::cuda_logit_projection::CudaLogitProjection;
 use crate::cuda_model_weights::CudaModelWeights;
@@ -72,15 +73,18 @@ impl CudaBackend {
         weights: &CudaModelWeights,
         capacity_plan: &CapacityPlan,
     ) -> Result<Self, CudaBackendError> {
-        HostStepCapacity::of_cuda_step_capacity(&reserved_backend.step_capacity).and_then(
-            |host_step_capacity| {
+        HostStepCapacity::of_cuda_step_capacity(&reserved_backend.fixed_memory.step_capacity)
+            .and_then(|host_step_capacity| {
                 Self::cache_capacity(capacity_plan).and_then(|cache_capacity| {
                     let ReservedCudaBackend {
                         kernels,
                         arena,
-                        fixed_layout,
-                        profile,
-                        step_capacity,
+                        fixed_memory:
+                            CudaFixedMemory {
+                                fixed_layout,
+                                step_capacity,
+                                profile,
+                            },
                     } = reserved_backend;
                     fixed_layout
                         .place_caches(cache_capacity)
@@ -143,8 +147,7 @@ impl CudaBackend {
                                 })
                         })
                 })
-            },
-        )
+            })
     }
 
     /// # Errors

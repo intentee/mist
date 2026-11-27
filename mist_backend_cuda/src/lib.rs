@@ -7,6 +7,8 @@ pub mod cuda_backend;
 #[cfg(feature = "cuda")]
 pub mod cuda_backend_error;
 #[cfg(feature = "cuda")]
+pub mod cuda_fixed_memory;
+#[cfg(feature = "cuda")]
 mod cuda_forward_pass_builder;
 #[cfg(feature = "cuda")]
 mod cuda_hidden_state_readout_launches;
@@ -36,6 +38,10 @@ mod encoded_weight_upload;
 mod host_step_capacity;
 #[cfg(feature = "cuda")]
 mod offset_save;
+#[cfg(feature = "cuda")]
+pub mod planned_cuda_backend;
+#[cfg(feature = "cuda")]
+mod planned_fixed_memory;
 #[cfg(feature = "cuda")]
 mod planned_sequence;
 #[cfg(feature = "cuda")]

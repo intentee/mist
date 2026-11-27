@@ -46,29 +46,4 @@ impl CapacityBudget {
                 max_kv_pages_per_sequence,
             })
     }
-
-    pub fn most_state_slots_beside_full_context_sequence(
-        &self,
-        backend_state_slot_count: u64,
-    ) -> u64 {
-        let BackendMemoryFootprint {
-            bytes_per_kv_page,
-            bytes_per_state_slot,
-            ..
-        } = self.memory_footprint;
-
-        self.max_kv_pages_per_sequence
-            .checked_mul(bytes_per_kv_page.get())
-            .and_then(|full_context_sequence_bytes| {
-                self.remaining_bytes
-                    .checked_sub(full_context_sequence_bytes)
-            })
-            .map_or(0, |spare_bytes| {
-                spare_bytes
-                    .checked_div(bytes_per_state_slot)
-                    .map_or(backend_state_slot_count, |fitting| {
-                        fitting.min(backend_state_slot_count)
-                    })
-            })
-    }
 }

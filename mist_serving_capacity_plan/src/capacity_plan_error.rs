@@ -2,6 +2,8 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum CapacityPlanError {
+    #[error("the backend of {served_model_id} states no state slot")]
+    BackendWithoutStateSlots { served_model_id: &'static str },
     #[error(
         "the fixed costs of {served_model_id} (weights and workspace {weights_and_workspace_bytes} B, graph pool {graph_pool_bytes} B) exceed the device budget of {memory_budget_bytes} B"
     )]
@@ -19,10 +21,6 @@ pub enum CapacityPlanError {
         kv_page_count: u64,
         max_kv_pages_per_sequence: u64,
     },
-    #[error(
-        "{served_model_id} leaves no room for one state slot beside one sequence of its maximum context"
-    )]
-    NoStateSlotBesideFullContextSequence { served_model_id: &'static str },
     #[error(
         "{state_slot_count} state slots of {bytes_per_state_slot} B for {served_model_id} exceed the {remaining_bytes} B left after the fixed costs"
     )]

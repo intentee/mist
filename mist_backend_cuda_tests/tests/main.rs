@@ -1,6 +1,8 @@
 #![cfg(feature = "cuda")]
 
 mod backend_reports_its_embedding_rows_and_planned_state_slots;
+mod clef_flash_cuda_plan_holds_the_most_batch_rows_beside_a_full_context_sequence;
+mod decision2_kai_0_6b_cuda_plan_holds_256_batch_rows;
 mod decoder_without_full_attention_layers_is_rejected;
 mod final_hidden_state_offset_past_the_new_tokens_is_rejected;
 mod kv_page_outside_the_cache_is_rejected;

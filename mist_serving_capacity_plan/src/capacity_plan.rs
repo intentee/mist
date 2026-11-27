@@ -33,32 +33,6 @@ impl CapacityPlan {
         })
     }
 
-    /// # Errors
-    ///
-    /// Returns the [`CapacityPlanError`] that names the first reservation the device budget cannot hold once the backend's state slots are cut to those that leave room for one full-context sequence.
-    pub fn with_most_state_slots(
-        variant: &dyn ModelVariant,
-        device: &dyn DeviceProfile,
-        backend_profile: &BackendProfile,
-    ) -> Result<Self, CapacityPlanError> {
-        CapacityBudget::new(variant, device, backend_profile)
-            .and_then(|capacity_budget| {
-                Self::planned(
-                    &capacity_budget,
-                    capacity_budget.most_state_slots_beside_full_context_sequence(
-                        backend_profile.state_slot_count,
-                    ),
-                )
-            })
-            .and_then(|plan| {
-                let served_model_id = variant.served_model_id();
-
-                (plan.state_slot_count > 0).then_some(plan).ok_or(
-                    CapacityPlanError::NoStateSlotBesideFullContextSequence { served_model_id },
-                )
-            })
-    }
-
     fn planned(
         capacity_budget: &CapacityBudget,
         state_slot_count: u64,
@@ -74,6 +48,11 @@ impl CapacityPlan {
             remaining_bytes,
             max_kv_pages_per_sequence,
         } = *capacity_budget;
+
+        if state_slot_count == 0 {
+            return Err(CapacityPlanError::BackendWithoutStateSlots { served_model_id });
+        }
+
         let kv_page_pool_bytes = state_slot_count
             .checked_mul(bytes_per_state_slot)
             .and_then(|state_slot_pool_bytes| remaining_bytes.checked_sub(state_slot_pool_bytes))

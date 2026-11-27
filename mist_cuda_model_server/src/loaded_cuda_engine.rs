@@ -4,6 +4,7 @@ use futures_util::future;
 use mist_backend::backend::Backend;
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
+use mist_backend_cuda::planned_cuda_backend::PlannedCudaBackend;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
@@ -46,28 +47,39 @@ impl LoadedCudaEngine {
             device_profile.memory_budget_bytes(),
             variant.max_context_tokens(),
         )
-        .map_err(CudaModelServerError::BackendMemoryNotReserved)
         .and_then(|reserved_backend| {
-            CapacityPlan::with_most_state_slots(variant, device_profile, &reserved_backend.profile)
-                .map_err(CudaModelServerError::CapacityPlanNotFitting)
-                .and_then(|capacity_plan| {
-                    CudaBackend::load(reserved_backend, model_weights, &capacity_plan)
-                        .map_err(CudaModelServerError::BackendNotLoadable)
-                        .and_then(|backend| {
-                            usize::try_from(backend.embedding_row_count())
-                                .map_err(CudaModelServerError::EmbeddingRowsExceedUsize)
-                                .and_then(|logit_count| {
-                                    TokenByteTable::new(tokenizer_json, logit_count)
-                                        .map_err(CudaModelServerError::TokenByteTableNotReadable)
-                                })
-                                .map(|token_byte_table| Self {
-                                    backend,
-                                    capacity_plan,
-                                    token_byte_table,
-                                })
-                        })
-                })
+            PlannedCudaBackend::with_most_batch_rows(
+                reserved_backend,
+                &model_weights.decoder_layout,
+                logit_readout,
+                hidden_state_readout,
+                variant,
+                device_profile,
+            )
         })
+        .map_err(CudaModelServerError::BackendMemoryNotReserved)
+        .and_then(
+            |PlannedCudaBackend {
+                 reserved_backend,
+                 capacity_plan,
+             }| {
+                CudaBackend::load(reserved_backend, model_weights, &capacity_plan)
+                    .map_err(CudaModelServerError::BackendNotLoadable)
+                    .and_then(|backend| {
+                        usize::try_from(backend.embedding_row_count())
+                            .map_err(CudaModelServerError::EmbeddingRowsExceedUsize)
+                            .and_then(|logit_count| {
+                                TokenByteTable::new(tokenizer_json, logit_count)
+                                    .map_err(CudaModelServerError::TokenByteTableNotReadable)
+                            })
+                            .map(|token_byte_table| Self {
+                                backend,
+                                capacity_plan,
+                                token_byte_table,
+                            })
+                    })
+            },
+        )
     }
 
     pub async fn start(

@@ -14,7 +14,6 @@ use mist_generation_gateway::generation_gateway_error::GenerationGatewayError;
 use mist_inference_engine::inference_engine_error::InferenceEngineError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_server::mist_server_error::MistServerError;
-use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
 use mist_token_byte_table::token_byte_table_error::TokenByteTableError;
 use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
@@ -28,12 +27,10 @@ pub enum CudaModelServerError {
     ServingFailed(#[source] MistServerError<CudaBackend, LlguidanceTokenConstraintError>),
     #[error("the tokenizer lacks a marker that splits chat output")]
     ChatOutputMarkersNotInVocabulary(#[source] ChatOutputError),
-    #[error("the device memory of the CUDA backend cannot be reserved")]
+    #[error("the CUDA backend cannot reserve and plan its device memory")]
     BackendMemoryNotReserved(#[source] CudaBackendError),
     #[error("the CUDA backend cannot load the model")]
     BackendNotLoadable(#[source] CudaBackendError),
-    #[error("the model does not fit the device")]
-    CapacityPlanNotFitting(#[source] CapacityPlanError),
     #[error("a checkpoint file role the server reads is not held by exactly one file")]
     CheckpointRoleNotExactlyOneFile(#[source] CheckpointFilePathsError),
     #[error("the Clef joint head shards do not hold exactly the tensors of its layout")]

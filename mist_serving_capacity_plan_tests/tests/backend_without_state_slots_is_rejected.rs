@@ -7,12 +7,12 @@ use mist_serving_capacity_plan_tests::planning_backend_profile::planning_backend
 #[test]
 fn backend_without_state_slots_is_rejected() {
     assert!(matches!(
-        CapacityPlan::with_most_state_slots(
+        CapacityPlan::new(
             &Qwen3_5_0_8b::default(),
             &Rtx5090,
             &planning_backend_profile(&Qwen3_5_0_8b::default(), 0).unwrap()
         ),
-        Err(CapacityPlanError::NoStateSlotBesideFullContextSequence {
+        Err(CapacityPlanError::BackendWithoutStateSlots {
             served_model_id: "qwen3.5-0.8b"
         })
     ));

@@ -10,6 +10,7 @@ use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_memory_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
 use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
+use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
 
 #[derive(Debug, Error)]
 pub enum CudaBackendError {
@@ -27,6 +28,8 @@ pub enum CudaBackendError {
     ArenaByteCountExceedsU64(#[source] TryFromIntError),
     #[error("the batch rows of a step do not fit usize")]
     BatchRowCapacityExceedsUsize(#[source] TryFromIntError),
+    #[error("not even one batch row fits beside one full-context sequence")]
+    SingleBatchRowNotFitting(#[source] CapacityPlanError),
     #[error("the KV pages of the capacity plan do not fit 32 bits")]
     CapacityPlanKvPagesExceedU32(#[source] TryFromIntError),
     #[error(

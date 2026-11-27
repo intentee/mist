@@ -65,7 +65,7 @@ pub fn tiny_cuda_backend(
                 ..
             },
         ..
-    } = reserved_backend.profile;
+    } = reserved_backend.fixed_memory.profile;
     let capacity_plan = CapacityPlan {
         bytes_per_kv_page: bytes_per_kv_page.get(),
         kv_page_count,
