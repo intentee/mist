@@ -74,8 +74,8 @@ impl Decision2PromptFormat {
 
     fn option_pieces<'encoder>(
         Decision2PromptEncoder {
-            undescribed_no_option_token_ids,
-            undescribed_yes_option_token_ids,
+            undescribed_negative_option_token_ids,
+            undescribed_affirmative_option_token_ids,
             ..
         }: &'encoder Decision2PromptEncoder,
         kind: &DecisionQuestionKind,
@@ -110,19 +110,21 @@ impl Decision2PromptFormat {
             } => no_description
                 .clone()
                 .map_or(
-                    Ok(TextPiece::Encoded(undescribed_no_option_token_ids)),
-                    |description| described(Decision2OptionPayload::no_option(description)),
+                    Ok(TextPiece::Encoded(undescribed_negative_option_token_ids)),
+                    |description| described(Decision2OptionPayload::negative_option(description)),
                 )
-                .and_then(|no_option_piece| {
+                .and_then(|negative_option_piece| {
                     yes_description
                         .clone()
                         .map_or(
-                            Ok(TextPiece::Encoded(undescribed_yes_option_token_ids)),
+                            Ok(TextPiece::Encoded(undescribed_affirmative_option_token_ids)),
                             |description| {
-                                described(Decision2OptionPayload::yes_option(description))
+                                described(Decision2OptionPayload::affirmative_option(description))
                             },
                         )
-                        .map(|yes_option_piece| vec![no_option_piece, yes_option_piece])
+                        .map(|affirmative_option_piece| {
+                            vec![negative_option_piece, affirmative_option_piece]
+                        })
                 }),
         }
     }

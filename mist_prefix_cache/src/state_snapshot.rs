@@ -1,14 +1,14 @@
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum StateSnapshot {
     Absent,
-    Saved { state_pages: Vec<u32> },
+    Saved { snapshot_kv_pages: Vec<u32> },
 }
 
 impl StateSnapshot {
     pub const fn page_count(&self) -> u64 {
         match self {
             Self::Absent => 0,
-            Self::Saved { state_pages } => state_pages.len() as u64,
+            Self::Saved { snapshot_kv_pages } => snapshot_kv_pages.len() as u64,
         }
     }
 }

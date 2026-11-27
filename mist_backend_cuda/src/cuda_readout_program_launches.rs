@@ -9,9 +9,9 @@ use mist_cuda_kernels::layer_norm_rows::LayerNormRows;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_kernels::readout_program_count_expression::ReadoutProgramCountExpression;
 use mist_cuda_kernels::readout_program_counts::ReadoutProgramCounts;
+use mist_cuda_memory_layout::cuda_readout_instruction_regions::CudaReadoutInstructionRegions;
 use mist_cuda_memory_layout::cuda_readout_operation_regions::CudaReadoutOperationRegions;
 use mist_cuda_memory_layout::cuda_readout_program_regions::CudaReadoutProgramRegions;
-use mist_cuda_memory_layout::cuda_readout_step_regions::CudaReadoutStepRegions;
 use mist_readout_program::readout_plane::ReadoutPlane;
 use mist_readout_program::readout_plane_disposition::ReadoutPlaneDisposition;
 
@@ -32,41 +32,48 @@ impl CudaReadoutProgramLaunches {
     pub fn of_regions(
         CudaReadoutProgramRegions {
             final_hidden_state_rows,
-            steps,
+            instructions,
             chunk_row_capacity,
             returned_width,
         }: &CudaReadoutProgramRegions,
     ) -> Result<Self, CudaBackendError> {
-        steps
+        instructions
             .iter()
             .enumerate()
             .try_fold(
                 KernelLaunchListBuilder::new(ReadoutProgramCounts {
                     chunk_rows: *chunk_row_capacity,
                 }),
-                |mut launch_list_builder, (step_index, step)| {
-                    Self::plane_rows(*final_hidden_state_rows, steps, step_index, step.input)
-                        .and_then(|input_rows| Self::kernel_launch(step_index, step, input_rows))
-                        .and_then(|kernel_launch| {
-                            launch_list_builder
-                                .push(kernel_launch)
-                                .map_err(CudaBackendError::KernelLaunchInvalidAtStepCapacity)
-                        })
-                        .map(|()| launch_list_builder)
+                |mut launch_list_builder, (instruction_index, instruction)| {
+                    Self::plane_rows(
+                        *final_hidden_state_rows,
+                        instructions,
+                        instruction_index,
+                        instruction.input,
+                    )
+                    .and_then(|input_rows| {
+                        Self::kernel_launch(instruction_index, instruction, input_rows)
+                    })
+                    .and_then(|kernel_launch| {
+                        launch_list_builder
+                            .push(kernel_launch)
+                            .map_err(CudaBackendError::KernelLaunchInvalidAtStepCapacity)
+                    })
+                    .map(|()| launch_list_builder)
                 },
             )
             .and_then(|launch_list_builder| {
-                steps
+                instructions
                     .iter()
                     .filter(
-                        |CudaReadoutStepRegions {
+                        |CudaReadoutInstructionRegions {
                              output_disposition, ..
                          }| {
                             *output_disposition == ReadoutPlaneDisposition::Returned
                         },
                     )
                     .map(
-                        |CudaReadoutStepRegions {
+                        |CudaReadoutInstructionRegions {
                              output_rows,
                              output_width,
                              ..
@@ -99,14 +106,14 @@ impl CudaReadoutProgramLaunches {
     }
 
     fn kernel_launch(
-        step_index: usize,
-        &CudaReadoutStepRegions {
+        instruction_index: usize,
+        &CudaReadoutInstructionRegions {
             input_width,
             operation,
             output_rows,
             output_width,
             ..
-        }: &CudaReadoutStepRegions,
+        }: &CudaReadoutInstructionRegions,
         input_rows: CudaReadoutPlaneRows,
     ) -> Result<KernelLaunch<ReadoutProgramCountExpression>, CudaBackendError> {
         match operation {
@@ -124,9 +131,11 @@ impl CudaReadoutProgramLaunches {
                         bias,
                     }))
                 }
-                CudaReadoutPlaneRows::Bf16(_) => {
-                    Err(CudaBackendError::ReadoutAffineOfFinalHiddenStateUnsupported { step_index })
-                }
+                CudaReadoutPlaneRows::Bf16(_) => Err(
+                    CudaBackendError::ReadoutAffineOfFinalHiddenStateUnsupported {
+                        instruction_index,
+                    },
+                ),
             },
             CudaReadoutOperationRegions::LayerNorm {
                 weight,
@@ -157,24 +166,24 @@ impl CudaReadoutProgramLaunches {
 
     fn plane_rows(
         final_hidden_state_rows: CudaDeviceRegion,
-        steps: &[CudaReadoutStepRegions],
-        step_index: usize,
+        instructions: &[CudaReadoutInstructionRegions],
+        instruction_index: usize,
         plane: ReadoutPlane,
     ) -> Result<CudaReadoutPlaneRows, CudaBackendError> {
         match plane {
             ReadoutPlane::FinalHiddenStates => {
                 Ok(CudaReadoutPlaneRows::Bf16(final_hidden_state_rows))
             }
-            ReadoutPlane::StepOutput {
-                step_index: read_step_index,
-            } => steps
-                .get(read_step_index)
-                .map(|CudaReadoutStepRegions { output_rows, .. }| {
+            ReadoutPlane::InstructionOutput {
+                instruction_index: read_instruction_index,
+            } => instructions
+                .get(read_instruction_index)
+                .map(|CudaReadoutInstructionRegions { output_rows, .. }| {
                     CudaReadoutPlaneRows::F32(*output_rows)
                 })
-                .ok_or(CudaBackendError::ReadoutStepReadsUnwrittenPlane {
-                    step_index,
-                    read_step_index,
+                .ok_or(CudaBackendError::ReadoutInstructionReadsUnwrittenPlane {
+                    instruction_index,
+                    read_instruction_index,
                 }),
         }
     }

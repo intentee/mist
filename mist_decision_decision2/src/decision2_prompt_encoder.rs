@@ -10,8 +10,8 @@ const DECISION_SUFFIX: &str =
 pub struct Decision2PromptEncoder {
     pub tokenizer: ModelTokenizer,
     pub decision_suffix_token_ids: Vec<u32>,
-    pub undescribed_no_option_token_ids: Vec<u32>,
-    pub undescribed_yes_option_token_ids: Vec<u32>,
+    pub undescribed_negative_option_token_ids: Vec<u32>,
+    pub undescribed_affirmative_option_token_ids: Vec<u32>,
 }
 
 impl Decision2PromptEncoder {
@@ -25,18 +25,18 @@ impl Decision2PromptEncoder {
             .and_then(|decision_suffix_token_ids| {
                 Self::encoded_option_segment(
                     &tokenizer,
-                    &Decision2OptionPayload::no_option("No".to_owned()),
+                    &Decision2OptionPayload::negative_option("No".to_owned()),
                 )
-                .and_then(|undescribed_no_option_token_ids| {
+                .and_then(|undescribed_negative_option_token_ids| {
                     Self::encoded_option_segment(
                         &tokenizer,
-                        &Decision2OptionPayload::yes_option("Yes".to_owned()),
+                        &Decision2OptionPayload::affirmative_option("Yes".to_owned()),
                     )
-                    .map(|undescribed_yes_option_token_ids| Self {
+                    .map(|undescribed_affirmative_option_token_ids| Self {
                         tokenizer,
                         decision_suffix_token_ids,
-                        undescribed_no_option_token_ids,
-                        undescribed_yes_option_token_ids,
+                        undescribed_negative_option_token_ids,
+                        undescribed_affirmative_option_token_ids,
                     })
                 })
             })

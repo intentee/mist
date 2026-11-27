@@ -12,7 +12,7 @@ use mist_decision_rows::decision_row::DecisionRow;
 use mist_decision_rows::decision_row_readout::DecisionRowReadout;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_device_profile::device_profile::DeviceProfile;
-use mist_engine_driver::engine_warmup::EngineWarmup;
+use mist_engine_thread::engine_warmup::EngineWarmup;
 use mist_http_native_decision::native_decision_api::NativeDecisionApi;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_server::mist_server::MistServer;
@@ -72,19 +72,19 @@ where
         .map_ok(
             |ReadyCudaEngine {
                  status_router,
-                 engine_driver,
+                 engine_thread,
                  token_byte_table: _,
              }| MistServer {
                 router: status_router.merge(
                     NativeDecisionApi {
                         decision_gateway: DecisionGateway {
-                            engine_client: engine_driver.client(),
+                            engine_client: engine_thread.client(),
                             decision_codec,
                         },
                     }
                     .into_router(),
                 ),
-                engine_driver,
+                engine_thread,
             },
         )
         .await

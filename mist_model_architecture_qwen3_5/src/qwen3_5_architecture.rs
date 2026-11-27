@@ -5,7 +5,6 @@ use mist_decoder_layout::checked_layout_dimensions::checked_layout_dimensions;
 use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
-use mist_decoder_layout::delta_net_layout::DeltaNetLayout;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
 use mist_decoder_layout::full_attention_layout::FullAttentionLayout;
 use mist_decoder_layout::gated_delta_net_layout::GatedDeltaNetLayout;
@@ -17,6 +16,7 @@ use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::rms_norm_layout::RmsNormLayout;
 use mist_decoder_layout::rms_norm_weight_form::RmsNormWeightForm;
+use mist_decoder_layout::shared_delta_net_layout::SharedDeltaNetLayout;
 use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
 
 use mist_dtype::dtype::Dtype;
@@ -79,7 +79,7 @@ impl Qwen3_5Architecture {
                 kv_cache_dtype: self.runtime_cache_dtypes.kv_cache.safetensors_dtype(),
             },
             layers: DecoderStackLayout::Hybrid(HybridStackLayout {
-                delta_net: DeltaNetLayout {
+                delta_net: SharedDeltaNetLayout {
                     heads: shapes.delta_net.heads,
                     convolution_kernel_size: shapes.delta_net.convolution_kernel_size,
                     l2_norm_epsilon: Qwen3_5LinearAttention::l2_norm_epsilon(),

@@ -7,7 +7,6 @@ use mist_decoder_layout::attention_layout::AttentionLayout;
 use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
-use mist_decoder_layout::delta_net_layout::DeltaNetLayout;
 use mist_decoder_layout::delta_rule_heads_layout::DeltaRuleHeadsLayout;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
 use mist_decoder_layout::full_attention_layout::FullAttentionLayout;
@@ -20,12 +19,13 @@ use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::rms_norm_layout::RmsNormLayout;
+use mist_decoder_layout::shared_delta_net_layout::SharedDeltaNetLayout;
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
 use mist_readout_program::readout_affine::ReadoutAffine;
 use mist_readout_program::readout_bias::ReadoutBias;
+use mist_readout_program::readout_instruction::ReadoutInstruction;
 use mist_readout_program::readout_layer_norm::ReadoutLayerNorm;
 use mist_readout_program::readout_operation::ReadoutOperation;
-use mist_readout_program::readout_step::ReadoutStep;
 use mist_readout_program::readout_tensor_rows::ReadoutTensorRows;
 
 use crate::arena_cursor::ArenaCursor;
@@ -55,9 +55,9 @@ use crate::cuda_mlp_weight_regions::CudaMlpWeightRegions;
 use crate::cuda_mlp_workspace_regions::CudaMlpWorkspaceRegions;
 use crate::cuda_projection_adaptation::CudaProjectionAdaptation;
 use crate::cuda_projection_weights::CudaProjectionWeights;
+use crate::cuda_readout_instruction_regions::CudaReadoutInstructionRegions;
 use crate::cuda_readout_operation_regions::CudaReadoutOperationRegions;
 use crate::cuda_readout_program_regions::CudaReadoutProgramRegions;
-use crate::cuda_readout_step_regions::CudaReadoutStepRegions;
 use crate::cuda_recurrent_state_regions::CudaRecurrentStateRegions;
 use crate::cuda_rms_norm_regions::CudaRmsNormRegions;
 use crate::cuda_step_capacity::CudaStepCapacity;
@@ -243,15 +243,17 @@ impl MemoryLayoutBuilder {
                     size_of::<u16>(),
                     FIXED_REGION_ALIGNMENT,
                 );
-                let steps = readout_program
-                    .steps()
+                let instructions = readout_program
+                    .instructions()
                     .iter()
-                    .map(|step| self.readout_step_regions(step, chunk_row_capacity))
+                    .map(|instruction| {
+                        self.readout_instruction_regions(instruction, chunk_row_capacity)
+                    })
                     .collect();
 
                 CudaHiddenStateReadoutRegions::Program(CudaReadoutProgramRegions {
                     final_hidden_state_rows,
-                    steps,
+                    instructions,
                     chunk_row_capacity,
                     returned_width: readout_program.returned_width(),
                 })
@@ -482,11 +484,11 @@ impl MemoryLayoutBuilder {
             output_norm,
             output_projection,
         }: &GatedDeltaNetLayout,
-        DeltaNetLayout {
+        SharedDeltaNetLayout {
             heads,
             convolution_kernel_size,
             ..
-        }: &DeltaNetLayout,
+        }: &SharedDeltaNetLayout,
         DeltaNetWidths {
             query_key_width,
             value_width,
@@ -607,7 +609,7 @@ impl MemoryLayoutBuilder {
         width: NonZeroU32,
         token_budget: u32,
     ) -> CudaHybridStackRegions<UnplacedArenaArray> {
-        let DeltaNetLayout {
+        let SharedDeltaNetLayout {
             heads:
                 delta_rule_heads @ DeltaRuleHeadsLayout {
                     query_key_head_count,
@@ -923,19 +925,19 @@ impl MemoryLayoutBuilder {
         self.projection_pieces(query_projection, piece_row_ranges)
     }
 
-    fn readout_step_regions(
+    fn readout_instruction_regions(
         &mut self,
-        step: &ReadoutStep,
+        instruction: &ReadoutInstruction,
         chunk_row_capacity: NonZeroU32,
-    ) -> CudaReadoutStepRegions {
-        let output_width = step.output_width();
+    ) -> CudaReadoutInstructionRegions {
+        let output_width = instruction.output_width();
         let output_rows = self.fixed_cursor.region_of_elements(
             &[chunk_row_capacity.get(), output_width.get()],
             size_of::<f32>(),
             FIXED_REGION_ALIGNMENT,
         );
 
-        match &step.operation {
+        match &instruction.operation {
             ReadoutOperation::Affine(ReadoutAffine {
                 input,
                 input_width,
@@ -964,13 +966,13 @@ impl MemoryLayoutBuilder {
                     }
                 };
 
-                CudaReadoutStepRegions {
+                CudaReadoutInstructionRegions {
                     input: *input,
                     input_width: *input_width,
                     operation: CudaReadoutOperationRegions::Affine { weight, bias },
                     output_rows,
                     output_width,
-                    output_disposition: step.disposition,
+                    output_disposition: instruction.disposition,
                 }
             }
             ReadoutOperation::LayerNorm(ReadoutLayerNorm {
@@ -978,7 +980,7 @@ impl MemoryLayoutBuilder {
                 weight,
                 bias,
                 epsilon,
-            }) => CudaReadoutStepRegions {
+            }) => CudaReadoutInstructionRegions {
                 input: *input,
                 input_width: weight.row_count,
                 operation: CudaReadoutOperationRegions::LayerNorm {
@@ -992,7 +994,7 @@ impl MemoryLayoutBuilder {
                 },
                 output_rows,
                 output_width,
-                output_disposition: step.disposition,
+                output_disposition: instruction.disposition,
             },
         }
     }

@@ -50,11 +50,14 @@ impl KvMemory {
             .retain_kv_page(parent, page_token_ids, kv_page)
     }
 
-    pub fn cache_state_snapshot(&mut self, node_id: PrefixNodeId, state_pages: Vec<u32>) {
-        if let StateSnapshotAttachment::NotNeeded { unused_state_pages } =
-            self.prefix_cache.attach_snapshot(node_id, state_pages)
+    pub fn cache_state_snapshot(&mut self, node_id: PrefixNodeId, snapshot_kv_pages: Vec<u32>) {
+        if let StateSnapshotAttachment::NotNeeded {
+            unused_snapshot_kv_pages,
+        } = self
+            .prefix_cache
+            .attach_snapshot(node_id, snapshot_kv_pages)
         {
-            self.reservations.release_kv_pages(unused_state_pages);
+            self.reservations.release_kv_pages(unused_snapshot_kv_pages);
         }
     }
 
@@ -195,9 +198,9 @@ mod tests {
         let mut memory = kv_memory();
         let first = admitted(memory.reserve_sequence(&[1, 2, 3, 4, 5], demand(6)));
         let node_id = cached_node(memory.cache_filled_kv_page(PrefixParent::Root, vec![1, 2], 0));
-        let state_pages = snapshot_pages(memory.try_reserve_state_snapshot_pages());
+        let snapshot_kv_pages = snapshot_pages(memory.try_reserve_state_snapshot_pages());
 
-        memory.cache_state_snapshot(node_id, state_pages);
+        memory.cache_state_snapshot(node_id, snapshot_kv_pages);
         memory.release(
             SequenceReservation {
                 state_slot: first.reservation.state_slot,
@@ -224,7 +227,7 @@ mod tests {
                     token_count: 2,
                     node_path: vec![PrefixNodeId { creation_serial: 0 }],
                     kv_page_table: vec![0],
-                    resume_state_pages: vec![3],
+                    resume_snapshot_kv_pages: vec![3],
                 },
             })
         );

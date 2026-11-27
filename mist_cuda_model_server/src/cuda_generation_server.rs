@@ -11,7 +11,7 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_device_profile::device_profile::DeviceProfile;
-use mist_engine_driver::engine_warmup::EngineWarmup;
+use mist_engine_thread::engine_warmup::EngineWarmup;
 use mist_generation_gateway::generation_gateway::GenerationGateway;
 use mist_http_native_generation::native_generation_api::NativeGenerationApi;
 use mist_http_openai::openai_api::OpenAiApi;
@@ -72,11 +72,11 @@ impl CudaGenerationServer<'_> {
             .and_then(
                 |ReadyCudaEngine {
                      status_router,
-                     engine_driver,
+                     engine_thread,
                      token_byte_table,
                  }| {
                     GenerationGateway::new(
-                        engine_driver.client(),
+                        engine_thread.client(),
                         token_constraint_compiler,
                         Arc::new(token_byte_table),
                     )
@@ -104,7 +104,7 @@ impl CudaGenerationServer<'_> {
                                     }
                                     .into_router(),
                                 ),
-                            engine_driver,
+                            engine_thread,
                         }
                     })
                 },

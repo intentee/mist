@@ -359,9 +359,12 @@ impl CudaBackend {
     ) -> Result<(), CudaBackendError> {
         match &scheduled.recurrent_state_source {
             RecurrentStateSource::Resident => Ok(()),
-            RecurrentStateSource::Snapshot { state_pages } => self
+            RecurrentStateSource::Snapshot { snapshot_kv_pages } => self
                 .kv_page_fragments
-                .snapshot_fragments(state_pages, self.state_slot_regions.bytes_per_state_slot)
+                .snapshot_fragments(
+                    snapshot_kv_pages,
+                    self.state_slot_regions.bytes_per_state_slot,
+                )
                 .and_then(|page_fragments| {
                     self.copy_state(&page_fragments, recurrent_state_fragments)
                 }),
@@ -613,10 +616,15 @@ impl CudaBackend {
     fn save_snapshot(
         &self,
         state_slot_fragments: &[CudaDeviceRegion],
-        RecurrentStateSnapshotSave { state_pages, .. }: &RecurrentStateSnapshotSave,
+        RecurrentStateSnapshotSave {
+            snapshot_kv_pages, ..
+        }: &RecurrentStateSnapshotSave,
     ) -> Result<(), CudaBackendError> {
         self.kv_page_fragments
-            .snapshot_fragments(state_pages, self.state_slot_regions.bytes_per_state_slot)
+            .snapshot_fragments(
+                snapshot_kv_pages,
+                self.state_slot_regions.bytes_per_state_slot,
+            )
             .and_then(|page_fragments| self.copy_state(state_slot_fragments, &page_fragments))
     }
 

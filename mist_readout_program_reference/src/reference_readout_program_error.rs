@@ -7,7 +7,7 @@ use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckp
 #[derive(Debug, Error)]
 pub enum ReferenceReadoutProgramError {
     #[error(
-        "the affine weight {tensor_name} has {weight_columns} columns, not the {input_width} its step takes"
+        "the affine weight {tensor_name} has {weight_columns} columns, not the {input_width} its instruction takes"
     )]
     AffineWeightColumnsMismatch {
         tensor_name: String,
@@ -16,8 +16,8 @@ pub enum ReferenceReadoutProgramError {
     },
     #[error("a dimension of a readout program tensor does not fit usize")]
     DimensionExceedsUsize(#[source] TryFromIntError),
-    #[error("step {step_index} reads a plane that no earlier step wrote")]
-    PlaneNotWritten { step_index: usize },
+    #[error("instruction {instruction_index} reads a plane that no earlier instruction wrote")]
+    PlaneNotWritten { instruction_index: usize },
     #[error("the readout program tensor {tensor_name} is not in the checkpoint")]
     TensorMissing { tensor_name: String },
     #[error("a readout program tensor cannot be read")]

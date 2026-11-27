@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use mist_engine_driver_tests::tiny_engine_driver_parts::TinyEngineDriverParts;
+use mist_engine_thread_tests::tiny_engine_thread_parts::TinyEngineThreadParts;
 use mist_http_native_tests::tiny_native_api_router::tiny_native_api_router_for;
 use mist_http_test_client::json_response::JsonResponse;
 use mist_reference_model_qwen3_5::qwen3_5_reference_model::Qwen3_5ReferenceModel;
@@ -8,14 +8,14 @@ use mist_reference_model_qwen3_5::qwen3_5_reference_model::Qwen3_5ReferenceModel
 #[tokio::test]
 async fn generation_with_non_finite_logits_fails() {
     let router = tiny_native_api_router_for(
-        TinyEngineDriverParts {
+        TinyEngineThreadParts {
             transformer:
                 Qwen3_5ReferenceModel::load_tiny_untied_synthetic_shard_with_non_finite_embedding_row(
                     5,
                 )
                 .unwrap()
                 .transformer,
-            ..TinyEngineDriverParts::load().unwrap()
+            ..TinyEngineThreadParts::load().unwrap()
         }
         .start()
         .unwrap(),

@@ -23,7 +23,7 @@ fn snapshot_token_count_outside_the_step_is_rejected() {
             vec![ScheduledSequence {
                 recurrent_state_snapshot_saves: vec![RecurrentStateSnapshotSave {
                     token_count: 3,
-                    state_pages: vec![4],
+                    snapshot_kv_pages: vec![4],
                 }],
                 ..prefill_sequence(0, vec![0], vec![3, 7])
             }],

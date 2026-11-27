@@ -108,28 +108,32 @@ impl ReferenceBackend {
                     Err(ReferenceBackendError::ResidentStateDoesNotMatchKvPrefix { state_slot })
                 }
             }
-            RecurrentStateSource::Snapshot { state_pages } => {
-                if state_pages.is_empty() && transformer.carries_recurrent_state() {
-                    return Err(ReferenceBackendError::SnapshotWithoutStatePages { state_slot });
+            RecurrentStateSource::Snapshot { snapshot_kv_pages } => {
+                if snapshot_kv_pages.is_empty() && transformer.carries_recurrent_state() {
+                    return Err(ReferenceBackendError::SnapshotHoldingNoPages { state_slot });
                 }
 
-                state_pages
-                    .iter()
-                    .try_for_each(|&state_page| match pages.get(&state_page) {
+                snapshot_kv_pages.iter().try_for_each(|&snapshot_kv_page| {
+                    match pages.get(&snapshot_kv_page) {
                         Some(ReferencePage::RecurrentState { token_ids }) => {
                             if token_ids == kv_prefix_token_ids {
                                 Ok(())
                             } else {
-                                Err(ReferenceBackendError::StatePageDoesNotMatchKvPrefix {
-                                    state_page,
+                                Err(ReferenceBackendError::SnapshotKvPageDoesNotMatchKvPrefix {
+                                    snapshot_kv_page,
                                 })
                             }
                         }
                         Some(ReferencePage::KvCells { .. }) => {
-                            Err(ReferenceBackendError::StatePageHoldsKvCells { state_page })
+                            Err(ReferenceBackendError::SnapshotKvPageHoldsKvCells {
+                                snapshot_kv_page,
+                            })
                         }
-                        None => Err(ReferenceBackendError::StatePageNotSaved { state_page }),
-                    })
+                        None => {
+                            Err(ReferenceBackendError::SnapshotKvPageNotSaved { snapshot_kv_page })
+                        }
+                    }
+                })
             }
         }
     }
@@ -349,7 +353,7 @@ impl ReferenceBackend {
         recurrent_state_snapshot_saves.iter().try_for_each(
             |RecurrentStateSnapshotSave {
                  token_count,
-                 state_pages,
+                 snapshot_kv_pages,
              }| {
                 usize::try_from(*token_count)
                     .map_err(ReferenceBackendError::PositionExceedsUsize)
@@ -364,9 +368,9 @@ impl ReferenceBackend {
                             })
                     })
                     .map(|snapshot_tokens| {
-                        for &state_page in state_pages {
+                        for &snapshot_kv_page in snapshot_kv_pages {
                             pages.insert(
-                                state_page,
+                                snapshot_kv_page,
                                 ReferencePage::RecurrentState {
                                     token_ids: snapshot_tokens.to_vec(),
                                 },
@@ -541,14 +545,14 @@ mod tests {
         state_slot: u32,
         kv_page_table: Vec<u32>,
         new_token_ids: Vec<u32>,
-        state_pages: Vec<u32>,
+        snapshot_kv_pages: Vec<u32>,
     ) {
         last_row(
             backend,
             ScheduledSequence {
                 recurrent_state_snapshot_saves: vec![RecurrentStateSnapshotSave {
                     token_count: 2,
-                    state_pages,
+                    snapshot_kv_pages,
                 }],
                 ..sequence(
                     state_slot,
@@ -737,7 +741,7 @@ mod tests {
                     2,
                     vec![13],
                     RecurrentStateSource::Snapshot {
-                        state_pages: vec![5]
+                        snapshot_kv_pages: vec![5]
                     }
                 )
             ),
@@ -746,7 +750,7 @@ mod tests {
     }
 
     #[test]
-    fn snapshots_without_state_pages_resume_the_prefix_their_kv_pages_hold() {
+    fn snapshots_holding_no_pages_resume_the_prefix_their_kv_pages_hold() {
         let transformer = Qwen3ReferenceModel::load_tiny_synthetic_shard()
             .unwrap()
             .transformer;
@@ -764,7 +768,7 @@ mod tests {
                     2,
                     vec![23],
                     RecurrentStateSource::Snapshot {
-                        state_pages: Vec::new()
+                        snapshot_kv_pages: Vec::new()
                     }
                 )
             ),
@@ -777,7 +781,7 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_without_state_pages_is_rejected_for_a_model_with_recurrent_state() {
+    fn snapshot_holding_no_pages_is_rejected_for_a_model_with_recurrent_state() {
         let mut backend = reference_backend(tiny_qwen3_5_transformer());
 
         prefill_with_snapshot(&mut backend, 0, vec![0, 1, 2], vec![3, 7, 11], vec![5]);
@@ -791,11 +795,11 @@ mod tests {
                     2,
                     vec![13],
                     RecurrentStateSource::Snapshot {
-                        state_pages: Vec::new()
+                        snapshot_kv_pages: Vec::new()
                     }
                 )
             ),
-            Err(ReferenceBackendError::SnapshotWithoutStatePages { state_slot: 1 })
+            Err(ReferenceBackendError::SnapshotHoldingNoPages { state_slot: 1 })
         ));
     }
 
@@ -820,7 +824,7 @@ mod tests {
                 ScheduledSequence {
                     recurrent_state_snapshot_saves: vec![RecurrentStateSnapshotSave {
                         token_count: 1,
-                        state_pages: vec![5],
+                        snapshot_kv_pages: vec![5],
                     }],
                     ..sequence(
                         0,
@@ -853,11 +857,13 @@ mod tests {
                     2,
                     vec![11],
                     RecurrentStateSource::Snapshot {
-                        state_pages: vec![5]
+                        snapshot_kv_pages: vec![5]
                     }
                 )
             ),
-            Err(ReferenceBackendError::StatePageNotSaved { state_page: 5 })
+            Err(ReferenceBackendError::SnapshotKvPageNotSaved {
+                snapshot_kv_page: 5
+            })
         ));
     }
 
@@ -880,16 +886,18 @@ mod tests {
                     2,
                     vec![19],
                     RecurrentStateSource::Snapshot {
-                        state_pages: vec![5]
+                        snapshot_kv_pages: vec![5]
                     }
                 )
             ),
-            Err(ReferenceBackendError::StatePageDoesNotMatchKvPrefix { state_page: 5 })
+            Err(ReferenceBackendError::SnapshotKvPageDoesNotMatchKvPrefix {
+                snapshot_kv_page: 5
+            })
         ));
     }
 
     #[test]
-    fn state_page_holding_kv_cells_is_not_a_snapshot() {
+    fn snapshot_kv_page_holding_kv_cells_is_not_a_snapshot() {
         let mut backend = reference_backend(tiny_qwen3_5_transformer());
 
         last_row(
@@ -906,11 +914,13 @@ mod tests {
                     2,
                     vec![11],
                     RecurrentStateSource::Snapshot {
-                        state_pages: vec![0]
+                        snapshot_kv_pages: vec![0]
                     }
                 )
             ),
-            Err(ReferenceBackendError::StatePageHoldsKvCells { state_page: 0 })
+            Err(ReferenceBackendError::SnapshotKvPageHoldsKvCells {
+                snapshot_kv_page: 0
+            })
         ));
     }
 
@@ -929,7 +939,7 @@ mod tests {
                     1,
                     vec![13],
                     RecurrentStateSource::Snapshot {
-                        state_pages: vec![5]
+                        snapshot_kv_pages: vec![5]
                     }
                 )
             ),

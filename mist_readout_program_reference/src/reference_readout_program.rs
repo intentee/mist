@@ -4,20 +4,20 @@ use std::num::NonZeroUsize;
 use mist_affine_map::affine_map::AffineMap;
 use mist_readout_program::readout_affine::ReadoutAffine;
 use mist_readout_program::readout_bias::ReadoutBias;
+use mist_readout_program::readout_instruction::ReadoutInstruction;
 use mist_readout_program::readout_layer_norm::ReadoutLayerNorm;
 use mist_readout_program::readout_operation::ReadoutOperation;
 use mist_readout_program::readout_plane::ReadoutPlane;
 use mist_readout_program::readout_plane_disposition::ReadoutPlaneDisposition;
 use mist_readout_program::readout_program::ReadoutProgram;
-use mist_readout_program::readout_step::ReadoutStep;
 use mist_readout_program::readout_tensor_rows::ReadoutTensorRows;
 use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_vector_operations::layer_norm::LayerNorm;
 
+use crate::reference_readout_instruction::ReferenceReadoutInstruction;
 use crate::reference_readout_operation::ReferenceReadoutOperation;
 use crate::reference_readout_program_error::ReferenceReadoutProgramError;
-use crate::reference_readout_step::ReferenceReadoutStep;
 
 #[derive(Clone, Debug, PartialEq)]
 struct TensorRows {
@@ -27,24 +27,24 @@ struct TensorRows {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReferenceReadoutProgram {
-    pub steps: Vec<ReferenceReadoutStep>,
+    pub instructions: Vec<ReferenceReadoutInstruction>,
 }
 
 impl ReferenceReadoutProgram {
     /// # Errors
     ///
-    /// Returns the [`ReferenceReadoutProgramError`] of a tensor the checkpoint lacks or cannot read, of rows outside their tensor, or of an affine weight whose columns differ from its step's input width.
+    /// Returns the [`ReferenceReadoutProgramError`] of a tensor the checkpoint lacks or cannot read, of rows outside their tensor, or of an affine weight whose columns differ from its instruction's input width.
     pub fn read(
         program: &ReadoutProgram,
         checkpoint: &ValidatedSafetensorsCheckpoint,
     ) -> Result<Self, ReferenceReadoutProgramError> {
         let mut tensor_values = BTreeMap::new();
-        let mut steps = Vec::with_capacity(program.steps().len());
+        let mut instructions = Vec::with_capacity(program.instructions().len());
 
-        for ReadoutStep {
+        for ReadoutInstruction {
             operation,
             disposition,
-        } in program.steps()
+        } in program.instructions()
         {
             let (input, operation) = match operation {
                 ReadoutOperation::Affine(ReadoutAffine {
@@ -102,41 +102,41 @@ impl ReferenceReadoutProgram {
                 ),
             };
 
-            steps.push(ReferenceReadoutStep {
+            instructions.push(ReferenceReadoutInstruction {
                 input,
                 operation,
                 disposition: *disposition,
             });
         }
 
-        Ok(Self { steps })
+        Ok(Self { instructions })
     }
 
     /// # Errors
     ///
-    /// Returns [`ReferenceReadoutProgramError::PlaneNotWritten`] when a step reads a plane no earlier step wrote.
+    /// Returns [`ReferenceReadoutProgramError::PlaneNotWritten`] when a instruction reads a plane no earlier instruction wrote.
     pub fn execute(
         &self,
         final_hidden_state: &[f64],
     ) -> Result<Vec<f64>, ReferenceReadoutProgramError> {
-        let mut planes: Vec<Vec<f64>> = Vec::with_capacity(self.steps.len());
+        let mut planes: Vec<Vec<f64>> = Vec::with_capacity(self.instructions.len());
         let mut returned = Vec::new();
 
-        for (step_index, step) in self.steps.iter().enumerate() {
-            let input = match step.input {
+        for (instruction_index, instruction) in self.instructions.iter().enumerate() {
+            let input = match instruction.input {
                 ReadoutPlane::FinalHiddenStates => final_hidden_state,
-                ReadoutPlane::StepOutput {
-                    step_index: read_step_index,
+                ReadoutPlane::InstructionOutput {
+                    instruction_index: read_instruction_index,
                 } => planes
-                    .get(read_step_index)
-                    .ok_or(ReferenceReadoutProgramError::PlaneNotWritten { step_index })?,
+                    .get(read_instruction_index)
+                    .ok_or(ReferenceReadoutProgramError::PlaneNotWritten { instruction_index })?,
             };
-            let output = match &step.operation {
+            let output = match &instruction.operation {
                 ReferenceReadoutOperation::Affine(map) => map.apply(input),
                 ReferenceReadoutOperation::LayerNorm(norm) => norm.normalize(input),
             };
 
-            if step.disposition == ReadoutPlaneDisposition::Returned {
+            if instruction.disposition == ReadoutPlaneDisposition::Returned {
                 returned.extend_from_slice(&output);
             }
 

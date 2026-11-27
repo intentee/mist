@@ -8,7 +8,7 @@ use mist_decision_kev::kev_decision_codec::KevDecisionCodec;
 use mist_decision_kev::kev_pointer_head::KevPointerHead;
 use mist_decision_kev::kev_pointer_head_layout::KevPointerHeadLayout;
 use mist_dtype_f32::f32_dtype::F32Dtype;
-use mist_engine_driver_tests::tiny_engine_driver_parts::TinyEngineDriverParts;
+use mist_engine_thread_tests::tiny_engine_thread_parts::TinyEngineThreadParts;
 use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
 use mist_lora_adapter::lora_adapter_tensor_schemas::LoraAdapterTensorSchemas;
 use mist_model_architecture_qwen3_5_tests::tiny_byte_level_qwen3_5_architecture::tiny_byte_level_qwen3_5_architecture;
@@ -59,11 +59,11 @@ pub fn tiny_kev_decision_engine() -> Result<TinyDecisionEngine<KevDecisionCodec>
         slice::from_ref(&adapter_shard.path),
     )
     .map_err(TinyKevError::ModelNotLoadable)?;
-    let engine = TinyEngineDriverParts::for_byte_level_transformer(
+    let engine = TinyEngineThreadParts::for_byte_level_transformer(
         model.transformer,
         tiny_byte_level_capacity_plan(),
     )
-    .and_then(TinyEngineDriverParts::into_engine)
+    .and_then(TinyEngineThreadParts::into_engine)
     .map_err(TinyKevError::EngineNotBuildable)?;
     let head_archive = WrittenKevPointerHead::write(&tiny_kev_pointer_head_entries(8, 2))
         .map_err(TinyKevError::HeadNotWritten)?;

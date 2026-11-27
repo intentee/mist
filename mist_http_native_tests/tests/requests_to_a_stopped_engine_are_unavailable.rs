@@ -1,13 +1,13 @@
 use serde_json::json;
 
-use mist_engine_driver_tests::tiny_engine_driver_parts::TinyEngineDriverParts;
+use mist_engine_thread_tests::tiny_engine_thread_parts::TinyEngineThreadParts;
 use mist_http_native_tests::tiny_native_api_router::tiny_native_api_router_for;
 use mist_http_test_client::json_response::JsonResponse;
 
 #[tokio::test]
 async fn requests_to_a_stopped_engine_are_unavailable() {
     let router = tiny_native_api_router_for(
-        TinyEngineDriverParts::load()
+        TinyEngineThreadParts::load()
             .unwrap()
             .without_backend_state_slots()
             .start()

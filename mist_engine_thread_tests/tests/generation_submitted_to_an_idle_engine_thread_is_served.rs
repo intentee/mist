@@ -1,0 +1,22 @@
+use std::num::NonZeroUsize;
+
+use mist_engine_thread_tests::greedy_generation_request::greedy_generation_request;
+use mist_engine_thread_tests::tiny_engine_thread::tiny_engine_thread;
+use mist_inference_engine::generation_outcome::GenerationOutcome;
+
+#[tokio::test]
+async fn generation_submitted_to_an_idle_engine_thread_is_served() {
+    let mut engine_client = tiny_engine_thread().unwrap().client();
+
+    engine_client.until_ready().await;
+
+    let generation_receiver = engine_client
+        .submit_generation(greedy_generation_request(vec![1], NonZeroUsize::MIN))
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        generation_receiver.outcome.await,
+        Ok(GenerationOutcome::Finished { .. })
+    ));
+}

@@ -4,12 +4,12 @@ use std::num::NonZeroU32;
 use mist_dtype::dtype::Dtype;
 use mist_readout_program::readout_affine::ReadoutAffine;
 use mist_readout_program::readout_bias::ReadoutBias;
+use mist_readout_program::readout_instruction::ReadoutInstruction;
 use mist_readout_program::readout_layer_norm::ReadoutLayerNorm;
 use mist_readout_program::readout_operation::ReadoutOperation;
 use mist_readout_program::readout_plane::ReadoutPlane;
 use mist_readout_program::readout_plane_disposition::ReadoutPlaneDisposition;
 use mist_readout_program::readout_program::ReadoutProgram;
-use mist_readout_program::readout_step::ReadoutStep;
 use mist_readout_program::readout_tensor_rows::ReadoutTensorRows;
 use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
 use mist_tensor_schema::tensor_schema::TensorSchema;
@@ -40,17 +40,21 @@ impl ClefHeadLayout {
     /// Returns [`ClefError::ReadoutProgramNotValid`] when the layout's widths do not form a valid readout program.
     pub fn readout_program(&self) -> Result<ReadoutProgram, ClefError> {
         let hidden_dimension = NonZeroU32::from(self.hidden_dimension);
-        let memory = ReadoutPlane::StepOutput { step_index: 1 };
-        let mut steps = vec![
+        let memory = ReadoutPlane::InstructionOutput {
+            instruction_index: 1,
+        };
+        let mut instructions = vec![
             self.layer_norm_step(
                 ReadoutPlane::FinalHiddenStates,
                 ClefHeadTensor::HiddenNorm,
                 hidden_dimension,
                 ReadoutPlaneDisposition::Returned,
             ),
-            ReadoutStep {
+            ReadoutInstruction {
                 operation: ReadoutOperation::Affine(ReadoutAffine {
-                    input: ReadoutPlane::StepOutput { step_index: 0 },
+                    input: ReadoutPlane::InstructionOutput {
+                        instruction_index: 0,
+                    },
                     input_width: hidden_dimension,
                     weight: Self::whole_rows(
                         ClefHeadTensor::MemoryProjection,
@@ -67,17 +71,17 @@ impl ClefHeadLayout {
                 layer_index,
                 tensor,
             };
-            let normalized_memory = ReadoutPlane::StepOutput {
-                step_index: steps.len(),
+            let normalized_memory = ReadoutPlane::InstructionOutput {
+                instruction_index: instructions.len(),
             };
 
-            steps.push(self.layer_norm_step(
+            instructions.push(self.layer_norm_step(
                 memory,
                 |parameter| tensor(ClefEvidenceRoutingLayerTensor::MemoryNorm(parameter)),
                 NonZeroU32::from(self.width),
                 ReadoutPlaneDisposition::Intermediate,
             ));
-            steps.extend(self.key_and_value_steps(
+            instructions.extend(self.key_and_value_steps(
                 normalized_memory,
                 tensor(ClefEvidenceRoutingLayerTensor::Attention(
                     ClefAttentionParameter::InProjectionWeight,
@@ -94,7 +98,7 @@ impl ClefHeadLayout {
                 tensor,
             };
 
-            steps.extend(self.key_and_value_steps(
+            instructions.extend(self.key_and_value_steps(
                 memory,
                 tensor(ClefFieldDecoderLayerTensor::CrossAttention(
                     ClefAttentionParameter::InProjectionWeight,
@@ -105,7 +109,8 @@ impl ClefHeadLayout {
             ));
         }
 
-        ReadoutProgram::new(hidden_dimension, steps).map_err(ClefError::ReadoutProgramNotValid)
+        ReadoutProgram::new(hidden_dimension, instructions)
+            .map_err(ClefError::ReadoutProgramNotValid)
     }
 
     #[must_use]
@@ -271,7 +276,7 @@ impl ClefHeadLayout {
         input: ReadoutPlane,
         weight: ClefHeadTensor,
         bias: ClefHeadTensor,
-    ) -> [ReadoutStep; 2] {
+    ) -> [ReadoutInstruction; 2] {
         let width = NonZeroU32::from(self.width);
 
         [1_u32, 2].map(|block_index| {
@@ -281,7 +286,7 @@ impl ClefHeadLayout {
                 row_count: width,
             };
 
-            ReadoutStep {
+            ReadoutInstruction {
                 operation: ReadoutOperation::Affine(ReadoutAffine {
                     input,
                     input_width: width,
@@ -299,8 +304,8 @@ impl ClefHeadLayout {
         tensor: impl Fn(ClefAffineParameter) -> ClefHeadTensor,
         width: NonZeroU32,
         disposition: ReadoutPlaneDisposition,
-    ) -> ReadoutStep {
-        ReadoutStep {
+    ) -> ReadoutInstruction {
+        ReadoutInstruction {
             operation: ReadoutOperation::LayerNorm(ReadoutLayerNorm {
                 input,
                 weight: Self::whole_rows(tensor(ClefAffineParameter::Weight), width),

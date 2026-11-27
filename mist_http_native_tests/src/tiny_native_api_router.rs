@@ -1,8 +1,8 @@
 use axum::Router;
 
 use mist_backend_reference::reference_backend::ReferenceBackend;
-use mist_engine_driver::engine_driver::EngineDriver;
-use mist_engine_driver_tests::tiny_engine_driver::tiny_engine_driver;
+use mist_engine_thread::engine_thread::EngineThread;
+use mist_engine_thread_tests::tiny_engine_thread::tiny_engine_thread;
 use mist_generation_gateway_tests::tiny_generation_gateway::tiny_generation_gateway;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 
@@ -13,19 +13,19 @@ use crate::tiny_status_and_generation_router::tiny_status_and_generation_router;
 ///
 /// Returns the [`TinyNativeApiRouterError`] of a tiny engine or generation gateway that cannot be created.
 pub async fn tiny_native_api_router() -> Result<Router, TinyNativeApiRouterError> {
-    let engine_driver =
-        tiny_engine_driver().map_err(TinyNativeApiRouterError::EngineDriverNotStarted)?;
+    let engine_thread =
+        tiny_engine_thread().map_err(TinyNativeApiRouterError::EngineThreadNotStarted)?;
 
-    tiny_native_api_router_for(engine_driver).await
+    tiny_native_api_router_for(engine_thread).await
 }
 
 /// # Errors
 ///
 /// Returns [`TinyNativeApiRouterError::GenerationGatewayNotCreatable`] when the tiny generation gateway cannot be created.
 pub async fn tiny_native_api_router_for(
-    engine_driver: EngineDriver<ReferenceBackend, LlguidanceTokenConstraint>,
+    engine_thread: EngineThread<ReferenceBackend, LlguidanceTokenConstraint>,
 ) -> Result<Router, TinyNativeApiRouterError> {
-    let engine_client = engine_driver.client();
+    let engine_client = engine_thread.client();
 
     tiny_generation_gateway(engine_client.clone())
         .await

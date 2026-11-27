@@ -40,7 +40,7 @@ impl PrefixCache {
     pub fn attach_snapshot(
         &mut self,
         node_id: PrefixNodeId,
-        state_pages: Vec<u32>,
+        snapshot_kv_pages: Vec<u32>,
     ) -> StateSnapshotAttachment {
         match self
             .nodes
@@ -48,12 +48,12 @@ impl PrefixCache {
             .filter(|PrefixNode { state_snapshot, .. }| *state_snapshot == StateSnapshot::Absent)
         {
             Some(node) => {
-                node.state_snapshot = StateSnapshot::Saved { state_pages };
+                node.state_snapshot = StateSnapshot::Saved { snapshot_kv_pages };
 
                 StateSnapshotAttachment::Attached
             }
             None => StateSnapshotAttachment::NotNeeded {
-                unused_state_pages: state_pages,
+                unused_snapshot_kv_pages: snapshot_kv_pages,
             },
         }
     }
@@ -70,7 +70,7 @@ impl PrefixCache {
         let mut node_path = Vec::new();
         let mut kv_page_table = Vec::new();
         let mut resumable_page_count = 0;
-        let mut resume_state_pages: &[u32] = &[];
+        let mut resume_snapshot_kv_pages: &[u32] = &[];
 
         for page_token_ids in tokens_before_the_last.chunks_exact(self.tokens_per_kv_page.get()) {
             let Some((&node_id, node)) = self
@@ -88,9 +88,9 @@ impl PrefixCache {
             node_path.push(node_id);
             kv_page_table.push(node.kv_page);
 
-            if let StateSnapshot::Saved { state_pages } = &node.state_snapshot {
+            if let StateSnapshot::Saved { snapshot_kv_pages } = &node.state_snapshot {
                 resumable_page_count = kv_page_table.len();
-                resume_state_pages = state_pages;
+                resume_snapshot_kv_pages = snapshot_kv_pages;
             }
         }
 
@@ -101,7 +101,7 @@ impl PrefixCache {
             token_count: resumable_page_count.saturating_mul(self.tokens_per_kv_page.get()),
             node_path,
             kv_page_table,
-            resume_state_pages: resume_state_pages.to_vec(),
+            resume_snapshot_kv_pages: resume_snapshot_kv_pages.to_vec(),
         }
     }
 
@@ -120,8 +120,8 @@ impl PrefixCache {
             self.node_ids_by_key.remove(&key);
             reclaimed_pages.push(kv_page);
 
-            if let StateSnapshot::Saved { state_pages } = state_snapshot {
-                reclaimed_pages.extend(state_pages);
+            if let StateSnapshot::Saved { snapshot_kv_pages } = state_snapshot {
+                reclaimed_pages.extend(snapshot_kv_pages);
             }
 
             if let PrefixParent::Node {
@@ -300,7 +300,7 @@ mod tests {
                 token_count: 2,
                 node_path: vec![first],
                 kv_page_table: vec![10],
-                resume_state_pages: vec![20],
+                resume_snapshot_kv_pages: vec![20],
             }
         );
     }
@@ -338,7 +338,7 @@ mod tests {
         assert_eq!(
             cache.attach_snapshot(first, vec![21]),
             StateSnapshotAttachment::NotNeeded {
-                unused_state_pages: vec![21]
+                unused_snapshot_kv_pages: vec![21]
             }
         );
     }

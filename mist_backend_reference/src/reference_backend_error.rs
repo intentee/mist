@@ -37,7 +37,7 @@ pub enum ReferenceBackendError {
     #[error(
         "state slot {state_slot} resumes a model with recurrent state from a snapshot without state pages"
     )]
-    SnapshotWithoutStatePages { state_slot: u32 },
+    SnapshotHoldingNoPages { state_slot: u32 },
     #[error(
         "a snapshot after {token_count} tokens lies outside the {new_token_count} new tokens starting at position {first_new_token_position}"
     )]
@@ -50,12 +50,12 @@ pub enum ReferenceBackendError {
     StateSlotCountExceedsU32(#[source] TryFromIntError),
     #[error("the state slot {state_slot} is outside the backend profile")]
     StateSlotOutsideProfile { state_slot: u32 },
-    #[error("the snapshot in state page {state_page} does not summarize the KV prefix")]
-    StatePageDoesNotMatchKvPrefix { state_page: u32 },
-    #[error("the state page {state_page} holds KV cells, not a recurrent state snapshot")]
-    StatePageHoldsKvCells { state_page: u32 },
-    #[error("no recurrent state snapshot was saved in the state page {state_page}")]
-    StatePageNotSaved { state_page: u32 },
+    #[error("the snapshot in state page {snapshot_kv_page} does not summarize the KV prefix")]
+    SnapshotKvPageDoesNotMatchKvPrefix { snapshot_kv_page: u32 },
+    #[error("the state page {snapshot_kv_page} holds KV cells, not a recurrent state snapshot")]
+    SnapshotKvPageHoldsKvCells { snapshot_kv_page: u32 },
+    #[error("no recurrent state snapshot was saved in the state page {snapshot_kv_page}")]
+    SnapshotKvPageNotSaved { snapshot_kv_page: u32 },
     #[error(
         "state slot {state_slot} starts from a zeroed recurrent state after a KV prefix of {kv_prefix_token_count} tokens"
     )]

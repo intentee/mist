@@ -2,5 +2,5 @@
 pub enum RecurrentStateSource {
     Zeroed,
     Resident,
-    Snapshot { state_pages: Vec<u32> },
+    Snapshot { snapshot_kv_pages: Vec<u32> },
 }

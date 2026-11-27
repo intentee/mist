@@ -4,15 +4,15 @@ use mist_decision_gateway::decision_gateway::DecisionGateway;
 use mist_decision_rows::decision_row::DecisionRow;
 use mist_decision_rows::decision_row_readout::DecisionRowReadout;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
-use mist_engine_driver::engine_driver::EngineDriver;
-use mist_engine_driver::engine_warmup::EngineWarmup;
+use mist_engine_thread::engine_thread::EngineThread;
+use mist_engine_thread::engine_warmup::EngineWarmup;
 use mist_tiny_decision_engine_fixture::tiny_decision_engine::TinyDecisionEngine;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 
 use crate::tiny_decision_gateway_error::TinyDecisionGatewayError;
 
 pub struct TinyDecisionGateway<TDecisionCodec> {
-    pub engine_driver: EngineDriver<ReferenceBackend, LlguidanceTokenConstraint>,
+    pub engine_thread: EngineThread<ReferenceBackend, LlguidanceTokenConstraint>,
     pub decision_gateway:
         DecisionGateway<ReferenceBackend, LlguidanceTokenConstraint, TDecisionCodec>,
 }
@@ -20,14 +20,14 @@ pub struct TinyDecisionGateway<TDecisionCodec> {
 impl<TDecisionCodec: DecisionCodec> TinyDecisionGateway<TDecisionCodec> {
     /// # Errors
     ///
-    /// Returns the [`TinyDecisionGatewayError`] of a tiny decision engine whose driver cannot be started.
+    /// Returns the [`TinyDecisionGatewayError`] of a tiny decision engine whose engine thread cannot be started.
     pub async fn start(
         TinyDecisionEngine {
             engine,
             decision_codec,
         }: TinyDecisionEngine<TDecisionCodec>,
     ) -> Result<Self, TinyDecisionGatewayError> {
-        let engine_driver = EngineDriver::start(
+        let engine_thread = EngineThread::start(
             engine,
             EngineWarmup::DecisionRows(DecisionRowsRequest {
                 shared_prefix_token_ids: vec![1],
@@ -40,14 +40,14 @@ impl<TDecisionCodec: DecisionCodec> TinyDecisionGateway<TDecisionCodec> {
                 later_rows: Vec::new(),
             }),
         )
-        .map_err(TinyDecisionGatewayError::DriverNotStartable)?
+        .map_err(TinyDecisionGatewayError::EngineThreadNotStartable)?
         .until_ready()
         .await
-        .map_err(TinyDecisionGatewayError::DriverNotReady)?;
-        let engine_client = engine_driver.client();
+        .map_err(TinyDecisionGatewayError::EngineThreadNotReady)?;
+        let engine_client = engine_thread.client();
 
         Ok(Self {
-            engine_driver,
+            engine_thread,
             decision_gateway: DecisionGateway {
                 engine_client,
                 decision_codec,

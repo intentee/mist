@@ -2,7 +2,7 @@ use std::slice;
 
 use mist_backend_reference::reference_hidden_state_readout::ReferenceHiddenStateReadout;
 use mist_decision_clef::clef_decision_codec::ClefDecisionCodec;
-use mist_engine_driver_tests::tiny_engine_driver_parts::TinyEngineDriverParts;
+use mist_engine_thread_tests::tiny_engine_thread_parts::TinyEngineThreadParts;
 use mist_readout_program_reference::reference_readout_program::ReferenceReadoutProgram;
 use mist_reference_model_qwen3_5::qwen3_5_reference_model::Qwen3_5ReferenceModel;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
@@ -48,15 +48,15 @@ pub fn tiny_clef_decision_engine() -> Result<TinyDecisionEngine<ClefDecisionCode
             .map_err(TinyClefError::ReadoutProgramNotReadable)?;
 
     Ok(TinyDecisionEngine {
-        engine: TinyEngineDriverParts::for_byte_level_transformer(
+        engine: TinyEngineThreadParts::for_byte_level_transformer(
             transformer,
             tiny_byte_level_capacity_plan(),
         )
-        .map(|engine_driver_parts| TinyEngineDriverParts {
+        .map(|engine_thread_parts| TinyEngineThreadParts {
             hidden_state_readout: ReferenceHiddenStateReadout::Program(reference_readout_program),
-            ..engine_driver_parts
+            ..engine_thread_parts
         })
-        .and_then(TinyEngineDriverParts::into_engine)
+        .and_then(TinyEngineThreadParts::into_engine)
         .map_err(TinyClefError::EngineNotBuildable)?,
         decision_codec: TokenizerJson::read(&tiny_byte_level_tokenizer_path())
             .map_err(TinyClefError::TokenizerJsonNotReadable)

@@ -52,13 +52,13 @@ use mist_cuda_memory_layout::cuda_rms_norm_regions::CudaRmsNormRegions;
 use mist_cuda_memory_layout::delta_net_widths::DeltaNetWidths;
 use mist_decoder_layout::attention_heads_layout::AttentionHeadsLayout;
 use mist_decoder_layout::attention_layout::AttentionLayout;
-use mist_decoder_layout::delta_net_layout::DeltaNetLayout;
 use mist_decoder_layout::delta_rule_heads_layout::DeltaRuleHeadsLayout;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
 use mist_decoder_layout::full_attention_layout::FullAttentionLayout;
 use mist_decoder_layout::gated_delta_net_layout::GatedDeltaNetLayout;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
+use mist_decoder_layout::shared_delta_net_layout::SharedDeltaNetLayout;
 use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
 
@@ -218,7 +218,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         &self,
         CudaDeltaNetRegions {
             layout:
-                DeltaNetLayout {
+                SharedDeltaNetLayout {
                     convolution_kernel_size,
                     ..
                 },
@@ -295,7 +295,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
     const fn delta_net_shape(
         CudaDeltaNetRegions {
             layout:
-                DeltaNetLayout {
+                SharedDeltaNetLayout {
                     heads:
                         DeltaRuleHeadsLayout {
                             query_key_head_count,
@@ -628,7 +628,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         &self,
         CudaDeltaNetRegions {
             layout:
-                DeltaNetLayout {
+                SharedDeltaNetLayout {
                     heads:
                         DeltaRuleHeadsLayout {
                             value_head_count, ..
@@ -703,7 +703,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }: &GatedDeltaNetLayout,
         CudaDeltaNetRegions {
             layout:
-                DeltaNetLayout {
+                SharedDeltaNetLayout {
                     heads:
                         DeltaRuleHeadsLayout {
                             value_head_dimension,
@@ -773,7 +773,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         &self,
         CudaDeltaNetRegions {
             layout:
-                DeltaNetLayout {
+                SharedDeltaNetLayout {
                     heads:
                         DeltaRuleHeadsLayout {
                             query_key_head_count,

@@ -2,14 +2,14 @@ use serde_json::json;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
-use mist_engine_driver_tests::tiny_engine_driver::tiny_engine_driver;
+use mist_engine_thread_tests::tiny_engine_thread::tiny_engine_thread;
 use mist_http_openai_tests::tiny_served_model_id::tiny_served_model_id;
 use mist_http_test_client::socket_json_response::SocketJsonResponse;
 use mist_server_tests::tiny_mist_server::tiny_mist_server;
 
 #[tokio::test]
 async fn server_answers_both_apis_until_its_shutdown() {
-    let mist_server = tiny_mist_server(tiny_engine_driver().unwrap())
+    let mist_server = tiny_mist_server(tiny_engine_thread().unwrap())
         .await
         .unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

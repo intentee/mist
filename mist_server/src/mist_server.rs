@@ -5,13 +5,13 @@ use tokio::net::TcpListener;
 use tokio::task;
 
 use mist_backend::backend::Backend;
-use mist_engine_driver::engine_driver::EngineDriver;
+use mist_engine_thread::engine_thread::EngineThread;
 use mist_token_constraint::token_constraint::TokenConstraint;
 
 use crate::mist_server_error::MistServerError;
 
 pub struct MistServer<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint> {
-    pub engine_driver: EngineDriver<TBackend, TTokenConstraint>,
+    pub engine_thread: EngineThread<TBackend, TTokenConstraint>,
     pub router: Router,
 }
 
@@ -29,13 +29,13 @@ where
         shutdown_signal: impl Future<Output = ()> + Send + 'static,
     ) -> Result<TBackend, MistServerError<TBackend, TTokenConstraint::Error>> {
         let Self {
-            engine_driver,
+            engine_thread,
             router,
         } = self;
         let serving = axum::serve(listener, router)
             .with_graceful_shutdown(shutdown_signal)
             .await;
-        let engine_shutdown = task::spawn_blocking(move || engine_driver.shutdown()).await;
+        let engine_shutdown = task::spawn_blocking(move || engine_thread.shutdown()).await;
 
         serving
             .map_err(MistServerError::ServingFailed)

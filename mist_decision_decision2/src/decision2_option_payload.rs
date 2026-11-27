@@ -10,18 +10,18 @@ pub struct Decision2OptionPayload {
 
 impl Decision2OptionPayload {
     #[must_use]
-    pub fn no_option(description: String) -> Self {
+    pub fn affirmative_option(description: String) -> Self {
         Self {
             description: Some(description),
-            key: "false".to_owned(),
+            key: "true".to_owned(),
         }
     }
 
     #[must_use]
-    pub fn yes_option(description: String) -> Self {
+    pub fn negative_option(description: String) -> Self {
         Self {
             description: Some(description),
-            key: "true".to_owned(),
+            key: "false".to_owned(),
         }
     }
 

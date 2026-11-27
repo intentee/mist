@@ -42,8 +42,8 @@ members = [
   "mist_dtype_bf16",
   "mist_dtype_f32",
   "mist_engine_client",
-  "mist_engine_driver",
-  "mist_engine_driver_tests",
+  "mist_engine_thread",
+  "mist_engine_thread_tests",
   "mist_error_chain_message",
   "mist_generation_gateway",
   "mist_generation_gateway_tests",
@@ -175,8 +175,8 @@ mist_dtype = { path = "mist_dtype" }
 mist_dtype_bf16 = { path = "mist_dtype_bf16" }
 mist_dtype_f32 = { path = "mist_dtype_f32" }
 mist_engine_client = { path = "mist_engine_client" }
-mist_engine_driver = { path = "mist_engine_driver" }
-mist_engine_driver_tests = { path = "mist_engine_driver_tests" }
+mist_engine_thread = { path = "mist_engine_thread" }
+mist_engine_thread_tests = { path = "mist_engine_thread_tests" }
 mist_error_chain_message = { path = "mist_error_chain_message" }
 mist_generation_gateway = { path = "mist_generation_gateway" }
 mist_generation_gateway_tests = { path = "mist_generation_gateway_tests" }
@@ -300,7 +300,7 @@ test_crates = [
   "mist_decision_kev_tests",
   "mist_decision_openjev_tests",
   "mist_decision_tests",
-  "mist_engine_driver_tests",
+  "mist_engine_thread_tests",
   "mist_generation_gateway_tests",
   "mist_http_native_decision_tests",
   "mist_http_native_tests",

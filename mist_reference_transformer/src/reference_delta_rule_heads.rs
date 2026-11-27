@@ -1,4 +1,4 @@
-use mist_decoder_layout::delta_net_layout::DeltaNetLayout;
+use mist_decoder_layout::shared_delta_net_layout::SharedDeltaNetLayout;
 
 use crate::reference_dimension::reference_dimension;
 use crate::reference_transformer_error::ReferenceTransformerError;
@@ -20,12 +20,12 @@ impl ReferenceDeltaRuleHeads {
     ///
     /// Returns the [`ReferenceTransformerError`] of a head count or dimension that does not fit `usize`, or of a query-key width that overflows.
     pub fn new(
-        DeltaNetLayout {
+        SharedDeltaNetLayout {
             heads,
             convolution_kernel_size,
             l2_norm_epsilon,
             ..
-        }: &DeltaNetLayout,
+        }: &SharedDeltaNetLayout,
     ) -> Result<Self, ReferenceTransformerError> {
         Ok(Self {
             convolution_kernel_size: reference_dimension(*convolution_kernel_size)?,

@@ -10,17 +10,17 @@ pub struct ClefOptionPayload<'option> {
 }
 
 impl<'option> ClefOptionPayload<'option> {
-    pub const fn no_option(description: &'option str) -> Self {
-        Self {
-            description: Some(description),
-            option_id: "false",
-        }
-    }
-
-    pub const fn yes_option(description: &'option str) -> Self {
+    pub const fn affirmative_option(description: &'option str) -> Self {
         Self {
             description: Some(description),
             option_id: "true",
+        }
+    }
+
+    pub const fn negative_option(description: &'option str) -> Self {
+        Self {
+            description: Some(description),
+            option_id: "false",
         }
     }
 

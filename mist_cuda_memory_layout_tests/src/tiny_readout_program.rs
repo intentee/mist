@@ -2,13 +2,13 @@ use std::num::NonZeroU32;
 
 use mist_readout_program::readout_affine::ReadoutAffine;
 use mist_readout_program::readout_bias::ReadoutBias;
+use mist_readout_program::readout_instruction::ReadoutInstruction;
 use mist_readout_program::readout_layer_norm::ReadoutLayerNorm;
 use mist_readout_program::readout_operation::ReadoutOperation;
 use mist_readout_program::readout_plane::ReadoutPlane;
 use mist_readout_program::readout_plane_disposition::ReadoutPlaneDisposition;
 use mist_readout_program::readout_program::ReadoutProgram;
 use mist_readout_program::readout_program_error::ReadoutProgramError;
-use mist_readout_program::readout_step::ReadoutStep;
 use mist_readout_program::readout_tensor_rows::ReadoutTensorRows;
 
 fn tensor_rows(tensor_name: &str, row_count: NonZeroU32) -> ReadoutTensorRows {
@@ -31,7 +31,7 @@ pub fn tiny_readout_program(
     ReadoutProgram::new(
         input_width,
         vec![
-            ReadoutStep {
+            ReadoutInstruction {
                 operation: ReadoutOperation::LayerNorm(ReadoutLayerNorm {
                     input: ReadoutPlane::FinalHiddenStates,
                     weight: tensor_rows("head_norm.weight", input_width),
@@ -40,18 +40,22 @@ pub fn tiny_readout_program(
                 }),
                 disposition: ReadoutPlaneDisposition::Returned,
             },
-            ReadoutStep {
+            ReadoutInstruction {
                 operation: ReadoutOperation::Affine(ReadoutAffine {
-                    input: ReadoutPlane::StepOutput { step_index: 0 },
+                    input: ReadoutPlane::InstructionOutput {
+                        instruction_index: 0,
+                    },
                     input_width,
                     weight: tensor_rows("projection.weight", projected_width),
                     bias: ReadoutBias::Zero,
                 }),
                 disposition: ReadoutPlaneDisposition::Intermediate,
             },
-            ReadoutStep {
+            ReadoutInstruction {
                 operation: ReadoutOperation::Affine(ReadoutAffine {
-                    input: ReadoutPlane::StepOutput { step_index: 1 },
+                    input: ReadoutPlane::InstructionOutput {
+                        instruction_index: 1,
+                    },
                     input_width: projected_width,
                     weight: tensor_rows("output.weight", output_width),
                     bias: ReadoutBias::Rows(tensor_rows("output.bias", output_width)),

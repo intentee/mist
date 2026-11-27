@@ -16,8 +16,8 @@ mist_backend_reference = { workspace = true }
 mist_chat_output = { workspace = true }
 mist_chat_prompt = { workspace = true }
 mist_chat_prompt_qwen3_5 = { workspace = true }
-mist_engine_driver = { workspace = true }
-mist_engine_driver_tests = { workspace = true }
+mist_engine_thread = { workspace = true }
+mist_engine_thread_tests = { workspace = true }
 mist_generation_gateway = { workspace = true }
 mist_generation_gateway_tests = { workspace = true }
 mist_http_openai = { workspace = true }

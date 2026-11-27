@@ -1,6 +1,6 @@
 use mist_decision_openjev::openjev_calibration::OpenJevCalibration;
 use mist_decision_openjev::openjev_decision_codec::OpenJevDecisionCodec;
-use mist_engine_driver_tests::tiny_engine_driver_parts::TinyEngineDriverParts;
+use mist_engine_thread_tests::tiny_engine_thread_parts::TinyEngineThreadParts;
 use mist_tiny_decision_engine_fixture::tiny_decision_engine::TinyDecisionEngine;
 use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
@@ -20,8 +20,8 @@ pub fn tiny_openjev_decision_engine()
         })?;
 
     Ok(TinyDecisionEngine {
-        engine: TinyEngineDriverParts::load_byte_level()
-            .and_then(TinyEngineDriverParts::into_engine)
+        engine: TinyEngineThreadParts::load_byte_level()
+            .and_then(TinyEngineThreadParts::into_engine)
             .map_err(TinyOpenJevError::EngineNotBuildable)?,
         decision_codec: OpenJevDecisionCodec::new(tokenizer, OpenJevCalibration::default())
             .map_err(TinyOpenJevError::CodecNotBuildable)?,

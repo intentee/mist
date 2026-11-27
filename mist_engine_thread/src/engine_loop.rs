@@ -1,0 +1,203 @@
+use std::collections::BTreeMap;
+use std::iter;
+
+use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::error::TryRecvError;
+use tokio::sync::oneshot;
+use tokio::sync::watch;
+
+use mist_backend::backend::Backend;
+use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
+use mist_engine_client::engine_command::EngineCommand;
+use mist_engine_client::engine_readiness::EngineReadiness;
+use mist_engine_client::generation_sender::GenerationSender;
+use mist_inference_engine::decision_id::DecisionId;
+use mist_inference_engine::engine_event::EngineEvent;
+use mist_inference_engine::generation_id::GenerationId;
+use mist_inference_engine::generation_outcome::GenerationOutcome;
+use mist_inference_engine::inference_engine::InferenceEngine;
+use mist_token_constraint::token_constraint::TokenConstraint;
+
+use crate::engine_thread_error::EngineThreadError;
+use crate::engine_warmup::EngineWarmup;
+
+pub struct EngineLoop<TBackend: Backend, TTokenConstraint: TokenConstraint> {
+    pub engine: InferenceEngine<TBackend, TTokenConstraint>,
+    pub commands: UnboundedReceiver<EngineCommand<TBackend, TTokenConstraint>>,
+    pub readiness: watch::Sender<EngineReadiness>,
+    pub generation_senders: BTreeMap<GenerationId, GenerationSender<TTokenConstraint::Error>>,
+    pub decision_row_readout_vectors_senders:
+        BTreeMap<DecisionId, oneshot::Sender<Vec<DecisionRowReadoutVectors>>>,
+}
+
+impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
+    EngineLoop<TBackend, TTokenConstraint>
+{
+    pub fn run(
+        mut self,
+        engine_warmup: EngineWarmup<TTokenConstraint>,
+    ) -> Result<TBackend, EngineThreadError<TBackend, TTokenConstraint::Error>> {
+        let outcome = self
+            .warm_up(engine_warmup)
+            .and_then(|()| self.serve_commands());
+
+        self.readiness.send_replace(EngineReadiness::Stopped);
+
+        outcome.map(|()| self.engine.into_backend())
+    }
+
+    fn handle_command(&mut self, command: EngineCommand<TBackend, TTokenConstraint>) {
+        match command {
+            EngineCommand::Submit {
+                request,
+                generation_sender,
+                reply,
+            } => {
+                let submission = self.engine.submit_generation(request);
+
+                if let Ok(generation_id) = &submission {
+                    self.generation_senders
+                        .insert(*generation_id, generation_sender);
+                }
+
+                reply.send(submission).ok();
+            }
+            EngineCommand::SubmitDecisionRows {
+                request,
+                row_readout_vectors,
+                reply,
+            } => {
+                let submission = self.engine.submit_decision_rows(request);
+
+                if let Ok(decision_id) = &submission {
+                    self.decision_row_readout_vectors_senders
+                        .insert(*decision_id, row_readout_vectors);
+                }
+
+                reply.send(submission).ok();
+            }
+            EngineCommand::ReportOccupancy { reply } => {
+                reply.send(self.engine.occupancy()).ok();
+            }
+            EngineCommand::Shutdown => self.commands.close(),
+        }
+    }
+
+    fn route_events(
+        &mut self,
+        events: Vec<EngineEvent<TTokenConstraint::Error>>,
+    ) -> Result<(), EngineThreadError<TBackend, TTokenConstraint::Error>> {
+        events.into_iter().try_for_each(|event| match event {
+            EngineEvent::DecisionRowsCompleted {
+                decision_id,
+                row_readout_vectors,
+            } => self
+                .decision_row_readout_vectors_senders
+                .remove(&decision_id)
+                .ok_or(EngineThreadError::EventOfUnsubmittedDecision { decision_id })
+                .map(|row_readout_vectors_sender| {
+                    row_readout_vectors_sender.send(row_readout_vectors).ok();
+                }),
+            EngineEvent::Ended {
+                generation_id,
+                outcome,
+            } => self
+                .generation_senders
+                .remove(&generation_id)
+                .ok_or(EngineThreadError::EventOfUnsubmittedGeneration { generation_id })
+                .map(
+                    |GenerationSender {
+                         outcome: outcome_sender,
+                         ..
+                     }| {
+                        outcome_sender.send(outcome).ok();
+                    },
+                ),
+            EngineEvent::TokenGenerated {
+                generation_id,
+                output_token,
+            } => self
+                .generation_senders
+                .get(&generation_id)
+                .ok_or(EngineThreadError::EventOfUnsubmittedGeneration { generation_id })
+                .map(|GenerationSender { output_tokens, .. }| {
+                    output_tokens.send(output_token).ok();
+                }),
+        })
+    }
+
+    fn run_next_iteration(
+        &mut self,
+    ) -> Option<Result<(), EngineThreadError<TBackend, TTokenConstraint::Error>>> {
+        match self.commands.try_recv() {
+            Ok(command) => {
+                self.handle_command(command);
+
+                Some(Ok(()))
+            }
+            Err(TryRecvError::Empty | TryRecvError::Disconnected) if self.engine.has_work() => {
+                Some(self.step_and_route_events())
+            }
+            Err(TryRecvError::Empty) => self
+                .commands
+                .blocking_recv()
+                .map(|command| self.handle_command(command))
+                .map(Ok),
+            Err(TryRecvError::Disconnected) => None,
+        }
+    }
+
+    fn serve_commands(
+        &mut self,
+    ) -> Result<(), EngineThreadError<TBackend, TTokenConstraint::Error>> {
+        iter::from_fn(|| self.run_next_iteration()).collect()
+    }
+
+    fn step_and_route_events(
+        &mut self,
+    ) -> Result<(), EngineThreadError<TBackend, TTokenConstraint::Error>> {
+        self.engine
+            .step()
+            .map_err(EngineThreadError::InferenceEngineFailed)
+            .and_then(|events| self.route_events(events))
+    }
+
+    fn warm_up(
+        &mut self,
+        engine_warmup: EngineWarmup<TTokenConstraint>,
+    ) -> Result<(), EngineThreadError<TBackend, TTokenConstraint::Error>> {
+        match engine_warmup {
+            EngineWarmup::DecisionRows(decision_rows_request) => self
+                .engine
+                .submit_decision_rows(decision_rows_request)
+                .map(drop),
+            EngineWarmup::Generation(generation_request) => {
+                self.engine.submit_generation(generation_request).map(drop)
+            }
+        }
+        .map_err(EngineThreadError::InferenceEngineFailed)?;
+
+        while self.engine.has_work() {
+            self.engine
+                .step()
+                .map_err(EngineThreadError::InferenceEngineFailed)?
+                .into_iter()
+                .try_for_each(|event| match event {
+                    EngineEvent::Ended {
+                        outcome: GenerationOutcome::Failed { failure },
+                        ..
+                    } => Err(EngineThreadError::WarmupGenerationFailed { failure }),
+                    EngineEvent::DecisionRowsCompleted { .. }
+                    | EngineEvent::Ended {
+                        outcome: GenerationOutcome::Finished { .. },
+                        ..
+                    }
+                    | EngineEvent::TokenGenerated { .. } => Ok(()),
+                })?;
+        }
+
+        self.readiness.send_replace(EngineReadiness::Ready);
+
+        Ok(())
+    }
+}

@@ -5,10 +5,10 @@ use std::ops::Range;
 use mist_affine_map::affine_map::AffineMap;
 use mist_readout_program::readout_affine::ReadoutAffine;
 use mist_readout_program::readout_bias::ReadoutBias;
+use mist_readout_program::readout_instruction::ReadoutInstruction;
 use mist_readout_program::readout_layer_norm::ReadoutLayerNorm;
 use mist_readout_program::readout_operation::ReadoutOperation;
 use mist_readout_program::readout_program::ReadoutProgram;
-use mist_readout_program::readout_step::ReadoutStep;
 use mist_readout_program::readout_tensor_rows::ReadoutTensorRows;
 use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
 use mist_safetensors_checkpoint::tensor_byte_range::TensorByteRange;
@@ -313,9 +313,9 @@ impl ClefHeadTensorValues {
 
     fn device_rows(readout_program: &ReadoutProgram) -> BTreeMap<String, Vec<Range<u64>>> {
         readout_program
-            .steps()
+            .instructions()
             .iter()
-            .flat_map(|ReadoutStep { operation, .. }| match operation {
+            .flat_map(|ReadoutInstruction { operation, .. }| match operation {
                 ReadoutOperation::Affine(ReadoutAffine { weight, bias, .. }) => match bias {
                     ReadoutBias::Rows(bias) => vec![weight, bias],
                     ReadoutBias::Zero => vec![weight],

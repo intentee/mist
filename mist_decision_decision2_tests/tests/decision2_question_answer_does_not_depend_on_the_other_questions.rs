@@ -1,6 +1,6 @@
 use mist_decision_decision2_tests::tiny_decision2_engine::tiny_decision2_engine;
 use mist_decision_tests::question_isolation_requests::QuestionIsolationRequests;
-use mist_engine_driver_tests::tiny_engine_driver_parts::TinyEngineDriverParts;
+use mist_engine_thread_tests::tiny_engine_thread_parts::TinyEngineThreadParts;
 
 #[test]
 fn decision2_question_answer_does_not_depend_on_the_other_questions() {
@@ -9,7 +9,7 @@ fn decision2_question_answer_does_not_depend_on_the_other_questions() {
         asked_second,
     } = QuestionIsolationRequests::default();
     let mut tiny_decision2 =
-        tiny_decision2_engine(TinyEngineDriverParts::load_byte_level()).unwrap();
+        tiny_decision2_engine(TinyEngineThreadParts::load_byte_level()).unwrap();
     let alone_scores = tiny_decision2.decide(&alone).unwrap();
     let asked_second_scores = tiny_decision2.decide(&asked_second).unwrap();
 

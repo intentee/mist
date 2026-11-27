@@ -9,7 +9,7 @@ use mist_checkpoint_file_paths::checkpoint_file_paths_error::CheckpointFilePaths
 use mist_decision_clef::clef_error::ClefError;
 use mist_decision_decision2::decision2_error::Decision2Error;
 use mist_decision_kev::kev_error::KevError;
-use mist_engine_driver::engine_driver_error::EngineDriverError;
+use mist_engine_thread::engine_thread_error::EngineThreadError;
 use mist_generation_gateway::generation_gateway_error::GenerationGatewayError;
 use mist_inference_engine::inference_engine_error::InferenceEngineError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
@@ -45,10 +45,10 @@ pub enum CudaModelServerError {
     EngineNotBuildable(#[source] InferenceEngineError<CudaBackendError>),
     #[error("the engine stopped while warming up")]
     EngineStoppedWhileWarmingUp(
-        #[source] EngineDriverError<CudaBackend, LlguidanceTokenConstraintError>,
+        #[source] EngineThreadError<CudaBackend, LlguidanceTokenConstraintError>,
     ),
     #[error("the engine cannot be started")]
-    EngineNotStartable(#[source] EngineDriverError<CudaBackend, LlguidanceTokenConstraintError>),
+    EngineNotStartable(#[source] EngineThreadError<CudaBackend, LlguidanceTokenConstraintError>),
     #[error("the model's embedding rows do not fit usize")]
     EmbeddingRowsExceedUsize(#[source] TryFromIntError),
     #[error("the generation gateway cannot be created")]

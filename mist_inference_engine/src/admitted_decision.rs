@@ -15,13 +15,13 @@ use mist_kv_memory::sequence_memory::SequenceMemory;
 use mist_sequence_memory_reservations::sequence_reservation::SequenceReservation;
 use mist_step_scheduler::sequence_token_counts::SequenceTokenCounts;
 
+use crate::admitted_sequence_memory::AdmittedSequenceMemory;
+use crate::admitted_sequence_memory_step::AdmittedSequenceMemoryStep;
 use crate::decision_fork::DecisionFork;
 use crate::decision_id::DecisionId;
 use crate::engine_event::EngineEvent;
 use crate::finished_sequence_memory::FinishedSequenceMemory;
 use crate::planned_decision_fork::PlannedDecisionFork;
-use crate::resident_sequence::ResidentSequence;
-use crate::resident_sequence_step::ResidentSequenceStep;
 use crate::sequence_advance::SequenceAdvance;
 use crate::sequence_step_commit::SequenceStepCommit;
 use crate::sequence_step_plan::SequenceStepPlan;
@@ -29,7 +29,7 @@ use crate::step_token_span::StepTokenSpan;
 
 pub struct AdmittedDecision {
     pub decision_id: DecisionId,
-    resident_sequence: ResidentSequence,
+    admitted_sequence_memory: AdmittedSequenceMemory,
     shared_prefix_token_count: usize,
     known_token_ids: Vec<u32>,
     readout: DecisionRowReadout,
@@ -66,7 +66,7 @@ impl AdmittedDecision {
 
         Self {
             decision_id,
-            resident_sequence: ResidentSequence::new(SequenceMemory {
+            admitted_sequence_memory: AdmittedSequenceMemory::new(SequenceMemory {
                 reservation: SequenceReservation {
                     state_slot,
                     kv_pages,
@@ -98,7 +98,7 @@ impl AdmittedDecision {
         tokens_per_kv_page: NonZeroUsize,
         events: &mut Vec<EngineEvent<TTokenConstraintError>>,
     ) -> SequenceAdvance<Self> {
-        self.resident_sequence.advance(
+        self.admitted_sequence_memory.advance(
             next_cached_token_count,
             &self.known_token_ids,
             self.shared_prefix_token_count,
@@ -108,7 +108,7 @@ impl AdmittedDecision {
         );
         self.readout_vectors.extend(vectors);
 
-        if self.resident_sequence.cached_token_count() < self.known_token_ids.len() {
+        if self.admitted_sequence_memory.cached_token_count() < self.known_token_ids.len() {
             return SequenceAdvance::Continuing(self);
         }
 
@@ -125,7 +125,7 @@ impl AdmittedDecision {
                 .truncate(self.shared_prefix_token_count);
             self.known_token_ids.extend(token_ids);
             self.readout = readout;
-            self.resident_sequence.rewind_to(
+            self.admitted_sequence_memory.rewind_to(
                 self.shared_prefix_token_count,
                 self.fork.row_start_recurrent_state_source(),
             );
@@ -147,14 +147,14 @@ impl AdmittedDecision {
         state_snapshot_interval_tokens: NonZeroUsize,
         kv_memory: &mut KvMemory,
     ) -> Result<SequenceStepPlan, TryFromIntError> {
-        let token_span = self.resident_sequence.step_token_span(token_count);
+        let token_span = self.admitted_sequence_memory.step_token_span(token_count);
 
         self.step_readout(token_span).and_then(|readout| {
             self.fork_snapshot_saves(token_span)
                 .and_then(|fork_snapshot_saves| {
-                    self.resident_sequence.plan_step(
+                    self.admitted_sequence_memory.plan_step(
                         &self.known_token_ids,
-                        ResidentSequenceStep {
+                        AdmittedSequenceMemoryStep {
                             token_span,
                             cacheable_token_count: self.shared_prefix_token_count,
                             readout,
@@ -171,7 +171,7 @@ impl AdmittedDecision {
         SequenceTokenCounts {
             prompt: self.known_token_ids.len(),
             known: self.known_token_ids.len(),
-            cached: self.resident_sequence.cached_token_count(),
+            cached: self.admitted_sequence_memory.cached_token_count(),
         }
     }
 
@@ -183,7 +183,7 @@ impl AdmittedDecision {
                     kv_pages,
                 },
             referenced_node_path,
-        } = self.resident_sequence.end();
+        } = self.admitted_sequence_memory.end();
 
         FinishedSequenceMemory {
             private_reservation: SequenceReservation {
@@ -215,7 +215,7 @@ impl AdmittedDecision {
                 u32::try_from(self.shared_prefix_token_count).map(|token_count| {
                     vec![RecurrentStateSnapshotSave {
                         token_count,
-                        state_pages: fork_kv_pages.clone(),
+                        snapshot_kv_pages: fork_kv_pages.clone(),
                     }]
                 })
             }

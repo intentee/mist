@@ -24,8 +24,8 @@ impl CudaKvPageFragments {
                 (0..kv_page_count)
                     .map(|kv_page| {
                         memory.checked_kv_page_fragments(kv_page).ok_or(
-                            CudaBackendError::StatePageOutsideCache {
-                                state_page: kv_page,
+                            CudaBackendError::SnapshotKvPageOutsideCache {
+                                snapshot_kv_page: kv_page,
                                 kv_page_count,
                             },
                         )
@@ -41,18 +41,18 @@ impl CudaKvPageFragments {
 
     pub fn snapshot_fragments(
         &self,
-        state_pages: &[u32],
+        snapshot_kv_pages: &[u32],
         bytes_per_state_slot: usize,
     ) -> Result<Vec<CudaDeviceRegion>, CudaBackendError> {
-        state_pages
+        snapshot_kv_pages
             .iter()
-            .map(|&state_page| {
-                usize::try_from(state_page)
-                    .map_err(CudaBackendError::StatePageExceedsUsize)
+            .map(|&snapshot_kv_page| {
+                usize::try_from(snapshot_kv_page)
+                    .map_err(CudaBackendError::SnapshotKvPageExceedsUsize)
                     .and_then(|page_index| {
                         self.pages.get(page_index).map(Vec::as_slice).ok_or(
-                            CudaBackendError::StatePageOutsideCache {
-                                state_page,
+                            CudaBackendError::SnapshotKvPageOutsideCache {
+                                snapshot_kv_page,
                                 kv_page_count: self.kv_page_count,
                             },
                         )
@@ -60,12 +60,14 @@ impl CudaKvPageFragments {
             })
             .collect::<Result<Vec<&[CudaDeviceRegion]>, CudaBackendError>>()
             .and_then(|page_fragments| {
-                let snapshot_byte_count = state_pages.len().saturating_mul(self.bytes_per_kv_page);
+                let snapshot_byte_count = snapshot_kv_pages
+                    .len()
+                    .saturating_mul(self.bytes_per_kv_page);
 
                 (snapshot_byte_count >= bytes_per_state_slot)
                     .then(|| page_fragments.concat())
-                    .ok_or(CudaBackendError::SnapshotStatePagesHoldLessThanStateSlot {
-                        state_page_count: state_pages.len(),
+                    .ok_or(CudaBackendError::SnapshotKvPagesHoldLessThanStateSlot {
+                        snapshot_kv_page_count: snapshot_kv_pages.len(),
                         snapshot_byte_count,
                         bytes_per_state_slot,
                     })

@@ -24,7 +24,7 @@ fn snapshot_resumes_another_state_slot_with_identical_logits() {
         vec![ScheduledSequence {
             recurrent_state_snapshot_saves: vec![RecurrentStateSnapshotSave {
                 token_count: 2,
-                state_pages: vec![4],
+                snapshot_kv_pages: vec![4],
             }],
             ..prefill_sequence(0, vec![0], vec![3, 7, 11, 2, 5])
         }],
@@ -35,7 +35,7 @@ fn snapshot_resumes_another_state_slot_with_identical_logits() {
         vec![ScheduledSequence {
             first_new_token_position: 2,
             recurrent_state_source: RecurrentStateSource::Snapshot {
-                state_pages: vec![4],
+                snapshot_kv_pages: vec![4],
             },
             ..prefill_sequence(1, vec![0], vec![11, 2, 5])
         }],

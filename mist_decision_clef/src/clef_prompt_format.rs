@@ -136,8 +136,8 @@ impl ClefPromptFormat {
         kind: &DecisionQuestionKind,
     ) -> Result<Vec<ClefOptionPiece<'_>>, ClefError> {
         let ClefFieldTokenIds {
-            undescribed_yes_option,
-            undescribed_no_option,
+            undescribed_affirmative_option,
+            undescribed_negative_option,
             ..
         } = &self.field;
 
@@ -148,9 +148,9 @@ impl ClefPromptFormat {
             } => yes_description
                 .as_deref()
                 .map_or(
-                    Ok(TextPiece::Encoded(undescribed_yes_option)),
+                    Ok(TextPiece::Encoded(undescribed_affirmative_option)),
                     |description| {
-                        ClefOptionPayload::yes_option(description)
+                        ClefOptionPayload::affirmative_option(description)
                             .json()
                             .map(TextPiece::Unencoded)
                     },
@@ -159,9 +159,9 @@ impl ClefPromptFormat {
                     no_description
                         .as_deref()
                         .map_or(
-                            Ok(TextPiece::Encoded(undescribed_no_option)),
+                            Ok(TextPiece::Encoded(undescribed_negative_option)),
                             |description| {
-                                ClefOptionPayload::no_option(description)
+                                ClefOptionPayload::negative_option(description)
                                     .json()
                                     .map(TextPiece::Unencoded)
                             },

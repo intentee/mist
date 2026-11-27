@@ -1,7 +1,7 @@
 use thiserror::Error;
 
 use mist_decision_clef::clef_error::ClefError;
-use mist_engine_driver_tests::tiny_engine_driver_error::TinyEngineDriverError;
+use mist_engine_thread_tests::tiny_engine_thread_error::TinyEngineThreadError;
 use mist_readout_program_reference::reference_readout_program_error::ReferenceReadoutProgramError;
 use mist_reference_model_qwen3_5::qwen3_5_reference_model_error::Qwen3_5ReferenceModelError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
@@ -25,7 +25,7 @@ pub enum TinyClefError {
     #[error("the tokens {start}..{end} lie outside the prompt")]
     DecodedSpanOutsideTokens { start: usize, end: usize },
     #[error("the tiny Clef engine cannot be built")]
-    EngineNotBuildable(#[source] TinyEngineDriverError),
+    EngineNotBuildable(#[source] TinyEngineThreadError),
     #[error("the tiny Clef backbone cannot be loaded")]
     ModelNotLoadable(#[source] Qwen3_5ReferenceModelError),
     #[error("the tiny Clef readout program tensors cannot be read")]

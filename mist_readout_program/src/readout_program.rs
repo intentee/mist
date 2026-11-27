@@ -2,54 +2,63 @@ use std::num::NonZeroU32;
 
 use crate::readout_affine::ReadoutAffine;
 use crate::readout_bias::ReadoutBias;
+use crate::readout_instruction::ReadoutInstruction;
 use crate::readout_layer_norm::ReadoutLayerNorm;
 use crate::readout_operation::ReadoutOperation;
 use crate::readout_plane::ReadoutPlane;
 use crate::readout_plane_disposition::ReadoutPlaneDisposition;
 use crate::readout_program_error::ReadoutProgramError;
-use crate::readout_step::ReadoutStep;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReadoutProgram {
     input_width: NonZeroU32,
-    steps: Vec<ReadoutStep>,
+    instructions: Vec<ReadoutInstruction>,
     returned_width: NonZeroU32,
 }
 
 impl ReadoutProgram {
     /// # Errors
     ///
-    /// Returns the [`ReadoutProgramError`] of a step that reads a plane no earlier step writes, of widths that do not agree, or of a program that returns no plane.
+    /// Returns the [`ReadoutProgramError`] of a instruction that reads a plane no earlier instruction writes, of widths that do not agree, or of a program that returns no plane.
     pub fn new(
         input_width: NonZeroU32,
-        steps: Vec<ReadoutStep>,
+        instructions: Vec<ReadoutInstruction>,
     ) -> Result<Self, ReadoutProgramError> {
-        steps
+        instructions
             .iter()
             .enumerate()
             .try_fold(
-                Vec::with_capacity(steps.len()),
-                |mut plane_widths, (step_index, step)| {
-                    Self::input_plane_width(input_width, &plane_widths, step_index, step.input())
-                        .and_then(|plane_width| {
-                            Self::validate_operation(step_index, plane_width, &step.operation)
-                        })
-                        .map(|()| {
-                            plane_widths.push(step.output_width());
+                Vec::with_capacity(instructions.len()),
+                |mut plane_widths, (instruction_index, instruction)| {
+                    Self::input_plane_width(
+                        input_width,
+                        &plane_widths,
+                        instruction_index,
+                        instruction.input(),
+                    )
+                    .and_then(|plane_width| {
+                        Self::validate_operation(
+                            instruction_index,
+                            plane_width,
+                            &instruction.operation,
+                        )
+                    })
+                    .map(|()| {
+                        plane_widths.push(instruction.output_width());
 
-                            plane_widths
-                        })
+                        plane_widths
+                    })
                 },
             )
             .and_then(|_plane_widths| {
-                steps
+                instructions
                     .iter()
-                    .filter(|ReadoutStep { disposition, .. }| {
+                    .filter(|ReadoutInstruction { disposition, .. }| {
                         *disposition == ReadoutPlaneDisposition::Returned
                     })
-                    .try_fold(0_u32, |returned_width, step| {
+                    .try_fold(0_u32, |returned_width, instruction| {
                         returned_width
-                            .checked_add(step.output_width().get())
+                            .checked_add(instruction.output_width().get())
                             .ok_or(ReadoutProgramError::ReturnedWidthOverflow)
                     })
             })
@@ -58,7 +67,7 @@ impl ReadoutProgram {
             })
             .map(|returned_width| Self {
                 input_width,
-                steps,
+                instructions,
                 returned_width,
             })
     }
@@ -69,36 +78,36 @@ impl ReadoutProgram {
     }
 
     #[must_use]
-    pub const fn returned_width(&self) -> NonZeroU32 {
-        self.returned_width
+    pub fn instructions(&self) -> &[ReadoutInstruction] {
+        &self.instructions
     }
 
     #[must_use]
-    pub fn steps(&self) -> &[ReadoutStep] {
-        &self.steps
+    pub const fn returned_width(&self) -> NonZeroU32 {
+        self.returned_width
     }
 
     fn input_plane_width(
         input_width: NonZeroU32,
         plane_widths: &[NonZeroU32],
-        step_index: usize,
+        instruction_index: usize,
         plane: ReadoutPlane,
     ) -> Result<NonZeroU32, ReadoutProgramError> {
         match plane {
             ReadoutPlane::FinalHiddenStates => Ok(input_width),
-            ReadoutPlane::StepOutput {
-                step_index: read_step_index,
-            } => plane_widths.get(read_step_index).copied().ok_or(
-                ReadoutProgramError::StepReadsUnwrittenPlane {
-                    step_index,
-                    read_step_index,
+            ReadoutPlane::InstructionOutput {
+                instruction_index: read_instruction_index,
+            } => plane_widths.get(read_instruction_index).copied().ok_or(
+                ReadoutProgramError::InstructionReadsUnwrittenPlane {
+                    instruction_index,
+                    read_instruction_index,
                 },
             ),
         }
     }
 
     fn validate_operation(
-        step_index: usize,
+        instruction_index: usize,
         plane_width: NonZeroU32,
         operation: &ReadoutOperation,
     ) -> Result<(), ReadoutProgramError> {
@@ -111,7 +120,7 @@ impl ReadoutProgram {
             }) => (*input_width == plane_width)
                 .then_some(())
                 .ok_or(ReadoutProgramError::AffineInputWidthMismatch {
-                    step_index,
+                    instruction_index,
                     plane_width,
                     input_width: *input_width,
                 })
@@ -119,7 +128,7 @@ impl ReadoutProgram {
                     ReadoutBias::Rows(bias) => (bias.row_count == weight.row_count)
                         .then_some(())
                         .ok_or(ReadoutProgramError::AffineBiasRowsMismatch {
-                            step_index,
+                            instruction_index,
                             weight_rows: weight.row_count,
                             bias_rows: bias.row_count,
                         }),
@@ -129,14 +138,14 @@ impl ReadoutProgram {
                 (weight.row_count == plane_width)
                     .then_some(())
                     .ok_or(ReadoutProgramError::LayerNormWeightRowsMismatch {
-                        step_index,
+                        instruction_index,
                         plane_width,
                         weight_rows: weight.row_count,
                     })
                     .and_then(|()| {
                         (bias.row_count == weight.row_count).then_some(()).ok_or(
                             ReadoutProgramError::LayerNormBiasRowsMismatch {
-                                step_index,
+                                instruction_index,
                                 weight_rows: weight.row_count,
                                 bias_rows: bias.row_count,
                             },
@@ -154,12 +163,12 @@ mod tests {
     use super::ReadoutProgram;
     use crate::readout_affine::ReadoutAffine;
     use crate::readout_bias::ReadoutBias;
+    use crate::readout_instruction::ReadoutInstruction;
     use crate::readout_layer_norm::ReadoutLayerNorm;
     use crate::readout_operation::ReadoutOperation;
     use crate::readout_plane::ReadoutPlane;
     use crate::readout_plane_disposition::ReadoutPlaneDisposition;
     use crate::readout_program_error::ReadoutProgramError;
-    use crate::readout_step::ReadoutStep;
     use crate::readout_tensor_rows::ReadoutTensorRows;
 
     fn width(count: u32) -> NonZeroU32 {
@@ -179,8 +188,8 @@ mod tests {
         weight_rows: u32,
         bias_rows: u32,
         disposition: ReadoutPlaneDisposition,
-    ) -> ReadoutStep {
-        ReadoutStep {
+    ) -> ReadoutInstruction {
+        ReadoutInstruction {
             operation: ReadoutOperation::LayerNorm(ReadoutLayerNorm {
                 input,
                 weight: rows("norm.weight", weight_rows),
@@ -196,8 +205,8 @@ mod tests {
         input_width: u32,
         weight_rows: u32,
         bias: ReadoutBias,
-    ) -> ReadoutStep {
-        ReadoutStep {
+    ) -> ReadoutInstruction {
+        ReadoutInstruction {
             operation: ReadoutOperation::Affine(ReadoutAffine {
                 input,
                 input_width: width(input_width),
@@ -220,17 +229,21 @@ mod tests {
                         4,
                         ReadoutPlaneDisposition::Returned
                     ),
-                    ReadoutStep {
+                    ReadoutInstruction {
                         disposition: ReadoutPlaneDisposition::Intermediate,
                         ..affine(
-                            ReadoutPlane::StepOutput { step_index: 0 },
+                            ReadoutPlane::InstructionOutput {
+                                instruction_index: 0
+                            },
                             4,
                             2,
                             ReadoutBias::Zero
                         )
                     },
                     affine(
-                        ReadoutPlane::StepOutput { step_index: 1 },
+                        ReadoutPlane::InstructionOutput {
+                            instruction_index: 1
+                        },
                         2,
                         3,
                         ReadoutBias::Rows(rows("projection.bias", 3))
@@ -248,15 +261,17 @@ mod tests {
             ReadoutProgram::new(
                 width(4),
                 vec![layer_norm(
-                    ReadoutPlane::StepOutput { step_index: 0 },
+                    ReadoutPlane::InstructionOutput {
+                        instruction_index: 0
+                    },
                     4,
                     4,
                     ReadoutPlaneDisposition::Returned
                 )]
             ),
-            Err(ReadoutProgramError::StepReadsUnwrittenPlane {
-                step_index: 0,
-                read_step_index: 0,
+            Err(ReadoutProgramError::InstructionReadsUnwrittenPlane {
+                instruction_index: 0,
+                read_instruction_index: 0,
             })
         );
     }
@@ -274,7 +289,7 @@ mod tests {
                 )]
             ),
             Err(ReadoutProgramError::AffineInputWidthMismatch {
-                step_index: 0,
+                instruction_index: 0,
                 plane_width: width(4),
                 input_width: width(3),
             })
@@ -294,7 +309,7 @@ mod tests {
                 )]
             ),
             Err(ReadoutProgramError::AffineBiasRowsMismatch {
-                step_index: 0,
+                instruction_index: 0,
                 weight_rows: width(2),
                 bias_rows: width(3),
             })
@@ -314,7 +329,7 @@ mod tests {
                 )]
             ),
             Err(ReadoutProgramError::LayerNormWeightRowsMismatch {
-                step_index: 0,
+                instruction_index: 0,
                 plane_width: width(4),
                 weight_rows: width(3),
             })
@@ -334,7 +349,7 @@ mod tests {
                 )]
             ),
             Err(ReadoutProgramError::LayerNormBiasRowsMismatch {
-                step_index: 0,
+                instruction_index: 0,
                 weight_rows: width(4),
                 bias_rows: width(3),
             })

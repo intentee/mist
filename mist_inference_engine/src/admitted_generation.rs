@@ -15,6 +15,8 @@ use mist_token_sampler::logits_with_log_normalizer::LogitsWithLogNormalizer;
 use mist_token_sampler::token_logit::TokenLogit;
 use mist_token_sampler::token_sampler::TokenSampler;
 
+use crate::admitted_sequence_memory::AdmittedSequenceMemory;
+use crate::admitted_sequence_memory_step::AdmittedSequenceMemoryStep;
 use crate::engine_event::EngineEvent;
 use crate::generated_token::GeneratedToken;
 use crate::generated_token_log_probabilities::GeneratedTokenLogProbabilities;
@@ -26,8 +28,6 @@ use crate::generation_request::GenerationRequest;
 use crate::log_probability_request::LogProbabilityRequest;
 use crate::output_constraint::OutputConstraint;
 use crate::output_token::OutputToken;
-use crate::resident_sequence::ResidentSequence;
-use crate::resident_sequence_step::ResidentSequenceStep;
 use crate::sequence_advance::SequenceAdvance;
 use crate::sequence_step_commit::SequenceStepCommit;
 use crate::sequence_step_plan::SequenceStepPlan;
@@ -36,7 +36,7 @@ use crate::token_sampling_outcome::TokenSamplingOutcome;
 
 pub struct AdmittedGeneration<TTokenConstraint> {
     pub generation_id: GenerationId,
-    resident_sequence: ResidentSequence,
+    admitted_sequence_memory: AdmittedSequenceMemory,
     known_token_ids: Vec<u32>,
     prompt_token_count: usize,
     max_generated_token_count: NonZeroUsize,
@@ -64,7 +64,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
     ) -> Self {
         Self {
             generation_id,
-            resident_sequence: ResidentSequence::new(sequence_memory),
+            admitted_sequence_memory: AdmittedSequenceMemory::new(sequence_memory),
             prompt_token_count: prompt_token_ids.len(),
             known_token_ids: prompt_token_ids,
             max_generated_token_count,
@@ -91,7 +91,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
     ) -> SequenceAdvance<Self> {
         let generation_id = self.generation_id;
 
-        self.resident_sequence.advance(
+        self.admitted_sequence_memory.advance(
             next_cached_token_count,
             &self.known_token_ids,
             self.known_token_ids.len(),
@@ -111,7 +111,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
                     outcome: GenerationOutcome::Failed { failure },
                 });
 
-                SequenceAdvance::Ended(self.resident_sequence.end())
+                SequenceAdvance::Ended(self.admitted_sequence_memory.end())
             }
             TokenSamplingOutcome::Sampled {
                 token_generation: TokenGeneration::Stop { stop_token },
@@ -123,7 +123,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
                     },
                 });
 
-                SequenceAdvance::Ended(self.resident_sequence.end())
+                SequenceAdvance::Ended(self.admitted_sequence_memory.end())
             }
             TokenSamplingOutcome::Sampled {
                 token_generation: TokenGeneration::Output(output_token),
@@ -146,7 +146,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
                         },
                     });
 
-                    SequenceAdvance::Ended(self.resident_sequence.end())
+                    SequenceAdvance::Ended(self.admitted_sequence_memory.end())
                 } else {
                     SequenceAdvance::Continuing(self)
                 }
@@ -160,11 +160,11 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         state_snapshot_interval_tokens: NonZeroUsize,
         kv_memory: &mut KvMemory,
     ) -> Result<SequenceStepPlan, TryFromIntError> {
-        let token_span = self.resident_sequence.step_token_span(token_count);
+        let token_span = self.admitted_sequence_memory.step_token_span(token_count);
 
-        self.resident_sequence.plan_step(
+        self.admitted_sequence_memory.plan_step(
             &self.known_token_ids,
-            ResidentSequenceStep {
+            AdmittedSequenceMemoryStep {
                 token_span,
                 cacheable_token_count: self.known_token_ids.len(),
                 readout: if token_span.next_cached_token_count == self.known_token_ids.len() {
@@ -183,7 +183,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         SequenceTokenCounts {
             prompt: self.prompt_token_count,
             known: self.known_token_ids.len(),
-            cached: self.resident_sequence.cached_token_count(),
+            cached: self.admitted_sequence_memory.cached_token_count(),
         }
     }
 

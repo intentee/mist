@@ -12,7 +12,7 @@ doctest = false
 
 [dependencies]
 mist_backend_reference = { workspace = true }
-mist_engine_driver = { workspace = true }
+mist_engine_thread = { workspace = true }
 mist_generation_gateway_tests = { workspace = true }
 mist_http_native_tests = { workspace = true }
 mist_http_openai_tests = { workspace = true }
@@ -21,7 +21,7 @@ mist_token_constraint_llguidance = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
-mist_engine_driver_tests = { workspace = true }
+mist_engine_thread_tests = { workspace = true }
 mist_http_test_client = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "net", "rt", "sync"] }

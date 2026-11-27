@@ -159,7 +159,7 @@ pub enum CudaBackendError {
     #[error("the bytes of one KV page do not fit usize")]
     BytesPerKvPageExceedsUsize(#[source] TryFromIntError),
     #[error("a state page does not fit usize")]
-    StatePageExceedsUsize(#[source] TryFromIntError),
+    SnapshotKvPageExceedsUsize(#[source] TryFromIntError),
     #[error("the bytes of one state slot do not fit usize")]
     BytesPerStateSlotExceedsUsize(#[source] TryFromIntError),
     #[error("the readout rows of a step cannot be read from the device")]
@@ -174,19 +174,22 @@ pub enum CudaBackendError {
         new_token_count: u32,
     },
     #[error(
-        "the {state_page_count} state pages of a snapshot hold {snapshot_byte_count} bytes, fewer than the {bytes_per_state_slot} bytes of a state slot"
+        "the {snapshot_kv_page_count} state pages of a snapshot hold {snapshot_byte_count} bytes, fewer than the {bytes_per_state_slot} bytes of a state slot"
     )]
-    SnapshotStatePagesHoldLessThanStateSlot {
-        state_page_count: usize,
+    SnapshotKvPagesHoldLessThanStateSlot {
+        snapshot_kv_page_count: usize,
         snapshot_byte_count: usize,
         bytes_per_state_slot: usize,
     },
-    #[error("the state page {state_page} is outside the {kv_page_count} KV pages")]
-    StatePageOutsideCache { state_page: u32, kv_page_count: u32 },
+    #[error("the state page {snapshot_kv_page} is outside the {kv_page_count} KV pages")]
+    SnapshotKvPageOutsideCache {
+        snapshot_kv_page: u32,
+        kv_page_count: u32,
+    },
     #[error(
-        "readout step {step_index} projects the BF16 final hidden states, which the readout kernels do not take"
+        "readout instruction {instruction_index} projects the BF16 final hidden states, which the readout kernels do not take"
     )]
-    ReadoutAffineOfFinalHiddenStateUnsupported { step_index: usize },
+    ReadoutAffineOfFinalHiddenStateUnsupported { instruction_index: usize },
     #[error("a readout chunk cannot be carved from its rows")]
     ReadoutChunkNotCarved(#[source] CudaDeviceRegionError),
     #[error("a readout chunk cannot be copied to the readout program's input rows")]
@@ -196,11 +199,11 @@ pub enum CudaBackendError {
     #[error("a returned readout plane's width does not fit usize")]
     ReadoutPlaneWidthExceedsUsize(#[source] TryFromIntError),
     #[error(
-        "readout step {step_index} reads the output of step {read_step_index}, which it does not follow"
+        "readout instruction {instruction_index} reads the output of instruction {read_instruction_index}, which it does not follow"
     )]
-    ReadoutStepReadsUnwrittenPlane {
-        step_index: usize,
-        read_step_index: usize,
+    ReadoutInstructionReadsUnwrittenPlane {
+        instruction_index: usize,
+        read_instruction_index: usize,
     },
     #[error("the remainder of a recurrent state fragment cannot be carved after a partial copy")]
     StateCopyRemainderNotCarved(#[source] CudaMemoryLayoutError),

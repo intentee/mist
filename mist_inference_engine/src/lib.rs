@@ -1,6 +1,8 @@
 mod admitted_decision;
 mod admitted_generation;
 mod admitted_sequence;
+mod admitted_sequence_memory;
+mod admitted_sequence_memory_step;
 mod decision_fork;
 pub mod decision_id;
 pub mod engine_event;
@@ -23,8 +25,6 @@ pub mod output_token;
 mod pending_sequence;
 mod planned_decision_fork;
 mod planned_state_snapshot;
-mod resident_sequence;
-mod resident_sequence_step;
 mod sequence_advance;
 mod sequence_step_commit;
 mod sequence_step_plan;

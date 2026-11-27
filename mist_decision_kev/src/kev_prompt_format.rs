@@ -19,8 +19,8 @@ use crate::kev_prompt_markers::KevPromptMarkers;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct KevPromptFormat {
     pub markers: KevPromptMarkers,
-    pub no_option_name: KevOptionName,
-    pub yes_option_name: KevOptionName,
+    pub negative_option_name: KevOptionName,
+    pub affirmative_option_name: KevOptionName,
     pub max_option_count: usize,
 }
 
@@ -33,11 +33,11 @@ impl KevPromptFormat {
         tokenizer: &ModelTokenizer,
         max_option_count: usize,
     ) -> Result<Self, KevError> {
-        KevOptionName::new(tokenizer, "no").and_then(|no_option_name| {
-            KevOptionName::new(tokenizer, "yes").map(|yes_option_name| Self {
+        KevOptionName::new(tokenizer, "no").and_then(|negative_option_name| {
+            KevOptionName::new(tokenizer, "yes").map(|affirmative_option_name| Self {
                 markers,
-                no_option_name,
-                yes_option_name,
+                negative_option_name,
+                affirmative_option_name,
                 max_option_count,
             })
         })
@@ -114,8 +114,9 @@ impl KevPromptFormat {
                 no_description,
                 yes_description,
             } => vec![
-                self.no_option_name.option_piece(no_description.as_deref()),
-                self.yes_option_name
+                self.negative_option_name
+                    .option_piece(no_description.as_deref()),
+                self.affirmative_option_name
                     .option_piece(yes_description.as_deref()),
             ],
         }

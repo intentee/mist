@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use mist_engine_driver_tests::tiny_engine_driver_parts::TinyEngineDriverParts;
+use mist_engine_thread_tests::tiny_engine_thread_parts::TinyEngineThreadParts;
 use mist_http_openai_tests::tiny_openai_api_router::tiny_openai_api_router_for;
 use mist_http_openai_tests::tiny_served_model_id::tiny_served_model_id;
 use mist_http_test_client::event_stream_response::EventStreamResponse;
@@ -9,14 +9,14 @@ use mist_reference_model_qwen3_5::qwen3_5_reference_model::Qwen3_5ReferenceModel
 #[tokio::test]
 async fn streamed_completion_of_a_failing_generation_ends_with_an_error() {
     let router = tiny_openai_api_router_for(
-        TinyEngineDriverParts {
+        TinyEngineThreadParts {
             transformer:
                 Qwen3_5ReferenceModel::load_tiny_untied_synthetic_shard_with_non_finite_embedding_row(
                     5,
                 )
                 .unwrap()
                 .transformer,
-            ..TinyEngineDriverParts::load().unwrap()
+            ..TinyEngineThreadParts::load().unwrap()
         }
         .start()
         .unwrap(),

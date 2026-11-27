@@ -10,8 +10,8 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_device_profile::device_profile::DeviceProfile;
-use mist_engine_driver::engine_driver::EngineDriver;
-use mist_engine_driver::engine_warmup::EngineWarmup;
+use mist_engine_thread::engine_thread::EngineThread;
+use mist_engine_thread::engine_warmup::EngineWarmup;
 use mist_http_native::native_status_api::NativeStatusApi;
 use mist_inference_engine::inference_engine::InferenceEngine;
 use mist_model_variant::model_variant::ModelVariant;
@@ -100,22 +100,22 @@ impl LoadedCudaEngine {
             )
             .map_err(CudaModelServerError::EngineNotBuildable)
             .and_then(|engine| {
-                EngineDriver::start(engine, warmup)
+                EngineThread::start(engine, warmup)
                     .map_err(CudaModelServerError::EngineNotStartable)
             }),
         )
-        .and_then(|engine_driver| {
-            engine_driver
+        .and_then(|engine_thread| {
+            engine_thread
                 .until_ready()
                 .map_err(CudaModelServerError::EngineStoppedWhileWarmingUp)
         })
-        .map_ok(|engine_driver| ReadyCudaEngine {
+        .map_ok(|engine_thread| ReadyCudaEngine {
             status_router: NativeStatusApi {
-                engine_client: engine_driver.client(),
+                engine_client: engine_thread.client(),
                 capacity_plan,
             }
             .into_router(),
-            engine_driver,
+            engine_thread,
             token_byte_table,
         })
         .await

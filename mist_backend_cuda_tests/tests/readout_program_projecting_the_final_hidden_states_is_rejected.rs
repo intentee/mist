@@ -11,11 +11,11 @@ use mist_model_architecture_qwen3_5::qwen3_5_layer_tensor::Qwen3_5LayerTensor;
 use mist_model_architecture_qwen3_5::qwen3_5_tensor_name::Qwen3_5TensorName;
 use mist_readout_program::readout_affine::ReadoutAffine;
 use mist_readout_program::readout_bias::ReadoutBias;
+use mist_readout_program::readout_instruction::ReadoutInstruction;
 use mist_readout_program::readout_operation::ReadoutOperation;
 use mist_readout_program::readout_plane::ReadoutPlane;
 use mist_readout_program::readout_plane_disposition::ReadoutPlaneDisposition;
 use mist_readout_program::readout_program::ReadoutProgram;
-use mist_readout_program::readout_step::ReadoutStep;
 use mist_readout_program::readout_tensor_rows::ReadoutTensorRows;
 
 #[test]
@@ -24,7 +24,7 @@ fn readout_program_projecting_the_final_hidden_states_is_rejected() {
     let hidden_width = NonZeroU32::new(8).unwrap();
     let readout_program = ReadoutProgram::new(
         hidden_width,
-        vec![ReadoutStep {
+        vec![ReadoutInstruction {
             operation: ReadoutOperation::Affine(ReadoutAffine {
                 input: ReadoutPlane::FinalHiddenStates,
                 input_width: hidden_width,
@@ -54,7 +54,9 @@ fn readout_program_projecting_the_final_hidden_states_is_rejected() {
             &CudaHiddenStateReadout::Program(readout_program),
         ),
         Err(TinyCudaBackendError::BackendNotLoaded(
-            CudaBackendError::ReadoutAffineOfFinalHiddenStateUnsupported { step_index: 0 }
+            CudaBackendError::ReadoutAffineOfFinalHiddenStateUnsupported {
+                instruction_index: 0
+            }
         ))
     ));
 }

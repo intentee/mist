@@ -1,0 +1,42 @@
+[package]
+name = "mist_engine_thread_tests"
+autotests = false
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_backend = { workspace = true }
+mist_backend_reference = { workspace = true }
+mist_decision_rows = { workspace = true }
+mist_engine_thread = { workspace = true }
+mist_inference_engine = { workspace = true }
+mist_model_architecture_qwen3_5_tests = { workspace = true }
+mist_model_architecture_qwen3_tests = { workspace = true }
+mist_reference_model_qwen3 = { workspace = true }
+mist_reference_model_qwen3_5 = { workspace = true }
+mist_reference_transformer = { workspace = true }
+mist_serving_capacity_plan = { workspace = true }
+mist_serving_capacity_plan_tests = { workspace = true }
+mist_token_byte_table = { workspace = true }
+mist_token_byte_table_tests = { workspace = true }
+mist_token_constraint = { workspace = true }
+mist_token_constraint_llguidance = { workspace = true }
+mist_token_sampler_greedy = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+mist_engine_client = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[[test]]
+name = "mist_engine_thread_tests"
+path = "tests/main.rs"
+
+[lints]
+workspace = true
