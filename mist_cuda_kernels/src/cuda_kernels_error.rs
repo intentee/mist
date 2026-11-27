@@ -121,11 +121,20 @@ pub enum CudaKernelsError {
     #[error("the primary context of the device cannot be made current")]
     ContextNotMadeCurrent(#[source] CudaDriverError),
     #[error(
-        "gated_delta_rule_heads needs one thread per value dimension, but {value_dimension} dimensions pass the block limit of {max_threads_per_block} threads"
+        "gated_delta_rule_heads needs {parts_per_column} threads for each of the {value_dimension} state columns, which pass the block limit of {max_threads_per_block} threads"
     )]
-    GatedDeltaRuleHeadsValueDimensionPastBlockLimit {
+    GatedDeltaRuleHeadsColumnPartThreadsPastBlockLimit {
         value_dimension: u32,
+        parts_per_column: u32,
         max_threads_per_block: u32,
+    },
+    #[error(
+        "gated_delta_rule_heads splits each state column into {parts_per_column} parts of at most {column_part_rows} rows, which do not divide a warp of {threads_per_warp} threads"
+    )]
+    GatedDeltaRuleHeadsColumnPartsNotDividingAWarp {
+        parts_per_column: u32,
+        column_part_rows: u32,
+        threads_per_warp: u32,
     },
     #[error(
         "gated_delta_rule_heads needs one block row per value head, but {value_head_count} heads pass the grid's y-dimension limit of {max_grid_block_count_y}"

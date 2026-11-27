@@ -147,11 +147,16 @@ impl KernelLaunch {
                 states:
                     DeltaRuleStates {
                         value_head_count,
+                        key_dimension,
                         value_dimension,
                         ..
                     },
                 ..
-            }) => FixedLaunchShape::grid(*value_head_count, *value_dimension),
+            }) => FixedLaunchShape::delta_rule_column_parts(
+                *value_head_count,
+                *key_dimension,
+                *value_dimension,
+            ),
             Self::GatherEmbeddingRows(GatherEmbeddingRows { column_count, .. })
             | Self::GatherF32EmbeddingRows(GatherEmbeddingRows { column_count, .. }) => {
                 FixedLaunchShape::capped_row(*column_count)

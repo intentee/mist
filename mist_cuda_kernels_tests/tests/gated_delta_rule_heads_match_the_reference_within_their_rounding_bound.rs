@@ -19,7 +19,7 @@ fn gated_delta_rule_heads_match_the_reference_within_their_rounding_bound() {
     };
     let normalized_heads = |count: u32, multiplier: u32| -> Vec<f32> {
         spread(count, multiplier, 1.0)
-            .as_chunks::<32>()
+            .as_chunks::<128>()
             .0
             .iter()
             .flat_map(|head| {
@@ -32,8 +32,8 @@ fn gated_delta_rule_heads_match_the_reference_within_their_rounding_bound() {
             .collect()
     };
     let case = GatedDeltaRuleCase {
-        queries: normalized_heads(256, 7919),
-        keys: normalized_heads(256, 104_729),
+        queries: normalized_heads(1024, 7919),
+        keys: normalized_heads(1024, 104_729),
         values: spread(512, 1_299_709, 1.0),
         decay_inputs: spread(16, 15_485_863, 3.0),
         beta_inputs: spread(16, 32_452_843, 3.0),
@@ -55,7 +55,7 @@ fn gated_delta_rule_heads_match_the_reference_within_their_rounding_bound() {
         state_slot_count: NonZeroU32::new(2).unwrap(),
         value_head_count: NonZeroU32::new(2).unwrap(),
         query_key_head_count: NonZeroU32::MIN,
-        key_dimension: NonZeroU32::new(32).unwrap(),
+        key_dimension: NonZeroU32::new(128).unwrap(),
         value_dimension: NonZeroU32::new(32).unwrap(),
     };
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();

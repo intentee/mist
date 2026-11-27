@@ -18,6 +18,7 @@ const PROJECTION_TILE_WARPS: u32 = 4;
 const PROJECTION_TILE_COLUMNS_PER_WARP: u32 = 8;
 const PROJECTION_TILE_CHUNK_INPUT_COLUMNS: u32 = 256;
 const PROJECTION_TILE_VECTOR_LOAD_BYTES: u32 = 16;
+const DELTA_RULE_COLUMN_PART_ROWS: u32 = 16;
 
 const KERNEL_NAMES: [&str; 26] = [
     "add_elements",
@@ -72,7 +73,7 @@ impl KernelCubins {
                 cuda_toolkit,
                 cpp_standard: CudaCppStandard::Cpp17,
                 pre_include_header_path: PathBuf::from("kernels").join("pinned_toolchain.cuh"),
-                macro_definitions: Self::projection_tile_macro_definitions(),
+                macro_definitions: Self::kernel_macro_definitions(),
             })
             .collect();
 
@@ -121,10 +122,21 @@ impl KernelCubins {
                 )
                 .map_err(KernelBuildScriptError::ProjectionTileNotWritten)
             })
+            .and_then(|()| {
+                fs::write(
+                    self.out_dir.join("delta_rule_column_part_rows.rs"),
+                    format!("{DELTA_RULE_COLUMN_PART_ROWS}"),
+                )
+                .map_err(KernelBuildScriptError::DeltaRuleColumnPartRowsNotWritten)
+            })
     }
 
-    fn projection_tile_macro_definitions() -> Vec<MacroDefinition> {
+    fn kernel_macro_definitions() -> Vec<MacroDefinition> {
         vec![
+            MacroDefinition {
+                name: "MIST_DELTA_RULE_COLUMN_PART_ROWS".to_owned(),
+                value: i64::from(DELTA_RULE_COLUMN_PART_ROWS),
+            },
             MacroDefinition {
                 name: "MIST_PROJECTION_TILE_ROWS".to_owned(),
                 value: i64::from(PROJECTION_TILE_ROWS),

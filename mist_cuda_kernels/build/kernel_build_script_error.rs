@@ -12,6 +12,11 @@ pub enum KernelBuildScriptError {
     #[error("the CUDA version of the kernels cannot be written for the library")]
     KernelsCudaToolkitVersionNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
+    #[error(
+        "the state column part rows of the delta rule kernel cannot be written for the library"
+    )]
+    DeltaRuleColumnPartRowsNotWritten(#[source] std::io::Error),
+    #[cfg(target_os = "linux")]
     #[error("the projection tile of the row-tile kernels cannot be written for the library")]
     ProjectionTileNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]

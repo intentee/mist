@@ -18,6 +18,8 @@ pub enum CudaKernelsTestsError {
     CaseArithmeticOverflow,
     #[error("the residue an element of a kernel case is generated from does not fit u16")]
     CaseElementResidueExceedsU16(#[source] TryFromIntError),
+    #[error("the key dimension of the case does not fit u32")]
+    CaseKeyDimensionExceedsU32(#[source] TryFromIntError),
     #[error("a dimension of a kernel case does not fit usize")]
     DimensionExceedsUsize(#[source] TryFromIntError),
     #[error(

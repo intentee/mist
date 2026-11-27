@@ -10,6 +10,8 @@ use crate::projection_tile::ProjectionTile;
 pub const MAX_GRID_BLOCK_COUNT_Y: c_uint = 65_535;
 pub const MAX_THREADS_PER_BLOCK: c_uint = 1024;
 pub const THREADS_PER_WARP: c_uint = 32;
+pub const DELTA_RULE_COLUMN_PART_ROWS: c_uint =
+    include!(concat!(env!("OUT_DIR"), "/delta_rule_column_part_rows.rs"));
 pub const PROJECTION_TILE: ProjectionTile =
     include!(concat!(env!("OUT_DIR"), "/projection_tile.rs"));
 pub const GATHER_EMBEDDING_ROWS_KERNEL: GatherKernel = GatherKernel {

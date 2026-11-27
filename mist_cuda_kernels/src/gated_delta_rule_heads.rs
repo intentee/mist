@@ -4,8 +4,10 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
+use crate::constants::DELTA_RULE_COLUMN_PART_ROWS;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::MAX_THREADS_PER_BLOCK;
+use crate::constants::THREADS_PER_WARP;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_gate_parameters::DeltaRuleGateParameters;
@@ -60,26 +62,49 @@ impl GatedDeltaRuleHeads {
                 DeltaRuleStates {
                     value_head_count,
                     query_key_head_count,
+                    key_dimension,
                     value_dimension,
                     ..
                 },
             ..
         } = self;
 
-        let [value_head_count, query_key_head_count, value_dimension] = [
+        let [
+            value_head_count,
+            query_key_head_count,
+            key_dimension,
+            value_dimension,
+        ] = [
             value_head_count.get(),
             query_key_head_count.get(),
+            key_dimension.get(),
             value_dimension.get(),
         ];
+        let parts_per_column = key_dimension.div_ceil(DELTA_RULE_COLUMN_PART_ROWS);
 
-        (value_dimension <= MAX_THREADS_PER_BLOCK)
+        THREADS_PER_WARP
+            .is_multiple_of(parts_per_column)
             .then_some(())
             .ok_or(
-                CudaKernelsError::GatedDeltaRuleHeadsValueDimensionPastBlockLimit {
-                    value_dimension,
-                    max_threads_per_block: MAX_THREADS_PER_BLOCK,
+                CudaKernelsError::GatedDeltaRuleHeadsColumnPartsNotDividingAWarp {
+                    parts_per_column,
+                    column_part_rows: DELTA_RULE_COLUMN_PART_ROWS,
+                    threads_per_warp: THREADS_PER_WARP,
                 },
             )
+            .and_then(|()| {
+                value_dimension
+                    .checked_mul(parts_per_column)
+                    .is_some_and(|thread_count| thread_count <= MAX_THREADS_PER_BLOCK)
+                    .then_some(())
+                    .ok_or(
+                        CudaKernelsError::GatedDeltaRuleHeadsColumnPartThreadsPastBlockLimit {
+                            value_dimension,
+                            parts_per_column,
+                            max_threads_per_block: MAX_THREADS_PER_BLOCK,
+                        },
+                    )
+            })
             .and_then(|()| {
                 (value_head_count <= MAX_GRID_BLOCK_COUNT_Y)
                     .then_some(())

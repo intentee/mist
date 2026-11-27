@@ -17,6 +17,7 @@ use crate::bf16_rounding::Bf16Rounding;
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::delta_rule_case_sequence::DeltaRuleCaseSequence;
 use crate::delta_rule_reference::DeltaRuleReference;
+use crate::delta_rule_rounding_bound::DeltaRuleRoundingBound;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
 use crate::rounding_error_bound::RoundingErrorBound;
 
@@ -215,14 +216,10 @@ impl GatedDeltaRuleCase {
     ) -> Result<(), CudaKernelsTestsError> {
         let bf16_unit_roundoff = RoundingErrorBound::bf16_unit_roundoff();
         let f32_unit_roundoff = RoundingErrorBound::f32_unit_roundoff();
-        let step_bound = RoundingErrorBound {
-            rounded_operation_count: u32::try_from(key_dimension)
-                .ok()
-                .and_then(|key_dimension| key_dimension.checked_mul(2))
-                .and_then(|operations| operations.checked_add(16))
-                .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?,
-        };
-        let f64_gamma = step_bound.f64_gamma();
+        let DeltaRuleRoundingBound {
+            step_gamma,
+            output_gamma,
+        } = DeltaRuleRoundingBound::new(key_dimension)?;
         let mut state = GatedDeltaRuleHeadState::zeroed(key_dimension, value_dimension);
         let mut column_errors = vec![0.0; value_dimension];
         let vector = |values: &[f64],
@@ -280,13 +277,16 @@ impl GatedDeltaRuleCase {
                 .iter_mut()
                 .zip(norms_before.iter().zip(&norms_after).zip(&value))
                 .for_each(|(column_error, ((norm_before, norm_after), value))| {
+                    let computed_norm_before = norm_before + *column_error;
+                    let step_error = step_gamma
+                        * key_norm.mul_add(
+                            computed_norm_before.mul_add(key_norm, value.abs()),
+                            computed_norm_before,
+                        );
+
                     *column_error = f32_unit_roundoff.mul_add(
-                        norm_after + *column_error,
-                        f64_gamma.mul_add(
-                            key_norm
-                                .mul_add(norm_before.mul_add(key_norm, value.abs()), *norm_before),
-                            *column_error,
-                        ),
+                        norm_after + *column_error + step_error,
+                        *column_error + step_error,
                     );
                 });
 
@@ -309,7 +309,8 @@ impl GatedDeltaRuleCase {
                                 output_value.abs(),
                                 (1.0 + bf16_unit_roundoff)
                                     * query_norm
-                                    * f64_gamma.mul_add(*norm_after, *column_error),
+                                    * output_gamma
+                                        .mul_add(norm_after + column_error, *column_error),
                             );
                         })
                         .ok_or(CudaKernelsTestsError::SlotHeadMissing { slot_head: index })

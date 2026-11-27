@@ -35,9 +35,17 @@ struct ConvolutionKernelSize {
     std::uint32_t value;
 };
 
+struct DecayRate {
+    double value;
+};
+
 template <typename Element>
 struct DecayInputs {
     Element* elements;
+};
+
+struct DtBias {
+    double value;
 };
 
 template <typename Element>

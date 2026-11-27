@@ -4,10 +4,34 @@
 #include <cuda_bf16.h>
 
 #include "kernel_arguments.cuh"
+#include "reductions.cuh"
 
 namespace {
 
+constexpr unsigned int max_threads_per_block = 1024;
+constexpr unsigned int column_part_rows = MIST_DELTA_RULE_COLUMN_PART_ROWS;
 constexpr double pytorch_softplus_threshold = 20.0;
+
+struct TokenGates {
+    float decay;
+    float beta;
+};
+
+struct ColumnPart {
+    std::uint32_t column;
+    std::uint32_t part;
+    std::uint32_t parts_per_column;
+};
+
+using ColumnPartState = float[column_part_rows];
+using TokenRows = float[max_threads_per_block];
+
+struct TokenKeysAndQueries {
+    TokenRows keys;
+    TokenRows queries;
+};
+
+using BufferedTokenKeysAndQueries = TokenKeysAndQueries[2];
 
 __device__ double softplus(const double value)
 {
@@ -19,9 +43,117 @@ __device__ double widened(const __nv_bfloat16 value)
     return static_cast<double>(__bfloat162float(value));
 }
 
+__device__ TokenGates token_gates(
+    const __nv_bfloat16 decay_input,
+    const __nv_bfloat16 beta_input,
+    const mist::DecayRate decay_rate,
+    const mist::DtBias dt_bias)
+{
+    return TokenGates {
+        __double2float_rn(
+            exp(__dmul_rn(-decay_rate.value, softplus(__dadd_rn(widened(decay_input), dt_bias.value))))),
+        __double2float_rn(__ddiv_rn(1.0, __dadd_rn(1.0, exp(-widened(beta_input))))),
+    };
 }
 
-extern "C" __global__ void gated_delta_rule_heads(
+__device__ float column_part_sum(float part_sum, const ColumnPart column_part)
+{
+    for (unsigned int lane_offset = column_part.parts_per_column / 2; lane_offset > 0; lane_offset /= 2) {
+        part_sum = __fadd_rn(
+            part_sum,
+            __shfl_xor_sync(mist::full_warp_mask, part_sum, static_cast<int>(lane_offset)));
+    }
+
+    return part_sum;
+}
+
+__device__ std::uint32_t part_row_index(const ColumnPart column_part, const unsigned int part_row)
+{
+    return column_part.part + (part_row * column_part.parts_per_column);
+}
+
+__device__ void zero_padded_rows(
+    BufferedTokenKeysAndQueries& buffers,
+    const mist::KeyDimension key_dimension,
+    const ColumnPart column_part)
+{
+    const std::uint32_t padded_row_count = column_part.parts_per_column * column_part_rows;
+
+    for (std::uint32_t row = key_dimension.value + threadIdx.x; row < padded_row_count; row += blockDim.x) {
+        for (TokenKeysAndQueries& buffer : buffers) {
+            buffer.keys[row] = 0.0F;
+            buffer.queries[row] = 0.0F;
+        }
+    }
+}
+
+__device__ void load_column_part(
+    ColumnPartState& column_state,
+    const float* const state,
+    const mist::KeyDimension key_dimension,
+    const std::uint32_t value_dimension,
+    const ColumnPart column_part)
+{
+#pragma unroll
+    for (unsigned int part_row = 0; part_row < column_part_rows; ++part_row) {
+        const std::uint32_t row = part_row_index(column_part, part_row);
+
+        column_state[part_row] = row < key_dimension.value
+                                     ? state[(static_cast<std::uint64_t>(row) * value_dimension) + column_part.column]
+                                     : 0.0F;
+    }
+}
+
+__device__ void store_column_part(
+    const ColumnPartState& column_state,
+    float* const state,
+    const mist::KeyDimension key_dimension,
+    const std::uint32_t value_dimension,
+    const ColumnPart column_part)
+{
+#pragma unroll
+    for (unsigned int part_row = 0; part_row < column_part_rows; ++part_row) {
+        const std::uint32_t row = part_row_index(column_part, part_row);
+
+        if (row < key_dimension.value) {
+            state[(static_cast<std::uint64_t>(row) * value_dimension) + column_part.column] = column_state[part_row];
+        }
+    }
+}
+
+__device__ float advanced_column_part(
+    ColumnPartState& column_state,
+    const TokenGates gates,
+    const float value,
+    const TokenKeysAndQueries& token,
+    const ColumnPart column_part)
+{
+    float remembered_part = 0.0F;
+
+#pragma unroll
+    for (unsigned int part_row = 0; part_row < column_part_rows; ++part_row) {
+        column_state[part_row] = __fmul_rn(column_state[part_row], gates.decay);
+        remembered_part =
+            __fmaf_rn(column_state[part_row], token.keys[part_row_index(column_part, part_row)], remembered_part);
+    }
+
+    const float delta = __fmul_rn(__fsub_rn(value, column_part_sum(remembered_part, column_part)), gates.beta);
+    float output_part = 0.0F;
+
+#pragma unroll
+    for (unsigned int part_row = 0; part_row < column_part_rows; ++part_row) {
+        const std::uint32_t row = part_row_index(column_part, part_row);
+
+        column_state[part_row] = __fmaf_rn(token.keys[row], delta, column_state[part_row]);
+        output_part = __fmaf_rn(column_state[part_row], token.queries[row], output_part);
+    }
+
+    return column_part_sum(output_part, column_part);
+}
+
+}
+
+extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_rule_heads(
     const mist::Queries<const __nv_bfloat16> queries,
     const mist::Keys<const __nv_bfloat16> keys,
     const mist::Values<const __nv_bfloat16> values,
@@ -39,8 +171,13 @@ extern "C" __global__ void gated_delta_rule_heads(
     float* const states,
     __nv_bfloat16* const outputs)
 {
+    __shared__ TokenGates chunk_gates[max_threads_per_block];
+    __shared__ BufferedTokenKeysAndQueries token_buffers;
+
     const std::uint32_t value_head_count = gridDim.y;
-    const std::uint32_t value_dimension = blockDim.x;
+    const std::uint32_t parts_per_column = (key_dimension.value + column_part_rows - 1) / column_part_rows;
+    const ColumnPart column_part {threadIdx.x / parts_per_column, threadIdx.x % parts_per_column, parts_per_column};
+    const std::uint32_t value_dimension = blockDim.x / parts_per_column;
     const std::uint32_t head = blockIdx.y;
     const std::uint32_t query_key_head = head / (value_head_count / query_key_head_count.value);
     const std::uint32_t first_token = sequence_token_starts.elements[blockIdx.x];
@@ -54,42 +191,55 @@ extern "C" __global__ void gated_delta_rule_heads(
 
     float* const state = states + (((static_cast<std::uint64_t>(state_slot) * value_head_count) + head) *
                                       key_dimension.value * value_dimension);
-    const double decay_rate = exp(a_logs.elements[head]);
-    const double dt_bias = dt_biases.elements[head];
+    const mist::DecayRate decay_rate {exp(a_logs.elements[head])};
+    const mist::DtBias dt_bias {dt_biases.elements[head]};
+    ColumnPartState column_state;
 
-    for (std::uint32_t token = first_token; token < first_token + sequence_token_count; ++token) {
-        const std::uint64_t head_index = (static_cast<std::uint64_t>(token) * value_head_count) + head;
-        const std::uint64_t query_key_offset =
-            ((static_cast<std::uint64_t>(token) * query_key_head_count.value) + query_key_head) * key_dimension.value;
-        const double decay =
-            exp(__dmul_rn(-decay_rate, softplus(__dadd_rn(widened(decay_inputs.elements[head_index]), dt_bias))));
-        const double beta =
-            __ddiv_rn(1.0, __dadd_rn(1.0, exp(-widened(beta_inputs.elements[head_index]))));
-        double remembered = 0.0;
+    zero_padded_rows(token_buffers, key_dimension, column_part);
+    load_column_part(column_state, state, key_dimension, value_dimension, column_part);
 
-        for (std::uint32_t row = 0; row < key_dimension.value; ++row) {
-            const double decayed = __dmul_rn(
-                static_cast<double>(state[(static_cast<std::uint64_t>(row) * value_dimension) + threadIdx.x]),
-                decay);
+    for (std::uint32_t chunk_start = 0; chunk_start < sequence_token_count; chunk_start += blockDim.x) {
+        const std::uint32_t chunk_token_count = min(sequence_token_count - chunk_start, blockDim.x);
 
-            remembered = __fma_rn(decayed, widened(keys.elements[query_key_offset + row]), remembered);
+        if (threadIdx.x < chunk_token_count) {
+            const std::uint64_t head_index =
+                (static_cast<std::uint64_t>(first_token + chunk_start + threadIdx.x) * value_head_count) + head;
+
+            chunk_gates[threadIdx.x] = token_gates(
+                decay_inputs.elements[head_index],
+                beta_inputs.elements[head_index],
+                decay_rate,
+                dt_bias);
         }
 
-        const double delta =
-            __dmul_rn(__dsub_rn(widened(values.elements[(head_index * value_dimension) + threadIdx.x]), remembered), beta);
-        double output = 0.0;
+        for (std::uint32_t chunk_token = 0; chunk_token < chunk_token_count; ++chunk_token) {
+            const std::uint32_t buffer = chunk_token % 2;
+            const std::uint64_t token = first_token + chunk_start + chunk_token;
+            const std::uint64_t head_index = (token * value_head_count) + head;
+            const std::uint64_t query_key_offset =
+                ((token * query_key_head_count.value) + query_key_head) * key_dimension.value;
 
-        for (std::uint32_t row = 0; row < key_dimension.value; ++row) {
-            const std::uint64_t cell = (static_cast<std::uint64_t>(row) * value_dimension) + threadIdx.x;
-            const double updated = __fma_rn(
-                widened(keys.elements[query_key_offset + row]),
-                delta,
-                __dmul_rn(static_cast<double>(state[cell]), decay));
+            for (std::uint32_t row = threadIdx.x; row < key_dimension.value; row += blockDim.x) {
+                token_buffers[buffer].keys[row] = __bfloat162float(keys.elements[query_key_offset + row]);
+                token_buffers[buffer].queries[row] = __bfloat162float(queries.elements[query_key_offset + row]);
+            }
 
-            state[cell] = __double2float_rn(updated);
-            output = __fma_rn(updated, widened(queries.elements[query_key_offset + row]), output);
+            __syncthreads();
+
+            const float output = advanced_column_part(
+                column_state,
+                chunk_gates[chunk_token],
+                __bfloat162float(values.elements[(head_index * value_dimension) + column_part.column]),
+                token_buffers[buffer],
+                column_part);
+
+            if (column_part.part == 0) {
+                outputs[(head_index * value_dimension) + column_part.column] = __float2bfloat16_rn(output);
+            }
         }
 
-        outputs[(head_index * value_dimension) + threadIdx.x] = __double2bfloat16(output);
+        __syncthreads();
     }
+
+    store_column_part(column_state, state, key_dimension, value_dimension, column_part);
 }

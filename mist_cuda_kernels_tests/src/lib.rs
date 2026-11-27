@@ -15,6 +15,8 @@ pub mod delta_rule_case_sequence;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_reference;
 #[cfg(feature = "cuda")]
+pub mod delta_rule_rounding_bound;
+#[cfg(feature = "cuda")]
 pub mod element_pair_case;
 #[cfg(feature = "cuda")]
 pub mod gated_delta_rule_case;
