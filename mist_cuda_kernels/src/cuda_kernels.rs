@@ -585,6 +585,7 @@ impl CudaKernels {
                     state_slot_count,
                     query_key_head_count,
                     key_dimension,
+                    value_dimension,
                     ..
                 },
             outputs,
@@ -608,6 +609,7 @@ impl CudaKernels {
             state_slot_count.get(),
             query_key_head_count.get(),
             key_dimension.get(),
+            value_dimension.get(),
         ];
         let mut output_pointers = [states.device_pointer, outputs.device_pointer];
         let [
@@ -627,6 +629,7 @@ impl CudaKernels {
             state_slot_count_argument,
             query_key_head_count_argument,
             key_dimension_argument,
+            value_dimension_argument,
         ] = &mut counts;
         let [states_pointer, outputs_pointer] = &mut output_pointers;
 
@@ -647,6 +650,7 @@ impl CudaKernels {
                 ptr::from_mut(state_slot_count_argument).cast(),
                 ptr::from_mut(query_key_head_count_argument).cast(),
                 ptr::from_mut(key_dimension_argument).cast(),
+                ptr::from_mut(value_dimension_argument).cast(),
                 ptr::from_mut(states_pointer).cast(),
                 ptr::from_mut(outputs_pointer).cast(),
             ],

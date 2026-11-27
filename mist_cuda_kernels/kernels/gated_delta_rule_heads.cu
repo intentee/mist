@@ -168,17 +168,22 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
     const mist::StateSlotCount state_slot_count,
     const mist::QueryKeyHeadCount query_key_head_count,
     const mist::KeyDimension key_dimension,
+    const mist::ValueDimension value_dimension,
     float* const states,
     __nv_bfloat16* const outputs)
 {
     __shared__ TokenGates chunk_gates[max_threads_per_block];
     __shared__ BufferedTokenKeysAndQueries token_buffers;
 
-    const std::uint32_t value_head_count = gridDim.y;
     const std::uint32_t parts_per_column = (key_dimension.value + column_part_rows - 1) / column_part_rows;
-    const ColumnPart column_part {threadIdx.x / parts_per_column, threadIdx.x % parts_per_column, parts_per_column};
-    const std::uint32_t value_dimension = blockDim.x / parts_per_column;
-    const std::uint32_t head = blockIdx.y;
+    const std::uint32_t block_column_count = blockDim.x / parts_per_column;
+    const std::uint32_t column_block_count = value_dimension.value / block_column_count;
+    const std::uint32_t value_head_count = gridDim.y / column_block_count;
+    const std::uint32_t head = blockIdx.y / column_block_count;
+    const ColumnPart column_part {
+        ((blockIdx.y % column_block_count) * block_column_count) + (threadIdx.x / parts_per_column),
+        threadIdx.x % parts_per_column,
+        parts_per_column};
     const std::uint32_t query_key_head = head / (value_head_count / query_key_head_count.value);
     const std::uint32_t first_token = sequence_token_starts.elements[blockIdx.x];
     const std::uint32_t sequence_token_count = sequence_token_counts.elements[blockIdx.x];
@@ -190,13 +195,13 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
     }
 
     float* const state = states + (((static_cast<std::uint64_t>(state_slot) * value_head_count) + head) *
-                                      key_dimension.value * value_dimension);
+                                      key_dimension.value * value_dimension.value);
     const mist::DecayRate decay_rate {exp(a_logs.elements[head])};
     const mist::DtBias dt_bias {dt_biases.elements[head]};
     ColumnPartState column_state;
 
     zero_padded_rows(token_buffers, key_dimension, column_part);
-    load_column_part(column_state, state, key_dimension, value_dimension, column_part);
+    load_column_part(column_state, state, key_dimension, value_dimension.value, column_part);
 
     for (std::uint32_t chunk_start = 0; chunk_start < sequence_token_count; chunk_start += blockDim.x) {
         const std::uint32_t chunk_token_count = min(sequence_token_count - chunk_start, blockDim.x);
@@ -229,17 +234,17 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
             const float output = advanced_column_part(
                 column_state,
                 chunk_gates[chunk_token],
-                __bfloat162float(values.elements[(head_index * value_dimension) + column_part.column]),
+                __bfloat162float(values.elements[(head_index * value_dimension.value) + column_part.column]),
                 token_buffers[buffer],
                 column_part);
 
             if (column_part.part == 0) {
-                outputs[(head_index * value_dimension) + column_part.column] = __float2bfloat16_rn(output);
+                outputs[(head_index * value_dimension.value) + column_part.column] = __float2bfloat16_rn(output);
             }
         }
 
         __syncthreads();
     }
 
-    store_column_part(column_state, state, key_dimension, value_dimension, column_part);
+    store_column_part(column_state, state, key_dimension, value_dimension.value, column_part);
 }

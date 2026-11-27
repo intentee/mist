@@ -1,6 +1,7 @@
 use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
+use crate::constants::DELTA_RULE_BLOCK_COLUMNS;
 use crate::constants::DELTA_RULE_COLUMN_PART_ROWS;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::MAX_THREADS_PER_BLOCK;
@@ -45,9 +46,17 @@ impl FixedLaunchShape {
         key_dimension: NonZeroU32,
         value_dimension: NonZeroU32,
     ) -> Self {
+        let block_column_count = if value_dimension.get() < DELTA_RULE_BLOCK_COLUMNS.get() {
+            value_dimension
+        } else {
+            DELTA_RULE_BLOCK_COLUMNS
+        };
+
         Self {
-            block_count_y: value_head_count.get(),
-            threads_per_block: value_dimension
+            block_count_y: value_head_count
+                .get()
+                .saturating_mul(value_dimension.get().div_ceil(block_column_count.get())),
+            threads_per_block: block_column_count
                 .get()
                 .saturating_mul(key_dimension.get().div_ceil(DELTA_RULE_COLUMN_PART_ROWS)),
             row_tiling: RowTiling::Unavailable,

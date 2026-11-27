@@ -121,12 +121,27 @@ pub enum CudaKernelsError {
     #[error("the primary context of the device cannot be made current")]
     ContextNotMadeCurrent(#[source] CudaDriverError),
     #[error(
-        "gated_delta_rule_heads needs {parts_per_column} threads for each of the {value_dimension} state columns, which pass the block limit of {max_threads_per_block} threads"
+        "gated_delta_rule_heads needs {parts_per_column} threads for each of the {block_column_count} state columns of a block, which pass the block limit of {max_threads_per_block} threads"
     )]
     GatedDeltaRuleHeadsColumnPartThreadsPastBlockLimit {
-        value_dimension: u32,
+        block_column_count: u32,
         parts_per_column: u32,
         max_threads_per_block: u32,
+    },
+    #[error(
+        "gated_delta_rule_heads runs {column_blocks_per_head} blocks of state columns for each of {value_head_count} value heads, past the grid's y-dimension limit of {max_grid_block_count_y}"
+    )]
+    GatedDeltaRuleHeadsColumnBlocksPastGridLimit {
+        value_head_count: u32,
+        column_blocks_per_head: u32,
+        max_grid_block_count_y: u32,
+    },
+    #[error(
+        "gated_delta_rule_heads runs blocks of {block_column_count} state columns, which do not divide the value dimension {value_dimension}"
+    )]
+    GatedDeltaRuleHeadsValueDimensionNotWholeColumnBlocks {
+        value_dimension: u32,
+        block_column_count: u32,
     },
     #[error(
         "gated_delta_rule_heads splits each state column into {parts_per_column} parts of at most {column_part_rows} rows, which do not divide a warp of {threads_per_warp} threads"
@@ -135,13 +150,6 @@ pub enum CudaKernelsError {
         parts_per_column: u32,
         column_part_rows: u32,
         threads_per_warp: u32,
-    },
-    #[error(
-        "gated_delta_rule_heads needs one block row per value head, but {value_head_count} heads pass the grid's y-dimension limit of {max_grid_block_count_y}"
-    )]
-    GatedDeltaRuleHeadsValueHeadCountPastGridLimit {
-        value_head_count: u32,
-        max_grid_block_count_y: u32,
     },
     #[error(
         "gated_delta_rule_heads shares each query-key head with a whole group of value heads, but {value_head_count} value heads do not divide among {query_key_head_count} query-key heads"

@@ -194,6 +194,10 @@ struct ValueCells {
     Element* elements;
 };
 
+struct ValueDimension {
+    std::uint32_t value;
+};
+
 template <typename Element>
 struct Values {
     Element* elements;

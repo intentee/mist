@@ -1,4 +1,5 @@
 use std::ffi::c_uint;
+use std::num::NonZeroU32;
 
 use crate::cuda_kernel::CudaKernel;
 use crate::gather_kernel::GatherKernel;
@@ -12,6 +13,7 @@ pub const MAX_THREADS_PER_BLOCK: c_uint = 1024;
 pub const THREADS_PER_WARP: c_uint = 32;
 pub const PROJECTION_ROWS_KERNEL_WARPS: c_uint = 8;
 pub const PROJECTION_ROWS_KERNEL_MAX_ROW_COUNT: c_uint = 4;
+pub const DELTA_RULE_BLOCK_COLUMNS: NonZeroU32 = NonZeroU32::MIN.saturating_add(31);
 pub const DELTA_RULE_COLUMN_PART_ROWS: c_uint =
     include!(concat!(env!("OUT_DIR"), "/delta_rule_column_part_rows.rs"));
 pub const PROJECTION_TILE: ProjectionTile =
