@@ -55,7 +55,7 @@ fn attend_heads_match_the_reference_within_their_rounding_bound() {
     let tile_count = max_key_count.div_ceil(head_dimension);
     let score_rounded_operation_count =
         head_dimension / threads_per_warp + butterfly_level_count + 2;
-    let exponential_rounded_operation_count = 6;
+    let exponential_rounded_operation_count = 5;
     let weight_exponent_rounded_operation_count =
         score_rounded_operation_count * max_absolute_score + 1 + tile_count * score_range_bound;
     let weight_rounded_operation_count =

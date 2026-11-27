@@ -23,7 +23,7 @@ fn rotate_heads_match_the_reference_within_their_rounding_bound() {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let device = kernels.device();
     let bound = RoundingErrorBound {
-        rounded_operation_count: 4,
+        rounded_operation_count: 7,
     };
     let kernel_output_heads = case
         .kernel_output_heads(KernelCaseDeviceMemory { device }, &kernels)

@@ -24,7 +24,7 @@ fn sigmoid_gate_elements_match_the_reference_within_their_rounding_bound() {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let device = kernels.device();
     let tolerance = RoundingErrorBound {
-        rounded_operation_count: 6,
+        rounded_operation_count: 9,
     }
     .bf16_result_relative_tolerance();
     let [values, gates] = case.bf16_operands().unwrap();

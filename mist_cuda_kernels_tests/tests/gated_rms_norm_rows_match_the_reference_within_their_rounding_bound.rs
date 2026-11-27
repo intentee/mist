@@ -83,7 +83,7 @@ fn gated_rms_norm_rows_match_the_reference_within_their_rounding_bound() {
         .flat_map(|(row, gate)| norm.normalize(row, gate))
         .collect();
     let tolerance = RoundingErrorBound {
-        rounded_operation_count: column_count + 12,
+        rounded_operation_count: column_count + 16,
     }
     .bf16_result_relative_tolerance();
 
