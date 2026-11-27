@@ -1,5 +1,7 @@
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
+use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RegionCopy {
     pub source: CudaDeviceRegion,
@@ -7,17 +9,22 @@ pub struct RegionCopy {
 }
 
 impl RegionCopy {
-    #[must_use]
-    pub fn pairing(sources: &[CudaDeviceRegion], destinations: &[CudaDeviceRegion]) -> Vec<Self> {
+    /// # Errors
+    ///
+    /// Returns the [`CudaMemoryLayoutError`] of a fragment whose remainder after a copy cannot be carved from it.
+    pub fn pairing(
+        sources: &[CudaDeviceRegion],
+        destinations: &[CudaDeviceRegion],
+    ) -> Result<Vec<Self>, CudaMemoryLayoutError> {
         let non_empty = |&CudaDeviceRegion { byte_count, .. }: &CudaDeviceRegion| byte_count > 0;
         let mut pending_sources = sources.iter().copied().filter(non_empty);
         let mut pending_destinations = destinations.iter().copied().filter(non_empty);
-        let mut source_remainder = pending_sources.next();
-        let mut destination_remainder = pending_destinations.next();
+        let mut source_remainder = pending_sources.next().map(Ok);
+        let mut destination_remainder = pending_destinations.next().map(Ok);
         let mut copies = Vec::new();
 
-        while let Some(source) = source_remainder
-            && let Some(destination) = destination_remainder
+        while let Some(Ok(source)) = source_remainder
+            && let Some(Ok(destination)) = destination_remainder
         {
             let byte_count = source.byte_count.min(destination.byte_count);
 
@@ -31,27 +38,30 @@ impl RegionCopy {
                     byte_count,
                 },
             });
-            source_remainder =
-                Self::remainder_after(source, byte_count).or_else(|| pending_sources.next());
+            source_remainder = Self::remainder_after(source, byte_count)
+                .or_else(|| pending_sources.next().map(Ok));
             destination_remainder = Self::remainder_after(destination, byte_count)
-                .or_else(|| pending_destinations.next());
+                .or_else(|| pending_destinations.next().map(Ok));
         }
 
-        copies
+        source_remainder
+            .transpose()
+            .and_then(|_source_left_uncopied| destination_remainder.transpose())
+            .map(|_destination_left_unfilled| copies)
     }
 
     fn remainder_after(
         region: CudaDeviceRegion,
         copied_byte_count: usize,
-    ) -> Option<CudaDeviceRegion> {
+    ) -> Option<Result<CudaDeviceRegion, CudaMemoryLayoutError>> {
         region
             .byte_count
             .checked_sub(copied_byte_count)
             .filter(|&remaining_byte_count| remaining_byte_count > 0)
-            .and_then(|remaining_byte_count| {
+            .map(|remaining_byte_count| {
                 region
                     .sub_region(copied_byte_count, remaining_byte_count)
-                    .ok()
+                    .map_err(CudaMemoryLayoutError::RegionCopyRemainderNotCarved)
             })
     }
 }
@@ -59,8 +69,10 @@ impl RegionCopy {
 #[cfg(test)]
 mod tests {
     use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+    use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 
     use super::RegionCopy;
+    use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
 
     const fn region(device_pointer: u64, byte_count: usize) -> CudaDeviceRegion {
         CudaDeviceRegion {
@@ -76,7 +88,7 @@ mod tests {
                 &[region(0, 3), region(10, 5)],
                 &[region(100, 4), region(200, 4)]
             ),
-            [
+            Ok(vec![
                 RegionCopy {
                     source: region(0, 3),
                     destination: region(100, 3)
@@ -89,7 +101,7 @@ mod tests {
                     source: region(11, 4),
                     destination: region(200, 4)
                 },
-            ]
+            ])
         );
     }
 
@@ -97,10 +109,23 @@ mod tests {
     fn copying_stops_when_the_destinations_are_full() {
         assert_eq!(
             RegionCopy::pairing(&[region(0, 8)], &[region(100, 0), region(200, 5)]),
-            [RegionCopy {
+            Ok(vec![RegionCopy {
                 source: region(0, 5),
                 destination: region(200, 5)
-            }]
+            }])
+        );
+    }
+
+    #[test]
+    fn remainder_past_the_device_address_space_is_rejected() {
+        assert_eq!(
+            RegionCopy::pairing(&[region(u64::MAX, 2)], &[region(0, 1), region(10, 1)]),
+            Err(CudaMemoryLayoutError::RegionCopyRemainderNotCarved(
+                CudaDeviceRegionError::SubRegionPastDeviceAddressSpace {
+                    device_pointer: u64::MAX,
+                    byte_offset: 1,
+                }
+            ))
         );
     }
 }

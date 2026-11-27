@@ -1,5 +1,7 @@
 use thiserror::Error;
 
+use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
+
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
 
 #[derive(Clone, Debug, Error, Eq, PartialEq)]
@@ -49,6 +51,8 @@ pub enum CudaMemoryLayoutError {
         output_width: u32,
         query_and_gate_width: u64,
     },
+    #[error("the remainder of a region copied in fragments cannot be carved from its region")]
+    RegionCopyRemainderNotCarved(#[source] CudaDeviceRegionError),
     #[error("a width of the decoder does not fit in 32 bits")]
     WidthOverflow,
 }

@@ -166,18 +166,20 @@ impl CudaBackend {
         destinations: &[CudaDeviceRegion],
     ) -> Result<(), CudaBackendError> {
         RegionCopy::pairing(sources, destinations)
-            .iter()
-            .try_for_each(
-                |RegionCopy {
-                     source,
-                     destination,
-                 }| {
-                    self.kernels
-                        .device()
-                        .copy_within_device(source, destination)
-                        .map_err(CudaBackendError::StateNotCopied)
-                },
-            )
+            .map_err(CudaBackendError::StateCopyNotPaired)
+            .and_then(|copies| {
+                copies.iter().try_for_each(
+                    |RegionCopy {
+                         source,
+                         destination,
+                     }| {
+                        self.kernels
+                            .device()
+                            .copy_within_device(source, destination)
+                            .map_err(CudaBackendError::StateNotCopied)
+                    },
+                )
+            })
     }
 
     fn downloaded(

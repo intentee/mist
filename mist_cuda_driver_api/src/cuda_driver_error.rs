@@ -4,28 +4,18 @@ use std::str::Utf8Error;
 
 use thiserror::Error;
 
+use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
+
 use crate::cuda_status::CudaStatus;
 
 #[derive(Debug, Error)]
 pub enum CudaDriverError {
     #[error("the compute capability of the device cannot be queried: CUDA status {}", .0.code)]
     ComputeCapabilityNotQueried(CudaStatus),
-    #[error(
-        "reading {byte_count} bytes at offset {byte_offset} goes past the device allocation of {allocation_byte_count} bytes"
-    )]
-    CopyFromDeviceOutsideAllocation {
-        byte_offset: usize,
-        byte_count: usize,
-        allocation_byte_count: usize,
-    },
-    #[error(
-        "writing {byte_count} bytes at offset {byte_offset} goes past the device allocation of {allocation_byte_count} bytes"
-    )]
-    CopyToDeviceOutsideAllocation {
-        byte_offset: usize,
-        byte_count: usize,
-        allocation_byte_count: usize,
-    },
+    #[error("the range of device memory to be read lies outside its region")]
+    CopyFromDeviceRangeOutsideRegion(#[source] CudaDeviceRegionError),
+    #[error("the range of device memory to be written lies outside its region")]
+    CopyToDeviceRangeOutsideRegion(#[source] CudaDeviceRegionError),
     #[error(
         "copying within the device needs regions of one size, not {source_byte_count} and {destination_byte_count} bytes"
     )]

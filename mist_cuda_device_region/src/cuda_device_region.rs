@@ -9,7 +9,7 @@ pub struct CudaDeviceRegion {
 impl CudaDeviceRegion {
     /// # Errors
     ///
-    /// Returns [`CudaDeviceRegionError::SubRegionOutsideRegion`] when the sub-region does not lie inside this region.
+    /// Returns the [`CudaDeviceRegionError`] of a sub-region that does not lie inside this region, whose offset does not fit a 64-bit device address, or that lies past the device address space.
     pub fn sub_region(
         &self,
         byte_offset: usize,
@@ -18,16 +18,25 @@ impl CudaDeviceRegion {
         byte_offset
             .checked_add(byte_count)
             .filter(|&byte_end| byte_end <= self.byte_count)
-            .and_then(|_| u64::try_from(byte_offset).ok())
-            .and_then(|device_offset| self.device_pointer.checked_add(device_offset))
-            .map(|device_pointer| Self {
-                device_pointer,
-                byte_count,
-            })
             .ok_or(CudaDeviceRegionError::SubRegionOutsideRegion {
                 byte_offset,
                 byte_count,
                 region_byte_count: self.byte_count,
+            })
+            .and_then(|_byte_end| {
+                u64::try_from(byte_offset).map_err(CudaDeviceRegionError::SubRegionOffsetExceedsU64)
+            })
+            .and_then(|device_offset| {
+                self.device_pointer.checked_add(device_offset).ok_or(
+                    CudaDeviceRegionError::SubRegionPastDeviceAddressSpace {
+                        device_pointer: self.device_pointer,
+                        byte_offset: device_offset,
+                    },
+                )
+            })
+            .map(|device_pointer| Self {
+                device_pointer,
+                byte_count,
             })
     }
 }
@@ -49,6 +58,21 @@ mod tests {
             Ok(CudaDeviceRegion {
                 device_pointer: 4100,
                 byte_count: 6
+            })
+        );
+    }
+
+    #[test]
+    fn sub_region_past_the_device_address_space_is_rejected() {
+        assert_eq!(
+            CudaDeviceRegion {
+                device_pointer: u64::MAX,
+                byte_count: 2,
+            }
+            .sub_region(1, 1),
+            Err(CudaDeviceRegionError::SubRegionPastDeviceAddressSpace {
+                device_pointer: u64::MAX,
+                byte_offset: 1,
             })
         );
     }

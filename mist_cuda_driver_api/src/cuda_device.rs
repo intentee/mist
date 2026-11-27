@@ -164,22 +164,28 @@ impl CudaDevice {
         byte_offset: usize,
         bytes: &mut [u8],
     ) -> Result<(), CudaDriverError> {
-        Self::device_address(region, byte_offset, bytes.len())
-            .ok_or(CudaDriverError::CopyFromDeviceOutsideAllocation {
-                byte_offset,
-                byte_count: bytes.len(),
-                allocation_byte_count: region.byte_count,
-            })
-            .and_then(|device_address| {
-                self.make_current().and_then(|()| {
-                    CudaStatus::result_of(
-                        unsafe {
-                            cu_memcpy_dtoh(bytes.as_mut_ptr().cast(), device_address, bytes.len())
-                        },
-                        CudaDriverError::DeviceMemoryNotRead,
-                    )
-                })
-            })
+        region
+            .sub_region(byte_offset, bytes.len())
+            .map_err(CudaDriverError::CopyFromDeviceRangeOutsideRegion)
+            .and_then(
+                |CudaDeviceRegion {
+                     device_pointer: device_address,
+                     ..
+                 }| {
+                    self.make_current().and_then(|()| {
+                        CudaStatus::result_of(
+                            unsafe {
+                                cu_memcpy_dtoh(
+                                    bytes.as_mut_ptr().cast(),
+                                    device_address,
+                                    bytes.len(),
+                                )
+                            },
+                            CudaDriverError::DeviceMemoryNotRead,
+                        )
+                    })
+                },
+            )
     }
 
     /// # Errors
@@ -191,22 +197,24 @@ impl CudaDevice {
         byte_offset: usize,
         bytes: &[u8],
     ) -> Result<(), CudaDriverError> {
-        Self::device_address(region, byte_offset, bytes.len())
-            .ok_or(CudaDriverError::CopyToDeviceOutsideAllocation {
-                byte_offset,
-                byte_count: bytes.len(),
-                allocation_byte_count: region.byte_count,
-            })
-            .and_then(|device_address| {
-                self.make_current().and_then(|()| {
-                    CudaStatus::result_of(
-                        unsafe {
-                            cu_memcpy_htod(device_address, bytes.as_ptr().cast(), bytes.len())
-                        },
-                        CudaDriverError::DeviceMemoryNotWritten,
-                    )
-                })
-            })
+        region
+            .sub_region(byte_offset, bytes.len())
+            .map_err(CudaDriverError::CopyToDeviceRangeOutsideRegion)
+            .and_then(
+                |CudaDeviceRegion {
+                     device_pointer: device_address,
+                     ..
+                 }| {
+                    self.make_current().and_then(|()| {
+                        CudaStatus::result_of(
+                            unsafe {
+                                cu_memcpy_htod(device_address, bytes.as_ptr().cast(), bytes.len())
+                            },
+                            CudaDriverError::DeviceMemoryNotWritten,
+                        )
+                    })
+                },
+            )
     }
 
     /// # Errors
@@ -325,21 +333,6 @@ impl CudaDevice {
             CudaDriverError::ComputeCapabilityNotQueried,
         )
         .map(|()| value)
-    }
-
-    fn device_address(
-        CudaDeviceRegion {
-            device_pointer,
-            byte_count: allocation_byte_count,
-        }: &CudaDeviceRegion,
-        byte_offset: usize,
-        byte_count: usize,
-    ) -> Option<u64> {
-        byte_offset
-            .checked_add(byte_count)
-            .filter(|&byte_end| byte_end <= *allocation_byte_count)
-            .and_then(|_| u64::try_from(byte_offset).ok())
-            .and_then(|device_offset| device_pointer.checked_add(device_offset))
     }
 
     fn driver_cuda_version() -> Result<CudaVersion, CudaDriverError> {
