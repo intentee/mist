@@ -5,9 +5,9 @@ pub mod cuda_backend;
 #[cfg(feature = "cuda")]
 pub mod cuda_backend_error;
 #[cfg(feature = "cuda")]
-mod cuda_forward_pass;
+mod cuda_forward_pass_builder;
 #[cfg(feature = "cuda")]
-mod cuda_launch_sequences;
+mod cuda_kernel_launches;
 #[cfg(feature = "cuda")]
 mod cuda_logit_projection;
 #[cfg(feature = "cuda")]

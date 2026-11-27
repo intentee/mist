@@ -21,7 +21,7 @@ pub struct GatedRmsNormRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> GatedRmsNormRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> GatedRmsNormRows {
+    pub fn resolve(self, counts: TCount::Values) -> GatedRmsNormRows {
         let Self {
             input_rows,
             gate_rows,

@@ -23,7 +23,7 @@ impl CountValues for ReadoutCounts {
         } = self;
 
         if token_count > token_capacity {
-            Err(CudaKernelsError::RoundTokensPastStepCapacity {
+            Err(CudaKernelsError::ReadoutTokensPastStepCapacity {
                 token_count,
                 token_capacity,
             })

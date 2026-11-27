@@ -3,7 +3,7 @@ pub mod add_elements;
 #[cfg(feature = "cuda")]
 pub mod attend_heads;
 #[cfg(feature = "cuda")]
-mod binary_elementwise_buffers;
+mod binary_elementwise_arguments;
 #[cfg(feature = "cuda")]
 mod buffer_requirement;
 #[cfg(feature = "cuda")]
@@ -43,13 +43,13 @@ pub mod kernel_buffer_argument;
 #[cfg(feature = "cuda")]
 pub mod kernel_launch;
 #[cfg(feature = "cuda")]
+pub mod kernel_launch_list;
+#[cfg(feature = "cuda")]
+pub mod kernel_launch_list_builder;
+#[cfg(feature = "cuda")]
 pub mod key_value_slots;
 #[cfg(feature = "cuda")]
 pub mod l2_normalize_rows;
-#[cfg(feature = "cuda")]
-pub mod launch_sequence;
-#[cfg(feature = "cuda")]
-pub mod launch_sequence_builder;
 #[cfg(feature = "cuda")]
 mod launch_shape;
 #[cfg(feature = "cuda")]
@@ -63,7 +63,7 @@ pub mod low_rank_updated_linear_rows;
 #[cfg(feature = "cuda")]
 mod projection_kernel;
 #[cfg(feature = "cuda")]
-pub mod readout_count;
+pub mod readout_count_expression;
 #[cfg(feature = "cuda")]
 pub mod readout_counts;
 #[cfg(feature = "cuda")]
@@ -71,7 +71,7 @@ pub mod rms_norm_rows;
 #[cfg(feature = "cuda")]
 pub mod rotate_heads;
 #[cfg(feature = "cuda")]
-pub mod round_count;
+pub mod round_count_expression;
 #[cfg(feature = "cuda")]
 pub mod round_counts;
 #[cfg(feature = "cuda")]

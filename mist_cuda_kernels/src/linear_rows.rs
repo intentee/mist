@@ -26,7 +26,7 @@ pub struct LinearRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> LinearRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> LinearRows {
+    pub fn resolve(self, counts: TCount::Values) -> LinearRows {
         let Self {
             input_rows,
             weight,

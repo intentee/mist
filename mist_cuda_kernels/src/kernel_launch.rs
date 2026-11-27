@@ -40,7 +40,7 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> KernelLaunch<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> KernelLaunch {
+    pub fn resolve(self, counts: TCount::Values) -> KernelLaunch {
         match self {
             Self::AddElements(arguments) => KernelLaunch::AddElements(arguments.resolve(counts)),
             Self::AttendHeads(arguments) => KernelLaunch::AttendHeads(arguments.resolve(counts)),

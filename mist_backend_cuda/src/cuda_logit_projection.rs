@@ -11,8 +11,8 @@ use crate::cuda_backend_error::CudaBackendError;
 
 #[derive(Clone, Copy, Debug)]
 pub enum CudaLogitProjection {
-    LaidOut(ChunkedLogitProjection),
-    NotLaidOut,
+    Enabled(ChunkedLogitProjection),
+    Disabled,
 }
 
 impl CudaLogitProjection {
@@ -45,9 +45,9 @@ impl CudaLogitProjection {
                     SafetensorsDtype::F32 => LogitWeightDtype::F32,
                 },
             )
-            .map(Self::LaidOut)
+            .map(Self::Enabled)
             .map_err(CudaBackendError::KernelLaunchInvalidAtStepCapacity),
-            CudaLogitRegions::NotLaidOut => Ok(Self::NotLaidOut),
+            CudaLogitRegions::NotLaidOut => Ok(Self::Disabled),
         }
     }
 }

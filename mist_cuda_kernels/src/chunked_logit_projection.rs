@@ -28,13 +28,18 @@ impl ChunkedLogitProjection {
         }
         .and_then(|()| {
             usize::try_from(projection.input_column_count.get())
-                .map_err(CudaKernelsError::LogitInputWidthExceedsUsize)
+                .map_err(CudaKernelsError::LogitInputColumnCountExceedsUsize)
         })
         .map(|input_column_count| Self {
             projection,
             logit_weight,
             input_row_byte_count: input_column_count.saturating_mul(size_of::<u16>()),
         })
+    }
+
+    #[must_use]
+    pub const fn chunk_logits(&self) -> CudaDeviceRegion {
+        self.projection.output_rows
     }
 
     /// # Errors
@@ -82,10 +87,5 @@ impl ChunkedLogitProjection {
                     LogitWeightDtype::F32 => kernels.launch_f32_weight_logit_rows(chunk),
                 }
             })
-    }
-
-    #[must_use]
-    pub const fn logits(&self) -> CudaDeviceRegion {
-        self.projection.output_rows
     }
 }

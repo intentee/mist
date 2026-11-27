@@ -14,7 +14,7 @@ pub struct StateSlotSequences<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> StateSlotSequences<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> StateSlotSequences {
+    pub fn resolve(self, counts: TCount::Values) -> StateSlotSequences {
         let Self {
             token_starts,
             token_counts,

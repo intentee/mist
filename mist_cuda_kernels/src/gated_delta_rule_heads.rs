@@ -25,7 +25,7 @@ pub struct GatedDeltaRuleHeads<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> GatedDeltaRuleHeads<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> GatedDeltaRuleHeads {
+    pub fn resolve(self, counts: TCount::Values) -> GatedDeltaRuleHeads {
         let Self {
             token_inputs,
             gate_parameters,

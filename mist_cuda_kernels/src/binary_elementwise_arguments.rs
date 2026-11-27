@@ -8,14 +8,14 @@ use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
 #[derive(Clone, Copy, Debug)]
-pub struct BinaryElementwiseBuffers {
+pub struct BinaryElementwiseArguments {
     pub first_input: CudaDeviceRegion,
     pub second_input: CudaDeviceRegion,
     pub element_count: NonZeroU32,
     pub output: CudaDeviceRegion,
 }
 
-impl BinaryElementwiseBuffers {
+impl BinaryElementwiseArguments {
     pub(crate) fn validate(
         &self,
         [first_input_argument, second_input_argument, output_argument]: [KernelBufferArgument; 3],

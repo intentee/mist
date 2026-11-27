@@ -16,7 +16,7 @@ pub struct DeltaRuleTokenInputs<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> DeltaRuleTokenInputs<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> DeltaRuleTokenInputs {
+    pub fn resolve(self, counts: TCount::Values) -> DeltaRuleTokenInputs {
         let Self {
             queries,
             keys,

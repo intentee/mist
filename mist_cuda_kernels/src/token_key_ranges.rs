@@ -14,7 +14,7 @@ pub struct TokenKeyRanges<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> TokenKeyRanges<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> TokenKeyRanges {
+    pub fn resolve(self, counts: TCount::Values) -> TokenKeyRanges {
         let Self {
             page_table,
             page_table_entry_count,

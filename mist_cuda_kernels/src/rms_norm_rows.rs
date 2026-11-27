@@ -20,7 +20,7 @@ pub struct RmsNormRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> RmsNormRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> RmsNormRows {
+    pub fn resolve(self, counts: TCount::Values) -> RmsNormRows {
         let Self {
             input_rows,
             scale,

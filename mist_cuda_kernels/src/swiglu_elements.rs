@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
-use crate::binary_elementwise_buffers::BinaryElementwiseBuffers;
+use crate::binary_elementwise_arguments::BinaryElementwiseArguments;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
@@ -17,7 +17,7 @@ pub struct SwigluElements<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> SwigluElements<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> SwigluElements {
+    pub fn resolve(self, counts: TCount::Values) -> SwigluElements {
         let Self {
             gate,
             up,
@@ -35,7 +35,7 @@ impl<TCount: CountExpression> SwigluElements<TCount> {
 }
 
 impl SwigluElements {
-    pub(crate) const fn binary_elementwise_buffers(&self) -> BinaryElementwiseBuffers {
+    pub(crate) const fn binary_elementwise_arguments(&self) -> BinaryElementwiseArguments {
         let &Self {
             gate,
             up,
@@ -43,7 +43,7 @@ impl SwigluElements {
             output,
         } = self;
 
-        BinaryElementwiseBuffers {
+        BinaryElementwiseArguments {
             first_input: gate,
             second_input: up,
             element_count,
@@ -52,7 +52,7 @@ impl SwigluElements {
     }
 
     pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
-        self.binary_elementwise_buffers().validate([
+        self.binary_elementwise_arguments().validate([
             KernelBufferArgument::SwigluElementsGate,
             KernelBufferArgument::SwigluElementsUp,
             KernelBufferArgument::SwigluElementsOutput,

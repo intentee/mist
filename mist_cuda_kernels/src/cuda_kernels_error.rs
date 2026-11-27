@@ -19,35 +19,42 @@ pub enum CudaKernelsError {
         row_count: NonZeroU32,
         chunk_row_capacity: NonZeroU32,
     },
-    #[error("the input width of the logits does not fit usize")]
-    LogitInputWidthExceedsUsize(#[source] TryFromIntError),
+    #[error("the input column count of the logits does not fit usize")]
+    LogitInputColumnCountExceedsUsize(#[source] TryFromIntError),
     #[error("the rows of a logit chunk do not fit usize")]
     LogitChunkRowCountExceedsUsize(#[source] TryFromIntError),
     #[error("a logit chunk reads rows outside its input rows")]
     LogitChunkOutsideInputRows(#[source] CudaDeviceRegionError),
     #[error(
-        "the round's {page_table_entry_count} page table entries pass the {page_table_entry_capacity} the launch sequence was validated at"
+        "the round's {page_table_entry_count} page table entries pass the {page_table_entry_capacity} the launch list was validated at"
     )]
     RoundPageTableEntriesPastStepCapacity {
         page_table_entry_count: NonZeroU32,
         page_table_entry_capacity: NonZeroU32,
     },
     #[error(
-        "the round's {readout_row_count} readout rows pass the {readout_row_capacity} the launch sequence was validated at"
+        "the round's {readout_row_count} readout rows pass the {readout_row_capacity} the launch list was validated at"
     )]
     ReadoutRowsPastStepCapacity {
         readout_row_count: NonZeroU32,
         readout_row_capacity: NonZeroU32,
     },
     #[error(
-        "the round's {sequence_count} sequences pass the {sequence_capacity} the launch sequence was validated at"
+        "the readout's {token_count} tokens pass the {token_capacity} the launch list was validated at"
+    )]
+    ReadoutTokensPastStepCapacity {
+        token_count: NonZeroU32,
+        token_capacity: NonZeroU32,
+    },
+    #[error(
+        "the round's {sequence_count} sequences pass the {sequence_capacity} the launch list was validated at"
     )]
     RoundSequencesPastStepCapacity {
         sequence_count: NonZeroU32,
         sequence_capacity: NonZeroU32,
     },
     #[error(
-        "the round's {token_count} tokens pass the {token_capacity} the launch sequence was validated at"
+        "the round's {token_count} tokens pass the {token_capacity} the launch list was validated at"
     )]
     RoundTokensPastStepCapacity {
         token_count: NonZeroU32,

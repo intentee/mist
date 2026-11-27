@@ -4,13 +4,13 @@ use crate::count_expression::CountExpression;
 use crate::readout_counts::ReadoutCounts;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ReadoutCount {
+pub enum ReadoutCountExpression {
     ReadoutRows,
     Tokens,
 }
 
-impl CountExpression for ReadoutCount {
-    type Counts = ReadoutCounts;
+impl CountExpression for ReadoutCountExpression {
+    type Values = ReadoutCounts;
 
     fn resolve(
         self,
