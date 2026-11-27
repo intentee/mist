@@ -42,6 +42,14 @@ mist_token_sampler = { workspace = true, optional = true }
 mist_vector_operations = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[[bin]]
+name = "cuda_kernel_compilation_database"
+path = "bin/cuda_kernel_compilation_database.rs"
+required-features = ["cuda"]
+
 [[test]]
 name = "mist_cuda_kernels_tests"
 path = "tests/main.rs"

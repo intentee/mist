@@ -1,15 +1,10 @@
-#include "pinned_cuda_toolkit.cuh"
-
 #include <cstdint>
 
 #include <cuda_bf16.h>
 
+#include "kernel_arguments.cuh"
 #include "linear_dot_row_tiles.cuh"
-
-union LowRankUpdateStaging {
-    mist::ProjectionTileStaging<__nv_bfloat16, __nv_bfloat16> base;
-    mist::ProjectionTileStaging<float, float> update;
-};
+#include "reductions.cuh"
 
 extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads)
     low_rank_updated_linear_row_tiles(
@@ -17,30 +12,36 @@ extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads)
     const __nv_bfloat16* const weight,
     const float* const low_rank_rows,
     const float* const up_weight,
-    const double scale,
-    const std::uint32_t input_column_count,
-    const std::uint32_t output_column_count,
-    const std::uint32_t rank,
-    const std::uint32_t row_count,
+    const mist::LowRankUpdateScale scale,
+    const mist::InputColumnCount input_column_count,
+    const mist::OutputColumnCount output_column_count,
+    const mist::LowRankUpdateRank rank,
+    const mist::RowCount row_count,
     __nv_bfloat16* const output_rows)
 {
-    __shared__ __align__(16) LowRankUpdateStaging staging;
-    const mist::ProjectionTile tile = mist::projection_tile(row_count, output_column_count);
+    __shared__ __align__(16) mist::ProjectionTileStaging<
+        __nv_bfloat16,
+        __nv_bfloat16,
+        mist::projection_tile_chunk_input_columns>
+        base_staging;
+    __shared__ __align__(16) mist::ProjectionTileStaging<float, float, mist::threads_per_warp>
+        update_staging;
+    const mist::ProjectionTile tile = mist::projection_tile(row_count.value, output_column_count.value);
     float bases[mist::projection_tile_rows][mist::projection_tile_columns_per_warp];
     float updates[mist::projection_tile_rows][mist::projection_tile_columns_per_warp];
 
     mist::accumulate_projection_tile(
-        input_rows, weight, input_column_count, tile, staging.base, bases);
+        input_rows, weight, input_column_count.value, tile, base_staging, bases);
     mist::accumulate_projection_tile(
-        low_rank_rows, up_weight, rank, tile, staging.update, updates);
+        low_rank_rows, up_weight, rank.value, tile, update_staging, updates);
     mist::store_projection_tile(
         tile,
-        output_column_count,
+        output_column_count.value,
         [&](const std::uint64_t output_index,
             const std::uint32_t tile_row,
             const std::uint32_t warp_column,
             const std::uint32_t) {
             output_rows[output_index] = __float2bfloat16_rn(__fmaf_rn(
-                __double2float_rn(scale), updates[tile_row][warp_column], bases[tile_row][warp_column]));
+                __double2float_rn(scale.value), updates[tile_row][warp_column], bases[tile_row][warp_column]));
         });
 }

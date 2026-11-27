@@ -1,16 +1,16 @@
-#include "pinned_cuda_toolkit.cuh"
-
-#include <cstdint>
-
+#include "kernel_arguments.cuh"
 #include "layer_norm_row.cuh"
+#include "reductions.cuh"
 
 extern "C" __global__ void f32_layer_norm_rows(
     const float* const input_rows,
     const float* const weight,
     const float* const bias,
-    const double epsilon,
-    const std::uint32_t column_count,
+    const mist::Epsilon epsilon,
+    const mist::ColumnCount column_count,
     float* const output_rows)
 {
-    mist::layer_norm_row(input_rows, weight, bias, epsilon, column_count, output_rows);
+    __shared__ mist::BlockSumScratch<double> warp_sums;
+
+    mist::layer_norm_row(input_rows, weight, bias, epsilon, column_count, output_rows, warp_sums);
 }

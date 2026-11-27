@@ -1,5 +1,3 @@
-#include "pinned_cuda_toolkit.cuh"
-
 #include <cstdint>
 
 #include <cuda_bf16.h>
@@ -13,7 +11,7 @@ extern "C" __global__ void rms_norm_rows(
     const std::uint32_t column_count,
     __nv_bfloat16* const output_rows)
 {
-    __shared__ float warp_sums[mist::threads_per_warp + 1];
+    __shared__ mist::BlockSumScratch<float> warp_sums;
 
     const std::uint64_t row_offset = static_cast<std::uint64_t>(blockIdx.x) * column_count;
     float sum_of_squares = 0.0F;

@@ -1,0 +1,31 @@
+use std::path::Path;
+
+use serde_json::Value;
+
+use mist_cuda_kernels::cuda_kernel::CudaKernel;
+
+#[test]
+fn kernel_compilation_database_lists_every_kernel_source_once() {
+    let mut compiled_sources: Vec<String> =
+        serde_json::from_str::<Vec<Value>>(CudaKernel::clang_compilation_database())
+            .unwrap()
+            .iter()
+            .map(|command| {
+                Path::new(command.get("file").unwrap().as_str().unwrap())
+                    .file_name()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+    let mut kernel_sources: Vec<String> = CudaKernel::all()
+        .iter()
+        .map(|kernel| format!("{}.cu", kernel.function_name().to_str().unwrap()))
+        .collect();
+
+    compiled_sources.sort();
+    kernel_sources.sort();
+
+    assert_eq!(compiled_sources, kernel_sources);
+}

@@ -1,9 +1,11 @@
-#pragma once
+#ifndef MIST_LAYER_NORM_ROW_CUH
+#define MIST_LAYER_NORM_ROW_CUH
 
 #include <cstdint>
 
 #include <cuda_bf16.h>
 
+#include "kernel_arguments.cuh"
 #include "reductions.cuh"
 
 namespace mist {
@@ -23,33 +25,33 @@ __device__ inline void layer_norm_row(
     const Input* const input_rows,
     const float* const weight,
     const float* const bias,
-    const double epsilon,
-    const std::uint32_t column_count,
-    float* const output_rows)
+    const Epsilon epsilon,
+    const ColumnCount column_count,
+    float* const output_rows,
+    BlockSumScratch<double>& warp_sums)
 {
-    __shared__ double warp_sums[threads_per_warp + 1];
 
-    const std::uint64_t row_offset = static_cast<std::uint64_t>(blockIdx.x) * column_count;
-    const double width = static_cast<double>(column_count);
+    const std::uint64_t row_offset = static_cast<std::uint64_t>(blockIdx.x) * column_count.value;
+    const auto width = static_cast<double>(column_count.value);
     double sum = 0.0;
 
-    for (std::uint32_t column = threadIdx.x; column < column_count; column += blockDim.x) {
+    for (std::uint32_t column = threadIdx.x; column < column_count.value; column += blockDim.x) {
         sum = __dadd_rn(sum, widened_to_double(input_rows[row_offset + column]));
     }
 
     const double mean = __ddiv_rn(block_sum(sum, warp_sums), width);
     double sum_of_squares = 0.0;
 
-    for (std::uint32_t column = threadIdx.x; column < column_count; column += blockDim.x) {
+    for (std::uint32_t column = threadIdx.x; column < column_count.value; column += blockDim.x) {
         const double centered = __dsub_rn(widened_to_double(input_rows[row_offset + column]), mean);
 
         sum_of_squares = __dadd_rn(sum_of_squares, __dmul_rn(centered, centered));
     }
 
     const double inverse_deviation = __drcp_rn(
-        __dsqrt_rn(__dadd_rn(__ddiv_rn(block_sum(sum_of_squares, warp_sums), width), epsilon)));
+        __dsqrt_rn(__dadd_rn(__ddiv_rn(block_sum(sum_of_squares, warp_sums), width), epsilon.value)));
 
-    for (std::uint32_t column = threadIdx.x; column < column_count; column += blockDim.x) {
+    for (std::uint32_t column = threadIdx.x; column < column_count.value; column += blockDim.x) {
         const double centered = __dsub_rn(widened_to_double(input_rows[row_offset + column]), mean);
 
         output_rows[row_offset + column] = __double2float_rn(__fma_rn(
@@ -60,3 +62,5 @@ __device__ inline void layer_norm_row(
 }
 
 }
+
+#endif

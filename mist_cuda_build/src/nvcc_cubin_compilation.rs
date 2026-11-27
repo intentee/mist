@@ -1,10 +1,14 @@
+use std::iter;
 use std::path::PathBuf;
 use std::process::Command;
 
+use crate::clang_compile_command::ClangCompileCommand;
+use crate::clang_version::ClangVersion;
 use crate::cuda_build_error::CudaBuildError;
+use crate::cuda_cpp_standard::CudaCppStandard;
 use crate::cuda_gpu_architecture::CudaGpuArchitecture;
 use crate::cuda_toolkit::CudaToolkit;
-use crate::nvcc_macro_definition::NvccMacroDefinition;
+use crate::macro_definition::MacroDefinition;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NvccCubinCompilation {
@@ -12,10 +16,62 @@ pub struct NvccCubinCompilation {
     pub cubin_path: PathBuf,
     pub gpu_architecture: CudaGpuArchitecture,
     pub cuda_toolkit: CudaToolkit,
-    pub macro_definitions: Vec<NvccMacroDefinition>,
+    pub cpp_standard: CudaCppStandard,
+    pub pre_include_header_path: PathBuf,
+    pub macro_definitions: Vec<MacroDefinition>,
 }
 
 impl NvccCubinCompilation {
+    #[must_use]
+    pub fn clang_compile_command(
+        &self,
+        directory: PathBuf,
+        clang_version: ClangVersion,
+    ) -> ClangCompileCommand {
+        let file = directory.join(&self.source_path);
+
+        ClangCompileCommand {
+            arguments: [
+                "clang++".to_owned(),
+                "-x".to_owned(),
+                "cuda".to_owned(),
+                format!("--cuda-gpu-arch={}", self.gpu_architecture.nvcc_name()),
+                "-nocudalib".to_owned(),
+                "--no-cuda-version-check".to_owned(),
+                format!("-std={}", self.cpp_standard.name()),
+                "-include".to_owned(),
+                directory
+                    .join(&self.pre_include_header_path)
+                    .display()
+                    .to_string(),
+            ]
+            .into_iter()
+            .chain(self.macro_arguments())
+            .chain(
+                [
+                    MacroDefinition {
+                        name: "MIST_CLANG_MAJOR".to_owned(),
+                        value: i64::from(clang_version.major_version()),
+                    },
+                    MacroDefinition {
+                        name: "MIST_CLANG_MINOR".to_owned(),
+                        value: i64::from(clang_version.minor_version()),
+                    },
+                    MacroDefinition {
+                        name: "MIST_CLANG_PATCHLEVEL".to_owned(),
+                        value: i64::from(clang_version.patch_version()),
+                    },
+                ]
+                .iter()
+                .map(MacroDefinition::definition_argument),
+            )
+            .chain([file.display().to_string()])
+            .collect(),
+            directory,
+            file,
+        }
+    }
+
     /// # Errors
     ///
     /// Returns the [`CudaBuildError`] of an nvcc that cannot be run or that rejects the source, warnings included, which a source asserting the pinned toolkit does when nvcc is another toolkit.
@@ -28,19 +84,10 @@ impl NvccCubinCompilation {
                 "--gpu-architecture={}",
                 self.gpu_architecture.nvcc_name()
             ))
-            .arg(format!(
-                "--define-macro=MIST_CUDA_TOOLKIT_MAJOR={}",
-                self.cuda_toolkit.major_version()
-            ))
-            .arg(format!(
-                "--define-macro=MIST_CUDA_TOOLKIT_MINOR={}",
-                self.cuda_toolkit.minor_version()
-            ))
-            .args(
-                self.macro_definitions
-                    .iter()
-                    .map(NvccMacroDefinition::nvcc_argument),
-            )
+            .arg(format!("--std={}", self.cpp_standard.name()))
+            .arg("--pre-include")
+            .arg(&self.pre_include_header_path)
+            .args(self.macro_arguments())
             .args(["--Werror", "all-warnings", "--output-file"])
             .arg(&self.cubin_path)
             .arg(&self.source_path)
@@ -55,5 +102,15 @@ impl NvccCubinCompilation {
                         status,
                     })
             })
+    }
+
+    fn macro_arguments(&self) -> Vec<String> {
+        iter::once(MacroDefinition {
+            name: "MIST_CUDART_VERSION".to_owned(),
+            value: i64::from(self.cuda_toolkit.cudart_version()),
+        })
+        .chain(self.macro_definitions.iter().cloned())
+        .map(|macro_definition| macro_definition.definition_argument())
+        .collect()
     }
 }

@@ -1,12 +1,13 @@
-#include "pinned_cuda_toolkit.cuh"
-
+#include <cmath>
 #include <cstdint>
+#include <limits>
 
 #include "reductions.cuh"
 
 namespace {
 
 constexpr std::uint32_t highest_logit_word_count = 5;
+constexpr std::uint32_t token_ids_per_bitmask_word = std::numeric_limits<std::uint32_t>::digits;
 
 struct RowRanking {
     std::uint32_t has_non_finite_logit;
@@ -42,7 +43,7 @@ __device__ RowRanking combined_ranking(const RowRanking left, const RowRanking r
     return combined;
 }
 
-__device__ RowRanking lane_ranking(const RowRanking ranking, const unsigned int lane_offset)
+__device__ RowRanking lane_ranking(const RowRanking ranking, const int lane_offset)
 {
     return RowRanking {
         __shfl_xor_sync(mist::full_warp_mask, ranking.has_non_finite_logit, lane_offset),
@@ -55,7 +56,7 @@ __device__ RowRanking lane_ranking(const RowRanking ranking, const unsigned int 
 
 __device__ RowRanking warp_ranking(RowRanking ranking)
 {
-    for (unsigned int lane_offset = mist::threads_per_warp / 2; lane_offset > 0; lane_offset /= 2) {
+    for (int lane_offset = mist::first_butterfly_lane_mask; lane_offset > 0; lane_offset /= 2) {
         ranking = combined_ranking(ranking, lane_ranking(ranking, lane_offset));
     }
 
@@ -72,7 +73,7 @@ extern "C" __global__ void highest_vocabulary_logit_rows(
 {
     __shared__ RowRanking warp_rankings[mist::threads_per_warp];
 
-    const float* const logit_row = logit_rows + static_cast<std::uint64_t>(blockIdx.x) * logit_row_width;
+    const float* const logit_row = logit_rows + (static_cast<std::uint64_t>(blockIdx.x) * logit_row_width);
     const unsigned int lane = threadIdx.x % mist::threads_per_warp;
     const unsigned int warp = threadIdx.x / mist::threads_per_warp;
     RowRanking ranking = unranked_row();
@@ -85,7 +86,7 @@ extern "C" __global__ void highest_vocabulary_logit_rows(
                 ranking.has_non_finite_logit = 1;
                 ranking.non_finite_token_id = token_id;
             }
-        } else if (((vocabulary_token_bits[token_id / 32] >> (token_id % 32)) & 1U) != 0 &&
+        } else if (((vocabulary_token_bits[token_id / token_ids_per_bitmask_word] >> (token_id % token_ids_per_bitmask_word)) & 1U) != 0 &&
                    (ranking.has_vocabulary_logit == 0 || logit > ranking.logit)) {
             ranking.has_vocabulary_logit = 1;
             ranking.token_id = token_id;
@@ -106,7 +107,7 @@ extern "C" __global__ void highest_vocabulary_logit_rows(
             lane < blockDim.x / mist::threads_per_warp ? warp_rankings[lane] : unranked_row());
 
         if (lane == 0) {
-            std::uint32_t* const highest_logit = highest_logits + static_cast<std::uint64_t>(blockIdx.x) * highest_logit_word_count;
+            std::uint32_t* const highest_logit = highest_logits + (static_cast<std::uint64_t>(blockIdx.x) * highest_logit_word_count);
 
             highest_logit[0] = ranking.has_non_finite_logit;
             highest_logit[1] = ranking.non_finite_token_id;

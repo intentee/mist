@@ -1,21 +1,20 @@
-#include "pinned_cuda_toolkit.cuh"
-
 #include <cstdint>
 
 #include <cuda_bf16.h>
 
+#include "kernel_arguments.cuh"
 #include "activations.cuh"
 #include "reductions.cuh"
 
 extern "C" __global__ void gated_rms_norm_rows(
     const __nv_bfloat16* const input_rows,
-    const __nv_bfloat16* const gate_rows,
+    const mist::GateRows<const __nv_bfloat16> gate_rows,
     const float* const scale,
     const double epsilon,
     const std::uint32_t column_count,
     __nv_bfloat16* const output_rows)
 {
-    __shared__ float warp_sums[mist::threads_per_warp + 1];
+    __shared__ mist::BlockSumScratch<float> warp_sums;
 
     const std::uint64_t row_offset = static_cast<std::uint64_t>(blockIdx.x) * column_count;
     float sum_of_squares = 0.0F;
@@ -34,7 +33,7 @@ extern "C" __global__ void gated_rms_norm_rows(
 
     for (std::uint32_t column = threadIdx.x; column < column_count; column += blockDim.x) {
         const float value = __bfloat162float(input_rows[row_offset + column]);
-        const float gate = __bfloat162float(gate_rows[row_offset + column]);
+        const float gate = __bfloat162float(gate_rows.elements[row_offset + column]);
 
         output_rows[row_offset + column] = __float2bfloat16_rn(__fmul_rn(
             __fmul_rn(__fmul_rn(value, inverse_root_mean_square), scale[column]),

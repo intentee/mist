@@ -15,6 +15,15 @@ pub enum KernelBuildScriptError {
     #[error("the projection tile of the row-tile kernels cannot be written for the library")]
     ProjectionTileNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
+    #[error("the directory of the kernels package cannot be read")]
+    PackageDirectoryNotKnown(#[source] std::io::Error),
+    #[cfg(target_os = "linux")]
+    #[error("the clang compile commands of the kernels cannot be serialized")]
+    CompileCommandsNotSerialized(#[source] serde_json::Error),
+    #[cfg(target_os = "linux")]
+    #[error("the clang compile commands of the kernels cannot be written")]
+    CompileCommandsNotWritten(#[source] std::io::Error),
+    #[cfg(target_os = "linux")]
     #[error("cargo did not set OUT_DIR for the build script")]
     OutDirNotSet,
 }

@@ -2037,6 +2037,7 @@ dependencies = [
 name = "mist_cuda_build"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "thiserror",
 ]
 
@@ -2065,6 +2066,7 @@ dependencies = [
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_highest_vocabulary_logit_row",
+ "serde_json",
  "thiserror",
 ]
 
@@ -2083,6 +2085,7 @@ dependencies = [
  "mist_rotary_inverse_frequencies",
  "mist_token_sampler",
  "mist_vector_operations",
+ "serde_json",
  "thiserror",
 ]
 

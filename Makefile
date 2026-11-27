@@ -31,6 +31,14 @@ coverage.cuda:
 	cargo llvm-cov report --include-build-script
 	$(HEISENBERG) coverage-check --configuration cuda $(HEISENBERG_WORKSPACE_ARGUMENTS) --coverage-export "$(CURDIR)/target/llvm-cov-cuda.json"
 
+target/cuda_lint/compile_commands.json: $(wildcard mist_cuda_kernels/kernels/*) $(wildcard mist_cuda_kernels/build/*.rs) $(wildcard mist_cuda_build/src/*.rs)
+	mkdir -p target/cuda_lint
+	cargo run --quiet --package mist_cuda_kernels_tests --bin cuda_kernel_compilation_database --features cuda > $@
+
+.PHONY: lint.cuda
+lint.cuda: target/cuda_lint/compile_commands.json
+	clang-tidy -p target/cuda_lint --extra-arg=--cuda-path=$(CUDA_PATH) $(wildcard mist_cuda_kernels/kernels/*.cu)
+
 .PHONY: fetch
 fetch:
 	cargo fetch

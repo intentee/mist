@@ -1,64 +1,65 @@
-#include "pinned_cuda_toolkit.cuh"
-
+#include <cmath>
 #include <cstdint>
 
 #include <cuda_bf16.h>
 
+#include "kernel_arguments.cuh"
+
 extern "C" __global__ void causal_convolve_channels(
     const __nv_bfloat16* const inputs,
     const double* const channel_kernels,
-    const std::uint32_t* const sequence_token_starts,
-    const std::uint32_t* const sequence_token_counts,
-    const std::uint32_t* const sequence_state_slots,
-    const std::uint32_t token_count,
-    const std::uint32_t state_slot_count,
-    const std::uint32_t channel_count,
-    const std::uint32_t kernel_size,
+    const mist::SequenceTokenStarts<const std::uint32_t> sequence_token_starts,
+    const mist::SequenceTokenCounts<const std::uint32_t> sequence_token_counts,
+    const mist::SequenceStateSlots<const std::uint32_t> sequence_state_slots,
+    const mist::TokenCount token_count,
+    const mist::StateSlotCount state_slot_count,
+    const mist::ChannelCount channel_count,
+    const mist::ConvolutionKernelSize kernel_size,
     float* const states,
     __nv_bfloat16* const outputs)
 {
-    const std::uint32_t channel = blockIdx.y * blockDim.x + threadIdx.x;
+    const std::uint32_t channel = (blockIdx.y * blockDim.x) + threadIdx.x;
 
-    if (channel >= channel_count) {
+    if (channel >= channel_count.value) {
         return;
     }
 
-    const std::uint32_t first_token = sequence_token_starts[blockIdx.x];
-    const std::uint32_t sequence_token_count = sequence_token_counts[blockIdx.x];
-    const std::uint32_t state_slot = sequence_state_slots[blockIdx.x];
+    const std::uint32_t first_token = sequence_token_starts.elements[blockIdx.x];
+    const std::uint32_t sequence_token_count = sequence_token_counts.elements[blockIdx.x];
+    const std::uint32_t state_slot = sequence_state_slots.elements[blockIdx.x];
 
-    if (state_slot >= state_slot_count || first_token > token_count ||
-        sequence_token_count > token_count - first_token) {
+    if (state_slot >= state_slot_count.value || first_token > token_count.value ||
+        sequence_token_count > token_count.value - first_token) {
         __trap();
     }
 
-    const std::int64_t history_length = static_cast<std::int64_t>(kernel_size) - 1;
+    const std::int64_t history_length = static_cast<std::int64_t>(kernel_size.value) - 1;
     float* const state =
-        states + static_cast<std::uint64_t>(state_slot) * static_cast<std::uint64_t>(history_length) *
-                     channel_count;
+        states + (static_cast<std::uint64_t>(state_slot) * static_cast<std::uint64_t>(history_length) *
+                     channel_count.value);
 
     for (std::uint32_t offset = 0; offset < sequence_token_count; ++offset) {
         double sum = 0.0;
 
-        for (std::uint32_t tap = 0; tap < kernel_size; ++tap) {
+        for (std::uint32_t tap = 0; tap < kernel_size.value; ++tap) {
             const std::int64_t relative =
                 static_cast<std::int64_t>(offset) + static_cast<std::int64_t>(tap) - history_length;
             const double input =
                 relative >= 0
                     ? static_cast<double>(__bfloat162float(
-                          inputs[(static_cast<std::uint64_t>(first_token) +
+                          inputs[((static_cast<std::uint64_t>(first_token) +
                                   static_cast<std::uint64_t>(relative)) *
-                                     channel_count +
+                                     channel_count.value) +
                                  channel]))
                     : static_cast<double>(
-                          state[static_cast<std::uint64_t>(history_length + relative) * channel_count +
+                          state[(static_cast<std::uint64_t>(history_length + relative) * channel_count.value) +
                                 channel]);
 
             sum = __fma_rn(
-                channel_kernels[static_cast<std::uint64_t>(channel) * kernel_size + tap], input, sum);
+                channel_kernels[(static_cast<std::uint64_t>(channel) * kernel_size.value) + tap], input, sum);
         }
 
-        outputs[(static_cast<std::uint64_t>(first_token) + offset) * channel_count + channel] =
+        outputs[((static_cast<std::uint64_t>(first_token) + offset) * channel_count.value) + channel] =
             __double2bfloat16(__dmul_rn(sum, __ddiv_rn(1.0, __dadd_rn(1.0, exp(-sum)))));
     }
 
@@ -66,13 +67,13 @@ extern "C" __global__ void causal_convolve_channels(
         const std::int64_t relative =
             static_cast<std::int64_t>(sequence_token_count) - history_length + row;
 
-        state[static_cast<std::uint64_t>(row) * channel_count + channel] =
+        state[(static_cast<std::uint64_t>(row) * channel_count.value) + channel] =
             relative >= 0
                 ? __bfloat162float(
-                      inputs[(static_cast<std::uint64_t>(first_token) +
+                      inputs[((static_cast<std::uint64_t>(first_token) +
                               static_cast<std::uint64_t>(relative)) *
-                                 channel_count +
+                                 channel_count.value) +
                              channel])
-                : state[static_cast<std::uint64_t>(row + sequence_token_count) * channel_count + channel];
+                : state[(static_cast<std::uint64_t>(row + sequence_token_count) * channel_count.value) + channel];
     }
 }

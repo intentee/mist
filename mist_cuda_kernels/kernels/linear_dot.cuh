@@ -1,4 +1,5 @@
-#pragma once
+#ifndef MIST_LINEAR_DOT_CUH
+#define MIST_LINEAR_DOT_CUH
 
 #include <cstdint>
 
@@ -20,7 +21,7 @@ __device__ inline float widened(const float value)
 
 __device__ inline std::uint32_t warp_output_column()
 {
-    return blockIdx.y * (blockDim.x / threads_per_warp) + threadIdx.x / threads_per_warp;
+    return (blockIdx.y * (blockDim.x / threads_per_warp)) + (threadIdx.x / threads_per_warp);
 }
 
 __device__ inline bool first_lane_of_warp()
@@ -49,3 +50,5 @@ __device__ inline float linear_dot(
 }
 
 }
+
+#endif

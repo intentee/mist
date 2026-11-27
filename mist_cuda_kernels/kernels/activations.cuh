@@ -1,4 +1,5 @@
-#pragma once
+#ifndef MIST_ACTIVATIONS_CUH
+#define MIST_ACTIVATIONS_CUH
 
 namespace mist {
 
@@ -11,3 +12,5 @@ __device__ inline float sigmoid(const float value)
 }
 
 }
+
+#endif

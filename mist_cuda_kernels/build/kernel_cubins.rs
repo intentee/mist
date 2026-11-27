@@ -3,10 +3,13 @@ use std::path::PathBuf;
 
 use std::fs;
 
+use mist_cuda_build::clang_compile_command::ClangCompileCommand;
+use mist_cuda_build::clang_version::ClangVersion;
+use mist_cuda_build::cuda_cpp_standard::CudaCppStandard;
 use mist_cuda_build::cuda_gpu_architecture::CudaGpuArchitecture;
 use mist_cuda_build::cuda_toolkit::CudaToolkit;
+use mist_cuda_build::macro_definition::MacroDefinition;
 use mist_cuda_build::nvcc_cubin_compilation::NvccCubinCompilation;
-use mist_cuda_build::nvcc_macro_definition::NvccMacroDefinition;
 
 use crate::kernel_build_script_error::KernelBuildScriptError;
 
@@ -60,20 +63,44 @@ impl KernelCubins {
 
     pub fn compile(&self) -> Result<(), KernelBuildScriptError> {
         let cuda_toolkit = CudaToolkit::Cuda13_2;
-
-        KERNEL_NAMES
+        let compilations: Vec<NvccCubinCompilation> = KERNEL_NAMES
             .into_iter()
-            .try_for_each(|kernel_name| {
-                NvccCubinCompilation {
-                    source_path: PathBuf::from("kernels").join(format!("{kernel_name}.cu")),
-                    cubin_path: self.out_dir.join(format!("{kernel_name}.cubin")),
-                    gpu_architecture: CudaGpuArchitecture::Sm120,
-                    cuda_toolkit,
-                    macro_definitions: Self::projection_tile_macro_definitions(),
-                }
-                .compile()
+            .map(|kernel_name| NvccCubinCompilation {
+                source_path: PathBuf::from("kernels").join(format!("{kernel_name}.cu")),
+                cubin_path: self.out_dir.join(format!("{kernel_name}.cubin")),
+                gpu_architecture: CudaGpuArchitecture::Sm120,
+                cuda_toolkit,
+                cpp_standard: CudaCppStandard::Cpp17,
+                pre_include_header_path: PathBuf::from("kernels").join("pinned_toolchain.cuh"),
+                macro_definitions: Self::projection_tile_macro_definitions(),
             })
+            .collect();
+
+        compilations
+            .iter()
+            .try_for_each(NvccCubinCompilation::compile)
             .map_err(KernelBuildScriptError::KernelNotCompiled)
+            .and_then(|()| {
+                env::current_dir().map_err(KernelBuildScriptError::PackageDirectoryNotKnown)
+            })
+            .and_then(|package_directory| {
+                serde_json::to_vec_pretty(
+                    &compilations
+                        .iter()
+                        .map(|compilation| {
+                            compilation.clang_compile_command(
+                                package_directory.clone(),
+                                ClangVersion::Clang22_1_8,
+                            )
+                        })
+                        .collect::<Vec<ClangCompileCommand>>(),
+                )
+                .map_err(KernelBuildScriptError::CompileCommandsNotSerialized)
+            })
+            .and_then(|compile_commands| {
+                fs::write(self.out_dir.join("compile_commands.json"), compile_commands)
+                    .map_err(KernelBuildScriptError::CompileCommandsNotWritten)
+            })
             .and_then(|()| {
                 fs::write(
                     self.out_dir.join("kernels_cuda_toolkit_version.rs"),
@@ -96,27 +123,27 @@ impl KernelCubins {
             })
     }
 
-    fn projection_tile_macro_definitions() -> Vec<NvccMacroDefinition> {
+    fn projection_tile_macro_definitions() -> Vec<MacroDefinition> {
         vec![
-            NvccMacroDefinition {
+            MacroDefinition {
                 name: "MIST_PROJECTION_TILE_ROWS".to_owned(),
-                value: PROJECTION_TILE_ROWS,
+                value: i64::from(PROJECTION_TILE_ROWS),
             },
-            NvccMacroDefinition {
+            MacroDefinition {
                 name: "MIST_PROJECTION_TILE_WARPS".to_owned(),
-                value: PROJECTION_TILE_WARPS,
+                value: i64::from(PROJECTION_TILE_WARPS),
             },
-            NvccMacroDefinition {
+            MacroDefinition {
                 name: "MIST_PROJECTION_TILE_COLUMNS_PER_WARP".to_owned(),
-                value: PROJECTION_TILE_COLUMNS_PER_WARP,
+                value: i64::from(PROJECTION_TILE_COLUMNS_PER_WARP),
             },
-            NvccMacroDefinition {
+            MacroDefinition {
                 name: "MIST_PROJECTION_TILE_CHUNK_INPUT_COLUMNS".to_owned(),
-                value: PROJECTION_TILE_CHUNK_INPUT_COLUMNS,
+                value: i64::from(PROJECTION_TILE_CHUNK_INPUT_COLUMNS),
             },
-            NvccMacroDefinition {
+            MacroDefinition {
                 name: "MIST_PROJECTION_TILE_VECTOR_LOAD_BYTES".to_owned(),
-                value: PROJECTION_TILE_VECTOR_LOAD_BYTES,
+                value: i64::from(PROJECTION_TILE_VECTOR_LOAD_BYTES),
             },
         ]
     }

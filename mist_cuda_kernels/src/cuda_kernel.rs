@@ -64,6 +64,11 @@ impl CudaKernel {
     }
 
     #[must_use]
+    pub const fn clang_compilation_database() -> &'static str {
+        include_str!(concat!(env!("OUT_DIR"), "/compile_commands.json"))
+    }
+
+    #[must_use]
     pub const fn cubin(self) -> &'static [u8] {
         match self {
             Self::AddElements => include_bytes!(concat!(env!("OUT_DIR"), "/add_elements.cubin")),
