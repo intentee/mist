@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use crate::add_elements::AddElements;
+use crate::affine_rows::AffineRows;
 use crate::attend_heads::AttendHeads;
 use crate::causal_convolve_channels::CausalConvolveChannels;
 use crate::count_expression::CountExpression;
@@ -10,6 +11,7 @@ use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use crate::gated_rms_norm_rows::GatedRmsNormRows;
 use crate::gather_embedding_rows::GatherEmbeddingRows;
 use crate::l2_normalize_rows::L2NormalizeRows;
+use crate::layer_norm_rows::LayerNormRows;
 use crate::linear_rows::LinearRows;
 use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
 use crate::rms_norm_rows::RmsNormRows;
@@ -21,14 +23,17 @@ use crate::write_key_value_slots::WriteKeyValueSlots;
 #[derive(Clone, Copy, Debug)]
 pub enum KernelLaunch<TCount = NonZeroU32> {
     AddElements(AddElements<TCount>),
+    AffineRows(AffineRows<TCount>),
     AttendHeads(AttendHeads<TCount>),
     CausalConvolveChannels(CausalConvolveChannels<TCount>),
+    F32LayerNormRows(LayerNormRows<TCount>),
     F32WeightLogitRows(LinearRows<TCount>),
     GatedDeltaRuleHeads(GatedDeltaRuleHeads<TCount>),
     GatedRmsNormRows(GatedRmsNormRows<TCount>),
     GatherEmbeddingRows(GatherEmbeddingRows<TCount>),
     GatherF32EmbeddingRows(GatherEmbeddingRows<TCount>),
     L2NormalizeRows(L2NormalizeRows<TCount>),
+    LayerNormRows(LayerNormRows<TCount>),
     LinearRows(LinearRows<TCount>),
     LowRankUpdatedLinearRows(LowRankUpdatedLinearRows<TCount>),
     RmsNormRows(RmsNormRows<TCount>),
@@ -47,6 +52,10 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             Self::CausalConvolveChannels(arguments) => {
                 KernelLaunch::CausalConvolveChannels(arguments.resolve(counts))
             }
+            Self::AffineRows(arguments) => KernelLaunch::AffineRows(arguments.resolve(counts)),
+            Self::F32LayerNormRows(arguments) => {
+                KernelLaunch::F32LayerNormRows(arguments.resolve(counts))
+            }
             Self::F32WeightLogitRows(arguments) => {
                 KernelLaunch::F32WeightLogitRows(arguments.resolve(counts))
             }
@@ -64,6 +73,9 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             }
             Self::L2NormalizeRows(arguments) => {
                 KernelLaunch::L2NormalizeRows(arguments.resolve(counts))
+            }
+            Self::LayerNormRows(arguments) => {
+                KernelLaunch::LayerNormRows(arguments.resolve(counts))
             }
             Self::LinearRows(arguments) => KernelLaunch::LinearRows(arguments.resolve(counts)),
             Self::LowRankUpdatedLinearRows(arguments) => {
@@ -95,6 +107,8 @@ impl KernelLaunch {
             Self::CausalConvolveChannels(arguments) => {
                 kernels.launch_causal_convolve_channels(arguments)
             }
+            Self::AffineRows(arguments) => kernels.launch_affine_rows(arguments),
+            Self::F32LayerNormRows(arguments) => kernels.launch_f32_layer_norm_rows(arguments),
             Self::F32WeightLogitRows(arguments) => kernels.launch_f32_weight_logit_rows(arguments),
             Self::GatedDeltaRuleHeads(arguments) => {
                 kernels.launch_gated_delta_rule_heads(arguments)
@@ -105,6 +119,7 @@ impl KernelLaunch {
                 kernels.launch_gather_f32_embedding_rows(arguments)
             }
             Self::L2NormalizeRows(arguments) => kernels.launch_l2_normalize_rows(arguments),
+            Self::LayerNormRows(arguments) => kernels.launch_layer_norm_rows(arguments),
             Self::LinearRows(arguments) => kernels.launch_linear_rows(arguments),
             Self::LowRankUpdatedLinearRows(arguments) => {
                 kernels.launch_low_rank_updated_linear_rows(arguments)
@@ -125,6 +140,8 @@ impl KernelLaunch {
             Self::AddElements(arguments) => arguments.validate(),
             Self::AttendHeads(arguments) => arguments.validate(),
             Self::CausalConvolveChannels(arguments) => arguments.validate(),
+            Self::AffineRows(arguments) => arguments.validate(),
+            Self::F32LayerNormRows(arguments) => arguments.validate_f32_layer_norm_rows(),
             Self::F32WeightLogitRows(arguments) => arguments.validate_f32_weight_logit_rows(),
             Self::GatedDeltaRuleHeads(arguments) => arguments.validate(),
             Self::GatedRmsNormRows(arguments) => arguments.validate(),
@@ -133,6 +150,7 @@ impl KernelLaunch {
                 arguments.validate_gather_f32_embedding_rows()
             }
             Self::L2NormalizeRows(arguments) => arguments.validate(),
+            Self::LayerNormRows(arguments) => arguments.validate_layer_norm_rows(),
             Self::LinearRows(arguments) => arguments.validate_linear_rows(),
             Self::LowRankUpdatedLinearRows(arguments) => arguments.validate(),
             Self::RmsNormRows(arguments) => arguments.validate(),

@@ -1,6 +1,8 @@
 #[cfg(feature = "cuda")]
 pub mod add_elements;
 #[cfg(feature = "cuda")]
+pub mod affine_rows;
+#[cfg(feature = "cuda")]
 pub mod attend_heads;
 #[cfg(feature = "cuda")]
 mod binary_elementwise_arguments;
@@ -56,6 +58,10 @@ pub mod key_value_slots;
 pub mod l2_normalize_rows;
 #[cfg(feature = "cuda")]
 mod launch_shape;
+#[cfg(feature = "cuda")]
+mod layer_norm_kernel;
+#[cfg(feature = "cuda")]
+pub mod layer_norm_rows;
 #[cfg(feature = "cuda")]
 pub mod linear_rows;
 #[cfg(feature = "cuda")]

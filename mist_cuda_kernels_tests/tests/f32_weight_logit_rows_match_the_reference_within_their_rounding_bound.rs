@@ -5,12 +5,14 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::linear_rows_case::LinearRowsCase;
 use mist_cuda_kernels_tests::rounding_error_bound::RoundingErrorBound;
+use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 
 #[test]
 fn f32_weight_logit_rows_match_the_reference_within_their_rounding_bound() {
     let input_column_count: u32 = 1500;
     let case = LinearRowsCase {
+        input_dtype: &Bf16Dtype,
         input_rows: (0_u32..4500)
             .map(|index| {
                 f32::from(u16::try_from(index.wrapping_mul(7919) % 2001).unwrap()) / 1000.0 - 1.0

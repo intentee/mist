@@ -19,6 +19,7 @@ fn linear_rows_output_is_identical_for_a_row_alone_and_among_other_rows() {
             .collect()
     };
     let case_of = |input_rows: Vec<f32>, row_count: u32| LinearRowsCase {
+        input_dtype: &Bf16Dtype,
         input_rows,
         weight_dtype: &Bf16Dtype,
         weight: (0_u32..1_650_000)

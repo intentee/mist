@@ -1,0 +1,46 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+
+use crate::buffer_requirement::BufferRequirement;
+use crate::count_expression::CountExpression;
+use crate::cuda_kernels_error::CudaKernelsError;
+use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::linear_rows::LinearRows;
+
+#[derive(Clone, Copy, Debug)]
+pub struct AffineRows<TCount = NonZeroU32> {
+    pub projection: LinearRows<TCount>,
+    pub bias: CudaDeviceRegion,
+}
+
+impl<TCount: CountExpression> AffineRows<TCount> {
+    #[must_use]
+    pub fn resolve(self, counts: TCount::Counts) -> AffineRows {
+        let Self { projection, bias } = self;
+
+        AffineRows {
+            projection: projection.resolve(counts),
+            bias,
+        }
+    }
+}
+
+impl AffineRows {
+    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+        let &Self { projection, bias } = self;
+
+        projection.validate_affine_rows().and_then(|()| {
+            BufferRequirement {
+                argument: KernelBufferArgument::AffineRowsBias,
+                allocation: bias,
+                required_byte_count: checked_region_byte_count(
+                    &[projection.output_column_count.get()],
+                    size_of::<f32>(),
+                ),
+            }
+            .ensure_satisfied()
+        })
+    }
+}

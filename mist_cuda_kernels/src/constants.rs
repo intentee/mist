@@ -3,6 +3,7 @@ use std::ffi::c_uint;
 use crate::cuda_kernel::CudaKernel;
 use crate::gather_kernel::GatherKernel;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::layer_norm_kernel::LayerNormKernel;
 use crate::projection_kernel::ProjectionKernel;
 
 pub const MAX_GRID_BLOCK_COUNT_Y: c_uint = 65_535;
@@ -20,16 +21,41 @@ pub const GATHER_F32_EMBEDDING_ROWS_KERNEL: GatherKernel = GatherKernel {
     token_ids_argument: KernelBufferArgument::GatherF32EmbeddingRowsTokenIds,
     gathered_rows_argument: KernelBufferArgument::GatherF32EmbeddingRowsGatheredRows,
 };
+pub const AFFINE_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
+    kernel: CudaKernel::AffineRows,
+    input_element_bytes: size_of::<f32>(),
+    weight_element_bytes: size_of::<u16>(),
+    output_element_bytes: size_of::<f32>(),
+    input_rows_argument: KernelBufferArgument::AffineRowsInputRows,
+    weight_argument: KernelBufferArgument::AffineRowsWeight,
+    output_rows_argument: KernelBufferArgument::AffineRowsOutputRows,
+};
+pub const F32_LAYER_NORM_ROWS_KERNEL: LayerNormKernel = LayerNormKernel {
+    input_element_bytes: size_of::<f32>(),
+    input_rows_argument: KernelBufferArgument::F32LayerNormRowsInputRows,
+    weight_argument: KernelBufferArgument::F32LayerNormRowsWeight,
+    bias_argument: KernelBufferArgument::F32LayerNormRowsBias,
+    output_rows_argument: KernelBufferArgument::F32LayerNormRowsOutputRows,
+};
 pub const F32_WEIGHT_LOGIT_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
     kernel: CudaKernel::F32WeightLogitRows,
+    input_element_bytes: size_of::<u16>(),
     weight_element_bytes: size_of::<f32>(),
     output_element_bytes: size_of::<f32>(),
     input_rows_argument: KernelBufferArgument::F32WeightLogitRowsInputRows,
     weight_argument: KernelBufferArgument::F32WeightLogitRowsWeight,
     output_rows_argument: KernelBufferArgument::F32WeightLogitRowsOutputRows,
 };
+pub const LAYER_NORM_ROWS_KERNEL: LayerNormKernel = LayerNormKernel {
+    input_element_bytes: size_of::<u16>(),
+    input_rows_argument: KernelBufferArgument::LayerNormRowsInputRows,
+    weight_argument: KernelBufferArgument::LayerNormRowsWeight,
+    bias_argument: KernelBufferArgument::LayerNormRowsBias,
+    output_rows_argument: KernelBufferArgument::LayerNormRowsOutputRows,
+};
 pub const LINEAR_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
     kernel: CudaKernel::LinearRows,
+    input_element_bytes: size_of::<u16>(),
     weight_element_bytes: size_of::<u16>(),
     output_element_bytes: size_of::<u16>(),
     input_rows_argument: KernelBufferArgument::LinearRowsInputRows,
@@ -38,6 +64,7 @@ pub const LINEAR_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
 };
 pub const LOGIT_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
     kernel: CudaKernel::LogitRows,
+    input_element_bytes: size_of::<u16>(),
     weight_element_bytes: size_of::<u16>(),
     output_element_bytes: size_of::<f32>(),
     input_rows_argument: KernelBufferArgument::LogitRowsInputRows,

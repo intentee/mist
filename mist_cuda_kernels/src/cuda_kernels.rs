@@ -9,6 +9,7 @@ use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_status::CudaStatus;
 
 use crate::add_elements::AddElements;
+use crate::affine_rows::AffineRows;
 use crate::attend_heads::AttendHeads;
 use crate::causal_convolve_channels::CausalConvolveChannels;
 use crate::constants::MAX_THREADS_PER_BLOCK;
@@ -25,6 +26,7 @@ use crate::gather_embedding_rows::GatherEmbeddingRows;
 use crate::key_value_slots::KeyValueSlots;
 use crate::l2_normalize_rows::L2NormalizeRows;
 use crate::launch_shape::LaunchShape;
+use crate::layer_norm_rows::LayerNormRows;
 use crate::linear_rows::LinearRows;
 use crate::loaded_kernel::LoadedKernel;
 use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
@@ -103,6 +105,15 @@ impl CudaKernels {
 
     /// # Errors
     ///
+    /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its F32 rows, weight, F32 bias or F32 output, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn affine_rows(&self, affine_rows: AffineRows) -> Result<(), CudaKernelsError> {
+        affine_rows
+            .validate()
+            .and_then(|()| self.launch_affine_rows(affine_rows))
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`CudaKernelsError`] of a head shape the launch cannot take, of query heads that do not divide among the key-value heads, of a buffer too small for its tokens, slots or page table, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a page table entry or slot past its buffer.
     pub fn attend_heads(&self, attend_heads: AttendHeads) -> Result<(), CudaKernelsError> {
         attend_heads
@@ -125,6 +136,18 @@ impl CudaKernels {
     #[must_use]
     pub const fn device(&self) -> &CudaDevice {
         &self.device
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its F32 rows, F32 weight, F32 bias or F32 output, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn f32_layer_norm_rows(
+        &self,
+        f32_layer_norm_rows: LayerNormRows,
+    ) -> Result<(), CudaKernelsError> {
+        f32_layer_norm_rows
+            .validate_f32_layer_norm_rows()
+            .and_then(|()| self.launch_f32_layer_norm_rows(f32_layer_norm_rows))
     }
 
     /// # Errors
@@ -197,6 +220,15 @@ impl CudaKernels {
         l2_normalize_rows
             .validate()
             .and_then(|()| self.launch_l2_normalize_rows(l2_normalize_rows))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, F32 weight, F32 bias or F32 output, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn layer_norm_rows(&self, layer_norm_rows: LayerNormRows) -> Result<(), CudaKernelsError> {
+        layer_norm_rows
+            .validate_layer_norm_rows()
+            .and_then(|()| self.launch_layer_norm_rows(layer_norm_rows))
     }
 
     /// # Errors
@@ -304,6 +336,42 @@ impl CudaKernels {
             CudaKernel::AddElements,
             [left, right, output],
             element_count,
+        )
+    }
+
+    pub(crate) fn launch_affine_rows(
+        &self,
+        AffineRows {
+            projection:
+                LinearRows {
+                    input_rows,
+                    weight,
+                    row_count,
+                    input_column_count,
+                    output_column_count,
+                    output_rows,
+                },
+            bias,
+        }: AffineRows,
+    ) -> Result<(), CudaKernelsError> {
+        let mut input_rows_pointer = input_rows.device_pointer;
+        let mut weight_pointer = weight.device_pointer;
+        let mut bias_pointer = bias.device_pointer;
+        let mut input_column_count_argument = input_column_count.get();
+        let mut output_column_count_argument = output_column_count.get();
+        let mut output_rows_pointer = output_rows.device_pointer;
+
+        self.launch(
+            CudaKernel::AffineRows,
+            LaunchShape::projection(row_count, output_column_count),
+            &mut [
+                (&raw mut input_rows_pointer).cast(),
+                (&raw mut weight_pointer).cast(),
+                (&raw mut bias_pointer).cast(),
+                (&raw mut input_column_count_argument).cast(),
+                (&raw mut output_column_count_argument).cast(),
+                (&raw mut output_rows_pointer).cast(),
+            ],
         )
     }
 
@@ -453,6 +521,13 @@ impl CudaKernels {
                 ptr::from_mut(outputs_pointer).cast(),
             ],
         )
+    }
+
+    pub(crate) fn launch_f32_layer_norm_rows(
+        &self,
+        f32_layer_norm_rows: LayerNormRows,
+    ) -> Result<(), CudaKernelsError> {
+        self.launch_layer_norm(CudaKernel::F32LayerNormRows, f32_layer_norm_rows)
     }
 
     pub(crate) fn launch_f32_weight_logit_rows(
@@ -649,6 +724,13 @@ impl CudaKernels {
                 (&raw mut output_rows_pointer).cast(),
             ],
         )
+    }
+
+    pub(crate) fn launch_layer_norm_rows(
+        &self,
+        layer_norm_rows: LayerNormRows,
+    ) -> Result<(), CudaKernelsError> {
+        self.launch_layer_norm(CudaKernel::LayerNormRows, layer_norm_rows)
     }
 
     pub(crate) fn launch_linear_rows(
@@ -978,6 +1060,46 @@ impl CudaKernels {
                 (&raw mut column_count).cast(),
                 (&raw mut token_ids_pointer).cast(),
                 (&raw mut gathered_rows_pointer).cast(),
+            ],
+        )
+    }
+
+    fn launch_layer_norm(
+        &self,
+        kernel: CudaKernel,
+        LayerNormRows {
+            input_rows,
+            weight,
+            bias,
+            epsilon,
+            row_count,
+            column_count,
+            output_rows,
+        }: LayerNormRows,
+    ) -> Result<(), CudaKernelsError> {
+        let mut input_rows_pointer = input_rows.device_pointer;
+        let mut weight_pointer = weight.device_pointer;
+        let mut bias_pointer = bias.device_pointer;
+        let mut epsilon = epsilon;
+        let mut column_count = column_count.get();
+        let mut output_rows_pointer = output_rows.device_pointer;
+
+        self.launch(
+            kernel,
+            LaunchShape {
+                block_count_x: row_count.get(),
+                block_count_y: 1,
+                threads_per_block: column_count
+                    .min(MAX_THREADS_PER_BLOCK)
+                    .next_multiple_of(THREADS_PER_WARP),
+            },
+            &mut [
+                (&raw mut input_rows_pointer).cast(),
+                (&raw mut weight_pointer).cast(),
+                (&raw mut bias_pointer).cast(),
+                (&raw mut epsilon).cast(),
+                (&raw mut column_count).cast(),
+                (&raw mut output_rows_pointer).cast(),
             ],
         )
     }

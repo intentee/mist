@@ -1,0 +1,30 @@
+#include <cstdint>
+
+#include <cuda_bf16.h>
+
+#include "linear_dot.cuh"
+
+extern "C" __global__ void affine_rows(
+    const float* const input_rows,
+    const __nv_bfloat16* const weight,
+    const float* const bias,
+    const std::uint32_t input_column_count,
+    const std::uint32_t output_column_count,
+    float* const output_rows)
+{
+    const std::uint32_t output_column = mist::warp_output_column();
+
+    if (output_column >= output_column_count) {
+        return;
+    }
+
+    const float sum = mist::linear_dot(
+        input_rows + static_cast<std::uint64_t>(blockIdx.x) * input_column_count,
+        weight + static_cast<std::uint64_t>(output_column) * input_column_count,
+        input_column_count);
+
+    if (mist::first_lane_of_warp()) {
+        output_rows[static_cast<std::uint64_t>(blockIdx.x) * output_column_count + output_column] =
+            __fadd_rn(sum, bias[output_column]);
+    }
+}

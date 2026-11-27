@@ -156,7 +156,7 @@ impl RotateHeadsCase {
             .and_then(|[head_column_count, head_count]| {
                 Bf16Dtype
                     .decode_to_f64(&Bf16Dtype.encode_from_f32(&self.heads))
-                    .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotBf16Multiple)
+                    .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotDtypeMultiple)
                     .map(|heads| {
                         heads
                             .chunks(head_column_count.saturating_mul(head_count))

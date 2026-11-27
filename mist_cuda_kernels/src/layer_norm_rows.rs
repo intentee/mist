@@ -1,0 +1,108 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+
+use crate::buffer_requirement::BufferRequirement;
+use crate::constants::F32_LAYER_NORM_ROWS_KERNEL;
+use crate::constants::LAYER_NORM_ROWS_KERNEL;
+use crate::count_expression::CountExpression;
+use crate::cuda_kernels_error::CudaKernelsError;
+use crate::layer_norm_kernel::LayerNormKernel;
+
+#[derive(Clone, Copy, Debug)]
+pub struct LayerNormRows<TCount = NonZeroU32> {
+    pub input_rows: CudaDeviceRegion,
+    pub weight: CudaDeviceRegion,
+    pub bias: CudaDeviceRegion,
+    pub epsilon: f64,
+    pub row_count: TCount,
+    pub column_count: NonZeroU32,
+    pub output_rows: CudaDeviceRegion,
+}
+
+impl<TCount: CountExpression> LayerNormRows<TCount> {
+    #[must_use]
+    pub fn resolve(self, counts: TCount::Counts) -> LayerNormRows {
+        let Self {
+            input_rows,
+            weight,
+            bias,
+            epsilon,
+            row_count,
+            column_count,
+            output_rows,
+        } = self;
+
+        LayerNormRows {
+            input_rows,
+            weight,
+            bias,
+            epsilon,
+            row_count: row_count.resolve(counts),
+            column_count,
+            output_rows,
+        }
+    }
+}
+
+impl LayerNormRows {
+    pub(crate) fn validate_f32_layer_norm_rows(&self) -> Result<(), CudaKernelsError> {
+        self.validate_layer_norm(F32_LAYER_NORM_ROWS_KERNEL)
+    }
+
+    pub(crate) fn validate_layer_norm_rows(&self) -> Result<(), CudaKernelsError> {
+        self.validate_layer_norm(LAYER_NORM_ROWS_KERNEL)
+    }
+
+    fn validate_layer_norm(
+        &self,
+        LayerNormKernel {
+            input_element_bytes,
+            input_rows_argument,
+            weight_argument,
+            bias_argument,
+            output_rows_argument,
+        }: LayerNormKernel,
+    ) -> Result<(), CudaKernelsError> {
+        let &Self {
+            input_rows,
+            weight,
+            bias,
+            row_count,
+            column_count,
+            output_rows,
+            ..
+        } = self;
+        let row_dimensions = [row_count.get(), column_count.get()];
+        let column_byte_count = checked_region_byte_count(&[column_count.get()], size_of::<f32>());
+
+        [
+            BufferRequirement {
+                argument: input_rows_argument,
+                allocation: input_rows,
+                required_byte_count: checked_region_byte_count(
+                    &row_dimensions,
+                    input_element_bytes,
+                ),
+            },
+            BufferRequirement {
+                argument: weight_argument,
+                allocation: weight,
+                required_byte_count: column_byte_count,
+            },
+            BufferRequirement {
+                argument: bias_argument,
+                allocation: bias,
+                required_byte_count: column_byte_count,
+            },
+            BufferRequirement {
+                argument: output_rows_argument,
+                allocation: output_rows,
+                required_byte_count: checked_region_byte_count(&row_dimensions, size_of::<f32>()),
+            },
+        ]
+        .into_iter()
+        .try_for_each(BufferRequirement::ensure_satisfied)
+    }
+}

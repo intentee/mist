@@ -17,7 +17,7 @@ pub struct ElementPairCase {
 impl ElementPairCase {
     /// # Errors
     ///
-    /// Returns [`CudaKernelsTestsError::EncodedOperandByteCountNotBf16Multiple`] when an operand does not encode to whole BF16 values.
+    /// Returns [`CudaKernelsTestsError::EncodedOperandByteCountNotDtypeMultiple`] when an operand does not encode to whole BF16 values.
     pub fn bf16_operands(&self) -> Result<[Vec<f64>; 2], CudaKernelsTestsError> {
         Bf16Dtype
             .decode_to_f64(&Bf16Dtype.encode_from_f32(&self.first))
@@ -26,7 +26,7 @@ impl ElementPairCase {
                     .decode_to_f64(&Bf16Dtype.encode_from_f32(&self.second))
                     .map(|second| [first, second])
             })
-            .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotBf16Multiple)
+            .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotDtypeMultiple)
     }
 
     /// # Errors

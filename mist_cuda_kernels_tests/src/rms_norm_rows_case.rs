@@ -61,7 +61,7 @@ impl RmsNormRowsCase {
 
     /// # Errors
     ///
-    /// Returns [`CudaKernelsTestsError::EncodedOperandByteCountNotBf16Multiple`] when the input rows do not round trip through BF16.
+    /// Returns [`CudaKernelsTestsError::EncodedOperandByteCountNotDtypeMultiple`] when the input rows do not round trip through BF16.
     pub fn reference_output_rows(&self) -> Result<Vec<f64>, CudaKernelsTestsError> {
         let norm = RmsNorm {
             weight: self.scale.iter().map(|&scale| f64::from(scale)).collect(),
@@ -70,7 +70,7 @@ impl RmsNormRowsCase {
 
         Bf16Dtype
             .decode_to_f64(&Bf16Dtype.encode_from_f32(&self.input_rows))
-            .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotBf16Multiple)
+            .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotDtypeMultiple)
             .map(|input_rows| {
                 input_rows
                     .chunks(self.scale.len())

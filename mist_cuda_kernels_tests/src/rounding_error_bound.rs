@@ -47,6 +47,20 @@ impl RoundingErrorBound {
     }
 
     #[must_use]
+    pub fn f32_result_of_f64_evaluations_absolute_tolerance(
+        self,
+        reference_value: f64,
+        magnitude: f64,
+    ) -> f64 {
+        let f32_unit_roundoff = Self::f32_unit_roundoff();
+
+        f32_unit_roundoff.mul_add(
+            reference_value.abs(),
+            (1.0 + f32_unit_roundoff) * self.f64_gamma() * magnitude,
+        )
+    }
+
+    #[must_use]
     pub fn f32_unit_roundoff() -> f64 {
         f64::from(f32::EPSILON) / 2.0
     }

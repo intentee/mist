@@ -14,7 +14,7 @@ pub enum CudaKernelsTestsError {
     #[error(
         "an operand of a kernel case encodes to bytes that are not a whole number of BF16 values"
     )]
-    EncodedOperandByteCountNotBf16Multiple,
+    EncodedOperandByteCountNotDtypeMultiple,
     #[error("the element count of a kernel case is zero or does not fit u32")]
     ElementCountNotNonZeroU32,
     #[error("device memory for a kernel case cannot be allocated")]

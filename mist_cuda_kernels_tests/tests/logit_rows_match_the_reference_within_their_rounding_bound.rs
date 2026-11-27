@@ -12,6 +12,7 @@ use mist_dtype_f32::f32_dtype::F32Dtype;
 fn logit_rows_match_the_reference_within_their_rounding_bound() {
     let input_column_count: u32 = 1500;
     let case = LinearRowsCase {
+        input_dtype: &Bf16Dtype,
         input_rows: (0_u32..4500)
             .map(|index| {
                 f32::from(u16::try_from(index.wrapping_mul(7919) % 2001).unwrap()) / 1000.0 - 1.0

@@ -3,7 +3,6 @@ use std::num::NonZeroU32;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_dtype::dtype::Dtype;
-use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_reference_transformer::dense_matrix::DenseMatrix;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
@@ -12,6 +11,7 @@ use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
 #[derive(Clone, Debug)]
 pub struct LinearRowsCase {
     pub input_rows: Vec<f32>,
+    pub input_dtype: &'static dyn Dtype,
     pub weight: Vec<f32>,
     pub weight_dtype: &'static dyn Dtype,
     pub row_count: NonZeroU32,
@@ -30,7 +30,7 @@ impl LinearRowsCase {
         launch: impl FnOnce(LinearRows) -> Result<(), CudaKernelsError>,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         let input_rows =
-            case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.input_rows))?;
+            case_device_memory.uploaded(&self.input_dtype.encode_from_f32(&self.input_rows))?;
         let weight =
             case_device_memory.uploaded(&self.weight_dtype.encode_from_f32(&self.weight))?;
         let output_byte_count = u64::from(self.row_count.get())
@@ -96,13 +96,13 @@ impl LinearRowsCase {
     }
 
     fn rounded_operands(&self) -> Result<[Vec<f64>; 2], CudaKernelsTestsError> {
-        Bf16Dtype
-            .decode_to_f64(&Bf16Dtype.encode_from_f32(&self.input_rows))
+        self.input_dtype
+            .decode_to_f64(&self.input_dtype.encode_from_f32(&self.input_rows))
             .and_then(|input_rows| {
                 self.weight_dtype
                     .decode_to_f64(&self.weight_dtype.encode_from_f32(&self.weight))
                     .map(|weight| [input_rows, weight])
             })
-            .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotBf16Multiple)
+            .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotDtypeMultiple)
     }
 }

@@ -14,6 +14,7 @@ fn low_rank_updated_linear_rows_match_the_reference_within_their_rounding_bound(
     let rank: u32 = 16;
     let case = LowRankUpdateCase {
         linear_rows_case: LinearRowsCase {
+            input_dtype: &Bf16Dtype,
             input_rows: (0_u32..4500)
                 .map(|index| {
                     f32::from(u16::try_from(index.wrapping_mul(7919) % 2001).unwrap()) / 1000.0
