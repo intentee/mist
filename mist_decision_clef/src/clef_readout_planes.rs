@@ -5,8 +5,8 @@ use crate::clef_head_layout::ClefHeadLayout;
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClefReadoutPlanes {
     pub normalized_hidden_states: Vec<Vec<f64>>,
-    pub routing_keys_and_values: Vec<ClefAttentionKeysAndValues>,
-    pub decoder_keys_and_values: Vec<ClefAttentionKeysAndValues>,
+    pub evidence_routing_layer_keys_and_values: Vec<ClefAttentionKeysAndValues>,
+    pub field_decoder_layer_keys_and_values: Vec<ClefAttentionKeysAndValues>,
 }
 
 impl ClefReadoutPlanes {
@@ -38,25 +38,31 @@ impl ClefReadoutPlanes {
             })
             .map(|()| {
                 let mut normalized_hidden_states = Vec::with_capacity(readout_vectors.len());
-                let mut memories = vec![ClefAttentionKeysAndValues::default(); layer_count];
+                let mut layer_keys_and_values =
+                    vec![ClefAttentionKeysAndValues::default(); layer_count];
 
                 for readout_vector in readout_vectors {
                     let mut values = readout_vector.iter().copied();
 
                     normalized_hidden_states.push(values.by_ref().take(hidden_dimension).collect());
 
-                    for memory in &mut memories {
-                        memory.keys.push(values.by_ref().take(width).collect());
-                        memory.values.push(values.by_ref().take(width).collect());
+                    for keys_and_values in &mut layer_keys_and_values {
+                        keys_and_values
+                            .keys
+                            .push(values.by_ref().take(width).collect());
+                        keys_and_values
+                            .values
+                            .push(values.by_ref().take(width).collect());
                     }
                 }
 
-                let decoder_keys_and_values = memories.split_off(routing_layer_count);
+                let field_decoder_layer_keys_and_values =
+                    layer_keys_and_values.split_off(routing_layer_count);
 
                 Self {
                     normalized_hidden_states,
-                    routing_keys_and_values: memories,
-                    decoder_keys_and_values,
+                    evidence_routing_layer_keys_and_values: layer_keys_and_values,
+                    field_decoder_layer_keys_and_values,
                 }
             })
     }

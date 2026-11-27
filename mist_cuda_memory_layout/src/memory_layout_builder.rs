@@ -949,7 +949,7 @@ impl MemoryLayoutBuilder {
                     operation: CudaReadoutOperationRegions::Affine { weight, bias },
                     output_rows,
                     output_width,
-                    disposition: step.disposition,
+                    output_disposition: step.disposition,
                 }
             }
             ReadoutOperation::LayerNorm(ReadoutLayerNorm {
@@ -971,7 +971,7 @@ impl MemoryLayoutBuilder {
                 },
                 output_rows,
                 output_width,
-                disposition: step.disposition,
+                output_disposition: step.disposition,
             },
         }
     }

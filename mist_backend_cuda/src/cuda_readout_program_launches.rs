@@ -57,9 +57,13 @@ impl CudaReadoutProgramLaunches {
             .and_then(|launch_list_builder| {
                 steps
                     .iter()
-                    .filter(|CudaReadoutStepRegions { disposition, .. }| {
-                        *disposition == ReadoutPlaneDisposition::Returned
-                    })
+                    .filter(
+                        |CudaReadoutStepRegions {
+                             output_disposition, ..
+                         }| {
+                            *output_disposition == ReadoutPlaneDisposition::Returned
+                        },
+                    )
                     .map(
                         |CudaReadoutStepRegions {
                              output_rows,

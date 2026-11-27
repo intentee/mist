@@ -13,5 +13,5 @@ pub struct CudaReadoutStepRegions {
     pub operation: CudaReadoutOperationRegions,
     pub output_rows: CudaDeviceRegion,
     pub output_width: NonZeroU32,
-    pub disposition: ReadoutPlaneDisposition,
+    pub output_disposition: ReadoutPlaneDisposition,
 }

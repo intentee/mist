@@ -311,8 +311,8 @@ impl ClefJointHead {
         &self,
         ClefReadoutPlanes {
             normalized_hidden_states,
-            routing_keys_and_values,
-            decoder_keys_and_values,
+            evidence_routing_layer_keys_and_values,
+            field_decoder_layer_keys_and_values,
         }: &ClefReadoutPlanes,
         ClefPendingRound {
             token_ids,
@@ -339,7 +339,7 @@ impl ClefJointHead {
         let routed_options = self
             .evidence_routing_layers
             .iter()
-            .zip(routing_keys_and_values)
+            .zip(evidence_routing_layer_keys_and_values)
             .fold(
                 question_vectors
                     .iter()
@@ -349,7 +349,7 @@ impl ClefJointHead {
                             .map(|ClefOptionVectors { query, .. }| query.clone())
                     })
                     .collect::<Vec<Vec<f64>>>(),
-                |options, (layer, memory)| layer.route(&options, memory),
+                |options, (layer, keys_and_values)| layer.route(&options, keys_and_values),
             );
         let mut routed_option_iterator = routed_options.into_iter();
         let routed_options_per_question: Vec<Vec<Vec<f64>>> = question_vectors
@@ -374,9 +374,9 @@ impl ClefJointHead {
         Ok(self
             .field_decoder_layers
             .iter()
-            .zip(decoder_keys_and_values)
-            .fold(fields, |fields, (layer, memory)| {
-                layer.decode(&fields, memory)
+            .zip(field_decoder_layer_keys_and_values)
+            .fold(fields, |fields, (layer, keys_and_values)| {
+                layer.decode(&fields, keys_and_values)
             })
             .iter()
             .map(|field| self.field_norm.normalize(field))
