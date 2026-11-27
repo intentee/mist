@@ -24,7 +24,7 @@ pub struct CausalConvolveChannels<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> CausalConvolveChannels<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Values) -> CausalConvolveChannels {
+    pub fn resolve(self, counts: TCount::Counts) -> CausalConvolveChannels {
         let Self {
             inputs,
             channel_kernels,

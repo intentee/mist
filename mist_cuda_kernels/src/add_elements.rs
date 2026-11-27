@@ -17,7 +17,7 @@ pub struct AddElements<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> AddElements<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Values) -> AddElements {
+    pub fn resolve(self, counts: TCount::Counts) -> AddElements {
         let Self {
             left,
             right,

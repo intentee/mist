@@ -60,10 +60,11 @@ use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
 
 use crate::attention_shape::AttentionShape;
+use crate::constants::TOKENS_PER_KV_PAGE;
 use crate::cuda_backend_error::CudaBackendError;
+use crate::cuda_cache_counts::CudaCacheCounts;
 use crate::delta_net_shape::DeltaNetShape;
 use crate::projection_output::ProjectionOutput;
-use crate::step_limits::StepLimits;
 
 const ROUND_TOKENS: ForwardPassCountExpression =
     ForwardPassCountExpression::TokensMultipliedBy(NonZeroU32::MIN);
@@ -71,7 +72,7 @@ const ROUND_TOKENS: ForwardPassCountExpression =
 #[derive(Debug)]
 pub struct CudaForwardPassBuilder<'backend> {
     memory: &'backend CudaMemoryLayout,
-    limits: &'backend StepLimits,
+    cache_counts: &'backend CudaCacheCounts,
     launch_list_builder: RefCell<KernelLaunchListBuilder<ForwardPassCountExpression>>,
 }
 
@@ -79,12 +80,12 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
     #[must_use]
     pub const fn new(
         memory: &'backend CudaMemoryLayout,
-        limits: &'backend StepLimits,
+        cache_counts: &'backend CudaCacheCounts,
         step_capacity: ForwardPassCounts,
     ) -> Self {
         Self {
             memory,
-            limits,
+            cache_counts,
             launch_list_builder: RefCell::new(KernelLaunchListBuilder::new(step_capacity)),
         }
     }
@@ -251,7 +252,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     sequences: self.state_slot_sequences(),
                     states: ConvolutionStates {
                         states: *states,
-                        state_slot_count: self.limits.state_slot_count,
+                        state_slot_count: self.cache_counts.state_slots,
                         channel_count,
                         kernel_size: *convolution_kernel_size,
                     },
@@ -837,7 +838,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 sequences: self.state_slot_sequences(),
                 states: DeltaRuleStates {
                     states: delta_rule.region,
-                    state_slot_count: self.limits.state_slot_count,
+                    state_slot_count: self.cache_counts.state_slots,
                     value_head_count: *value_head_count,
                     query_key_head_count: *query_key_head_count,
                     key_dimension: *query_key_head_dimension,
@@ -1082,8 +1083,8 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         let key_value_slots = KeyValueSlots {
             key_slots: keys.region,
             value_slots: values.region,
-            slot_count: self.limits.key_value_slot_count,
-            tokens_per_page: self.limits.tokens_per_kv_page,
+            slot_count: self.cache_counts.key_value_slots,
+            tokens_per_page: TOKENS_PER_KV_PAGE,
             key_value_head_count: *key_value_head_count,
             head_dimension: *head_dimension,
         };

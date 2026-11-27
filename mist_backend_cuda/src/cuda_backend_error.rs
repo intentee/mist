@@ -79,6 +79,8 @@ pub enum CudaBackendError {
     DecoderWithoutFullAttentionLayers,
     #[error("the KV page table entries of a step do not fit usize")]
     PageTableEntryCapacityExceedsUsize(#[source] TryFromIntError),
+    #[error("the KV page table index of a token position does not fit usize")]
+    PageTableIndexExceedsUsize(#[source] TryFromIntError),
     #[error(
         "a step reads out {requested_row_count} logit rows from a backend whose logit readout is disabled and which holds no LM head"
     )]

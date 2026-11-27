@@ -12,7 +12,7 @@ pub enum ForwardPassCountExpression {
 }
 
 impl CountExpression for ForwardPassCountExpression {
-    type Values = ForwardPassCounts;
+    type Counts = ForwardPassCounts;
 
     fn resolve(
         self,

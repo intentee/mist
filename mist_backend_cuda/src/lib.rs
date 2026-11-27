@@ -1,9 +1,13 @@
 #[cfg(feature = "cuda")]
 mod attention_shape;
 #[cfg(feature = "cuda")]
+mod constants;
+#[cfg(feature = "cuda")]
 pub mod cuda_backend;
 #[cfg(feature = "cuda")]
 pub mod cuda_backend_error;
+#[cfg(feature = "cuda")]
+mod cuda_cache_counts;
 #[cfg(feature = "cuda")]
 mod cuda_forward_pass_builder;
 #[cfg(feature = "cuda")]
@@ -20,6 +24,8 @@ mod cuda_step_launches;
 mod delta_net_shape;
 #[cfg(feature = "cuda")]
 mod encoded_weight_upload;
+#[cfg(feature = "cuda")]
+mod host_step_capacity;
 #[cfg(feature = "cuda")]
 mod offset_save;
 #[cfg(feature = "cuda")]
@@ -50,7 +56,5 @@ mod segment_token;
 mod segmented_sequence;
 #[cfg(feature = "cuda")]
 mod sequence_segment;
-#[cfg(feature = "cuda")]
-mod step_limits;
 #[cfg(feature = "cuda")]
 mod step_plan;

@@ -21,7 +21,7 @@ pub struct LowRankUpdatedLinearRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> LowRankUpdatedLinearRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Values) -> LowRankUpdatedLinearRows {
+    pub fn resolve(self, counts: TCount::Counts) -> LowRankUpdatedLinearRows {
         let Self {
             linear_rows,
             low_rank_rows,

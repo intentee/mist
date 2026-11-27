@@ -12,7 +12,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::forward_pass_counts::ForwardPassCounts;
-use mist_cuda_kernels::readout_counts::ReadoutCounts;
+use mist_cuda_kernels::readout_gather_counts::ReadoutGatherCounts;
 use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::region_copy::RegionCopy;
@@ -25,12 +25,14 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 
 use crate::cuda_backend_error::CudaBackendError;
+use crate::cuda_cache_counts::CudaCacheCounts;
 use crate::cuda_logit_projection::CudaLogitProjection;
 use crate::cuda_model_weights::CudaModelWeights;
 use crate::cuda_readout_row_sizes::CudaReadoutRowSizes;
 use crate::cuda_state_slot_regions::CudaStateSlotRegions;
 use crate::cuda_step_launches::CudaStepLaunches;
 use crate::encoded_weight_upload::encoded_weight_upload;
+use crate::host_step_capacity::HostStepCapacity;
 use crate::planned_sequence::PlannedSequence;
 use crate::readout_key::ReadoutKey;
 use crate::reserved_cuda_backend::ReservedCudaBackend;
@@ -38,7 +40,6 @@ use crate::round_batch::RoundBatch;
 use crate::round_readout::RoundReadout;
 use crate::round_segment::RoundSegment;
 use crate::sequence_segment::SequenceSegment;
-use crate::step_limits::StepLimits;
 use crate::step_plan::StepPlan;
 
 #[derive(Debug)]
@@ -46,7 +47,8 @@ pub struct CudaBackend {
     kernels: CudaKernels,
     arena: CudaDeviceAllocation,
     memory: CudaMemoryLayout,
-    limits: StepLimits,
+    host_step_capacity: HostStepCapacity,
+    cache_counts: CudaCacheCounts,
     profile: BackendProfile,
     readout_row_sizes: CudaReadoutRowSizes,
     state_slot_regions: CudaStateSlotRegions,
@@ -62,74 +64,75 @@ impl CudaBackend {
         weights: &CudaModelWeights,
         capacity_plan: &CapacityPlan,
     ) -> Result<Self, CudaBackendError> {
-        reserved_backend
-            .step_limits(&weights.decoder_layout, capacity_plan)
-            .and_then(|limits| {
-                let ReservedCudaBackend {
-                    kernels,
-                    arena,
-                    fixed_layout,
-                    profile,
-                    step_capacity,
-                } = reserved_backend;
-                fixed_layout
-                    .place_caches(CudaCacheCapacity {
-                        kv_page_count: limits.kv_page_count,
-                        state_slot_count: limits.state_slot_count.get(),
-                    })
-                    .map_err(CudaBackendError::DeviceMemoryNotLaidOut)
-                    .and_then(|memory| {
-                        let laid_out_byte_count = memory
-                            .end_device_pointer
-                            .saturating_sub(arena.device_pointer);
+        HostStepCapacity::of_cuda_step_capacity(&reserved_backend.step_capacity).and_then(
+            |host_step_capacity| {
+                CudaCacheCounts::of_capacity_plan(capacity_plan).and_then(|cache_counts| {
+                    let ReservedCudaBackend {
+                        kernels,
+                        arena,
+                        fixed_layout,
+                        profile,
+                        step_capacity,
+                    } = reserved_backend;
+                    fixed_layout
+                        .place_caches(CudaCacheCapacity {
+                            kv_page_count: cache_counts.kv_pages.get(),
+                            state_slot_count: cache_counts.state_slots.get(),
+                        })
+                        .map_err(CudaBackendError::DeviceMemoryNotLaidOut)
+                        .and_then(|memory| {
+                            let laid_out_byte_count = memory
+                                .end_device_pointer
+                                .saturating_sub(arena.device_pointer);
 
-                        u64::try_from(arena.byte_count)
-                            .map_err(CudaBackendError::ArenaByteCountExceedsU64)
-                            .and_then(|reserved_byte_count| {
-                                (laid_out_byte_count <= reserved_byte_count)
-                                    .then_some(memory)
-                                    .ok_or(CudaBackendError::LaidOutMemoryExceedsReservation {
-                                        laid_out_byte_count,
-                                        reserved_byte_count,
-                                    })
-                            })
-                    })
-                    .and_then(|memory| {
-                        Self::upload_weights(&kernels, weights, &memory.weight_uploads)
-                            .map(|()| memory)
-                    })
-                    .and_then(|memory| {
-                        CudaReadoutRowSizes::of_embedding_layout(&memory.embedding.layout).and_then(
-                            |readout_row_sizes| {
-                                CudaStateSlotRegions::of_memory_layout(&memory, &limits).and_then(
-                                    |state_slot_regions| {
-                                        CudaStepLaunches::of_memory_layout(
-                                            &memory,
-                                            &limits,
-                                            &step_capacity,
-                                        )
-                                        .map(
-                                            |step_launches| Self {
-                                                kernels,
-                                                arena,
-                                                memory,
-                                                limits,
-                                                profile: BackendProfile {
-                                                    state_slot_count: capacity_plan
-                                                        .state_slot_count,
-                                                    ..profile
+                            u64::try_from(arena.byte_count)
+                                .map_err(CudaBackendError::ArenaByteCountExceedsU64)
+                                .and_then(|reserved_byte_count| {
+                                    (laid_out_byte_count <= reserved_byte_count)
+                                        .then_some(memory)
+                                        .ok_or(CudaBackendError::LaidOutMemoryExceedsReservation {
+                                            laid_out_byte_count,
+                                            reserved_byte_count,
+                                        })
+                                })
+                        })
+                        .and_then(|memory| {
+                            Self::upload_weights(&kernels, weights, &memory.weight_uploads)
+                                .map(|()| memory)
+                        })
+                        .and_then(|memory| {
+                            CudaReadoutRowSizes::of_embedding_layout(&memory.embedding.layout)
+                                .and_then(|readout_row_sizes| {
+                                    CudaStateSlotRegions::of_memory_layout(&memory, &cache_counts)
+                                        .and_then(|state_slot_regions| {
+                                            CudaStepLaunches::of_memory_layout(
+                                                &memory,
+                                                &cache_counts,
+                                                &step_capacity,
+                                            )
+                                            .map(
+                                                |step_launches| Self {
+                                                    kernels,
+                                                    arena,
+                                                    memory,
+                                                    host_step_capacity,
+                                                    cache_counts,
+                                                    profile: BackendProfile {
+                                                        state_slot_count: capacity_plan
+                                                            .state_slot_count,
+                                                        ..profile
+                                                    },
+                                                    readout_row_sizes,
+                                                    state_slot_regions,
+                                                    step_launches,
                                                 },
-                                                readout_row_sizes,
-                                                state_slot_regions,
-                                                step_launches,
-                                            },
-                                        )
-                                    },
-                                )
-                            },
-                        )
-                    })
-            })
+                                            )
+                                        })
+                                })
+                        })
+                })
+            },
+        )
     }
 
     /// # Errors
@@ -209,7 +212,7 @@ impl CudaBackend {
                         self.upload_metadata(&round)
                             .and_then(|()| {
                                 self.step_launches
-                                    .forward
+                                    .forward_pass
                                     .launch_all(
                                         &self.kernels,
                                         ForwardPassCounts {
@@ -275,13 +278,15 @@ impl CudaBackend {
         &self,
         state_pages: &[u32],
     ) -> Result<Vec<CudaDeviceRegion>, CudaBackendError> {
+        let kv_page_count = self.cache_counts.kv_pages.get();
+
         state_pages
             .iter()
             .map(|&state_page| {
                 self.memory.checked_kv_page_fragments(state_page).ok_or(
                     CudaBackendError::StatePageOutsideCache {
                         state_page,
-                        kv_page_count: self.limits.kv_page_count,
+                        kv_page_count,
                     },
                 )
             })
@@ -345,7 +350,7 @@ impl CudaBackend {
                         .readout_gather
                         .launch_all(
                             &self.kernels,
-                            ReadoutCounts {
+                            ReadoutGatherCounts {
                                 final_hidden_rows: *token_count,
                                 readout_rows,
                             },
@@ -376,7 +381,7 @@ impl CudaBackend {
     ) -> Result<(), CudaBackendError> {
         match self.step_launches.logit_projection {
             CudaLogitProjection::Enabled(logit_projection) => logit_readouts
-                .chunks(self.limits.batch_row_capacity.get())
+                .chunks(self.host_step_capacity.batch_row_capacity.get())
                 .try_fold(0_usize, |first_input_row, chunk| {
                     u32::try_from(chunk.len())
                         .map_err(CudaBackendError::ReadoutChunkRowsExceedU32)
@@ -390,7 +395,7 @@ impl CudaBackend {
                         })
                         .and_then(|()| {
                             self.downloaded(
-                                &logit_projection.logit_chunk(),
+                                &logit_projection.logit_chunk_region(),
                                 0,
                                 chunk
                                     .len()
@@ -578,7 +583,7 @@ impl Backend for CudaBackend {
     type Error = CudaBackendError;
 
     fn embedding_row_count(&self) -> u32 {
-        self.limits.embedding_row_count
+        self.memory.embedding.layout.row_count.get()
     }
 
     fn profile(&self) -> BackendProfile {
@@ -586,7 +591,12 @@ impl Backend for CudaBackend {
     }
 
     fn run_step(&mut self, step: &BackendStep) -> Result<BackendStepOutput, Self::Error> {
-        StepPlan::new(step, &self.limits, &self.state_slot_regions)
-            .and_then(|plan| self.execute(&plan))
+        StepPlan::new(
+            step,
+            &self.host_step_capacity,
+            &self.cache_counts,
+            &self.state_slot_regions,
+        )
+        .and_then(|plan| self.execute(&plan))
     }
 }

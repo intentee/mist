@@ -33,16 +33,16 @@ pub enum CudaKernelsError {
         page_table_entry_capacity: NonZeroU32,
     },
     #[error(
-        "the readout's {readout_row_count} gathered rows exceed the step capacity of {readout_row_capacity} the launch list was validated at"
+        "the readout gather's {readout_row_count} gathered rows exceed the step capacity of {readout_row_capacity} the launch list was validated at"
     )]
-    ReadoutRowsExceedStepCapacity {
+    ReadoutGatherReadoutRowsExceedStepCapacity {
         readout_row_count: NonZeroU32,
         readout_row_capacity: NonZeroU32,
     },
     #[error(
-        "the readout's {final_hidden_row_count} final hidden rows exceed the step capacity of {final_hidden_row_capacity} the launch list was validated at"
+        "the readout gather's {final_hidden_row_count} final hidden rows exceed the step capacity of {final_hidden_row_capacity} the launch list was validated at"
     )]
-    ReadoutFinalHiddenRowsExceedStepCapacity {
+    ReadoutGatherFinalHiddenRowsExceedStepCapacity {
         final_hidden_row_count: NonZeroU32,
         final_hidden_row_capacity: NonZeroU32,
     },

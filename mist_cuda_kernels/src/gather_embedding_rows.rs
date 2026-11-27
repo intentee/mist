@@ -22,7 +22,7 @@ pub struct GatherEmbeddingRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> GatherEmbeddingRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Values) -> GatherEmbeddingRows {
+    pub fn resolve(self, counts: TCount::Counts) -> GatherEmbeddingRows {
         let Self {
             embedding_rows,
             embedding_row_count,

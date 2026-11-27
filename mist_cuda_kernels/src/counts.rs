@@ -1,6 +1,6 @@
 use crate::cuda_kernels_error::CudaKernelsError;
 
-pub trait CountValues: Copy {
+pub trait Counts: Copy {
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of the first count above the capacity a launch list was validated at.

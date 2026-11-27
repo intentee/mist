@@ -1,6 +1,5 @@
 use std::num::NonZeroU32;
 use std::num::NonZeroU64;
-use std::num::NonZeroUsize;
 
 use mist_backend::backend_memory_footprint::BackendMemoryFootprint;
 use mist_backend::backend_profile::BackendProfile;
@@ -11,13 +10,10 @@ use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_step_capacity::CudaStepCapacity;
 use mist_cuda_memory_layout::unplaced_arena_array::UnplacedArenaArray;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
-use mist_decoder_layout::embedding_layout::EmbeddingLayout;
-use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 
+use crate::constants::TOKENS_PER_KV_PAGE;
 use crate::cuda_backend_error::CudaBackendError;
-use crate::step_limits::StepLimits;
 
-const TOKENS_PER_KV_PAGE: NonZeroU32 = NonZeroU32::MIN.saturating_add(63);
 const STEP_TOKEN_BUDGET: NonZeroU32 = NonZeroU32::MIN.saturating_add(2047);
 const MAX_BATCH_ROWS: NonZeroU32 = NonZeroU32::MIN.saturating_add(255);
 const GRAPH_POOL_BYTES: u64 = 0;
@@ -90,73 +86,6 @@ impl ReservedCudaBackend {
                     })
                 })
         })
-    }
-
-    pub(crate) fn step_limits(
-        &self,
-        DecoderLayout {
-            embedding: EmbeddingLayout { row_count, .. },
-            ..
-        }: &DecoderLayout,
-        &CapacityPlan {
-            kv_page_count,
-            state_slot_count,
-            ..
-        }: &CapacityPlan,
-    ) -> Result<StepLimits, CudaBackendError> {
-        let CudaStepCapacity {
-            token_budget,
-            batch_row_capacity,
-            page_table_entry_capacity,
-        } = self.step_capacity;
-
-        usize::try_from(token_budget.get())
-            .map_err(CudaBackendError::StepTokenBudgetExceedsUsize)
-            .and_then(|token_budget| {
-                NonZeroUsize::try_from(batch_row_capacity)
-                    .map_err(CudaBackendError::BatchRowCapacityExceedsUsize)
-                    .and_then(|batch_row_capacity| {
-                        usize::try_from(page_table_entry_capacity.get())
-                            .map_err(CudaBackendError::PageTableEntryCapacityExceedsUsize)
-                            .and_then(|page_table_entry_capacity| {
-                                NonZeroU64::new(state_slot_count)
-                                    .ok_or(CudaBackendError::CapacityPlanWithoutStateSlots)
-                                    .and_then(|state_slot_count| {
-                                        NonZeroU32::try_from(state_slot_count)
-                                            .map_err(CudaBackendError::CapacityPlanStateSlotsExceedU32)
-                                    })
-                                    .and_then(|state_slot_count| {
-                                        NonZeroU64::new(kv_page_count)
-                                            .ok_or(CudaBackendError::CapacityPlanWithoutKvPages)
-                                            .and_then(|kv_page_count| {
-                                                NonZeroU32::try_from(kv_page_count)
-                                                    .map_err(CudaBackendError::CapacityPlanKvPagesExceedU32)
-                                            })
-                                            .and_then(|kv_page_count| {
-                                                let kv_slots_exceed_u32 =
-                                                    CudaBackendError::CapacityPlanKvSlotsExceedU32 {
-                                                        kv_page_count: kv_page_count.get(),
-                                                        tokens_per_kv_page: TOKENS_PER_KV_PAGE.get(),
-                                                    };
-
-                                                kv_page_count
-                                                    .checked_mul(TOKENS_PER_KV_PAGE)
-                                                    .ok_or(kv_slots_exceed_u32)
-                                                    .map(|key_value_slot_count| StepLimits {
-                                                        token_budget,
-                                                        batch_row_capacity,
-                                                        page_table_entry_capacity,
-                                                        state_slot_count,
-                                                        kv_page_count: kv_page_count.get(),
-                                                        key_value_slot_count,
-                                                        tokens_per_kv_page: TOKENS_PER_KV_PAGE,
-                                                        embedding_row_count: row_count.get(),
-                                                    })
-                                            })
-                                    })
-                            })
-                    })
-            })
     }
 
     fn step_capacity(max_kv_pages_per_sequence: u64) -> Result<CudaStepCapacity, CudaBackendError> {

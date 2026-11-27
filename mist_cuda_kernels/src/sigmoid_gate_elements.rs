@@ -17,7 +17,7 @@ pub struct SigmoidGateElements<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> SigmoidGateElements<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Values) -> SigmoidGateElements {
+    pub fn resolve(self, counts: TCount::Counts) -> SigmoidGateElements {
         let Self {
             values,
             gates,

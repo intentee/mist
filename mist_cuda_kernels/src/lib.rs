@@ -17,7 +17,7 @@ pub mod convolution_states;
 #[cfg(feature = "cuda")]
 pub mod count_expression;
 #[cfg(feature = "cuda")]
-pub mod count_values;
+pub mod counts;
 #[cfg(feature = "cuda")]
 pub mod cuda_kernel;
 #[cfg(feature = "cuda")]
@@ -61,15 +61,15 @@ pub mod linear_rows;
 #[cfg(feature = "cuda")]
 mod loaded_kernel;
 #[cfg(feature = "cuda")]
-pub mod logit_weight_dtype;
+pub mod logit_projection_weight_dtype;
 #[cfg(feature = "cuda")]
 pub mod low_rank_updated_linear_rows;
 #[cfg(feature = "cuda")]
 mod projection_kernel;
 #[cfg(feature = "cuda")]
-pub mod readout_count_expression;
+pub mod readout_gather_count_expression;
 #[cfg(feature = "cuda")]
-pub mod readout_counts;
+pub mod readout_gather_counts;
 #[cfg(feature = "cuda")]
 pub mod rms_norm_rows;
 #[cfg(feature = "cuda")]

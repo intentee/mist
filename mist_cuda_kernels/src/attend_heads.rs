@@ -26,7 +26,7 @@ pub struct AttendHeads<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> AttendHeads<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Values) -> AttendHeads {
+    pub fn resolve(self, counts: TCount::Counts) -> AttendHeads {
         let Self {
             queries,
             query_head_count,

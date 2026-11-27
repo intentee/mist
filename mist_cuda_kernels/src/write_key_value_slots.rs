@@ -20,7 +20,7 @@ pub struct WriteKeyValueSlots<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> WriteKeyValueSlots<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Values) -> WriteKeyValueSlots {
+    pub fn resolve(self, counts: TCount::Counts) -> WriteKeyValueSlots {
         let Self {
             new_keys,
             new_values,

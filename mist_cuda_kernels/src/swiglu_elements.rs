@@ -17,7 +17,7 @@ pub struct SwigluElements<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> SwigluElements<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Values) -> SwigluElements {
+    pub fn resolve(self, counts: TCount::Counts) -> SwigluElements {
         let Self {
             gate,
             up,

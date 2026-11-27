@@ -4,9 +4,10 @@ use mist_backend::backend_step::BackendStep;
 use mist_backend::scheduled_sequence::ScheduledSequence;
 
 use crate::cuda_backend_error::CudaBackendError;
+use crate::cuda_cache_counts::CudaCacheCounts;
 use crate::cuda_state_slot_regions::CudaStateSlotRegions;
+use crate::host_step_capacity::HostStepCapacity;
 use crate::planned_sequence::PlannedSequence;
-use crate::step_limits::StepLimits;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StepPlan<'step> {
@@ -19,7 +20,12 @@ impl<'step> StepPlan<'step> {
     /// Returns the [`CudaBackendError`] of a step past the backend's token budget, batch rows or page table capacity, of a state slot scheduled twice, or of a sequence the backend cannot serve.
     pub fn new(
         BackendStep { sequences }: &'step BackendStep,
-        limits: &StepLimits,
+        &HostStepCapacity {
+            token_budget,
+            batch_row_capacity,
+            page_table_entry_capacity,
+        }: &HostStepCapacity,
+        cache_counts: &CudaCacheCounts,
         state_slot_regions: &'step CudaStateSlotRegions,
     ) -> Result<Self, CudaBackendError> {
         let token_count = sequences
@@ -31,26 +37,26 @@ impl<'step> StepPlan<'step> {
             .map(|ScheduledSequence { kv_page_table, .. }| kv_page_table.len())
             .sum::<usize>();
 
-        (sequences.len() <= limits.batch_row_capacity.get())
+        (sequences.len() <= batch_row_capacity.get())
             .then_some(())
             .ok_or(CudaBackendError::StepSequencesPastBatchRows {
                 sequence_count: sequences.len(),
-                batch_row_capacity: limits.batch_row_capacity,
+                batch_row_capacity,
             })
             .and_then(|()| {
-                (token_count <= limits.token_budget).then_some(()).ok_or(
+                (token_count <= token_budget).then_some(()).ok_or(
                     CudaBackendError::StepTokensPastBudget {
                         token_count,
-                        token_budget: limits.token_budget,
+                        token_budget,
                     },
                 )
             })
             .and_then(|()| {
-                (page_table_entry_count <= limits.page_table_entry_capacity)
+                (page_table_entry_count <= page_table_entry_capacity)
                     .then_some(())
                     .ok_or(CudaBackendError::StepPageTableEntriesPastCapacity {
                         page_table_entry_count,
-                        page_table_entry_capacity: limits.page_table_entry_capacity,
+                        page_table_entry_capacity,
                     })
             })
             .and_then(|()| {
@@ -67,7 +73,9 @@ impl<'step> StepPlan<'step> {
             .and_then(|_| {
                 sequences
                     .iter()
-                    .map(|scheduled| PlannedSequence::new(scheduled, limits, state_slot_regions))
+                    .map(|scheduled| {
+                        PlannedSequence::new(scheduled, cache_counts, state_slot_regions)
+                    })
                     .collect::<Result<Vec<PlannedSequence<'step>>, CudaBackendError>>()
             })
             .map(|sequences| Self { sequences })

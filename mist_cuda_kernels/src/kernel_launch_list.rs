@@ -1,12 +1,12 @@
 use crate::count_expression::CountExpression;
-use crate::count_values::CountValues;
+use crate::counts::Counts;
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_launch::KernelLaunch;
 
 #[derive(Clone, Debug)]
 pub struct KernelLaunchList<TCountExpression: CountExpression> {
-    pub(crate) step_capacity: TCountExpression::Values,
+    pub(crate) step_capacity: TCountExpression::Counts,
     pub(crate) launches: Vec<KernelLaunch<TCountExpression>>,
 }
 
@@ -17,7 +17,7 @@ impl<TCountExpression: CountExpression> KernelLaunchList<TCountExpression> {
     pub fn launch_all(
         &self,
         kernels: &CudaKernels,
-        counts: TCountExpression::Values,
+        counts: TCountExpression::Counts,
     ) -> Result<(), CudaKernelsError> {
         counts.ensure_within(self.step_capacity).and_then(|()| {
             self.launches

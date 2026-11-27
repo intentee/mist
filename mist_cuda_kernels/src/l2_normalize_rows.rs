@@ -20,7 +20,7 @@ pub struct L2NormalizeRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> L2NormalizeRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Values) -> L2NormalizeRows {
+    pub fn resolve(self, counts: TCount::Counts) -> L2NormalizeRows {
         let Self {
             input_rows,
             row_count,

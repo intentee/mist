@@ -1,6 +1,6 @@
 use mist_cuda_kernels::chunked_logit_projection::ChunkedLogitProjection;
 use mist_cuda_kernels::linear_rows::LinearRows;
-use mist_cuda_kernels::logit_weight_dtype::LogitWeightDtype;
+use mist_cuda_kernels::logit_projection_weight_dtype::LogitProjectionWeightDtype;
 use mist_cuda_memory_layout::cuda_lm_head_weight::CudaLmHeadWeight;
 use mist_cuda_memory_layout::cuda_logit_regions::CudaLogitRegions;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
@@ -41,8 +41,8 @@ impl CudaLogitProjection {
                     output_rows: logits,
                 },
                 match dtype {
-                    SafetensorsDtype::Bf16 => LogitWeightDtype::Bf16,
-                    SafetensorsDtype::F32 => LogitWeightDtype::F32,
+                    SafetensorsDtype::Bf16 => LogitProjectionWeightDtype::Bf16,
+                    SafetensorsDtype::F32 => LogitProjectionWeightDtype::F32,
                 },
             )
             .map(Self::Enabled)

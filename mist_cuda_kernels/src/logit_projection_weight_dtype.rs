@@ -1,5 +1,5 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum LogitWeightDtype {
+pub enum LogitProjectionWeightDtype {
     Bf16,
     F32,
 }

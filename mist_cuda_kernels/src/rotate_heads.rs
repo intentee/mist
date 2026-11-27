@@ -23,7 +23,7 @@ pub struct RotateHeads<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> RotateHeads<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Values) -> RotateHeads {
+    pub fn resolve(self, counts: TCount::Counts) -> RotateHeads {
         let Self {
             heads,
             positions,

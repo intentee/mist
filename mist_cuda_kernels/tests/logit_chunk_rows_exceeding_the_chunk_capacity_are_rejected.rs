@@ -6,7 +6,7 @@ use mist_cuda_kernels::chunked_logit_projection::ChunkedLogitProjection;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels::linear_rows::LinearRows;
-use mist_cuda_kernels::logit_weight_dtype::LogitWeightDtype;
+use mist_cuda_kernels::logit_projection_weight_dtype::LogitProjectionWeightDtype;
 
 #[test]
 fn logit_chunk_rows_exceeding_the_chunk_capacity_are_rejected() {
@@ -29,7 +29,7 @@ fn logit_chunk_rows_exceeding_the_chunk_capacity_are_rejected() {
                 byte_count: 40,
             },
         },
-        LogitWeightDtype::Bf16,
+        LogitProjectionWeightDtype::Bf16,
     )
     .unwrap();
 

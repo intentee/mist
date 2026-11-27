@@ -5,13 +5,13 @@ use crate::kernel_launch_list::KernelLaunchList;
 
 #[derive(Clone, Debug)]
 pub struct KernelLaunchListBuilder<TCountExpression: CountExpression> {
-    step_capacity: TCountExpression::Values,
+    step_capacity: TCountExpression::Counts,
     launches: Vec<KernelLaunch<TCountExpression>>,
 }
 
 impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression> {
     #[must_use]
-    pub const fn new(step_capacity: TCountExpression::Values) -> Self {
+    pub const fn new(step_capacity: TCountExpression::Counts) -> Self {
         Self {
             step_capacity,
             launches: Vec::new(),

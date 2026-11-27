@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use crate::count_values::CountValues;
+use crate::counts::Counts;
 use crate::cuda_kernels_error::CudaKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -10,7 +10,7 @@ pub struct ForwardPassCounts {
     pub page_table_entries: NonZeroU32,
 }
 
-impl CountValues for ForwardPassCounts {
+impl Counts for ForwardPassCounts {
     fn ensure_within(
         self,
         Self {

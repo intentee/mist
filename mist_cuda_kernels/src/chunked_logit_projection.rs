@@ -5,12 +5,12 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::linear_rows::LinearRows;
-use crate::logit_weight_dtype::LogitWeightDtype;
+use crate::logit_projection_weight_dtype::LogitProjectionWeightDtype;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ChunkedLogitProjection {
     projection: LinearRows,
-    logit_weight: LogitWeightDtype,
+    weight_dtype: LogitProjectionWeightDtype,
     input_row_byte_count: usize,
 }
 
@@ -20,11 +20,11 @@ impl ChunkedLogitProjection {
     /// Returns the [`CudaKernelsError`] of a projection whose rows, weight or logits cannot hold a chunk of its row count, or whose input width does not fit usize.
     pub fn new(
         projection: LinearRows,
-        logit_weight: LogitWeightDtype,
+        weight_dtype: LogitProjectionWeightDtype,
     ) -> Result<Self, CudaKernelsError> {
-        match logit_weight {
-            LogitWeightDtype::Bf16 => projection.validate_logit_rows(),
-            LogitWeightDtype::F32 => projection.validate_f32_weight_logit_rows(),
+        match weight_dtype {
+            LogitProjectionWeightDtype::Bf16 => projection.validate_logit_rows(),
+            LogitProjectionWeightDtype::F32 => projection.validate_f32_weight_logit_rows(),
         }
         .and_then(|()| {
             usize::try_from(projection.input_column_count.get())
@@ -32,7 +32,7 @@ impl ChunkedLogitProjection {
         })
         .map(|input_column_count| Self {
             projection,
-            logit_weight,
+            weight_dtype,
             input_row_byte_count: input_column_count.saturating_mul(size_of::<u16>()),
         })
     }
@@ -77,15 +77,15 @@ impl ChunkedLogitProjection {
                     ..self.projection
                 };
 
-                match self.logit_weight {
-                    LogitWeightDtype::Bf16 => kernels.launch_logit_rows(chunk),
-                    LogitWeightDtype::F32 => kernels.launch_f32_weight_logit_rows(chunk),
+                match self.weight_dtype {
+                    LogitProjectionWeightDtype::Bf16 => kernels.launch_logit_rows(chunk),
+                    LogitProjectionWeightDtype::F32 => kernels.launch_f32_weight_logit_rows(chunk),
                 }
             })
     }
 
     #[must_use]
-    pub const fn logit_chunk(&self) -> CudaDeviceRegion {
+    pub const fn logit_chunk_region(&self) -> CudaDeviceRegion {
         self.projection.output_rows
     }
 }

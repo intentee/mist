@@ -4,7 +4,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 
 use crate::cuda_backend_error::CudaBackendError;
-use crate::step_limits::StepLimits;
+use crate::cuda_cache_counts::CudaCacheCounts;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CudaStateSlotRegions {
@@ -15,11 +15,9 @@ pub struct CudaStateSlotRegions {
 impl CudaStateSlotRegions {
     pub fn of_memory_layout(
         memory: &CudaMemoryLayout,
-        &StepLimits {
-            state_slot_count, ..
-        }: &StepLimits,
+        &CudaCacheCounts { state_slots, .. }: &CudaCacheCounts,
     ) -> Result<Self, CudaBackendError> {
-        let state_slot_count = state_slot_count.get();
+        let state_slot_count = state_slots.get();
 
         usize::try_from(memory.bytes_per_state_slot)
             .map_err(CudaBackendError::BytesPerStateSlotExceedsUsize)

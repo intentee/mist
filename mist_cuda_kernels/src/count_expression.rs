@@ -1,9 +1,9 @@
 use std::num::NonZeroU32;
 
-use crate::count_values::CountValues;
+use crate::counts::Counts;
 
 pub trait CountExpression: Copy {
-    type Values: CountValues;
+    type Counts: Counts;
 
-    fn resolve(self, counts: Self::Values) -> NonZeroU32;
+    fn resolve(self, counts: Self::Counts) -> NonZeroU32;
 }
