@@ -1874,17 +1874,14 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "futures-util",
- "mist_backend_cuda",
  "mist_checkpoint_file_paths",
  "mist_cuda_model_server",
  "mist_cuda_serving_device",
  "mist_huggingface_download",
  "mist_model_variant",
  "mist_model_variant_qwen3_5_0_8b",
- "mist_server",
  "mist_supported_devices",
  "mist_supported_models",
- "mist_token_constraint_llguidance",
  "thiserror",
  "tokio",
 ]
@@ -2020,7 +2017,6 @@ dependencies = [
 name = "mist_cuda_build"
 version = "0.1.0"
 dependencies = [
- "mist_written_temporary_file",
  "thiserror",
 ]
 
@@ -2116,7 +2112,6 @@ dependencies = [
  "mist_decision_kev",
  "mist_decision_rows",
  "mist_device_profile",
- "mist_engine_client",
  "mist_engine_driver",
  "mist_generation_gateway",
  "mist_http_native",
@@ -2138,13 +2133,13 @@ dependencies = [
  "mist_tokenizer",
  "mist_tokenizer_json",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]
 name = "mist_cuda_model_server_tests"
 version = "0.1.0"
 dependencies = [
- "mist_backend_cuda",
  "mist_backend_cuda_tests",
  "mist_checkpoint_file_paths",
  "mist_cuda_model_server",
@@ -2154,11 +2149,9 @@ dependencies = [
  "mist_huggingface_checkpoint_pin",
  "mist_model_architecture_qwen3_5",
  "mist_model_variant_qwen3_5_0_8b",
- "mist_server",
  "mist_supported_devices",
  "mist_supported_models",
  "mist_token_byte_table_tests",
- "mist_token_constraint_llguidance",
  "serde_json",
  "thiserror",
  "tokio",
@@ -2874,6 +2867,7 @@ dependencies = [
  "mist_tokenizer",
  "mist_tokenizer_json",
  "mist_tool_call",
+ "rustix",
  "serde_json",
  "thiserror",
  "tokio",

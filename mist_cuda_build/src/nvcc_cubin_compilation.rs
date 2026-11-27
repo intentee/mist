@@ -16,6 +16,8 @@ impl NvccCubinCompilation {
     ///
     /// Returns the [`CudaBuildError`] of an nvcc that cannot be run or that rejects the source, warnings included.
     pub fn compile(&self) -> Result<(), CudaBuildError> {
+        let source_path = self.source_path.clone();
+
         Command::new("nvcc")
             .arg("--cubin")
             .arg(format!(
@@ -31,8 +33,8 @@ impl NvccCubinCompilation {
                 status
                     .success()
                     .then_some(())
-                    .ok_or_else(|| CudaBuildError::SourceNotCompiled {
-                        source_path: self.source_path.clone(),
+                    .ok_or(CudaBuildError::SourceNotCompiled {
+                        source_path,
                         status,
                     })
             })

@@ -24,8 +24,10 @@ mist_cuda_driver_api = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [build-dependencies]
-mist_cuda_build = { workspace = true }
 thiserror = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.build-dependencies]
+mist_cuda_build = { workspace = true }
 
 [[test]]
 name = "mist_cuda_kernels"

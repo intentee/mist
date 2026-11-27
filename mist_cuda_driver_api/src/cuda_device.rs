@@ -3,6 +3,7 @@ use std::ffi::c_char;
 use std::ffi::c_int;
 use std::ffi::c_uint;
 use std::ffi::c_void;
+use std::mem::ManuallyDrop;
 use std::ptr;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
@@ -149,8 +150,10 @@ impl CudaDevice {
     ///
     /// Returns [`CudaDriverError::PrimaryContextNotReleased`] when the driver does not release the primary context.
     pub fn close(self) -> Result<(), CudaDriverError> {
+        let closed_device = ManuallyDrop::new(self);
+
         CudaStatus::result_of(
-            unsafe { cu_device_primary_ctx_release(self.device) },
+            unsafe { cu_device_primary_ctx_release(closed_device.device) },
             CudaDriverError::PrimaryContextNotReleased,
         )
     }
@@ -374,5 +377,11 @@ impl CudaDevice {
             CudaDriverError::TotalMemoryNotQueried,
         )
         .map(|()| total_memory_bytes)
+    }
+}
+
+impl Drop for CudaDevice {
+    fn drop(&mut self) {
+        unsafe { cu_device_primary_ctx_release(self.device) };
     }
 }

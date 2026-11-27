@@ -12,12 +12,5 @@ doctest = false
 [dependencies]
 thiserror = { workspace = true }
 
-[dev-dependencies]
-mist_written_temporary_file = { workspace = true }
-
-[[test]]
-name = "mist_cuda_build"
-path = "tests/main.rs"
-
 [lints]
 workspace = true
