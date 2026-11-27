@@ -2,7 +2,7 @@ use std::num::NonZeroUsize;
 
 use mist_engine_driver_tests::greedy_generation_request::greedy_generation_request;
 use mist_engine_driver_tests::tiny_engine_driver::tiny_engine_driver;
-use mist_inference_engine::finish_reason::FinishReason;
+use mist_inference_engine::generation_ending::GenerationEnding;
 use mist_inference_engine::generation_outcome::GenerationOutcome;
 
 #[tokio::test]
@@ -17,7 +17,7 @@ async fn submitted_generation_streams_its_tokens_until_its_outcome() {
         .unwrap();
     let mut generated_token_count = 0;
 
-    while generation_receiver.token_generations.recv().await.is_some() {
+    while generation_receiver.output_tokens.recv().await.is_some() {
         generated_token_count += 1;
     }
 
@@ -26,7 +26,7 @@ async fn submitted_generation_streams_its_tokens_until_its_outcome() {
         (
             2,
             Ok(GenerationOutcome::Finished {
-                finish_reason: FinishReason::MaxGeneratedTokenCountReached
+                ending: GenerationEnding::MaxGeneratedTokenCountReached
             })
         )
     ));

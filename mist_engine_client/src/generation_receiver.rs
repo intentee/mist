@@ -3,11 +3,11 @@ use tokio::sync::oneshot;
 
 use mist_inference_engine::generation_id::GenerationId;
 use mist_inference_engine::generation_outcome::GenerationOutcome;
-use mist_inference_engine::token_generation::TokenGeneration;
+use mist_inference_engine::output_token::OutputToken;
 
 #[derive(Debug)]
 pub struct GenerationReceiver<TTokenConstraintError> {
     pub generation_id: GenerationId,
-    pub token_generations: UnboundedReceiver<TokenGeneration>,
+    pub output_tokens: UnboundedReceiver<OutputToken>,
     pub outcome: oneshot::Receiver<GenerationOutcome<TTokenConstraintError>>,
 }

@@ -55,4 +55,9 @@ pub enum KevError {
     },
     #[error("the text of the decision request cannot be encoded")]
     TextNotEncodable(#[source] TokenizerError),
+    #[error("a readout vector holds {actual_width} values where the head reads {expected_width}")]
+    ReadoutVectorWidthMismatch {
+        expected_width: usize,
+        actual_width: usize,
+    },
 }

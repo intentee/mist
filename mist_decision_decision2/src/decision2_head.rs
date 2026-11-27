@@ -96,12 +96,22 @@ impl Decision2Head {
 
     /// # Errors
     ///
-    /// Returns [`Decision2Error::DecisionPointVectorMissing`] when the readout holds no decision point vector after its option vectors.
+    /// Returns [`Decision2Error::ReadoutVectorWidthMismatch`] when a vector is not as wide as the head's input, or [`Decision2Error::DecisionPointVectorMissing`] when the readout holds no decision point vector after its option vectors.
     pub fn option_logits(
         &self,
         DecisionRowReadoutVectors { vectors }: &DecisionRowReadoutVectors,
     ) -> Result<Vec<f64>, Decision2Error> {
+        let expected_width = self.key.input_width.get();
+
         vectors
+            .iter()
+            .find(|vector| vector.len() != expected_width)
+            .map_or(Ok(vectors), |vector| {
+                Err(Decision2Error::ReadoutVectorWidthMismatch {
+                    expected_width,
+                    actual_width: vector.len(),
+                })
+            })?
             .split_last()
             .map(|(decision_point_vector, option_vectors)| {
                 let global_query = self.query_norm.normalize(decision_point_vector);

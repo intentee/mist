@@ -26,6 +26,7 @@ cuda = [
   "dep:mist_cuda_serving_device",
   "dep:mist_server",
   "dep:mist_supported_devices",
+  "dep:mist_token_constraint_llguidance",
   "dep:tokio",
   "mist_backend_cuda/cuda",
   "mist_cuda_model_server/cuda",
@@ -43,6 +44,7 @@ mist_huggingface_download = { workspace = true }
 mist_server = { workspace = true, optional = true }
 mist_supported_devices = { workspace = true, optional = true }
 mist_supported_models = { workspace = true }
+mist_token_constraint_llguidance = { workspace = true, optional = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, optional = true, features = ["net", "rt-multi-thread", "signal"] }
 

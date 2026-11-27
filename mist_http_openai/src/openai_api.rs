@@ -289,9 +289,9 @@ where
         }
 
         generation_stream
-            .into_finish_reason()
+            .into_ending()
             .await
-            .map(|finish_reason| {
+            .map(|ending| {
                 event_sender
                     .send(Event::default().json_data(self.chat_chunk(
                         &chat_completion_id,
@@ -301,7 +301,7 @@ where
                             delta: OpenAiChatDelta::default(),
                             logprobs: None,
                             finish_reason: Some(Self::chat_finish_reason(
-                                finish_reason,
+                                ending.finish_reason(),
                                 match &tool_call_stream {
                                     ToolCallStream::Disabled => 0,
                                     ToolCallStream::Enabled {
@@ -492,9 +492,9 @@ where
         }
 
         generation_stream
-            .into_finish_reason()
+            .into_ending()
             .await
-            .map(|finish_reason| {
+            .map(|ending| {
                 event_sender
                     .send(Event::default().json_data(self.completion_chunk(
                         &completion_id,
@@ -503,7 +503,7 @@ where
                             index: 0,
                             text: String::new(),
                             logprobs: None,
-                            finish_reason: Some(finish_reason.into()),
+                            finish_reason: Some(ending.finish_reason().into()),
                         },
                     )))
                     .ok();
@@ -834,7 +834,7 @@ where
 
     fn split_chat_output(
         mut chat_output_splitter: ChatOutputSplitter,
-        generated_tokens: &[GeneratedToken],
+        output_tokens: &[GeneratedToken],
         decoded_tokens: Vec<DecodedToken>,
     ) -> Result<SplitChatOutput, ApiError<TBackend, TCompiler, TRenderer>> {
         let mut split_chat_output = SplitChatOutput {
@@ -844,7 +844,7 @@ where
             tool_call_count: 0,
         };
 
-        generated_tokens
+        output_tokens
             .iter()
             .zip(decoded_tokens)
             .try_for_each(|(generated_token, decoded_token)| {
@@ -1072,24 +1072,26 @@ where
     ) -> Result<Response, ApiError<TBackend, TCompiler, TRenderer>> {
         let prompt_token_count = specification.prompt_token_ids.len();
         let log_probability_request = specification.log_probability_request;
-        let CompletedGeneration {
-            generation_id,
-            generated_tokens,
-            grammar_captures,
-            finish_reason,
-            validation_outcome,
-        } = self
+        let completed_generation = self
             .generation_gateway
             .generate(specification)
             .await
             .map_err(OpenAiApiError::Generation)?;
+        let completion_token_count = completed_generation.generated_token_count();
+        let CompletedGeneration {
+            generation_id,
+            output_tokens,
+            grammar_captures,
+            ending,
+            validation_outcome,
+        } = completed_generation;
         let generation_id_text = generation_id.arrival_index.to_string();
 
         self.generation_gateway
-            .decode_output(&generated_tokens, finish_reason, validation_outcome)
+            .decode_output(&output_tokens, validation_outcome)
             .map_err(OpenAiApiError::Generation)
             .and_then(|decoded_tokens| {
-                Self::split_chat_output(chat_output_splitter, &generated_tokens, decoded_tokens)
+                Self::split_chat_output(chat_output_splitter, &output_tokens, decoded_tokens)
             })
             .and_then(
                 |SplitChatOutput {
@@ -1103,7 +1105,6 @@ where
                             self.chat_log_probabilities(log_probability_request, &content_tokens)
                                 .and_then(|logprobs| {
                                     Self::creation_time().map(|created| {
-                                        let completion_token_count = generated_tokens.len();
                                         let generated_tool_call_count = tool_calls.len();
 
                                         Json(OpenAiChatCompletion {
@@ -1134,7 +1135,7 @@ where
                                                 },
                                                 logprobs,
                                                 finish_reason: Self::chat_finish_reason(
-                                                    finish_reason,
+                                                    ending.finish_reason(),
                                                     generated_tool_call_count,
                                                 ),
                                             }],
@@ -1159,20 +1160,22 @@ where
     ) -> Result<Response, ApiError<TBackend, TCompiler, TRenderer>> {
         let prompt_token_count = specification.prompt_token_ids.len();
         let log_probability_request = specification.log_probability_request;
-        let CompletedGeneration {
-            generation_id,
-            generated_tokens,
-            finish_reason,
-            validation_outcome,
-            ..
-        } = self
+        let completed_generation = self
             .generation_gateway
             .generate(specification)
             .await
             .map_err(OpenAiApiError::Generation)?;
+        let completion_token_count = completed_generation.generated_token_count();
+        let CompletedGeneration {
+            generation_id,
+            output_tokens,
+            ending,
+            validation_outcome,
+            ..
+        } = completed_generation;
 
         self.generation_gateway
-            .decode_output(&generated_tokens, finish_reason, validation_outcome)
+            .decode_output(&output_tokens, validation_outcome)
             .map_err(OpenAiApiError::Generation)
             .and_then(|decoded_tokens| {
                 decoded_tokens
@@ -1182,8 +1185,6 @@ where
             })
             .and_then(|text_pieces| {
                 Self::creation_time().map(|created| {
-                    let completion_token_count = generated_tokens.len();
-
                     Json(OpenAiCompletion {
                         id: format!("cmpl-{}", generation_id.arrival_index),
                         object: OpenAiObject::TextCompletion,
@@ -1193,12 +1194,12 @@ where
                             index: 0,
                             logprobs: OpenAiCompletionLogProbabilities::if_requested(
                                 log_probability_request,
-                                &generated_tokens,
+                                &output_tokens,
                                 &text_pieces,
                                 0,
                             ),
                             text: text_pieces.concat(),
-                            finish_reason: Some(finish_reason.into()),
+                            finish_reason: Some(ending.finish_reason().into()),
                         }],
                         usage: OpenAiTokenUsage {
                             prompt: prompt_token_count,

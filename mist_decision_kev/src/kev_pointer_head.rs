@@ -73,12 +73,22 @@ impl KevPointerHead {
 
     /// # Errors
     ///
-    /// Returns [`KevError::DecisionPointVectorMissing`] when the row output holds no decision point row after its option rows.
+    /// Returns [`KevError::ReadoutVectorWidthMismatch`] when a vector is not as wide as the head's input, or [`KevError::DecisionPointVectorMissing`] when the row output holds no decision point row after its option rows.
     pub fn option_scores(
         &self,
         DecisionRowReadoutVectors { vectors }: &DecisionRowReadoutVectors,
     ) -> Result<Vec<f64>, KevError> {
+        let expected_width = self.query.input_width.get();
+
         vectors
+            .iter()
+            .find(|vector| vector.len() != expected_width)
+            .map_or(Ok(vectors), |vector| {
+                Err(KevError::ReadoutVectorWidthMismatch {
+                    expected_width,
+                    actual_width: vector.len(),
+                })
+            })?
             .split_last()
             .map(|(decision_point_row, option_rows)| {
                 let query = self.query.apply(decision_point_row);

@@ -11,13 +11,16 @@ use mist_cuda_serving_device::cuda_serving_device::CudaServingDevice;
 use mist_server::mist_server_error::MistServerError;
 use mist_supported_devices::supported_devices::SupportedDevices;
 use mist_supported_models::supported_model::SupportedModel;
+use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
 
 use crate::served_model_error::ServedModelError;
 
 pub struct ServedModel {
     pub address: SocketAddr,
     shutdown_sender: oneshot::Sender<()>,
-    serving: JoinHandle<Result<CudaBackend, MistServerError<CudaBackend>>>,
+    serving: JoinHandle<
+        Result<CudaBackend, MistServerError<CudaBackend, LlguidanceTokenConstraintError>>,
+    >,
 }
 
 impl ServedModel {

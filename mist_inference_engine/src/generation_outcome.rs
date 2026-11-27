@@ -1,4 +1,4 @@
-use crate::finish_reason::FinishReason;
+use crate::generation_ending::GenerationEnding;
 use crate::generation_failure::GenerationFailure;
 
 #[derive(Debug)]
@@ -7,6 +7,6 @@ pub enum GenerationOutcome<TTokenConstraintError> {
         failure: GenerationFailure<TTokenConstraintError>,
     },
     Finished {
-        finish_reason: FinishReason,
+        ending: GenerationEnding,
     },
 }

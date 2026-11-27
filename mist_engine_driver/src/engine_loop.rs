@@ -14,6 +14,7 @@ use mist_engine_client::generation_sender::GenerationSender;
 use mist_inference_engine::decision_id::DecisionId;
 use mist_inference_engine::engine_event::EngineEvent;
 use mist_inference_engine::generation_id::GenerationId;
+use mist_inference_engine::generation_outcome::GenerationOutcome;
 use mist_inference_engine::inference_engine::InferenceEngine;
 use mist_token_constraint::token_constraint::TokenConstraint;
 
@@ -35,7 +36,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
     pub fn run(
         mut self,
         engine_warmup: EngineWarmup<TTokenConstraint>,
-    ) -> Result<TBackend, EngineDriverError<TBackend>> {
+    ) -> Result<TBackend, EngineDriverError<TBackend, TTokenConstraint::Error>> {
         let outcome = self
             .warm_up(engine_warmup)
             .and_then(|()| self.serve_commands());
@@ -82,47 +83,52 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         }
     }
 
-    fn route_events(&mut self, events: Vec<EngineEvent<TTokenConstraint::Error>>) {
-        for event in events {
-            match event {
-                EngineEvent::DecisionRowsCompleted {
-                    decision_id,
-                    row_readout_vectors,
-                } => {
-                    self.decision_row_readout_vectors_senders
-                        .remove(&decision_id)
-                        .map(|row_readout_vectors_sender| {
-                            row_readout_vectors_sender.send(row_readout_vectors)
-                        });
-                }
-                EngineEvent::Ended {
-                    generation_id,
-                    outcome,
-                } => {
-                    if let Some(GenerationSender {
-                        outcome: outcome_sender,
-                        ..
-                    }) = self.generation_senders.remove(&generation_id)
-                    {
+    fn route_events(
+        &mut self,
+        events: Vec<EngineEvent<TTokenConstraint::Error>>,
+    ) -> Result<(), EngineDriverError<TBackend, TTokenConstraint::Error>> {
+        events.into_iter().try_for_each(|event| match event {
+            EngineEvent::DecisionRowsCompleted {
+                decision_id,
+                row_readout_vectors,
+            } => self
+                .decision_row_readout_vectors_senders
+                .remove(&decision_id)
+                .ok_or(EngineDriverError::EventOfUnsubmittedDecision { decision_id })
+                .map(|row_readout_vectors_sender| {
+                    row_readout_vectors_sender.send(row_readout_vectors).ok();
+                }),
+            EngineEvent::Ended {
+                generation_id,
+                outcome,
+            } => self
+                .generation_senders
+                .remove(&generation_id)
+                .ok_or(EngineDriverError::EventOfUnsubmittedGeneration { generation_id })
+                .map(
+                    |GenerationSender {
+                         outcome: outcome_sender,
+                         ..
+                     }| {
                         outcome_sender.send(outcome).ok();
-                    }
-                }
-                EngineEvent::TokenGenerated {
-                    generation_id,
-                    token_generation,
-                } => {
-                    if let Some(GenerationSender {
-                        token_generations, ..
-                    }) = self.generation_senders.get(&generation_id)
-                    {
-                        token_generations.send(token_generation).ok();
-                    }
-                }
-            }
-        }
+                    },
+                ),
+            EngineEvent::TokenGenerated {
+                generation_id,
+                output_token,
+            } => self
+                .generation_senders
+                .get(&generation_id)
+                .ok_or(EngineDriverError::EventOfUnsubmittedGeneration { generation_id })
+                .map(|GenerationSender { output_tokens, .. }| {
+                    output_tokens.send(output_token).ok();
+                }),
+        })
     }
 
-    fn run_next_iteration(&mut self) -> Option<Result<(), EngineDriverError<TBackend>>> {
+    fn run_next_iteration(
+        &mut self,
+    ) -> Option<Result<(), EngineDriverError<TBackend, TTokenConstraint::Error>>> {
         match self.commands.try_recv() {
             Ok(command) => {
                 self.handle_command(command);
@@ -141,21 +147,25 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         }
     }
 
-    fn serve_commands(&mut self) -> Result<(), EngineDriverError<TBackend>> {
+    fn serve_commands(
+        &mut self,
+    ) -> Result<(), EngineDriverError<TBackend, TTokenConstraint::Error>> {
         iter::from_fn(|| self.run_next_iteration()).collect()
     }
 
-    fn step_and_route_events(&mut self) -> Result<(), EngineDriverError<TBackend>> {
+    fn step_and_route_events(
+        &mut self,
+    ) -> Result<(), EngineDriverError<TBackend, TTokenConstraint::Error>> {
         self.engine
             .step()
-            .map(|events| self.route_events(events))
             .map_err(EngineDriverError::InferenceEngineFailed)
+            .and_then(|events| self.route_events(events))
     }
 
     fn warm_up(
         &mut self,
         engine_warmup: EngineWarmup<TTokenConstraint>,
-    ) -> Result<(), EngineDriverError<TBackend>> {
+    ) -> Result<(), EngineDriverError<TBackend, TTokenConstraint::Error>> {
         match engine_warmup {
             EngineWarmup::DecisionRows(decision_rows_request) => self
                 .engine
@@ -168,7 +178,22 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         .map_err(EngineDriverError::InferenceEngineFailed)?;
 
         while self.engine.has_work() {
-            self.step_and_route_events()?;
+            self.engine
+                .step()
+                .map_err(EngineDriverError::InferenceEngineFailed)?
+                .into_iter()
+                .try_for_each(|event| match event {
+                    EngineEvent::Ended {
+                        outcome: GenerationOutcome::Failed { failure },
+                        ..
+                    } => Err(EngineDriverError::WarmupGenerationFailed { failure }),
+                    EngineEvent::DecisionRowsCompleted { .. }
+                    | EngineEvent::Ended {
+                        outcome: GenerationOutcome::Finished { .. },
+                        ..
+                    }
+                    | EngineEvent::TokenGenerated { .. } => Ok(()),
+                })?;
         }
 
         self.readiness.send_replace(EngineReadiness::Ready);

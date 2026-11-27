@@ -17,7 +17,8 @@ use crate::engine_warmup::EngineWarmup;
 
 pub struct EngineDriver<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint> {
     engine_client: EngineClient<TBackend, TTokenConstraint>,
-    engine_thread: JoinHandle<Result<TBackend, EngineDriverError<TBackend>>>,
+    engine_thread:
+        JoinHandle<Result<TBackend, EngineDriverError<TBackend, TTokenConstraint::Error>>>,
 }
 
 impl<TBackend, TTokenConstraint> EngineDriver<TBackend, TTokenConstraint>
@@ -31,7 +32,7 @@ where
     pub fn start(
         engine: InferenceEngine<TBackend, TTokenConstraint>,
         engine_warmup: EngineWarmup<TTokenConstraint>,
-    ) -> Result<Self, EngineDriverError<TBackend>> {
+    ) -> Result<Self, EngineDriverError<TBackend, TTokenConstraint::Error>> {
         let (command_sender, commands) = mpsc::unbounded_channel();
         let (readiness_sender, readiness) = watch::channel(EngineReadiness::WarmingUp);
 
@@ -62,7 +63,9 @@ where
     /// # Errors
     ///
     /// Returns [`EngineDriverError::InferenceEngineFailed`] when the engine stopped on a failure, or [`EngineDriverError::ThreadPanicked`] when its thread panicked.
-    pub fn shutdown(self) -> Result<TBackend, EngineDriverError<TBackend>> {
+    pub fn shutdown(
+        self,
+    ) -> Result<TBackend, EngineDriverError<TBackend, TTokenConstraint::Error>> {
         let Self {
             engine_client,
             engine_thread,

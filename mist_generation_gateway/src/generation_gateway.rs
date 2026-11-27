@@ -8,12 +8,11 @@ use mist_engine_client::engine_client_error::EngineClientError;
 use mist_incremental_text_decoder::decoded_token::DecodedToken;
 use mist_incremental_text_decoder::incremental_text_decoder::IncrementalTextDecoder;
 use mist_incremental_text_decoder::incremental_text_decoder_error::IncrementalTextDecoderError;
-use mist_inference_engine::finish_reason::FinishReason;
 use mist_inference_engine::generated_token::GeneratedToken;
 use mist_inference_engine::generation_request::GenerationRequest;
 use mist_inference_engine::inference_engine_error::InferenceEngineError;
 use mist_inference_engine::output_constraint::OutputConstraint;
-use mist_inference_engine::token_generation::TokenGeneration;
+use mist_inference_engine::output_token::OutputToken;
 use mist_output_validator_json_schema::json_schema_output_validator::JsonSchemaOutputValidator;
 use mist_token_byte_table::token_byte_table::TokenByteTable;
 use mist_token_constraint::output_grammar::OutputGrammar;
@@ -95,8 +94,7 @@ where
     /// Returns [`GenerationGatewayError::OutputNotDecodable`] when unvalidated output, without its stop token, cannot be decoded into text and control tokens.
     pub fn decode_output(
         &self,
-        generated_tokens: &[GeneratedToken],
-        finish_reason: FinishReason,
+        output_tokens: &[GeneratedToken],
         validation_outcome: ValidationOutcome,
     ) -> Result<Vec<DecodedToken>, GatewayError<TBackend, TCompiler>> {
         match validation_outcome {
@@ -104,11 +102,9 @@ where
                 .into_iter()
                 .map(|completed_text| DecodedToken::Text { completed_text })
                 .collect()),
-            ValidationOutcome::NotRequested => self.decoded_tokens(
-                generated_tokens,
-                finish_reason,
-                IncrementalTextDecoder::push_token_id,
-            ),
+            ValidationOutcome::NotRequested => {
+                self.decoded_tokens(output_tokens, IncrementalTextDecoder::push_token_id)
+            }
         }
     }
 
@@ -125,40 +121,32 @@ where
         } = self.prepare(specification)?;
         let mut generation_stream = self.submit(generation_request).await?;
         let generation_id = generation_stream.generation_receiver.generation_id;
-        let mut generated_tokens = Vec::new();
+        let mut output_tokens = Vec::new();
         let mut grammar_captures = Vec::new();
 
-        while let Some(token_generation) = generation_stream
+        while let Some(OutputToken {
+            generated_token,
+            completed_grammar_captures,
+        }) = generation_stream
             .generation_receiver
-            .token_generations
+            .output_tokens
             .recv()
             .await
         {
-            match token_generation {
-                TokenGeneration::Output {
-                    generated_token,
-                    completed_grammar_captures,
-                } => {
-                    generated_tokens.push(generated_token);
-                    grammar_captures.extend(completed_grammar_captures);
-                }
-                TokenGeneration::Stop { generated_token } => generated_tokens.push(generated_token),
-            }
+            output_tokens.push(generated_token);
+            grammar_captures.extend(completed_grammar_captures);
         }
 
-        generation_stream
-            .into_finish_reason()
-            .await
-            .and_then(|finish_reason| {
-                self.validate_output(&generated_tokens, finish_reason, &output_validation)
-                    .map(|validation_outcome| CompletedGeneration {
-                        generation_id,
-                        generated_tokens,
-                        grammar_captures,
-                        finish_reason,
-                        validation_outcome,
-                    })
-            })
+        generation_stream.into_ending().await.and_then(|ending| {
+            self.validate_output(&output_tokens, &output_validation)
+                .map(|validation_outcome| CompletedGeneration {
+                    generation_id,
+                    output_tokens,
+                    grammar_captures,
+                    ending,
+                    validation_outcome,
+                })
+        })
     }
 
     /// # Errors
@@ -186,8 +174,7 @@ where
 
     fn decoded_tokens<TDecodedToken>(
         &self,
-        generated_tokens: &[GeneratedToken],
-        finish_reason: FinishReason,
+        output_tokens: &[GeneratedToken],
         decode: fn(
             &mut IncrementalTextDecoder,
             u32,
@@ -195,22 +182,12 @@ where
     ) -> Result<Vec<TDecodedToken>, GatewayError<TBackend, TCompiler>> {
         let mut text_decoder = IncrementalTextDecoder::new(Arc::clone(&self.token_byte_table));
 
-        Self::output_tokens(generated_tokens, finish_reason)
+        output_tokens
+            .iter()
             .map(|GeneratedToken { token_id, .. }| decode(&mut text_decoder, *token_id))
             .collect::<Result<Vec<TDecodedToken>, IncrementalTextDecoderError>>()
             .and_then(|decoded_tokens| text_decoder.finish().map(|()| decoded_tokens))
             .map_err(GenerationGatewayError::OutputNotDecodable)
-    }
-
-    fn output_tokens(
-        generated_tokens: &[GeneratedToken],
-        finish_reason: FinishReason,
-    ) -> impl Iterator<Item = &GeneratedToken> {
-        let stop_token_count = usize::from(finish_reason == FinishReason::StopTokenGenerated);
-
-        generated_tokens
-            .iter()
-            .take(generated_tokens.len().saturating_sub(stop_token_count))
     }
 
     fn prepare(
@@ -311,17 +288,12 @@ where
 
     fn validate_output(
         &self,
-        generated_tokens: &[GeneratedToken],
-        finish_reason: FinishReason,
+        output_tokens: &[GeneratedToken],
         output_validation: &OutputValidation,
     ) -> Result<ValidationOutcome, GatewayError<TBackend, TCompiler>> {
         match output_validation {
             OutputValidation::JsonSchema { validator } => self
-                .decoded_tokens(
-                    generated_tokens,
-                    finish_reason,
-                    IncrementalTextDecoder::push_text_token_id,
-                )
+                .decoded_tokens(output_tokens, IncrementalTextDecoder::push_text_token_id)
                 .and_then(|text_pieces| {
                     validator
                         .validate(&text_pieces.concat())

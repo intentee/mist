@@ -34,9 +34,8 @@ fn capped_exponential(logit_scale: f64) -> f64 {
     logit_scale.min(100.0_f64.ln()).exp()
 }
 
-fn cosine_similarity(left: &[f64], right: &[f64]) -> f64 {
-    dot_product(left, right)
-        / (dot_product(left, left).sqrt().max(1e-8) * dot_product(right, right).sqrt().max(1e-8))
+fn cosine_norm(vector: &[f64]) -> f64 {
+    dot_product(vector, vector).sqrt().max(1e-8)
 }
 
 fn vector_mean(vectors: &[Vec<f64>]) -> Result<Vec<f64>, ClefError> {
@@ -271,6 +270,7 @@ impl ClefJointHead {
         global: &[f64],
     ) -> Vec<f64> {
         let anchor = l2_normalized(&elementwise_sum(question, global));
+        let field_norm = cosine_norm(field);
 
         options
             .iter()
@@ -295,9 +295,10 @@ impl ClefJointHead {
                     )
                     .collect();
                 let residual: f64 = self.residual_scorer.apply(&features).iter().sum();
-                let joint = self
-                    .joint_scale
-                    .mul_add(cosine_similarity(field, &option), residual);
+                let joint = self.joint_scale.mul_add(
+                    dot_product(field, &option) / (field_norm * cosine_norm(&option)),
+                    residual,
+                );
 
                 self.residual_gate_weight.mul_add(
                     joint,

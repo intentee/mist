@@ -8,6 +8,8 @@ use mist_admission_controller::submission_outcome::SubmissionOutcome;
 use mist_backend::backend::Backend;
 use mist_backend::backend_step::BackendStep;
 use mist_backend::backend_step_output::BackendStepOutput;
+use mist_backend::scheduled_sequence::ScheduledSequence;
+use mist_backend::sequence_readout_vectors::SequenceReadoutVectors;
 use mist_decision_rows::decision_row::DecisionRow;
 use mist_decision_rows::decision_row_readout::DecisionRowReadout;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
@@ -168,6 +170,16 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             .map_err(InferenceEngineError::SequencePositionExceedsU32)
             .and_then(|assignments| {
                 let scheduled_sequence_count = sequences.len();
+                let requested_vector_counts: Vec<usize> = sequences
+                    .iter()
+                    .map(
+                        |ScheduledSequence {
+                             readout,
+                             new_token_ids,
+                             ..
+                         }| readout.vector_count(new_token_ids.len()),
+                    )
+                    .collect();
 
                 self.backend
                     .run_step(&BackendStep { sequences })
@@ -180,6 +192,20 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                             .ok_or(InferenceEngineError::BackendOutputCountMismatch {
                                 scheduled_sequence_count,
                                 output_sequence_count,
+                            })
+                    })
+                    .and_then(|backend_step_output| {
+                        let returned_vector_counts: Vec<usize> = backend_step_output
+                            .sequences
+                            .iter()
+                            .map(|SequenceReadoutVectors { vectors }| vectors.len())
+                            .collect();
+
+                        (returned_vector_counts == requested_vector_counts)
+                            .then_some(backend_step_output)
+                            .ok_or(InferenceEngineError::BackendReadoutVectorCountsMismatch {
+                                requested_vector_counts,
+                                returned_vector_counts,
                             })
                     })
                     .map(|backend_step_output| {
@@ -471,9 +497,9 @@ mod tests {
     use super::InferenceEngine;
     use crate::decision_id::DecisionId;
     use crate::engine_event::EngineEvent;
-    use crate::finish_reason::FinishReason;
     use crate::generated_token::GeneratedToken;
     use crate::generated_token_log_probabilities::GeneratedTokenLogProbabilities;
+    use crate::generation_ending::GenerationEnding;
     use crate::generation_failure::GenerationFailure;
     use crate::generation_id::GenerationId;
     use crate::generation_outcome::GenerationOutcome;
@@ -481,7 +507,7 @@ mod tests {
     use crate::inference_engine_error::InferenceEngineError;
     use crate::log_probability_request::LogProbabilityRequest;
     use crate::output_constraint::OutputConstraint;
-    use crate::token_generation::TokenGeneration;
+    use crate::output_token::OutputToken;
 
     fn engine(
         model: Qwen3_5ReferenceModel,
@@ -659,9 +685,9 @@ mod tests {
             .filter_map(|event| match event {
                 EngineEvent::TokenGenerated {
                     generation_id: event_generation_id,
-                    token_generation,
+                    output_token,
                 } if *event_generation_id == generation_id => {
-                    Some(token_generation.generated_token().token_id)
+                    Some(output_token.generated_token.token_id)
                 }
                 _ => None,
             })
@@ -709,7 +735,7 @@ mod tests {
                 2,
                 Some(EngineEvent::Ended {
                     outcome: GenerationOutcome::Finished {
-                        finish_reason: FinishReason::MaxGeneratedTokenCountReached
+                        ending: GenerationEnding::MaxGeneratedTokenCountReached
                     },
                     ..
                 })
@@ -738,21 +764,14 @@ mod tests {
 
         assert!(matches!(
             events_until_generations_end(&mut engine, 1).as_slice(),
-            [
-                EngineEvent::TokenGenerated {
-                    token_generation:
-                        TokenGeneration::Stop {
-                            generated_token: GeneratedToken { token_id, .. },
-                        },
-                    ..
-                },
-                EngineEvent::Ended {
-                    outcome: GenerationOutcome::Finished {
-                        finish_reason: FinishReason::StopTokenGenerated
+            [EngineEvent::Ended {
+                outcome: GenerationOutcome::Finished {
+                    ending: GenerationEnding::StopTokenGenerated {
+                        stop_token: GeneratedToken { token_id, .. },
                     },
-                    ..
-                }
-            ] if *token_id == first_token_id
+                },
+                ..
+            }] if *token_id == first_token_id
         ));
     }
 
@@ -1175,11 +1194,25 @@ mod tests {
         let generation_id = engine
             .submit_generation(grammar_request(vec![1], &token_byte_table, 31, "ab"))
             .unwrap();
+        let events = events_until_generations_end(&mut engine, 1);
 
-        assert_eq!(
-            generated_token_ids(&events_until_generations_end(&mut engine, 1), generation_id),
-            [0, 1, 31]
-        );
+        assert!(matches!(
+            (
+                generated_token_ids(&events, generation_id).as_slice(),
+                events.last()
+            ),
+            (
+                [0, 1],
+                Some(EngineEvent::Ended {
+                    outcome: GenerationOutcome::Finished {
+                        ending: GenerationEnding::StopTokenGenerated {
+                            stop_token: GeneratedToken { token_id: 31, .. },
+                        },
+                    },
+                    ..
+                })
+            )
+        ));
     }
 
     #[test]
@@ -1226,8 +1259,8 @@ mod tests {
         assert!(matches!(
             events_until_generations_end(&mut engine, 1).first(),
             Some(EngineEvent::TokenGenerated {
-                token_generation:
-                    TokenGeneration::Output {
+                output_token:
+                    OutputToken {
                         generated_token:
                             GeneratedToken {
                                 log_probabilities:

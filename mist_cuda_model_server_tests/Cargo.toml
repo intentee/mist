@@ -22,6 +22,7 @@ cuda = [
   "dep:mist_server",
   "dep:mist_supported_devices",
   "dep:mist_supported_models",
+  "dep:mist_token_constraint_llguidance",
   "dep:serde_json",
   "dep:thiserror",
   "dep:tokio",
@@ -42,6 +43,7 @@ mist_model_architecture_qwen3_5 = { workspace = true, optional = true }
 mist_server = { workspace = true, optional = true }
 mist_supported_devices = { workspace = true, optional = true }
 mist_supported_models = { workspace = true, optional = true }
+mist_token_constraint_llguidance = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["macros", "net", "rt", "sync"] }

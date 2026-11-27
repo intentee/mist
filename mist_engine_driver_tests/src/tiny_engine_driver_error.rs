@@ -7,13 +7,16 @@ use mist_inference_engine::inference_engine_error::InferenceEngineError;
 use mist_reference_model_qwen3::qwen3_reference_model_error::Qwen3ReferenceModelError;
 use mist_reference_model_qwen3_5::qwen3_5_reference_model_error::Qwen3_5ReferenceModelError;
 use mist_token_byte_table_tests::tiny_token_byte_table_error::TinyTokenByteTableError;
+use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
 
 #[derive(Debug, Error)]
 pub enum TinyEngineDriverError {
     #[error("the tiny reference backend cannot be created")]
     BackendNotCreatable(#[source] ReferenceBackendError),
     #[error("the tiny engine driver cannot be started")]
-    DriverNotStartable(#[source] EngineDriverError<ReferenceBackend>),
+    DriverNotStartable(
+        #[source] EngineDriverError<ReferenceBackend, LlguidanceTokenConstraintError>,
+    ),
     #[error("the tiny generation engine cannot be created")]
     EngineNotCreatable(#[source] InferenceEngineError<ReferenceBackendError>),
     #[error("the tiny Qwen3.5 reference model cannot be loaded")]

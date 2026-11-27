@@ -17,6 +17,13 @@ pub enum InferenceEngineError<TBackendError> {
         scheduled_sequence_count: usize,
         output_sequence_count: usize,
     },
+    #[error(
+        "the backend returned {returned_vector_counts:?} readout vectors per sequence where the step requested {requested_vector_counts:?}"
+    )]
+    BackendReadoutVectorCountsMismatch {
+        requested_vector_counts: Vec<usize>,
+        returned_vector_counts: Vec<usize>,
+    },
     #[error("the backend failed to run a step")]
     BackendStepFailed(#[source] TBackendError),
     #[error(

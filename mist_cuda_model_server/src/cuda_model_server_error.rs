@@ -45,7 +45,7 @@ pub enum CudaModelServerError {
     #[error("the engine finished warming up as {readiness:?}, not ready")]
     EngineNotReady { readiness: EngineReadiness },
     #[error("the engine cannot be started")]
-    EngineNotStartable(#[source] EngineDriverError<CudaBackend>),
+    EngineNotStartable(#[source] EngineDriverError<CudaBackend, LlguidanceTokenConstraintError>),
     #[error("the model's embedding rows do not fit usize")]
     EmbeddingRowsExceedUsize(#[source] TryFromIntError),
     #[error("the generation gateway cannot be created")]

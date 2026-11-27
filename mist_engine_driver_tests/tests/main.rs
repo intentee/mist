@@ -15,3 +15,4 @@ mod shutdown_finishes_generations_in_flight;
 mod submission_after_shutdown_is_rejected;
 mod submission_after_the_engine_stopped_is_rejected;
 mod submitted_generation_streams_its_tokens_until_its_outcome;
+mod warmup_generation_that_fails_stops_the_engine;

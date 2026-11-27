@@ -16,15 +16,16 @@ use mist_token_sampler::token_logit::TokenLogit;
 use mist_token_sampler::token_sampler::TokenSampler;
 
 use crate::engine_event::EngineEvent;
-use crate::finish_reason::FinishReason;
 use crate::generated_token::GeneratedToken;
 use crate::generated_token_log_probabilities::GeneratedTokenLogProbabilities;
+use crate::generation_ending::GenerationEnding;
 use crate::generation_failure::GenerationFailure;
 use crate::generation_id::GenerationId;
 use crate::generation_outcome::GenerationOutcome;
 use crate::generation_request::GenerationRequest;
 use crate::log_probability_request::LogProbabilityRequest;
 use crate::output_constraint::OutputConstraint;
+use crate::output_token::OutputToken;
 use crate::resident_sequence::ResidentSequence;
 use crate::resident_sequence_step::ResidentSequenceStep;
 use crate::sequence_advance::SequenceAdvance;
@@ -99,7 +100,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             tokens_per_kv_page,
         );
 
-        let Some(row) = vectors.into_iter().last() else {
+        let Ok([row]) = <[Vec<f64>; 1]>::try_from(vectors) else {
             return SequenceAdvance::Continuing(self);
         };
 
@@ -112,37 +113,42 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
 
                 SequenceAdvance::Ended(self.resident_sequence.end())
             }
-            TokenSamplingOutcome::Sampled { token_generation } => {
-                self.known_token_ids
-                    .push(token_generation.generated_token().token_id);
-
-                if let TokenGeneration::Output {
-                    completed_grammar_captures,
-                    ..
-                } = &token_generation
-                {
-                    self.reported_grammar_capture_count = self
-                        .reported_grammar_capture_count
-                        .saturating_add(completed_grammar_captures.len());
-                }
-
-                let finish_reason = self.finish_reason(&token_generation);
-
-                events.push(EngineEvent::TokenGenerated {
+            TokenSamplingOutcome::Sampled {
+                token_generation: TokenGeneration::Stop { stop_token },
+            } => {
+                events.push(EngineEvent::Ended {
                     generation_id,
-                    token_generation,
+                    outcome: GenerationOutcome::Finished {
+                        ending: GenerationEnding::StopTokenGenerated { stop_token },
+                    },
                 });
 
-                match finish_reason {
-                    Some(finish_reason) => {
-                        events.push(EngineEvent::Ended {
-                            generation_id,
-                            outcome: GenerationOutcome::Finished { finish_reason },
-                        });
+                SequenceAdvance::Ended(self.resident_sequence.end())
+            }
+            TokenSamplingOutcome::Sampled {
+                token_generation: TokenGeneration::Output(output_token),
+            } => {
+                self.known_token_ids
+                    .push(output_token.generated_token.token_id);
+                self.reported_grammar_capture_count = self
+                    .reported_grammar_capture_count
+                    .saturating_add(output_token.completed_grammar_captures.len());
+                events.push(EngineEvent::TokenGenerated {
+                    generation_id,
+                    output_token,
+                });
 
-                        SequenceAdvance::Ended(self.resident_sequence.end())
-                    }
-                    None => SequenceAdvance::Continuing(self),
+                if self.generated_token_count() >= self.max_generated_token_count.get() {
+                    events.push(EngineEvent::Ended {
+                        generation_id,
+                        outcome: GenerationOutcome::Finished {
+                            ending: GenerationEnding::MaxGeneratedTokenCountReached,
+                        },
+                    });
+
+                    SequenceAdvance::Ended(self.resident_sequence.end())
+                } else {
+                    SequenceAdvance::Continuing(self)
                 }
             }
         }
@@ -178,15 +184,6 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             prompt: self.prompt_token_count,
             known: self.known_token_ids.len(),
             cached: self.resident_sequence.cached_token_count(),
-        }
-    }
-
-    fn finish_reason(&self, token_generation: &TokenGeneration) -> Option<FinishReason> {
-        match token_generation {
-            TokenGeneration::Stop { .. } => Some(FinishReason::StopTokenGenerated),
-            TokenGeneration::Output { .. } => (self.generated_token_count()
-                >= self.max_generated_token_count.get())
-            .then_some(FinishReason::MaxGeneratedTokenCountReached),
         }
     }
 
@@ -252,22 +249,26 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             })
             .and_then(|generated_token| {
                 if self.stop_token_ids.contains(&generated_token.token_id) {
-                    return Ok(TokenGeneration::Stop { generated_token });
+                    return Ok(TokenGeneration::Stop {
+                        stop_token: generated_token,
+                    });
                 }
 
                 match &mut self.output_constraint {
                     OutputConstraint::Constrained { token_constraint } => token_constraint
                         .consume_token_id(generated_token.token_id)
-                        .map(|()| TokenGeneration::Output {
-                            generated_token,
-                            completed_grammar_captures: token_constraint
-                                .captures_after(self.reported_grammar_capture_count),
+                        .map(|()| {
+                            TokenGeneration::Output(OutputToken {
+                                generated_token,
+                                completed_grammar_captures: token_constraint
+                                    .captures_after(self.reported_grammar_capture_count),
+                            })
                         })
                         .map_err(GenerationFailure::TokenConstraint),
-                    OutputConstraint::Unconstrained => Ok(TokenGeneration::Output {
+                    OutputConstraint::Unconstrained => Ok(TokenGeneration::Output(OutputToken {
                         generated_token,
                         completed_grammar_captures: Vec::new(),
-                    }),
+                    })),
                 }
             })
             .map_or_else(TokenSamplingOutcome::Failed, |token_generation| {

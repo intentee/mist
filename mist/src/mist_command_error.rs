@@ -13,6 +13,8 @@ use mist_checkpoint_file_paths::checkpoint_file_paths_error::CheckpointFilePaths
 use mist_cuda_model_server::cuda_model_server_error::CudaModelServerError;
 #[cfg(feature = "cuda")]
 use mist_cuda_serving_device::cuda_serving_device_error::CudaServingDeviceError;
+#[cfg(feature = "cuda")]
+use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
 
 use mist_huggingface_download::huggingface_download_error::HuggingFaceDownloadError;
 #[cfg(feature = "cuda")]
@@ -57,5 +59,5 @@ pub enum MistCommandError {
     ServingDeviceNotOpenable(#[source] CudaServingDeviceError),
     #[cfg(feature = "cuda")]
     #[error("the server failed while serving")]
-    ServingFailed(#[source] MistServerError<CudaBackend>),
+    ServingFailed(#[source] MistServerError<CudaBackend, LlguidanceTokenConstraintError>),
 }

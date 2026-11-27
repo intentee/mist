@@ -1884,6 +1884,7 @@ dependencies = [
  "mist_server",
  "mist_supported_devices",
  "mist_supported_models",
+ "mist_token_constraint_llguidance",
  "thiserror",
  "tokio",
 ]
@@ -2157,6 +2158,7 @@ dependencies = [
  "mist_supported_devices",
  "mist_supported_models",
  "mist_token_byte_table_tests",
+ "mist_token_constraint_llguidance",
  "serde_json",
  "thiserror",
  "tokio",

@@ -1,3 +1,4 @@
+use std::iter;
 use std::sync::Arc;
 
 use axum::Json;
@@ -9,6 +10,7 @@ use axum::routing::post;
 use mist_backend::backend::Backend;
 use mist_generation_gateway::completed_generation::CompletedGeneration;
 use mist_generation_gateway::generation_gateway::GenerationGateway;
+use mist_inference_engine::generation_ending::GenerationEnding;
 use mist_token_constraint::token_constraint::TokenConstraint;
 use mist_token_constraint::token_constraint_compiler::TokenConstraintCompiler;
 
@@ -60,13 +62,21 @@ where
             .map(
                 |CompletedGeneration {
                      generation_id,
-                     generated_tokens,
-                     finish_reason,
+                     output_tokens,
+                     ending,
                      ..
                  }| {
+                    let finish_reason = ending.finish_reason();
+
                     Json(NativeGenerationResponse {
                         generation_id: generation_id.arrival_index,
-                        generated_tokens,
+                        generated_tokens: match ending {
+                            GenerationEnding::MaxGeneratedTokenCountReached => output_tokens,
+                            GenerationEnding::StopTokenGenerated { stop_token } => output_tokens
+                                .into_iter()
+                                .chain(iter::once(stop_token))
+                                .collect(),
+                        },
                         finish_reason,
                     })
                 },

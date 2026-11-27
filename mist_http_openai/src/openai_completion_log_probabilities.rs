@@ -22,11 +22,11 @@ impl OpenAiCompletionLogProbabilities {
     #[must_use]
     pub fn if_requested(
         log_probability_request: LogProbabilityRequest,
-        generated_tokens: &[GeneratedToken],
+        output_tokens: &[GeneratedToken],
         text_pieces: &[String],
         first_text_offset: usize,
     ) -> Option<Self> {
-        let log_probabilities = Self::of_tokens(generated_tokens, text_pieces, first_text_offset);
+        let log_probabilities = Self::of_tokens(output_tokens, text_pieces, first_text_offset);
 
         match log_probability_request {
             LogProbabilityRequest::Included { .. } => Some(log_probabilities),
@@ -35,7 +35,7 @@ impl OpenAiCompletionLogProbabilities {
     }
 
     fn of_tokens(
-        generated_tokens: &[GeneratedToken],
+        output_tokens: &[GeneratedToken],
         text_pieces: &[String],
         first_text_offset: usize,
     ) -> Self {
@@ -53,7 +53,7 @@ impl OpenAiCompletionLogProbabilities {
                 Some(*text_offset)
             },
         ));
-        let included_tokens = generated_tokens.iter().take(text_pieces.len()).filter_map(
+        let included_tokens = output_tokens.iter().filter_map(
             |GeneratedToken {
                  token_id,
                  log_probabilities,

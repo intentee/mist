@@ -88,14 +88,14 @@ where
         &self,
         request: GenerationRequest<TTokenConstraint>,
     ) -> Result<GenerationReceiver<TTokenConstraint::Error>, EngineClientError<TBackend>> {
-        let (token_generation_sender, token_generations) = mpsc::unbounded_channel();
+        let (output_token_sender, output_tokens) = mpsc::unbounded_channel();
         let (outcome_sender, outcome) = oneshot::channel();
         let (reply, generation_id) = oneshot::channel();
 
         self.send_command(EngineCommand::Submit {
             request,
             generation_sender: GenerationSender {
-                token_generations: token_generation_sender,
+                output_tokens: output_token_sender,
                 outcome: outcome_sender,
             },
             reply,
@@ -106,7 +106,7 @@ where
             .map_err(EngineClientError::EngineStopped)?
             .map(|generation_id| GenerationReceiver {
                 generation_id,
-                token_generations,
+                output_tokens,
                 outcome,
             })
             .map_err(EngineClientError::SubmissionRejected)
