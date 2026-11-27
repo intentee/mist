@@ -9,7 +9,7 @@ use mist_cuda_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use mist_cuda_kernels::state_slot_sequences::StateSlotSequences;
 
 #[test]
-fn delta_rule_column_parts_not_dividing_a_warp_are_rejected() {
+fn delta_rule_column_parts_not_dividing_the_warp_size_are_rejected() {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let device = kernels.device();
     let allocation = device.allocate_memory(8).unwrap();
@@ -39,6 +39,6 @@ fn delta_rule_column_parts_not_dividing_a_warp_are_rejected() {
             },
             outputs: *allocation,
         }),
-        Err(CudaKernelsError::GatedDeltaRuleHeadsColumnPartsNotDividingAWarp { .. })
+        Err(CudaKernelsError::GatedDeltaRuleHeadsColumnPartsNotDividingWarpSize { .. })
     ));
 }

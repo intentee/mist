@@ -4,8 +4,8 @@ use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::delta_rule_gate_parameters::DeltaRuleGateParameters;
 use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
-use mist_cuda_kernels::delta_rule_token_gates::DeltaRuleTokenGates;
 use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
+use mist_cuda_kernels::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
 use mist_cuda_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use mist_cuda_kernels::state_slot_sequences::StateSlotSequences;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
@@ -89,7 +89,7 @@ impl GatedDeltaRuleCase {
         )?;
 
         kernels
-            .delta_rule_token_gates(DeltaRuleTokenGates {
+            .derive_delta_rule_token_gates(DeriveDeltaRuleTokenGates {
                 decay_inputs: *decay_inputs,
                 beta_inputs: *beta_inputs,
                 gate_parameters: DeltaRuleGateParameters {
@@ -233,8 +233,8 @@ impl GatedDeltaRuleCase {
         let bf16_unit_roundoff = RoundingErrorBound::bf16_unit_roundoff();
         let f32_unit_roundoff = RoundingErrorBound::f32_unit_roundoff();
         let DeltaRuleRoundingBound {
-            step_gamma,
-            output_gamma,
+            step_error_gamma,
+            output_error_gamma,
         } = DeltaRuleRoundingBound::new(key_dimension)?;
         let mut state = GatedDeltaRuleHeadState::zeroed(key_dimension, value_dimension);
         let mut column_errors = vec![0.0; value_dimension];
@@ -294,7 +294,7 @@ impl GatedDeltaRuleCase {
                 .zip(norms_before.iter().zip(&norms_after).zip(&value))
                 .for_each(|(column_error, ((norm_before, norm_after), value))| {
                     let computed_norm_before = norm_before + *column_error;
-                    let step_error = step_gamma
+                    let step_error = step_error_gamma
                         * key_norm.mul_add(
                             computed_norm_before.mul_add(key_norm, value.abs()),
                             computed_norm_before,
@@ -325,7 +325,7 @@ impl GatedDeltaRuleCase {
                                 output_value.abs(),
                                 (1.0 + bf16_unit_roundoff)
                                     * query_norm
-                                    * output_gamma
+                                    * output_error_gamma
                                         .mul_add(norm_after + column_error, *column_error),
                             );
                         })

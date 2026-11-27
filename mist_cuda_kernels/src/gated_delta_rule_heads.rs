@@ -87,7 +87,7 @@ impl GatedDeltaRuleHeads {
             .is_multiple_of(parts_per_column)
             .then_some(())
             .ok_or(
-                CudaKernelsError::GatedDeltaRuleHeadsColumnPartsNotDividingAWarp {
+                CudaKernelsError::GatedDeltaRuleHeadsColumnPartsNotDividingWarpSize {
                     parts_per_column,
                     column_part_rows: DELTA_RULE_COLUMN_PART_ROWS,
                     threads_per_warp: THREADS_PER_WARP,

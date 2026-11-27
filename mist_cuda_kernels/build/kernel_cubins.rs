@@ -24,7 +24,7 @@ const KERNEL_NAMES: [&str; 27] = [
     "add_elements",
     "attend_heads",
     "causal_convolve_channels",
-    "delta_rule_token_gates",
+    "derive_delta_rule_token_gates",
     "f32_affine_row_tiles",
     "f32_affine_rows",
     "f32_layer_norm_rows",

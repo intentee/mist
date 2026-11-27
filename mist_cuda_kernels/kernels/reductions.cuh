@@ -22,7 +22,7 @@ __device__ inline double rounded_sum(const double left, const double right)
     return __dadd_rn(left, right);
 }
 
-struct RoundedSum {
+struct Sum {
     template <typename Value>
     __device__ Value operator()(const Value left, const Value right) const
     {
@@ -96,13 +96,13 @@ __device__ Value block_reduction(
 template <typename Value>
 __device__ Value warp_sum(const Value value)
 {
-    return warp_reduction(value, RoundedSum {});
+    return warp_reduction(value, Sum {});
 }
 
 template <typename Value>
 __device__ Value block_sum(const Value value, BlockReductionScratch<Value>& warp_sums)
 {
-    return block_reduction(value, warp_sums, RoundedSum {});
+    return block_reduction(value, warp_sums, Sum {});
 }
 
 __device__ inline float block_maximum(const float value, BlockReductionScratch<float>& warp_maxima)

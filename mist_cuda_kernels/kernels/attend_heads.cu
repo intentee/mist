@@ -11,10 +11,10 @@ namespace {
 
 constexpr unsigned int max_threads_per_block = 1024;
 
-using QueryColumns = float[max_threads_per_block];
+using QueryHeadElements = float[max_threads_per_block];
 
 __device__ float query_key_dot(
-    const QueryColumns& query,
+    const QueryHeadElements& query,
     const __nv_bfloat16* const key,
     const std::uint32_t head_dimension)
 {
@@ -44,7 +44,7 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) attend_heads
     const mist::AttentionScale scale,
     __nv_bfloat16* const output)
 {
-    __shared__ QueryColumns query;
+    __shared__ QueryHeadElements query;
     __shared__ float tile_weights[max_threads_per_block];
     __shared__ std::uint64_t tile_cells[max_threads_per_block];
     __shared__ mist::BlockReductionScratch<float> warp_maxima;

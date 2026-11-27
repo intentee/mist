@@ -28,10 +28,10 @@ extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads)
     __shared__ __align__(16) mist::ProjectionTileStaging<float, float, mist::threads_per_warp>
         update_staging;
     const mist::ProjectionTile tile = mist::projection_tile(row_count.value, output_column_count.value);
-    mist::ProjectionTileSums bases;
-    mist::ProjectionTileSums updates;
-    mist::ProjectionLaneSums lane_bases;
-    mist::ProjectionLaneSums lane_updates;
+    mist::ProjectionLanePartialSums bases;
+    mist::ProjectionLanePartialSums updates;
+    mist::ProjectionLaneReducedSums lane_bases;
+    mist::ProjectionLaneReducedSums lane_updates;
 
     mist::accumulate_projection_tile(
         input_rows, weight, input_column_count.value, tile, base_staging, bases);

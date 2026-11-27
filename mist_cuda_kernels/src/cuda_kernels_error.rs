@@ -137,9 +137,9 @@ pub enum CudaKernelsError {
         max_grid_block_count_y: u32,
     },
     #[error(
-        "delta_rule_token_gates runs one thread per token and value head, but {token_count} tokens of {value_head_count} heads exceed u32"
+        "derive_delta_rule_token_gates runs one thread per token and value head, but {token_count} tokens of {value_head_count} heads exceed u32"
     )]
-    DeltaRuleTokenGatesTokenHeadCountExceedsU32 {
+    DeriveDeltaRuleTokenGatesTokenHeadCountExceedsU32 {
         token_count: u32,
         value_head_count: u32,
     },
@@ -153,7 +153,7 @@ pub enum CudaKernelsError {
     #[error(
         "gated_delta_rule_heads splits each state column into {parts_per_column} parts of at most {column_part_rows} rows, which do not divide a warp of {threads_per_warp} threads"
     )]
-    GatedDeltaRuleHeadsColumnPartsNotDividingAWarp {
+    GatedDeltaRuleHeadsColumnPartsNotDividingWarpSize {
         parts_per_column: u32,
         column_part_rows: u32,
         threads_per_warp: u32,

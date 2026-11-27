@@ -5,7 +5,7 @@ pub enum CudaKernel {
     AddElements,
     AttendHeads,
     CausalConvolveChannels,
-    DeltaRuleTokenGates,
+    DeriveDeltaRuleTokenGates,
     F32AffineRowTiles,
     F32AffineRows,
     F32LayerNormRows,
@@ -38,7 +38,7 @@ impl CudaKernel {
             Self::AddElements,
             Self::AttendHeads,
             Self::CausalConvolveChannels,
-            Self::DeltaRuleTokenGates,
+            Self::DeriveDeltaRuleTokenGates,
             Self::F32AffineRowTiles,
             Self::F32AffineRows,
             Self::F32LayerNormRows,
@@ -78,8 +78,11 @@ impl CudaKernel {
             Self::CausalConvolveChannels => {
                 include_bytes!(concat!(env!("OUT_DIR"), "/causal_convolve_channels.cubin"))
             }
-            Self::DeltaRuleTokenGates => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/delta_rule_token_gates.cubin"))
+            Self::DeriveDeltaRuleTokenGates => {
+                include_bytes!(concat!(
+                    env!("OUT_DIR"),
+                    "/derive_delta_rule_token_gates.cubin"
+                ))
             }
             Self::F32AffineRowTiles => {
                 include_bytes!(concat!(env!("OUT_DIR"), "/f32_affine_row_tiles.cubin"))
@@ -155,7 +158,7 @@ impl CudaKernel {
             Self::AddElements => c"add_elements",
             Self::AttendHeads => c"attend_heads",
             Self::CausalConvolveChannels => c"causal_convolve_channels",
-            Self::DeltaRuleTokenGates => c"delta_rule_token_gates",
+            Self::DeriveDeltaRuleTokenGates => c"derive_delta_rule_token_gates",
             Self::F32AffineRowTiles => c"f32_affine_row_tiles",
             Self::F32AffineRows => c"f32_affine_rows",
             Self::F32LayerNormRows => c"f32_layer_norm_rows",
@@ -188,7 +191,7 @@ impl CudaKernel {
             Self::AddElements => 0,
             Self::AttendHeads => 1,
             Self::CausalConvolveChannels => 2,
-            Self::DeltaRuleTokenGates => 3,
+            Self::DeriveDeltaRuleTokenGates => 3,
             Self::F32AffineRowTiles => 4,
             Self::F32AffineRows => 5,
             Self::F32LayerNormRows => 6,

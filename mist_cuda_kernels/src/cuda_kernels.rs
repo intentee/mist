@@ -19,8 +19,8 @@ use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_gate_parameters::DeltaRuleGateParameters;
 use crate::delta_rule_states::DeltaRuleStates;
-use crate::delta_rule_token_gates::DeltaRuleTokenGates;
 use crate::delta_rule_token_inputs::DeltaRuleTokenInputs;
+use crate::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use crate::gated_rms_norm_rows::GatedRmsNormRows;
@@ -133,11 +133,13 @@ impl CudaKernels {
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of tokens and heads past `u32`, of a buffer too small for its tokens or heads, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
-    pub fn delta_rule_token_gates(
+    pub fn derive_delta_rule_token_gates(
         &self,
-        delta_rule_token_gates: DeltaRuleTokenGates,
+        derive_delta_rule_token_gates: DeriveDeltaRuleTokenGates,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::DeltaRuleTokenGates(delta_rule_token_gates))
+        self.validated_launch(KernelLaunch::DeriveDeltaRuleTokenGates(
+            derive_delta_rule_token_gates,
+        ))
     }
 
     #[must_use]
@@ -516,12 +518,12 @@ impl CudaKernels {
         )
     }
 
-    pub(crate) fn launch_delta_rule_token_gates(
+    pub(crate) fn launch_derive_delta_rule_token_gates(
         &self,
-        arguments: DeltaRuleTokenGates,
+        arguments: DeriveDeltaRuleTokenGates,
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
-        let DeltaRuleTokenGates {
+        let DeriveDeltaRuleTokenGates {
             decay_inputs,
             beta_inputs,
             gate_parameters: DeltaRuleGateParameters { a_logs, dt_biases },
@@ -803,8 +805,8 @@ impl CudaKernels {
             KernelLaunch::F32WeightLogitRows(arguments) => {
                 self.launch_f32_weight_logit_rows(arguments, planned)
             }
-            KernelLaunch::DeltaRuleTokenGates(arguments) => {
-                self.launch_delta_rule_token_gates(arguments, planned)
+            KernelLaunch::DeriveDeltaRuleTokenGates(arguments) => {
+                self.launch_derive_delta_rule_token_gates(arguments, planned)
             }
             KernelLaunch::GatedDeltaRuleHeads(arguments) => {
                 self.launch_gated_delta_rule_heads(arguments, planned)

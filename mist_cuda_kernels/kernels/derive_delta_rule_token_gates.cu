@@ -22,7 +22,7 @@ __device__ double widened(const __nv_bfloat16 value)
 
 }
 
-extern "C" __global__ void delta_rule_token_gates(
+extern "C" __global__ void derive_delta_rule_token_gates(
     const mist::DecayInputs<const __nv_bfloat16> decay_inputs,
     const mist::BetaInputs<const __nv_bfloat16> beta_inputs,
     const mist::ALogs<const double> a_logs,

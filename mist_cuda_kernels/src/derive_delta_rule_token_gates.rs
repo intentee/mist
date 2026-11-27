@@ -11,7 +11,7 @@ use crate::delta_rule_gate_parameters::DeltaRuleGateParameters;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
 #[derive(Clone, Copy, Debug)]
-pub struct DeltaRuleTokenGates<TCount = NonZeroU32> {
+pub struct DeriveDeltaRuleTokenGates<TCount = NonZeroU32> {
     pub decay_inputs: CudaDeviceRegion,
     pub beta_inputs: CudaDeviceRegion,
     pub gate_parameters: DeltaRuleGateParameters,
@@ -20,9 +20,9 @@ pub struct DeltaRuleTokenGates<TCount = NonZeroU32> {
     pub token_gates: CudaDeviceRegion,
 }
 
-impl<TCount: CountExpression> DeltaRuleTokenGates<TCount> {
+impl<TCount: CountExpression> DeriveDeltaRuleTokenGates<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> DeltaRuleTokenGates {
+    pub fn resolve(self, counts: TCount::Counts) -> DeriveDeltaRuleTokenGates {
         let Self {
             decay_inputs,
             beta_inputs,
@@ -32,7 +32,7 @@ impl<TCount: CountExpression> DeltaRuleTokenGates<TCount> {
             token_gates,
         } = self;
 
-        DeltaRuleTokenGates {
+        DeriveDeltaRuleTokenGates {
             decay_inputs,
             beta_inputs,
             gate_parameters,
@@ -43,7 +43,7 @@ impl<TCount: CountExpression> DeltaRuleTokenGates<TCount> {
     }
 }
 
-impl DeltaRuleTokenGates {
+impl DeriveDeltaRuleTokenGates {
     pub(crate) const fn saturating_token_head_count(&self) -> u32 {
         self.token_count
             .get()
@@ -69,7 +69,7 @@ impl DeltaRuleTokenGates {
             .checked_mul(value_head_count)
             .map(|_| ())
             .ok_or(
-                CudaKernelsError::DeltaRuleTokenGatesTokenHeadCountExceedsU32 {
+                CudaKernelsError::DeriveDeltaRuleTokenGatesTokenHeadCountExceedsU32 {
                     token_count,
                     value_head_count,
                 },
@@ -77,27 +77,27 @@ impl DeltaRuleTokenGates {
             .and_then(|()| {
                 [
                     BufferRequirement {
-                        argument: KernelBufferArgument::DeltaRuleTokenGatesDecayInputs,
+                        argument: KernelBufferArgument::DeriveDeltaRuleTokenGatesDecayInputs,
                         allocation: decay_inputs,
                         required_byte_count: gate_input_byte_count,
                     },
                     BufferRequirement {
-                        argument: KernelBufferArgument::DeltaRuleTokenGatesBetaInputs,
+                        argument: KernelBufferArgument::DeriveDeltaRuleTokenGatesBetaInputs,
                         allocation: beta_inputs,
                         required_byte_count: gate_input_byte_count,
                     },
                     BufferRequirement {
-                        argument: KernelBufferArgument::DeltaRuleTokenGatesALogs,
+                        argument: KernelBufferArgument::DeriveDeltaRuleTokenGatesALogs,
                         allocation: a_logs,
                         required_byte_count: gate_parameter_byte_count,
                     },
                     BufferRequirement {
-                        argument: KernelBufferArgument::DeltaRuleTokenGatesDtBiases,
+                        argument: KernelBufferArgument::DeriveDeltaRuleTokenGatesDtBiases,
                         allocation: dt_biases,
                         required_byte_count: gate_parameter_byte_count,
                     },
                     BufferRequirement {
-                        argument: KernelBufferArgument::DeltaRuleTokenGatesTokenGates,
+                        argument: KernelBufferArgument::DeriveDeltaRuleTokenGatesTokenGates,
                         allocation: token_gates,
                         required_byte_count: checked_region_byte_count(
                             &[token_count, value_head_count],

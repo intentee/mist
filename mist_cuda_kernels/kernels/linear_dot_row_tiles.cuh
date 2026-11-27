@@ -26,12 +26,12 @@ constexpr std::uint32_t projection_tile_lane_outputs = projection_tile_warp_outp
 static_assert(projection_tile_warp_outputs % threads_per_warp == 0);
 static_assert((projection_tile_lane_outputs & (projection_tile_lane_outputs - 1)) == 0);
 
-using ProjectionTileSums = float[projection_tile_rows][projection_tile_columns_per_warp];
-using ProjectionLaneSums = float[projection_tile_lane_outputs];
+using ProjectionLanePartialSums = float[projection_tile_rows][projection_tile_columns_per_warp];
+using ProjectionLaneReducedSums = float[projection_tile_lane_outputs];
 
 template <std::uint32_t Count, unsigned int LaneOffset>
 struct WarpReduceScatter {
-    __device__ static void apply(const float (&sums)[Count], ProjectionLaneSums& lane_sums)
+    __device__ static void apply(const float (&sums)[Count], ProjectionLaneReducedSums& lane_sums)
     {
         const bool keeps_upper_half = (threadIdx.x & LaneOffset) != 0U;
         float kept[Count / 2];
@@ -54,7 +54,7 @@ template <std::uint32_t Count>
 struct WarpReduceScatter<Count, 0U> {
     static_assert(Count == projection_tile_lane_outputs);
 
-    __device__ static void apply(const float (&sums)[Count], ProjectionLaneSums& lane_sums)
+    __device__ static void apply(const float (&sums)[Count], ProjectionLaneReducedSums& lane_sums)
     {
 #pragma unroll
         for (std::uint32_t index = 0; index < Count; ++index) {
@@ -82,7 +82,7 @@ struct ProjectionChunkStaging {
 
 template <typename Input, typename Weight, std::uint32_t ChunkInputColumns>
 struct ProjectionTileStaging {
-    ProjectionChunkStaging<Input, Weight, ChunkInputColumns> chunks[projection_tile_staged_chunks];
+    ProjectionChunkStaging<Input, Weight, ChunkInputColumns> chunk_buffers[projection_tile_staged_chunks];
 };
 
 __device__ inline std::uint32_t lesser(const std::uint32_t left, const std::uint32_t right)
@@ -139,23 +139,23 @@ __device__ inline void stage_projection_chunk(
 }
 
 template <typename Element>
-using LaneColumns = Element[projection_lane_columns];
+using LaneInputColumns = Element[projection_lane_input_columns];
 
 template <typename Element, std::uint32_t ChunkInputColumns>
-__device__ inline void load_lane_columns(
+__device__ inline void load_lane_input_columns(
     const Element (&staged_row)[ChunkInputColumns],
     const std::uint32_t chunk_column,
-    float (&widened_columns)[projection_lane_columns])
+    float (&widened_columns)[projection_lane_input_columns])
 {
-    LaneColumns<Element> columns;
+    LaneInputColumns<Element> columns;
 
     std::memcpy(
         &columns,
-        __builtin_assume_aligned(&staged_row[chunk_column], sizeof(LaneColumns<Element>)),
-        sizeof(LaneColumns<Element>));
+        __builtin_assume_aligned(&staged_row[chunk_column], sizeof(LaneInputColumns<Element>)),
+        sizeof(LaneInputColumns<Element>));
 
 #pragma unroll
-    for (std::uint32_t lane_column = 0; lane_column < projection_lane_columns; ++lane_column) {
+    for (std::uint32_t lane_column = 0; lane_column < projection_lane_input_columns; ++lane_column) {
         widened_columns[lane_column] = widened(columns[lane_column]);
     }
 }
@@ -165,33 +165,33 @@ __device__ inline void accumulate_projection_chunk(
     const ProjectionChunkStaging<Input, Weight, ChunkInputColumns>& staging,
     const std::uint32_t chunk_first_column,
     const std::uint32_t input_column_count,
-    ProjectionTileSums& sums)
+    ProjectionLanePartialSums& sums)
 {
-    static_assert(ChunkInputColumns % projection_lane_columns == 0);
+    static_assert(ChunkInputColumns % projection_lane_input_columns == 0);
 
     const std::uint32_t lane = threadIdx.x % threads_per_warp;
     const std::uint32_t warp_first_column = warp_first_tile_column();
 
-    for (std::uint32_t chunk_column = lane * projection_lane_columns; chunk_column < ChunkInputColumns;
+    for (std::uint32_t chunk_column = lane * projection_lane_input_columns; chunk_column < ChunkInputColumns;
          chunk_column += projection_tile_chunk_input_columns) {
         if (chunk_first_column + chunk_column < input_column_count) {
-            float inputs[projection_tile_rows][projection_lane_columns];
-            float weights[projection_tile_columns_per_warp][projection_lane_columns];
+            float inputs[projection_tile_rows][projection_lane_input_columns];
+            float weights[projection_tile_columns_per_warp][projection_lane_input_columns];
 
 #pragma unroll
             for (std::uint32_t tile_row = 0; tile_row < projection_tile_rows; ++tile_row) {
-                load_lane_columns(staging.inputs[tile_row], chunk_column, inputs[tile_row]);
+                load_lane_input_columns(staging.inputs[tile_row], chunk_column, inputs[tile_row]);
             }
 
 #pragma unroll
             for (std::uint32_t warp_column = 0; warp_column < projection_tile_columns_per_warp;
                  ++warp_column) {
-                load_lane_columns(
+                load_lane_input_columns(
                     staging.weights[warp_first_column + warp_column], chunk_column, weights[warp_column]);
             }
 
 #pragma unroll
-            for (std::uint32_t lane_column = 0; lane_column < projection_lane_columns; ++lane_column) {
+            for (std::uint32_t lane_column = 0; lane_column < projection_lane_input_columns; ++lane_column) {
 #pragma unroll
                 for (std::uint32_t tile_row = 0; tile_row < projection_tile_rows; ++tile_row) {
 #pragma unroll
@@ -216,7 +216,7 @@ __device__ inline void accumulate_projection_tile(
     const std::uint32_t input_column_count,
     const ProjectionTile tile,
     ProjectionTileStaging<Input, Weight, ChunkInputColumns>& staging,
-    ProjectionTileSums& sums)
+    ProjectionLanePartialSums& sums)
 {
 #pragma unroll
     for (auto& row_sums : sums) {
@@ -245,7 +245,7 @@ __device__ inline void accumulate_projection_tile(
 
     for (std::uint32_t staged_chunk = 0; staged_chunk + 1 < projection_tile_staged_chunks; ++staged_chunk) {
         if (staged_chunk * ChunkInputColumns < input_column_count) {
-            stage_chunk(staged_chunk * ChunkInputColumns, staging.chunks[staged_chunk]);
+            stage_chunk(staged_chunk * ChunkInputColumns, staging.chunk_buffers[staged_chunk]);
         } else {
             __pipeline_commit();
         }
@@ -260,7 +260,7 @@ __device__ inline void accumulate_projection_tile(
         if (ahead_chunk_first_column < input_column_count) {
             stage_chunk(
                 ahead_chunk_first_column,
-                staging.chunks[(chunk_index + projection_tile_staged_chunks - 1) % projection_tile_staged_chunks]);
+                staging.chunk_buffers[(chunk_index + projection_tile_staged_chunks - 1) % projection_tile_staged_chunks]);
         } else {
             __pipeline_commit();
         }
@@ -268,7 +268,7 @@ __device__ inline void accumulate_projection_tile(
         __pipeline_wait_prior(projection_tile_staged_chunks - 1);
         __syncthreads();
         accumulate_projection_chunk(
-            staging.chunks[chunk_index % projection_tile_staged_chunks],
+            staging.chunk_buffers[chunk_index % projection_tile_staged_chunks],
             chunk_first_column,
             input_column_count,
             sums);
@@ -277,7 +277,7 @@ __device__ inline void accumulate_projection_tile(
 
 }
 
-__device__ inline void reduce_scatter_projection_sums(const ProjectionTileSums& sums, ProjectionLaneSums& lane_sums)
+__device__ inline void reduce_scatter_projection_sums(const ProjectionLanePartialSums& sums, ProjectionLaneReducedSums& lane_sums)
 {
     float warp_sums[projection_tile_warp_outputs];
 

@@ -24,9 +24,9 @@ struct TokenKeysAndQueries {
     TokenRows queries;
 };
 
-using BufferedTokenKeysAndQueries = TokenKeysAndQueries[2];
+using StagedTokenKeysAndQueries = TokenKeysAndQueries[2];
 
-__device__ float column_part_sum(float part_sum, const ColumnPart column_part)
+__device__ float column_sum(float part_sum, const ColumnPart column_part)
 {
     for (unsigned int lane_offset = column_part.parts_per_column / 2; lane_offset > 0; lane_offset /= 2) {
         part_sum = __fadd_rn(
@@ -42,8 +42,8 @@ __device__ std::uint32_t part_row_index(const ColumnPart column_part, const unsi
     return column_part.part + (part_row * column_part.parts_per_column);
 }
 
-__device__ void zero_padded_rows(
-    BufferedTokenKeysAndQueries& buffers,
+__device__ void zero_padding_rows(
+    StagedTokenKeysAndQueries& buffers,
     const mist::KeyDimension key_dimension,
     const ColumnPart column_part)
 {
@@ -91,11 +91,11 @@ __device__ void store_column_part(
     }
 }
 
-__device__ float advanced_column_part(
+__device__ float advance_column_part_and_read_output(
     ColumnPartState& column_state,
     const mist::DeltaRuleTokenGate gates,
     const float value,
-    const TokenKeysAndQueries& token,
+    const TokenKeysAndQueries& token_keys_and_queries,
     const ColumnPart column_part)
 {
     float remembered_part = 0.0F;
@@ -104,21 +104,21 @@ __device__ float advanced_column_part(
     for (unsigned int part_row = 0; part_row < column_part_rows; ++part_row) {
         column_state[part_row] = __fmul_rn(column_state[part_row], gates.decay);
         remembered_part =
-            __fmaf_rn(column_state[part_row], token.keys[part_row_index(column_part, part_row)], remembered_part);
+            __fmaf_rn(column_state[part_row], token_keys_and_queries.keys[part_row_index(column_part, part_row)], remembered_part);
     }
 
-    const float delta = __fmul_rn(__fsub_rn(value, column_part_sum(remembered_part, column_part)), gates.beta);
+    const float delta = __fmul_rn(__fsub_rn(value, column_sum(remembered_part, column_part)), gates.beta);
     float output_part = 0.0F;
 
 #pragma unroll
     for (unsigned int part_row = 0; part_row < column_part_rows; ++part_row) {
         const std::uint32_t row = part_row_index(column_part, part_row);
 
-        column_state[part_row] = __fmaf_rn(token.keys[row], delta, column_state[part_row]);
-        output_part = __fmaf_rn(column_state[part_row], token.queries[row], output_part);
+        column_state[part_row] = __fmaf_rn(token_keys_and_queries.keys[row], delta, column_state[part_row]);
+        output_part = __fmaf_rn(column_state[part_row], token_keys_and_queries.queries[row], output_part);
     }
 
-    return column_part_sum(output_part, column_part);
+    return column_sum(output_part, column_part);
 }
 
 }
@@ -139,7 +139,7 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
     float* const states,
     __nv_bfloat16* const outputs)
 {
-    __shared__ BufferedTokenKeysAndQueries token_buffers;
+    __shared__ StagedTokenKeysAndQueries token_buffers;
 
     const std::uint32_t parts_per_column = (key_dimension.value + column_part_rows - 1) / column_part_rows;
     const std::uint32_t block_column_count = blockDim.x / parts_per_column;
@@ -164,7 +164,7 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
                                       key_dimension.value * value_dimension.value);
     ColumnPartState column_state;
 
-    zero_padded_rows(token_buffers, key_dimension, column_part);
+    zero_padding_rows(token_buffers, key_dimension, column_part);
     load_column_part(column_state, state, key_dimension, value_dimension.value, column_part);
 
     for (std::uint32_t sequence_token = 0; sequence_token < sequence_token_count; ++sequence_token) {
@@ -181,7 +181,7 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
 
         __syncthreads();
 
-        const float output = advanced_column_part(
+        const float output = advance_column_part_and_read_output(
             column_state,
             token_gates[head_index],
             __bfloat162float(values.elements[(head_index * value_dimension.value) + column_part.column]),

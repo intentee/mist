@@ -17,8 +17,8 @@ extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads) f32_
     __shared__ __align__(16) mist::ProjectionTileStaging<__nv_bfloat16, float, mist::projection_tile_chunk_input_columns>
         staging;
     const mist::ProjectionTile tile = mist::projection_tile(row_count.value, output_column_count.value);
-    mist::ProjectionTileSums sums;
-    mist::ProjectionLaneSums lane_sums;
+    mist::ProjectionLanePartialSums sums;
+    mist::ProjectionLaneReducedSums lane_sums;
 
     mist::accumulate_projection_tile(
         input_rows, weight, input_column_count.value, tile, staging, sums);

@@ -3,8 +3,8 @@ use crate::rounding_error_bound::RoundingErrorBound;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DeltaRuleRoundingBound {
-    pub step_gamma: f64,
-    pub output_gamma: f64,
+    pub step_error_gamma: f64,
+    pub output_error_gamma: f64,
 }
 
 impl DeltaRuleRoundingBound {
@@ -36,8 +36,8 @@ impl DeltaRuleRoundingBound {
             .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?;
 
         Ok(Self {
-            step_gamma: gamma_of(5, RoundingErrorBound::f32_gamma)? + reference_gamma,
-            output_gamma: gamma_of(0, RoundingErrorBound::f32_gamma)? + reference_gamma,
+            step_error_gamma: gamma_of(5, RoundingErrorBound::f32_gamma)? + reference_gamma,
+            output_error_gamma: gamma_of(0, RoundingErrorBound::f32_gamma)? + reference_gamma,
         })
     }
 }
