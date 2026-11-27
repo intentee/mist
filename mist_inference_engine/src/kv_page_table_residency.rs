@@ -1,5 +1,5 @@
 #[derive(Clone, Copy)]
 pub enum KvPageTableResidency {
-    NotAssigned,
+    NotResident,
     Resident,
 }

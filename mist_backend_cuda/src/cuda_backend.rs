@@ -317,6 +317,20 @@ impl CudaBackend {
             });
     }
 
+    fn make_assigned_kv_page_tables_resident(&mut self, BackendStep { sequences }: &BackendStep) {
+        for ScheduledSequence {
+            state_slot,
+            kv_page_table_source,
+            ..
+        } in sequences
+        {
+            if let KvPageTableSource::Assigned { kv_pages } = kv_page_table_source {
+                self.resident_kv_page_tables
+                    .insert(*state_slot, kv_pages.clone());
+            }
+        }
+    }
+
     fn page_fragments(
         &self,
         state_pages: &[u32],
@@ -585,20 +599,6 @@ impl CudaBackend {
             .map(drop)
     }
 
-    fn record_assigned_kv_page_tables(&mut self, BackendStep { sequences }: &BackendStep) {
-        for ScheduledSequence {
-            state_slot,
-            kv_page_table_source,
-            ..
-        } in sequences
-        {
-            if let KvPageTableSource::Assigned { kv_pages } = kv_page_table_source {
-                self.resident_kv_page_tables
-                    .insert(*state_slot, kv_pages.clone());
-            }
-        }
-    }
-
     fn save_round_snapshots(
         &self,
         RoundBatch { segments, .. }: &RoundBatch<'_, '_>,
@@ -801,6 +801,6 @@ impl Backend for CudaBackend {
             &self.resident_kv_page_tables,
         )
         .and_then(|plan| self.execute(&plan))
-        .inspect(|_| self.record_assigned_kv_page_tables(step))
+        .inspect(|_| self.make_assigned_kv_page_tables_resident(step))
     }
 }

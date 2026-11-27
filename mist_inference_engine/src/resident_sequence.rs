@@ -53,7 +53,7 @@ impl ResidentSequence {
         Self {
             state_slot,
             kv_page_table: kv_page_table.into_iter().chain(kv_pages.clone()).collect(),
-            kv_page_table_residency: KvPageTableResidency::NotAssigned,
+            kv_page_table_residency: KvPageTableResidency::NotResident,
             unshared_kv_pages: kv_pages.into_iter().collect(),
             referenced_node_path: node_path,
             next_recurrent_state_source: if token_count == 0 {
@@ -160,7 +160,7 @@ impl ResidentSequence {
                             scheduled_sequence: ScheduledSequence {
                                 state_slot: self.state_slot,
                                 kv_page_table_source: match self.kv_page_table_residency {
-                                    KvPageTableResidency::NotAssigned => {
+                                    KvPageTableResidency::NotResident => {
                                         KvPageTableSource::Assigned {
                                             kv_pages: self.kv_page_table.clone(),
                                         }
