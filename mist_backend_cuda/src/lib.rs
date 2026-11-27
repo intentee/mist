@@ -13,6 +13,8 @@ mod cuda_forward_pass_builder;
 #[cfg(feature = "cuda")]
 mod cuda_hidden_state_readout_launches;
 #[cfg(feature = "cuda")]
+mod cuda_kv_page_fragments;
+#[cfg(feature = "cuda")]
 mod cuda_logit_projection;
 #[cfg(feature = "cuda")]
 pub mod cuda_model_weights;

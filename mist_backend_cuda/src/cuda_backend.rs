@@ -31,6 +31,7 @@ use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_fixed_memory::CudaFixedMemory;
 use crate::cuda_hidden_state_readout_launches::CudaHiddenStateReadoutLaunches;
+use crate::cuda_kv_page_fragments::CudaKvPageFragments;
 use crate::cuda_logit_projection::CudaLogitProjection;
 use crate::cuda_model_weights::CudaModelWeights;
 use crate::cuda_readout_program_launches::CudaReadoutProgramLaunches;
@@ -60,6 +61,7 @@ pub struct CudaBackend {
     profile: BackendProfile,
     readout_row_sizes: CudaReadoutRowSizes,
     state_slot_regions: CudaStateSlotRegions,
+    kv_page_fragments: CudaKvPageFragments,
     resident_kv_page_table_lengths: BTreeMap<u32, usize>,
     round_launches: CudaRoundLaunches,
 }
@@ -119,27 +121,35 @@ impl CudaBackend {
                                     )
                                     .and_then(
                                         |state_slot_regions| {
-                                            CudaRoundLaunches::of_memory_layout(
+                                            CudaKvPageFragments::of_memory_layout(
                                                 &memory,
                                                 cache_capacity,
-                                                &step_capacity,
                                             )
-                                            .map(
-                                                |round_launches| Self {
-                                                    kernels,
-                                                    arena,
-                                                    memory,
-                                                    host_step_capacity,
-                                                    cache_capacity,
-                                                    profile: BackendProfile {
-                                                        state_slot_count: capacity_plan
-                                                            .state_slot_count,
-                                                        ..profile
-                                                    },
-                                                    readout_row_sizes,
-                                                    state_slot_regions,
-                                                    resident_kv_page_table_lengths: BTreeMap::new(),
-                                                    round_launches,
+                                            .and_then(
+                                                |kv_page_fragments| {
+                                                    CudaRoundLaunches::of_memory_layout(
+                                                        &memory,
+                                                        cache_capacity,
+                                                        &step_capacity,
+                                                    )
+                                                    .map(|round_launches| Self {
+                                                        kernels,
+                                                        arena,
+                                                        memory,
+                                                        host_step_capacity,
+                                                        cache_capacity,
+                                                        profile: BackendProfile {
+                                                            state_slot_count: capacity_plan
+                                                                .state_slot_count,
+                                                            ..profile
+                                                        },
+                                                        readout_row_sizes,
+                                                        state_slot_regions,
+                                                        kv_page_fragments,
+                                                        resident_kv_page_table_lengths:
+                                                            BTreeMap::new(),
+                                                        round_launches,
+                                                    })
                                                 },
                                             )
                                         },
@@ -334,26 +344,6 @@ impl CudaBackend {
         }
     }
 
-    fn page_fragments(
-        &self,
-        state_pages: &[u32],
-    ) -> Result<Vec<CudaDeviceRegion>, CudaBackendError> {
-        let kv_page_count = self.cache_capacity.kv_pages.get();
-
-        state_pages
-            .iter()
-            .map(|&state_page| {
-                self.memory.checked_kv_page_fragments(state_page).ok_or(
-                    CudaBackendError::StatePageOutsideCache {
-                        state_page,
-                        kv_page_count,
-                    },
-                )
-            })
-            .collect::<Result<Vec<Vec<CudaDeviceRegion>>, CudaBackendError>>()
-            .map(|fragments| fragments.concat())
-    }
-
     fn prepare_state(
         &self,
         PlannedSequence {
@@ -370,7 +360,8 @@ impl CudaBackend {
         match &scheduled.recurrent_state_source {
             RecurrentStateSource::Resident => Ok(()),
             RecurrentStateSource::Snapshot { state_pages } => self
-                .snapshot_fragments(state_pages)
+                .kv_page_fragments
+                .snapshot_fragments(state_pages, self.state_slot_regions.bytes_per_state_slot)
                 .and_then(|page_fragments| {
                     self.copy_state(&page_fragments, recurrent_state_fragments)
                 }),
@@ -624,30 +615,9 @@ impl CudaBackend {
         state_slot_fragments: &[CudaDeviceRegion],
         RecurrentStateSnapshotSave { state_pages, .. }: &RecurrentStateSnapshotSave,
     ) -> Result<(), CudaBackendError> {
-        self.snapshot_fragments(state_pages)
+        self.kv_page_fragments
+            .snapshot_fragments(state_pages, self.state_slot_regions.bytes_per_state_slot)
             .and_then(|page_fragments| self.copy_state(state_slot_fragments, &page_fragments))
-    }
-
-    fn snapshot_fragments(
-        &self,
-        state_pages: &[u32],
-    ) -> Result<Vec<CudaDeviceRegion>, CudaBackendError> {
-        let bytes_per_state_slot = self.state_slot_regions.bytes_per_state_slot;
-
-        self.page_fragments(state_pages).and_then(|page_fragments| {
-            let snapshot_byte_count = page_fragments
-                .iter()
-                .map(|&CudaDeviceRegion { byte_count, .. }| byte_count)
-                .fold(0_usize, usize::saturating_add);
-
-            (snapshot_byte_count >= bytes_per_state_slot)
-                .then_some(page_fragments)
-                .ok_or(CudaBackendError::SnapshotStatePagesHoldLessThanStateSlot {
-                    state_page_count: state_pages.len(),
-                    snapshot_byte_count,
-                    bytes_per_state_slot,
-                })
-        })
     }
 
     fn upload_assigned_kv_page_table(
