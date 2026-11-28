@@ -64,7 +64,7 @@ use crate::cuda_low_rank_update::CudaLowRankUpdate;
 use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
 use crate::cuda_mixture_of_experts_regions::CudaMixtureOfExpertsRegions;
 use crate::cuda_mixture_of_experts_workspace_regions::CudaMixtureOfExpertsWorkspaceRegions;
-use crate::cuda_mlp_output_regions::CudaMlpOutputRegions;
+use crate::cuda_mlp_intermediate_regions::CudaMlpIntermediateRegions;
 use crate::cuda_mlp_regions::CudaMlpRegions;
 use crate::cuda_mlp_weight_regions::CudaMlpWeightRegions;
 use crate::cuda_nvfp4_expert_weight_regions::CudaNvfp4ExpertWeightRegions;
@@ -386,7 +386,7 @@ impl MemoryLayoutBuilder {
             mixed: self.bf16_activations(tokens, width.get()),
             final_hidden: self.bf16_activations(tokens, width.get()),
             attention: self.attention_workspace_regions(attention_widths, tokens),
-            mlp_outputs: CudaMlpOutputRegions {
+            mlp_intermediates: CudaMlpIntermediateRegions {
                 gate: self.bf16_activations(tokens, intermediate_width),
                 up: self.bf16_activations(tokens, intermediate_width),
                 swiglu: self.bf16_activations(tokens, intermediate_width),

@@ -600,7 +600,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         let workspace = &self.memory.workspace;
 
         match residual_stream_state {
-            ResidualStreamState::Complete => self.rms_norm(
+            ResidualStreamState::NothingPending => self.rms_norm(
                 norm,
                 &workspace.hidden,
                 ROUND_TOKENS,
@@ -933,25 +933,68 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         attention_shape: AttentionShape,
     ) -> Result<(), CudaBackendError> {
         match layers {
-            CudaDecoderStackRegions::FullAttention(layers) => {
-                self.push_layers_and_final_norm(layers, final_norm, hidden_width, &|token_mixer| {
-                    self.mix_full_attention(token_mixer, hidden_width, attention_shape)
-                })
-            }
+            CudaDecoderStackRegions::FullAttention(layers) => self
+                .push_decoder_stack_with_token_mixer(
+                    layers,
+                    final_norm,
+                    hidden_width,
+                    &|token_mixer| {
+                        self.mix_full_attention(token_mixer, hidden_width, attention_shape)
+                    },
+                ),
             CudaDecoderStackRegions::Hybrid(CudaHybridStackRegions { delta_net, layers }) => {
                 let delta_net_shape = Self::delta_net_shape(delta_net);
 
-                self.push_layers_and_final_norm(layers, final_norm, hidden_width, &|token_mixer| {
-                    self.mix_hybrid_token_mixer(
-                        token_mixer,
-                        hidden_width,
-                        attention_shape,
-                        delta_net,
-                        delta_net_shape,
-                    )
-                })
+                self.push_decoder_stack_with_token_mixer(
+                    layers,
+                    final_norm,
+                    hidden_width,
+                    &|token_mixer| {
+                        self.mix_hybrid_token_mixer(
+                            token_mixer,
+                            hidden_width,
+                            attention_shape,
+                            delta_net,
+                            delta_net_shape,
+                        )
+                    },
+                )
             }
         }
+    }
+
+    fn push_decoder_stack_with_token_mixer<TTokenMixer>(
+        &self,
+        layers: &[CudaLayerRegions<TTokenMixer>],
+        final_norm: &CudaRmsNormRegions,
+        hidden_width: NonZeroU32,
+        mix_tokens: &dyn Fn(&TTokenMixer) -> Result<(), CudaBackendError>,
+    ) -> Result<(), CudaBackendError> {
+        let workspace = &self.memory.workspace;
+
+        layers
+            .iter()
+            .try_fold(
+                ResidualStreamState::NothingPending,
+                |residual_stream_state, layer| {
+                    self.normalize_residual_stream(
+                        residual_stream_state,
+                        &layer.input_norm,
+                        hidden_width,
+                        &workspace.normalized,
+                    )
+                    .and_then(|()| self.push_layer(layer, hidden_width, mix_tokens))
+                    .map(|()| ResidualStreamState::MlpOutputPending)
+                },
+            )
+            .and_then(|residual_stream_state| {
+                self.normalize_residual_stream(
+                    residual_stream_state,
+                    final_norm,
+                    hidden_width,
+                    &workspace.final_hidden,
+                )
+            })
     }
 
     fn push_delta_rule(
@@ -1165,40 +1208,6 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             })
     }
 
-    fn push_layers_and_final_norm<TTokenMixer>(
-        &self,
-        layers: &[CudaLayerRegions<TTokenMixer>],
-        final_norm: &CudaRmsNormRegions,
-        hidden_width: NonZeroU32,
-        mix_tokens: &dyn Fn(&TTokenMixer) -> Result<(), CudaBackendError>,
-    ) -> Result<(), CudaBackendError> {
-        let workspace = &self.memory.workspace;
-
-        layers
-            .iter()
-            .try_fold(
-                ResidualStreamState::Complete,
-                |residual_stream_state, layer| {
-                    self.normalize_residual_stream(
-                        residual_stream_state,
-                        &layer.input_norm,
-                        hidden_width,
-                        &workspace.normalized,
-                    )
-                    .and_then(|()| self.push_layer(layer, hidden_width, mix_tokens))
-                    .map(|()| ResidualStreamState::MlpOutputPending)
-                },
-            )
-            .and_then(|residual_stream_state| {
-                self.normalize_residual_stream(
-                    residual_stream_state,
-                    final_norm,
-                    hidden_width,
-                    &workspace.final_hidden,
-                )
-            })
-    }
-
     fn push_mixture_of_experts(
         &self,
         mixture_of_experts: &CudaMixtureOfExpertsRegions,
@@ -1236,7 +1245,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             hidden_width,
             [ProjectionOutput {
                 output_width: intermediate_width,
-                output_rows: &workspace.mlp_outputs.gate,
+                output_rows: &workspace.mlp_intermediates.gate,
             }],
         )
         .and_then(|()| {
@@ -1247,21 +1256,21 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 hidden_width,
                 [ProjectionOutput {
                     output_width: intermediate_width,
-                    output_rows: &workspace.mlp_outputs.up,
+                    output_rows: &workspace.mlp_intermediates.up,
                 }],
             )
         })
         .and_then(|()| {
             self.push_launch(KernelLaunch::SwigluElements(SwigluElements {
-                gate: workspace.mlp_outputs.gate,
-                up: workspace.mlp_outputs.up,
+                gate: workspace.mlp_intermediates.gate,
+                up: workspace.mlp_intermediates.up,
                 element_count: ForwardPassCountExpression::TokensMultipliedBy(intermediate_width),
-                output: workspace.mlp_outputs.swiglu,
+                output: workspace.mlp_intermediates.swiglu,
             }))
         })
         .and_then(|()| {
             self.project_layout(
-                &workspace.mlp_outputs.swiglu,
+                &workspace.mlp_intermediates.swiglu,
                 down_weight,
                 down,
                 ROUND_TOKENS,
