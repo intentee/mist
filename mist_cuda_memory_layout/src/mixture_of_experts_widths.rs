@@ -1,7 +1,7 @@
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct MixtureOfExpertsWidths {
     pub routed_and_shared_expert_count: u32,
-    pub expert_assignments_per_token: u32,
+    pub routed_and_shared_experts_per_token: u32,
     pub expert_intermediate_width: u32,
 }
 
@@ -11,7 +11,7 @@ impl MixtureOfExpertsWidths {
         self,
         Self {
             routed_and_shared_expert_count,
-            expert_assignments_per_token,
+            routed_and_shared_experts_per_token,
             expert_intermediate_width,
         }: Self,
     ) -> Self {
@@ -19,9 +19,9 @@ impl MixtureOfExpertsWidths {
             routed_and_shared_expert_count: self
                 .routed_and_shared_expert_count
                 .max(routed_and_shared_expert_count),
-            expert_assignments_per_token: self
-                .expert_assignments_per_token
-                .max(expert_assignments_per_token),
+            routed_and_shared_experts_per_token: self
+                .routed_and_shared_experts_per_token
+                .max(routed_and_shared_experts_per_token),
             expert_intermediate_width: self
                 .expert_intermediate_width
                 .max(expert_intermediate_width),

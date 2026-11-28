@@ -1171,7 +1171,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         };
         let routing_with_shared_expert = ExpertRouting {
             expert_count: mixture_of_experts.routed_and_shared_expert_count,
-            experts_per_token: mixture_of_experts.expert_assignments_per_token,
+            experts_per_token: mixture_of_experts.routed_and_shared_experts_per_token,
         };
 
         self.route_expert_assignments(

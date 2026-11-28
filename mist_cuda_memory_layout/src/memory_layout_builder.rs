@@ -118,7 +118,7 @@ impl MemoryLayoutBuilder {
             widest_intermediate_width: 0,
             widest_mixture_of_experts: MixtureOfExpertsWidths {
                 routed_and_shared_expert_count: 0,
-                expert_assignments_per_token: 0,
+                routed_and_shared_experts_per_token: 0,
                 expert_intermediate_width: 0,
             },
             bytes_per_kv_page: 0,
@@ -1013,7 +1013,7 @@ impl MemoryLayoutBuilder {
             expert_count.checked_add(1),
             CudaMemoryLayoutError::WidthOverflow,
         );
-        let expert_assignments_per_token = self.fixed_cursor.checked_nonzero(
+        let routed_and_shared_experts_per_token = self.fixed_cursor.checked_nonzero(
             experts_per_token.checked_add(1),
             CudaMemoryLayoutError::WidthOverflow,
         );
@@ -1022,7 +1022,7 @@ impl MemoryLayoutBuilder {
             self.widest_mixture_of_experts
                 .widest(MixtureOfExpertsWidths {
                     routed_and_shared_expert_count: routed_and_shared_expert_count.get(),
-                    expert_assignments_per_token: expert_assignments_per_token.get(),
+                    routed_and_shared_experts_per_token: routed_and_shared_experts_per_token.get(),
                     expert_intermediate_width: expert_intermediate_width.get(),
                 });
 
@@ -1044,7 +1044,7 @@ impl MemoryLayoutBuilder {
             routed_expert_count: expert_count,
             routed_experts_per_token: *experts_per_token,
             routed_and_shared_expert_count,
-            expert_assignments_per_token,
+            routed_and_shared_experts_per_token,
             expert_gate_or_up_shape: *expert_gate_or_up_shape,
             expert_gate_projections: self.nvfp4_expert_weight_regions(
                 &routed_and_shared_experts,
@@ -1074,14 +1074,14 @@ impl MemoryLayoutBuilder {
     ) -> CudaMixtureOfExpertsWorkspaceRegions {
         let MixtureOfExpertsWidths {
             routed_and_shared_expert_count,
-            expert_assignments_per_token,
+            routed_and_shared_experts_per_token,
             expert_intermediate_width,
         } = self.widest_mixture_of_experts;
-        let routes_experts = expert_assignments_per_token != 0;
+        let routes_experts = routed_and_shared_experts_per_token != 0;
         let routed_tokens = if routes_experts { tokens } else { 0 };
         let assignments = self
             .fixed_cursor
-            .checked_width(tokens.checked_mul(expert_assignments_per_token));
+            .checked_width(tokens.checked_mul(routed_and_shared_experts_per_token));
         let max_tile_count = self
             .fixed_cursor
             .checked_width(assignments.checked_add(routed_and_shared_expert_count));
