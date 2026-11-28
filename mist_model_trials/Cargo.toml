@@ -30,7 +30,6 @@ clap = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true, features = ["std"] }
 inventory = { workspace = true }
 mist = { workspace = true }
-mist_chat_dialect_qwen = { workspace = true }
 mist_chat_prompt = { workspace = true }
 mist_chat_prompt_qwen = { workspace = true }
 mist_checkpoint_file_paths = { workspace = true }

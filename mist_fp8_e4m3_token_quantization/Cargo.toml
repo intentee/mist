@@ -9,7 +9,6 @@ version.workspace = true
 doctest = false
 
 [dependencies]
-mist_dtype = { workspace = true }
 mist_dtype_f8_e4m3 = { workspace = true }
 
 [lints]

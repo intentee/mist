@@ -2579,7 +2579,6 @@ version = "0.1.0"
 name = "mist_fp8_e4m3_token_quantization"
 version = "0.1.0"
 dependencies = [
- "mist_dtype",
  "mist_dtype_f8_e4m3",
 ]
 
@@ -2970,7 +2969,6 @@ dependencies = [
  "futures-util",
  "inventory",
  "mist",
- "mist_chat_dialect_qwen",
  "mist_chat_prompt",
  "mist_chat_prompt_qwen",
  "mist_checkpoint_file_paths",
@@ -3331,6 +3329,7 @@ dependencies = [
  "mist_model_variant_kev_0_8b",
  "mist_model_variant_qwen3_5_0_8b",
  "mist_model_variant_qwen3_6_35b_a3b",
+ "mist_model_variant_qwen3_8_27b",
  "mist_serving_capacity_plan",
 ]
 

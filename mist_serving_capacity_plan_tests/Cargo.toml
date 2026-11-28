@@ -25,6 +25,7 @@ mist_model_variant_decision2_kai_0_6b = { workspace = true }
 mist_model_variant_kev_0_8b = { workspace = true }
 mist_model_variant_qwen3_5_0_8b = { workspace = true }
 mist_model_variant_qwen3_6_35b_a3b = { workspace = true }
+mist_model_variant_qwen3_8_27b = { workspace = true }
 
 [[test]]
 name = "mist_serving_capacity_plan_tests"

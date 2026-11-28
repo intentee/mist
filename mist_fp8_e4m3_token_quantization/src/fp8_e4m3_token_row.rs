@@ -1,4 +1,3 @@
-use mist_dtype::dtype::Dtype;
 use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
 
 use crate::constants::LARGEST_DEQUANTIZED_MAGNITUDE_AT_MINIMUM_ALLOWED_SCALE;
@@ -25,16 +24,6 @@ impl Fp8E4m3TokenRow {
                 .collect(),
             scale,
         }
-    }
-
-    #[must_use]
-    pub fn dequantized_values(&self) -> Option<Vec<f64>> {
-        F8E4m3Dtype.decode_to_f64(&self.codes).map(|values| {
-            values
-                .into_iter()
-                .map(|value| value * f64::from(self.scale))
-                .collect()
-        })
     }
 
     #[must_use]

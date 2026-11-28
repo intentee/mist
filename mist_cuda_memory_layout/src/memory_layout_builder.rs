@@ -885,7 +885,7 @@ impl MemoryLayoutBuilder {
             KERNEL_RECURRENT_STATE_DTYPE,
             CudaMemoryLayoutError::ConvolutionStateDtypeUnsupported {
                 declared_dtype: *convolution_state_dtype,
-                kernel_dtype: KERNEL_RECURRENT_STATE_DTYPE.safetensors_dtype(),
+                kernel_dtype: KERNEL_RECURRENT_STATE_DTYPE.dtype().safetensors_dtype(),
             },
         );
         let delta_rule_state_element_byte_count = self.kernel_cache_element_byte_count(
@@ -893,7 +893,7 @@ impl MemoryLayoutBuilder {
             KERNEL_RECURRENT_STATE_DTYPE,
             CudaMemoryLayoutError::DeltaRuleStateDtypeUnsupported {
                 declared_dtype: *delta_rule_state_dtype,
-                kernel_dtype: KERNEL_RECURRENT_STATE_DTYPE.safetensors_dtype(),
+                kernel_dtype: KERNEL_RECURRENT_STATE_DTYPE.dtype().safetensors_dtype(),
             },
         );
         let widths = self.delta_net_widths(delta_rule_heads);
@@ -972,11 +972,11 @@ impl MemoryLayoutBuilder {
         kernel_dtype: DenseFloatDtype,
         unsupported_error: CudaMemoryLayoutError,
     ) -> usize {
-        if declared_dtype != kernel_dtype.safetensors_dtype() {
+        if declared_dtype != kernel_dtype.dtype().safetensors_dtype() {
             self.fixed_cursor.reject(unsupported_error);
         }
 
-        kernel_dtype.element_byte_count()
+        DeviceWeightFormat::of_checkpoint_dtype(kernel_dtype).element_byte_count()
     }
 
     fn key_or_value_slice_byte_count(

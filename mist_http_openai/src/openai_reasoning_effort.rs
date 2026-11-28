@@ -19,3 +19,28 @@ impl From<OpenAiReasoningEffort> for ReasoningEffort {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    use mist_chat_prompt::reasoning_effort::ReasoningEffort;
+
+    use super::OpenAiReasoningEffort;
+
+    #[test]
+    fn each_openai_reasoning_effort_name_selects_its_reasoning_effort() {
+        assert_eq!(
+            ["low", "medium", "xhigh"].map(|name| {
+                serde_json::from_value::<OpenAiReasoningEffort>(Value::from(name))
+                    .map(ReasoningEffort::from)
+                    .ok()
+            }),
+            [
+                Some(ReasoningEffort::Low),
+                Some(ReasoningEffort::Medium),
+                Some(ReasoningEffort::Xhigh)
+            ]
+        );
+    }
+}
