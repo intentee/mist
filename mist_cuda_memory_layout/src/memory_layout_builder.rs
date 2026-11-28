@@ -643,27 +643,6 @@ impl MemoryLayoutBuilder {
         }
     }
 
-    fn delta_rule_decay_rates(
-        &mut self,
-        a_log_tensor_name: &str,
-        value_head_count: NonZeroU32,
-    ) -> CudaDeviceRegion {
-        let region = self.fixed_cursor.region_of_elements(
-            &[value_head_count.get()],
-            size_of::<f64>(),
-            FIXED_REGION_ALIGNMENT,
-        );
-
-        self.weight_uploads.push(WeightUpload {
-            region,
-            source: WeightUploadSource::DeltaRuleDecayRates {
-                a_log_tensor_name: a_log_tensor_name.to_owned(),
-            },
-        });
-
-        region
-    }
-
     fn delta_net_weight_regions(
         &mut self,
         GatedDeltaNetLayout {
@@ -806,6 +785,27 @@ impl MemoryLayoutBuilder {
             delta_outputs: self.bf16_activations(tokens, value_width),
             normalized_outputs: self.bf16_activations(tokens, value_width),
         }
+    }
+
+    fn delta_rule_decay_rates(
+        &mut self,
+        a_log_tensor_name: &str,
+        value_head_count: NonZeroU32,
+    ) -> CudaDeviceRegion {
+        let region = self.fixed_cursor.region_of_elements(
+            &[value_head_count.get()],
+            size_of::<f64>(),
+            FIXED_REGION_ALIGNMENT,
+        );
+
+        self.weight_uploads.push(WeightUpload {
+            region,
+            source: WeightUploadSource::DeltaRuleDecayRates {
+                a_log_tensor_name: a_log_tensor_name.to_owned(),
+            },
+        });
+
+        region
     }
 
     fn hybrid_stack_regions(
