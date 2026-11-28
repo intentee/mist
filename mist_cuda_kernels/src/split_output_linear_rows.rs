@@ -4,7 +4,7 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
-use crate::constants::PROJECTION_TILE;
+use crate::constants::LINEAR_ROWS_KERNEL;
 use crate::constants::SPLIT_OUTPUT_SEGMENT_COUNT;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
@@ -65,23 +65,13 @@ impl<TCount> SplitOutputLinearRows<TCount> {
 
         FixedLaunchShape::projection(
             output_column_count,
-            if PROJECTION_TILE.admits_vector_loads(
+            RowTiling::of_projection_operands(
                 self.input_rows,
-                self.input_column_count,
-                size_of::<u16>(),
-            ) && PROJECTION_TILE.admits_vector_loads(
                 self.weight,
                 self.input_column_count,
-                size_of::<u16>(),
-            ) {
-                RowTiling::Available {
-                    column_block_count: output_column_count
-                        .get()
-                        .div_ceil(PROJECTION_TILE.columns()),
-                }
-            } else {
-                RowTiling::Unavailable
-            },
+                output_column_count,
+                LINEAR_ROWS_KERNEL,
+            ),
         )
     }
 }

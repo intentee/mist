@@ -7,7 +7,6 @@ use crate::buffer_requirement::BufferRequirement;
 use crate::constants::F32_AFFINE_ROWS_KERNEL;
 use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
 use crate::constants::LINEAR_ROWS_KERNEL;
-use crate::constants::PROJECTION_TILE;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
@@ -61,32 +60,14 @@ impl LinearRows {
         fixed_shape.planned_projection_launch(self.row_count, rows_kernel, row_tiles_kernel)
     }
 
-    pub(crate) fn row_tiling(
-        &self,
-        ProjectionKernel {
-            input_element_bytes,
-            weight_element_bytes,
-            ..
-        }: ProjectionKernel,
-    ) -> RowTiling {
-        if PROJECTION_TILE.admits_vector_loads(
+    pub(crate) fn row_tiling(&self, projection_kernel: ProjectionKernel) -> RowTiling {
+        RowTiling::of_projection_operands(
             self.input_rows,
-            self.input_column_count,
-            input_element_bytes,
-        ) && PROJECTION_TILE.admits_vector_loads(
             self.weight,
             self.input_column_count,
-            weight_element_bytes,
-        ) {
-            RowTiling::Available {
-                column_block_count: self
-                    .output_column_count
-                    .get()
-                    .div_ceil(PROJECTION_TILE.columns()),
-            }
-        } else {
-            RowTiling::Unavailable
-        }
+            self.output_column_count,
+            projection_kernel,
+        )
     }
 
     pub(crate) fn validate_affine_rows(
