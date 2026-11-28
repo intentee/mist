@@ -8,6 +8,12 @@ use crate::row_range::RowRange;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum WeightUploadSource {
+    ConcatenatedTensorRows {
+        tensor_names: Vec<String>,
+        row_width: NonZeroU32,
+        row_ranges: Vec<RowRange>,
+        device_format: DeviceWeightFormat,
+    },
     NormScales {
         tensor_name: String,
         weight_form: RmsNormWeightForm,

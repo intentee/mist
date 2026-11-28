@@ -36,6 +36,15 @@ pub enum CudaMemoryLayoutError {
         declared_dtype: SafetensorsDtype,
         kernel_dtype: SafetensorsDtype,
     },
+    #[error("a mixture of experts holds no expert, or more experts than fit in 32 bits")]
+    ExpertCountNotNonZeroU32,
+    #[error(
+        "the NVFP4 experts read {input_width} input columns, which are not whole blocks of {block_element_count}"
+    )]
+    Nvfp4ExpertInputNotWholeBlocks {
+        input_width: u32,
+        block_element_count: u32,
+    },
     #[error(
         "the NVFP4 projection {module_name} has {input_width} input columns, which are not whole blocks of {block_element_count}"
     )]

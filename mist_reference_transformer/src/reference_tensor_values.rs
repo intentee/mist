@@ -102,6 +102,47 @@ impl ReferenceTensorValues {
 
     /// # Errors
     ///
+    /// Returns the [`ReferenceTransformerError`] of a packed weight, block scale or global scale that is missing or cannot be decompressed.
+    pub fn take_nvfp4_matrix(
+        &mut self,
+        nvfp4_weights: &Nvfp4ProjectionWeights,
+        column_count: usize,
+    ) -> Result<DenseMatrix, ReferenceTransformerError> {
+        let packed_rows = self.take_tensor_bytes(nvfp4_weights.packed_tensor_name())?;
+        let block_scale_rows = self.take_tensor_bytes(nvfp4_weights.block_scale_tensor_name())?;
+        let global_scale_name = nvfp4_weights.global_scale_tensor_name();
+        let global_scale = self
+            .take_tensor_bytes(global_scale_name.clone())
+            .and_then(|ReferenceTensorBytes { bytes, .. }| {
+                <[u8; 4]>::try_from(bytes).map_err(|bytes| {
+                    ReferenceTransformerError::GlobalScaleNotOneF32 {
+                        name: global_scale_name.clone(),
+                        byte_count: bytes.len(),
+                    }
+                })
+            })
+            .map(f32::from_le_bytes)?;
+
+        Nvfp4Rows {
+            packed_rows: packed_rows.bytes,
+            block_scale_rows: block_scale_rows.bytes,
+            global_scale,
+            input_column_count: column_count,
+        }
+        .decompressed_values()
+        .ok_or_else(|| ReferenceTransformerError::Nvfp4WeightNotDecompressed {
+            module_name: nvfp4_weights.module_name.clone(),
+        })
+        .map(|values| {
+            DenseMatrix::from_row_major(
+                &values.into_iter().map(f64::from).collect::<Vec<f64>>(),
+                column_count,
+            )
+        })
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`ReferenceTransformerError`] of a projection whose tensor or low-rank factor is missing, or whose input width or rank does not fit `usize`.
     pub fn take_projection(
         &mut self,
@@ -148,44 +189,6 @@ impl ReferenceTensorValues {
         self.tensors
             .remove(&name)
             .ok_or(ReferenceTransformerError::TensorMissing { name })
-    }
-
-    fn take_nvfp4_matrix(
-        &mut self,
-        nvfp4_weights: &Nvfp4ProjectionWeights,
-        column_count: usize,
-    ) -> Result<DenseMatrix, ReferenceTransformerError> {
-        let packed_rows = self.take_tensor_bytes(nvfp4_weights.packed_tensor_name())?;
-        let block_scale_rows = self.take_tensor_bytes(nvfp4_weights.block_scale_tensor_name())?;
-        let global_scale_name = nvfp4_weights.global_scale_tensor_name();
-        let global_scale = self
-            .take_tensor_bytes(global_scale_name.clone())
-            .and_then(|ReferenceTensorBytes { bytes, .. }| {
-                <[u8; 4]>::try_from(bytes).map_err(|bytes| {
-                    ReferenceTransformerError::GlobalScaleNotOneF32 {
-                        name: global_scale_name.clone(),
-                        byte_count: bytes.len(),
-                    }
-                })
-            })
-            .map(f32::from_le_bytes)?;
-
-        Nvfp4Rows {
-            packed_rows: packed_rows.bytes,
-            block_scale_rows: block_scale_rows.bytes,
-            global_scale,
-            input_column_count: column_count,
-        }
-        .decompressed_values()
-        .ok_or_else(|| ReferenceTransformerError::Nvfp4WeightNotDecompressed {
-            module_name: nvfp4_weights.module_name.clone(),
-        })
-        .map(|values| {
-            DenseMatrix::from_row_major(
-                &values.into_iter().map(f64::from).collect::<Vec<f64>>(),
-                column_count,
-            )
-        })
     }
 
     fn take_unquantized_matrix(

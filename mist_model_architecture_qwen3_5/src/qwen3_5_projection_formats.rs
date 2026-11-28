@@ -4,5 +4,4 @@ use mist_decoder_layout::projection_format::ProjectionFormat;
 pub struct Qwen3_5ProjectionFormats {
     pub full_attention: ProjectionFormat,
     pub linear_attention: ProjectionFormat,
-    pub mlp: ProjectionFormat,
 }

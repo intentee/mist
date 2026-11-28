@@ -1,9 +1,11 @@
+use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_layout::Qwen3_5CheckpointLayout;
 use mist_model_architecture_qwen3_5::qwen3_5_full_attention::Qwen3_5FullAttention;
 use mist_model_architecture_qwen3_5::qwen3_5_layer_layout::Qwen3_5LayerLayout;
 use mist_model_architecture_qwen3_5::qwen3_5_linear_attention::Qwen3_5LinearAttention;
 use mist_model_architecture_qwen3_5::qwen3_5_rotary_position_embedding::Qwen3_5RotaryPositionEmbedding;
+use mist_model_architecture_qwen3_5::qwen3_5_swiglu_mlp::Qwen3_5SwigluMlp;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 
 use crate::tiny_qwen3_5_vision_encoder::tiny_qwen3_5_vision_encoder;
@@ -14,7 +16,10 @@ pub fn tiny_qwen3_5_architecture() -> Qwen3_5Architecture {
 
     Qwen3_5Architecture {
         hidden_size: 8,
-        intermediate_size: 16,
+        mlp: &Qwen3_5SwigluMlp {
+            intermediate_size: 16,
+            format: ProjectionFormat::Unquantized,
+        },
         embedding_rows: 32,
         layer_layout: Qwen3_5LayerLayout {
             layer_count: 4,

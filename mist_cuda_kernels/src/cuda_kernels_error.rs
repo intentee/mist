@@ -125,6 +125,22 @@ pub enum CudaKernelsError {
         input_column_count: u32,
         block_element_count: u32,
     },
+    #[error(
+        "the expert kernels route {experts_per_token} of {expert_count} experts per token, but hold at most {max_experts_per_token} of {max_expert_count}"
+    )]
+    ExpertRoutingPastKernelLimits {
+        expert_count: u32,
+        experts_per_token: u32,
+        max_expert_count: u32,
+        max_experts_per_token: u32,
+    },
+    #[error(
+        "nvfp4_expert_linear_row_tiles stages whole chunks of {chunk_input_columns} aligned input columns, which {input_column_count} input columns or their buffers are not"
+    )]
+    Nvfp4ExpertLinearRowsNotRowTiled {
+        input_column_count: u32,
+        chunk_input_columns: u32,
+    },
     #[error("the primary context of the device cannot be made current")]
     ContextNotMadeCurrent(#[source] CudaDriverError),
     #[error(

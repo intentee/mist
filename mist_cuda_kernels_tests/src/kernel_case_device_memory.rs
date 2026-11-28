@@ -54,6 +54,23 @@ impl KernelCaseDeviceMemory<'_> {
 
     /// # Errors
     ///
+    /// Returns the [`CudaKernelsTestsError`] of device memory that cannot be read or of bytes that are not whole `u32` values.
+    pub fn downloaded_u32s(
+        self,
+        allocation: &CudaDeviceAllocation,
+    ) -> Result<Vec<u32>, CudaKernelsTestsError> {
+        self.downloaded_bytes(allocation).and_then(|bytes| {
+            let (words, remainder) = bytes.as_chunks::<4>();
+
+            remainder
+                .is_empty()
+                .then(|| words.iter().map(|&word| u32::from_le_bytes(word)).collect())
+                .ok_or(CudaKernelsTestsError::DownloadedByteCountNotDtypeMultiple)
+        })
+    }
+
+    /// # Errors
+    ///
     /// Returns [`CudaKernelsTestsError::DeviceMemoryNotRead`] when the device cannot allocate or write the bytes.
     pub fn uploaded(self, bytes: &[u8]) -> Result<CudaDeviceAllocation, CudaKernelsTestsError> {
         self.allocated(bytes.len()).and_then(|allocation| {

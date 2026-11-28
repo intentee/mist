@@ -36,7 +36,6 @@ impl TinyNvfp4Twin {
                 projection_formats: Qwen3_5ProjectionFormats {
                     full_attention: ProjectionFormat::Unquantized,
                     linear_attention: ProjectionFormat::Unquantized,
-                    mlp: ProjectionFormat::Unquantized,
                 },
                 ..nvfp4_architecture.checkpoint_weight_dtypes
             },

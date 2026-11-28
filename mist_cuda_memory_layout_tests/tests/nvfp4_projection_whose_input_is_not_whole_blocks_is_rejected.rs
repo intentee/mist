@@ -10,6 +10,7 @@ use mist_cuda_memory_layout_tests::tiny_tokens_per_kv_page::tiny_tokens_per_kv_p
 use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
 use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
 use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
+use mist_decoder_layout::mlp_layout::MlpLayout;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5_tests::tiny_nvfp4_qwen3_5_architecture::tiny_nvfp4_qwen3_5_architecture;
 
@@ -20,7 +21,10 @@ fn nvfp4_projection_whose_input_is_not_whole_blocks_is_rejected() {
         .unwrap();
 
     if let DecoderStackLayout::Hybrid(HybridStackLayout { layers, .. }) = &mut decoder_layout.layers
-        && let Some(DecoderLayerLayout { mlp, .. }) = layers.first_mut()
+        && let Some(DecoderLayerLayout {
+            mlp: MlpLayout::Swiglu(mlp),
+            ..
+        }) = layers.first_mut()
     {
         mlp.gate.shape.input_width = NonZeroU32::new(40).unwrap();
     }

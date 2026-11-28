@@ -1,0 +1,3 @@
+mod mixture_of_experts_layer_consumes_its_router_experts_and_shared_expert;
+mod mixture_of_experts_lists_the_projections_of_its_shared_expert;
+mod synthetic_mixture_of_experts_shard_validates_against_its_architecture;

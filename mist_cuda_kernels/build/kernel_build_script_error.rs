@@ -17,6 +17,12 @@ pub enum KernelBuildScriptError {
     )]
     DeltaRuleColumnPartRowsNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
+    #[error("the block thread limit of the kernels cannot be written for the library")]
+    MaxThreadsPerBlockNotWritten(#[source] std::io::Error),
+    #[cfg(target_os = "linux")]
+    #[error("the mixture-of-experts limits of the kernels cannot be written for the library")]
+    MixtureOfExpertsLimitsNotWritten(#[source] std::io::Error),
+    #[cfg(target_os = "linux")]
     #[error("the projection tile of the row-tile kernels cannot be written for the library")]
     ProjectionTileNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]

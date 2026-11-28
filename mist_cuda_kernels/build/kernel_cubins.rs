@@ -19,11 +19,15 @@ const PROJECTION_TILE_COLUMNS_PER_WARP: u32 = 8;
 const PROJECTION_TILE_CHUNK_INPUT_COLUMNS: u32 = 128;
 const PROJECTION_TILE_VECTOR_LOAD_BYTES: u32 = 16;
 const DELTA_RULE_COLUMN_PART_ROWS: u32 = 16;
+const MAX_THREADS_PER_BLOCK: u32 = 1_024;
+const MAX_EXPERT_COUNT: u32 = 1_024;
+const MAX_EXPERTS_PER_TOKEN: u32 = 32;
 
-const KERNEL_NAMES: [&str; 29] = [
+const KERNEL_NAMES: [&str; 33] = [
     "add_elements",
     "attend_heads",
     "causal_convolve_channels",
+    "combine_expert_outputs",
     "derive_delta_rule_token_gates",
     "f32_affine_row_tiles",
     "f32_affine_rows",
@@ -34,6 +38,7 @@ const KERNEL_NAMES: [&str; 29] = [
     "gated_rms_norm_rows",
     "gather_embedding_rows",
     "gather_f32_embedding_rows",
+    "group_expert_assignments",
     "highest_vocabulary_logit_rows",
     "l2_normalize_rows",
     "layer_norm_rows",
@@ -43,10 +48,12 @@ const KERNEL_NAMES: [&str; 29] = [
     "logit_rows",
     "low_rank_updated_linear_row_tiles",
     "low_rank_updated_linear_rows",
+    "nvfp4_expert_linear_row_tiles",
     "nvfp4_linear_row_tiles",
     "nvfp4_linear_rows",
     "rms_norm_rows",
     "rotate_heads",
+    "route_tokens",
     "sigmoid_gate_elements",
     "swiglu_elements",
     "write_kv_cells",
@@ -127,6 +134,22 @@ impl KernelCubins {
             })
             .and_then(|()| {
                 fs::write(
+                    self.out_dir.join("mixture_of_experts_limits.rs"),
+                    format!(
+                        "MixtureOfExpertsLimits {{ max_expert_count: {MAX_EXPERT_COUNT}, max_experts_per_token: {MAX_EXPERTS_PER_TOKEN} }}"
+                    ),
+                )
+                .map_err(KernelBuildScriptError::MixtureOfExpertsLimitsNotWritten)
+            })
+            .and_then(|()| {
+                fs::write(
+                    self.out_dir.join("max_threads_per_block.rs"),
+                    format!("{MAX_THREADS_PER_BLOCK}"),
+                )
+                .map_err(KernelBuildScriptError::MaxThreadsPerBlockNotWritten)
+            })
+            .and_then(|()| {
+                fs::write(
                     self.out_dir.join("delta_rule_column_part_rows.rs"),
                     format!("{DELTA_RULE_COLUMN_PART_ROWS}"),
                 )
@@ -139,6 +162,18 @@ impl KernelCubins {
             MacroDefinition {
                 name: "MIST_DELTA_RULE_COLUMN_PART_ROWS".to_owned(),
                 value: i64::from(DELTA_RULE_COLUMN_PART_ROWS),
+            },
+            MacroDefinition {
+                name: "MIST_MAX_EXPERT_COUNT".to_owned(),
+                value: i64::from(MAX_EXPERT_COUNT),
+            },
+            MacroDefinition {
+                name: "MIST_MAX_EXPERTS_PER_TOKEN".to_owned(),
+                value: i64::from(MAX_EXPERTS_PER_TOKEN),
+            },
+            MacroDefinition {
+                name: "MIST_MAX_THREADS_PER_BLOCK".to_owned(),
+                value: i64::from(MAX_THREADS_PER_BLOCK),
             },
             MacroDefinition {
                 name: "MIST_PROJECTION_TILE_ROWS".to_owned(),

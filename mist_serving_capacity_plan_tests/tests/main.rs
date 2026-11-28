@@ -1,5 +1,4 @@
 #![cfg(test)]
-
 mod backend_without_state_slots_is_rejected;
 mod clef_flash_holds_one_full_context_sequence_beside_189_state_slots;
 mod clef_flash_with_190_state_slots_cannot_hold_a_full_context_sequence;
@@ -9,4 +8,5 @@ mod fixed_costs_above_the_device_budget_are_rejected;
 mod kev_0_8b_plans_sequences_of_its_full_serving_context;
 mod kv_pages_short_of_one_max_context_sequence_are_rejected;
 mod memory_after_fixed_costs_and_state_slots_is_floored_to_whole_kv_pages;
+mod qwen3_6_35b_a3b_plans_sequences_of_its_full_serving_context;
 mod state_slots_above_the_remaining_budget_are_rejected;

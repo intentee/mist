@@ -15,6 +15,7 @@ pub enum Qwen3_5CheckpointLayout {
         vision_encoder: Qwen3_5VisionEncoder,
         ignored_tensor_dtype: &'static dyn Dtype,
     },
+    LanguageModelOfConditionalGeneration,
     TextModel,
 }
 
@@ -23,9 +24,8 @@ impl Qwen3_5CheckpointLayout {
     pub const fn language_model_prefix(&self) -> &'static str {
         match self {
             Self::ConditionalGeneration { .. }
-            | Self::ConditionalGenerationWithoutMultiTokenPrediction { .. } => {
-                "model.language_model."
-            }
+            | Self::ConditionalGenerationWithoutMultiTokenPrediction { .. }
+            | Self::LanguageModelOfConditionalGeneration => "model.language_model.",
             Self::TextModel => "",
         }
     }

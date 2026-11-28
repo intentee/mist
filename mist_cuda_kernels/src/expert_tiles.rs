@@ -1,0 +1,59 @@
+use std::ffi::c_uint;
+
+use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+
+use crate::buffer_requirement::BufferRequirement;
+use crate::kernel_buffer_argument::KernelBufferArgument;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ExpertTiles {
+    pub experts: CudaDeviceRegion,
+    pub first_rows: CudaDeviceRegion,
+    pub row_counts: CudaDeviceRegion,
+    pub count: CudaDeviceRegion,
+}
+
+impl ExpertTiles {
+    pub(crate) fn requirements(
+        self,
+        tile_capacity: c_uint,
+        [
+            tile_experts_argument,
+            tile_first_rows_argument,
+            tile_row_counts_argument,
+            tile_count_argument,
+        ]: [KernelBufferArgument; 4],
+    ) -> [BufferRequirement; 4] {
+        let Self {
+            experts,
+            first_rows,
+            row_counts,
+            count,
+        } = self;
+        let tile_array_byte_count = checked_region_byte_count(&[tile_capacity], size_of::<u32>());
+
+        [
+            BufferRequirement {
+                argument: tile_experts_argument,
+                allocation: experts,
+                required_byte_count: tile_array_byte_count,
+            },
+            BufferRequirement {
+                argument: tile_first_rows_argument,
+                allocation: first_rows,
+                required_byte_count: tile_array_byte_count,
+            },
+            BufferRequirement {
+                argument: tile_row_counts_argument,
+                allocation: row_counts,
+                required_byte_count: tile_array_byte_count,
+            },
+            BufferRequirement {
+                argument: tile_count_argument,
+                allocation: count,
+                required_byte_count: Some(size_of::<u32>()),
+            },
+        ]
+    }
+}

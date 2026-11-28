@@ -10,6 +10,16 @@ struct ALogs {
     Element* elements;
 };
 
+template <typename Element>
+struct AssignmentRows {
+    Element* elements;
+};
+
+template <typename Element>
+struct AssignmentTokens {
+    Element* elements;
+};
+
 struct AttentionScale {
     double value;
 };
@@ -60,6 +70,39 @@ struct EmbeddingRowCount {
 
 struct Epsilon {
     double value;
+};
+
+struct ExpertCount {
+    std::uint32_t value;
+};
+
+template <typename Element>
+struct ExpertOutputRows {
+    Element* elements;
+};
+
+template <typename Element>
+struct ExpertTileCount {
+    Element* elements;
+};
+
+template <typename Element>
+struct ExpertTileExperts {
+    Element* elements;
+};
+
+template <typename Element>
+struct ExpertTileFirstRows {
+    Element* elements;
+};
+
+template <typename Element>
+struct ExpertTileRowCounts {
+    Element* elements;
+};
+
+struct ExpertsPerToken {
+    std::uint32_t value;
 };
 
 template <typename Element>
@@ -150,6 +193,11 @@ struct RotatedPairCount {
     std::uint32_t value;
 };
 
+template <typename Element>
+struct RouterLogits {
+    Element* elements;
+};
+
 struct RowCount {
     std::uint32_t value;
 };
@@ -169,12 +217,32 @@ struct SequenceTokenStarts {
     Element* elements;
 };
 
+template <typename Element>
+struct SharedExpertGates {
+    Element* elements;
+};
+
+template <typename Element>
+struct SharedExpertRows {
+    Element* elements;
+};
+
 struct StateSlotCount {
     std::uint32_t value;
 };
 
 struct TokenCount {
     std::uint32_t value;
+};
+
+template <typename Element>
+struct TokenExpertWeights {
+    Element* elements;
+};
+
+template <typename Element>
+struct TokenExperts {
+    Element* elements;
 };
 
 template <typename Element>
@@ -201,11 +269,11 @@ struct ValueCells {
     Element* elements;
 };
 
-struct ValueHeadCount {
+struct ValueDimension {
     std::uint32_t value;
 };
 
-struct ValueDimension {
+struct ValueHeadCount {
     std::uint32_t value;
 };
 

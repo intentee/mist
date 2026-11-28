@@ -2,17 +2,40 @@ use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
 use mist_model_trials_macros::model_trial;
 use mist_model_variant::generation_model_variant::GenerationModelVariant;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
+use mist_model_variant_qwen3_6_35b_a3b::qwen3_6_35b_a3b::Qwen3_6_35bA3b;
+use mist_tokenizer::model_tokenizer::ModelTokenizer;
 use mist_tokenizer::tokenizer_error::TokenizerError;
+
+fn end_of_generation_token_ids(
+    variant: &dyn GenerationModelVariant,
+    tokenizer: &ModelTokenizer,
+) -> Result<Vec<u32>, TokenizerError> {
+    variant
+        .end_of_generation_token_texts()
+        .iter()
+        .map(|token| tokenizer.token_id(token))
+        .collect()
+}
 
 #[model_trial(models = [Qwen3_5_0_8b], fixture = Checkpoint)]
 fn end_of_generation_tokens_are_the_published_end_tokens(
     ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
 ) {
-    let end_of_generation_token_ids = Qwen3_5_0_8b::default()
-        .end_of_generation_token_texts()
-        .iter()
-        .map(|token| tokenizer.token_id(token))
-        .collect::<Result<Vec<u32>, TokenizerError>>();
+    let end_of_generation_token_ids =
+        end_of_generation_token_ids(&Qwen3_5_0_8b::default(), tokenizer);
+
+    assert!(
+        matches!(&end_of_generation_token_ids, Ok(token_ids) if *token_ids == [248_046, 248_044]),
+        "{end_of_generation_token_ids:?}"
+    );
+}
+
+#[model_trial(models = [Qwen3_6_35bA3b], fixture = Checkpoint)]
+fn mixture_of_experts_end_of_generation_tokens_are_the_published_end_tokens(
+    ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
+) {
+    let end_of_generation_token_ids =
+        end_of_generation_token_ids(&Qwen3_6_35bA3b::default(), tokenizer);
 
     assert!(
         matches!(&end_of_generation_token_ids, Ok(token_ids) if *token_ids == [248_046, 248_044]),

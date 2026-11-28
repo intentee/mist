@@ -7,6 +7,8 @@ pub mod attend_heads_case_dimensions;
 #[cfg(feature = "cuda")]
 pub mod bf16_rounding;
 #[cfg(feature = "cuda")]
+pub mod combine_expert_outputs_case;
+#[cfg(feature = "cuda")]
 pub mod convolution_case;
 #[cfg(feature = "cuda")]
 pub mod cuda_kernels_tests_error;
@@ -19,7 +21,13 @@ pub mod delta_rule_rounding_bound;
 #[cfg(feature = "cuda")]
 pub mod element_pair_case;
 #[cfg(feature = "cuda")]
+pub mod expert_assignments_case;
+#[cfg(feature = "cuda")]
+pub mod expert_routing_case;
+#[cfg(feature = "cuda")]
 pub mod gated_delta_rule_case;
+#[cfg(feature = "cuda")]
+pub mod grouped_expert_assignments;
 #[cfg(feature = "cuda")]
 pub mod highest_vocabulary_logit_case;
 #[cfg(feature = "cuda")]
@@ -37,3 +45,7 @@ pub mod rms_norm_rows_case;
 #[cfg(feature = "cuda")]
 pub mod rotate_heads_case;
 pub mod rounding_error_bound;
+#[cfg(feature = "cuda")]
+pub mod routed_logit;
+#[cfg(feature = "cuda")]
+pub mod routed_token;

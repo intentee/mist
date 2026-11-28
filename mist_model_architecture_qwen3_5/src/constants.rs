@@ -1,0 +1,1 @@
+pub const UNQUANTIZED_PROJECTION_PARAMETER_NAME: &str = "weight";

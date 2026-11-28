@@ -71,6 +71,18 @@ impl FixedLaunchShape {
         }
     }
 
+    pub(crate) const fn expert_row_tiles(output_column_count: NonZeroU32) -> Self {
+        let column_block_count = output_column_count
+            .get()
+            .div_ceil(PROJECTION_TILE.columns());
+
+        Self {
+            block_count_y: column_block_count,
+            threads_per_block: PROJECTION_TILE.warps.saturating_mul(THREADS_PER_WARP),
+            row_tiling: RowTiling::Available { column_block_count },
+        }
+    }
+
     pub(crate) const fn grid(block_count_y: NonZeroU32, threads_per_block: NonZeroU32) -> Self {
         Self {
             block_count_y: block_count_y.get(),
@@ -129,6 +141,14 @@ impl FixedLaunchShape {
         }
     }
 
+    pub(crate) const fn planned_elementwise_launch(
+        self,
+        kernel: CudaKernel,
+        element_count: NonZeroU32,
+    ) -> PlannedKernelLaunch {
+        self.planned_launch(kernel, element_count.get().div_ceil(self.threads_per_block))
+    }
+
     pub(crate) const fn planned_launch(
         self,
         kernel: CudaKernel,
@@ -148,6 +168,17 @@ impl FixedLaunchShape {
                 threads_per_block,
             },
         }
+    }
+
+    pub(crate) const fn planned_nvfp4_projection_launch(
+        self,
+        row_count: NonZeroU32,
+    ) -> PlannedKernelLaunch {
+        self.planned_projection_launch(
+            row_count,
+            CudaKernel::Nvfp4LinearRows,
+            CudaKernel::Nvfp4LinearRowTiles,
+        )
     }
 
     pub(crate) const fn planned_projection_launch(

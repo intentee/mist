@@ -5,16 +5,20 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernels::add_elements::AddElements;
 use mist_cuda_kernels::attend_heads::AttendHeads;
 use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
+use mist_cuda_kernels::combine_expert_outputs::CombineExpertOutputs;
 use mist_cuda_kernels::convolution_states::ConvolutionStates;
 use mist_cuda_kernels::delta_rule_decay_parameters::DeltaRuleDecayParameters;
 use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
 use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use mist_cuda_kernels::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
+use mist_cuda_kernels::expert_routing::ExpertRouting;
+use mist_cuda_kernels::expert_tiles::ExpertTiles;
 use mist_cuda_kernels::forward_pass_count_expression::ForwardPassCountExpression;
 use mist_cuda_kernels::forward_pass_counts::ForwardPassCounts;
 use mist_cuda_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use mist_cuda_kernels::gated_rms_norm_rows::GatedRmsNormRows;
 use mist_cuda_kernels::gather_embedding_rows::GatherEmbeddingRows;
+use mist_cuda_kernels::group_expert_assignments::GroupExpertAssignments;
 use mist_cuda_kernels::kernel_launch::KernelLaunch;
 use mist_cuda_kernels::kernel_launch_list::KernelLaunchList;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
@@ -22,10 +26,13 @@ use mist_cuda_kernels::kv_cells::KvCells;
 use mist_cuda_kernels::l2_normalize_rows::L2NormalizeRows;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_kernels::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
+use mist_cuda_kernels::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
+use mist_cuda_kernels::nvfp4_expert_weights::Nvfp4ExpertWeights;
 use mist_cuda_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
 use mist_cuda_kernels::nvfp4_weight::Nvfp4Weight;
 use mist_cuda_kernels::rms_norm_rows::RmsNormRows;
 use mist_cuda_kernels::rotate_heads::RotateHeads;
+use mist_cuda_kernels::route_tokens::RouteTokens;
 use mist_cuda_kernels::sigmoid_gate_elements::SigmoidGateElements;
 use mist_cuda_kernels::state_slot_sequences::StateSlotSequences;
 use mist_cuda_kernels::swiglu_elements::SwigluElements;
@@ -47,14 +54,17 @@ use mist_cuda_memory_layout::cuda_key_value_regions::CudaKeyValueRegions;
 use mist_cuda_memory_layout::cuda_layer_regions::CudaLayerRegions;
 use mist_cuda_memory_layout::cuda_low_rank_update::CudaLowRankUpdate;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
+use mist_cuda_memory_layout::cuda_mixture_of_experts_regions::CudaMixtureOfExpertsRegions;
 use mist_cuda_memory_layout::cuda_mlp_regions::CudaMlpRegions;
 use mist_cuda_memory_layout::cuda_mlp_weight_regions::CudaMlpWeightRegions;
+use mist_cuda_memory_layout::cuda_nvfp4_expert_weight_regions::CudaNvfp4ExpertWeightRegions;
 use mist_cuda_memory_layout::cuda_nvfp4_projection_weights::CudaNvfp4ProjectionWeights;
 use mist_cuda_memory_layout::cuda_nvfp4_rows::CudaNvfp4Rows;
 use mist_cuda_memory_layout::cuda_projection_adaptation::CudaProjectionAdaptation;
 use mist_cuda_memory_layout::cuda_projection_weights::CudaProjectionWeights;
 use mist_cuda_memory_layout::cuda_recurrent_state_regions::CudaRecurrentStateRegions;
 use mist_cuda_memory_layout::cuda_rms_norm_regions::CudaRmsNormRegions;
+use mist_cuda_memory_layout::cuda_swiglu_mlp_regions::CudaSwigluMlpRegions;
 use mist_cuda_memory_layout::delta_net_widths::DeltaNetWidths;
 use mist_decoder_layout::attention_heads_layout::AttentionHeadsLayout;
 use mist_decoder_layout::attention_layout::AttentionLayout;
@@ -220,6 +230,49 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }
     }
 
+    fn combine_with_shared_expert(
+        &self,
+        CudaMixtureOfExpertsRegions {
+            experts_per_token,
+            shared_expert,
+            shared_expert_gate,
+            ..
+        }: &CudaMixtureOfExpertsRegions,
+        hidden_width: NonZeroU32,
+        output_rows: &CudaDeviceRegion,
+    ) -> Result<(), CudaBackendError> {
+        let workspace = &self.memory.workspace.mixture_of_experts;
+
+        self.push_swiglu_mlp(
+            shared_expert,
+            hidden_width,
+            &workspace.shared_expert_outputs,
+        )
+        .and_then(|()| {
+            self.push_launch(KernelLaunch::LogitRows(LinearRows {
+                input_rows: self.memory.workspace.normalized,
+                weight: *shared_expert_gate,
+                row_count: ROUND_TOKENS,
+                input_column_count: hidden_width,
+                output_column_count: NonZeroU32::MIN,
+                output_rows: workspace.shared_expert_gates,
+            }))
+        })
+        .and_then(|()| {
+            self.push_launch(KernelLaunch::CombineExpertOutputs(CombineExpertOutputs {
+                token_expert_weights: workspace.token_expert_weights,
+                assignment_rows: workspace.assignment_rows,
+                expert_output_rows: workspace.expert_outputs,
+                shared_expert_rows: workspace.shared_expert_outputs,
+                shared_expert_gates: workspace.shared_expert_gates,
+                experts_per_token: *experts_per_token,
+                column_count: hidden_width,
+                token_count: ROUND_TOKENS,
+                output_rows: *output_rows,
+            }))
+        })
+    }
+
     fn convolve_delta_net_inputs(
         &self,
         CudaDeltaNetRegions {
@@ -323,6 +376,17 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             value_width: *value_width,
             query_key_rows: ForwardPassCountExpression::TokensMultipliedBy(*query_key_head_count),
             value_rows: ForwardPassCountExpression::TokensMultipliedBy(*value_head_count),
+        }
+    }
+
+    const fn expert_tiles(&self) -> ExpertTiles {
+        let workspace = &self.memory.workspace.mixture_of_experts;
+
+        ExpertTiles {
+            experts: workspace.tile_experts,
+            first_rows: workspace.tile_first_rows,
+            row_counts: workspace.tile_row_counts,
+            count: workspace.tile_count,
         }
     }
 
@@ -906,6 +970,92 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         })
     }
 
+    fn push_expert_projections(
+        &self,
+        CudaMixtureOfExpertsRegions {
+            expert_count,
+            experts_per_token,
+            expert_expansion:
+                ProjectionShape {
+                    output_width: expert_intermediate_width,
+                    ..
+                },
+            expert_gates,
+            expert_ups,
+            expert_downs,
+            ..
+        }: &CudaMixtureOfExpertsRegions,
+        hidden_width: NonZeroU32,
+    ) -> Result<(), CudaBackendError> {
+        let workspace = &self.memory.workspace.mixture_of_experts;
+        let expert_projection =
+            |input_rows: CudaDeviceRegion,
+             &CudaNvfp4ExpertWeightRegions {
+                 packed_rows,
+                 block_scale_rows,
+                 global_scales,
+             }: &CudaNvfp4ExpertWeightRegions,
+             input_column_count: NonZeroU32,
+             output_column_count: NonZeroU32,
+             output_rows: CudaDeviceRegion| {
+                self.push_launch(KernelLaunch::Nvfp4ExpertLinearRows(Nvfp4ExpertLinearRows {
+                    input_rows,
+                    weights: Nvfp4ExpertWeights {
+                        packed_rows,
+                        block_scale_rows,
+                        global_scales,
+                    },
+                    routing: ExpertRouting {
+                        expert_count: *expert_count,
+                        experts_per_token: *experts_per_token,
+                    },
+                    expert_tiles: self.expert_tiles(),
+                    assignment_count: ForwardPassCountExpression::TokensMultipliedBy(
+                        *experts_per_token,
+                    ),
+                    input_column_count,
+                    output_column_count,
+                    output_rows,
+                }))
+            };
+
+        expert_projection(
+            workspace.expert_inputs,
+            expert_gates,
+            hidden_width,
+            *expert_intermediate_width,
+            workspace.expert_gates,
+        )
+        .and_then(|()| {
+            expert_projection(
+                workspace.expert_inputs,
+                expert_ups,
+                hidden_width,
+                *expert_intermediate_width,
+                workspace.expert_ups,
+            )
+        })
+        .and_then(|()| {
+            self.push_launch(KernelLaunch::SwigluElements(SwigluElements {
+                gate: workspace.expert_gates,
+                up: workspace.expert_ups,
+                element_count: ForwardPassCountExpression::TokensMultipliedBy(
+                    experts_per_token.saturating_mul(*expert_intermediate_width),
+                ),
+                output: workspace.expert_activated,
+            }))
+        })
+        .and_then(|()| {
+            expert_projection(
+                workspace.expert_activated,
+                expert_downs,
+                *expert_intermediate_width,
+                hidden_width,
+                workspace.expert_outputs,
+            )
+        })
+    }
+
     fn push_launch(
         &self,
         launch: KernelLaunch<ForwardPassCountExpression>,
@@ -922,23 +1072,13 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             input_norm,
             token_mixer,
             post_attention_norm,
-            mlp:
-                CudaMlpRegions {
-                    layout: SwigluMlpLayout { gate, down, .. },
-                    weights:
-                        CudaMlpWeightRegions {
-                            gate: gate_weight,
-                            up: up_weight,
-                            down: down_weight,
-                        },
-                },
+            mlp,
         }: &CudaLayerRegions<TTokenMixer>,
         hidden_width: NonZeroU32,
         hidden_elements: ForwardPassCountExpression,
         mix_tokens: &dyn Fn(&TTokenMixer) -> Result<(), CudaBackendError>,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
-        let intermediate_width = gate.shape.output_width;
 
         self.rms_norm(
             input_norm,
@@ -955,65 +1095,31 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 element_count: hidden_elements,
                 output: workspace.residual,
             }))
-            .and_then(|()| {
-                self.rms_norm(
-                    post_attention_norm,
-                    &workspace.residual,
-                    ROUND_TOKENS,
-                    hidden_width,
-                    &workspace.normalized,
-                )
-            })
-            .and_then(|()| {
-                self.project(
-                    &workspace.normalized,
-                    gate_weight,
-                    ROUND_TOKENS,
-                    hidden_width,
-                    [ProjectionOutput {
-                        output_width: intermediate_width,
-                        output_rows: &workspace.mlp.gates,
-                    }],
-                )
-            })
-            .and_then(|()| {
-                self.project(
-                    &workspace.normalized,
-                    up_weight,
-                    ROUND_TOKENS,
-                    hidden_width,
-                    [ProjectionOutput {
-                        output_width: intermediate_width,
-                        output_rows: &workspace.mlp.ups,
-                    }],
-                )
-            })
-            .map(|()| ForwardPassCountExpression::TokensMultipliedBy(intermediate_width))
-            .and_then(|intermediate_elements| {
-                self.push_launch(KernelLaunch::SwigluElements(SwigluElements {
-                    gate: workspace.mlp.gates,
-                    up: workspace.mlp.ups,
-                    element_count: intermediate_elements,
-                    output: workspace.mlp.activated,
-                }))
-            })
-            .and_then(|()| {
-                self.project_layout(
-                    &workspace.mlp.activated,
-                    down_weight,
-                    down,
-                    ROUND_TOKENS,
-                    &workspace.mixed,
-                )
-            })
-            .and_then(|()| {
-                self.push_launch(KernelLaunch::AddElements(AddElements {
-                    left: workspace.residual,
-                    right: workspace.mixed,
-                    element_count: hidden_elements,
-                    output: workspace.hidden,
-                }))
-            })
+        })
+        .and_then(|()| {
+            self.rms_norm(
+                post_attention_norm,
+                &workspace.residual,
+                ROUND_TOKENS,
+                hidden_width,
+                &workspace.normalized,
+            )
+        })
+        .and_then(|()| match mlp {
+            CudaMlpRegions::MixtureOfExperts(mixture_of_experts) => {
+                self.push_mixture_of_experts(mixture_of_experts, hidden_width, &workspace.mixed)
+            }
+            CudaMlpRegions::Swiglu(swiglu) => {
+                self.push_swiglu_mlp(swiglu, hidden_width, &workspace.mixed)
+            }
+        })
+        .and_then(|()| {
+            self.push_launch(KernelLaunch::AddElements(AddElements {
+                left: workspace.residual,
+                right: workspace.mixed,
+                element_count: hidden_elements,
+                output: workspace.hidden,
+            }))
         })
     }
 
@@ -1046,6 +1152,77 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 })
             }
         }
+    }
+
+    fn push_mixture_of_experts(
+        &self,
+        mixture_of_experts: &CudaMixtureOfExpertsRegions,
+        hidden_width: NonZeroU32,
+        output_rows: &CudaDeviceRegion,
+    ) -> Result<(), CudaBackendError> {
+        self.route_expert_assignments(mixture_of_experts, hidden_width)
+            .and_then(|()| self.push_expert_projections(mixture_of_experts, hidden_width))
+            .and_then(|()| {
+                self.combine_with_shared_expert(mixture_of_experts, hidden_width, output_rows)
+            })
+    }
+
+    fn push_swiglu_mlp(
+        &self,
+        CudaSwigluMlpRegions {
+            layout: SwigluMlpLayout { gate, down, .. },
+            weights:
+                CudaMlpWeightRegions {
+                    gate: gate_weight,
+                    up: up_weight,
+                    down: down_weight,
+                },
+        }: &CudaSwigluMlpRegions,
+        hidden_width: NonZeroU32,
+        output_rows: &CudaDeviceRegion,
+    ) -> Result<(), CudaBackendError> {
+        let workspace = &self.memory.workspace;
+        let intermediate_width = gate.shape.output_width;
+
+        self.project(
+            &workspace.normalized,
+            gate_weight,
+            ROUND_TOKENS,
+            hidden_width,
+            [ProjectionOutput {
+                output_width: intermediate_width,
+                output_rows: &workspace.mlp.gates,
+            }],
+        )
+        .and_then(|()| {
+            self.project(
+                &workspace.normalized,
+                up_weight,
+                ROUND_TOKENS,
+                hidden_width,
+                [ProjectionOutput {
+                    output_width: intermediate_width,
+                    output_rows: &workspace.mlp.ups,
+                }],
+            )
+        })
+        .and_then(|()| {
+            self.push_launch(KernelLaunch::SwigluElements(SwigluElements {
+                gate: workspace.mlp.gates,
+                up: workspace.mlp.ups,
+                element_count: ForwardPassCountExpression::TokensMultipliedBy(intermediate_width),
+                output: workspace.mlp.activated,
+            }))
+        })
+        .and_then(|()| {
+            self.project_layout(
+                &workspace.mlp.activated,
+                down_weight,
+                down,
+                ROUND_TOKENS,
+                output_rows,
+            )
+        })
     }
 
     fn rms_norm(
@@ -1103,6 +1280,64 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             head_column_count,
             rotated_pair_count,
         }))
+    }
+
+    fn route_expert_assignments(
+        &self,
+        CudaMixtureOfExpertsRegions {
+            router,
+            expert_count,
+            experts_per_token,
+            ..
+        }: &CudaMixtureOfExpertsRegions,
+        hidden_width: NonZeroU32,
+    ) -> Result<(), CudaBackendError> {
+        let normalized = self.memory.workspace.normalized;
+        let workspace = &self.memory.workspace.mixture_of_experts;
+        let routing = ExpertRouting {
+            expert_count: *expert_count,
+            experts_per_token: *experts_per_token,
+        };
+
+        self.push_launch(KernelLaunch::LogitRows(LinearRows {
+            input_rows: normalized,
+            weight: *router,
+            row_count: ROUND_TOKENS,
+            input_column_count: hidden_width,
+            output_column_count: *expert_count,
+            output_rows: workspace.router_logits,
+        }))
+        .and_then(|()| {
+            self.push_launch(KernelLaunch::RouteTokens(RouteTokens {
+                router_logits: workspace.router_logits,
+                routing,
+                token_count: ROUND_TOKENS,
+                token_experts: workspace.token_experts,
+                token_expert_weights: workspace.token_expert_weights,
+            }))
+        })
+        .and_then(|()| {
+            self.push_launch(KernelLaunch::GroupExpertAssignments(
+                GroupExpertAssignments {
+                    token_experts: workspace.token_experts,
+                    routing,
+                    token_count: ROUND_TOKENS,
+                    assignment_tokens: workspace.assignment_tokens,
+                    assignment_rows: workspace.assignment_rows,
+                    expert_tiles: self.expert_tiles(),
+                },
+            ))
+        })
+        .and_then(|()| {
+            self.push_launch(KernelLaunch::GatherEmbeddingRows(GatherEmbeddingRows {
+                embedding_rows: normalized,
+                embedding_row_count: ROUND_TOKENS,
+                column_count: hidden_width,
+                token_ids: workspace.assignment_tokens,
+                token_count: ForwardPassCountExpression::TokensMultipliedBy(*experts_per_token),
+                gathered_rows: workspace.expert_inputs,
+            }))
+        })
     }
 
     const fn state_slot_sequences(&self) -> StateSlotSequences<ForwardPassCountExpression> {

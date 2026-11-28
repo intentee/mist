@@ -1,0 +1,47 @@
+use std::ffi::c_uint;
+use std::num::NonZeroU32;
+
+use crate::constants::MIXTURE_OF_EXPERTS_LIMITS;
+use crate::constants::PROJECTION_TILE;
+use crate::cuda_kernels_error::CudaKernelsError;
+use crate::mixture_of_experts_limits::MixtureOfExpertsLimits;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ExpertRouting {
+    pub expert_count: NonZeroU32,
+    pub experts_per_token: NonZeroU32,
+}
+
+impl ExpertRouting {
+    pub(crate) const fn tile_capacity(self, assignment_count: NonZeroU32) -> c_uint {
+        assignment_count
+            .get()
+            .div_ceil(PROJECTION_TILE.rows)
+            .saturating_add(self.expert_count.get())
+    }
+
+    pub(crate) const fn validate(self) -> Result<(), CudaKernelsError> {
+        let MixtureOfExpertsLimits {
+            max_expert_count,
+            max_experts_per_token,
+        } = MIXTURE_OF_EXPERTS_LIMITS;
+        let Self {
+            expert_count,
+            experts_per_token,
+        } = self;
+
+        if expert_count.get() > max_expert_count
+            || experts_per_token.get() > max_experts_per_token
+            || experts_per_token.get() > expert_count.get()
+        {
+            Err(CudaKernelsError::ExpertRoutingPastKernelLimits {
+                expert_count: expert_count.get(),
+                experts_per_token: experts_per_token.get(),
+                max_expert_count,
+                max_experts_per_token,
+            })
+        } else {
+            Ok(())
+        }
+    }
+}

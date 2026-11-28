@@ -4,6 +4,7 @@ use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_layout::Qwen3_5Checkpoin
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_weight_dtypes::Qwen3_5CheckpointWeightDtypes;
 use mist_model_architecture_qwen3_5::qwen3_5_full_attention::Qwen3_5FullAttention;
 use mist_model_architecture_qwen3_5::qwen3_5_projection_formats::Qwen3_5ProjectionFormats;
+use mist_model_architecture_qwen3_5::qwen3_5_swiglu_mlp::Qwen3_5SwigluMlp;
 
 use crate::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
 
@@ -13,7 +14,10 @@ pub fn tiny_nvfp4_qwen3_5_architecture() -> Qwen3_5Architecture {
 
     Qwen3_5Architecture {
         hidden_size: 32,
-        intermediate_size: 64,
+        mlp: &Qwen3_5SwigluMlp {
+            intermediate_size: 64,
+            format: ProjectionFormat::Nvfp4,
+        },
         full_attention: Qwen3_5FullAttention {
             head_dimension: 32,
             ..tiny.full_attention
@@ -23,7 +27,6 @@ pub fn tiny_nvfp4_qwen3_5_architecture() -> Qwen3_5Architecture {
             projection_formats: Qwen3_5ProjectionFormats {
                 full_attention: ProjectionFormat::Nvfp4,
                 linear_attention: ProjectionFormat::Unquantized,
-                mlp: ProjectionFormat::Nvfp4,
             },
             ..tiny.checkpoint_weight_dtypes
         },

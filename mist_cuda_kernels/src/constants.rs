@@ -5,17 +5,21 @@ use crate::cuda_kernel::CudaKernel;
 use crate::gather_kernel::GatherKernel;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::layer_norm_kernel::LayerNormKernel;
+use crate::mixture_of_experts_limits::MixtureOfExpertsLimits;
 use crate::projection_kernel::ProjectionKernel;
 use crate::projection_tile::ProjectionTile;
 
 pub const MAX_GRID_BLOCK_COUNT_Y: c_uint = 65_535;
-pub const MAX_THREADS_PER_BLOCK: c_uint = 1024;
+pub const MAX_THREADS_PER_BLOCK: c_uint =
+    include!(concat!(env!("OUT_DIR"), "/max_threads_per_block.rs"));
 pub const THREADS_PER_WARP: c_uint = 32;
 pub const PROJECTION_ROWS_KERNEL_WARPS: c_uint = 8;
 pub const PROJECTION_ROWS_KERNEL_MAX_ROW_COUNT: c_uint = 4;
 pub const DELTA_RULE_BLOCK_COLUMNS: NonZeroU32 = NonZeroU32::MIN.saturating_add(31);
 pub const DELTA_RULE_COLUMN_PART_ROWS: c_uint =
     include!(concat!(env!("OUT_DIR"), "/delta_rule_column_part_rows.rs"));
+pub const MIXTURE_OF_EXPERTS_LIMITS: MixtureOfExpertsLimits =
+    include!(concat!(env!("OUT_DIR"), "/mixture_of_experts_limits.rs"));
 pub const PROJECTION_TILE: ProjectionTile =
     include!(concat!(env!("OUT_DIR"), "/projection_tile.rs"));
 pub const GATHER_EMBEDDING_ROWS_KERNEL: GatherKernel = GatherKernel {

@@ -15,13 +15,17 @@ use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
 use mist_decoder_layout::hybrid_token_mixer_layout::HybridTokenMixerLayout;
 use mist_decoder_layout::lm_head_layout::LmHeadLayout;
 use mist_decoder_layout::low_rank_adaptation::LowRankAdaptation;
+use mist_decoder_layout::mixture_of_experts_layout::MixtureOfExpertsLayout;
+use mist_decoder_layout::mlp_layout::MlpLayout;
 use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
+use mist_decoder_layout::nvfp4_swiglu_expert::Nvfp4SwigluExpert;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::projection_weights::ProjectionWeights;
 use mist_decoder_layout::rms_norm_layout::RmsNormLayout;
 use mist_decoder_layout::shared_delta_net_layout::SharedDeltaNetLayout;
+use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
 use mist_decoder_layout::unquantized_projection_weights::UnquantizedProjectionWeights;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
@@ -58,9 +62,12 @@ use crate::cuda_logit_readout::CudaLogitReadout;
 use crate::cuda_logit_regions::CudaLogitRegions;
 use crate::cuda_low_rank_update::CudaLowRankUpdate;
 use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
+use crate::cuda_mixture_of_experts_regions::CudaMixtureOfExpertsRegions;
+use crate::cuda_mixture_of_experts_workspace_regions::CudaMixtureOfExpertsWorkspaceRegions;
 use crate::cuda_mlp_regions::CudaMlpRegions;
 use crate::cuda_mlp_weight_regions::CudaMlpWeightRegions;
 use crate::cuda_mlp_workspace_regions::CudaMlpWorkspaceRegions;
+use crate::cuda_nvfp4_expert_weight_regions::CudaNvfp4ExpertWeightRegions;
 use crate::cuda_nvfp4_projection_weights::CudaNvfp4ProjectionWeights;
 use crate::cuda_nvfp4_rows::CudaNvfp4Rows;
 use crate::cuda_projection_adaptation::CudaProjectionAdaptation;
@@ -73,9 +80,11 @@ use crate::cuda_rms_norm_regions::CudaRmsNormRegions;
 use crate::cuda_step_capacity::CudaStepCapacity;
 use crate::cuda_step_metadata_regions::CudaStepMetadataRegions;
 use crate::cuda_step_workspace_regions::CudaStepWorkspaceRegions;
+use crate::cuda_swiglu_mlp_regions::CudaSwigluMlpRegions;
 use crate::delta_net_widths::DeltaNetWidths;
 use crate::device_weight_format::DeviceWeightFormat;
 use crate::finished_memory_layout::FinishedMemoryLayout;
+use crate::mixture_of_experts_widths::MixtureOfExpertsWidths;
 use crate::row_range::RowRange;
 use crate::unplaced_arena_array::UnplacedArenaArray;
 use crate::weight_upload::WeightUpload;
@@ -91,6 +100,7 @@ pub struct MemoryLayoutBuilder {
     weight_uploads: Vec<WeightUpload>,
     widest_low_rank: u32,
     widest_intermediate_width: u32,
+    widest_mixture_of_experts: MixtureOfExpertsWidths,
     bytes_per_kv_page: u64,
     bytes_per_state_slot: u64,
 }
@@ -103,6 +113,11 @@ impl MemoryLayoutBuilder {
             weight_uploads: Vec::new(),
             widest_low_rank: 0,
             widest_intermediate_width: 0,
+            widest_mixture_of_experts: MixtureOfExpertsWidths {
+                expert_count: 0,
+                experts_per_token: 0,
+                expert_intermediate_width: 0,
+            },
             bytes_per_kv_page: 0,
             bytes_per_state_slot: 0,
         }
@@ -376,6 +391,7 @@ impl MemoryLayoutBuilder {
                 ups: self.bf16_activations(tokens, intermediate_width),
                 activated: self.bf16_activations(tokens, intermediate_width),
             },
+            mixture_of_experts: self.mixture_of_experts_workspace_regions(tokens, width.get()),
             low_rank_rows: self.fixed_cursor.region_of_elements(
                 &[tokens, self.widest_low_rank],
                 size_of::<f32>(),
@@ -540,6 +556,43 @@ impl MemoryLayoutBuilder {
         row_ranges: Vec<RowRange>,
     ) -> CudaDeviceRegion {
         self.tensor_rows(tensor_name, row_width, row_ranges, DeviceWeightFormat::Bf16)
+    }
+
+    fn concatenated_tensor_rows(
+        &mut self,
+        tensor_names: Vec<String>,
+        row_width: NonZeroU32,
+        row_ranges: Vec<RowRange>,
+        device_format: DeviceWeightFormat,
+    ) -> CudaDeviceRegion {
+        let rows_per_tensor = self.fixed_cursor.checked_width(row_ranges.iter().try_fold(
+            0_u32,
+            |row_count,
+             &RowRange {
+                 row_count: range_row_count,
+                 ..
+             }| row_count.checked_add(range_row_count),
+        ));
+        let tensor_count = self
+            .fixed_cursor
+            .checked_width(u32::try_from(tensor_names.len()).ok());
+        let region = self.fixed_cursor.region_of_elements(
+            &[tensor_count, rows_per_tensor, row_width.get()],
+            device_format.element_byte_count(),
+            FIXED_REGION_ALIGNMENT,
+        );
+
+        self.weight_uploads.push(WeightUpload {
+            region,
+            source: WeightUploadSource::ConcatenatedTensorRows {
+                tensor_names,
+                row_width,
+                row_ranges,
+                device_format,
+            },
+        });
+
+        region
     }
 
     fn delta_net_weight_regions(
@@ -847,22 +900,132 @@ impl MemoryLayoutBuilder {
         width: NonZeroU32,
         token_mixer_regions: &dyn Fn(&mut Self, &TTokenMixerLayout) -> TTokenMixerRegions,
     ) -> CudaLayerRegions<TTokenMixerRegions> {
-        self.widest_intermediate_width = self
-            .widest_intermediate_width
-            .max(mlp.gate.shape.output_width.get());
-
         CudaLayerRegions {
             input_norm: self.rms_norm_regions(input_norm, width),
             token_mixer: token_mixer_regions(self, token_mixer),
             post_attention_norm: self.rms_norm_regions(post_attention_norm, width),
-            mlp: CudaMlpRegions {
-                layout: mlp.clone(),
-                weights: CudaMlpWeightRegions {
-                    gate: self.projection(&mlp.gate),
-                    up: self.projection(&mlp.up),
-                    down: self.projection(&mlp.down),
-                },
+            mlp: match mlp {
+                MlpLayout::MixtureOfExperts(mixture_of_experts) => {
+                    CudaMlpRegions::MixtureOfExperts(
+                        self.mixture_of_experts_regions(mixture_of_experts),
+                    )
+                }
+                MlpLayout::Swiglu(swiglu) => {
+                    CudaMlpRegions::Swiglu(self.swiglu_mlp_regions(swiglu))
+                }
             },
+        }
+    }
+
+    fn mixture_of_experts_regions(
+        &mut self,
+        MixtureOfExpertsLayout {
+            router_tensor_name,
+            experts_per_token,
+            expert_expansion,
+            experts,
+            shared_expert,
+            shared_expert_gate_tensor_name,
+        }: &MixtureOfExpertsLayout,
+    ) -> CudaMixtureOfExpertsRegions {
+        let ProjectionShape {
+            input_width: hidden_width,
+            output_width: expert_intermediate_width,
+        } = *expert_expansion;
+        let expert_count = self.fixed_cursor.checked_nonzero(
+            u32::try_from(experts.len()).ok().and_then(NonZeroU32::new),
+            CudaMemoryLayoutError::ExpertCountNotNonZeroU32,
+        );
+        let whole_rows = |row_count: NonZeroU32| {
+            vec![RowRange {
+                first_row: 0,
+                row_count: row_count.get(),
+            }]
+        };
+
+        self.widest_mixture_of_experts =
+            self.widest_mixture_of_experts
+                .widest(MixtureOfExpertsWidths {
+                    expert_count: expert_count.get(),
+                    experts_per_token: experts_per_token.get(),
+                    expert_intermediate_width: expert_intermediate_width.get(),
+                });
+
+        CudaMixtureOfExpertsRegions {
+            router: self.bf16_rows(router_tensor_name, hidden_width, whole_rows(expert_count)),
+            expert_count,
+            experts_per_token: *experts_per_token,
+            expert_expansion: *expert_expansion,
+            expert_gates: self.nvfp4_expert_weight_regions(
+                experts,
+                |Nvfp4SwigluExpert { gate, .. }| gate,
+                expert_intermediate_width,
+                hidden_width,
+            ),
+            expert_ups: self.nvfp4_expert_weight_regions(
+                experts,
+                |Nvfp4SwigluExpert { up, .. }| up,
+                expert_intermediate_width,
+                hidden_width,
+            ),
+            expert_downs: self.nvfp4_expert_weight_regions(
+                experts,
+                |Nvfp4SwigluExpert { down, .. }| down,
+                hidden_width,
+                expert_intermediate_width,
+            ),
+            shared_expert: self.swiglu_mlp_regions(shared_expert),
+            shared_expert_gate: self.bf16_rows(
+                shared_expert_gate_tensor_name,
+                hidden_width,
+                whole_rows(NonZeroU32::MIN),
+            ),
+        }
+    }
+
+    fn mixture_of_experts_workspace_regions(
+        &mut self,
+        tokens: u32,
+        hidden_width: u32,
+    ) -> CudaMixtureOfExpertsWorkspaceRegions {
+        let MixtureOfExpertsWidths {
+            expert_count,
+            experts_per_token,
+            expert_intermediate_width,
+        } = self.widest_mixture_of_experts;
+        let routes_experts = experts_per_token != 0;
+        let routed_tokens = if routes_experts { tokens } else { 0 };
+        let assignments = self
+            .fixed_cursor
+            .checked_width(tokens.checked_mul(experts_per_token));
+        let tile_capacity = self
+            .fixed_cursor
+            .checked_width(assignments.checked_add(expert_count));
+        let f32_elements = |Self { fixed_cursor, .. }: &mut Self, element_counts: &[u32]| {
+            fixed_cursor.region_of_elements(
+                element_counts,
+                size_of::<f32>(),
+                FIXED_REGION_ALIGNMENT,
+            )
+        };
+
+        CudaMixtureOfExpertsWorkspaceRegions {
+            router_logits: f32_elements(self, &[routed_tokens, expert_count]),
+            token_experts: self.u32_elements(assignments),
+            token_expert_weights: f32_elements(self, &[assignments]),
+            assignment_tokens: self.u32_elements(assignments),
+            assignment_rows: self.u32_elements(assignments),
+            tile_experts: self.u32_elements(tile_capacity),
+            tile_first_rows: self.u32_elements(tile_capacity),
+            tile_row_counts: self.u32_elements(tile_capacity),
+            tile_count: self.u32_elements(u32::from(routes_experts)),
+            expert_inputs: self.bf16_activations(assignments, hidden_width),
+            expert_gates: self.bf16_activations(assignments, expert_intermediate_width),
+            expert_ups: self.bf16_activations(assignments, expert_intermediate_width),
+            expert_activated: self.bf16_activations(assignments, expert_intermediate_width),
+            expert_outputs: self.bf16_activations(assignments, hidden_width),
+            shared_expert_outputs: self.bf16_activations(routed_tokens, hidden_width),
+            shared_expert_gates: f32_elements(self, &[routed_tokens]),
         }
     }
 
@@ -890,6 +1053,67 @@ impl MemoryLayoutBuilder {
         });
 
         region
+    }
+
+    fn nvfp4_expert_weight_regions(
+        &mut self,
+        experts: &[Nvfp4SwigluExpert],
+        projection_of_expert: fn(&Nvfp4SwigluExpert) -> &Nvfp4ProjectionWeights,
+        output_width: NonZeroU32,
+        input_width: NonZeroU32,
+    ) -> CudaNvfp4ExpertWeightRegions {
+        let Nvfp4RowBytes {
+            packed_byte_count,
+            block_scale_byte_count,
+        } = Nvfp4RowBytes::of_input_columns(input_width).unwrap_or_else(|| {
+            self.fixed_cursor
+                .reject(CudaMemoryLayoutError::Nvfp4ExpertInputNotWholeBlocks {
+                    input_width: input_width.get(),
+                    block_element_count: Nvfp4RowBytes::block_element_count().get(),
+                });
+
+            Nvfp4RowBytes {
+                packed_byte_count: NonZeroU32::MIN,
+                block_scale_byte_count: NonZeroU32::MIN,
+            }
+        });
+        let rows = vec![RowRange {
+            first_row: 0,
+            row_count: output_width.get(),
+        }];
+
+        CudaNvfp4ExpertWeightRegions {
+            packed_rows: self.concatenated_tensor_rows(
+                experts
+                    .iter()
+                    .map(|expert| projection_of_expert(expert).packed_tensor_name())
+                    .collect(),
+                packed_byte_count,
+                rows.clone(),
+                DeviceWeightFormat::StoredBytes,
+            ),
+            block_scale_rows: self.concatenated_tensor_rows(
+                experts
+                    .iter()
+                    .map(|expert| projection_of_expert(expert).block_scale_tensor_name())
+                    .collect(),
+                block_scale_byte_count,
+                rows,
+                DeviceWeightFormat::StoredBytes,
+            ),
+            global_scales: self.concatenated_tensor_rows(
+                experts
+                    .iter()
+                    .map(|expert| projection_of_expert(expert).global_scale_tensor_name())
+                    .collect(),
+                NonZeroU32::MIN,
+                vec![RowRange {
+                    first_row: 0,
+                    row_count: 1,
+                }],
+                DeviceWeightFormat::F32,
+            ),
+        }
     }
 
     fn nvfp4_projection_pieces<const PIECE_COUNT: usize>(
@@ -1112,6 +1336,21 @@ impl MemoryLayoutBuilder {
             }],
             device_format,
         )
+    }
+
+    fn swiglu_mlp_regions(&mut self, swiglu: &SwigluMlpLayout) -> CudaSwigluMlpRegions {
+        self.widest_intermediate_width = self
+            .widest_intermediate_width
+            .max(swiglu.gate.shape.output_width.get());
+
+        CudaSwigluMlpRegions {
+            layout: swiglu.clone(),
+            weights: CudaMlpWeightRegions {
+                gate: self.projection(&swiglu.gate),
+                up: self.projection(&swiglu.up),
+                down: self.projection(&swiglu.down),
+            },
+        }
     }
 
     fn tensor_rows(

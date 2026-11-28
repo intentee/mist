@@ -11,6 +11,7 @@ use crate::constants::PROJECTION_TILE;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
+use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::projection_kernel::ProjectionKernel;
 use crate::row_tiling::RowTiling;
 
@@ -48,6 +49,18 @@ impl<TCount: CountExpression> LinearRows<TCount> {
 }
 
 impl LinearRows {
+    pub(crate) const fn planned_launch(
+        &self,
+        ProjectionKernel {
+            rows_kernel,
+            row_tiles_kernel,
+            ..
+        }: ProjectionKernel,
+        fixed_shape: FixedLaunchShape,
+    ) -> PlannedKernelLaunch {
+        fixed_shape.planned_projection_launch(self.row_count, rows_kernel, row_tiles_kernel)
+    }
+
     pub(crate) fn row_tiling(
         &self,
         ProjectionKernel {

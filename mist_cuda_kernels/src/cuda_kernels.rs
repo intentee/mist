@@ -13,7 +13,7 @@ use crate::add_elements::AddElements;
 use crate::affine_rows::AffineRows;
 use crate::attend_heads::AttendHeads;
 use crate::causal_convolve_channels::CausalConvolveChannels;
-use crate::constants::LOGIT_ROWS_KERNEL;
+use crate::combine_expert_outputs::CombineExpertOutputs;
 use crate::convolution_states::ConvolutionStates;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -21,10 +21,12 @@ use crate::delta_rule_decay_parameters::DeltaRuleDecayParameters;
 use crate::delta_rule_states::DeltaRuleStates;
 use crate::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use crate::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
-use crate::fixed_launch_shape::FixedLaunchShape;
+use crate::expert_routing::ExpertRouting;
+use crate::expert_tiles::ExpertTiles;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use crate::gated_rms_norm_rows::GatedRmsNormRows;
 use crate::gather_embedding_rows::GatherEmbeddingRows;
+use crate::group_expert_assignments::GroupExpertAssignments;
 use crate::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
 use crate::kernel_launch::KernelLaunch;
 use crate::kv_cells::KvCells;
@@ -34,11 +36,14 @@ use crate::layer_norm_rows::LayerNormRows;
 use crate::linear_rows::LinearRows;
 use crate::loaded_kernel::LoadedKernel;
 use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
+use crate::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
+use crate::nvfp4_expert_weights::Nvfp4ExpertWeights;
 use crate::nvfp4_linear_rows::Nvfp4LinearRows;
 use crate::nvfp4_weight::Nvfp4Weight;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::rms_norm_rows::RmsNormRows;
 use crate::rotate_heads::RotateHeads;
+use crate::route_tokens::RouteTokens;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
 use crate::state_slot_sequences::StateSlotSequences;
 use crate::swiglu_elements::SwigluElements;
@@ -125,6 +130,16 @@ impl CudaKernels {
         self.validated_launch(KernelLaunch::CausalConvolveChannels(
             causal_convolve_channels,
         ))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its weights, rows or gates, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn combine_expert_outputs(
+        &self,
+        combine_expert_outputs: CombineExpertOutputs,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(KernelLaunch::CombineExpertOutputs(combine_expert_outputs))
     }
 
     #[must_use]
@@ -220,6 +235,18 @@ impl CudaKernels {
 
     /// # Errors
     ///
+    /// Returns the [`CudaKernelsError`] of routing past the kernels' limits, of a buffer too small for its assignments or expert tiles, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn group_expert_assignments(
+        &self,
+        group_expert_assignments: GroupExpertAssignments,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(KernelLaunch::GroupExpertAssignments(
+            group_expert_assignments,
+        ))
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`CudaKernelsError`] of a buffer too small for its logit rows, vocabulary token bits or highest logits, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn highest_vocabulary_logit_rows(
         &self,
@@ -266,22 +293,7 @@ impl CudaKernels {
     ///
     /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its rows, weight or F32 logits, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn logit_rows(&self, logit_rows: LinearRows) -> Result<(), CudaKernelsError> {
-        let fixed_shape = FixedLaunchShape::projection(
-            logit_rows.output_column_count,
-            logit_rows.row_tiling(LOGIT_ROWS_KERNEL),
-        );
-        let planned = fixed_shape.planned_projection_launch(
-            logit_rows.row_count,
-            LOGIT_ROWS_KERNEL.rows_kernel,
-            LOGIT_ROWS_KERNEL.row_tiles_kernel,
-        );
-
-        logit_rows
-            .validate_projection(LOGIT_ROWS_KERNEL, fixed_shape)
-            .and_then(|()| {
-                self.launch_projection(logit_rows, planned)
-                    .and_then(|()| self.await_kernel(planned.kernel))
-            })
+        self.validated_launch(KernelLaunch::LogitRows(logit_rows))
     }
 
     /// # Errors
@@ -293,6 +305,18 @@ impl CudaKernels {
     ) -> Result<(), CudaKernelsError> {
         self.validated_launch(KernelLaunch::LowRankUpdatedLinearRows(
             low_rank_updated_linear_rows,
+        ))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of routing past the kernels' limits, of input columns or buffers the row tiles cannot stage, of output columns past the grid limit, of a buffer too small for its rows, expert weights or tiles, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn nvfp4_expert_linear_rows(
+        &self,
+        nvfp4_expert_linear_rows: Nvfp4ExpertLinearRows,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(KernelLaunch::Nvfp4ExpertLinearRows(
+            nvfp4_expert_linear_rows,
         ))
     }
 
@@ -318,6 +342,13 @@ impl CudaKernels {
     /// Returns the [`CudaKernelsError`] of heads or rotated pairs past the launch limits, of rotated columns past a head, of a buffer too small for its heads, positions or frequencies, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn rotate_heads(&self, rotate_heads: RotateHeads) -> Result<(), CudaKernelsError> {
         self.validated_launch(KernelLaunch::RotateHeads(rotate_heads))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of routing past the kernels' limits, of a buffer too small for its logits, experts or weights, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn route_tokens(&self, route_tokens: RouteTokens) -> Result<(), CudaKernelsError> {
+        self.validated_launch(KernelLaunch::RouteTokens(route_tokens))
     }
 
     /// # Errors
@@ -526,6 +557,47 @@ impl CudaKernels {
                 ptr::from_mut(kernel_size_argument).cast(),
                 ptr::from_mut(states_pointer).cast(),
                 ptr::from_mut(outputs_pointer).cast(),
+            ],
+        )
+    }
+
+    pub(crate) fn launch_combine_expert_outputs(
+        &self,
+        CombineExpertOutputs {
+            token_expert_weights,
+            assignment_rows,
+            expert_output_rows,
+            shared_expert_rows,
+            shared_expert_gates,
+            experts_per_token,
+            column_count,
+            token_count,
+            output_rows,
+        }: CombineExpertOutputs,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let mut token_expert_weights_pointer = token_expert_weights.device_pointer;
+        let mut assignment_rows_pointer = assignment_rows.device_pointer;
+        let mut expert_output_rows_pointer = expert_output_rows.device_pointer;
+        let mut shared_expert_rows_pointer = shared_expert_rows.device_pointer;
+        let mut shared_expert_gates_pointer = shared_expert_gates.device_pointer;
+        let mut experts_per_token_argument = experts_per_token.get();
+        let mut column_count_argument = column_count.get();
+        let mut token_count_argument = token_count.get();
+        let mut output_rows_pointer = output_rows.device_pointer;
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut token_expert_weights_pointer).cast(),
+                (&raw mut assignment_rows_pointer).cast(),
+                (&raw mut expert_output_rows_pointer).cast(),
+                (&raw mut shared_expert_rows_pointer).cast(),
+                (&raw mut shared_expert_gates_pointer).cast(),
+                (&raw mut experts_per_token_argument).cast(),
+                (&raw mut column_count_argument).cast(),
+                (&raw mut token_count_argument).cast(),
+                (&raw mut output_rows_pointer).cast(),
             ],
         )
     }
@@ -767,6 +839,56 @@ impl CudaKernels {
         self.launch_gather(gather_f32_embedding_rows, planned)
     }
 
+    pub(crate) fn launch_group_expert_assignments(
+        &self,
+        GroupExpertAssignments {
+            token_experts,
+            routing:
+                ExpertRouting {
+                    expert_count,
+                    experts_per_token,
+                },
+            token_count,
+            assignment_tokens,
+            assignment_rows,
+            expert_tiles:
+                ExpertTiles {
+                    experts: tile_experts,
+                    first_rows: tile_first_rows,
+                    row_counts: tile_row_counts,
+                    count: tile_count,
+                },
+        }: GroupExpertAssignments,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let mut token_experts_pointer = token_experts.device_pointer;
+        let mut token_count_argument = token_count.get();
+        let mut experts_per_token_argument = experts_per_token.get();
+        let mut expert_count_argument = expert_count.get();
+        let mut assignment_tokens_pointer = assignment_tokens.device_pointer;
+        let mut assignment_rows_pointer = assignment_rows.device_pointer;
+        let mut tile_experts_pointer = tile_experts.device_pointer;
+        let mut tile_first_rows_pointer = tile_first_rows.device_pointer;
+        let mut tile_row_counts_pointer = tile_row_counts.device_pointer;
+        let mut tile_count_pointer = tile_count.device_pointer;
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut token_experts_pointer).cast(),
+                (&raw mut token_count_argument).cast(),
+                (&raw mut experts_per_token_argument).cast(),
+                (&raw mut expert_count_argument).cast(),
+                (&raw mut assignment_tokens_pointer).cast(),
+                (&raw mut assignment_rows_pointer).cast(),
+                (&raw mut tile_experts_pointer).cast(),
+                (&raw mut tile_first_rows_pointer).cast(),
+                (&raw mut tile_row_counts_pointer).cast(),
+                (&raw mut tile_count_pointer).cast(),
+            ],
+        )
+    }
+
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
@@ -808,6 +930,9 @@ impl CudaKernels {
             KernelLaunch::CausalConvolveChannels(arguments) => {
                 self.launch_causal_convolve_channels(arguments, planned)
             }
+            KernelLaunch::CombineExpertOutputs(arguments) => {
+                self.launch_combine_expert_outputs(arguments, planned)
+            }
             KernelLaunch::F32AffineRows(arguments) => {
                 self.launch_f32_affine_rows(arguments, planned)
             }
@@ -832,21 +957,30 @@ impl CudaKernels {
             KernelLaunch::GatherF32EmbeddingRows(arguments) => {
                 self.launch_gather_f32_embedding_rows(arguments, planned)
             }
+            KernelLaunch::GroupExpertAssignments(arguments) => {
+                self.launch_group_expert_assignments(arguments, planned)
+            }
             KernelLaunch::L2NormalizeRows(arguments) => {
                 self.launch_l2_normalize_rows(arguments, planned)
             }
             KernelLaunch::LayerNormRows(arguments) => {
                 self.launch_layer_norm_rows(arguments, planned)
             }
-            KernelLaunch::LinearRows(arguments) => self.launch_linear_rows(arguments, planned),
+            KernelLaunch::LinearRows(arguments) | KernelLaunch::LogitRows(arguments) => {
+                self.launch_projection(arguments, planned)
+            }
             KernelLaunch::LowRankUpdatedLinearRows(arguments) => {
                 self.launch_low_rank_updated_linear_rows(arguments, planned)
+            }
+            KernelLaunch::Nvfp4ExpertLinearRows(arguments) => {
+                self.launch_nvfp4_expert_linear_rows(arguments, planned)
             }
             KernelLaunch::Nvfp4LinearRows(arguments) => {
                 self.launch_nvfp4_linear_rows(arguments, planned)
             }
             KernelLaunch::RmsNormRows(arguments) => self.launch_rms_norm_rows(arguments, planned),
             KernelLaunch::RotateHeads(arguments) => self.launch_rotate_heads(arguments, planned),
+            KernelLaunch::RouteTokens(arguments) => self.launch_route_tokens(arguments, planned),
             KernelLaunch::SigmoidGateElements(arguments) => {
                 self.launch_sigmoid_gate_elements(arguments, planned)
             }
@@ -896,14 +1030,6 @@ impl CudaKernels {
         self.launch_layer_norm(layer_norm_rows, planned)
     }
 
-    pub(crate) fn launch_linear_rows(
-        &self,
-        linear_rows: LinearRows,
-        planned: PlannedKernelLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        self.launch_projection(linear_rows, planned)
-    }
-
     pub(crate) fn launch_low_rank_updated_linear_rows(
         &self,
         LowRankUpdatedLinearRows {
@@ -946,6 +1072,60 @@ impl CudaKernels {
                 (&raw mut output_column_count_argument).cast(),
                 (&raw mut rank_argument).cast(),
                 (&raw mut row_count_argument).cast(),
+                (&raw mut output_rows_pointer).cast(),
+            ],
+        )
+    }
+
+    pub(crate) fn launch_nvfp4_expert_linear_rows(
+        &self,
+        Nvfp4ExpertLinearRows {
+            input_rows,
+            weights:
+                Nvfp4ExpertWeights {
+                    packed_rows,
+                    block_scale_rows,
+                    global_scales,
+                },
+            expert_tiles:
+                ExpertTiles {
+                    experts: tile_experts,
+                    first_rows: tile_first_rows,
+                    row_counts: tile_row_counts,
+                    count: tile_count,
+                },
+            input_column_count,
+            output_column_count,
+            output_rows,
+            ..
+        }: Nvfp4ExpertLinearRows,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let mut input_rows_pointer = input_rows.device_pointer;
+        let mut packed_rows_pointer = packed_rows.device_pointer;
+        let mut block_scale_rows_pointer = block_scale_rows.device_pointer;
+        let mut global_scales_pointer = global_scales.device_pointer;
+        let mut tile_experts_pointer = tile_experts.device_pointer;
+        let mut tile_first_rows_pointer = tile_first_rows.device_pointer;
+        let mut tile_row_counts_pointer = tile_row_counts.device_pointer;
+        let mut tile_count_pointer = tile_count.device_pointer;
+        let mut input_column_count_argument = input_column_count.get();
+        let mut output_column_count_argument = output_column_count.get();
+        let mut output_rows_pointer = output_rows.device_pointer;
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut input_rows_pointer).cast(),
+                (&raw mut packed_rows_pointer).cast(),
+                (&raw mut block_scale_rows_pointer).cast(),
+                (&raw mut global_scales_pointer).cast(),
+                (&raw mut tile_experts_pointer).cast(),
+                (&raw mut tile_first_rows_pointer).cast(),
+                (&raw mut tile_row_counts_pointer).cast(),
+                (&raw mut tile_count_pointer).cast(),
+                (&raw mut input_column_count_argument).cast(),
+                (&raw mut output_column_count_argument).cast(),
                 (&raw mut output_rows_pointer).cast(),
             ],
         )
@@ -1082,6 +1262,41 @@ impl CudaKernels {
                 (&raw mut inverse_frequencies_pointer).cast(),
                 (&raw mut head_column_count_argument).cast(),
                 (&raw mut rotated_pair_count_argument).cast(),
+            ],
+        )
+    }
+
+    pub(crate) fn launch_route_tokens(
+        &self,
+        RouteTokens {
+            router_logits,
+            routing:
+                ExpertRouting {
+                    expert_count,
+                    experts_per_token,
+                },
+            token_count,
+            token_experts,
+            token_expert_weights,
+        }: RouteTokens,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let mut router_logits_pointer = router_logits.device_pointer;
+        let mut expert_count_argument = expert_count.get();
+        let mut experts_per_token_argument = experts_per_token.get();
+        let mut token_count_argument = token_count.get();
+        let mut token_experts_pointer = token_experts.device_pointer;
+        let mut token_expert_weights_pointer = token_expert_weights.device_pointer;
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut router_logits_pointer).cast(),
+                (&raw mut expert_count_argument).cast(),
+                (&raw mut experts_per_token_argument).cast(),
+                (&raw mut token_count_argument).cast(),
+                (&raw mut token_experts_pointer).cast(),
+                (&raw mut token_expert_weights_pointer).cast(),
             ],
         )
     }

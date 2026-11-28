@@ -59,7 +59,6 @@ impl Default for Decision2Eos0_8b {
                     projection_formats: Qwen3_5ProjectionFormats {
                         full_attention: ProjectionFormat::Unquantized,
                         linear_attention: ProjectionFormat::Unquantized,
-                        mlp: ProjectionFormat::Unquantized,
                     },
                     norms: &F32Dtype,
                     convolution: &F32Dtype,

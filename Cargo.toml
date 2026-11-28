@@ -72,6 +72,8 @@ members = [
   "mist_model_architecture",
   "mist_model_architecture_qwen3",
   "mist_model_architecture_qwen3_5",
+  "mist_model_architecture_qwen3_5_moe",
+  "mist_model_architecture_qwen3_5_moe_tests",
   "mist_model_architecture_qwen3_5_tests",
   "mist_model_architecture_qwen3_tests",
   "mist_model_memory_footprint",
@@ -84,6 +86,7 @@ members = [
   "mist_model_variant_kev_0_8b",
   "mist_model_variant_qwen3_5_0_8b",
   "mist_model_variant_qwen3_5_0_8b_tests",
+  "mist_model_variant_qwen3_6_35b_a3b",
   "mist_nvfp4_reference",
   "mist_nvfp4_row_bytes",
   "mist_output_validator_json_schema",
@@ -212,6 +215,8 @@ mist_lora_adapter = { path = "mist_lora_adapter" }
 mist_model_architecture = { path = "mist_model_architecture" }
 mist_model_architecture_qwen3 = { path = "mist_model_architecture_qwen3" }
 mist_model_architecture_qwen3_5 = { path = "mist_model_architecture_qwen3_5" }
+mist_model_architecture_qwen3_5_moe = { path = "mist_model_architecture_qwen3_5_moe" }
+mist_model_architecture_qwen3_5_moe_tests = { path = "mist_model_architecture_qwen3_5_moe_tests" }
 mist_model_architecture_qwen3_5_tests = { path = "mist_model_architecture_qwen3_5_tests" }
 mist_model_architecture_qwen3_tests = { path = "mist_model_architecture_qwen3_tests" }
 mist_model_memory_footprint = { path = "mist_model_memory_footprint" }
@@ -222,6 +227,7 @@ mist_model_variant_decision2_eos_0_8b = { path = "mist_model_variant_decision2_e
 mist_model_variant_decision2_kai_0_6b = { path = "mist_model_variant_decision2_kai_0_6b" }
 mist_model_variant_kev_0_8b = { path = "mist_model_variant_kev_0_8b" }
 mist_model_variant_qwen3_5_0_8b = { path = "mist_model_variant_qwen3_5_0_8b" }
+mist_model_variant_qwen3_6_35b_a3b = { path = "mist_model_variant_qwen3_6_35b_a3b" }
 mist_model_variant_qwen3_5_0_8b_tests = { path = "mist_model_variant_qwen3_5_0_8b_tests" }
 mist_nvfp4_reference = { path = "mist_nvfp4_reference" }
 mist_nvfp4_row_bytes = { path = "mist_nvfp4_row_bytes" }
@@ -322,6 +328,7 @@ test_crates = [
   "mist_http_native_tests",
   "mist_http_openai_tests",
   "mist_http_test_client",
+  "mist_model_architecture_qwen3_5_moe_tests",
   "mist_model_architecture_qwen3_5_tests",
   "mist_model_architecture_qwen3_tests",
   "mist_model_trials",

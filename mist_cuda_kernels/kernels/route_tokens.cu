@@ -1,0 +1,121 @@
+#include <cmath>
+#include <cstdint>
+#include <limits>
+
+#include "kernel_arguments.cuh"
+#include "mixture_of_experts.cuh"
+#include "reductions.cuh"
+
+namespace {
+
+struct ExpertCandidate {
+    std::uint32_t expert;
+    float logit;
+};
+
+__device__ bool precedes(const ExpertCandidate candidate, const ExpertCandidate other)
+{
+    return other.expert == mist::no_expert
+        || (candidate.expert != mist::no_expert
+            && (candidate.logit > other.logit || (candidate.logit == other.logit && candidate.expert < other.expert)));
+}
+
+__device__ ExpertCandidate best_unselected_expert(
+    const float* const token_logits,
+    const std::uint32_t expert_count,
+    const std::uint32_t selected_slots)
+{
+    const std::uint32_t lane = threadIdx.x % mist::threads_per_warp;
+    ExpertCandidate best {mist::no_expert, 0.0F};
+
+    for (std::uint32_t slot = 0; lane + (slot * mist::threads_per_warp) < expert_count; ++slot) {
+        const std::uint32_t expert = lane + (slot * mist::threads_per_warp);
+
+        if (((selected_slots >> slot) & 1U) == 0U) {
+            const ExpertCandidate candidate {expert, token_logits[expert]};
+
+            if (precedes(candidate, best)) {
+                best = candidate;
+            }
+        }
+    }
+
+    for (unsigned int lane_mask = mist::threads_per_warp / 2; lane_mask > 0U; lane_mask /= 2) {
+        const ExpertCandidate other {
+            __shfl_xor_sync(mist::full_warp_mask, best.expert, static_cast<int>(lane_mask)),
+            __shfl_xor_sync(mist::full_warp_mask, best.logit, static_cast<int>(lane_mask)),
+        };
+
+        if (precedes(other, best)) {
+            best = other;
+        }
+    }
+
+    return best;
+}
+
+}
+
+extern "C" __global__ void __launch_bounds__(mist::threads_per_warp) route_tokens(
+    const mist::RouterLogits<const float> router_logits,
+    const mist::ExpertCount expert_count,
+    const mist::ExpertsPerToken experts_per_token,
+    const mist::TokenCount token_count,
+    const mist::TokenExperts<std::uint32_t> token_experts,
+    const mist::TokenExpertWeights<float> token_expert_weights)
+{
+    __shared__ ExpertCandidate selected[mist::max_experts_per_token];
+    __shared__ ExpertCandidate ordered[mist::max_experts_per_token];
+    const std::uint32_t lane = threadIdx.x;
+    const std::uint32_t token = blockIdx.x;
+
+    if (token >= token_count.value) {
+        return;
+    }
+
+    const float* const token_logits = router_logits.elements + (static_cast<std::uint64_t>(token) * expert_count.value);
+    std::uint32_t selected_slots = 0;
+
+    for (std::uint32_t rank = 0; rank < experts_per_token.value; ++rank) {
+        const ExpertCandidate best = best_unselected_expert(token_logits, expert_count.value, selected_slots);
+
+        if (lane == best.expert % mist::threads_per_warp) {
+            selected_slots |= 1U << (best.expert / mist::threads_per_warp);
+        }
+
+        if (lane == 0U) {
+            selected[rank] = best;
+        }
+    }
+
+    __syncwarp();
+
+    if (lane < experts_per_token.value) {
+        const ExpertCandidate candidate = selected[lane];
+        std::uint32_t position = 0;
+
+        for (std::uint32_t rank = 0; rank < experts_per_token.value; ++rank) {
+            position += selected[rank].expert < candidate.expert ? 1U : 0U;
+        }
+
+        ordered[position] = ExpertCandidate {
+            candidate.expert,
+            expf(__fsub_rn(candidate.logit, selected[0].logit)),
+        };
+    }
+
+    __syncwarp();
+
+    if (lane < experts_per_token.value) {
+        float exponential_sum = 0.0F;
+
+        for (std::uint32_t position = 0; position < experts_per_token.value; ++position) {
+            exponential_sum = __fadd_rn(exponential_sum, ordered[position].logit);
+        }
+
+        const std::uint64_t output_index = (static_cast<std::uint64_t>(token) * experts_per_token.value) + lane;
+
+        token_experts.elements[output_index] = ordered[lane].expert;
+        token_expert_weights.elements[output_index] = __fdiv_rn(ordered[lane].logit, exponential_sum);
+    }
+}

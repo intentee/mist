@@ -1,9 +1,8 @@
-use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
-
-use crate::cuda_mlp_weight_regions::CudaMlpWeightRegions;
+use crate::cuda_mixture_of_experts_regions::CudaMixtureOfExpertsRegions;
+use crate::cuda_swiglu_mlp_regions::CudaSwigluMlpRegions;
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct CudaMlpRegions {
-    pub layout: SwigluMlpLayout,
-    pub weights: CudaMlpWeightRegions,
+pub enum CudaMlpRegions {
+    MixtureOfExperts(CudaMixtureOfExpertsRegions),
+    Swiglu(CudaSwigluMlpRegions),
 }
