@@ -456,6 +456,34 @@ Extracted from the session transcript: slash-command arguments (`/discuss`, `/pl
 
 > did you document everything? including the original plan, projects purpose etc?
 
+**2026-11-28, weekend session on the benchmark host (in order)**
+
+> /goal 1. make sure the plan is implemented 2. make sure that all the entire project respects all the local, and global rules 3. make sure the entire project has 100% code coverage (according to heisenberg linter) 4. make sure that the same data is never computed more than once, or inferred more than once over the entire lifecycle (only applies to Intentee-owned code, never vendored code) 5. make sure that there are no string heuristics (or any kind of heuristics and guessing) in the project; everything must be logically inferred and deterministically testable 6. make sure that every supported model is covered by automated tests (make sure that model loading time does not count towards the tests themselves - i do not want to test the host's IO) 7. make sure all the naming you introduced (structs, classes, functions, any item) is objectively understandable; do blind adversarial testing to confirm this 8. make sure there are no memory leaks or orphaned resources left (even in the case of failure) in the entire project 9. make sure that mist harness and tests do not spawn any binaries; the exception is testing `main`, and singnal handling (only if necessary) 10. mist must work on linux, and mac (but only test it in a current setup, so never cross-compile; if you are developing on linux only test on linux etc) 11. make sure that all the issues reported by heisenberg linter are correctly resolved
+
+> /plan treat the goal as acceptance criteria for the current plan;
+
+> read TODO.md and pick up the pending work, finish it, if you have any questions to clarify ask me during the plan only, then work autonomously (you can only modify the mist project); i want to be able to leave you working until monday and combe back after a few days so plan everything so you won't need to stop for a few days
+
+> and i need you to use just this host
+
+> (answers to the first questions) please figure the most declarative, unambiguous, scalable, reliable, qualtiy way to achieve this, with good architecture, maintainability / you are free to pick the best solution, optimize for quality and best practices / you are free to choose the best solution, optimize for quality and best practices / you are free to choose the best solution, optimize for quality and best practices; remember that this project will help a lot of people so please do your best
+
+> the goal is to create a maintainable easy to use, fast runner that can replace Paddler, or llama.cpp for me; it needs to be at least as fast as VLLM (or faster) with the specific hardware and models i mentioned
+
+> and please do your best with this project, it is extremely important, and will help a lot of people
+
+> so what you do is really important
+
+> (answers to the second questions) it needs to work; i've been even using 35B q4_k_m quanitzation on this card, so both 27B and 35B must work (quantized, sure, but you need to test them); if necessary to do quantization, do offline quantization (make it a mist subcommand maybe, up to you) / you can stop it / Push to origin main (Recommended)
+
+> also after you are done with everyhthing, can you do a table with performance comparison between mist, llama.cpp, vllm ?
+
+> also make sure that the entire codebase is either in cuda or rust
+
+> yeah thats fine, rust cuda, config, docs data etc is fine
+
+> ok i am going afk, be back in a few days, please work autonomously on the project
+
 ## 2. Standing goals, verbatim (the stop hook checks all eleven)
 
 1. make sure the plan is implemented
