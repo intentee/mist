@@ -1,0 +1,45 @@
+pub const FRACTION_BITS: i32 = 25;
+
+pub const BLOCK_SCALED_FRACTION_BITS: i32 = 35;
+
+pub const ZERO_TERM_EXPONENT: i32 = -133;
+
+pub const BLOCK_SCALED_ZERO_TERM_EXPONENT: i32 = -139;
+
+pub const BF16_PRODUCTS_PER_INSTRUCTION: usize = 16;
+
+pub const FP8_E4M3_PRODUCTS_PER_INSTRUCTION: usize = 32;
+
+pub const NVFP4_BLOCKS_PER_INSTRUCTION: usize = 4;
+
+pub const BF16_SUBNORMAL_EXPONENT: i32 = -126;
+
+pub const FP8_E4M3_SUBNORMAL_EXPONENT: i32 = -6;
+
+pub const UE4M3_MAGNITUDE_MASK: u8 = 0x7f;
+
+pub const F32_SUBNORMAL_EXPONENT: i32 = -126;
+
+pub const F32_MAX_EXPONENT: i32 = 127;
+
+pub const F32_FRACTION_BITS: u32 = 23;
+
+pub const F32_FRACTION_MASK: u32 = 0x007f_ffff;
+
+pub const F32_EXPONENT_BIAS: i32 = 127;
+
+pub const F32_SIGN_BIT: u32 = 0x8000_0000;
+
+pub const F32_POSITIVE_INFINITY_BITS: u32 = 0x7f80_0000;
+
+pub const F64_FRACTION_BITS: u32 = 52;
+
+pub const F64_LEADING_HALF_WORD_EXPONENT_MASK: u16 = 0x7ff0;
+
+pub const F64_LEADING_HALF_WORD_EXPONENT_SHIFT: u32 = 4;
+
+pub const F64_EXPONENT_BIAS: i32 = 1_023;
+
+pub const F64_FRACTION_MASK: u64 = 0x000f_ffff_ffff_ffff;
+
+pub const F64_IMPLICIT_LEADING_BIT: u64 = 0x0010_0000_0000_0000;

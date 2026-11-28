@@ -3,14 +3,11 @@ use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
 use mist_synthetic_safetensors_shard::split_mix64::SplitMix64;
 
-use crate::constants::E2M1_MAGNITUDES;
-use crate::constants::E2M1_SIGN_BIT;
 use crate::constants::ELEMENTS_PER_BLOCK;
 use crate::constants::ELEMENTS_PER_PACKED_BYTE;
 use crate::constants::FIRST_SEEDED_BLOCK_SCALE_CODE;
-use crate::constants::LOW_NIBBLE_MASK;
-use crate::constants::NIBBLE_BITS;
 use crate::constants::SEEDED_BLOCK_SCALE_CODE_COUNT;
+use crate::packed_e2m1_values::packed_e2m1_values;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Nvfp4Rows {
@@ -55,30 +52,16 @@ impl Nvfp4Rows {
     pub fn decompressed_values(&self) -> Option<Vec<f32>> {
         F8E4m3Dtype
             .decode_to_f32(&self.block_scale_rows)
-            .and_then(|block_scales| {
-                self.packed_rows
-                    .iter()
-                    .flat_map(|&byte| [byte & LOW_NIBBLE_MASK, byte >> NIBBLE_BITS])
+            .zip(packed_e2m1_values(&self.packed_rows))
+            .map(|(block_scales, element_values)| {
+                element_values
+                    .into_iter()
                     .zip(block_scales.iter().flat_map(|&block_scale| {
                         [block_scale / self.global_scale; ELEMENTS_PER_BLOCK]
                     }))
-                    .map(|(nibble, block_multiplier)| {
-                        Self::e2m1_value(nibble).map(|value| value * block_multiplier)
-                    })
-                    .collect::<Option<Vec<f32>>>()
+                    .map(|(value, block_multiplier)| value * block_multiplier)
+                    .collect::<Vec<f32>>()
             })
             .and_then(|products| Bf16Dtype.decode_to_f32(&Bf16Dtype.encode_from_f32(&products)))
-    }
-
-    fn e2m1_value(nibble: u8) -> Option<f32> {
-        E2M1_MAGNITUDES
-            .get(usize::from(nibble & !E2M1_SIGN_BIT))
-            .map(|&magnitude| {
-                if nibble & E2M1_SIGN_BIT == 0 {
-                    magnitude
-                } else {
-                    -magnitude
-                }
-            })
     }
 }

@@ -2874,6 +2874,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_mma_reference"
+version = "0.1.0"
+dependencies = [
+ "mist_dtype",
+ "mist_dtype_bf16",
+ "mist_dtype_f8_e4m3",
+ "mist_nvfp4_reference",
+ "mist_nvfp4_row_bytes",
+ "thiserror",
+]
+
+[[package]]
 name = "mist_model_architecture"
 version = "0.1.0"
 dependencies = [

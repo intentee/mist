@@ -81,6 +81,7 @@ members = [
   "mist_model_memory_footprint",
   "mist_model_trials",
   "mist_model_trials_macros",
+  "mist_mma_reference",
   "mist_model_variant",
   "mist_model_variant_clef_flash",
   "mist_model_variant_decision2_eos_0_8b",
@@ -88,6 +89,7 @@ members = [
   "mist_model_variant_kev_0_8b",
   "mist_model_variant_qwen3_5_0_8b",
   "mist_model_variant_qwen3_5_0_8b_tests",
+  "mist_mma_reference",
   "mist_model_variant_qwen3_6_35b_a3b",
   "mist_model_variant_qwen3_8_27b",
   "mist_nvfp4_reference",
@@ -226,6 +228,7 @@ mist_model_architecture_qwen3_5_tests = { path = "mist_model_architecture_qwen3_
 mist_model_architecture_qwen3_tests = { path = "mist_model_architecture_qwen3_tests" }
 mist_model_memory_footprint = { path = "mist_model_memory_footprint" }
 mist_model_trials_macros = { path = "mist_model_trials_macros" }
+mist_mma_reference = { path = "mist_mma_reference" }
 mist_model_variant = { path = "mist_model_variant" }
 mist_model_variant_clef_flash = { path = "mist_model_variant_clef_flash" }
 mist_model_variant_decision2_eos_0_8b = { path = "mist_model_variant_decision2_eos_0_8b" }
