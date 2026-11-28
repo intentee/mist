@@ -5,7 +5,7 @@ use mist_cuda_memory_layout::cuda_lm_head_weight::CudaLmHeadWeight;
 use mist_cuda_memory_layout::cuda_logit_regions::CudaLogitRegions;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_step_capacity::CudaStepCapacity;
-use mist_dtype::safetensors_dtype::SafetensorsDtype;
+use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 
 use crate::cuda_backend_error::CudaBackendError;
 
@@ -43,8 +43,8 @@ impl CudaLogitProjection {
                     output_rows: logits,
                 },
                 match dtype {
-                    SafetensorsDtype::Bf16 => LogitProjectionWeightDtype::Bf16,
-                    SafetensorsDtype::F32 => LogitProjectionWeightDtype::F32,
+                    DenseFloatDtype::Bf16 => LogitProjectionWeightDtype::Bf16,
+                    DenseFloatDtype::F32 => LogitProjectionWeightDtype::F32,
                 },
                 vocabulary_token_bits,
                 highest_logits,

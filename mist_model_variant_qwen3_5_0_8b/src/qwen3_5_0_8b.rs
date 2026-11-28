@@ -1,5 +1,6 @@
 use std::num::NonZeroUsize;
 
+use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
@@ -59,7 +60,7 @@ impl Default for Qwen3_5_0_8b {
                     ignored_tensor_dtype: &Bf16Dtype,
                 },
                 checkpoint_weight_dtypes: Qwen3_5CheckpointWeightDtypes {
-                    embedding: &Bf16Dtype,
+                    embedding: DenseFloatDtype::Bf16,
                     projections: &Bf16Dtype,
                     norms: &Bf16Dtype,
                     convolution: &Bf16Dtype,

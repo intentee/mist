@@ -73,6 +73,7 @@ impl Qwen3_5ReferenceModel {
         let non_finite_row = architecture
             .checkpoint_weight_dtypes
             .embedding
+            .dtype()
             .encode_from_f32(&vec![
                 f32::NAN;
                 Self::usize_dimension(architecture.hidden_size)?

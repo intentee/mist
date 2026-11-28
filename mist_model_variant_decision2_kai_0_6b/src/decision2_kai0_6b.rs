@@ -3,6 +3,7 @@ use std::num::NonZeroU16;
 use mist_decision_decision2::decision2_head_layout::Decision2HeadLayout;
 use mist_decision_decision2::decision2_model_variant::Decision2ModelVariant;
 use mist_decision_decision2::decision2_prompt_format::Decision2PromptFormat;
+use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
@@ -64,7 +65,7 @@ impl Default for Decision2Kai0_6b {
                     rotary_position_embedding_base: 1_000_000.0,
                 },
                 checkpoint_weight_dtypes: Qwen3CheckpointWeightDtypes {
-                    embedding: &F32Dtype,
+                    embedding: DenseFloatDtype::F32,
                     projections: &Bf16Dtype,
                     norms: &F32Dtype,
                 },

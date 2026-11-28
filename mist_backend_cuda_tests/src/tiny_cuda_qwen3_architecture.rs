@@ -1,4 +1,4 @@
-use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
+use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_model_architecture_qwen3::qwen3_architecture::Qwen3Architecture;
 use mist_model_architecture_qwen3::qwen3_attention::Qwen3Attention;
 use mist_model_architecture_qwen3::qwen3_checkpoint_weight_dtypes::Qwen3CheckpointWeightDtypes;
@@ -14,7 +14,7 @@ pub fn tiny_cuda_qwen3_architecture() -> Qwen3Architecture {
             ..tiny.attention
         },
         checkpoint_weight_dtypes: Qwen3CheckpointWeightDtypes {
-            embedding: &Bf16Dtype,
+            embedding: DenseFloatDtype::Bf16,
             ..tiny.checkpoint_weight_dtypes
         },
         ..tiny

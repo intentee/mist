@@ -1,4 +1,4 @@
-use mist_dtype::safetensors_dtype::SafetensorsDtype;
+use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DeviceWeightFormat {
@@ -9,10 +9,10 @@ pub enum DeviceWeightFormat {
 
 impl DeviceWeightFormat {
     #[must_use]
-    pub const fn of_checkpoint_dtype(dtype: SafetensorsDtype) -> Self {
+    pub const fn of_checkpoint_dtype(dtype: DenseFloatDtype) -> Self {
         match dtype {
-            SafetensorsDtype::Bf16 => Self::Bf16,
-            SafetensorsDtype::F32 => Self::F32,
+            DenseFloatDtype::Bf16 => Self::Bf16,
+            DenseFloatDtype::F32 => Self::F32,
         }
     }
 

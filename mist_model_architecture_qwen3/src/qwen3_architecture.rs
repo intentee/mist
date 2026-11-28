@@ -157,7 +157,7 @@ impl CheckpointTensorSchemas for Qwen3Architecture {
                 entries: iter::once(TensorSchemaEntry::new(
                     Qwen3TensorName::EmbedTokens.checkpoint_name(),
                     vec![self.embedding_rows, hidden],
-                    embedding,
+                    embedding.dtype(),
                 ))
                 .chain((0..self.layer_count).flat_map(|layer_index| {
                     self.layer_schema_entries(layer_index, query_width, key_or_value_width)
@@ -250,7 +250,7 @@ impl ModelArchitecture for Qwen3Architecture {
                 tensor_name: Qwen3TensorName::EmbedTokens.checkpoint_name(),
                 row_count: shapes.embedding_row_count,
                 width: shapes.hidden_width,
-                dtype: self.checkpoint_weight_dtypes.embedding.safetensors_dtype(),
+                dtype: self.checkpoint_weight_dtypes.embedding,
             },
             attention: AttentionLayout {
                 heads: shapes.attention_heads,

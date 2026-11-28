@@ -9,6 +9,7 @@ version.workspace = true
 doctest = false
 
 [dependencies]
+mist_dense_float_dtype = { workspace = true }
 mist_dtype = { workspace = true }
 
 [lints]

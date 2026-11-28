@@ -71,7 +71,7 @@ impl Qwen3_5Architecture {
                     .checkpoint_name(&self.checkpoint_layout),
                 row_count: shapes.embedding_row_count,
                 width: shapes.hidden_width,
-                dtype: self.checkpoint_weight_dtypes.embedding.safetensors_dtype(),
+                dtype: self.checkpoint_weight_dtypes.embedding,
             },
             attention: AttentionLayout {
                 heads: shapes.attention.heads,
@@ -720,7 +720,7 @@ impl CheckpointTensorSchemas for Qwen3_5Architecture {
         let embedding = TensorSchemaEntry::new(
             Qwen3_5TensorName::EmbedTokens.checkpoint_name(&self.checkpoint_layout),
             vec![self.embedding_rows, hidden],
-            embedding,
+            embedding.dtype(),
         );
         let final_norm = TensorSchemaEntry::new(
             Qwen3_5TensorName::Norm.checkpoint_name(&self.checkpoint_layout),

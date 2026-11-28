@@ -61,7 +61,7 @@ use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::shared_delta_net_layout::SharedDeltaNetLayout;
 use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
-use mist_dtype::safetensors_dtype::SafetensorsDtype;
+use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 
 use crate::attention_shape::AttentionShape;
 use crate::constants::TOKENS_PER_KV_PAGE;
@@ -144,10 +144,10 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         };
 
         match dtype {
-            SafetensorsDtype::Bf16 => {
+            DenseFloatDtype::Bf16 => {
                 self.push_launch(KernelLaunch::GatherEmbeddingRows(gather_embedding_rows))
             }
-            SafetensorsDtype::F32 => {
+            DenseFloatDtype::F32 => {
                 self.push_launch(KernelLaunch::GatherF32EmbeddingRows(gather_embedding_rows))
             }
         }

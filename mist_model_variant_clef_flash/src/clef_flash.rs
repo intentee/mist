@@ -3,6 +3,7 @@ use std::num::NonZeroUsize;
 
 use mist_decision_clef::clef_head_layout::ClefHeadLayout;
 use mist_decision_clef::clef_model_variant::ClefModelVariant;
+use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
@@ -96,7 +97,7 @@ impl Default for ClefFlash {
                         ignored_tensor_dtype: &Bf16Dtype,
                     },
                 checkpoint_weight_dtypes: Qwen3_5CheckpointWeightDtypes {
-                    embedding: &Bf16Dtype,
+                    embedding: DenseFloatDtype::Bf16,
                     projections: &Bf16Dtype,
                     norms: &Bf16Dtype,
                     convolution: &Bf16Dtype,

@@ -21,6 +21,7 @@ use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::rms_norm_layout::RmsNormLayout;
 use mist_decoder_layout::shared_delta_net_layout::SharedDeltaNetLayout;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
+use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
 use mist_highest_vocabulary_logit_row::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
 use mist_readout_program::readout_affine::ReadoutAffine;
@@ -295,7 +296,7 @@ impl MemoryLayoutBuilder {
                                 row_count: row_count.get(),
                             }],
                         ),
-                        dtype: SafetensorsDtype::Bf16,
+                        dtype: DenseFloatDtype::Bf16,
                     },
                 },
                 logits: self.fixed_cursor.region_of_elements(

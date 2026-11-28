@@ -167,6 +167,7 @@ pub fn tiny_cuda_qwen3_5_backend_with_non_finite_embedding_row(
                     &architecture
                         .checkpoint_weight_dtypes
                         .embedding
+                        .dtype()
                         .encode_from_f32(&vec![f32::NAN; row_width]),
                 )
             })

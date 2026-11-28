@@ -1926,6 +1926,7 @@ dependencies = [
  "mist_cuda_kernels",
  "mist_cuda_memory_layout",
  "mist_decoder_layout",
+ "mist_dense_float_dtype",
  "mist_device_profile",
  "mist_dtype",
  "mist_dtype_bf16",
@@ -1954,9 +1955,9 @@ dependencies = [
  "mist_cuda_memory_layout",
  "mist_decision_clef",
  "mist_decoder_layout",
+ "mist_dense_float_dtype",
  "mist_device_profile",
  "mist_device_profile_rtx_5090",
- "mist_dtype_bf16",
  "mist_dtype_f32",
  "mist_model_architecture",
  "mist_model_architecture_qwen3",
@@ -2098,6 +2099,7 @@ dependencies = [
  "mist_cuda_device_region",
  "mist_decoder_layout",
  "mist_delta_rule_token_gate",
+ "mist_dense_float_dtype",
  "mist_dtype",
  "mist_highest_vocabulary_logit_row",
  "mist_readout_program",
@@ -2428,12 +2430,22 @@ dependencies = [
 name = "mist_decoder_layout"
 version = "0.1.0"
 dependencies = [
+ "mist_dense_float_dtype",
  "mist_dtype",
 ]
 
 [[package]]
 name = "mist_delta_rule_token_gate"
 version = "0.1.0"
+
+[[package]]
+name = "mist_dense_float_dtype"
+version = "0.1.0"
+dependencies = [
+ "mist_dtype",
+ "mist_dtype_bf16",
+ "mist_dtype_f32",
+]
 
 [[package]]
 name = "mist_device_profile"
@@ -2459,6 +2471,20 @@ dependencies = [
 
 [[package]]
 name = "mist_dtype_f32"
+version = "0.1.0"
+dependencies = [
+ "mist_dtype",
+]
+
+[[package]]
+name = "mist_dtype_f8_e4m3"
+version = "0.1.0"
+dependencies = [
+ "mist_dtype",
+]
+
+[[package]]
+name = "mist_dtype_u8"
 version = "0.1.0"
 dependencies = [
  "mist_dtype",
@@ -2823,6 +2849,7 @@ name = "mist_model_architecture_qwen3"
 version = "0.1.0"
 dependencies = [
  "mist_decoder_layout",
+ "mist_dense_float_dtype",
  "mist_dtype",
  "mist_model_architecture",
  "mist_tensor_schema",
@@ -2833,6 +2860,7 @@ name = "mist_model_architecture_qwen3_5"
 version = "0.1.0"
 dependencies = [
  "mist_decoder_layout",
+ "mist_dense_float_dtype",
  "mist_dtype",
  "mist_model_architecture",
  "mist_tensor_schema",
@@ -2938,6 +2966,7 @@ name = "mist_model_variant_clef_flash"
 version = "0.1.0"
 dependencies = [
  "mist_decision_clef",
+ "mist_dense_float_dtype",
  "mist_dtype_bf16",
  "mist_huggingface_checkpoint_pin",
  "mist_model_architecture",
@@ -2951,6 +2980,7 @@ name = "mist_model_variant_decision2_eos_0_8b"
 version = "0.1.0"
 dependencies = [
  "mist_decision_decision2",
+ "mist_dense_float_dtype",
  "mist_dtype_bf16",
  "mist_dtype_f32",
  "mist_huggingface_checkpoint_pin",
@@ -2965,6 +2995,7 @@ name = "mist_model_variant_decision2_kai_0_6b"
 version = "0.1.0"
 dependencies = [
  "mist_decision_decision2",
+ "mist_dense_float_dtype",
  "mist_dtype_bf16",
  "mist_dtype_f32",
  "mist_huggingface_checkpoint_pin",
@@ -2991,6 +3022,7 @@ dependencies = [
 name = "mist_model_variant_qwen3_5_0_8b"
 version = "0.1.0"
 dependencies = [
+ "mist_dense_float_dtype",
  "mist_dtype_bf16",
  "mist_dtype_f32",
  "mist_huggingface_checkpoint_pin",

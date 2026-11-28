@@ -22,7 +22,6 @@ cuda = [
   "dep:mist_decoder_layout",
   "dep:mist_device_profile",
   "dep:mist_device_profile_rtx_5090",
-  "dep:mist_dtype_bf16",
   "dep:mist_model_architecture",
   "dep:mist_model_architecture_qwen3",
   "dep:mist_model_architecture_qwen3_5",
@@ -42,6 +41,7 @@ cuda = [
 ]
 
 [dependencies]
+mist_dense_float_dtype = { workspace = true }
 mist_allowed_token_id_set = { workspace = true, optional = true }
 mist_backend = { workspace = true, optional = true }
 mist_backend_cuda = { workspace = true, optional = true }
@@ -52,7 +52,6 @@ mist_cuda_memory_layout = { workspace = true, optional = true }
 mist_decoder_layout = { workspace = true, optional = true }
 mist_device_profile = { workspace = true, optional = true }
 mist_device_profile_rtx_5090 = { workspace = true, optional = true }
-mist_dtype_bf16 = { workspace = true, optional = true }
 mist_model_architecture = { workspace = true, optional = true }
 mist_model_architecture_qwen3 = { workspace = true, optional = true }
 mist_model_architecture_qwen3_5 = { workspace = true, optional = true }

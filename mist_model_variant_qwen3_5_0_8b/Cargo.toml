@@ -9,6 +9,7 @@ version.workspace = true
 doctest = false
 
 [dependencies]
+mist_dense_float_dtype = { workspace = true }
 mist_dtype_bf16 = { workspace = true }
 mist_dtype_f32 = { workspace = true }
 mist_huggingface_checkpoint_pin = { workspace = true }

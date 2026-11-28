@@ -1,10 +1,11 @@
+use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_dtype::dtype::Dtype;
 
 use crate::qwen3_5_layer_tensor::Qwen3_5LayerTensor;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Qwen3_5CheckpointWeightDtypes {
-    pub embedding: &'static dyn Dtype,
+    pub embedding: DenseFloatDtype,
     pub projections: &'static dyn Dtype,
     pub norms: &'static dyn Dtype,
     pub convolution: &'static dyn Dtype,

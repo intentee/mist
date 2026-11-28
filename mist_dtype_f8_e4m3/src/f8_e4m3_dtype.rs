@@ -1,0 +1,172 @@
+use std::cmp::Ordering;
+
+use mist_dtype::decode_fixed_width_elements::decode_fixed_width_elements;
+use mist_dtype::dtype::Dtype;
+use mist_dtype::safetensors_dtype::SafetensorsDtype;
+
+use crate::constants::IMPLICIT_LEADING_BIT;
+use crate::constants::MANTISSA_BITS;
+use crate::constants::MANTISSA_MASK;
+use crate::constants::NAN_MAGNITUDE_BITS;
+use crate::constants::SIGN_BIT;
+use crate::constants::SIGNIFICAND_UNIT_AT_EXPONENT_ZERO;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct F8E4m3Dtype;
+
+impl F8E4m3Dtype {
+    fn decoded(byte: u8) -> f32 {
+        let magnitude_bits = byte & NAN_MAGNITUDE_BITS;
+        let magnitude = if magnitude_bits == NAN_MAGNITUDE_BITS {
+            f32::NAN
+        } else {
+            Self::finite_magnitude(magnitude_bits)
+        };
+
+        if byte & SIGN_BIT == 0 {
+            magnitude
+        } else {
+            -magnitude
+        }
+    }
+
+    fn encoded(value: f32) -> u8 {
+        let sign_bit = if value.is_sign_negative() {
+            SIGN_BIT
+        } else {
+            0
+        };
+        let magnitude = value.abs();
+        let magnitude_bits = (0..NAN_MAGNITUDE_BITS)
+            .find(|&magnitude_bits| Self::rounds_to(magnitude_bits, magnitude))
+            .unwrap_or(NAN_MAGNITUDE_BITS);
+
+        sign_bit | magnitude_bits
+    }
+
+    fn finite_magnitude(magnitude_bits: u8) -> f32 {
+        let exponent_bits = magnitude_bits >> MANTISSA_BITS;
+        let mantissa_bits = magnitude_bits & MANTISSA_MASK;
+        let significand = if exponent_bits == 0 {
+            mantissa_bits
+        } else {
+            mantissa_bits | IMPLICIT_LEADING_BIT
+        };
+
+        f32::from(significand) * Self::significand_unit(magnitude_bits)
+    }
+
+    fn rounds_to(magnitude_bits: u8, magnitude: f32) -> bool {
+        let upper_rounding_boundary =
+            Self::finite_magnitude(magnitude_bits) + Self::significand_unit(magnitude_bits) / 2.0;
+
+        match magnitude.total_cmp(&upper_rounding_boundary) {
+            Ordering::Less => true,
+            Ordering::Equal => magnitude_bits & 1 == 0,
+            Ordering::Greater => false,
+        }
+    }
+
+    fn significand_unit(magnitude_bits: u8) -> f32 {
+        let scaling_exponent = (magnitude_bits >> MANTISSA_BITS).max(1);
+
+        2.0_f32.powi(i32::from(scaling_exponent)) * SIGNIFICAND_UNIT_AT_EXPONENT_ZERO
+    }
+}
+
+impl Dtype for F8E4m3Dtype {
+    fn checked_storage_bytes(&self, element_count: u64) -> Option<u64> {
+        Some(element_count)
+    }
+
+    fn decode_to_f32(&self, bytes: &[u8]) -> Option<Vec<f32>> {
+        decode_fixed_width_elements(bytes, |[byte]: [u8; 1]| Self::decoded(byte))
+    }
+
+    fn encode_from_f32(&self, values: &[f32]) -> Vec<u8> {
+        values.iter().map(|&value| Self::encoded(value)).collect()
+    }
+
+    fn exact_bf16_bytes(&self, bytes: Vec<u8>) -> Option<Vec<u8>> {
+        Some(
+            bytes
+                .into_iter()
+                .flat_map(|byte| {
+                    let [_, _, low, high] = Self::decoded(byte).to_bits().to_le_bytes();
+
+                    [low, high]
+                })
+                .collect(),
+        )
+    }
+
+    fn exact_f32_bytes(&self, bytes: Vec<u8>) -> Option<Vec<u8>> {
+        Some(
+            bytes
+                .into_iter()
+                .flat_map(|byte| Self::decoded(byte).to_le_bytes())
+                .collect(),
+        )
+    }
+
+    fn safetensors_dtype(&self) -> SafetensorsDtype {
+        SafetensorsDtype::F8E4m3
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mist_dtype::dtype::Dtype;
+
+    use super::F8E4m3Dtype;
+
+    #[test]
+    fn normal_subnormal_and_largest_codes_decode_exactly() {
+        assert_eq!(
+            F8E4m3Dtype
+                .decode_to_f64(&[0x38, 0x01, 0x07, 0x7e, 0xb8])
+                .unwrap(),
+            [1.0, 0.001_953_125, 0.013_671_875, 448.0, -1.0]
+        );
+    }
+
+    #[test]
+    fn nan_codes_decode_to_nan() {
+        assert!(
+            F8E4m3Dtype
+                .decode_to_f64(&[0x7f, 0xff])
+                .unwrap()
+                .iter()
+                .all(|value| value.is_nan())
+        );
+    }
+
+    #[test]
+    fn encoding_rounds_to_nearest_ties_to_even() {
+        assert_eq!(
+            F8E4m3Dtype.encode_from_f32(&[
+                1.0,
+                1.0625,
+                1.1875,
+                448.0,
+                460.0,
+                464.0,
+                470.0,
+                f32::NAN,
+                -0.5
+            ]),
+            [0x38, 0x38, 0x3a, 0x7e, 0x7e, 0x7e, 0x7f, 0x7f, 0xb0]
+        );
+    }
+
+    #[test]
+    fn codes_widen_exactly_to_bfloat16_and_float32() {
+        assert_eq!(
+            [
+                F8E4m3Dtype.exact_bf16_bytes(vec![0x38]),
+                F8E4m3Dtype.exact_f32_bytes(vec![0x38]),
+            ],
+            [Some(vec![0x80, 0x3f]), Some(vec![0, 0, 0x80, 0x3f])]
+        );
+    }
+}
