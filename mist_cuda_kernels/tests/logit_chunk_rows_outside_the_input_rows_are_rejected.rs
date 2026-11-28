@@ -7,6 +7,7 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_kernels::logit_projection_weight_dtype::LogitProjectionWeightDtype;
+use mist_highest_vocabulary_logit_row::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
 
 #[test]
 fn logit_chunk_rows_outside_the_input_rows_are_rejected() {
@@ -36,7 +37,7 @@ fn logit_chunk_rows_outside_the_input_rows_are_rejected() {
         },
         CudaDeviceRegion {
             device_pointer: 0,
-            byte_count: 40,
+            byte_count: HighestVocabularyLogitRow::row_byte_count().saturating_mul(2),
         },
     )
     .unwrap();
