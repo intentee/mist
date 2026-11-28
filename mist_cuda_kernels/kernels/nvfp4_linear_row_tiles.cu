@@ -23,9 +23,9 @@ extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads) nvfp
     __shared__ __align__(16) mist::
         ProjectionTileStaging<__nv_bfloat16, mist::Nvfp4WeightRows, mist::projection_tile_chunk_input_columns>
             staging;
-    __shared__ mist::Nvfp4BlockMultipliers block_multipliers;
+    __shared__ mist::Nvfp4BlockMultiplierByScaleCode block_multiplier_by_scale_code;
 
-    mist::derive_nvfp4_block_multipliers(*global_scale.elements, block_multipliers);
+    mist::derive_nvfp4_block_multiplier_by_scale_code(*global_scale.elements, block_multiplier_by_scale_code);
 
     const mist::ProjectionTile tile = mist::projection_tile(row_count.value, output_column_count.value);
     mist::ProjectionLanePartialSums partial_sums;
@@ -33,7 +33,7 @@ extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads) nvfp
 
     mist::accumulate_projection_tile(
         input_rows,
-        mist::Nvfp4WeightRows {packed_weight_rows.elements, block_scale_rows.elements, &block_multipliers},
+        mist::Nvfp4WeightRows {packed_weight_rows.elements, block_scale_rows.elements, &block_multiplier_by_scale_code},
         input_column_count.value,
         tile,
         staging,

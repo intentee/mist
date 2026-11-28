@@ -164,20 +164,21 @@ __device__ inline void decode_lane_chunk(
     const float block_multiplier = nvfp4_block_multiplier(lane_chunk.block_scale, weight_row.global_scale);
 
 #pragma unroll
-    for (std::uint32_t lane_byte = 0; lane_byte < projection_consecutive_input_columns_per_lane / nvfp4_elements_per_packed_byte;
-         ++lane_byte) {
-        Nvfp4ByteWeights byte_weights;
+    for (std::uint32_t byte_in_lane = 0;
+         byte_in_lane < projection_consecutive_input_columns_per_lane / nvfp4_elements_per_packed_byte;
+         ++byte_in_lane) {
+        Nvfp4PairWeights pair_weights;
 
-        scale_nvfp4_pair(
-            e2m1_pair(
+        dequantize_e2m1_pair(
+            decode_e2m1_pair(
                 static_cast<std::uint32_t>(lane_chunk.packed_columns)
-                >> (lane_byte * nvfp4_elements_per_packed_byte * nvfp4_nibble_bits)),
+                >> (byte_in_lane * nvfp4_elements_per_packed_byte * nvfp4_nibble_bits)),
             block_multiplier,
-            byte_weights);
+            pair_weights);
 
 #pragma unroll
         for (std::uint32_t element_in_byte = 0; element_in_byte < nvfp4_elements_per_packed_byte; ++element_in_byte) {
-            columns[(lane_byte * nvfp4_elements_per_packed_byte) + element_in_byte] = byte_weights[element_in_byte];
+            columns[(byte_in_lane * nvfp4_elements_per_packed_byte) + element_in_byte] = pair_weights[element_in_byte];
         }
     }
 }
@@ -190,14 +191,14 @@ __device__ inline float weight_column(const ElementWeightRow<Element>& weight_ro
 
 __device__ inline float weight_column(const Nvfp4WeightRow& weight_row, const std::uint32_t input_column)
 {
-    Nvfp4ByteWeights byte_weights;
+    Nvfp4PairWeights pair_weights;
 
-    scale_nvfp4_pair(
-        e2m1_pair(weight_row.packed[input_column / nvfp4_elements_per_packed_byte]),
+    dequantize_e2m1_pair(
+        decode_e2m1_pair(weight_row.packed[input_column / nvfp4_elements_per_packed_byte]),
         nvfp4_block_multiplier(weight_row.block_scales[input_column / nvfp4_elements_per_block], weight_row.global_scale),
-        byte_weights);
+        pair_weights);
 
-    return byte_weights[input_column % nvfp4_elements_per_packed_byte];
+    return pair_weights[input_column % nvfp4_elements_per_packed_byte];
 }
 
 template <typename Input>
