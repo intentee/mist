@@ -7,7 +7,7 @@
 #include "linear_dot_row_tiles.cuh"
 #include "projection_output_segments.cuh"
 
-extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads) segmented_linear_row_tiles(
+extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads) split_output_linear_row_tiles(
     const __nv_bfloat16* const input_rows,
     const __nv_bfloat16* const weight,
     const mist::InputColumnCount input_column_count,
@@ -31,7 +31,7 @@ extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads) segm
             const mist::ProjectionOutputPlacement placement = mist::projection_output_placement(
                 output_segments, static_cast<std::uint32_t>(output_index % output_column_count.value));
 
-            placement.rows[((output_index / output_column_count.value) * placement.column_count) + placement.column] =
+            placement.output_rows[((output_index / output_column_count.value) * placement.segment_column_count) + placement.segment_column] =
                 __float2bfloat16_rn(reduced_sums[lane_output]);
         });
 }

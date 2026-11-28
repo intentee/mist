@@ -16,10 +16,8 @@ pub const THREADS_PER_WARP: c_uint = 32;
 pub const PROJECTION_ROWS_KERNEL_WARPS: c_uint = 8;
 pub const EXPERT_ROWS_KERNEL_MAX_ASSIGNMENT_COUNT: c_uint = 16;
 pub const PROJECTION_ROWS_KERNEL_MAX_ROWS_TIMES_ROW_TILE_COLUMN_BLOCKS: c_uint = 512;
-pub const PROJECTION_OUTPUT_SEGMENT_COUNT: usize = include!(concat!(
-    env!("OUT_DIR"),
-    "/projection_output_segment_count.rs"
-));
+pub const SPLIT_OUTPUT_SEGMENT_COUNT: usize =
+    include!(concat!(env!("OUT_DIR"), "/split_output_segment_count.rs"));
 pub const PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP: c_uint = include!(concat!(
     env!("OUT_DIR"),
     "/projection_rows_kernel_rows_per_group.rs"

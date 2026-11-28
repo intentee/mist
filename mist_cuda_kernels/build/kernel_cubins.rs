@@ -19,7 +19,7 @@ const PROJECTION_TILE_COLUMNS_PER_WARP: u32 = 8;
 const PROJECTION_TILE_CHUNK_INPUT_COLUMNS: u32 = 128;
 const PROJECTION_TILE_VECTOR_LOAD_BYTES: u32 = 16;
 const DELTA_RULE_COLUMN_PART_ROWS: u32 = 16;
-const PROJECTION_OUTPUT_SEGMENT_COUNT: u32 = 6;
+const SPLIT_OUTPUT_SEGMENT_COUNT: u32 = 6;
 const PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP: u32 = 4;
 const PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS: u32 = 4;
 const PROJECTION_ROWS_KERNEL_NVFP4_UNROLLED_CHUNKS: u32 = 8;
@@ -59,8 +59,8 @@ const KERNEL_NAMES: [&str; 36] = [
     "rms_norm_rows",
     "rotate_heads",
     "route_tokens",
-    "segmented_linear_row_tiles",
-    "segmented_linear_rows",
+    "split_output_linear_row_tiles",
+    "split_output_linear_rows",
     "sigmoid_gate_elements",
     "swiglu_elements",
     "write_kv_cells",
@@ -171,10 +171,10 @@ impl KernelCubins {
             })
             .and_then(|()| {
                 fs::write(
-                    self.out_dir.join("projection_output_segment_count.rs"),
-                    format!("{PROJECTION_OUTPUT_SEGMENT_COUNT}"),
+                    self.out_dir.join("split_output_segment_count.rs"),
+                    format!("{SPLIT_OUTPUT_SEGMENT_COUNT}"),
                 )
-                .map_err(KernelBuildScriptError::ProjectionOutputSegmentCountNotWritten)
+                .map_err(KernelBuildScriptError::SplitOutputSegmentCountNotWritten)
             })
     }
 
@@ -197,8 +197,8 @@ impl KernelCubins {
                 value: i64::from(MAX_THREADS_PER_BLOCK),
             },
             MacroDefinition {
-                name: "MIST_PROJECTION_OUTPUT_SEGMENT_COUNT".to_owned(),
-                value: i64::from(PROJECTION_OUTPUT_SEGMENT_COUNT),
+                name: "MIST_SPLIT_OUTPUT_SEGMENT_COUNT".to_owned(),
+                value: i64::from(SPLIT_OUTPUT_SEGMENT_COUNT),
             },
             MacroDefinition {
                 name: "MIST_PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP".to_owned(),

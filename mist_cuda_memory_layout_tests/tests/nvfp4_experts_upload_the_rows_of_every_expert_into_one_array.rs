@@ -38,8 +38,8 @@ fn nvfp4_experts_upload_the_rows_of_every_expert_into_one_array() {
         .filter(|WeightUpload { source, .. }| {
             matches!(
                 source,
-                WeightUploadSource::ConcatenatedTensorRows { tensor_rows, .. }
-                    if tensor_rows.iter().map(|TensorRowRanges { tensor_name, .. }| tensor_name).eq(&expert_tensor_names)
+                WeightUploadSource::ConcatenatedTensorRows { tensor_row_ranges, .. }
+                    if tensor_row_ranges.iter().map(|TensorRowRanges { tensor_name, .. }| tensor_name).eq(&expert_tensor_names)
             )
         })
         .collect();
@@ -57,7 +57,7 @@ fn nvfp4_experts_upload_the_rows_of_every_expert_into_one_array() {
             .map(|WeightUpload { source, .. }| source.clone())
             .collect::<Vec<WeightUploadSource>>(),
         [WeightUploadSource::ConcatenatedTensorRows {
-            tensor_rows: expert_tensor_names
+            tensor_row_ranges: expert_tensor_names
                 .iter()
                 .map(|tensor_name| TensorRowRanges {
                     tensor_name: tensor_name.clone(),

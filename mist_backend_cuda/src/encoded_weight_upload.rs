@@ -157,10 +157,10 @@ pub fn encoded_weight_upload(
                 .collect(),
         ),
         WeightUploadSource::ConcatenatedTensorRows {
-            tensor_rows,
+            tensor_row_ranges,
             row_width,
             device_format,
-        } => tensor_rows
+        } => tensor_row_ranges
             .iter()
             .map(
                 |TensorRowRanges {

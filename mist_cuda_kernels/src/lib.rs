@@ -121,11 +121,11 @@ pub mod route_tokens;
 #[cfg(feature = "cuda")]
 mod row_tiling;
 #[cfg(feature = "cuda")]
-pub mod segmented_linear_rows;
-#[cfg(feature = "cuda")]
 mod shaped_kernel_launch;
 #[cfg(feature = "cuda")]
 pub mod sigmoid_gate_elements;
+#[cfg(feature = "cuda")]
+pub mod split_output_linear_rows;
 #[cfg(feature = "cuda")]
 pub mod state_slot_sequences;
 #[cfg(feature = "cuda")]

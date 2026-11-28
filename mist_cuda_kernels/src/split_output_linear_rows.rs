@@ -4,8 +4,8 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
-use crate::constants::PROJECTION_OUTPUT_SEGMENT_COUNT;
 use crate::constants::PROJECTION_TILE;
+use crate::constants::SPLIT_OUTPUT_SEGMENT_COUNT;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -16,17 +16,17 @@ use crate::projection_output_segment::ProjectionOutputSegment;
 use crate::row_tiling::RowTiling;
 
 #[derive(Clone, Copy, Debug)]
-pub struct SegmentedLinearRows<TCount = NonZeroU32> {
+pub struct SplitOutputLinearRows<TCount = NonZeroU32> {
     pub input_rows: CudaDeviceRegion,
     pub weight: CudaDeviceRegion,
     pub row_count: TCount,
     pub input_column_count: NonZeroU32,
-    pub output_segments: [ProjectionOutputSegment; PROJECTION_OUTPUT_SEGMENT_COUNT],
+    pub output_segments: [ProjectionOutputSegment; SPLIT_OUTPUT_SEGMENT_COUNT],
 }
 
-impl<TCount: CountExpression> SegmentedLinearRows<TCount> {
+impl<TCount: CountExpression> SplitOutputLinearRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> SegmentedLinearRows {
+    pub fn resolve(self, counts: TCount::Counts) -> SplitOutputLinearRows {
         let Self {
             input_rows,
             weight,
@@ -35,7 +35,7 @@ impl<TCount: CountExpression> SegmentedLinearRows<TCount> {
             output_segments,
         } = self;
 
-        SegmentedLinearRows {
+        SplitOutputLinearRows {
             input_rows,
             weight,
             row_count: row_count.resolve(counts),
@@ -45,7 +45,7 @@ impl<TCount: CountExpression> SegmentedLinearRows<TCount> {
     }
 }
 
-impl<TCount> SegmentedLinearRows<TCount> {
+impl<TCount> SplitOutputLinearRows<TCount> {
     #[must_use]
     pub fn output_column_count(&self) -> NonZeroU32 {
         let [first_segment, later_segments @ ..] = &self.output_segments;
@@ -86,15 +86,15 @@ impl<TCount> SegmentedLinearRows<TCount> {
     }
 }
 
-impl SegmentedLinearRows {
+impl SplitOutputLinearRows {
     pub(crate) const fn planned_launch(
         &self,
         fixed_shape: FixedLaunchShape,
     ) -> PlannedKernelLaunch {
         fixed_shape.planned_projection_launch(
             self.row_count,
-            CudaKernel::SegmentedLinearRows,
-            CudaKernel::SegmentedLinearRowTiles,
+            CudaKernel::SplitOutputLinearRows,
+            CudaKernel::SplitOutputLinearRowTiles,
         )
     }
 
@@ -110,11 +110,11 @@ impl SegmentedLinearRows {
         let output_column_count = self.output_column_count();
 
         fixed_shape
-            .ensure_projection_grid(CudaKernel::SegmentedLinearRows)
+            .ensure_projection_grid(CudaKernel::SplitOutputLinearRows)
             .and_then(|()| {
                 [
                     BufferRequirement {
-                        argument: KernelBufferArgument::SegmentedLinearRowsInputRows,
+                        argument: KernelBufferArgument::SplitOutputLinearRowsInputRows,
                         allocation: input_rows,
                         required_byte_count: checked_region_byte_count(
                             &[row_count.get(), input_column_count.get()],
@@ -122,7 +122,7 @@ impl SegmentedLinearRows {
                         ),
                     },
                     BufferRequirement {
-                        argument: KernelBufferArgument::SegmentedLinearRowsWeight,
+                        argument: KernelBufferArgument::SplitOutputLinearRowsWeight,
                         allocation: weight,
                         required_byte_count: checked_region_byte_count(
                             &[output_column_count.get(), input_column_count.get()],
@@ -136,7 +136,7 @@ impl SegmentedLinearRows {
                          output_column_count,
                          output_rows,
                      }| BufferRequirement {
-                        argument: KernelBufferArgument::SegmentedLinearRowsOutputSegmentRows,
+                        argument: KernelBufferArgument::SplitOutputLinearRowsOutputSegmentRows,
                         allocation: output_rows,
                         required_byte_count: checked_region_byte_count(
                             &[row_count.get(), output_column_count.get()],

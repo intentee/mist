@@ -33,7 +33,7 @@ fn delta_net_input_projections_upload_into_one_region() {
         }],
     };
     let fused_input_projections = WeightUploadSource::ConcatenatedTensorRows {
-        tensor_rows: vec![
+        tensor_row_ranges: vec![
             all_rows("in_proj_qkv", 16),
             all_rows("in_proj_z", 8),
             all_rows("in_proj_b", 2),

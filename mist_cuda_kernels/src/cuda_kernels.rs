@@ -46,8 +46,8 @@ use crate::projection_output_segments_parameter::ProjectionOutputSegmentsParamet
 use crate::rms_norm_rows::RmsNormRows;
 use crate::rotate_heads::RotateHeads;
 use crate::route_tokens::RouteTokens;
-use crate::segmented_linear_rows::SegmentedLinearRows;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
+use crate::split_output_linear_rows::SplitOutputLinearRows;
 use crate::state_slot_sequences::StateSlotSequences;
 use crate::swiglu_elements::SwigluElements;
 use crate::token_key_ranges::TokenKeyRanges;
@@ -359,22 +359,24 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, weight or output segments, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
-    pub fn segmented_linear_rows(
-        &self,
-        segmented_linear_rows: SegmentedLinearRows,
-    ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::SegmentedLinearRows(segmented_linear_rows))
-    }
-
-    /// # Errors
-    ///
     /// Returns the [`CudaKernelsError`] of a buffer too small for its elements, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn sigmoid_gate_elements(
         &self,
         sigmoid_gate_elements: SigmoidGateElements,
     ) -> Result<(), CudaKernelsError> {
         self.validated_launch(KernelLaunch::SigmoidGateElements(sigmoid_gate_elements))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, weight or output segments, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn split_output_linear_rows(
+        &self,
+        split_output_linear_rows: SplitOutputLinearRows,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(KernelLaunch::SplitOutputLinearRows(
+            split_output_linear_rows,
+        ))
     }
 
     /// # Errors
@@ -1023,8 +1025,8 @@ impl CudaKernels {
             }
             KernelLaunch::RmsNormRows(arguments) => self.launch_rms_norm_rows(arguments, planned),
             KernelLaunch::RotateHeads(arguments) => self.launch_rotate_heads(arguments, planned),
-            KernelLaunch::SegmentedLinearRows(arguments) => {
-                self.launch_segmented_linear_rows(arguments, planned)
+            KernelLaunch::SplitOutputLinearRows(arguments) => {
+                self.launch_split_output_linear_rows(arguments, planned)
             }
             KernelLaunch::RouteTokens(arguments) => self.launch_route_tokens(arguments, planned),
             KernelLaunch::SigmoidGateElements(arguments) => {
@@ -1347,26 +1349,39 @@ impl CudaKernels {
         )
     }
 
-    pub(crate) fn launch_segmented_linear_rows(
+    pub(crate) fn launch_sigmoid_gate_elements(
         &self,
-        segmented_linear_rows: SegmentedLinearRows,
+        SigmoidGateElements {
+            values,
+            gates,
+            element_count,
+            output,
+        }: SigmoidGateElements,
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
-        let SegmentedLinearRows {
+        self.launch_element_pair([values, gates, output], element_count, planned)
+    }
+
+    pub(crate) fn launch_split_output_linear_rows(
+        &self,
+        split_output_linear_rows: SplitOutputLinearRows,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let SplitOutputLinearRows {
             input_rows,
             weight,
             row_count,
             input_column_count,
             output_segments,
-        } = segmented_linear_rows;
+        } = split_output_linear_rows;
         let mut input_rows_pointer = input_rows.device_pointer;
         let mut weight_pointer = weight.device_pointer;
         let mut input_column_count_argument = input_column_count.get();
-        let mut output_column_count_argument = segmented_linear_rows.output_column_count().get();
+        let mut output_column_count_argument = split_output_linear_rows.output_column_count().get();
         let mut row_count_argument = row_count.get();
         let mut end_column = 0_u32;
         let mut output_segments_argument = ProjectionOutputSegmentsParameter {
-            rows: output_segments
+            output_rows: output_segments
                 .map(|ProjectionOutputSegment { output_rows, .. }| output_rows.device_pointer),
             end_columns: output_segments.map(
                 |ProjectionOutputSegment {
@@ -1391,19 +1406,6 @@ impl CudaKernels {
                 (&raw mut output_segments_argument).cast(),
             ],
         )
-    }
-
-    pub(crate) fn launch_sigmoid_gate_elements(
-        &self,
-        SigmoidGateElements {
-            values,
-            gates,
-            element_count,
-            output,
-        }: SigmoidGateElements,
-        planned: PlannedKernelLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        self.launch_element_pair([values, gates, output], element_count, planned)
     }
 
     pub(crate) fn launch_swiglu_elements(

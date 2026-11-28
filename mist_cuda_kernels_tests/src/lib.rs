@@ -51,4 +51,4 @@ pub mod rounding_error_bound;
 #[cfg(feature = "cuda")]
 pub mod routed_token;
 #[cfg(feature = "cuda")]
-pub mod segmented_linear_rows_case;
+pub mod split_output_linear_rows_case;

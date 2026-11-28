@@ -34,8 +34,8 @@ use mist_cuda_kernels::projection_output_segment::ProjectionOutputSegment;
 use mist_cuda_kernels::rms_norm_rows::RmsNormRows;
 use mist_cuda_kernels::rotate_heads::RotateHeads;
 use mist_cuda_kernels::route_tokens::RouteTokens;
-use mist_cuda_kernels::segmented_linear_rows::SegmentedLinearRows;
 use mist_cuda_kernels::sigmoid_gate_elements::SigmoidGateElements;
+use mist_cuda_kernels::split_output_linear_rows::SplitOutputLinearRows;
 use mist_cuda_kernels::state_slot_sequences::StateSlotSequences;
 use mist_cuda_kernels::swiglu_elements::SwigluElements;
 use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
@@ -813,7 +813,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
         match input_projections {
             CudaDeltaNetInputProjections::Fused { weight } => {
-                self.push_launch(KernelLaunch::SegmentedLinearRows(SegmentedLinearRows {
+                self.push_launch(KernelLaunch::SplitOutputLinearRows(SplitOutputLinearRows {
                     input_rows: workspace.normalized,
                     weight: *weight,
                     row_count: token_count,

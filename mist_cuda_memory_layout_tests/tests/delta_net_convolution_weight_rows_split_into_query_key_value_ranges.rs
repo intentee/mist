@@ -13,7 +13,7 @@ use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_memory_layout_tests::tiny_tokens_per_kv_page::tiny_tokens_per_kv_page;
 
 #[test]
-fn delta_net_convolution_rows_split_into_query_key_value_ranges() {
+fn delta_net_convolution_weight_rows_split_into_query_key_value_ranges() {
     let layout = CudaMemoryLayout::new(
         &tiny_qwen3_5_decoder_layout().unwrap(),
         tiny_step_capacity(),

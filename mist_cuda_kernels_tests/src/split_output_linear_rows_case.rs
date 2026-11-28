@@ -3,7 +3,7 @@ use std::num::NonZeroU32;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::projection_output_segment::ProjectionOutputSegment;
-use mist_cuda_kernels::segmented_linear_rows::SegmentedLinearRows;
+use mist_cuda_kernels::split_output_linear_rows::SplitOutputLinearRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 
@@ -12,12 +12,12 @@ use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
 use crate::linear_rows_case::LinearRowsCase;
 
 #[derive(Clone, Debug)]
-pub struct SegmentedLinearRowsCase {
+pub struct SplitOutputLinearRowsCase {
     pub projection: LinearRowsCase,
     pub segment_column_counts: Vec<NonZeroU32>,
 }
 
-impl SegmentedLinearRowsCase {
+impl SplitOutputLinearRowsCase {
     /// # Errors
     ///
     /// Returns the [`CudaKernelsTestsError`] of a generated value that does not fit `u16` or of segment widths whose sum does not fit `u32`.
@@ -89,7 +89,7 @@ impl SegmentedLinearRowsCase {
     /// # Errors
     ///
     /// Returns the [`CudaKernelsTestsError`] of device memory that cannot be allocated, written or read, or of a kernel that does not run.
-    pub fn segmented_output_rows(
+    pub fn split_output_rows(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
         kernels: &CudaKernels,
@@ -128,13 +128,13 @@ impl SegmentedLinearRowsCase {
             .collect::<Vec<ProjectionOutputSegment>>()
             .try_into()
             .map_err(|segments: Vec<ProjectionOutputSegment>| {
-                CudaKernelsTestsError::OutputSegmentCountNotKernelSegmentCount {
+                CudaKernelsTestsError::OutputSegmentCountNotSplitOutputSegmentCount {
                     segment_count: segments.len(),
                 }
             })?;
 
         kernels
-            .segmented_linear_rows(SegmentedLinearRows {
+            .split_output_linear_rows(SplitOutputLinearRows {
                 input_rows: *input_rows,
                 weight: *weight,
                 row_count: self.projection.row_count,

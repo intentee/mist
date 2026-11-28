@@ -3,11 +3,11 @@ use std::num::NonZeroU32;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
-use mist_cuda_kernels_tests::segmented_linear_rows_case::SegmentedLinearRowsCase;
+use mist_cuda_kernels_tests::split_output_linear_rows_case::SplitOutputLinearRowsCase;
 
 #[test]
-fn segmented_linear_row_tiles_project_each_segment_as_linear_rows_does() {
-    let case = SegmentedLinearRowsCase::seeded(
+fn split_output_linear_row_tiles_project_each_segment_as_linear_rows_does() {
+    let case = SplitOutputLinearRowsCase::seeded(
         NonZeroU32::new(40).unwrap(),
         [96, 96, 160, 160, 16, 16]
             .map(|width| NonZeroU32::new(width).unwrap())
@@ -20,7 +20,7 @@ fn segmented_linear_row_tiles_project_each_segment_as_linear_rows_does() {
     };
 
     assert_eq!(
-        case.segmented_output_rows(case_device_memory, &kernels)
+        case.split_output_rows(case_device_memory, &kernels)
             .unwrap()
             .iter()
             .map(|segment| segment.iter().map(|value| value.to_bits()).collect())

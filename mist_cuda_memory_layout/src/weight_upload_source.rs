@@ -10,7 +10,7 @@ use crate::tensor_row_ranges::TensorRowRanges;
 #[derive(Clone, Debug, PartialEq)]
 pub enum WeightUploadSource {
     ConcatenatedTensorRows {
-        tensor_rows: Vec<TensorRowRanges>,
+        tensor_row_ranges: Vec<TensorRowRanges>,
         row_width: NonZeroU32,
         device_format: DeviceWeightFormat,
     },

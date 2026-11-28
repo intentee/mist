@@ -563,12 +563,12 @@ impl MemoryLayoutBuilder {
 
     fn concatenated_tensor_rows(
         &mut self,
-        tensor_rows: Vec<TensorRowRanges>,
+        tensor_row_ranges: Vec<TensorRowRanges>,
         row_width: NonZeroU32,
         device_format: DeviceWeightFormat,
     ) -> CudaDeviceRegion {
         let row_count = self.fixed_cursor.checked_width(
-            tensor_rows
+            tensor_row_ranges
                 .iter()
                 .flat_map(|TensorRowRanges { row_ranges, .. }| row_ranges)
                 .try_fold(
@@ -589,7 +589,7 @@ impl MemoryLayoutBuilder {
         self.weight_uploads.push(WeightUpload {
             region,
             source: WeightUploadSource::ConcatenatedTensorRows {
-                tensor_rows,
+                tensor_row_ranges,
                 row_width,
                 device_format,
             },

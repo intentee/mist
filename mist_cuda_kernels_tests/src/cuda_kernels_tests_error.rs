@@ -49,7 +49,7 @@ pub enum CudaKernelsTestsError {
     #[error(
         "a segmented projection case lists {segment_count} output segments, which is not the kernel's segment count"
     )]
-    OutputSegmentCountNotKernelSegmentCount { segment_count: usize },
+    OutputSegmentCountNotSplitOutputSegmentCount { segment_count: usize },
     #[error("the NVFP4 weight of a case cannot be decompressed")]
     Nvfp4WeightNotDecompressed,
     #[error(

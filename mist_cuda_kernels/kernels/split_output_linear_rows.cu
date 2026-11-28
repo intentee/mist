@@ -6,7 +6,7 @@
 #include "linear_dot.cuh"
 #include "projection_output_segments.cuh"
 
-extern "C" __global__ void segmented_linear_rows(
+extern "C" __global__ void split_output_linear_rows(
     const __nv_bfloat16* const input_rows,
     const __nv_bfloat16* const weight,
     const mist::InputColumnCount input_column_count,
@@ -29,7 +29,7 @@ extern "C" __global__ void segmented_linear_rows(
         input_column_count,
         row_count,
         [&](const std::uint32_t row, const float sum) {
-            placement.rows[(static_cast<std::uint64_t>(row) * placement.column_count) + placement.column] =
+            placement.output_rows[(static_cast<std::uint64_t>(row) * placement.segment_column_count) + placement.segment_column] =
                 __float2bfloat16_rn(sum);
         });
 }
