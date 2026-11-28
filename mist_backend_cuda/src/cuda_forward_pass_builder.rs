@@ -962,6 +962,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             widths:
                 DeltaNetWidths {
                     query_or_key,
+                    queries_and_keys,
                     queries_keys_values,
                     ..
                 },
@@ -1013,7 +1014,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     token_inputs: DeltaRuleTokenInputs {
                         queries: delta_net.normalized_queries,
                         keys: delta_net.normalized_keys,
-                        values: convolved_columns(query_or_key.get().saturating_mul(2)),
+                        values: convolved_columns(queries_and_keys.get()),
                         token_gates: delta_net.token_gates,
                         token_count: ROUND_TOKENS,
                     },
@@ -1168,19 +1169,27 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             expert_count: mixture_of_experts.expert_count,
             experts_per_token: mixture_of_experts.experts_per_token,
         };
-        let routing_with_shared_expert = routing.with_shared_expert();
+        let routing_with_shared_expert = ExpertRouting {
+            expert_count: mixture_of_experts.routed_and_shared_expert_count,
+            experts_per_token: mixture_of_experts.expert_assignments_per_token,
+        };
 
-        self.route_expert_assignments(mixture_of_experts, routing, hidden_width)
-            .and_then(|()| {
-                self.push_expert_projections(
-                    mixture_of_experts,
-                    routing_with_shared_expert,
-                    hidden_width,
-                )
-            })
-            .and_then(|()| {
-                self.combine_expert_outputs(routing_with_shared_expert, hidden_width, output_rows)
-            })
+        self.route_expert_assignments(
+            mixture_of_experts,
+            routing,
+            routing_with_shared_expert,
+            hidden_width,
+        )
+        .and_then(|()| {
+            self.push_expert_projections(
+                mixture_of_experts,
+                routing_with_shared_expert,
+                hidden_width,
+            )
+        })
+        .and_then(|()| {
+            self.combine_expert_outputs(routing_with_shared_expert, hidden_width, output_rows)
+        })
     }
 
     fn push_swiglu_mlp(
@@ -1302,18 +1311,17 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         &self,
         CudaMixtureOfExpertsRegions {
             router_and_shared_expert_gate,
-            router_and_shared_expert_gate_output_width,
             ..
         }: &CudaMixtureOfExpertsRegions,
         routing: ExpertRouting,
+        routing_with_shared_expert: ExpertRouting,
         hidden_width: NonZeroU32,
     ) -> Result<(), CudaBackendError> {
         let normalized = self.memory.workspace.normalized;
         let workspace = &self.memory.workspace.mixture_of_experts;
-        let routing_with_shared_expert = routing.with_shared_expert();
         let logit_columns = |first_column: u32| TokenRowColumns {
             rows: workspace.router_and_shared_expert_gate_logits,
-            row_column_count: *router_and_shared_expert_gate_output_width,
+            row_column_count: routing_with_shared_expert.expert_count,
             first_column,
         };
 
@@ -1322,7 +1330,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             weight: *router_and_shared_expert_gate,
             row_count: ROUND_TOKENS,
             input_column_count: hidden_width,
-            output_column_count: *router_and_shared_expert_gate_output_width,
+            output_column_count: routing_with_shared_expert.expert_count,
             output_rows: workspace.router_and_shared_expert_gate_logits,
         }))
         .and_then(|()| {

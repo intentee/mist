@@ -8,9 +8,10 @@ use crate::cuda_nvfp4_expert_weight_regions::CudaNvfp4ExpertWeightRegions;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CudaMixtureOfExpertsRegions {
     pub router_and_shared_expert_gate: CudaDeviceRegion,
-    pub router_and_shared_expert_gate_output_width: NonZeroU32,
     pub expert_count: NonZeroU32,
     pub experts_per_token: NonZeroU32,
+    pub routed_and_shared_expert_count: NonZeroU32,
+    pub expert_assignments_per_token: NonZeroU32,
     pub expert_gate_and_up_shape: ProjectionShape,
     pub expert_gate_projections: CudaNvfp4ExpertWeightRegions,
     pub expert_up_projections: CudaNvfp4ExpertWeightRegions,

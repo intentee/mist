@@ -752,13 +752,17 @@ impl MemoryLayoutBuilder {
             CudaMemoryLayoutError::WidthOverflow,
         );
 
+        let queries_and_keys = self.fixed_cursor.checked_nonzero(
+            query_or_key.checked_add(query_or_key.get()),
+            CudaMemoryLayoutError::WidthOverflow,
+        );
+
         DeltaNetWidths {
             query_or_key,
             value,
+            queries_and_keys,
             queries_keys_values: self.fixed_cursor.checked_nonzero(
-                query_or_key
-                    .checked_add(query_or_key.get())
-                    .and_then(|query_and_key| query_and_key.checked_add(value.get())),
+                queries_and_keys.checked_add(value.get()),
                 CudaMemoryLayoutError::WidthOverflow,
             ),
         }
@@ -773,6 +777,7 @@ impl MemoryLayoutBuilder {
             query_or_key: query_key_width,
             value: value_width,
             queries_keys_values: query_key_value_width,
+            ..
         }: DeltaNetWidths,
         tokens: u32,
     ) -> CudaDeltaNetWorkspaceRegions {
@@ -1004,17 +1009,20 @@ impl MemoryLayoutBuilder {
             .cloned()
             .chain([self.nvfp4_shared_expert(shared_expert, *expert_gate_and_up_shape)])
             .collect();
-        let router_and_shared_expert_gate_output_width = self.fixed_cursor.checked_nonzero(
+        let routed_and_shared_expert_count = self.fixed_cursor.checked_nonzero(
             expert_count.checked_add(1),
+            CudaMemoryLayoutError::WidthOverflow,
+        );
+        let expert_assignments_per_token = self.fixed_cursor.checked_nonzero(
+            experts_per_token.checked_add(1),
             CudaMemoryLayoutError::WidthOverflow,
         );
 
         self.widest_mixture_of_experts =
             self.widest_mixture_of_experts
                 .widest(MixtureOfExpertsWidths {
-                    routed_and_shared_expert_count: router_and_shared_expert_gate_output_width
-                        .get(),
-                    expert_assignments_per_token: experts_per_token.get().saturating_add(1),
+                    routed_and_shared_expert_count: routed_and_shared_expert_count.get(),
+                    expert_assignments_per_token: expert_assignments_per_token.get(),
                     expert_intermediate_width: expert_intermediate_width.get(),
                 });
 
@@ -1033,9 +1041,10 @@ impl MemoryLayoutBuilder {
                 hidden_width,
                 DeviceWeightFormat::Bf16,
             ),
-            router_and_shared_expert_gate_output_width,
             expert_count,
             experts_per_token: *experts_per_token,
+            routed_and_shared_expert_count,
+            expert_assignments_per_token,
             expert_gate_and_up_shape: *expert_gate_and_up_shape,
             expert_gate_projections: self.nvfp4_expert_weight_regions(
                 &routed_and_shared_experts,

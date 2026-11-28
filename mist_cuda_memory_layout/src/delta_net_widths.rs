@@ -4,5 +4,6 @@ use std::num::NonZeroU32;
 pub struct DeltaNetWidths {
     pub query_or_key: NonZeroU32,
     pub value: NonZeroU32,
+    pub queries_and_keys: NonZeroU32,
     pub queries_keys_values: NonZeroU32,
 }
