@@ -171,14 +171,14 @@ struct DenseWeightRows {
     template <std::uint32_t ChunkInputColumns>
     __device__ void stage(
         const ProjectionTile tile,
-        const std::uint32_t input_column_count,
+        const InputColumnCount input_column_count,
         const std::uint32_t chunk_first_column,
         Staged<ChunkInputColumns>& staged) const
     {
         stage_projection_chunk(
-            rows + (static_cast<std::uint64_t>(tile.first_column) * input_column_count),
+            rows + (static_cast<std::uint64_t>(tile.first_column) * input_column_count.value),
             RowCount {tile.column_count},
-            InputColumnCount {input_column_count},
+            input_column_count,
             chunk_first_column,
             staged);
     }
@@ -211,13 +211,13 @@ struct Nvfp4WeightRows {
     template <std::uint32_t ChunkInputColumns>
     __device__ void stage(
         const ProjectionTile tile,
-        const std::uint32_t input_column_count,
+        const InputColumnCount input_column_count,
         const std::uint32_t chunk_first_column,
         Staged<ChunkInputColumns>& staged) const
     {
         constexpr std::uint32_t chunk_block_count = ChunkInputColumns / nvfp4_elements_per_block;
-        const std::uint32_t packed_row_bytes = input_column_count / nvfp4_elements_per_packed_byte;
-        const std::uint32_t block_scale_row_bytes = input_column_count / nvfp4_elements_per_block;
+        const std::uint32_t packed_row_bytes = input_column_count.value / nvfp4_elements_per_packed_byte;
+        const std::uint32_t block_scale_row_bytes = input_column_count.value / nvfp4_elements_per_block;
 
         stage_projection_chunk(
             packed_rows + (static_cast<std::uint64_t>(tile.first_column) * packed_row_bytes),
@@ -342,7 +342,7 @@ __device__ inline void accumulate_projection_tile(
             InputColumnCount {input_column_count},
             chunk_first_column,
             chunk.inputs);
-        weight_rows.stage(tile, input_column_count, chunk_first_column, chunk.weights);
+        weight_rows.stage(tile, InputColumnCount {input_column_count}, chunk_first_column, chunk.weights);
         __pipeline_commit();
     };
 

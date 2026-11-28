@@ -9,16 +9,18 @@ namespace {
 
 constexpr std::uint32_t group_warps = mist::group_expert_assignments_threads / mist::threads_per_warp;
 
-__device__ unsigned int matching_lanes(
-    const std::uint32_t* const token_experts,
-    const std::uint32_t assignment_count,
-    const std::uint32_t first_assignment,
-    const std::uint32_t expert)
+struct ExpertAssignmentScan {
+    const std::uint32_t* token_experts;
+    std::uint32_t assignment_count;
+    std::uint32_t expert;
+};
+
+__device__ unsigned int matching_lanes(const ExpertAssignmentScan scan, const std::uint32_t first_assignment)
 {
     const std::uint32_t assignment = first_assignment + (threadIdx.x % mist::threads_per_warp);
+    const bool matches = assignment < scan.assignment_count && scan.token_experts[assignment] == scan.expert;
 
-    return __ballot_sync(
-        mist::full_warp_mask, assignment < assignment_count && token_experts[assignment] == expert);
+    return __ballot_sync(mist::full_warp_mask, matches ? 1 : 0);
 }
 
 }
@@ -48,7 +50,7 @@ extern "C" __global__ void __launch_bounds__(mist::group_expert_assignments_thre
         for (std::uint32_t first_assignment = 0; first_assignment < assignment_count;
              first_assignment += mist::threads_per_warp) {
             row_count += static_cast<std::uint32_t>(
-                __popc(matching_lanes(token_experts.elements, assignment_count, first_assignment, expert)));
+                __popc(matching_lanes(ExpertAssignmentScan {token_experts.elements, assignment_count, expert}, first_assignment)));
         }
 
         if (lane == 0U) {
@@ -80,7 +82,7 @@ extern "C" __global__ void __launch_bounds__(mist::group_expert_assignments_thre
         for (std::uint32_t first_assignment = 0; first_assignment < assignment_count;
              first_assignment += mist::threads_per_warp) {
             const unsigned int lanes =
-                matching_lanes(token_experts.elements, assignment_count, first_assignment, expert);
+                matching_lanes(ExpertAssignmentScan {token_experts.elements, assignment_count, expert}, first_assignment);
 
             if (((lanes >> lane) & 1U) != 0U) {
                 const std::uint32_t assignment = first_assignment + lane;

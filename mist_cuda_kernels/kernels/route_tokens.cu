@@ -1,6 +1,5 @@
 #include <cmath>
 #include <cstdint>
-#include <limits>
 
 #include "kernel_arguments.cuh"
 #include "mixture_of_experts.cuh"
@@ -13,41 +12,42 @@ struct ExpertCandidate {
     float logit;
 };
 
-__device__ bool precedes(const ExpertCandidate candidate, const ExpertCandidate other)
+__device__ bool ranks_before(const ExpertCandidate challenger, const ExpertCandidate incumbent)
 {
-    return other.expert == mist::no_expert
-        || (candidate.expert != mist::no_expert
-            && (candidate.logit > other.logit || (candidate.logit == other.logit && candidate.expert < other.expert)));
+    return incumbent.expert == mist::no_expert
+        || (challenger.expert != mist::no_expert
+            && (challenger.logit > incumbent.logit
+                || (challenger.logit == incumbent.logit && challenger.expert < incumbent.expert)));
 }
 
 __device__ ExpertCandidate best_unselected_expert(
     const float* const token_logits,
-    const std::uint32_t expert_count,
+    const mist::ExpertCount expert_count,
     const std::uint32_t selected_slots)
 {
     const std::uint32_t lane = threadIdx.x % mist::threads_per_warp;
     ExpertCandidate best {mist::no_expert, 0.0F};
 
-    for (std::uint32_t slot = 0; lane + (slot * mist::threads_per_warp) < expert_count; ++slot) {
+    for (std::uint32_t slot = 0; lane + (slot * mist::threads_per_warp) < expert_count.value; ++slot) {
         const std::uint32_t expert = lane + (slot * mist::threads_per_warp);
 
         if (((selected_slots >> slot) & 1U) == 0U) {
             const ExpertCandidate candidate {expert, token_logits[expert]};
 
-            if (precedes(candidate, best)) {
+            if (ranks_before(candidate, best)) {
                 best = candidate;
             }
         }
     }
 
     for (unsigned int lane_mask = mist::threads_per_warp / 2; lane_mask > 0U; lane_mask /= 2) {
-        const ExpertCandidate other {
+        const ExpertCandidate partner_best {
             __shfl_xor_sync(mist::full_warp_mask, best.expert, static_cast<int>(lane_mask)),
             __shfl_xor_sync(mist::full_warp_mask, best.logit, static_cast<int>(lane_mask)),
         };
 
-        if (precedes(other, best)) {
-            best = other;
+        if (ranks_before(partner_best, best)) {
+            best = partner_best;
         }
     }
 
@@ -77,7 +77,7 @@ extern "C" __global__ void __launch_bounds__(mist::threads_per_warp) route_token
     std::uint32_t selected_slots = 0;
 
     for (std::uint32_t rank = 0; rank < experts_per_token.value; ++rank) {
-        const ExpertCandidate best = best_unselected_expert(token_logits, expert_count.value, selected_slots);
+        const ExpertCandidate best = best_unselected_expert(token_logits, expert_count, selected_slots);
 
         if (lane == best.expert % mist::threads_per_warp) {
             selected_slots |= 1U << (best.expert / mist::threads_per_warp);

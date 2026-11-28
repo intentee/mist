@@ -35,7 +35,7 @@ __device__ inline float e2m1_value(const std::uint32_t nibble)
 
 __device__ inline float e4m3_value(const std::uint8_t code)
 {
-    __nv_fp8_e4m3 value;
+    __nv_fp8_e4m3 value {};
 
     value.__x = code;
 
