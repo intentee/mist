@@ -9,13 +9,13 @@ use mist_chat_prompt::thinking_mode::ThinkingMode;
 use mist_tool_call::tool_call::ToolCall;
 use mist_tool_call::tool_declaration::ToolDeclaration;
 
-use crate::qwen3_5_chat_dialect::Qwen3_5ChatDialect;
+use crate::qwen_chat_dialect::QwenChatDialect;
+use crate::qwen_retained_history_reasoning::QwenRetainedHistoryReasoning;
 use crate::qwen3_5_chat_prompt_renderer_error::Qwen3_5ChatPromptRendererError;
-use crate::qwen3_5_history_reasoning::Qwen3_5HistoryReasoning;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Qwen3_5ChatPromptRenderer {
-    pub dialect: Qwen3_5ChatDialect,
+    pub dialect: QwenChatDialect,
 }
 
 impl ChatPromptRenderer for Qwen3_5ChatPromptRenderer {
@@ -27,7 +27,8 @@ impl ChatPromptRenderer for Qwen3_5ChatPromptRenderer {
         tool_declarations: &[ToolDeclaration],
         thinking_mode: ThinkingMode,
     ) -> Result<ChatPrompt, Qwen3_5ChatPromptRendererError> {
-        let reasoning_instructions = self.dialect.reasoning_instructions(thinking_mode)?;
+        let reasoning_effort_instruction =
+            self.dialect.reasoning_effort_instruction(thinking_mode)?;
         let mut prompt = ChatPrompt::default();
         let system_content = match messages.first() {
             None => return Err(Qwen3_5ChatPromptRendererError::NoMessages),
@@ -36,11 +37,11 @@ impl ChatPromptRenderer for Qwen3_5ChatPromptRenderer {
         };
 
         if tool_declarations.is_empty() {
-            self.push_system_message(&mut prompt, reasoning_instructions, system_content);
+            self.push_system_message(&mut prompt, reasoning_effort_instruction, system_content);
         } else {
             Self::push_tools_system_message(
                 &mut prompt,
-                reasoning_instructions,
+                reasoning_effort_instruction,
                 tool_declarations,
                 system_content,
             );
@@ -60,7 +61,7 @@ impl ChatPromptRenderer for Qwen3_5ChatPromptRenderer {
                     messages,
                     index,
                     message,
-                    self.dialect.history_reasoning(),
+                    self.dialect.retained_history_reasoning(),
                     last_user_message_index,
                 )
             })?;
@@ -86,7 +87,7 @@ impl Qwen3_5ChatPromptRenderer {
         messages: &[ChatMessage],
         index: usize,
         message: &ChatMessage,
-        history_reasoning: Qwen3_5HistoryReasoning,
+        retained_history_reasoning: QwenRetainedHistoryReasoning,
         last_user_message_index: usize,
     ) -> Result<(), Qwen3_5ChatPromptRendererError> {
         match message {
@@ -104,11 +105,11 @@ impl Qwen3_5ChatPromptRenderer {
                 prompt.push_marker(ChatMarker::MessageStart);
                 prompt.push_text("assistant\n");
 
-                let renders_reasoning = match history_reasoning {
-                    Qwen3_5HistoryReasoning::AfterLastUserMessage => {
+                let renders_reasoning = match retained_history_reasoning {
+                    QwenRetainedHistoryReasoning::AfterLastUserMessage => {
                         index > last_user_message_index
                     }
-                    Qwen3_5HistoryReasoning::EveryAssistantMessage => true,
+                    QwenRetainedHistoryReasoning::EveryAssistantMessage => true,
                 };
 
                 if renders_reasoning {
@@ -186,14 +187,14 @@ impl Qwen3_5ChatPromptRenderer {
     fn push_system_message(
         self,
         prompt: &mut ChatPrompt,
-        reasoning_instructions: Option<&str>,
+        reasoning_effort_instruction: Option<&str>,
         system_content: Option<&str>,
     ) {
         let rendered_content = match self.dialect {
-            Qwen3_5ChatDialect::Qwen3_5 => system_content,
-            Qwen3_5ChatDialect::Qwen3_8 => system_content.filter(|content| !content.is_empty()),
+            QwenChatDialect::Qwen3_5 => system_content,
+            QwenChatDialect::Qwen3_8 => system_content.filter(|content| !content.is_empty()),
         };
-        let parts = reasoning_instructions
+        let parts = reasoning_effort_instruction
             .into_iter()
             .chain(rendered_content)
             .collect::<Vec<&str>>();
@@ -224,14 +225,14 @@ impl Qwen3_5ChatPromptRenderer {
 
     fn push_tools_system_message(
         prompt: &mut ChatPrompt,
-        reasoning_instructions: Option<&str>,
+        reasoning_effort_instruction: Option<&str>,
         tool_declarations: &[ToolDeclaration],
         system_content: Option<&str>,
     ) {
         prompt.push_marker(ChatMarker::MessageStart);
         prompt.push_text("system\n");
 
-        if let Some(instructions) = reasoning_instructions {
+        if let Some(instructions) = reasoning_effort_instruction {
             prompt.push_text(instructions);
             prompt.push_text("\n\n");
         }
@@ -290,14 +291,14 @@ mod tests {
     use mist_chat_prompt::thinking_mode::ThinkingMode;
 
     use super::Qwen3_5ChatPromptRenderer;
-    use crate::qwen3_5_chat_dialect::Qwen3_5ChatDialect;
+    use crate::qwen_chat_dialect::QwenChatDialect;
     use crate::qwen3_5_chat_prompt_renderer_error::Qwen3_5ChatPromptRendererError;
 
     #[test]
     fn conversation_without_messages_is_rejected() {
         assert!(matches!(
             Qwen3_5ChatPromptRenderer {
-                dialect: Qwen3_5ChatDialect::Qwen3_5,
+                dialect: QwenChatDialect::Qwen3_5,
             }
             .render_with_generation_prompt(
                 &[],
@@ -312,7 +313,7 @@ mod tests {
     fn conversation_without_user_message_is_rejected() {
         assert!(matches!(
             Qwen3_5ChatPromptRenderer {
-                dialect: Qwen3_5ChatDialect::Qwen3_5,
+                dialect: QwenChatDialect::Qwen3_5,
             }
             .render_with_generation_prompt(
                 &[ChatMessage::System {
@@ -329,7 +330,7 @@ mod tests {
     fn system_message_after_the_first_is_rejected() {
         assert!(matches!(
             Qwen3_5ChatPromptRenderer {
-                dialect: Qwen3_5ChatDialect::Qwen3_5,
+                dialect: QwenChatDialect::Qwen3_5,
             }
             .render_with_generation_prompt(
                 &[
@@ -351,7 +352,7 @@ mod tests {
     fn tool_response_not_directly_after_an_assistant_message_is_rejected() {
         assert!(matches!(
             Qwen3_5ChatPromptRenderer {
-                dialect: Qwen3_5ChatDialect::Qwen3_5,
+                dialect: QwenChatDialect::Qwen3_5,
             }
             .render_with_generation_prompt(
                 &[

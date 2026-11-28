@@ -5,7 +5,7 @@ use crate::cuda_recurrent_state_fragment_placement::CudaRecurrentStateFragmentPl
 
 pub struct RecurrentStateFragmentPacking {
     pub placements: Vec<CudaRecurrentStateFragmentPlacement>,
-    pub next_free: CudaRecurrentStateFragmentPlacement,
+    pub next_free_placement: CudaRecurrentStateFragmentPlacement,
 }
 
 impl RecurrentStateFragmentPacking {
@@ -17,7 +17,7 @@ impl RecurrentStateFragmentPacking {
     ) -> Result<Self, CudaMemoryLayoutError> {
         let Self {
             mut placements,
-            next_free,
+            next_free_placement,
         } = self;
 
         if fragment_byte_count > bytes_per_kv_page.get() {
@@ -29,7 +29,7 @@ impl RecurrentStateFragmentPacking {
             );
         }
 
-        next_free
+        next_free_placement
             .byte_offset_in_kv_page
             .checked_next_multiple_of(fragment_alignment.get())
             .ok_or(CudaMemoryLayoutError::RecurrentStateFragmentOffsetOverflow)
@@ -39,12 +39,12 @@ impl RecurrentStateFragmentPacking {
                     .is_some_and(|fragment_end| fragment_end <= bytes_per_kv_page.get())
                 {
                     Ok(CudaRecurrentStateFragmentPlacement {
-                        ordinal_among_recurrent_state_pages: next_free
+                        ordinal_among_recurrent_state_pages: next_free_placement
                             .ordinal_among_recurrent_state_pages,
                         byte_offset_in_kv_page: aligned_offset,
                     })
                 } else {
-                    next_free
+                    next_free_placement
                         .ordinal_among_recurrent_state_pages
                         .checked_add(1)
                         .ok_or(CudaMemoryLayoutError::RecurrentStatePageOrdinalExceedsU32)
@@ -61,7 +61,7 @@ impl RecurrentStateFragmentPacking {
 
                 Self {
                     placements,
-                    next_free: CudaRecurrentStateFragmentPlacement {
+                    next_free_placement: CudaRecurrentStateFragmentPlacement {
                         ordinal_among_recurrent_state_pages: placement
                             .ordinal_among_recurrent_state_pages,
                         byte_offset_in_kv_page: placement

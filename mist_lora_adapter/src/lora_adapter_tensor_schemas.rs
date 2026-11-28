@@ -57,7 +57,8 @@ impl CheckpointTensorSchemas for LoraAdapterTensorSchemas<'_> {
                                 ),
                             ]
                         }
-                        ProjectionWeights::Nvfp4(_)
+                        ProjectionWeights::Fp8E4m3PerOutputChannel(_)
+                        | ProjectionWeights::Nvfp4(_)
                         | ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
                             adaptation: ProjectionAdaptation::Unadapted,
                             ..

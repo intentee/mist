@@ -24,7 +24,7 @@ impl CudaRecurrentStateFragmentMap {
             .try_fold(
                 RecurrentStateFragmentPacking {
                     placements: Vec::with_capacity(fragment_byte_counts.len()),
-                    next_free: CudaRecurrentStateFragmentPlacement {
+                    next_free_placement: CudaRecurrentStateFragmentPlacement {
                         ordinal_among_recurrent_state_pages: 0,
                         byte_offset_in_kv_page: 0,
                     },

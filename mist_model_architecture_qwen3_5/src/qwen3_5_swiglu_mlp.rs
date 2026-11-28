@@ -1,7 +1,6 @@
 use mist_decoder_layout::checked_layout_dimensions::checked_layout_dimensions;
 use mist_decoder_layout::mlp_layout::MlpLayout;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
-use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
@@ -9,12 +8,13 @@ use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
 use crate::qwen3_5_layer_modules::Qwen3_5LayerModules;
 use crate::qwen3_5_layer_tensor::Qwen3_5LayerTensor;
 use crate::qwen3_5_mlp::Qwen3_5Mlp;
+use crate::qwen3_5_mlp_projection_formats::Qwen3_5MlpProjectionFormats;
 use crate::qwen3_5_schema_entries::Qwen3_5SchemaEntries;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Qwen3_5SwigluMlp {
     pub intermediate_size: u64,
-    pub format: ProjectionFormat,
+    pub formats: Qwen3_5MlpProjectionFormats,
 }
 
 impl Qwen3_5Mlp for Qwen3_5SwigluMlp {
@@ -33,7 +33,7 @@ impl Qwen3_5Mlp for Qwen3_5SwigluMlp {
                 let projection = |tensor: Qwen3_5LayerTensor, shape| ProjectionLayout {
                     weights: modules.projection_weights(
                         tensor.module_path_in_layer(),
-                        self.format,
+                        self.formats.of_layer(modules.layer_index),
                         || adaptation_of_projection(tensor),
                     ),
                     shape,
@@ -63,7 +63,7 @@ impl Qwen3_5Mlp for Qwen3_5SwigluMlp {
         let entries = |tensor: Qwen3_5LayerTensor, output_width, input_width| {
             modules.checked_projection_schema_entries(
                 tensor.module_path_in_layer(),
-                self.format,
+                self.formats.of_layer(modules.layer_index),
                 output_width,
                 input_width,
             )

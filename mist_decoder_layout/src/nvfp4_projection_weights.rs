@@ -10,10 +10,12 @@ use crate::constants::NVFP4_BLOCK_SCALE_PARAMETER_NAME;
 use crate::constants::NVFP4_GLOBAL_SCALE_PARAMETER_NAME;
 use crate::constants::NVFP4_INPUT_GLOBAL_SCALE_PARAMETER_NAME;
 use crate::constants::NVFP4_PACKED_PARAMETER_NAME;
+use crate::nvfp4_global_scale_form::Nvfp4GlobalScaleForm;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Nvfp4ProjectionWeights {
     pub module_name: String,
+    pub global_scale_form: Nvfp4GlobalScaleForm,
 }
 
 impl Nvfp4ProjectionWeights {
@@ -48,7 +50,11 @@ impl Nvfp4ProjectionWeights {
                             vec![output_width, u64::from(block_scale_byte_count.get())],
                             &F8E4m3Dtype,
                         ),
-                        TensorSchemaEntry::new(self.global_scale_tensor_name(), vec![1], &F32Dtype),
+                        TensorSchemaEntry::new(
+                            self.global_scale_tensor_name(),
+                            self.global_scale_form.shape(),
+                            self.global_scale_form.dtype(),
+                        ),
                     ]
                 },
             )

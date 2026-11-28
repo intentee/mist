@@ -11,6 +11,8 @@ pub enum Qwen3_5LayerTensor {
     SelfAttnOProj,
     SelfAttnQNorm,
     SelfAttnKNorm,
+    SelfAttnKScale,
+    SelfAttnVScale,
     LinearAttnInProjQkv,
     LinearAttnInProjZ,
     LinearAttnInProjB,
@@ -37,6 +39,7 @@ impl Qwen3_5LayerTensor {
             Self::SelfAttnOProj => "self_attn.o_proj",
             Self::SelfAttnQNorm => "self_attn.q_norm",
             Self::SelfAttnKNorm => "self_attn.k_norm",
+            Self::SelfAttnKScale | Self::SelfAttnVScale => "self_attn",
             Self::LinearAttnInProjQkv => "linear_attn.in_proj_qkv",
             Self::LinearAttnInProjZ => "linear_attn.in_proj_z",
             Self::LinearAttnInProjB => "linear_attn.in_proj_b",
@@ -69,6 +72,8 @@ impl Qwen3_5LayerTensor {
             | Self::LinearAttnConv1d
             | Self::LinearAttnNorm
             | Self::LinearAttnOutProj => "weight",
+            Self::SelfAttnKScale => "k_scale",
+            Self::SelfAttnVScale => "v_scale",
             Self::LinearAttnDtBias => "dt_bias",
             Self::LinearAttnALog => "A_log",
         }

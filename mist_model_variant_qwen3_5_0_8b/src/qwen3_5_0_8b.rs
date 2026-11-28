@@ -1,4 +1,4 @@
-use mist_chat_prompt_qwen3_5::qwen3_5_chat_dialect::Qwen3_5ChatDialect;
+use mist_chat_prompt_qwen3_5::qwen_chat_dialect::QwenChatDialect;
 use std::num::NonZeroUsize;
 
 use mist_decoder_layout::projection_format::ProjectionFormat;
@@ -13,8 +13,10 @@ use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_layout::Qwen3_5CheckpointLayout;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_weight_dtypes::Qwen3_5CheckpointWeightDtypes;
 use mist_model_architecture_qwen3_5::qwen3_5_full_attention::Qwen3_5FullAttention;
+use mist_model_architecture_qwen3_5::qwen3_5_kv_cache_format::Qwen3_5KvCacheFormat;
 use mist_model_architecture_qwen3_5::qwen3_5_layer_layout::Qwen3_5LayerLayout;
 use mist_model_architecture_qwen3_5::qwen3_5_linear_attention::Qwen3_5LinearAttention;
+use mist_model_architecture_qwen3_5::qwen3_5_mlp_projection_formats::Qwen3_5MlpProjectionFormats;
 use mist_model_architecture_qwen3_5::qwen3_5_multi_token_prediction::Qwen3_5MultiTokenPrediction;
 use mist_model_architecture_qwen3_5::qwen3_5_projection_formats::Qwen3_5ProjectionFormats;
 use mist_model_architecture_qwen3_5::qwen3_5_rotary_position_embedding::Qwen3_5RotaryPositionEmbedding;
@@ -36,7 +38,7 @@ impl Default for Qwen3_5_0_8b {
                 hidden_size: 1_024,
                 mlp: &Qwen3_5SwigluMlp {
                     intermediate_size: 3_584,
-                    format: ProjectionFormat::Unquantized,
+                    formats: Qwen3_5MlpProjectionFormats::Uniform(ProjectionFormat::Unquantized),
                 },
                 embedding_rows: 248_320,
                 tied_embeddings: true,
@@ -80,7 +82,7 @@ impl Default for Qwen3_5_0_8b {
                     linear_attention_gated_norm: &F32Dtype,
                 },
                 runtime_cache_dtypes: Qwen3_5RuntimeCacheDtypes {
-                    kv_cache: &Bf16Dtype,
+                    kv_cache: Qwen3_5KvCacheFormat::Bf16,
                     convolution_state: &F32Dtype,
                     delta_rule_state: &F32Dtype,
                 },
@@ -130,8 +132,8 @@ impl Qwen3_5_0_8b {
 }
 
 impl GenerationModelVariant for Qwen3_5_0_8b {
-    fn chat_dialect(&self) -> Qwen3_5ChatDialect {
-        Qwen3_5ChatDialect::Qwen3_5
+    fn chat_dialect(&self) -> QwenChatDialect {
+        QwenChatDialect::Qwen3_5
     }
 
     fn end_of_generation_token_texts(&self) -> &'static [&'static str] {

@@ -1,3 +1,4 @@
+use crate::kv_cache_scale_tensors::KvCacheScaleTensors;
 use crate::projection_layout::ProjectionLayout;
 use crate::rms_norm_layout::RmsNormLayout;
 use crate::token_mixer_layout::TokenMixerLayout;
@@ -10,6 +11,7 @@ pub struct FullAttentionLayout {
     pub output_projection: ProjectionLayout,
     pub query_norm: RmsNormLayout,
     pub key_norm: RmsNormLayout,
+    pub kv_cache_scale_tensors: KvCacheScaleTensors,
 }
 
 impl TokenMixerLayout for FullAttentionLayout {

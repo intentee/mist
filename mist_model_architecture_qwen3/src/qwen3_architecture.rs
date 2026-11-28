@@ -8,6 +8,7 @@ use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
 use mist_decoder_layout::full_attention_layout::FullAttentionLayout;
+use mist_decoder_layout::kv_cache_scale_tensors::KvCacheScaleTensors;
 use mist_decoder_layout::lm_head_layout::LmHeadLayout;
 use mist_decoder_layout::mlp_layout::MlpLayout;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
@@ -87,6 +88,7 @@ impl Qwen3Architecture {
                 output_projection: projection(Qwen3LayerTensor::SelfAttnOProj, attention_output),
                 query_norm: norm(Qwen3LayerTensor::SelfAttnQNorm),
                 key_norm: norm(Qwen3LayerTensor::SelfAttnKNorm),
+                kv_cache_scale_tensors: KvCacheScaleTensors::Absent,
             },
             post_attention_norm: norm(Qwen3LayerTensor::PostAttentionLayernorm),
             mlp: MlpLayout::Swiglu(SwigluMlpLayout {

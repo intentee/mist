@@ -1,3 +1,4 @@
+use mist_decoder_layout::nvfp4_global_scale_form::Nvfp4GlobalScaleForm;
 use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5_moe::qwen3_5_mixture_of_experts::Qwen3_5MixtureOfExperts;
@@ -12,7 +13,8 @@ pub fn tiny_qwen3_5_moe_architecture() -> Qwen3_5Architecture {
             experts_per_token: 2,
             expert_intermediate_size: 128,
             shared_expert_intermediate_size: 128,
-            shared_expert_format: ProjectionFormat::Nvfp4,
+            expert_nvfp4_global_scale_form: Nvfp4GlobalScaleForm::F32OneElement,
+            shared_expert_format: ProjectionFormat::Nvfp4(Nvfp4GlobalScaleForm::F32OneElement),
         },
         ..tiny_nvfp4_qwen3_5_architecture()
     }

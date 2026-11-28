@@ -6,6 +6,7 @@ use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
+use mist_model_architecture_qwen3_5::qwen3_5_mlp_projection_formats::Qwen3_5MlpProjectionFormats;
 use mist_model_architecture_qwen3_5::qwen3_5_swiglu_mlp::Qwen3_5SwigluMlp;
 use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
 
@@ -16,7 +17,7 @@ fn kev_backbone_layout_of_a_zero_width_projection_is_not_derivable() {
             &Qwen3_5Architecture {
                 mlp: &Qwen3_5SwigluMlp {
                     intermediate_size: 0,
-                    format: ProjectionFormat::Unquantized,
+                    formats: Qwen3_5MlpProjectionFormats::Uniform(ProjectionFormat::Unquantized),
                 },
                 ..tiny_qwen3_5_architecture()
             },

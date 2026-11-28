@@ -31,7 +31,7 @@ impl CudaSequenceSlots {
             ..
         }: &CudaStepCapacity,
     ) -> Result<Self, CudaBackendError> {
-        let carve =
+        let slot_row_of_table =
             |table: &CudaDeviceRegion,
              slot_index: usize,
              row_byte_count: usize,
@@ -69,7 +69,7 @@ impl CudaSequenceSlots {
                                     .map_err(CudaBackendError::SequenceSlotExceedsUsize)
                                     .and_then(|slot_index| {
                                         kv_page_table_offset.and_then(|kv_page_table_offset| {
-                                            carve(
+                                            slot_row_of_table(
                                                 &workspace.kv_page_tables,
                                                 slot_index,
                                                 kv_page_table_row_byte_count,
@@ -77,7 +77,7 @@ impl CudaSequenceSlots {
                                                 CudaBackendError::KvPageTableRegionNotCarved,
                                             )
                                             .and_then(|kv_page_table_region| {
-                                                carve(
+                                                slot_row_of_table(
                                                     &workspace.recurrent_state_fragment_addresses,
                                                     slot_index,
                                                     fragment_address_row_byte_count,

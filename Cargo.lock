@@ -2445,6 +2445,7 @@ version = "0.1.0"
 dependencies = [
  "mist_dense_float_dtype",
  "mist_dtype",
+ "mist_dtype_bf16",
  "mist_dtype_f32",
  "mist_dtype_f8_e4m3",
  "mist_dtype_u8",
@@ -2880,6 +2881,8 @@ dependencies = [
  "mist_decoder_layout",
  "mist_dense_float_dtype",
  "mist_dtype",
+ "mist_dtype_bf16",
+ "mist_dtype_f8_e4m3",
  "mist_model_architecture",
  "mist_tensor_schema",
 ]

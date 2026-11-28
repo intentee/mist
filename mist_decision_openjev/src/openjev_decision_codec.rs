@@ -5,7 +5,7 @@ use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
 use mist_chat_prompt::chat_message::ChatMessage;
 use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
 use mist_chat_prompt::thinking_mode::ThinkingMode;
-use mist_chat_prompt_qwen3_5::qwen3_5_chat_dialect::Qwen3_5ChatDialect;
+use mist_chat_prompt_qwen3_5::qwen_chat_dialect::QwenChatDialect;
 use mist_chat_prompt_qwen3_5::qwen3_5_chat_prompt_renderer::Qwen3_5ChatPromptRenderer;
 use mist_decision::decision_codec::DecisionCodec;
 use mist_decision::decision_progress::DecisionProgress;
@@ -237,7 +237,7 @@ impl OpenJevDecisionCodec {
             .collect::<Result<Vec<String>, OpenJevError>>()
             .and_then(|option_lines| {
                 Qwen3_5ChatPromptRenderer {
-                    dialect: Qwen3_5ChatDialect::Qwen3_5,
+                    dialect: QwenChatDialect::Qwen3_5,
                 }
                 .render_with_generation_prompt(
                         &[ChatMessage::User {

@@ -1,6 +1,7 @@
-use mist_chat_prompt_qwen3_5::qwen3_5_chat_dialect::Qwen3_5ChatDialect;
+use mist_chat_prompt_qwen3_5::qwen_chat_dialect::QwenChatDialect;
 use std::num::NonZeroUsize;
 
+use mist_decoder_layout::nvfp4_global_scale_form::Nvfp4GlobalScaleForm;
 use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
@@ -13,6 +14,7 @@ use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_layout::Qwen3_5CheckpointLayout;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_weight_dtypes::Qwen3_5CheckpointWeightDtypes;
 use mist_model_architecture_qwen3_5::qwen3_5_full_attention::Qwen3_5FullAttention;
+use mist_model_architecture_qwen3_5::qwen3_5_kv_cache_format::Qwen3_5KvCacheFormat;
 use mist_model_architecture_qwen3_5::qwen3_5_layer_layout::Qwen3_5LayerLayout;
 use mist_model_architecture_qwen3_5::qwen3_5_linear_attention::Qwen3_5LinearAttention;
 use mist_model_architecture_qwen3_5::qwen3_5_projection_formats::Qwen3_5ProjectionFormats;
@@ -37,7 +39,10 @@ impl Default for Qwen3_6_35bA3b {
                     experts_per_token: 8,
                     expert_intermediate_size: 512,
                     shared_expert_intermediate_size: 512,
-                    shared_expert_format: ProjectionFormat::Nvfp4,
+                    expert_nvfp4_global_scale_form: Nvfp4GlobalScaleForm::F32OneElement,
+                    shared_expert_format: ProjectionFormat::Nvfp4(
+                        Nvfp4GlobalScaleForm::F32OneElement,
+                    ),
                 },
                 embedding_rows: 248_320,
                 tied_embeddings: false,
@@ -67,7 +72,9 @@ impl Default for Qwen3_6_35bA3b {
                     embedding: DenseFloatDtype::Bf16,
                     projections: &Bf16Dtype,
                     projection_formats: Qwen3_5ProjectionFormats {
-                        full_attention: ProjectionFormat::Nvfp4,
+                        full_attention: ProjectionFormat::Nvfp4(
+                            Nvfp4GlobalScaleForm::F32OneElement,
+                        ),
                         linear_attention: ProjectionFormat::Unquantized,
                     },
                     norms: &Bf16Dtype,
@@ -77,7 +84,7 @@ impl Default for Qwen3_6_35bA3b {
                     linear_attention_gated_norm: &Bf16Dtype,
                 },
                 runtime_cache_dtypes: Qwen3_5RuntimeCacheDtypes {
-                    kv_cache: &Bf16Dtype,
+                    kv_cache: Qwen3_5KvCacheFormat::Bf16,
                     convolution_state: &F32Dtype,
                     delta_rule_state: &F32Dtype,
                 },
@@ -108,8 +115,8 @@ impl Qwen3_6_35bA3b {
 }
 
 impl GenerationModelVariant for Qwen3_6_35bA3b {
-    fn chat_dialect(&self) -> Qwen3_5ChatDialect {
-        Qwen3_5ChatDialect::Qwen3_5
+    fn chat_dialect(&self) -> QwenChatDialect {
+        QwenChatDialect::Qwen3_5
     }
 
     fn end_of_generation_token_texts(&self) -> &'static [&'static str] {

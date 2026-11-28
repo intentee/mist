@@ -10,6 +10,7 @@ use mist_decoder_layout::full_attention_layout::FullAttentionLayout;
 use mist_decoder_layout::gated_delta_net_layout::GatedDeltaNetLayout;
 use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
 use mist_decoder_layout::hybrid_token_mixer_layout::HybridTokenMixerLayout;
+use mist_decoder_layout::kv_cache_scale_tensors::KvCacheScaleTensors;
 use mist_decoder_layout::lm_head_layout::LmHeadLayout;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_decoder_layout::projection_format::ProjectionFormat;
@@ -31,6 +32,7 @@ use crate::qwen3_5_checkpoint_weight_dtypes::Qwen3_5CheckpointWeightDtypes;
 use crate::qwen3_5_decoder_shapes::Qwen3_5DecoderShapes;
 use crate::qwen3_5_delta_net_shapes::Qwen3_5DeltaNetShapes;
 use crate::qwen3_5_full_attention::Qwen3_5FullAttention;
+use crate::qwen3_5_kv_cache_format::Qwen3_5KvCacheFormat;
 use crate::qwen3_5_layer_kind::Qwen3_5LayerKind;
 use crate::qwen3_5_layer_layout::Qwen3_5LayerLayout;
 use crate::qwen3_5_layer_modules::Qwen3_5LayerModules;
@@ -93,7 +95,11 @@ impl Qwen3_5Architecture {
                     attention: AttentionLayout {
                         heads: shapes.attention.heads,
                         rotary_position_embedding: shapes.attention.rotary_position_embedding,
-                        kv_cache_dtype: self.runtime_cache_dtypes.kv_cache.safetensors_dtype(),
+                        kv_cache_dtype: self
+                            .runtime_cache_dtypes
+                            .kv_cache
+                            .cache_dtype()
+                            .safetensors_dtype(),
                     },
                     layers: DecoderStackLayout::Hybrid(HybridStackLayout {
                         delta_net: SharedDeltaNetLayout {
@@ -256,6 +262,9 @@ impl Qwen3_5Architecture {
                                 vec![attention.head_dimension],
                             ),
                         ])),
+                        Some(Qwen3_5SchemaEntries::consumed(
+                            self.kv_cache_scale_schema_entries(stack, layer_index),
+                        )),
                     ]
                     .into_iter()
                     .collect::<Option<Vec<Qwen3_5SchemaEntries>>>()
@@ -371,6 +380,47 @@ impl Qwen3_5Architecture {
                 Qwen3_5LayerTensor::SelfAttnKNorm,
                 RmsNormWeightForm::ZeroCentered,
             ),
+            kv_cache_scale_tensors: self.kv_cache_scale_tensors(layer_index),
+        }
+    }
+
+    fn kv_cache_scale_schema_entries(
+        &self,
+        stack: Qwen3_5LayerStack,
+        layer_index: usize,
+    ) -> Vec<TensorSchemaEntry> {
+        match self.runtime_cache_dtypes.kv_cache {
+            Qwen3_5KvCacheFormat::Bf16 => Vec::new(),
+            Qwen3_5KvCacheFormat::Fp8E4m3WithStaticScales { scale_dtype } => [
+                Qwen3_5LayerTensor::SelfAttnKScale,
+                Qwen3_5LayerTensor::SelfAttnVScale,
+            ]
+            .map(|tensor| {
+                TensorSchemaEntry::new(
+                    self.layer_tensor_name(stack, layer_index, tensor),
+                    vec![1],
+                    scale_dtype,
+                )
+            })
+            .into(),
+        }
+    }
+
+    fn kv_cache_scale_tensors(&self, layer_index: usize) -> KvCacheScaleTensors {
+        match self.runtime_cache_dtypes.kv_cache {
+            Qwen3_5KvCacheFormat::Bf16 => KvCacheScaleTensors::Absent,
+            Qwen3_5KvCacheFormat::Fp8E4m3WithStaticScales { .. } => KvCacheScaleTensors::Static {
+                key_scale_tensor_name: self.layer_tensor_name(
+                    Qwen3_5LayerStack::LanguageModel,
+                    layer_index,
+                    Qwen3_5LayerTensor::SelfAttnKScale,
+                ),
+                value_scale_tensor_name: self.layer_tensor_name(
+                    Qwen3_5LayerStack::LanguageModel,
+                    layer_index,
+                    Qwen3_5LayerTensor::SelfAttnVScale,
+                ),
+            },
         }
     }
 
@@ -871,6 +921,7 @@ impl ModelArchitecture for Qwen3_5Architecture {
             .and_then(|elements| {
                 self.runtime_cache_dtypes
                     .kv_cache
+                    .cache_dtype()
                     .checked_storage_bytes(elements)
             })
     }

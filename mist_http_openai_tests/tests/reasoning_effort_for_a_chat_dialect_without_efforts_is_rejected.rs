@@ -5,7 +5,7 @@ use mist_http_openai_tests::tiny_served_model_id::tiny_served_model_id;
 use mist_http_test_client::json_response::JsonResponse;
 
 #[tokio::test]
-async fn reasoning_effort_for_a_chat_template_without_efforts_is_rejected() {
+async fn reasoning_effort_for_a_chat_dialect_without_efforts_is_rejected() {
     let response = JsonResponse::post(
         tiny_long_context_openai_api_router().await.unwrap(),
         "/v1/chat/completions",
