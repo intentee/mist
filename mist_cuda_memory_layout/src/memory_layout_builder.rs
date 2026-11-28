@@ -1008,8 +1008,27 @@ impl MemoryLayoutBuilder {
                     expert_intermediate_width: expert_intermediate_width.get(),
                 });
 
+        let router_and_shared_expert_gate_width = self.fixed_cursor.checked_nonzero(
+            expert_count.checked_add(1),
+            CudaMemoryLayoutError::WidthOverflow,
+        );
+
         CudaMixtureOfExpertsRegions {
-            router: self.bf16_rows(router_tensor_name, hidden_width, whole_rows(expert_count)),
+            router_and_shared_expert_gate: self.concatenated_tensor_rows(
+                vec![
+                    TensorRowRanges {
+                        tensor_name: router_tensor_name.clone(),
+                        row_ranges: whole_rows(expert_count),
+                    },
+                    TensorRowRanges {
+                        tensor_name: shared_expert_gate_tensor_name.clone(),
+                        row_ranges: whole_rows(NonZeroU32::MIN),
+                    },
+                ],
+                hidden_width,
+                DeviceWeightFormat::Bf16,
+            ),
+            router_and_shared_expert_gate_width,
             expert_count,
             experts_per_token: *experts_per_token,
             expert_gate_and_up_shape: *expert_gate_and_up_shape,
@@ -1032,11 +1051,6 @@ impl MemoryLayoutBuilder {
                 expert_intermediate_width,
             ),
             shared_expert: self.swiglu_mlp_regions(shared_expert),
-            shared_expert_gate: self.bf16_rows(
-                shared_expert_gate_tensor_name,
-                hidden_width,
-                whole_rows(NonZeroU32::MIN),
-            ),
         }
     }
 
@@ -1067,7 +1081,10 @@ impl MemoryLayoutBuilder {
         };
 
         CudaMixtureOfExpertsWorkspaceRegions {
-            router_logits: f32_elements(self, &[routed_tokens, expert_count]),
+            router_and_shared_expert_gate_logits: f32_elements(
+                self,
+                &[routed_tokens, expert_count.saturating_add(1)],
+            ),
             token_experts: self.u32_elements(assignments),
             token_expert_routing_weights: f32_elements(self, &[assignments]),
             grouped_row_token_indices: self.u32_elements(assignments),
@@ -1082,7 +1099,6 @@ impl MemoryLayoutBuilder {
             expert_swiglu_outputs: self.bf16_activations(assignments, expert_intermediate_width),
             expert_outputs: self.bf16_activations(assignments, hidden_width),
             shared_expert_outputs: self.bf16_activations(routed_tokens, hidden_width),
-            shared_expert_gate_logits: f32_elements(self, &[routed_tokens]),
         }
     }
 

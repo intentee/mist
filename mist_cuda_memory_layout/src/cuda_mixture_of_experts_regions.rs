@@ -8,7 +8,8 @@ use crate::cuda_swiglu_mlp_regions::CudaSwigluMlpRegions;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CudaMixtureOfExpertsRegions {
-    pub router: CudaDeviceRegion,
+    pub router_and_shared_expert_gate: CudaDeviceRegion,
+    pub router_and_shared_expert_gate_width: NonZeroU32,
     pub expert_count: NonZeroU32,
     pub experts_per_token: NonZeroU32,
     pub expert_gate_and_up_shape: ProjectionShape,
@@ -16,5 +17,4 @@ pub struct CudaMixtureOfExpertsRegions {
     pub expert_up_projections: CudaNvfp4ExpertWeightRegions,
     pub expert_down_projections: CudaNvfp4ExpertWeightRegions,
     pub shared_expert: CudaSwigluMlpRegions,
-    pub shared_expert_gate: CudaDeviceRegion,
 }

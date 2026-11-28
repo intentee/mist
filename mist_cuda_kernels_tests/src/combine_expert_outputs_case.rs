@@ -2,12 +2,14 @@ use std::num::NonZeroU32;
 
 use mist_cuda_kernels::combine_expert_outputs::CombineExpertOutputs;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_synthetic_safetensors_shard::split_mix64::SplitMix64;
 use mist_vector_operations::sigmoid::sigmoid;
 
+use crate::constants::UNREAD_LOGIT_COLUMN_VALUE;
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::expert_assignments_case::ExpertAssignmentsCase;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
@@ -77,8 +79,13 @@ impl CombineExpertOutputsCase {
             case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.expert_outputs))?;
         let shared_expert_output_rows = case_device_memory
             .uploaded(&Bf16Dtype.encode_from_f32(&self.shared_expert_output_rows))?;
+        let shared_expert_gate_logit_rows: Vec<f32> = self
+            .shared_expert_gate_logits
+            .iter()
+            .flat_map(|&logit| [UNREAD_LOGIT_COLUMN_VALUE, logit])
+            .collect();
         let shared_expert_gate_logits = case_device_memory
-            .uploaded(&F32Dtype.encode_from_f32(&self.shared_expert_gate_logits))?;
+            .uploaded(&F32Dtype.encode_from_f32(&shared_expert_gate_logit_rows))?;
         let output_rows = case_device_memory.allocated(
             self.shared_expert_output_rows
                 .len()
@@ -91,7 +98,11 @@ impl CombineExpertOutputsCase {
                 assignment_grouped_row_indices: *assignment_grouped_row_indices,
                 expert_output_rows: *expert_output_rows,
                 shared_expert_output_rows: *shared_expert_output_rows,
-                shared_expert_gate_logits: *shared_expert_gate_logits,
+                shared_expert_gate_logits: TokenRowColumns {
+                    rows: *shared_expert_gate_logits,
+                    row_column_count: NonZeroU32::MIN.saturating_add(1),
+                    first_column: 1,
+                },
                 experts_per_token: self.assignments.routing.experts_per_token,
                 column_count: self.column_count,
                 token_count: self.assignments.token_count,

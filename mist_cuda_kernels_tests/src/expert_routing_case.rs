@@ -3,11 +3,13 @@ use std::num::NonZeroU32;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::expert_routing::ExpertRouting;
 use mist_cuda_kernels::route_tokens::RouteTokens;
+use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_reference_transformer::reference_token_routing::ReferenceTokenRouting;
 use mist_synthetic_safetensors_shard::split_mix64::SplitMix64;
 
+use crate::constants::UNREAD_LOGIT_COLUMN_VALUE;
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
 use crate::routed_token::RoutedToken;
@@ -57,8 +59,20 @@ impl ExpertRoutingCase {
                 .saturating_mul(self.routing.experts_per_token.get()),
         )
         .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
+        let expert_count = usize::try_from(self.routing.expert_count.get())
+            .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
+        let router_logit_rows: Vec<f32> = self
+            .router_logits
+            .chunks_exact(expert_count)
+            .flat_map(|token_logits| {
+                token_logits
+                    .iter()
+                    .copied()
+                    .chain([UNREAD_LOGIT_COLUMN_VALUE])
+            })
+            .collect();
         let router_logits =
-            case_device_memory.uploaded(&F32Dtype.encode_from_f32(&self.router_logits))?;
+            case_device_memory.uploaded(&F32Dtype.encode_from_f32(&router_logit_rows))?;
         let token_experts =
             case_device_memory.allocated(assignment_count.saturating_mul(size_of::<u32>()))?;
         let token_expert_routing_weights =
@@ -66,7 +80,15 @@ impl ExpertRoutingCase {
 
         kernels
             .route_tokens(RouteTokens {
-                router_logits: *router_logits,
+                router_logits: TokenRowColumns {
+                    rows: *router_logits,
+                    row_column_count: self
+                        .routing
+                        .expert_count
+                        .checked_add(1)
+                        .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?,
+                    first_column: 0,
+                },
                 routing: self.routing,
                 token_count: self.token_count,
                 token_experts: *token_experts,

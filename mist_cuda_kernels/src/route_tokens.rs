@@ -8,10 +8,11 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::expert_routing::ExpertRouting;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::token_row_columns::TokenRowColumns;
 
 #[derive(Clone, Copy, Debug)]
 pub struct RouteTokens<TCount = NonZeroU32> {
-    pub router_logits: CudaDeviceRegion,
+    pub router_logits: TokenRowColumns,
     pub routing: ExpertRouting,
     pub token_count: TCount,
     pub token_experts: CudaDeviceRegion,
@@ -58,35 +59,37 @@ impl RouteTokens {
             experts_per_token.get(),
         ];
 
-        routing.validate().and_then(|()| {
-            [
-                BufferRequirement {
-                    argument: KernelBufferArgument::RouteTokensRouterLogits,
-                    allocation: router_logits,
-                    required_byte_count: checked_region_byte_count(
-                        &[token_count, expert_count],
-                        size_of::<f32>(),
-                    ),
-                },
-                BufferRequirement {
-                    argument: KernelBufferArgument::RouteTokensTokenExperts,
-                    allocation: token_experts,
-                    required_byte_count: checked_region_byte_count(
-                        &[token_count, experts_per_token],
-                        size_of::<u32>(),
-                    ),
-                },
-                BufferRequirement {
-                    argument: KernelBufferArgument::RouteTokensTokenExpertRoutingWeights,
-                    allocation: token_expert_routing_weights,
-                    required_byte_count: checked_region_byte_count(
-                        &[token_count, experts_per_token],
-                        size_of::<f32>(),
-                    ),
-                },
-            ]
-            .into_iter()
-            .try_for_each(BufferRequirement::ensure_satisfied)
-        })
+        routing
+            .validate()
+            .and_then(|()| {
+                router_logits.ensure_holds(
+                    KernelBufferArgument::RouteTokensRouterLogits,
+                    self.token_count,
+                    u64::from(expert_count),
+                    size_of::<f32>(),
+                )
+            })
+            .and_then(|()| {
+                [
+                    BufferRequirement {
+                        argument: KernelBufferArgument::RouteTokensTokenExperts,
+                        allocation: token_experts,
+                        required_byte_count: checked_region_byte_count(
+                            &[token_count, experts_per_token],
+                            size_of::<u32>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::RouteTokensTokenExpertRoutingWeights,
+                        allocation: token_expert_routing_weights,
+                        required_byte_count: checked_region_byte_count(
+                            &[token_count, experts_per_token],
+                            size_of::<f32>(),
+                        ),
+                    },
+                ]
+                .into_iter()
+                .try_for_each(BufferRequirement::ensure_satisfied)
+            })
     }
 }

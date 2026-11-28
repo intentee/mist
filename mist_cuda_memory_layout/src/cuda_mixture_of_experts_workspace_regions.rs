@@ -2,7 +2,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CudaMixtureOfExpertsWorkspaceRegions {
-    pub router_logits: CudaDeviceRegion,
+    pub router_and_shared_expert_gate_logits: CudaDeviceRegion,
     pub token_experts: CudaDeviceRegion,
     pub token_expert_routing_weights: CudaDeviceRegion,
     pub grouped_row_token_indices: CudaDeviceRegion,
@@ -17,5 +17,4 @@ pub struct CudaMixtureOfExpertsWorkspaceRegions {
     pub expert_swiglu_outputs: CudaDeviceRegion,
     pub expert_outputs: CudaDeviceRegion,
     pub shared_expert_outputs: CudaDeviceRegion,
-    pub shared_expert_gate_logits: CudaDeviceRegion,
 }

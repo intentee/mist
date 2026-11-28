@@ -69,6 +69,7 @@ impl L2NormalizeHeads {
                     KernelBufferArgument::L2NormalizeHeadsInputRows,
                     token_count,
                     u64::from(head_count).saturating_mul(u64::from(head_column_count)),
+                    size_of::<u16>(),
                 )
             })
             .and_then(|()| {

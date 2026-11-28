@@ -240,6 +240,7 @@ impl GatedDeltaRuleHeads {
                 KernelBufferArgument::GatedDeltaRuleHeadsValues,
                 self.token_inputs.token_count,
                 u64::from(value_head_count).saturating_mul(u64::from(value_dimension)),
+                size_of::<u16>(),
             )
             .and_then(|()| {
                 [

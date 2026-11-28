@@ -20,6 +20,7 @@ impl TokenRowColumns {
         argument: KernelBufferArgument,
         token_count: NonZeroU32,
         column_count: u64,
+        element_byte_count: usize,
     ) -> Result<(), CudaKernelsError> {
         let Self {
             rows,
@@ -41,7 +42,7 @@ impl TokenRowColumns {
                     allocation: rows,
                     required_byte_count: checked_region_byte_count(
                         &[token_count.get(), row_column_count.get()],
-                        size_of::<u16>(),
+                        element_byte_count,
                     ),
                 }
                 .ensure_satisfied()

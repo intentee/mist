@@ -114,6 +114,10 @@ struct FirstInputColumn {
     std::uint32_t value;
 };
 
+struct FirstRouterLogitColumn {
+    std::uint32_t value;
+};
+
 struct FirstValueColumn {
     std::uint32_t value;
 };
@@ -220,6 +224,10 @@ struct RotatedPairCount {
     std::uint32_t value;
 };
 
+struct RouterLogitTokenRowColumnCount {
+    std::uint32_t value;
+};
+
 template <typename Element>
 struct RouterLogits {
     Element* elements;
@@ -242,6 +250,14 @@ struct SequenceTokenCounts {
 template <typename Element>
 struct SequenceTokenStarts {
     Element* elements;
+};
+
+struct SharedExpertGateLogitColumn {
+    std::uint32_t value;
+};
+
+struct SharedExpertGateLogitTokenRowColumnCount {
+    std::uint32_t value;
 };
 
 template <typename Element>

@@ -7,6 +7,7 @@ use crate::buffer_requirement::BufferRequirement;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::token_row_columns::TokenRowColumns;
 
 #[derive(Clone, Copy, Debug)]
 pub struct CombineExpertOutputs<TCount = NonZeroU32> {
@@ -14,7 +15,7 @@ pub struct CombineExpertOutputs<TCount = NonZeroU32> {
     pub assignment_grouped_row_indices: CudaDeviceRegion,
     pub expert_output_rows: CudaDeviceRegion,
     pub shared_expert_output_rows: CudaDeviceRegion,
-    pub shared_expert_gate_logits: CudaDeviceRegion,
+    pub shared_expert_gate_logits: TokenRowColumns,
     pub experts_per_token: NonZeroU32,
     pub column_count: NonZeroU32,
     pub token_count: TCount,
@@ -69,54 +70,60 @@ impl CombineExpertOutputs {
             token_count.get(),
         ];
 
-        [
-            BufferRequirement {
-                argument: KernelBufferArgument::CombineExpertOutputsTokenExpertRoutingWeights,
-                allocation: token_expert_routing_weights,
-                required_byte_count: checked_region_byte_count(
-                    &[token_count, experts_per_token],
-                    size_of::<f32>(),
-                ),
-            },
-            BufferRequirement {
-                argument: KernelBufferArgument::CombineExpertOutputsAssignmentGroupedRowIndices,
-                allocation: assignment_grouped_row_indices,
-                required_byte_count: checked_region_byte_count(
-                    &[token_count, experts_per_token],
-                    size_of::<u32>(),
-                ),
-            },
-            BufferRequirement {
-                argument: KernelBufferArgument::CombineExpertOutputsExpertOutputRows,
-                allocation: expert_output_rows,
-                required_byte_count: checked_region_byte_count(
-                    &[token_count, experts_per_token, column_count],
-                    size_of::<u16>(),
-                ),
-            },
-            BufferRequirement {
-                argument: KernelBufferArgument::CombineExpertOutputsSharedExpertOutputRows,
-                allocation: shared_expert_output_rows,
-                required_byte_count: checked_region_byte_count(
-                    &[token_count, column_count],
-                    size_of::<u16>(),
-                ),
-            },
-            BufferRequirement {
-                argument: KernelBufferArgument::CombineExpertOutputsSharedExpertGateLogits,
-                allocation: shared_expert_gate_logits,
-                required_byte_count: checked_region_byte_count(&[token_count], size_of::<f32>()),
-            },
-            BufferRequirement {
-                argument: KernelBufferArgument::CombineExpertOutputsOutputRows,
-                allocation: output_rows,
-                required_byte_count: checked_region_byte_count(
-                    &[token_count, column_count],
-                    size_of::<u16>(),
-                ),
-            },
-        ]
-        .into_iter()
-        .try_for_each(BufferRequirement::ensure_satisfied)
+        shared_expert_gate_logits
+            .ensure_holds(
+                KernelBufferArgument::CombineExpertOutputsSharedExpertGateLogits,
+                self.token_count,
+                1,
+                size_of::<f32>(),
+            )
+            .and_then(|()| {
+                [
+                    BufferRequirement {
+                        argument:
+                            KernelBufferArgument::CombineExpertOutputsTokenExpertRoutingWeights,
+                        allocation: token_expert_routing_weights,
+                        required_byte_count: checked_region_byte_count(
+                            &[token_count, experts_per_token],
+                            size_of::<f32>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument:
+                            KernelBufferArgument::CombineExpertOutputsAssignmentGroupedRowIndices,
+                        allocation: assignment_grouped_row_indices,
+                        required_byte_count: checked_region_byte_count(
+                            &[token_count, experts_per_token],
+                            size_of::<u32>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::CombineExpertOutputsExpertOutputRows,
+                        allocation: expert_output_rows,
+                        required_byte_count: checked_region_byte_count(
+                            &[token_count, experts_per_token, column_count],
+                            size_of::<u16>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::CombineExpertOutputsSharedExpertOutputRows,
+                        allocation: shared_expert_output_rows,
+                        required_byte_count: checked_region_byte_count(
+                            &[token_count, column_count],
+                            size_of::<u16>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::CombineExpertOutputsOutputRows,
+                        allocation: output_rows,
+                        required_byte_count: checked_region_byte_count(
+                            &[token_count, column_count],
+                            size_of::<u16>(),
+                        ),
+                    },
+                ]
+                .into_iter()
+                .try_for_each(BufferRequirement::ensure_satisfied)
+            })
     }
 }

@@ -78,6 +78,8 @@ __device__ ExpertCandidate best_unselected_expert(
 
 extern "C" __global__ void __launch_bounds__(mist::threads_per_warp) route_tokens(
     const mist::RouterLogits<const float> router_logits,
+    const mist::RouterLogitTokenRowColumnCount router_logit_token_row_column_count,
+    const mist::FirstRouterLogitColumn first_router_logit_column,
     const mist::ExpertCount expert_count,
     const mist::ExpertsPerToken experts_per_token,
     const mist::TokenCount token_count,
@@ -95,7 +97,9 @@ extern "C" __global__ void __launch_bounds__(mist::threads_per_warp) route_token
         return;
     }
 
-    const float* const token_logits = router_logits.elements + (static_cast<std::uint64_t>(token) * expert_count.value);
+    const float* const token_logits = router_logits.elements +
+                                      (static_cast<std::uint64_t>(token) * router_logit_token_row_column_count.value) +
+                                      first_router_logit_column.value;
     LaneRouterLogits lane_logits;
 
     load_lane_router_logits(token_logits, expert_count, lane_logits);

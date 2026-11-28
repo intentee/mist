@@ -1,0 +1,1 @@
+pub const UNREAD_LOGIT_COLUMN_VALUE: f32 = 1_000.0;

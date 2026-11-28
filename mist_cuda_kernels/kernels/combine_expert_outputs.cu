@@ -12,6 +12,8 @@ extern "C" __global__ void combine_expert_outputs(
     const mist::ExpertOutputRows<const __nv_bfloat16> expert_output_rows,
     const mist::SharedExpertOutputRows<const __nv_bfloat16> shared_expert_output_rows,
     const mist::SharedExpertGateLogits<const float> shared_expert_gate_logits,
+    const mist::SharedExpertGateLogitTokenRowColumnCount shared_expert_gate_logit_token_row_column_count,
+    const mist::SharedExpertGateLogitColumn shared_expert_gate_logit_column,
     const mist::ExpertsPerToken experts_per_token,
     const mist::ColumnCount column_count,
     const mist::TokenCount token_count,
@@ -25,7 +27,10 @@ extern "C" __global__ void combine_expert_outputs(
         return;
     }
 
-    const float shared_expert_weight = mist::sigmoid(shared_expert_gate_logits.elements[token]);
+    const float shared_expert_weight = mist::sigmoid(
+        shared_expert_gate_logits.elements
+            [(static_cast<std::uint64_t>(token) * shared_expert_gate_logit_token_row_column_count.value) +
+             shared_expert_gate_logit_column.value]);
     const std::uint64_t first_assignment = static_cast<std::uint64_t>(token) * experts_per_token.value;
     const std::uint64_t token_row = static_cast<std::uint64_t>(token) * column_count.value;
 
