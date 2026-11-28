@@ -86,7 +86,7 @@ impl KernelCubins {
             .map(|kernel_name| NvccCubinCompilation {
                 source_path: PathBuf::from("kernels").join(format!("{kernel_name}.cu")),
                 cubin_path: self.out_dir.join(format!("{kernel_name}.cubin")),
-                gpu_architecture: CudaGpuArchitecture::Sm120,
+                gpu_architecture: CudaGpuArchitecture::Sm120a,
                 cuda_toolkit,
                 cpp_standard: CudaCppStandard::Cpp17,
                 pre_include_header_path: PathBuf::from("kernels").join("pinned_toolchain.cuh"),
