@@ -20,7 +20,7 @@ fn causal_convolve_channels_match_the_reference_within_their_rounding_bound() {
     let kernel_size: u32 = 4;
     let case = ConvolutionCase {
         inputs: spread(768, 7919),
-        channel_kernels: spread(384, 104_729).into_iter().map(f64::from).collect(),
+        channel_kernels: spread(384, 104_729),
         sequences: vec![
             DeltaRuleCaseSequence {
                 token_start: 0,

@@ -114,7 +114,7 @@ impl CausalConvolveChannels {
                         allocation: channel_kernels,
                         required_byte_count: checked_region_byte_count(
                             &[channel_count, kernel_size],
-                            size_of::<f64>(),
+                            size_of::<f32>(),
                         ),
                     },
                     BufferRequirement {

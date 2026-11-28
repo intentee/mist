@@ -39,7 +39,7 @@ fn clef_flash_cuda_plan_holds_the_most_batch_rows_beside_a_full_context_sequence
         planned_backend.capacity_plan,
         CapacityPlan {
             bytes_per_kv_page: 2_097_152,
-            kv_page_count: 276,
+            kv_page_count: 278,
             state_slot_count: 248,
             max_kv_pages_per_sequence: 256,
             kv_pages_per_state_snapshot: 26,

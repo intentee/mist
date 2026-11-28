@@ -35,7 +35,7 @@ fn delta_net_convolution_weights_upload_every_channel_in_checkpoint_order() {
                 first_row: 0,
                 row_count: 16,
             }],
-            device_format: DeviceWeightFormat::F64,
+            device_format: DeviceWeightFormat::F32,
         }]
     );
 }

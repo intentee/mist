@@ -7,6 +7,7 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::state_slot_sequences::StateSlotSequences;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
+use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_reference_transformer::convolution_history::ConvolutionHistory;
 use mist_reference_transformer::depthwise_causal_convolution::DepthwiseCausalConvolution;
 use mist_reference_transformer::silu::silu;
@@ -19,7 +20,7 @@ use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConvolutionCase {
     pub inputs: Vec<f32>,
-    pub channel_kernels: Vec<f64>,
+    pub channel_kernels: Vec<f32>,
     pub sequences: Vec<DeltaRuleCaseSequence>,
     pub token_count: NonZeroU32,
     pub state_slot_count: NonZeroU32,
@@ -49,13 +50,8 @@ impl ConvolutionCase {
             .and_then(NonZeroU32::new)
             .ok_or(CudaKernelsTestsError::ElementCountNotNonZeroU32)?;
         let inputs = case_device_memory.uploaded(&input_bytes)?;
-        let channel_kernels = case_device_memory.uploaded(
-            &self
-                .channel_kernels
-                .iter()
-                .flat_map(|weight| weight.to_le_bytes())
-                .collect::<Vec<u8>>(),
-        )?;
+        let channel_kernels =
+            case_device_memory.uploaded(&F32Dtype.encode_from_f32(&self.channel_kernels))?;
         let token_starts = case_device_memory.uploaded(&sequence_field(
             |&DeltaRuleCaseSequence { token_start, .. }| token_start,
         ))?;
@@ -100,13 +96,19 @@ impl ConvolutionCase {
         let kernel_size = usize::try_from(self.kernel_size.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
         let inputs = Bf16Rounding::rounded_values(&self.inputs)?;
-        let convolution =
-            DepthwiseCausalConvolution::from_channel_kernels(&self.channel_kernels, kernel_size);
+        let convolution = DepthwiseCausalConvolution::from_channel_kernels(
+            &self
+                .channel_kernels
+                .iter()
+                .map(|&weight| f64::from(weight))
+                .collect::<Vec<f64>>(),
+            kernel_size,
+        );
         let absolute_convolution = DepthwiseCausalConvolution::from_channel_kernels(
             &self
                 .channel_kernels
                 .iter()
-                .map(|weight| weight.abs())
+                .map(|weight| f64::from(weight.abs()))
                 .collect::<Vec<f64>>(),
             kernel_size,
         );

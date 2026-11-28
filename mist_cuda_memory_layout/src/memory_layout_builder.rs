@@ -714,7 +714,7 @@ impl MemoryLayoutBuilder {
                 first_row: 0,
                 row_count: query_key_value_width.get(),
             }],
-            DeviceWeightFormat::F64,
+            DeviceWeightFormat::F32,
         );
         let per_value_head = |builder: &mut Self, tensor_name: &str| {
             builder.tensor_rows(

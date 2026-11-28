@@ -8,7 +8,7 @@
 
 extern "C" __global__ void causal_convolve_channels(
     const __nv_bfloat16* const inputs,
-    const double* const channel_kernels,
+    const float* const channel_kernels,
     const mist::SequenceTokenStarts<const std::uint32_t> sequence_token_starts,
     const mist::SequenceTokenCounts<const std::uint32_t> sequence_token_counts,
     const mist::SequenceStateSlots<const std::uint32_t> sequence_state_slots,
@@ -56,10 +56,7 @@ extern "C" __global__ void causal_convolve_channels(
                                  channel])
                     : state[(static_cast<std::uint64_t>(history_length + relative) * channel_count.value) + channel];
 
-            sum = __fmaf_rn(
-                __double2float_rn(channel_kernels[(static_cast<std::uint64_t>(channel) * kernel_size.value) + tap]),
-                input,
-                sum);
+            sum = __fmaf_rn(channel_kernels[(static_cast<std::uint64_t>(channel) * kernel_size.value) + tap], input, sum);
         }
 
         outputs[((static_cast<std::uint64_t>(first_token) + offset) * channel_count.value) + channel] =

@@ -8,12 +8,12 @@ use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_variant::model_variant::ModelVariant;
-use mist_model_variant_qwen3_6_35b_a3b::qwen3_6_35b_a3b::Qwen3_6_35bA3b;
+use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 
 #[test]
-fn qwen3_6_35b_a3b_cuda_plan_holds_26_state_slots_and_4112_kv_pages() {
-    let variant = Qwen3_6_35bA3b::default();
+fn qwen3_5_0_8b_cuda_plan_holds_256_state_slots_and_29142_kv_pages() {
+    let variant = Qwen3_5_0_8b::default();
     let decoder_layout = variant.architecture.checked_decoder_layout().unwrap();
     let planned_backend = PlannedCudaBackend::with_most_fitting_batch_rows(
         ReservedCudaBackend::reserve(
@@ -36,11 +36,11 @@ fn qwen3_6_35b_a3b_cuda_plan_holds_26_state_slots_and_4112_kv_pages() {
     assert_eq!(
         planned_backend.capacity_plan,
         CapacityPlan {
-            bytes_per_kv_page: 1_310_720,
-            kv_page_count: 4_112,
-            state_slot_count: 26,
+            bytes_per_kv_page: 786_432,
+            kv_page_count: 29_142,
+            state_slot_count: 256,
             max_kv_pages_per_sequence: 4096,
-            kv_pages_per_state_snapshot: 51,
+            kv_pages_per_state_snapshot: 26,
         }
     );
 }

@@ -13,9 +13,9 @@ fn causal_convolve_channels_output_is_identical_when_a_sequence_is_split_across_
             f32::from(u16::try_from(index.wrapping_mul(7919) % 2001).unwrap()) / 1000.0 - 1.0
         })
         .collect();
-    let channel_kernels: Vec<f64> = (0_u32..384)
+    let channel_kernels: Vec<f32> = (0_u32..384)
         .map(|index| {
-            f64::from(u16::try_from(index.wrapping_mul(104_729) % 2001).unwrap()) / 1000.0 - 1.0
+            f32::from(u16::try_from(index.wrapping_mul(104_729) % 2001).unwrap()) / 1000.0 - 1.0
         })
         .collect();
     let case_of = |first_token: usize, token_count: u32| ConvolutionCase {
