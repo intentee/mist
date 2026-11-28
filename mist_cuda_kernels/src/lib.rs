@@ -51,6 +51,12 @@ pub mod forward_pass_count_expression;
 #[cfg(feature = "cuda")]
 pub mod forward_pass_counts;
 #[cfg(feature = "cuda")]
+pub mod fp8_e4m3_linear_rows;
+#[cfg(feature = "cuda")]
+pub mod fp8_e4m3_token_rows;
+#[cfg(feature = "cuda")]
+pub mod fp8_e4m3_weight;
+#[cfg(feature = "cuda")]
 pub mod gated_delta_rule_heads;
 #[cfg(feature = "cuda")]
 pub mod gated_rms_norm_rows;
@@ -110,6 +116,8 @@ pub mod projection_output_segment;
 pub(crate) mod projection_output_segments_parameter;
 #[cfg(feature = "cuda")]
 mod projection_tile;
+#[cfg(feature = "cuda")]
+pub mod quantize_fp8_e4m3_token_rows;
 #[cfg(feature = "cuda")]
 pub mod readout_gather_count_expression;
 #[cfg(feature = "cuda")]

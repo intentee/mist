@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::slice;
 
+use mist_decoder_layout::fp8_projection_weights::Fp8ProjectionWeights;
 use mist_decoder_layout::low_rank_adaptation::LowRankAdaptation;
 use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
@@ -113,15 +114,22 @@ impl ReferenceTensorValues {
         let global_scale_name = nvfp4_weights.global_scale_tensor_name();
         let global_scale = self
             .take_tensor_bytes(global_scale_name.clone())
-            .and_then(|ReferenceTensorBytes { bytes, .. }| {
-                <[u8; 4]>::try_from(bytes).map_err(|bytes| {
-                    ReferenceTransformerError::GlobalScaleNotSingleF32 {
+            .and_then(|ReferenceTensorBytes { dtype, bytes }| {
+                let not_decodable = ReferenceTransformerError::TensorBytesNotDecodable {
+                    name: global_scale_name.clone(),
+                };
+
+                dtype.decode_to_f32(&bytes).ok_or(not_decodable)
+            })
+            .and_then(|values| {
+                <[f32; 1]>::try_from(values).map_err(|values| {
+                    ReferenceTransformerError::GlobalScaleNotOneValue {
                         name: global_scale_name.clone(),
-                        byte_count: bytes.len(),
+                        value_count: values.len(),
                     }
                 })
             })
-            .map(f32::from_le_bytes)?;
+            .map(|[global_scale]| global_scale)?;
 
         Nvfp4Rows {
             packed_rows: packed_rows.bytes,
@@ -152,6 +160,13 @@ impl ReferenceTensorValues {
         }: &ProjectionLayout,
     ) -> Result<DenseMatrix, ReferenceTransformerError> {
         reference_dimension(*input_width).and_then(|column_count| match weights {
+            ProjectionWeights::Fp8E4m3PerOutputChannel(Fp8ProjectionWeights { module_name }) => {
+                Err(
+                    ReferenceTransformerError::Fp8ActivationQuantizationNotEmulated {
+                        module_name: module_name.clone(),
+                    },
+                )
+            }
             ProjectionWeights::Nvfp4(nvfp4_weights) => {
                 self.take_nvfp4_matrix(nvfp4_weights, column_count)
             }

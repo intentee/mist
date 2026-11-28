@@ -49,6 +49,8 @@ mod planned_sequence;
 #[cfg(feature = "cuda")]
 mod planned_sequence_pages;
 #[cfg(feature = "cuda")]
+mod projection_input;
+#[cfg(feature = "cuda")]
 mod projection_output;
 #[cfg(feature = "cuda")]
 mod readout_key;

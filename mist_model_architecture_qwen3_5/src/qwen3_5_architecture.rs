@@ -291,6 +291,10 @@ impl Qwen3_5Architecture {
     ) -> GatedDeltaNetLayout {
         let tensor_name =
             |tensor| self.layer_tensor_name(Qwen3_5LayerStack::LanguageModel, layer_index, tensor);
+        let decay_and_beta_format = self
+            .checkpoint_weight_dtypes
+            .projection_formats
+            .linear_attention_decay_and_beta;
         let format = self
             .checkpoint_weight_dtypes
             .projection_formats
@@ -308,12 +312,12 @@ impl Qwen3_5Architecture {
                 output_gate,
             ),
             beta_projection: projection_layout(
-                format,
+                decay_and_beta_format,
                 Qwen3_5LayerTensor::LinearAttnInProjB,
                 per_value_head,
             ),
             decay_projection: projection_layout(
-                format,
+                decay_and_beta_format,
                 Qwen3_5LayerTensor::LinearAttnInProjA,
                 per_value_head,
             ),
@@ -561,11 +565,8 @@ impl Qwen3_5Architecture {
     ) -> Option<Qwen3_5SchemaEntries> {
         let hidden = self.hidden_size;
         let linear = self.linear_attention;
-        let format = self
-            .checkpoint_weight_dtypes
-            .projection_formats
-            .linear_attention;
-        let projection_entries = |tensor, output_width, input_width| {
+        let formats = self.checkpoint_weight_dtypes.projection_formats;
+        let projection_entries = |tensor, format, output_width, input_width| {
             self.layer_projection_entries(
                 stack,
                 layer_index,
@@ -589,15 +590,27 @@ impl Qwen3_5Architecture {
             .zip(linear.checked_value_width())
             .and_then(|(channels, value_width)| {
                 [
-                    projection_entries(Qwen3_5LayerTensor::LinearAttnInProjQkv, channels, hidden),
-                    projection_entries(Qwen3_5LayerTensor::LinearAttnInProjZ, value_width, hidden),
+                    projection_entries(
+                        Qwen3_5LayerTensor::LinearAttnInProjQkv,
+                        formats.linear_attention,
+                        channels,
+                        hidden,
+                    ),
+                    projection_entries(
+                        Qwen3_5LayerTensor::LinearAttnInProjZ,
+                        formats.linear_attention,
+                        value_width,
+                        hidden,
+                    ),
                     projection_entries(
                         Qwen3_5LayerTensor::LinearAttnInProjB,
+                        formats.linear_attention_decay_and_beta,
                         linear.value_heads,
                         hidden,
                     ),
                     projection_entries(
                         Qwen3_5LayerTensor::LinearAttnInProjA,
+                        formats.linear_attention_decay_and_beta,
                         linear.value_heads,
                         hidden,
                     ),
@@ -617,7 +630,12 @@ impl Qwen3_5Architecture {
                         Qwen3_5LayerParameter::LinearAttnNorm,
                         vec![linear.value_head_dimension],
                     ),
-                    projection_entries(Qwen3_5LayerTensor::LinearAttnOutProj, hidden, value_width),
+                    projection_entries(
+                        Qwen3_5LayerTensor::LinearAttnOutProj,
+                        formats.linear_attention,
+                        hidden,
+                        value_width,
+                    ),
                 ]
                 .into_iter()
                 .collect::<Option<Vec<Qwen3_5SchemaEntries>>>()

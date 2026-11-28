@@ -18,8 +18,12 @@ pub enum ReferenceTransformerError {
     SyntheticShardNotGenerated(#[source] SyntheticSafetensorsShardError),
     #[error("the synthetic shard cannot be written")]
     SyntheticShardNotWritten(#[source] WrittenShardError),
-    #[error("the NVFP4 global scale {name} holds {byte_count} bytes instead of one F32")]
-    GlobalScaleNotSingleF32 { name: String, byte_count: usize },
+    #[error(
+        "the projection {module_name} quantizes its activations to FP8 E4M3 per token, which the reference transformer does not emulate"
+    )]
+    Fp8ActivationQuantizationNotEmulated { module_name: String },
+    #[error("the NVFP4 global scale {name} holds {value_count} values instead of one")]
+    GlobalScaleNotOneValue { name: String, value_count: usize },
     #[error("the NVFP4 weight of {module_name} cannot be decompressed")]
     Nvfp4WeightNotDecompressed { module_name: String },
     #[error("the bytes of the tensor {name} are not whole values of its dtype")]

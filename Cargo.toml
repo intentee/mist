@@ -50,6 +50,7 @@ members = [
   "mist_engine_thread",
   "mist_engine_thread_tests",
   "mist_error_chain_message",
+  "mist_fp8_e4m3_token_quantization",
   "mist_generation_gateway",
   "mist_generation_gateway_tests",
   "mist_highest_vocabulary_logit_row",
@@ -87,6 +88,7 @@ members = [
   "mist_model_variant_qwen3_5_0_8b",
   "mist_model_variant_qwen3_5_0_8b_tests",
   "mist_model_variant_qwen3_6_35b_a3b",
+  "mist_model_variant_qwen3_8_27b",
   "mist_nvfp4_reference",
   "mist_nvfp4_row_bytes",
   "mist_output_validator_json_schema",
@@ -194,6 +196,7 @@ mist_engine_client = { path = "mist_engine_client" }
 mist_engine_thread = { path = "mist_engine_thread" }
 mist_engine_thread_tests = { path = "mist_engine_thread_tests" }
 mist_error_chain_message = { path = "mist_error_chain_message" }
+mist_fp8_e4m3_token_quantization = { path = "mist_fp8_e4m3_token_quantization" }
 mist_generation_gateway = { path = "mist_generation_gateway" }
 mist_generation_gateway_tests = { path = "mist_generation_gateway_tests" }
 mist_highest_vocabulary_logit_row = { path = "mist_highest_vocabulary_logit_row" }
@@ -228,6 +231,7 @@ mist_model_variant_decision2_kai_0_6b = { path = "mist_model_variant_decision2_k
 mist_model_variant_kev_0_8b = { path = "mist_model_variant_kev_0_8b" }
 mist_model_variant_qwen3_5_0_8b = { path = "mist_model_variant_qwen3_5_0_8b" }
 mist_model_variant_qwen3_6_35b_a3b = { path = "mist_model_variant_qwen3_6_35b_a3b" }
+mist_model_variant_qwen3_8_27b = { path = "mist_model_variant_qwen3_8_27b" }
 mist_model_variant_qwen3_5_0_8b_tests = { path = "mist_model_variant_qwen3_5_0_8b_tests" }
 mist_nvfp4_reference = { path = "mist_nvfp4_reference" }
 mist_nvfp4_row_bytes = { path = "mist_nvfp4_row_bytes" }

@@ -263,27 +263,37 @@ impl FixedLaunchShape {
         rows_kernel: CudaKernel,
         row_tiles_kernel: CudaKernel,
     ) -> PlannedKernelLaunch {
-        let row_count = row_count.get();
-
         match self.row_tiling {
             RowTiling::Available { column_block_count }
-                if row_count.saturating_mul(column_block_count)
+                if row_count.get().saturating_mul(column_block_count)
                     > PROJECTION_ROWS_KERNEL_MAX_ROWS_TIMES_ROW_TILE_COLUMN_BLOCKS =>
             {
                 PlannedKernelLaunch {
                     kernel: row_tiles_kernel,
                     shape: LaunchShape {
-                        block_count_x: row_count.div_ceil(PROJECTION_TILE.rows),
+                        block_count_x: row_count.get().div_ceil(PROJECTION_TILE.rows),
                         block_count_y: column_block_count,
                         threads_per_block: PROJECTION_TILE.warps.saturating_mul(THREADS_PER_WARP),
                     },
                 }
             }
-            RowTiling::Available { .. } | RowTiling::Unavailable => self.planned_launch(
-                rows_kernel,
-                row_count.div_ceil(PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP),
-            ),
+            RowTiling::Available { .. } | RowTiling::Unavailable => {
+                self.planned_projection_rows_launch(row_count, rows_kernel)
+            }
         }
+    }
+
+    pub(crate) const fn planned_projection_rows_launch(
+        self,
+        row_count: NonZeroU32,
+        rows_kernel: CudaKernel,
+    ) -> PlannedKernelLaunch {
+        self.planned_launch(
+            rows_kernel,
+            row_count
+                .get()
+                .div_ceil(PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP),
+        )
     }
 
     const fn capped_threads(count: c_uint) -> c_uint {

@@ -76,6 +76,7 @@ impl Default for Qwen3_6_35bA3b {
                             Nvfp4GlobalScaleForm::F32OneElement,
                         ),
                         linear_attention: ProjectionFormat::Unquantized,
+                        linear_attention_decay_and_beta: ProjectionFormat::Unquantized,
                     },
                     norms: &Bf16Dtype,
                     convolution: &Bf16Dtype,

@@ -31,6 +31,7 @@ pub fn tiny_nvfp4_qwen3_5_architecture() -> Qwen3_5Architecture {
             projection_formats: Qwen3_5ProjectionFormats {
                 full_attention: ProjectionFormat::Nvfp4(Nvfp4GlobalScaleForm::F32OneElement),
                 linear_attention: ProjectionFormat::Unquantized,
+                linear_attention_decay_and_beta: ProjectionFormat::Unquantized,
             },
             ..tiny.checkpoint_weight_dtypes
         },

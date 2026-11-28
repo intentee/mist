@@ -74,6 +74,7 @@ impl Default for Qwen3_5_0_8b {
                     projection_formats: Qwen3_5ProjectionFormats {
                         full_attention: ProjectionFormat::Unquantized,
                         linear_attention: ProjectionFormat::Unquantized,
+                        linear_attention_decay_and_beta: ProjectionFormat::Unquantized,
                     },
                     norms: &Bf16Dtype,
                     convolution: &Bf16Dtype,

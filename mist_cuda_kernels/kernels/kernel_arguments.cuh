@@ -217,6 +217,21 @@ struct OutputColumnCount {
     std::uint32_t value;
 };
 
+template <typename Element>
+struct OutputChannelScales {
+    Element* elements;
+};
+
+template <typename Element>
+struct TokenScales {
+    Element* elements;
+};
+
+template <typename Element>
+struct WeightCodeRows {
+    Element* elements;
+};
+
 struct OutputColumnsPerGlobalScale {
     std::uint32_t value;
 };

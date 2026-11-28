@@ -10,6 +10,8 @@ use mist_cuda_build::cuda_gpu_architecture::CudaGpuArchitecture;
 use mist_cuda_build::cuda_toolkit::CudaToolkit;
 use mist_cuda_build::macro_definition::MacroDefinition;
 use mist_cuda_build::nvcc_cubin_compilation::NvccCubinCompilation;
+use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
+use mist_fp8_e4m3_token_quantization::fp8_e4m3_token_row::Fp8E4m3TokenRow;
 
 use crate::kernel_build_script_error::KernelBuildScriptError;
 
@@ -27,7 +29,7 @@ const MAX_THREADS_PER_BLOCK: u32 = 1_024;
 const MAX_EXPERT_COUNT: u32 = 1_024;
 const MAX_EXPERTS_PER_TOKEN: u32 = 32;
 
-const KERNEL_NAMES: [&str; 35] = [
+const KERNEL_NAMES: [&str; 37] = [
     "add_rms_norm_rows",
     "attend_heads",
     "combine_expert_outputs",
@@ -37,6 +39,7 @@ const KERNEL_NAMES: [&str; 35] = [
     "f32_layer_norm_rows",
     "f32_weight_logit_row_tiles",
     "f32_weight_logit_rows",
+    "fp8_e4m3_linear_rows",
     "gated_delta_rule_heads",
     "gated_rms_norm_rows",
     "gather_embedding_rows",
@@ -55,6 +58,7 @@ const KERNEL_NAMES: [&str; 35] = [
     "nvfp4_expert_linear_rows",
     "nvfp4_linear_row_tiles",
     "nvfp4_linear_rows",
+    "quantize_fp8_e4m3_token_rows",
     "rms_norm_rows",
     "rotate_heads",
     "route_tokens",
@@ -179,6 +183,14 @@ impl KernelCubins {
 
     fn kernel_macro_definitions() -> Vec<MacroDefinition> {
         vec![
+            MacroDefinition {
+                name: "MIST_FP8_E4M3_MAX_FINITE_MAGNITUDE_BITS".to_owned(),
+                value: i64::from(F8E4m3Dtype::max_finite_magnitude().to_bits()),
+            },
+            MacroDefinition {
+                name: "MIST_FP8_E4M3_TOKEN_SCALE_FLOOR_BITS".to_owned(),
+                value: i64::from(Fp8E4m3TokenRow::scale_floor().to_bits()),
+            },
             MacroDefinition {
                 name: "MIST_DELTA_RULE_COLUMN_PART_ROWS".to_owned(),
                 value: i64::from(DELTA_RULE_COLUMN_PART_ROWS),

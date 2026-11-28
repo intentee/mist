@@ -20,6 +20,8 @@ cuda = [
   "dep:mist_dtype",
   "dep:mist_dtype_bf16",
   "dep:mist_dtype_f32",
+  "dep:mist_dtype_f8_e4m3",
+  "dep:mist_fp8_e4m3_token_quantization",
   "dep:mist_highest_vocabulary_logit_row",
   "dep:mist_nvfp4_reference",
   "dep:mist_reference_transformer",
@@ -41,6 +43,8 @@ mist_delta_rule_token_gate = { workspace = true, optional = true }
 mist_dtype = { workspace = true, optional = true }
 mist_dtype_bf16 = { workspace = true, optional = true }
 mist_dtype_f32 = { workspace = true, optional = true }
+mist_dtype_f8_e4m3 = { workspace = true, optional = true }
+mist_fp8_e4m3_token_quantization = { workspace = true, optional = true }
 mist_highest_vocabulary_logit_row = { workspace = true, optional = true }
 mist_nvfp4_reference = { workspace = true, optional = true }
 mist_reference_transformer = { workspace = true, optional = true }

@@ -10,6 +10,7 @@ use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
 use mist_decoder_layout::delta_rule_heads_layout::DeltaRuleHeadsLayout;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
+use mist_decoder_layout::fp8_projection_weights::Fp8ProjectionWeights;
 use mist_decoder_layout::full_attention_layout::FullAttentionLayout;
 use mist_decoder_layout::gated_delta_net_layout::GatedDeltaNetLayout;
 use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
@@ -18,6 +19,7 @@ use mist_decoder_layout::lm_head_layout::LmHeadLayout;
 use mist_decoder_layout::low_rank_adaptation::LowRankAdaptation;
 use mist_decoder_layout::mixture_of_experts_layout::MixtureOfExpertsLayout;
 use mist_decoder_layout::mlp_layout::MlpLayout;
+use mist_decoder_layout::nvfp4_global_scale_form::Nvfp4GlobalScaleForm;
 use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
 use mist_decoder_layout::nvfp4_swiglu_expert::Nvfp4SwigluExpert;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
@@ -57,6 +59,9 @@ use crate::cuda_delta_net_separate_input_projections::CudaDeltaNetSeparateInputP
 use crate::cuda_delta_net_weight_regions::CudaDeltaNetWeightRegions;
 use crate::cuda_delta_net_workspace_regions::CudaDeltaNetWorkspaceRegions;
 use crate::cuda_embedding_regions::CudaEmbeddingRegions;
+use crate::cuda_fp8_e4m3_input_regions::CudaFp8E4m3InputRegions;
+use crate::cuda_fp8_e4m3_projection_weights::CudaFp8E4m3ProjectionWeights;
+use crate::cuda_fp8_e4m3_rows::CudaFp8E4m3Rows;
 use crate::cuda_full_attention_regions::CudaFullAttentionRegions;
 use crate::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use crate::cuda_hidden_state_readout_regions::CudaHiddenStateReadoutRegions;
@@ -107,6 +112,7 @@ pub struct MemoryLayoutBuilder {
     tokens_per_kv_page: NonZeroU32,
     weight_uploads: Vec<WeightUpload>,
     widest_low_rank: u32,
+    widest_fp8_e4m3_input_width: u32,
     widest_intermediate_width: u32,
     widest_mixture_of_experts: MixtureOfExpertsWidths,
     bytes_per_kv_page: u64,
@@ -120,6 +126,7 @@ impl MemoryLayoutBuilder {
             tokens_per_kv_page,
             weight_uploads: Vec::new(),
             widest_low_rank: 0,
+            widest_fp8_e4m3_input_width: 0,
             widest_intermediate_width: 0,
             widest_mixture_of_experts: MixtureOfExpertsWidths {
                 routed_and_shared_expert_count: 0,
@@ -419,6 +426,18 @@ impl MemoryLayoutBuilder {
                 size_of::<f32>(),
                 FIXED_REGION_ALIGNMENT,
             ),
+            fp8_e4m3_inputs: CudaFp8E4m3InputRegions {
+                code_rows: self.fixed_cursor.region_of_elements(
+                    &[tokens, self.widest_fp8_e4m3_input_width],
+                    size_of::<u8>(),
+                    FIXED_REGION_ALIGNMENT,
+                ),
+                token_scales: self.fixed_cursor.region_of_elements(
+                    &[tokens, u32::from(self.widest_fp8_e4m3_input_width > 0)],
+                    size_of::<f32>(),
+                    FIXED_REGION_ALIGNMENT,
+                ),
+            },
             readout_rows: self.bf16_activations(tokens, width.get()),
         }
     }
@@ -1294,6 +1313,35 @@ impl MemoryLayoutBuilder {
         }
     }
 
+    fn fp8_e4m3_projection_pieces<const PIECE_COUNT: usize>(
+        &mut self,
+        fp8_weights: &Fp8ProjectionWeights,
+        input_width: NonZeroU32,
+        piece_row_ranges: [Vec<RowRange>; PIECE_COUNT],
+    ) -> CudaFp8E4m3ProjectionWeights<PIECE_COUNT> {
+        let weight_tensor_name = fp8_weights.weight_tensor_name();
+        let weight_scale_tensor_name = fp8_weights.weight_scale_tensor_name();
+
+        self.widest_fp8_e4m3_input_width = self.widest_fp8_e4m3_input_width.max(input_width.get());
+
+        CudaFp8E4m3ProjectionWeights {
+            pieces: piece_row_ranges.map(|row_ranges| CudaFp8E4m3Rows {
+                code_rows: self.tensor_rows(
+                    &weight_tensor_name,
+                    input_width,
+                    row_ranges.clone(),
+                    DeviceWeightFormat::StoredBytes,
+                ),
+                output_channel_scales: self.tensor_rows(
+                    &weight_scale_tensor_name,
+                    NonZeroU32::MIN,
+                    row_ranges,
+                    DeviceWeightFormat::F32,
+                ),
+            }),
+        }
+    }
+
     fn nvfp4_projection_pieces<const PIECE_COUNT: usize>(
         &mut self,
         nvfp4_weights: &Nvfp4ProjectionWeights,
@@ -1382,16 +1430,17 @@ impl MemoryLayoutBuilder {
 
         match weights {
             ProjectionWeights::Nvfp4(nvfp4_weights) => nvfp4_weights.clone(),
-            ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
-                tensor_name, ..
-            }) => {
+            ProjectionWeights::Fp8E4m3PerOutputChannel(_) | ProjectionWeights::Unquantized(_) => {
+                let projection_name = weights.checkpoint_name().to_owned();
+
                 self.fixed_cursor
                     .reject(CudaMemoryLayoutError::SharedExpertProjectionNotNvfp4 {
-                        projection_name: tensor_name.clone(),
+                        projection_name: projection_name.clone(),
                     });
 
                 Nvfp4ProjectionWeights {
-                    module_name: tensor_name.clone(),
+                    module_name: projection_name,
+                    global_scale_form: Nvfp4GlobalScaleForm::F32OneElement,
                 }
             }
         }
@@ -1416,6 +1465,13 @@ impl MemoryLayoutBuilder {
         piece_row_ranges: [Vec<RowRange>; PIECE_COUNT],
     ) -> CudaProjectionWeights<PIECE_COUNT> {
         match weights {
+            ProjectionWeights::Fp8E4m3PerOutputChannel(fp8_weights) => {
+                CudaProjectionWeights::Fp8E4m3(self.fp8_e4m3_projection_pieces(
+                    fp8_weights,
+                    *input_width,
+                    piece_row_ranges,
+                ))
+            }
             ProjectionWeights::Nvfp4(nvfp4_weights) => CudaProjectionWeights::Nvfp4(
                 self.nvfp4_projection_pieces(nvfp4_weights, *input_width, piece_row_ranges),
             ),

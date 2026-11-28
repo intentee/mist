@@ -16,6 +16,7 @@ use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_states::DeltaRuleStates;
 use crate::fixed_launch_shape::FixedLaunchShape;
+use crate::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use crate::gated_rms_norm_rows::GatedRmsNormRows;
 use crate::gather_embedding_rows::GatherEmbeddingRows;
@@ -28,9 +29,11 @@ use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
 use crate::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use crate::nvfp4_linear_rows::Nvfp4LinearRows;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
+use crate::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
 use crate::rms_norm_rows::RmsNormRows;
 use crate::rotate_heads::RotateHeads;
 use crate::route_tokens::RouteTokens;
+use crate::row_tiling::RowTiling;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
 use crate::slotted_sequences::SlottedSequences;
 use crate::split_output_linear_rows::SplitOutputLinearRows;
@@ -46,6 +49,7 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
     F32AffineRows(AffineRows<TCount>),
     F32LayerNormRows(LayerNormRows<TCount>),
     F32WeightLogitRows(LinearRows<TCount>),
+    Fp8E4m3LinearRows(Fp8E4m3LinearRows<TCount>),
     GatedDeltaRuleHeads(GatedDeltaRuleHeads<TCount>),
     GatedRmsNormRows(GatedRmsNormRows<TCount>),
     GatherEmbeddingRows(GatherEmbeddingRows<TCount>),
@@ -58,6 +62,7 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
     LowRankUpdatedLinearRows(LowRankUpdatedLinearRows<TCount>),
     Nvfp4ExpertLinearRows(Nvfp4ExpertLinearRows<TCount>),
     Nvfp4LinearRows(Nvfp4LinearRows<TCount>),
+    QuantizeFp8E4m3TokenRows(QuantizeFp8E4m3TokenRows<TCount>),
     RmsNormRows(RmsNormRows<TCount>),
     RotateHeads(RotateHeads<TCount>),
     SplitOutputLinearRows(SplitOutputLinearRows<TCount>),
@@ -90,6 +95,9 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             Self::F32WeightLogitRows(arguments) => {
                 KernelLaunch::F32WeightLogitRows(arguments.resolve(counts))
             }
+            Self::Fp8E4m3LinearRows(arguments) => {
+                KernelLaunch::Fp8E4m3LinearRows(arguments.resolve(counts))
+            }
             Self::GatedDeltaRuleHeads(arguments) => {
                 KernelLaunch::GatedDeltaRuleHeads(arguments.resolve(counts))
             }
@@ -121,6 +129,9 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             }
             Self::Nvfp4LinearRows(arguments) => {
                 KernelLaunch::Nvfp4LinearRows(arguments.resolve(counts))
+            }
+            Self::QuantizeFp8E4m3TokenRows(arguments) => {
+                KernelLaunch::QuantizeFp8E4m3TokenRows(arguments.resolve(counts))
             }
             Self::RmsNormRows(arguments) => KernelLaunch::RmsNormRows(arguments.resolve(counts)),
             Self::RotateHeads(arguments) => KernelLaunch::RotateHeads(arguments.resolve(counts)),
@@ -187,10 +198,15 @@ impl KernelLaunch {
             Self::Nvfp4LinearRows(arguments) => {
                 FixedLaunchShape::projection(arguments.output_column_count, arguments.row_tiling())
             }
+            Self::Fp8E4m3LinearRows(Fp8E4m3LinearRows {
+                output_column_count,
+                ..
+            }) => FixedLaunchShape::projection(*output_column_count, RowTiling::Unavailable),
             Self::AddRmsNormRows(AddRmsNormRows { column_count, .. })
             | Self::F32LayerNormRows(LayerNormRows { column_count, .. })
             | Self::GatedRmsNormRows(GatedRmsNormRows { column_count, .. })
             | Self::LayerNormRows(LayerNormRows { column_count, .. })
+            | Self::QuantizeFp8E4m3TokenRows(QuantizeFp8E4m3TokenRows { column_count, .. })
             | Self::RmsNormRows(RmsNormRows { column_count, .. }) => {
                 FixedLaunchShape::whole_warp_row(*column_count)
             }
@@ -280,6 +296,8 @@ impl KernelLaunch {
             Self::F32WeightLogitRows(projection) => {
                 projection.planned_launch(F32_WEIGHT_LOGIT_ROWS_KERNEL, fixed_shape)
             }
+            Self::Fp8E4m3LinearRows(Fp8E4m3LinearRows { row_count, .. }) => fixed_shape
+                .planned_projection_rows_launch(*row_count, CudaKernel::Fp8E4m3LinearRows),
             Self::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
                 sequences: SlottedSequences { sequence_count, .. },
                 ..
@@ -312,6 +330,9 @@ impl KernelLaunch {
             ),
             Self::Nvfp4LinearRows(Nvfp4LinearRows { row_count, .. }) => {
                 fixed_shape.planned_nvfp4_projection_launch(*row_count)
+            }
+            Self::QuantizeFp8E4m3TokenRows(QuantizeFp8E4m3TokenRows { row_count, .. }) => {
+                fixed_shape.planned_launch(CudaKernel::QuantizeFp8E4m3TokenRows, row_count.get())
             }
             Self::RmsNormRows(RmsNormRows { row_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::RmsNormRows, row_count.get())
@@ -351,6 +372,7 @@ impl KernelLaunch {
             Self::F32WeightLogitRows(arguments) => {
                 arguments.validate_f32_weight_logit_rows(fixed_shape)
             }
+            Self::Fp8E4m3LinearRows(arguments) => arguments.validate(fixed_shape),
             Self::GatedDeltaRuleHeads(arguments) => arguments.validate(),
             Self::GatedRmsNormRows(arguments) => arguments.validate(),
             Self::GatherEmbeddingRows(arguments) => arguments.validate_gather_embedding_rows(),
@@ -362,6 +384,7 @@ impl KernelLaunch {
             Self::LinearRows(arguments) => arguments.validate_linear_rows(fixed_shape),
             Self::LowRankUpdatedLinearRows(arguments) => arguments.validate(fixed_shape),
             Self::Nvfp4LinearRows(arguments) => arguments.validate(fixed_shape),
+            Self::QuantizeFp8E4m3TokenRows(arguments) => arguments.validate(),
             Self::RmsNormRows(arguments) => arguments.validate(),
             Self::RotateHeads(arguments) => arguments.validate(),
             Self::SplitOutputLinearRows(arguments) => arguments.validate(fixed_shape),

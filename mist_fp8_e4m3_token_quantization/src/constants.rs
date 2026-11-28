@@ -1,0 +1,1 @@
+pub const TOKEN_SCALE_FLOOR_DIVISOR: f32 = 512.0;

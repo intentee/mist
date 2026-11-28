@@ -7,6 +7,7 @@ use mist_dtype::safetensors_dtype::SafetensorsDtype;
 use crate::constants::IMPLICIT_LEADING_BIT;
 use crate::constants::MANTISSA_BITS;
 use crate::constants::MANTISSA_MASK;
+use crate::constants::MAX_FINITE_MAGNITUDE_CODE;
 use crate::constants::NAN_MAGNITUDE_CODE;
 use crate::constants::SIGN_BIT;
 use crate::constants::SIGNIFICAND_UNIT_AT_EXPONENT_ZERO;
@@ -15,6 +16,22 @@ use crate::constants::SIGNIFICAND_UNIT_AT_EXPONENT_ZERO;
 pub struct F8E4m3Dtype;
 
 impl F8E4m3Dtype {
+    #[must_use]
+    pub fn max_finite_magnitude() -> f32 {
+        Self::finite_magnitude(MAX_FINITE_MAGNITUDE_CODE)
+    }
+
+    #[must_use]
+    pub fn saturating_code_of(value: f32) -> u8 {
+        if value.is_nan() {
+            NAN_MAGNITUDE_CODE
+        } else if value.abs() > Self::max_finite_magnitude() {
+            Self::encoded(value.signum() * Self::max_finite_magnitude())
+        } else {
+            Self::encoded(value)
+        }
+    }
+
     fn decoded(byte: u8) -> f32 {
         let magnitude_bits = byte & NAN_MAGNITUDE_CODE;
         let magnitude = if magnitude_bits == NAN_MAGNITUDE_CODE {
@@ -156,6 +173,15 @@ mod tests {
                 -0.5
             ]),
             [0x38, 0x38, 0x3a, 0x7e, 0x7e, 0x7e, 0x7f, 0x7f, 0xb0]
+        );
+    }
+
+    #[test]
+    fn saturating_encoding_clamps_magnitudes_beyond_the_largest_and_gives_every_nan_the_canonical_code()
+     {
+        assert_eq!(
+            [470.0, -1.0e6, f32::INFINITY, 464.0, -f32::NAN].map(F8E4m3Dtype::saturating_code_of),
+            [0x7e, 0xfe, 0x7e, 0x7e, 0x7f]
         );
     }
 

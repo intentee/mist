@@ -2074,6 +2074,8 @@ dependencies = [
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_delta_rule_token_gate",
+ "mist_dtype_f8_e4m3",
+ "mist_fp8_e4m3_token_quantization",
  "mist_highest_vocabulary_logit_row",
  "mist_nvfp4_row_bytes",
  "serde_json",
@@ -2092,6 +2094,8 @@ dependencies = [
  "mist_dtype",
  "mist_dtype_bf16",
  "mist_dtype_f32",
+ "mist_dtype_f8_e4m3",
+ "mist_fp8_e4m3_token_quantization",
  "mist_highest_vocabulary_logit_row",
  "mist_nvfp4_reference",
  "mist_reference_transformer",
@@ -2564,6 +2568,14 @@ dependencies = [
 [[package]]
 name = "mist_error_chain_message"
 version = "0.1.0"
+
+[[package]]
+name = "mist_fp8_e4m3_token_quantization"
+version = "0.1.0"
+dependencies = [
+ "mist_dtype",
+ "mist_dtype_f8_e4m3",
+]
 
 [[package]]
 name = "mist_generation_gateway"
@@ -3103,6 +3115,21 @@ dependencies = [
  "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
  "mist_model_architecture_qwen3_5_moe",
+ "mist_model_variant",
+]
+
+[[package]]
+name = "mist_model_variant_qwen3_8_27b"
+version = "0.1.0"
+dependencies = [
+ "mist_chat_prompt_qwen3_5",
+ "mist_decoder_layout",
+ "mist_dense_float_dtype",
+ "mist_dtype_bf16",
+ "mist_dtype_f32",
+ "mist_huggingface_checkpoint_pin",
+ "mist_model_architecture",
+ "mist_model_architecture_qwen3_5",
  "mist_model_variant",
 ]
 

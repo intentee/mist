@@ -25,6 +25,9 @@ use crate::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use crate::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
 use crate::expert_routing::ExpertRouting;
 use crate::expert_tiles::ExpertTiles;
+use crate::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
+use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
+use crate::fp8_e4m3_weight::Fp8E4m3Weight;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use crate::gated_rms_norm_rows::GatedRmsNormRows;
 use crate::gather_embedding_rows::GatherEmbeddingRows;
@@ -46,6 +49,7 @@ use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::programmatic_stream_serialization_attribute::ProgrammaticStreamSerializationAttribute;
 use crate::projection_output_segment::ProjectionOutputSegment;
 use crate::projection_output_segments_parameter::ProjectionOutputSegmentsParameter;
+use crate::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
 use crate::recurrent_state_fragments::RecurrentStateFragments;
 use crate::rms_norm_rows::RmsNormRows;
 use crate::rotate_heads::RotateHeads;
@@ -185,6 +189,16 @@ impl CudaKernels {
 
     /// # Errors
     ///
+    /// Returns the [`CudaKernelsError`] of output columns past the grid limit, of a buffer too small for its code rows, token scales, weight code rows, output channel scales or output rows, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn fp8_e4m3_linear_rows(
+        &self,
+        fp8_e4m3_linear_rows: Fp8E4m3LinearRows,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(KernelLaunch::Fp8E4m3LinearRows(fp8_e4m3_linear_rows))
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`CudaKernelsError`] of a head shape the launch cannot take, of value heads that do not divide among the query-key heads, of a buffer too small for its tokens, heads, sequences or states, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a sequence's tokens or recurrent state fragments past their buffers.
     pub fn gated_delta_rule_heads(
         &self,
@@ -320,6 +334,18 @@ impl CudaKernels {
         nvfp4_linear_rows: Nvfp4LinearRows,
     ) -> Result<(), CudaKernelsError> {
         self.validated_launch(KernelLaunch::Nvfp4LinearRows(nvfp4_linear_rows))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its input rows, code rows or token scales, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn quantize_fp8_e4m3_token_rows(
+        &self,
+        quantize_fp8_e4m3_token_rows: QuantizeFp8E4m3TokenRows,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(KernelLaunch::QuantizeFp8E4m3TokenRows(
+            quantize_fp8_e4m3_token_rows,
+        ))
     }
 
     /// # Errors
@@ -738,6 +764,50 @@ impl CudaKernels {
         self.launch_projection(f32_weight_logit_rows, planned)
     }
 
+    pub(crate) fn launch_fp8_e4m3_linear_rows(
+        &self,
+        Fp8E4m3LinearRows {
+            input_rows:
+                Fp8E4m3TokenRows {
+                    code_rows: input_code_rows,
+                    token_scales,
+                },
+            weight:
+                Fp8E4m3Weight {
+                    code_rows: weight_code_rows,
+                    output_channel_scales,
+                },
+            row_count,
+            input_column_count,
+            output_column_count,
+            output_rows,
+        }: Fp8E4m3LinearRows,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let mut input_code_rows_pointer = input_code_rows.device_pointer;
+        let mut token_scales_pointer = token_scales.device_pointer;
+        let mut weight_code_rows_pointer = weight_code_rows.device_pointer;
+        let mut output_channel_scales_pointer = output_channel_scales.device_pointer;
+        let mut input_column_count_argument = input_column_count.get();
+        let mut output_column_count_argument = output_column_count.get();
+        let mut row_count_argument = row_count.get();
+        let mut output_rows_pointer = output_rows.device_pointer;
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut input_code_rows_pointer).cast(),
+                (&raw mut token_scales_pointer).cast(),
+                (&raw mut weight_code_rows_pointer).cast(),
+                (&raw mut output_channel_scales_pointer).cast(),
+                (&raw mut input_column_count_argument).cast(),
+                (&raw mut output_column_count_argument).cast(),
+                (&raw mut row_count_argument).cast(),
+                (&raw mut output_rows_pointer).cast(),
+            ],
+        )
+    }
+
     pub(crate) fn launch_gated_delta_rule_heads(
         &self,
         GatedDeltaRuleHeads {
@@ -1002,6 +1072,9 @@ impl CudaKernels {
             KernelLaunch::F32WeightLogitRows(arguments) => {
                 self.launch_f32_weight_logit_rows(arguments, planned)
             }
+            KernelLaunch::Fp8E4m3LinearRows(arguments) => {
+                self.launch_fp8_e4m3_linear_rows(arguments, planned)
+            }
             KernelLaunch::GatedDeltaRuleHeads(arguments) => {
                 self.launch_gated_delta_rule_heads(arguments, planned)
             }
@@ -1034,6 +1107,9 @@ impl CudaKernels {
             }
             KernelLaunch::Nvfp4LinearRows(arguments) => {
                 self.launch_nvfp4_linear_rows(arguments, planned)
+            }
+            KernelLaunch::QuantizeFp8E4m3TokenRows(arguments) => {
+                self.launch_quantize_fp8_e4m3_token_rows(arguments, planned)
             }
             KernelLaunch::RmsNormRows(arguments) => self.launch_rms_norm_rows(arguments, planned),
             KernelLaunch::RotateHeads(arguments) => self.launch_rotate_heads(arguments, planned),
@@ -1269,6 +1345,36 @@ impl CudaKernels {
                 (&raw mut output_column_count_argument).cast(),
                 (&raw mut row_count_argument).cast(),
                 (&raw mut output_rows_pointer).cast(),
+            ],
+        )
+    }
+
+    pub(crate) fn launch_quantize_fp8_e4m3_token_rows(
+        &self,
+        QuantizeFp8E4m3TokenRows {
+            input_rows,
+            column_count,
+            quantized_rows:
+                Fp8E4m3TokenRows {
+                    code_rows,
+                    token_scales,
+                },
+            ..
+        }: QuantizeFp8E4m3TokenRows,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let mut input_rows_pointer = input_rows.device_pointer;
+        let mut column_count_argument = column_count.get();
+        let mut code_rows_pointer = code_rows.device_pointer;
+        let mut token_scales_pointer = token_scales.device_pointer;
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut input_rows_pointer).cast(),
+                (&raw mut column_count_argument).cast(),
+                (&raw mut code_rows_pointer).cast(),
+                (&raw mut token_scales_pointer).cast(),
             ],
         )
     }

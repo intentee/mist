@@ -1,0 +1,16 @@
+[package]
+name = "mist_fp8_e4m3_token_quantization"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_dtype = { workspace = true }
+mist_dtype_f8_e4m3 = { workspace = true }
+
+[lints]
+workspace = true

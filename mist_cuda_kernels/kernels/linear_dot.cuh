@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include <cuda_bf16.h>
+#include <cuda_fp8.h>
 
 #include "kernel_arguments.cuh"
 #include "nvfp4.cuh"
@@ -25,6 +26,11 @@ __device__ inline float widened(const __nv_bfloat16 value)
 __device__ inline float widened(const float value)
 {
     return value;
+}
+
+__device__ inline float widened(const __nv_fp8_e4m3 value)
+{
+    return static_cast<float>(value);
 }
 
 __device__ inline std::uint32_t warp_output_column()

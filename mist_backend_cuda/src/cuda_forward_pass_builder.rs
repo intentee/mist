@@ -16,6 +16,9 @@ use mist_cuda_kernels::expert_routing::ExpertRouting;
 use mist_cuda_kernels::expert_tiles::ExpertTiles;
 use mist_cuda_kernels::forward_pass_count_expression::ForwardPassCountExpression;
 use mist_cuda_kernels::forward_pass_counts::ForwardPassCounts;
+use mist_cuda_kernels::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
+use mist_cuda_kernels::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
+use mist_cuda_kernels::fp8_e4m3_weight::Fp8E4m3Weight;
 use mist_cuda_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use mist_cuda_kernels::gated_rms_norm_rows::GatedRmsNormRows;
 use mist_cuda_kernels::gather_embedding_rows::GatherEmbeddingRows;
@@ -32,6 +35,7 @@ use mist_cuda_kernels::nvfp4_expert_weights::Nvfp4ExpertWeights;
 use mist_cuda_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
 use mist_cuda_kernels::nvfp4_weight::Nvfp4Weight;
 use mist_cuda_kernels::projection_output_segment::ProjectionOutputSegment;
+use mist_cuda_kernels::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
 use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_cuda_kernels::rms_norm_rows::RmsNormRows;
 use mist_cuda_kernels::rotate_heads::RotateHeads;
@@ -53,6 +57,9 @@ use mist_cuda_memory_layout::cuda_delta_net_regions::CudaDeltaNetRegions;
 use mist_cuda_memory_layout::cuda_delta_net_separate_input_projections::CudaDeltaNetSeparateInputProjections;
 use mist_cuda_memory_layout::cuda_delta_net_weight_regions::CudaDeltaNetWeightRegions;
 use mist_cuda_memory_layout::cuda_embedding_regions::CudaEmbeddingRegions;
+use mist_cuda_memory_layout::cuda_fp8_e4m3_input_regions::CudaFp8E4m3InputRegions;
+use mist_cuda_memory_layout::cuda_fp8_e4m3_projection_weights::CudaFp8E4m3ProjectionWeights;
+use mist_cuda_memory_layout::cuda_fp8_e4m3_rows::CudaFp8E4m3Rows;
 use mist_cuda_memory_layout::cuda_full_attention_regions::CudaFullAttentionRegions;
 use mist_cuda_memory_layout::cuda_hybrid_stack_regions::CudaHybridStackRegions;
 use mist_cuda_memory_layout::cuda_hybrid_token_mixer_regions::CudaHybridTokenMixerRegions;
@@ -91,6 +98,7 @@ use crate::attention_shape::AttentionShape;
 use crate::constants::TOKENS_PER_KV_PAGE;
 use crate::cuda_backend_error::CudaBackendError;
 use crate::delta_net_shape::DeltaNetShape;
+use crate::projection_input::ProjectionInput;
 use crate::projection_output::ProjectionOutput;
 use crate::residual_stream_state::ResidualStreamState;
 
@@ -191,13 +199,14 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
     fn attend(
         &self,
+        input: ProjectionInput<'_>,
         layout: &FullAttentionLayout,
         weights: &CudaAttentionWeightRegions,
         cache: &CudaKeyValueRegions,
         hidden_width: NonZeroU32,
         shape: AttentionShape,
     ) -> Result<(), CudaBackendError> {
-        self.project_attention_inputs(weights, ROUND_TOKENS, hidden_width, shape)
+        self.project_attention_inputs(input, weights, ROUND_TOKENS, hidden_width, shape)
             .and_then(|()| self.normalize_and_rotate_heads(layout, weights, ROUND_TOKENS, shape))
             .and_then(|()| self.write_and_attend(cache))
     }
@@ -357,17 +366,29 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         let workspace = &self.memory.workspace;
         let attention = &workspace.attention;
 
-        self.project(
+        self.shared_projection_input(
             &workspace.normalized,
-            query,
             ROUND_TOKENS,
             hidden_width,
-            [ProjectionOutput {
-                output_width: attention_shape.query_width,
-                output_rows: &attention.queries,
-            }],
+            query.quantizes_input_to_fp8_e4m3()
+                || weights.key.quantizes_input_to_fp8_e4m3()
+                || weights.value.quantizes_input_to_fp8_e4m3(),
         )
-        .and_then(|()| self.attend(layout, weights, cache, hidden_width, attention_shape))
+        .and_then(|input| {
+            self.project(
+                input,
+                query,
+                ROUND_TOKENS,
+                hidden_width,
+                [ProjectionOutput {
+                    output_width: attention_shape.query_width,
+                    output_rows: &attention.queries,
+                }],
+            )
+            .and_then(|()| {
+                self.attend(input, layout, weights, cache, hidden_width, attention_shape)
+            })
+        })
         .and_then(|()| {
             self.project_layout(
                 &attention.attended,
@@ -420,23 +441,35 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 weights,
                 cache,
             } => self
-                .project(
+                .shared_projection_input(
                     &workspace.normalized,
-                    query_and_gate,
                     ROUND_TOKENS,
                     hidden_width,
-                    [
-                        ProjectionOutput {
-                            output_width: attention_shape.query_width,
-                            output_rows: &attention.queries,
-                        },
-                        ProjectionOutput {
-                            output_width: attention_shape.query_width,
-                            output_rows: &attention.gates,
-                        },
-                    ],
+                    query_and_gate.quantizes_input_to_fp8_e4m3()
+                        || weights.key.quantizes_input_to_fp8_e4m3()
+                        || weights.value.quantizes_input_to_fp8_e4m3(),
                 )
-                .and_then(|()| self.attend(layout, weights, cache, hidden_width, attention_shape))
+                .and_then(|input| {
+                    self.project(
+                        input,
+                        query_and_gate,
+                        ROUND_TOKENS,
+                        hidden_width,
+                        [
+                            ProjectionOutput {
+                                output_width: attention_shape.query_width,
+                                output_rows: &attention.queries,
+                            },
+                            ProjectionOutput {
+                                output_width: attention_shape.query_width,
+                                output_rows: &attention.gates,
+                            },
+                        ],
+                    )
+                    .and_then(|()| {
+                        self.attend(input, layout, weights, cache, hidden_width, attention_shape)
+                    })
+                })
                 .and_then(|()| {
                     self.push_launch(KernelLaunch::SigmoidGateElements(SigmoidGateElements {
                         values: attention.attended,
@@ -563,7 +596,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
     fn project<const PIECE_COUNT: usize>(
         &self,
-        input_rows: &CudaDeviceRegion,
+        input: ProjectionInput<'_>,
         weights: &CudaProjectionWeights<PIECE_COUNT>,
         row_count: ForwardPassCountExpression,
         input_column_count: NonZeroU32,
@@ -572,13 +605,49 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         match weights {
             CudaProjectionWeights::Bf16(CudaBf16ProjectionWeights { pieces, adaptation }) => self
                 .project_bf16(
-                    input_rows,
+                    input.rows(),
                     pieces,
                     adaptation,
                     row_count,
                     input_column_count,
                     outputs,
                 ),
+            CudaProjectionWeights::Fp8E4m3(CudaFp8E4m3ProjectionWeights { pieces }) => {
+                match input {
+                    ProjectionInput::Bf16Rows(rows) => {
+                        self.quantized_fp8_e4m3_rows(rows, row_count, input_column_count)
+                    }
+                    ProjectionInput::QuantizedToFp8E4m3 { quantized_rows, .. } => {
+                        Ok(quantized_rows)
+                    }
+                }
+                .and_then(|quantized_rows| {
+                    pieces.iter().zip(outputs).try_for_each(
+                        |(
+                            &CudaFp8E4m3Rows {
+                                code_rows,
+                                output_channel_scales,
+                            },
+                            ProjectionOutput {
+                                output_width,
+                                output_rows,
+                            },
+                        )| {
+                            self.push_launch(KernelLaunch::Fp8E4m3LinearRows(Fp8E4m3LinearRows {
+                                input_rows: quantized_rows,
+                                weight: Fp8E4m3Weight {
+                                    code_rows,
+                                    output_channel_scales,
+                                },
+                                row_count,
+                                input_column_count,
+                                output_column_count: output_width,
+                                output_rows: *output_rows,
+                            }))
+                        },
+                    )
+                })
+            }
             CudaProjectionWeights::Nvfp4(CudaNvfp4ProjectionWeights {
                 pieces,
                 global_scale,
@@ -594,7 +663,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     },
                 )| {
                     self.push_launch(KernelLaunch::Nvfp4LinearRows(Nvfp4LinearRows {
-                        input_rows: *input_rows,
+                        input_rows: *input.rows(),
                         weight: Nvfp4Weight {
                             packed_rows,
                             block_scale_rows,
@@ -612,6 +681,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
     fn project_attention_inputs(
         &self,
+        input: ProjectionInput<'_>,
         CudaAttentionWeightRegions { key, value, .. }: &CudaAttentionWeightRegions,
         token_count: ForwardPassCountExpression,
         hidden_width: NonZeroU32,
@@ -623,7 +693,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         let attention = &workspace.attention;
 
         self.project(
-            &workspace.normalized,
+            input,
             key,
             token_count,
             hidden_width,
@@ -634,7 +704,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         )
         .and_then(|()| {
             self.project(
-                &workspace.normalized,
+                input,
                 value,
                 token_count,
                 hidden_width,
@@ -790,29 +860,40 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     beta,
                     decay,
                 } = separate_input_projections.as_ref();
-                let project = |weights: &CudaProjectionWeights<1>,
-                               output_width: NonZeroU32,
-                               output_rows: &CudaDeviceRegion| {
-                    self.project(
-                        &workspace.normalized,
-                        weights,
-                        token_count,
-                        hidden_width,
-                        [ProjectionOutput {
-                            output_width,
-                            output_rows,
-                        }],
-                    )
-                };
-
-                project(
-                    query_key_value,
-                    query_key_value_width,
-                    &delta_net.queries_keys_values,
+                self.shared_projection_input(
+                    &workspace.normalized,
+                    token_count,
+                    hidden_width,
+                    [query_key_value, output_gate, beta, decay]
+                        .iter()
+                        .any(|weights| weights.quantizes_input_to_fp8_e4m3()),
                 )
-                .and_then(|()| project(output_gate, output_gate_width, &delta_net.output_gates))
-                .and_then(|()| project(beta, beta_width, &delta_net.beta_inputs))
-                .and_then(|()| project(decay, decay_width, &delta_net.decay_inputs))
+                .and_then(|input| {
+                    let project =
+                        |weights: &CudaProjectionWeights<1>,
+                         output_width: NonZeroU32,
+                         output_rows: &CudaDeviceRegion| {
+                            self.project(
+                                input,
+                                weights,
+                                token_count,
+                                hidden_width,
+                                [ProjectionOutput {
+                                    output_width,
+                                    output_rows,
+                                }],
+                            )
+                        };
+
+                    project(
+                        query_key_value,
+                        query_key_value_width,
+                        &delta_net.queries_keys_values,
+                    )
+                    .and_then(|()| project(output_gate, output_gate_width, &delta_net.output_gates))
+                    .and_then(|()| project(beta, beta_width, &delta_net.beta_inputs))
+                    .and_then(|()| project(decay, decay_width, &delta_net.decay_inputs))
+                })
             }
         }
     }
@@ -883,7 +964,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         output_rows: &CudaDeviceRegion,
     ) -> Result<(), CudaBackendError> {
         self.project(
-            input_rows,
+            ProjectionInput::Bf16Rows(input_rows),
             weights,
             row_count,
             *input_width,
@@ -1263,33 +1344,67 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     gate: gate_weight,
                     up: up_weight,
                 } = separate.as_ref();
-                let project = |weights: &CudaProjectionWeights<1>,
-                               output_rows: &CudaDeviceRegion| {
-                    self.project(
-                        &workspace.normalized,
-                        weights,
-                        ROUND_TOKENS,
-                        hidden_width,
-                        [ProjectionOutput {
-                            output_width: intermediate_width,
-                            output_rows,
-                        }],
-                    )
-                };
+                self.shared_projection_input(
+                    &workspace.normalized,
+                    ROUND_TOKENS,
+                    hidden_width,
+                    gate_weight.quantizes_input_to_fp8_e4m3()
+                        || up_weight.quantizes_input_to_fp8_e4m3(),
+                )
+                .and_then(|input| {
+                    let project =
+                        |weights: &CudaProjectionWeights<1>, output_rows: &CudaDeviceRegion| {
+                            self.project(
+                                input,
+                                weights,
+                                ROUND_TOKENS,
+                                hidden_width,
+                                [ProjectionOutput {
+                                    output_width: intermediate_width,
+                                    output_rows,
+                                }],
+                            )
+                        };
 
-                project(gate_weight, &gate_rows)
-                    .and_then(|()| project(up_weight, &up_rows))
-                    .and_then(|()| {
-                        swiglu(
-                            intermediate_columns(gate_rows),
-                            intermediate_columns(up_rows),
-                        )
-                    })
+                    project(gate_weight, &gate_rows).and_then(|()| project(up_weight, &up_rows))
+                })
+                .and_then(|()| {
+                    swiglu(
+                        intermediate_columns(gate_rows),
+                        intermediate_columns(up_rows),
+                    )
+                })
             }
         }
         .and_then(|()| {
             self.project_layout(&swiglu_rows, down_weight, down, ROUND_TOKENS, output_rows)
         })
+    }
+
+    fn quantized_fp8_e4m3_rows(
+        &self,
+        input_rows: &CudaDeviceRegion,
+        row_count: ForwardPassCountExpression,
+        column_count: NonZeroU32,
+    ) -> Result<Fp8E4m3TokenRows, CudaBackendError> {
+        let CudaFp8E4m3InputRegions {
+            code_rows,
+            token_scales,
+        } = self.memory.workspace.fp8_e4m3_inputs;
+        let quantized_rows = Fp8E4m3TokenRows {
+            code_rows,
+            token_scales,
+        };
+
+        self.push_launch(KernelLaunch::QuantizeFp8E4m3TokenRows(
+            QuantizeFp8E4m3TokenRows {
+                input_rows: *input_rows,
+                row_count,
+                column_count,
+                quantized_rows,
+            },
+        ))
+        .map(|()| quantized_rows)
     }
 
     fn recurrent_state_fragments(
@@ -1426,6 +1541,24 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 gathered_rows: workspace.expert_inputs,
             }))
         })
+    }
+
+    fn shared_projection_input<'region>(
+        &self,
+        input_rows: &'region CudaDeviceRegion,
+        row_count: ForwardPassCountExpression,
+        column_count: NonZeroU32,
+        quantizes_to_fp8_e4m3: bool,
+    ) -> Result<ProjectionInput<'region>, CudaBackendError> {
+        if quantizes_to_fp8_e4m3 {
+            self.quantized_fp8_e4m3_rows(input_rows, row_count, column_count)
+                .map(|quantized_rows| ProjectionInput::QuantizedToFp8E4m3 {
+                    rows: input_rows,
+                    quantized_rows,
+                })
+        } else {
+            Ok(ProjectionInput::Bf16Rows(input_rows))
+        }
     }
 
     const fn slotted_sequences(&self) -> SlottedSequences<ForwardPassCountExpression> {

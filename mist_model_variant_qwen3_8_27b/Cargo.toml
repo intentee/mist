@@ -1,0 +1,23 @@
+[package]
+name = "mist_model_variant_qwen3_8_27b"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_chat_prompt_qwen3_5 = { workspace = true }
+mist_decoder_layout = { workspace = true }
+mist_dense_float_dtype = { workspace = true }
+mist_dtype_bf16 = { workspace = true }
+mist_dtype_f32 = { workspace = true }
+mist_huggingface_checkpoint_pin = { workspace = true }
+mist_model_architecture = { workspace = true }
+mist_model_architecture_qwen3_5 = { workspace = true }
+mist_model_variant = { workspace = true }
+
+[lints]
+workspace = true

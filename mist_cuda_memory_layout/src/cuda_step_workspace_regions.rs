@@ -1,6 +1,7 @@
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::cuda_attention_workspace_regions::CudaAttentionWorkspaceRegions;
+use crate::cuda_fp8_e4m3_input_regions::CudaFp8E4m3InputRegions;
 use crate::cuda_mixture_of_experts_workspace_regions::CudaMixtureOfExpertsWorkspaceRegions;
 use crate::cuda_mlp_intermediate_regions::CudaMlpIntermediateRegions;
 use crate::cuda_step_metadata_regions::CudaStepMetadataRegions;
@@ -19,5 +20,6 @@ pub struct CudaStepWorkspaceRegions {
     pub mlp_intermediates: CudaMlpIntermediateRegions,
     pub mixture_of_experts: CudaMixtureOfExpertsWorkspaceRegions,
     pub low_rank_rows: CudaDeviceRegion,
+    pub fp8_e4m3_inputs: CudaFp8E4m3InputRegions,
     pub readout_rows: CudaDeviceRegion,
 }

@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_decision_kev::kev_backbone_layout::KevBackboneLayout;
+use mist_decoder_layout::fp8_projection_weights::Fp8ProjectionWeights;
 use mist_decoder_layout::low_rank_adaptation::LowRankAdaptation;
 use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
@@ -38,7 +39,10 @@ fn kev_adapter_targets_every_projection_of_every_layer() {
                 tensor_name,
                 adaptation: ProjectionAdaptation::Unadapted,
             }) => [tensor_name.as_str(), "unadapted"],
-            ProjectionWeights::Nvfp4(Nvfp4ProjectionWeights { module_name }) => {
+            ProjectionWeights::Fp8E4m3PerOutputChannel(Fp8ProjectionWeights { module_name }) => {
+                [module_name.as_str(), "fp8_e4m3"]
+            }
+            ProjectionWeights::Nvfp4(Nvfp4ProjectionWeights { module_name, .. }) => {
                 [module_name.as_str(), "nvfp4"]
             }
         })

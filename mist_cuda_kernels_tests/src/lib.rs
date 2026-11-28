@@ -22,11 +22,17 @@ pub mod delta_rule_reference;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_rounding_bound;
 #[cfg(feature = "cuda")]
+pub mod device_fp8_e4m3_token_rows;
+#[cfg(feature = "cuda")]
 pub mod element_pair_case;
 #[cfg(feature = "cuda")]
 pub mod expert_assignments_case;
 #[cfg(feature = "cuda")]
 pub mod expert_routing_case;
+#[cfg(feature = "cuda")]
+pub mod fp8_e4m3_linear_rows_case;
+#[cfg(feature = "cuda")]
+pub mod fp8_e4m3_quantized_rows;
 #[cfg(feature = "cuda")]
 pub mod gated_delta_rule_case;
 #[cfg(feature = "cuda")]
