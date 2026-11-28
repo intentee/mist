@@ -162,7 +162,7 @@ __device__ inline void load_lane_input_columns(
 }
 
 template <typename Element>
-struct UnpackedWeightRows {
+struct ElementWeightRows {
     const Element* rows;
 
     template <std::uint32_t ChunkInputColumns>

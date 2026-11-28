@@ -9,39 +9,39 @@ namespace {
 
 constexpr std::uint32_t group_warps = mist::group_expert_assignments_threads / mist::threads_per_warp;
 
-struct ExpertRowsAndTiles {
-    std::uint32_t rows;
-    std::uint32_t tiles;
+struct ExpertGroupingCounts {
+    std::uint32_t grouped_row_count;
+    std::uint32_t tile_count;
 };
 
 static_assert(mist::max_expert_count <= mist::group_expert_assignments_threads);
 static_assert(group_warps <= mist::threads_per_warp);
 
-__device__ ExpertRowsAndTiles warp_inclusive_scan(const ExpertRowsAndTiles value)
+__device__ ExpertGroupingCounts warp_inclusive_scan(const ExpertGroupingCounts value)
 {
     const std::uint32_t lane = threadIdx.x % mist::threads_per_warp;
-    ExpertRowsAndTiles scanned = value;
+    ExpertGroupingCounts scanned = value;
 
     for (std::uint32_t offset = 1; offset < mist::threads_per_warp; offset *= 2) {
-        const std::uint32_t lower_rows = __shfl_up_sync(mist::full_warp_mask, scanned.rows, offset);
-        const std::uint32_t lower_tiles = __shfl_up_sync(mist::full_warp_mask, scanned.tiles, offset);
+        const std::uint32_t lower_rows = __shfl_up_sync(mist::full_warp_mask, scanned.grouped_row_count, offset);
+        const std::uint32_t lower_tiles = __shfl_up_sync(mist::full_warp_mask, scanned.tile_count, offset);
 
         if (lane >= offset) {
-            scanned.rows += lower_rows;
-            scanned.tiles += lower_tiles;
+            scanned.grouped_row_count += lower_rows;
+            scanned.tile_count += lower_tiles;
         }
     }
 
     return scanned;
 }
 
-__device__ ExpertRowsAndTiles block_inclusive_scan(
-    const ExpertRowsAndTiles value,
-    ExpertRowsAndTiles (&warp_totals)[group_warps])
+__device__ ExpertGroupingCounts block_inclusive_scan(
+    const ExpertGroupingCounts value,
+    ExpertGroupingCounts (&warp_totals)[group_warps])
 {
     const std::uint32_t warp = threadIdx.x / mist::threads_per_warp;
     const std::uint32_t lane = threadIdx.x % mist::threads_per_warp;
-    const ExpertRowsAndTiles warp_scanned = warp_inclusive_scan(value);
+    const ExpertGroupingCounts warp_scanned = warp_inclusive_scan(value);
 
     if (lane + 1 == mist::threads_per_warp) {
         warp_totals[warp] = warp_scanned;
@@ -50,8 +50,8 @@ __device__ ExpertRowsAndTiles block_inclusive_scan(
     __syncthreads();
 
     if (warp == 0U) {
-        const ExpertRowsAndTiles warp_total = lane < group_warps ? warp_totals[lane] : ExpertRowsAndTiles {0, 0};
-        const ExpertRowsAndTiles scanned_warp_totals = warp_inclusive_scan(warp_total);
+        const ExpertGroupingCounts warp_total = lane < group_warps ? warp_totals[lane] : ExpertGroupingCounts {0, 0};
+        const ExpertGroupingCounts scanned_warp_totals = warp_inclusive_scan(warp_total);
 
         if (lane < group_warps) {
             warp_totals[lane] = scanned_warp_totals;
@@ -60,11 +60,11 @@ __device__ ExpertRowsAndTiles block_inclusive_scan(
 
     __syncthreads();
 
-    const ExpertRowsAndTiles preceding_warps = warp == 0U ? ExpertRowsAndTiles {0, 0} : warp_totals[warp - 1];
+    const ExpertGroupingCounts preceding_warps = warp == 0U ? ExpertGroupingCounts {0, 0} : warp_totals[warp - 1];
 
-    return ExpertRowsAndTiles {
-        warp_scanned.rows + preceding_warps.rows,
-        warp_scanned.tiles + preceding_warps.tiles,
+    return ExpertGroupingCounts {
+        warp_scanned.grouped_row_count + preceding_warps.grouped_row_count,
+        warp_scanned.tile_count + preceding_warps.tile_count,
     };
 }
 
@@ -124,20 +124,20 @@ extern "C" __global__ void __launch_bounds__(mist::group_expert_assignments_thre
 
     __syncthreads();
 
-    __shared__ ExpertRowsAndTiles warp_totals[group_warps];
+    __shared__ ExpertGroupingCounts warp_totals[group_warps];
     const std::uint32_t scanned_expert = threadIdx.x;
     const std::uint32_t scanned_expert_rows =
         scanned_expert < expert_count.value ? expert_row_counts[scanned_expert] : 0U;
-    const ExpertRowsAndTiles through_scanned_expert = block_inclusive_scan(
-        ExpertRowsAndTiles {scanned_expert_rows, expert_tile_count(scanned_expert_rows)}, warp_totals);
+    const ExpertGroupingCounts through_scanned_expert = block_inclusive_scan(
+        ExpertGroupingCounts {scanned_expert_rows, expert_tile_count(scanned_expert_rows)}, warp_totals);
 
     if (scanned_expert < expert_count.value) {
-        expert_first_rows[scanned_expert] = through_scanned_expert.rows - scanned_expert_rows;
-        expert_first_tiles[scanned_expert] = through_scanned_expert.tiles - expert_tile_count(scanned_expert_rows);
+        expert_first_rows[scanned_expert] = through_scanned_expert.grouped_row_count - scanned_expert_rows;
+        expert_first_tiles[scanned_expert] = through_scanned_expert.tile_count - expert_tile_count(scanned_expert_rows);
     }
 
     if (scanned_expert + 1 == mist::group_expert_assignments_threads) {
-        *tile_count.elements = through_scanned_expert.tiles;
+        *tile_count.elements = through_scanned_expert.tile_count;
     }
 
     __syncthreads();

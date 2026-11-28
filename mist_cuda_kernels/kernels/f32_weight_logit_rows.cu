@@ -21,7 +21,7 @@ extern "C" __global__ void f32_weight_logit_rows(
 
     mist::project_rows(
         input_rows,
-        mist::UnpackedWeightRow<float> {weight + (static_cast<std::uint64_t>(output_column) * input_column_count.value)},
+        mist::ElementWeightRow<float> {weight + (static_cast<std::uint64_t>(output_column) * input_column_count.value)},
         input_column_count,
         row_count,
         [&](const std::uint32_t row, const float sum) {

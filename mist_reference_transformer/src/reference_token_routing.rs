@@ -3,12 +3,12 @@ use mist_vector_operations::softmax::softmax;
 use crate::routed_expert::RoutedExpert;
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct ReferenceExpertRouting {
-    pub expert_indices: Vec<usize>,
-    pub weights: Vec<f64>,
+pub struct ReferenceTokenRouting {
+    pub experts: Vec<usize>,
+    pub routing_weights: Vec<f64>,
 }
 
-impl ReferenceExpertRouting {
+impl ReferenceTokenRouting {
     #[must_use]
     pub fn of_router_logits(router_logits: &[f64], experts_per_token: usize) -> Self {
         let mut ranked: Vec<RoutedExpert> = router_logits
@@ -39,11 +39,11 @@ impl ReferenceExpertRouting {
         ranked.sort_by_key(|&RoutedExpert { expert_index, .. }| expert_index);
 
         Self {
-            expert_indices: ranked
+            experts: ranked
                 .iter()
                 .map(|&RoutedExpert { expert_index, .. }| expert_index)
                 .collect(),
-            weights: softmax(
+            routing_weights: softmax(
                 &ranked
                     .iter()
                     .map(|&RoutedExpert { logit, .. }| logit)

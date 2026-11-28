@@ -20,7 +20,7 @@ __device__ bool ranks_before(const ExpertCandidate challenger, const ExpertCandi
                 || (challenger.logit == incumbent.logit && challenger.expert < incumbent.expert)));
 }
 
-using LaneRouterLogits = float[mist::route_tokens_selected_slots_per_lane];
+using LaneRouterLogits = float[mist::route_tokens_slots_per_lane];
 
 __device__ void load_lane_router_logits(
     const float* const token_logits,
@@ -30,7 +30,7 @@ __device__ void load_lane_router_logits(
     const std::uint32_t lane = threadIdx.x % mist::threads_per_warp;
 
 #pragma unroll
-    for (std::uint32_t slot = 0; slot < mist::route_tokens_selected_slots_per_lane; ++slot) {
+    for (std::uint32_t slot = 0; slot < mist::route_tokens_slots_per_lane; ++slot) {
         const std::uint32_t expert = lane + (slot * mist::threads_per_warp);
 
         lane_logits[slot] = expert < expert_count.value ? token_logits[expert] : 0.0F;
@@ -46,7 +46,7 @@ __device__ ExpertCandidate best_unselected_expert(
     ExpertCandidate best {mist::no_expert, 0.0F};
 
 #pragma unroll
-    for (std::uint32_t slot = 0; slot < mist::route_tokens_selected_slots_per_lane; ++slot) {
+    for (std::uint32_t slot = 0; slot < mist::route_tokens_slots_per_lane; ++slot) {
         const std::uint32_t expert = lane + (slot * mist::threads_per_warp);
 
         if (expert < expert_count.value && ((selected_slots >> slot) & 1U) == 0U) {

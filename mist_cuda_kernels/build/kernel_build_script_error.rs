@@ -26,7 +26,7 @@ pub enum KernelBuildScriptError {
     #[error(
         "the row-group height of the projection rows kernels cannot be written for the library"
     )]
-    ProjectionRowsKernelGroupRowsNotWritten(#[source] std::io::Error),
+    ProjectionRowsKernelRowsPerGroupNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
     #[error("the projection tile of the row-tile kernels cannot be written for the library")]
     ProjectionTileNotWritten(#[source] std::io::Error),

@@ -24,23 +24,23 @@ extern "C" __global__ void low_rank_updated_linear_rows(
         return;
     }
 
-    for (std::uint32_t first_row = blockIdx.x * mist::projection_rows_kernel_group_rows; first_row < row_count.value;
-         first_row += gridDim.x * mist::projection_rows_kernel_group_rows) {
+    for (std::uint32_t first_row = blockIdx.x * mist::projection_rows_kernel_rows_per_group; first_row < row_count.value;
+         first_row += gridDim.x * mist::projection_rows_kernel_rows_per_group) {
         mist::RowGroupLaneSums base_lane_sums {};
         mist::RowGroupLaneSums update_lane_sums {};
 
         mist::accumulate_row_group_lane_sums(
             mist::projection_row_group(input_rows, first_row, row_count, input_column_count),
-            mist::UnpackedWeightRow<__nv_bfloat16> {
+            mist::ElementWeightRow<__nv_bfloat16> {
                 weight + (static_cast<std::uint64_t>(output_column) * input_column_count.value)},
             base_lane_sums);
         mist::accumulate_row_group_lane_sums(
             mist::projection_row_group(low_rank_rows, first_row, row_count, mist::InputColumnCount {rank.value}),
-            mist::UnpackedWeightRow<float> {up_weight + (static_cast<std::uint64_t>(output_column) * rank.value)},
+            mist::ElementWeightRow<float> {up_weight + (static_cast<std::uint64_t>(output_column) * rank.value)},
             update_lane_sums);
 
 #pragma unroll
-        for (std::uint32_t group_row = 0; group_row < mist::projection_rows_kernel_group_rows; ++group_row) {
+        for (std::uint32_t group_row = 0; group_row < mist::projection_rows_kernel_rows_per_group; ++group_row) {
             const float base = mist::warp_sum(base_lane_sums[group_row]);
             const float update = mist::warp_sum(update_lane_sums[group_row]);
 

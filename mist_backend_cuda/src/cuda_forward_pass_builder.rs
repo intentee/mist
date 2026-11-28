@@ -1042,12 +1042,12 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 element_count: ForwardPassCountExpression::TokensMultipliedBy(
                     experts_per_token.saturating_mul(*expert_intermediate_width),
                 ),
-                output: workspace.expert_activations,
+                output: workspace.expert_swiglu_outputs,
             }))
         })
         .and_then(|()| {
             expert_projection(
-                workspace.expert_activations,
+                workspace.expert_swiglu_outputs,
                 expert_down_projections,
                 *expert_intermediate_width,
                 hidden_width,
@@ -1191,7 +1191,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             hidden_width,
             [ProjectionOutput {
                 output_width: intermediate_width,
-                output_rows: &workspace.mlp.gates,
+                output_rows: &workspace.mlp_outputs.gate,
             }],
         )
         .and_then(|()| {
@@ -1202,21 +1202,21 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 hidden_width,
                 [ProjectionOutput {
                     output_width: intermediate_width,
-                    output_rows: &workspace.mlp.ups,
+                    output_rows: &workspace.mlp_outputs.up,
                 }],
             )
         })
         .and_then(|()| {
             self.push_launch(KernelLaunch::SwigluElements(SwigluElements {
-                gate: workspace.mlp.gates,
-                up: workspace.mlp.ups,
+                gate: workspace.mlp_outputs.gate,
+                up: workspace.mlp_outputs.up,
                 element_count: ForwardPassCountExpression::TokensMultipliedBy(intermediate_width),
-                output: workspace.mlp.activated,
+                output: workspace.mlp_outputs.swiglu,
             }))
         })
         .and_then(|()| {
             self.project_layout(
-                &workspace.mlp.activated,
+                &workspace.mlp_outputs.swiglu,
                 down_weight,
                 down,
                 ROUND_TOKENS,

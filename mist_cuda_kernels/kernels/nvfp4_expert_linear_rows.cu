@@ -39,7 +39,7 @@ extern "C" __global__ void nvfp4_expert_linear_rows(
         input_rows + (static_cast<std::uint64_t>(tile_first_row) * input_column_count.value);
 
     for (std::uint32_t first_tile_row = 0; first_tile_row < tile_row_count.value;
-         first_tile_row += mist::projection_rows_kernel_group_rows) {
+         first_tile_row += mist::projection_rows_kernel_rows_per_group) {
         mist::project_row_group(
             mist::projection_row_group(tile_input_rows, first_tile_row, tile_row_count, input_column_count),
             weight_row,

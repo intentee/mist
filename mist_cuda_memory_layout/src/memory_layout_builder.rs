@@ -64,9 +64,9 @@ use crate::cuda_low_rank_update::CudaLowRankUpdate;
 use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
 use crate::cuda_mixture_of_experts_regions::CudaMixtureOfExpertsRegions;
 use crate::cuda_mixture_of_experts_workspace_regions::CudaMixtureOfExpertsWorkspaceRegions;
+use crate::cuda_mlp_output_regions::CudaMlpOutputRegions;
 use crate::cuda_mlp_regions::CudaMlpRegions;
 use crate::cuda_mlp_weight_regions::CudaMlpWeightRegions;
-use crate::cuda_mlp_workspace_regions::CudaMlpWorkspaceRegions;
 use crate::cuda_nvfp4_expert_weight_regions::CudaNvfp4ExpertWeightRegions;
 use crate::cuda_nvfp4_projection_weights::CudaNvfp4ProjectionWeights;
 use crate::cuda_nvfp4_rows::CudaNvfp4Rows;
@@ -386,10 +386,10 @@ impl MemoryLayoutBuilder {
             mixed: self.bf16_activations(tokens, width.get()),
             final_hidden: self.bf16_activations(tokens, width.get()),
             attention: self.attention_workspace_regions(attention_widths, tokens),
-            mlp: CudaMlpWorkspaceRegions {
-                gates: self.bf16_activations(tokens, intermediate_width),
-                ups: self.bf16_activations(tokens, intermediate_width),
-                activated: self.bf16_activations(tokens, intermediate_width),
+            mlp_outputs: CudaMlpOutputRegions {
+                gate: self.bf16_activations(tokens, intermediate_width),
+                up: self.bf16_activations(tokens, intermediate_width),
+                swiglu: self.bf16_activations(tokens, intermediate_width),
             },
             mixture_of_experts: self.mixture_of_experts_workspace_regions(tokens, width.get()),
             low_rank_rows: self.fixed_cursor.region_of_elements(
@@ -1022,7 +1022,7 @@ impl MemoryLayoutBuilder {
             expert_inputs: self.bf16_activations(assignments, hidden_width),
             expert_gate_outputs: self.bf16_activations(assignments, expert_intermediate_width),
             expert_up_outputs: self.bf16_activations(assignments, expert_intermediate_width),
-            expert_activations: self.bf16_activations(assignments, expert_intermediate_width),
+            expert_swiglu_outputs: self.bf16_activations(assignments, expert_intermediate_width),
             expert_outputs: self.bf16_activations(assignments, hidden_width),
             shared_expert_outputs: self.bf16_activations(routed_tokens, hidden_width),
             shared_expert_gate_logits: f32_elements(self, &[routed_tokens]),

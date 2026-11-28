@@ -5,7 +5,7 @@ use mist_cuda_kernels::expert_routing::ExpertRouting;
 use mist_cuda_kernels::route_tokens::RouteTokens;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
-use mist_reference_transformer::reference_expert_routing::ReferenceExpertRouting;
+use mist_reference_transformer::reference_token_routing::ReferenceTokenRouting;
 use mist_synthetic_safetensors_shard::split_mix64::SplitMix64;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
@@ -109,10 +109,10 @@ impl ExpertRoutingCase {
             .router_logits
             .chunks(expert_count)
             .map(|token_logits| {
-                let ReferenceExpertRouting {
-                    expert_indices,
-                    weights,
-                } = ReferenceExpertRouting::of_router_logits(
+                let ReferenceTokenRouting {
+                    experts,
+                    routing_weights,
+                } = ReferenceTokenRouting::of_router_logits(
                     &token_logits
                         .iter()
                         .map(|&logit| f64::from(logit))
@@ -121,8 +121,8 @@ impl ExpertRoutingCase {
                 );
 
                 RoutedToken {
-                    experts: expert_indices,
-                    weights,
+                    experts,
+                    weights: routing_weights,
                 }
             })
             .collect())

@@ -19,7 +19,7 @@ const PROJECTION_TILE_COLUMNS_PER_WARP: u32 = 8;
 const PROJECTION_TILE_CHUNK_INPUT_COLUMNS: u32 = 128;
 const PROJECTION_TILE_VECTOR_LOAD_BYTES: u32 = 16;
 const DELTA_RULE_COLUMN_PART_ROWS: u32 = 16;
-const PROJECTION_ROWS_KERNEL_GROUP_ROWS: u32 = 4;
+const PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP: u32 = 4;
 const PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS: u32 = 4;
 const PROJECTION_ROWS_KERNEL_NVFP4_UNROLLED_CHUNKS: u32 = 8;
 const MAX_THREADS_PER_BLOCK: u32 = 1_024;
@@ -161,10 +161,10 @@ impl KernelCubins {
             })
             .and_then(|()| {
                 fs::write(
-                    self.out_dir.join("projection_rows_kernel_group_rows.rs"),
-                    format!("{PROJECTION_ROWS_KERNEL_GROUP_ROWS}"),
+                    self.out_dir.join("projection_rows_kernel_rows_per_group.rs"),
+                    format!("{PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP}"),
                 )
-                .map_err(KernelBuildScriptError::ProjectionRowsKernelGroupRowsNotWritten)
+                .map_err(KernelBuildScriptError::ProjectionRowsKernelRowsPerGroupNotWritten)
             })
     }
 
@@ -187,8 +187,8 @@ impl KernelCubins {
                 value: i64::from(MAX_THREADS_PER_BLOCK),
             },
             MacroDefinition {
-                name: "MIST_PROJECTION_ROWS_KERNEL_GROUP_ROWS".to_owned(),
-                value: i64::from(PROJECTION_ROWS_KERNEL_GROUP_ROWS),
+                name: "MIST_PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP".to_owned(),
+                value: i64::from(PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP),
             },
             MacroDefinition {
                 name: "MIST_PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS".to_owned(),

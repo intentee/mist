@@ -15,9 +15,9 @@ pub const MAX_THREADS_PER_BLOCK: c_uint =
 pub const THREADS_PER_WARP: c_uint = 32;
 pub const PROJECTION_ROWS_KERNEL_WARPS: c_uint = 8;
 pub const EXPERT_ROWS_KERNEL_MAX_ASSIGNMENT_COUNT: c_uint = 16;
-pub const PROJECTION_ROWS_KERNEL_GROUP_ROWS: c_uint = include!(concat!(
+pub const PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP: c_uint = include!(concat!(
     env!("OUT_DIR"),
-    "/projection_rows_kernel_group_rows.rs"
+    "/projection_rows_kernel_rows_per_group.rs"
 ));
 pub const DELTA_RULE_BLOCK_COLUMNS: NonZeroU32 = NonZeroU32::MIN.saturating_add(31);
 pub const DELTA_RULE_COLUMN_PART_ROWS: c_uint =

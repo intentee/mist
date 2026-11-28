@@ -6,8 +6,8 @@ use mist_vector_operations::sigmoid::sigmoid;
 
 use crate::dense_matrix::DenseMatrix;
 use crate::reference_dimension::reference_dimension;
-use crate::reference_expert_routing::ReferenceExpertRouting;
 use crate::reference_tensor_values::ReferenceTensorValues;
+use crate::reference_token_routing::ReferenceTokenRouting;
 use crate::reference_transformer_error::ReferenceTransformerError;
 use crate::swiglu_mlp::SwiGluMlp;
 
@@ -63,10 +63,10 @@ impl ReferenceMixtureOfExperts {
 
     #[must_use]
     pub fn apply(&self, hidden: &[f64]) -> Vec<f64> {
-        let ReferenceExpertRouting {
-            expert_indices,
-            weights,
-        } = ReferenceExpertRouting::of_router_logits(
+        let ReferenceTokenRouting {
+            experts,
+            routing_weights,
+        } = ReferenceTokenRouting::of_router_logits(
             &self.router.multiply_vector(hidden),
             self.experts_per_token,
         );
@@ -83,9 +83,9 @@ impl ReferenceMixtureOfExperts {
                 .into_iter()
                 .map(|value| shared_weight * value)
                 .collect(),
-            |sum, (expert_index, expert)| match expert_indices
+            |sum, (expert_index, expert)| match experts
                 .iter()
-                .zip(&weights)
+                .zip(&routing_weights)
                 .find(|&(&selected_index, _)| selected_index == expert_index)
             {
                 Some((_, &weight)) => elementwise_sum(
