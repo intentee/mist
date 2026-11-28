@@ -7,13 +7,17 @@ use crate::buffer_requirement::BufferRequirement;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::rms_norm_rows::RmsNormRows;
 
 #[derive(Clone, Copy, Debug)]
 pub struct AddRmsNormRows<TCount = NonZeroU32> {
     pub residual_rows: CudaDeviceRegion,
     pub branch_rows: CudaDeviceRegion,
-    pub norm: RmsNormRows<TCount>,
+    pub sum_rows: CudaDeviceRegion,
+    pub scale: CudaDeviceRegion,
+    pub epsilon: f64,
+    pub row_count: TCount,
+    pub column_count: NonZeroU32,
+    pub normalized_rows: CudaDeviceRegion,
 }
 
 impl<TCount: CountExpression> AddRmsNormRows<TCount> {
@@ -22,13 +26,23 @@ impl<TCount: CountExpression> AddRmsNormRows<TCount> {
         let Self {
             residual_rows,
             branch_rows,
-            norm,
+            sum_rows,
+            scale,
+            epsilon,
+            row_count,
+            column_count,
+            normalized_rows,
         } = self;
 
         AddRmsNormRows {
             residual_rows,
             branch_rows,
-            norm: norm.resolve(counts),
+            sum_rows,
+            scale,
+            epsilon,
+            row_count: row_count.resolve(counts),
+            column_count,
+            normalized_rows,
         }
     }
 }
@@ -38,12 +52,12 @@ impl AddRmsNormRows {
         let &Self {
             residual_rows,
             branch_rows,
-            norm:
-                RmsNormRows {
-                    row_count,
-                    column_count,
-                    ..
-                },
+            sum_rows,
+            scale,
+            row_count,
+            column_count,
+            normalized_rows,
+            ..
         } = self;
         let rows_byte_count =
             checked_region_byte_count(&[row_count.get(), column_count.get()], size_of::<u16>());
@@ -59,9 +73,26 @@ impl AddRmsNormRows {
                 allocation: branch_rows,
                 required_byte_count: rows_byte_count,
             },
+            BufferRequirement {
+                argument: KernelBufferArgument::AddRmsNormRowsSumRows,
+                allocation: sum_rows,
+                required_byte_count: rows_byte_count,
+            },
+            BufferRequirement {
+                argument: KernelBufferArgument::AddRmsNormRowsScale,
+                allocation: scale,
+                required_byte_count: checked_region_byte_count(
+                    &[column_count.get()],
+                    size_of::<f32>(),
+                ),
+            },
+            BufferRequirement {
+                argument: KernelBufferArgument::AddRmsNormRowsNormalizedRows,
+                allocation: normalized_rows,
+                required_byte_count: rows_byte_count,
+            },
         ]
         .into_iter()
         .try_for_each(BufferRequirement::ensure_satisfied)
-        .and_then(|()| self.norm.validate())
     }
 }

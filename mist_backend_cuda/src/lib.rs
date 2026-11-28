@@ -55,7 +55,7 @@ mod readout_request;
 #[cfg(feature = "cuda")]
 pub mod reserved_cuda_backend;
 #[cfg(feature = "cuda")]
-mod residual_stream;
+mod residual_stream_state;
 #[cfg(feature = "cuda")]
 mod round_batch;
 #[cfg(feature = "cuda")]

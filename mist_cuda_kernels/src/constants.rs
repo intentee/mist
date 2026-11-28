@@ -15,7 +15,7 @@ pub const MAX_THREADS_PER_BLOCK: c_uint =
 pub const THREADS_PER_WARP: c_uint = 32;
 pub const PROJECTION_ROWS_KERNEL_WARPS: c_uint = 8;
 pub const EXPERT_ROWS_KERNEL_MAX_ASSIGNMENT_COUNT: c_uint = 16;
-pub const PROJECTION_ROWS_KERNEL_MAX_ROW_COLUMN_BLOCKS: c_uint = 512;
+pub const PROJECTION_ROWS_KERNEL_MAX_ROWS_TIMES_TILE_COLUMN_BLOCKS: c_uint = 512;
 pub const PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP: c_uint = include!(concat!(
     env!("OUT_DIR"),
     "/projection_rows_kernel_rows_per_group.rs"

@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::num::NonZeroU32;
 
 use crate::constants::HIGHEST_VOCABULARY_LOGIT_ROW_SLICE_COUNT;
-use crate::constants::HIGHEST_VOCABULARY_LOGIT_ROW_SLICES;
+use crate::constants::HIGHEST_VOCABULARY_LOGIT_ROW_SLICE_COUNT_USIZE;
 use crate::constants::HIGHEST_VOCABULARY_LOGIT_ROW_WORD_COUNT;
 use crate::highest_vocabulary_logit_row_error::HighestVocabularyLogitRowError;
 
@@ -14,7 +14,42 @@ pub enum HighestVocabularyLogitRow {
 }
 
 impl HighestVocabularyLogitRow {
-    fn combined_with(self, other: Self) -> Self {
+    fn decoded_row(
+        slices: &[[[u8; size_of::<u32>()]; HIGHEST_VOCABULARY_LOGIT_ROW_WORD_COUNT];
+             HIGHEST_VOCABULARY_LOGIT_ROW_SLICE_COUNT_USIZE],
+    ) -> Self {
+        slices
+            .iter()
+            .map(Self::decoded_slice_record)
+            .fold(Self::NoVocabularyLogit, Self::merged_with)
+    }
+
+    fn decoded_slice_record(
+        slice: &[[u8; size_of::<u32>()]; HIGHEST_VOCABULARY_LOGIT_ROW_WORD_COUNT],
+    ) -> Self {
+        let [
+            has_non_finite_logit,
+            lowest_non_finite_token_id,
+            has_vocabulary_logit,
+            token_id,
+            logit_bits,
+        ] = slice.map(u32::from_le_bytes);
+
+        if has_non_finite_logit != 0 {
+            Self::NonFinite {
+                lowest_non_finite_token_id,
+            }
+        } else if has_vocabulary_logit != 0 {
+            Self::Finite {
+                token_id,
+                logit: f32::from_bits(logit_bits),
+            }
+        } else {
+            Self::NoVocabularyLogit
+        }
+    }
+
+    fn merged_with(self, other: Self) -> Self {
         match (self, other) {
             (
                 Self::NonFinite {
@@ -47,41 +82,6 @@ impl HighestVocabularyLogitRow {
         }
     }
 
-    fn decoded_row(
-        slices: &[[[u8; size_of::<u32>()]; HIGHEST_VOCABULARY_LOGIT_ROW_WORD_COUNT];
-             HIGHEST_VOCABULARY_LOGIT_ROW_SLICES],
-    ) -> Self {
-        slices
-            .iter()
-            .map(Self::decoded_slice)
-            .fold(Self::NoVocabularyLogit, Self::combined_with)
-    }
-
-    fn decoded_slice(
-        slice: &[[u8; size_of::<u32>()]; HIGHEST_VOCABULARY_LOGIT_ROW_WORD_COUNT],
-    ) -> Self {
-        let [
-            has_non_finite_logit,
-            lowest_non_finite_token_id,
-            has_vocabulary_logit,
-            token_id,
-            logit_bits,
-        ] = slice.map(u32::from_le_bytes);
-
-        if has_non_finite_logit != 0 {
-            Self::NonFinite {
-                lowest_non_finite_token_id,
-            }
-        } else if has_vocabulary_logit != 0 {
-            Self::Finite {
-                token_id,
-                logit: f32::from_bits(logit_bits),
-            }
-        } else {
-            Self::NoVocabularyLogit
-        }
-    }
-
     /// # Errors
     ///
     /// Returns [`HighestVocabularyLogitRowError::BytesNotWholeRows`] for bytes that are not whole rows of the kernel's output.
@@ -89,7 +89,8 @@ impl HighestVocabularyLogitRow {
         let (words, word_remainder) = bytes.as_chunks::<{ size_of::<u32>() }>();
         let (slices, slice_remainder) =
             words.as_chunks::<HIGHEST_VOCABULARY_LOGIT_ROW_WORD_COUNT>();
-        let (rows, row_remainder) = slices.as_chunks::<HIGHEST_VOCABULARY_LOGIT_ROW_SLICES>();
+        let (rows, row_remainder) =
+            slices.as_chunks::<HIGHEST_VOCABULARY_LOGIT_ROW_SLICE_COUNT_USIZE>();
 
         (word_remainder.is_empty() && slice_remainder.is_empty() && row_remainder.is_empty())
             .then(|| rows.iter().map(Self::decoded_row).collect())
@@ -114,7 +115,7 @@ impl HighestVocabularyLogitRow {
 #[cfg(test)]
 mod tests {
     use super::HighestVocabularyLogitRow;
-    use crate::constants::HIGHEST_VOCABULARY_LOGIT_ROW_SLICES;
+    use crate::constants::HIGHEST_VOCABULARY_LOGIT_ROW_SLICE_COUNT_USIZE;
     use crate::highest_vocabulary_logit_row_error::HighestVocabularyLogitRowError;
 
     fn row_bytes(slices: &[[u32; 5]]) -> Vec<u8> {
@@ -122,7 +123,7 @@ mod tests {
             .iter()
             .chain(std::iter::repeat_n(
                 &[0, 0, 0, 0, 0],
-                HIGHEST_VOCABULARY_LOGIT_ROW_SLICES.saturating_sub(slices.len()),
+                HIGHEST_VOCABULARY_LOGIT_ROW_SLICE_COUNT_USIZE.saturating_sub(slices.len()),
             ))
             .flat_map(|words| words.iter().flat_map(|word| word.to_le_bytes()))
             .collect()

@@ -184,10 +184,7 @@ impl KernelLaunch {
             Self::Nvfp4LinearRows(arguments) => {
                 FixedLaunchShape::projection(arguments.output_column_count, arguments.row_tiling())
             }
-            Self::AddRmsNormRows(AddRmsNormRows {
-                norm: RmsNormRows { column_count, .. },
-                ..
-            })
+            Self::AddRmsNormRows(AddRmsNormRows { column_count, .. })
             | Self::F32LayerNormRows(LayerNormRows { column_count, .. })
             | Self::GatedRmsNormRows(GatedRmsNormRows { column_count, .. })
             | Self::L2NormalizeRows(L2NormalizeRows { column_count, .. })
@@ -236,10 +233,9 @@ impl KernelLaunch {
         fixed_shape: FixedLaunchShape,
     ) -> PlannedKernelLaunch {
         match self {
-            Self::AddRmsNormRows(AddRmsNormRows {
-                norm: RmsNormRows { row_count, .. },
-                ..
-            }) => fixed_shape.planned_launch(CudaKernel::AddRmsNormRows, row_count.get()),
+            Self::AddRmsNormRows(AddRmsNormRows { row_count, .. }) => {
+                fixed_shape.planned_launch(CudaKernel::AddRmsNormRows, row_count.get())
+            }
             Self::AttendHeads(AttendHeads { token_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::AttendHeads, token_count.get())
             }

@@ -6,7 +6,7 @@ use crate::constants::DELTA_RULE_COLUMN_PART_ROWS;
 use crate::constants::EXPERT_ROWS_KERNEL_MAX_ASSIGNMENT_COUNT;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::MAX_THREADS_PER_BLOCK;
-use crate::constants::PROJECTION_ROWS_KERNEL_MAX_ROW_COLUMN_BLOCKS;
+use crate::constants::PROJECTION_ROWS_KERNEL_MAX_ROWS_TIMES_TILE_COLUMN_BLOCKS;
 use crate::constants::PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP;
 use crate::constants::PROJECTION_ROWS_KERNEL_WARPS;
 use crate::constants::PROJECTION_TILE;
@@ -229,7 +229,7 @@ impl FixedLaunchShape {
         match self.row_tiling {
             RowTiling::Available { column_block_count }
                 if row_count.saturating_mul(column_block_count)
-                    > PROJECTION_ROWS_KERNEL_MAX_ROW_COLUMN_BLOCKS =>
+                    > PROJECTION_ROWS_KERNEL_MAX_ROWS_TIMES_TILE_COLUMN_BLOCKS =>
             {
                 PlannedKernelLaunch {
                     kernel: row_tiles_kernel,

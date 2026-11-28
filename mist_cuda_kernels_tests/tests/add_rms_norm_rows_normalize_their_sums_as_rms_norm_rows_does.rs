@@ -16,7 +16,7 @@ fn add_rms_norm_rows_normalize_their_sums_as_rms_norm_rows_does() {
     };
     let output = case.kernel_output(case_device_memory, &kernels).unwrap();
     let normalized_alone = case
-        .normalizing(output.sum_rows)
+        .rms_norm_case_of(output.sum_rows)
         .kernel_output_rows(case_device_memory, &kernels)
         .unwrap();
 

@@ -426,15 +426,12 @@ impl CudaKernels {
         AddRmsNormRows {
             residual_rows,
             branch_rows,
-            norm:
-                RmsNormRows {
-                    input_rows: sum_rows,
-                    scale,
-                    epsilon,
-                    column_count,
-                    output_rows: normalized_rows,
-                    ..
-                },
+            sum_rows,
+            scale,
+            epsilon,
+            column_count,
+            normalized_rows,
+            ..
         }: AddRmsNormRows,
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {

@@ -1,5 +1,5 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ResidualStream {
-    Embedded,
+pub enum ResidualStreamState {
+    Complete,
     MlpOutputPending,
 }

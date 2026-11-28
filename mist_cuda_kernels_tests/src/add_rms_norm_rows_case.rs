@@ -2,7 +2,6 @@ use std::num::NonZeroU32;
 
 use mist_cuda_kernels::add_rms_norm_rows::AddRmsNormRows;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::rms_norm_rows::RmsNormRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 
@@ -92,14 +91,12 @@ impl AddRmsNormRowsCase {
             .add_rms_norm_rows(AddRmsNormRows {
                 residual_rows: *residual_rows,
                 branch_rows: *branch_rows,
-                norm: RmsNormRows {
-                    input_rows: *sum_rows,
-                    scale: *scale,
-                    epsilon: f64::from(self.epsilon),
-                    row_count: self.row_count,
-                    column_count: self.column_count,
-                    output_rows: *normalized_rows,
-                },
+                sum_rows: *sum_rows,
+                scale: *scale,
+                epsilon: f64::from(self.epsilon),
+                row_count: self.row_count,
+                column_count: self.column_count,
+                normalized_rows: *normalized_rows,
             })
             .map_err(CudaKernelsTestsError::KernelNotRun)?;
 
@@ -114,7 +111,7 @@ impl AddRmsNormRowsCase {
     }
 
     #[must_use]
-    pub fn normalizing(&self, sum_rows: Vec<f32>) -> RmsNormRowsCase {
+    pub fn rms_norm_case_of(&self, sum_rows: Vec<f32>) -> RmsNormRowsCase {
         RmsNormRowsCase {
             input_rows: sum_rows,
             scale: self.scale.clone(),

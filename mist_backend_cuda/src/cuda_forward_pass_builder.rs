@@ -83,7 +83,7 @@ use crate::constants::TOKENS_PER_KV_PAGE;
 use crate::cuda_backend_error::CudaBackendError;
 use crate::delta_net_shape::DeltaNetShape;
 use crate::projection_output::ProjectionOutput;
-use crate::residual_stream::ResidualStream;
+use crate::residual_stream_state::ResidualStreamState;
 
 const ROUND_TOKENS: ForwardPassCountExpression =
     ForwardPassCountExpression::TokensMultipliedBy(NonZeroU32::MIN);
@@ -168,30 +168,29 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             }
         }
         .and_then(|()| {
-            self.push_layers(layers, final_norm, *width, Self::attention_shape(attention))
+            self.push_decoder_stack(layers, final_norm, *width, Self::attention_shape(attention))
         })
         .map(|()| self.launch_list_builder.into_inner().finish())
     }
 
-    fn add_and_rms_norm(
+    fn add_rms_norm(
         &self,
         CudaRmsNormRegions { layout, scale }: &CudaRmsNormRegions,
         residual_rows: &CudaDeviceRegion,
+        branch_rows: &CudaDeviceRegion,
         sum_rows: &CudaDeviceRegion,
         hidden_width: NonZeroU32,
         normalized_rows: &CudaDeviceRegion,
     ) -> Result<(), CudaBackendError> {
         self.push_launch(KernelLaunch::AddRmsNormRows(AddRmsNormRows {
             residual_rows: *residual_rows,
-            branch_rows: self.memory.workspace.mixed,
-            norm: RmsNormRows {
-                input_rows: *sum_rows,
-                scale: *scale,
-                epsilon: layout.epsilon,
-                row_count: ROUND_TOKENS,
-                column_count: hidden_width,
-                output_rows: *normalized_rows,
-            },
+            branch_rows: *branch_rows,
+            sum_rows: *sum_rows,
+            scale: *scale,
+            epsilon: layout.epsilon,
+            row_count: ROUND_TOKENS,
+            column_count: hidden_width,
+            normalized_rows: *normalized_rows,
         }))
     }
 
@@ -593,24 +592,25 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
     fn normalize_residual_stream(
         &self,
-        residual_stream: ResidualStream,
+        residual_stream_state: ResidualStreamState,
         norm: &CudaRmsNormRegions,
         hidden_width: NonZeroU32,
         normalized_rows: &CudaDeviceRegion,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
 
-        match residual_stream {
-            ResidualStream::Embedded => self.rms_norm(
+        match residual_stream_state {
+            ResidualStreamState::Complete => self.rms_norm(
                 norm,
                 &workspace.hidden,
                 ROUND_TOKENS,
                 hidden_width,
                 normalized_rows,
             ),
-            ResidualStream::MlpOutputPending => self.add_and_rms_norm(
+            ResidualStreamState::MlpOutputPending => self.add_rms_norm(
                 norm,
                 &workspace.residual,
+                &workspace.mixed,
                 &workspace.hidden,
                 hidden_width,
                 normalized_rows,
@@ -925,6 +925,35 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         )
     }
 
+    fn push_decoder_stack(
+        &self,
+        layers: &CudaDecoderStackRegions,
+        final_norm: &CudaRmsNormRegions,
+        hidden_width: NonZeroU32,
+        attention_shape: AttentionShape,
+    ) -> Result<(), CudaBackendError> {
+        match layers {
+            CudaDecoderStackRegions::FullAttention(layers) => {
+                self.push_layers_and_final_norm(layers, final_norm, hidden_width, &|token_mixer| {
+                    self.mix_full_attention(token_mixer, hidden_width, attention_shape)
+                })
+            }
+            CudaDecoderStackRegions::Hybrid(CudaHybridStackRegions { delta_net, layers }) => {
+                let delta_net_shape = Self::delta_net_shape(delta_net);
+
+                self.push_layers_and_final_norm(layers, final_norm, hidden_width, &|token_mixer| {
+                    self.mix_hybrid_token_mixer(
+                        token_mixer,
+                        hidden_width,
+                        attention_shape,
+                        delta_net,
+                        delta_net_shape,
+                    )
+                })
+            }
+        }
+    }
+
     fn push_delta_rule(
         &self,
         CudaDeltaNetRegions {
@@ -1117,9 +1146,10 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
         mix_tokens(token_mixer)
             .and_then(|()| {
-                self.add_and_rms_norm(
+                self.add_rms_norm(
                     post_attention_norm,
                     &workspace.hidden,
+                    &workspace.mixed,
                     &workspace.residual,
                     hidden_width,
                     &workspace.normalized,
@@ -1135,7 +1165,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             })
     }
 
-    fn push_layer_sequence<TTokenMixer>(
+    fn push_layers_and_final_norm<TTokenMixer>(
         &self,
         layers: &[CudaLayerRegions<TTokenMixer>],
         final_norm: &CudaRmsNormRegions,
@@ -1146,53 +1176,27 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
         layers
             .iter()
-            .try_fold(ResidualStream::Embedded, |residual_stream, layer| {
+            .try_fold(
+                ResidualStreamState::Complete,
+                |residual_stream_state, layer| {
+                    self.normalize_residual_stream(
+                        residual_stream_state,
+                        &layer.input_norm,
+                        hidden_width,
+                        &workspace.normalized,
+                    )
+                    .and_then(|()| self.push_layer(layer, hidden_width, mix_tokens))
+                    .map(|()| ResidualStreamState::MlpOutputPending)
+                },
+            )
+            .and_then(|residual_stream_state| {
                 self.normalize_residual_stream(
-                    residual_stream,
-                    &layer.input_norm,
-                    hidden_width,
-                    &workspace.normalized,
-                )
-                .and_then(|()| self.push_layer(layer, hidden_width, mix_tokens))
-                .map(|()| ResidualStream::MlpOutputPending)
-            })
-            .and_then(|residual_stream| {
-                self.normalize_residual_stream(
-                    residual_stream,
+                    residual_stream_state,
                     final_norm,
                     hidden_width,
                     &workspace.final_hidden,
                 )
             })
-    }
-
-    fn push_layers(
-        &self,
-        layers: &CudaDecoderStackRegions,
-        final_norm: &CudaRmsNormRegions,
-        hidden_width: NonZeroU32,
-        attention_shape: AttentionShape,
-    ) -> Result<(), CudaBackendError> {
-        match layers {
-            CudaDecoderStackRegions::FullAttention(layers) => {
-                self.push_layer_sequence(layers, final_norm, hidden_width, &|token_mixer| {
-                    self.mix_full_attention(token_mixer, hidden_width, attention_shape)
-                })
-            }
-            CudaDecoderStackRegions::Hybrid(CudaHybridStackRegions { delta_net, layers }) => {
-                let delta_net_shape = Self::delta_net_shape(delta_net);
-
-                self.push_layer_sequence(layers, final_norm, hidden_width, &|token_mixer| {
-                    self.mix_hybrid_token_mixer(
-                        token_mixer,
-                        hidden_width,
-                        attention_shape,
-                        delta_net,
-                        delta_net_shape,
-                    )
-                })
-            }
-        }
     }
 
     fn push_mixture_of_experts(
