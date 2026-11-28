@@ -14,7 +14,10 @@ pub const MAX_THREADS_PER_BLOCK: c_uint =
     include!(concat!(env!("OUT_DIR"), "/max_threads_per_block.rs"));
 pub const THREADS_PER_WARP: c_uint = 32;
 pub const PROJECTION_ROWS_KERNEL_WARPS: c_uint = 8;
-pub const PROJECTION_ROWS_KERNEL_MAX_ROW_COUNT: c_uint = 4;
+pub const PROJECTION_ROWS_KERNEL_GROUP_ROWS: c_uint = include!(concat!(
+    env!("OUT_DIR"),
+    "/projection_rows_kernel_group_rows.rs"
+));
 pub const DELTA_RULE_BLOCK_COLUMNS: NonZeroU32 = NonZeroU32::MIN.saturating_add(31);
 pub const DELTA_RULE_COLUMN_PART_ROWS: c_uint =
     include!(concat!(env!("OUT_DIR"), "/delta_rule_column_part_rows.rs"));

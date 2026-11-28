@@ -2,9 +2,11 @@
 #define MIST_LINEAR_DOT_CUH
 
 #include <cstdint>
+#include <cstring>
 
 #include <cuda_bf16.h>
 
+#include "kernel_arguments.cuh"
 #include "nvfp4.cuh"
 #include "reductions.cuh"
 
@@ -35,71 +37,317 @@ __device__ inline bool first_lane_of_warp()
     return threadIdx.x % threads_per_warp == 0;
 }
 
-template <typename Input, typename Weight>
-__device__ inline float linear_dot(
-    const Input* const input_row,
-    const Weight* const weight_row,
-    const std::uint32_t input_column_count)
+constexpr std::uint32_t projection_rows_kernel_group_rows = MIST_PROJECTION_ROWS_KERNEL_GROUP_ROWS;
+constexpr std::uint32_t projection_rows_kernel_unrolled_chunks = MIST_PROJECTION_ROWS_KERNEL_UNROLLED_CHUNKS;
+
+using LaneColumns = float[projection_consecutive_input_columns_per_lane];
+using RowGroupLaneSums = float[projection_rows_kernel_group_rows];
+
+template <typename Element>
+using LaneElements = Element[projection_consecutive_input_columns_per_lane];
+
+template <typename Element>
+__device__ inline bool lane_elements_aligned(const Element* const row, const InputColumnCount input_column_count)
 {
-    float lane_sum = 0.0F;
+    std::uintptr_t row_address = 0;
 
-    for (std::uint32_t first_input_column = (threadIdx.x % threads_per_warp) * projection_consecutive_input_columns_per_lane;
-         first_input_column < input_column_count;
-         first_input_column += projection_tile_chunk_input_columns) {
-#pragma unroll
-        for (std::uint32_t lane_column = 0; lane_column < projection_consecutive_input_columns_per_lane; ++lane_column) {
-            const std::uint32_t input_column = first_input_column + lane_column;
+    std::memcpy(&row_address, static_cast<const void*>(&row), sizeof(row_address));
 
-            if (input_column < input_column_count) {
-                lane_sum = __fmaf_rn(
-                    widened(input_row[input_column]),
-                    widened(weight_row[input_column]),
-                    lane_sum);
-            }
-        }
-    }
-
-    return warp_sum(lane_sum);
+    return row_address % sizeof(LaneElements<Element>) == 0
+        && input_column_count.value % projection_consecutive_input_columns_per_lane == 0;
 }
 
+template <typename Element>
+__device__ inline void fetch_aligned_lane_elements(
+    const Element* const row,
+    const std::uint32_t first_column,
+    LaneElements<Element>& elements)
+{
+    std::memcpy(
+        &elements,
+        __builtin_assume_aligned(row + first_column, sizeof(LaneElements<Element>)),
+        sizeof(LaneElements<Element>));
+}
+
+template <typename Element>
+__device__ inline void widen_lane_elements(const LaneElements<Element>& elements, LaneColumns& columns)
+{
+#pragma unroll
+    for (std::uint32_t lane_column = 0; lane_column < projection_consecutive_input_columns_per_lane; ++lane_column) {
+        columns[lane_column] = widened(elements[lane_column]);
+    }
+}
+
+template <typename Element>
+struct DenseWeightRow {
+    using LaneChunk = LaneElements<Element>;
+
+    const Element* elements;
+};
+
+struct Nvfp4LaneChunk {
+    std::uint16_t packed_columns;
+    std::uint8_t block_scale;
+};
+
 struct Nvfp4WeightRow {
+    using LaneChunk = Nvfp4LaneChunk;
+
     const std::uint8_t* packed;
     const std::uint8_t* block_scales;
     float global_scale;
 };
 
-template <typename Input>
-__device__ inline float nvfp4_linear_dot(
-    const Input* const input_row,
-    const Nvfp4WeightRow weight_row,
-    const std::uint32_t input_column_count)
+template <typename Element>
+__device__ inline bool admits_aligned_lane_columns(
+    const DenseWeightRow<Element>& weight_row,
+    const InputColumnCount input_column_count)
+{
+    return lane_elements_aligned(weight_row.elements, input_column_count);
+}
+
+__device__ inline bool admits_aligned_lane_columns(
+    const Nvfp4WeightRow& weight_row,
+    const InputColumnCount /*input_column_count*/)
+{
+    std::uintptr_t packed_address = 0;
+
+    std::memcpy(&packed_address, static_cast<const void*>(&weight_row.packed), sizeof(packed_address));
+
+    return packed_address % sizeof(std::uint16_t) == 0;
+}
+
+template <typename Element>
+__device__ inline void fetch_lane_chunk(
+    const DenseWeightRow<Element>& weight_row,
+    const std::uint32_t first_column,
+    LaneElements<Element>& lane_chunk)
+{
+    fetch_aligned_lane_elements(weight_row.elements, first_column, lane_chunk);
+}
+
+__device__ inline void fetch_lane_chunk(
+    const Nvfp4WeightRow& weight_row,
+    const std::uint32_t first_column,
+    Nvfp4LaneChunk& lane_chunk)
 {
     static_assert(nvfp4_elements_per_block % projection_consecutive_input_columns_per_lane == 0);
+    static_assert(projection_consecutive_input_columns_per_lane == sizeof(std::uint16_t) * nvfp4_elements_per_packed_byte);
 
-    float lane_sum = 0.0F;
+    std::memcpy(
+        &lane_chunk.packed_columns,
+        __builtin_assume_aligned(
+            weight_row.packed + (first_column / nvfp4_elements_per_packed_byte), sizeof(std::uint16_t)),
+        sizeof(std::uint16_t));
+    lane_chunk.block_scale = weight_row.block_scales[first_column / nvfp4_elements_per_block];
+}
 
-    for (std::uint32_t first_input_column = (threadIdx.x % threads_per_warp) * projection_consecutive_input_columns_per_lane;
-         first_input_column < input_column_count;
-         first_input_column += projection_tile_chunk_input_columns) {
-        const float block_multiplier = nvfp4_block_multiplier(
-            weight_row.block_scales[first_input_column / nvfp4_elements_per_block], weight_row.global_scale);
+template <typename Element>
+__device__ inline void decode_lane_chunk(
+    const DenseWeightRow<Element>& /*weight_row*/,
+    const LaneElements<Element>& lane_chunk,
+    LaneColumns& columns)
+{
+    widen_lane_elements(lane_chunk, columns);
+}
+
+__device__ inline void decode_lane_chunk(
+    const Nvfp4WeightRow& weight_row,
+    const Nvfp4LaneChunk& lane_chunk,
+    LaneColumns& columns)
+{
+    const float block_multiplier = nvfp4_block_multiplier(lane_chunk.block_scale, weight_row.global_scale);
 
 #pragma unroll
-        for (std::uint32_t lane_column = 0; lane_column < projection_consecutive_input_columns_per_lane; ++lane_column) {
-            const std::uint32_t input_column = first_input_column + lane_column;
+    for (std::uint32_t lane_column = 0; lane_column < projection_consecutive_input_columns_per_lane; ++lane_column) {
+        columns[lane_column] = nvfp4_weight(
+            (static_cast<std::uint32_t>(lane_chunk.packed_columns) >> (lane_column * nvfp4_nibble_bits))
+                & nvfp4_low_nibble_mask,
+            block_multiplier);
+    }
+}
 
-            lane_sum = __fmaf_rn(
-                widened(input_row[input_column]),
-                nvfp4_weight(
-                    nvfp4_nibble(
-                        weight_row.packed[input_column / nvfp4_elements_per_packed_byte],
-                        input_column % nvfp4_elements_per_packed_byte),
-                    block_multiplier),
-                lane_sum);
-        }
+template <typename Element>
+__device__ inline float weight_column(const DenseWeightRow<Element>& weight_row, const std::uint32_t input_column)
+{
+    return widened(weight_row.elements[input_column]);
+}
+
+__device__ inline float weight_column(const Nvfp4WeightRow& weight_row, const std::uint32_t input_column)
+{
+    return nvfp4_weight(
+        nvfp4_nibble(
+            weight_row.packed[input_column / nvfp4_elements_per_packed_byte],
+            input_column % nvfp4_elements_per_packed_byte),
+        nvfp4_block_multiplier(weight_row.block_scales[input_column / nvfp4_elements_per_block], weight_row.global_scale));
+}
+
+template <typename Input>
+struct ProjectionRowGroup {
+    const Input* first_row;
+    RowCount row_count;
+    InputColumnCount input_column_count;
+};
+
+template <typename Input>
+__device__ inline const Input* row_group_input_row(const ProjectionRowGroup<Input>& row_group, const std::uint32_t group_row)
+{
+    return row_group.first_row + (static_cast<std::uint64_t>(group_row) * row_group.input_column_count.value);
+}
+
+__device__ inline std::uint32_t lane_first_input_column()
+{
+    return (threadIdx.x % threads_per_warp) * projection_consecutive_input_columns_per_lane;
+}
+
+template <typename Input, typename WeightRow>
+__device__ inline void accumulate_unrolled_chunks(
+    const ProjectionRowGroup<Input>& row_group,
+    const WeightRow& weight_row,
+    const std::uint32_t first_chunk,
+    RowGroupLaneSums& lane_sums)
+{
+    typename WeightRow::LaneChunk weight_chunks[projection_rows_kernel_unrolled_chunks];
+    LaneColumns weights[projection_rows_kernel_unrolled_chunks];
+
+#pragma unroll
+    for (std::uint32_t unrolled = 0; unrolled < projection_rows_kernel_unrolled_chunks; ++unrolled) {
+        fetch_lane_chunk(
+            weight_row,
+            ((first_chunk + unrolled) * projection_tile_chunk_input_columns) + lane_first_input_column(),
+            weight_chunks[unrolled]);
     }
 
-    return warp_sum(lane_sum);
+#pragma unroll
+    for (std::uint32_t unrolled = 0; unrolled < projection_rows_kernel_unrolled_chunks; ++unrolled) {
+        decode_lane_chunk(weight_row, weight_chunks[unrolled], weights[unrolled]);
+    }
+
+#pragma unroll
+    for (std::uint32_t group_row = 0; group_row < projection_rows_kernel_group_rows; ++group_row) {
+        if (group_row < row_group.row_count.value) {
+            const Input* const input_row = row_group_input_row(row_group, group_row);
+            LaneElements<Input> input_chunks[projection_rows_kernel_unrolled_chunks];
+            LaneColumns inputs[projection_rows_kernel_unrolled_chunks];
+
+#pragma unroll
+            for (std::uint32_t unrolled = 0; unrolled < projection_rows_kernel_unrolled_chunks; ++unrolled) {
+                fetch_aligned_lane_elements(
+                    input_row,
+                    ((first_chunk + unrolled) * projection_tile_chunk_input_columns) + lane_first_input_column(),
+                    input_chunks[unrolled]);
+            }
+
+#pragma unroll
+            for (std::uint32_t unrolled = 0; unrolled < projection_rows_kernel_unrolled_chunks; ++unrolled) {
+                widen_lane_elements(input_chunks[unrolled], inputs[unrolled]);
+            }
+
+#pragma unroll
+            for (std::uint32_t unrolled = 0; unrolled < projection_rows_kernel_unrolled_chunks; ++unrolled) {
+#pragma unroll
+                for (std::uint32_t lane_column = 0; lane_column < projection_consecutive_input_columns_per_lane;
+                     ++lane_column) {
+                    lane_sums[group_row] =
+                        __fmaf_rn(inputs[unrolled][lane_column], weights[unrolled][lane_column], lane_sums[group_row]);
+                }
+            }
+        }
+    }
+}
+
+template <typename Input, typename WeightRow>
+__device__ inline void accumulate_lane_columns(
+    const ProjectionRowGroup<Input>& row_group,
+    const WeightRow& weight_row,
+    const std::uint32_t first_input_column,
+    RowGroupLaneSums& lane_sums)
+{
+#pragma unroll
+    for (std::uint32_t group_row = 0; group_row < projection_rows_kernel_group_rows; ++group_row) {
+        if (group_row < row_group.row_count.value) {
+#pragma unroll
+            for (std::uint32_t lane_column = 0; lane_column < projection_consecutive_input_columns_per_lane;
+                 ++lane_column) {
+                const std::uint32_t input_column = first_input_column + lane_column;
+
+                if (input_column < row_group.input_column_count.value) {
+                    lane_sums[group_row] = __fmaf_rn(
+                        widened(row_group_input_row(row_group, group_row)[input_column]),
+                        weight_column(weight_row, input_column),
+                        lane_sums[group_row]);
+                }
+            }
+        }
+    }
+}
+
+template <typename Input, typename WeightRow>
+__device__ inline void accumulate_row_group_lane_sums(
+    const ProjectionRowGroup<Input>& row_group,
+    const WeightRow& weight_row,
+    RowGroupLaneSums& lane_sums)
+{
+    const std::uint32_t whole_chunk_count = row_group.input_column_count.value / projection_tile_chunk_input_columns;
+    const bool unrolls_chunks = lane_elements_aligned(row_group.first_row, row_group.input_column_count)
+        && admits_aligned_lane_columns(weight_row, row_group.input_column_count);
+    std::uint32_t chunk = 0;
+
+    for (; unrolls_chunks && chunk + projection_rows_kernel_unrolled_chunks <= whole_chunk_count;
+         chunk += projection_rows_kernel_unrolled_chunks) {
+        accumulate_unrolled_chunks(row_group, weight_row, chunk, lane_sums);
+    }
+
+    for (std::uint32_t first_input_column = (chunk * projection_tile_chunk_input_columns) + lane_first_input_column();
+         first_input_column < row_group.input_column_count.value;
+         first_input_column += projection_tile_chunk_input_columns) {
+        accumulate_lane_columns(row_group, weight_row, first_input_column, lane_sums);
+    }
+}
+
+template <typename Input>
+__device__ inline ProjectionRowGroup<Input> projection_row_group(
+    const Input* const input_rows,
+    const std::uint32_t first_row,
+    const RowCount row_count,
+    const InputColumnCount input_column_count)
+{
+    const std::uint32_t remaining_row_count = row_count.value - first_row;
+
+    return ProjectionRowGroup<Input> {
+        input_rows + (static_cast<std::uint64_t>(first_row) * input_column_count.value),
+        RowCount {
+            remaining_row_count < projection_rows_kernel_group_rows ? remaining_row_count
+                                                                     : projection_rows_kernel_group_rows},
+        input_column_count,
+    };
+}
+
+template <typename Input, typename WeightRow, typename StoreRowSum>
+__device__ inline void project_rows(
+    const Input* const input_rows,
+    const WeightRow& weight_row,
+    const InputColumnCount input_column_count,
+    const RowCount row_count,
+    const StoreRowSum& store_row_sum)
+{
+    for (std::uint32_t first_row = blockIdx.x * projection_rows_kernel_group_rows; first_row < row_count.value;
+         first_row += gridDim.x * projection_rows_kernel_group_rows) {
+        const ProjectionRowGroup<Input> row_group =
+            projection_row_group(input_rows, first_row, row_count, input_column_count);
+        RowGroupLaneSums lane_sums {};
+
+        accumulate_row_group_lane_sums(row_group, weight_row, lane_sums);
+
+#pragma unroll
+        for (std::uint32_t group_row = 0; group_row < projection_rows_kernel_group_rows; ++group_row) {
+            const float sum = warp_sum(lane_sums[group_row]);
+
+            if (group_row < row_group.row_count.value && first_lane_of_warp()) {
+                store_row_sum(first_row + group_row, sum);
+            }
+        }
+    }
 }
 
 }

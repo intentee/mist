@@ -19,6 +19,8 @@ const PROJECTION_TILE_COLUMNS_PER_WARP: u32 = 8;
 const PROJECTION_TILE_CHUNK_INPUT_COLUMNS: u32 = 128;
 const PROJECTION_TILE_VECTOR_LOAD_BYTES: u32 = 16;
 const DELTA_RULE_COLUMN_PART_ROWS: u32 = 16;
+const PROJECTION_ROWS_KERNEL_GROUP_ROWS: u32 = 4;
+const PROJECTION_ROWS_KERNEL_UNROLLED_CHUNKS: u32 = 4;
 const MAX_THREADS_PER_BLOCK: u32 = 1_024;
 const MAX_EXPERT_COUNT: u32 = 1_024;
 const MAX_EXPERTS_PER_TOKEN: u32 = 32;
@@ -155,6 +157,13 @@ impl KernelCubins {
                 )
                 .map_err(KernelBuildScriptError::DeltaRuleColumnPartRowsNotWritten)
             })
+            .and_then(|()| {
+                fs::write(
+                    self.out_dir.join("projection_rows_kernel_group_rows.rs"),
+                    format!("{PROJECTION_ROWS_KERNEL_GROUP_ROWS}"),
+                )
+                .map_err(KernelBuildScriptError::ProjectionRowsKernelGroupRowsNotWritten)
+            })
     }
 
     fn kernel_macro_definitions() -> Vec<MacroDefinition> {
@@ -174,6 +183,14 @@ impl KernelCubins {
             MacroDefinition {
                 name: "MIST_MAX_THREADS_PER_BLOCK".to_owned(),
                 value: i64::from(MAX_THREADS_PER_BLOCK),
+            },
+            MacroDefinition {
+                name: "MIST_PROJECTION_ROWS_KERNEL_GROUP_ROWS".to_owned(),
+                value: i64::from(PROJECTION_ROWS_KERNEL_GROUP_ROWS),
+            },
+            MacroDefinition {
+                name: "MIST_PROJECTION_ROWS_KERNEL_UNROLLED_CHUNKS".to_owned(),
+                value: i64::from(PROJECTION_ROWS_KERNEL_UNROLLED_CHUNKS),
             },
             MacroDefinition {
                 name: "MIST_PROJECTION_TILE_ROWS".to_owned(),

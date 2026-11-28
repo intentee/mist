@@ -4,6 +4,7 @@
 
 #include "kernel_arguments.cuh"
 #include "linear_dot.cuh"
+#include "reductions.cuh"
 
 extern "C" __global__ void low_rank_updated_linear_rows(
     const __nv_bfloat16* const input_rows,
@@ -23,19 +24,30 @@ extern "C" __global__ void low_rank_updated_linear_rows(
         return;
     }
 
-    for (std::uint32_t row = blockIdx.x; row < row_count.value; row += gridDim.x) {
-        const float base = mist::linear_dot(
-            input_rows + (static_cast<std::uint64_t>(row) * input_column_count.value),
-            weight + (static_cast<std::uint64_t>(output_column) * input_column_count.value),
-            input_column_count.value);
-        const float update = mist::linear_dot(
-            low_rank_rows + (static_cast<std::uint64_t>(row) * rank.value),
-            up_weight + (static_cast<std::uint64_t>(output_column) * rank.value),
-            rank.value);
+    for (std::uint32_t first_row = blockIdx.x * mist::projection_rows_kernel_group_rows; first_row < row_count.value;
+         first_row += gridDim.x * mist::projection_rows_kernel_group_rows) {
+        mist::RowGroupLaneSums base_lane_sums {};
+        mist::RowGroupLaneSums update_lane_sums {};
 
-        if (mist::first_lane_of_warp()) {
-            output_rows[(static_cast<std::uint64_t>(row) * output_column_count.value) + output_column] =
-                __float2bfloat16_rn(__fmaf_rn(__double2float_rn(scale.value), update, base));
+        mist::accumulate_row_group_lane_sums(
+            mist::projection_row_group(input_rows, first_row, row_count, input_column_count),
+            mist::DenseWeightRow<__nv_bfloat16> {
+                weight + (static_cast<std::uint64_t>(output_column) * input_column_count.value)},
+            base_lane_sums);
+        mist::accumulate_row_group_lane_sums(
+            mist::projection_row_group(low_rank_rows, first_row, row_count, mist::InputColumnCount {rank.value}),
+            mist::DenseWeightRow<float> {up_weight + (static_cast<std::uint64_t>(output_column) * rank.value)},
+            update_lane_sums);
+
+#pragma unroll
+        for (std::uint32_t group_row = 0; group_row < mist::projection_rows_kernel_group_rows; ++group_row) {
+            const float base = mist::warp_sum(base_lane_sums[group_row]);
+            const float update = mist::warp_sum(update_lane_sums[group_row]);
+
+            if (first_row + group_row < row_count.value && mist::first_lane_of_warp()) {
+                output_rows[(static_cast<std::uint64_t>(first_row + group_row) * output_column_count.value) + output_column] =
+                    __float2bfloat16_rn(__fmaf_rn(__double2float_rn(scale.value), update, base));
+            }
         }
     }
 }
