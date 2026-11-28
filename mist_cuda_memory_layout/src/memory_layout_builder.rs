@@ -41,6 +41,7 @@ use mist_readout_program::readout_tensor_rows::ReadoutTensorRows;
 
 use crate::arena_cursor::ArenaCursor;
 use crate::attention_widths::AttentionWidths;
+use crate::concatenated_rows_region::ConcatenatedRowsRegion;
 use crate::cuda_attention_regions::CudaAttentionRegions;
 use crate::cuda_attention_weight_regions::CudaAttentionWeightRegions;
 use crate::cuda_attention_workspace_regions::CudaAttentionWorkspaceRegions;
@@ -555,7 +556,7 @@ impl MemoryLayoutBuilder {
         &mut self,
         projections: &[&ProjectionLayout],
         input_width: NonZeroU32,
-    ) -> CudaDeviceRegion {
+    ) -> ConcatenatedRowsRegion {
         self.concatenated_tensor_rows(
             projections
                 .iter()
@@ -582,7 +583,7 @@ impl MemoryLayoutBuilder {
         tensor_row_ranges: Vec<TensorRowRanges>,
         row_width: NonZeroU32,
         device_format: DeviceWeightFormat,
-    ) -> CudaDeviceRegion {
+    ) -> ConcatenatedRowsRegion {
         let row_count = self.fixed_cursor.checked_width(
             tensor_row_ranges
                 .iter()
@@ -611,7 +612,7 @@ impl MemoryLayoutBuilder {
             },
         });
 
-        region
+        ConcatenatedRowsRegion { region, row_count }
     }
 
     fn delta_net_input_projections(
@@ -625,10 +626,12 @@ impl MemoryLayoutBuilder {
     ) -> CudaDeltaNetInputProjections {
         if projections.into_iter().all(Self::is_unadapted_unquantized) {
             CudaDeltaNetInputProjections::Fused {
-                weight: self.concatenated_projection_rows(
-                    &projections,
-                    query_key_value_projection.shape.input_width,
-                ),
+                weight: self
+                    .concatenated_projection_rows(
+                        &projections,
+                        query_key_value_projection.shape.input_width,
+                    )
+                    .region,
             }
         } else {
             CudaDeltaNetInputProjections::Separate(Box::new(CudaDeltaNetSeparateInputProjections {
@@ -999,8 +1002,25 @@ impl MemoryLayoutBuilder {
             .cloned()
             .chain([self.nvfp4_shared_expert(shared_expert, *expert_gate_or_up_shape)])
             .collect();
+        let ConcatenatedRowsRegion {
+            region: router_and_shared_expert_gate,
+            row_count: router_and_shared_expert_gate_row_count,
+        } = self.concatenated_tensor_rows(
+            vec![
+                TensorRowRanges {
+                    tensor_name: router_tensor_name.clone(),
+                    row_ranges: whole_rows(expert_count),
+                },
+                TensorRowRanges {
+                    tensor_name: shared_expert_gate_tensor_name.clone(),
+                    row_ranges: whole_rows(NonZeroU32::MIN),
+                },
+            ],
+            hidden_width,
+            DeviceWeightFormat::Bf16,
+        );
         let routed_and_shared_expert_count = self.fixed_cursor.checked_nonzero(
-            expert_count.checked_add(1),
+            NonZeroU32::new(router_and_shared_expert_gate_row_count),
             CudaMemoryLayoutError::WidthOverflow,
         );
         let routed_and_shared_experts_per_token = self.fixed_cursor.checked_nonzero(
@@ -1023,20 +1043,7 @@ impl MemoryLayoutBuilder {
                 });
 
         CudaMixtureOfExpertsRegions {
-            router_and_shared_expert_gate: self.concatenated_tensor_rows(
-                vec![
-                    TensorRowRanges {
-                        tensor_name: router_tensor_name.clone(),
-                        row_ranges: whole_rows(expert_count),
-                    },
-                    TensorRowRanges {
-                        tensor_name: shared_expert_gate_tensor_name.clone(),
-                        row_ranges: whole_rows(NonZeroU32::MIN),
-                    },
-                ],
-                hidden_width,
-                DeviceWeightFormat::Bf16,
-            ),
+            router_and_shared_expert_gate,
             routed_expert_count: expert_count,
             routed_experts_per_token: *experts_per_token,
             routed_and_shared_expert_count,
@@ -1189,42 +1196,48 @@ impl MemoryLayoutBuilder {
             experts.iter().flat_map(projections_of_expert).collect();
 
         CudaNvfp4ExpertWeightRegions {
-            packed_rows: self.concatenated_tensor_rows(
-                projections
-                    .iter()
-                    .map(|projection| TensorRowRanges {
-                        tensor_name: projection.packed_tensor_name(),
-                        row_ranges: rows.clone(),
-                    })
-                    .collect(),
-                packed_byte_count,
-                DeviceWeightFormat::StoredBytes,
-            ),
-            block_scale_rows: self.concatenated_tensor_rows(
-                projections
-                    .iter()
-                    .map(|projection| TensorRowRanges {
-                        tensor_name: projection.block_scale_tensor_name(),
-                        row_ranges: rows.clone(),
-                    })
-                    .collect(),
-                block_scale_byte_count,
-                DeviceWeightFormat::StoredBytes,
-            ),
-            global_scales: self.concatenated_tensor_rows(
-                projections
-                    .iter()
-                    .map(|projection| TensorRowRanges {
-                        tensor_name: projection.global_scale_tensor_name(),
-                        row_ranges: vec![RowRange {
-                            first_row: 0,
-                            row_count: 1,
-                        }],
-                    })
-                    .collect(),
-                NonZeroU32::MIN,
-                DeviceWeightFormat::F32,
-            ),
+            packed_rows: self
+                .concatenated_tensor_rows(
+                    projections
+                        .iter()
+                        .map(|projection| TensorRowRanges {
+                            tensor_name: projection.packed_tensor_name(),
+                            row_ranges: rows.clone(),
+                        })
+                        .collect(),
+                    packed_byte_count,
+                    DeviceWeightFormat::StoredBytes,
+                )
+                .region,
+            block_scale_rows: self
+                .concatenated_tensor_rows(
+                    projections
+                        .iter()
+                        .map(|projection| TensorRowRanges {
+                            tensor_name: projection.block_scale_tensor_name(),
+                            row_ranges: rows.clone(),
+                        })
+                        .collect(),
+                    block_scale_byte_count,
+                    DeviceWeightFormat::StoredBytes,
+                )
+                .region,
+            global_scales: self
+                .concatenated_tensor_rows(
+                    projections
+                        .iter()
+                        .map(|projection| TensorRowRanges {
+                            tensor_name: projection.global_scale_tensor_name(),
+                            row_ranges: vec![RowRange {
+                                first_row: 0,
+                                row_count: 1,
+                            }],
+                        })
+                        .collect(),
+                    NonZeroU32::MIN,
+                    DeviceWeightFormat::F32,
+                )
+                .region,
             output_column_count,
             output_columns_per_global_scale,
         }
@@ -1507,15 +1520,6 @@ impl MemoryLayoutBuilder {
     }
 
     fn swiglu_mlp_regions(&mut self, swiglu: &SwigluMlpLayout) -> CudaSwigluMlpRegions {
-        let gate_and_up_width = self.fixed_cursor.checked_nonzero(
-            swiglu
-                .gate
-                .shape
-                .output_width
-                .checked_add(swiglu.up.shape.output_width.get()),
-            CudaMemoryLayoutError::WidthOverflow,
-        );
-
         self.widest_intermediate_width = self
             .widest_intermediate_width
             .max(swiglu.gate.shape.output_width.get());
@@ -1524,12 +1528,17 @@ impl MemoryLayoutBuilder {
             .into_iter()
             .all(Self::is_unadapted_unquantized)
         {
+            let ConcatenatedRowsRegion { region, row_count } = self.concatenated_projection_rows(
+                &[&swiglu.gate, &swiglu.up],
+                swiglu.gate.shape.input_width,
+            );
+
             CudaMlpGateAndUpWeights::Fused {
-                weight: self.concatenated_projection_rows(
-                    &[&swiglu.gate, &swiglu.up],
-                    swiglu.gate.shape.input_width,
+                weight: region,
+                output_column_count: self.fixed_cursor.checked_nonzero(
+                    NonZeroU32::new(row_count),
+                    CudaMemoryLayoutError::WidthOverflow,
                 ),
-                output_column_count: gate_and_up_width,
             }
         } else {
             CudaMlpGateAndUpWeights::Separate(Box::new(CudaMlpSeparateGateAndUpWeights {

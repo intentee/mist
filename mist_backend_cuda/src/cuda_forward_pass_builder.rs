@@ -388,7 +388,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 weights,
                 cache,
             } => self
-                .project_delta_net_inputs(delta_net, weights, ROUND_TOKENS, hidden_width)
+                .project_delta_net_inputs(layout, delta_net, weights, ROUND_TOKENS, hidden_width)
                 .and_then(|()| self.convolve_delta_net_inputs(delta_net, weights, cache))
                 .and_then(|()| self.push_delta_rule(delta_net, weights, cache))
                 .and_then(|()| {
@@ -711,21 +711,14 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
     fn project_delta_net_inputs(
         &self,
+        GatedDeltaNetLayout {
+            query_key_value_projection,
+            output_gate_projection,
+            beta_projection,
+            decay_projection,
+            ..
+        }: &GatedDeltaNetLayout,
         CudaDeltaNetRegions {
-            layout:
-                SharedDeltaNetLayout {
-                    heads:
-                        DeltaRuleHeadsLayout {
-                            value_head_count, ..
-                        },
-                    ..
-                },
-            widths:
-                DeltaNetWidths {
-                    values,
-                    queries_keys_values: queries_keys_values_width,
-                    ..
-                },
             workspace: delta_net,
             ..
         }: &CudaDeltaNetRegions,
@@ -736,6 +729,18 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         hidden_width: NonZeroU32,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
+        let [
+            query_key_value_width,
+            output_gate_width,
+            beta_width,
+            decay_width,
+        ] = [
+            query_key_value_projection,
+            output_gate_projection,
+            beta_projection,
+            decay_projection,
+        ]
+        .map(|ProjectionLayout { shape, .. }| shape.output_width);
 
         match input_projections {
             CudaDeltaNetInputProjections::Fused { weight } => {
@@ -746,19 +751,19 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     input_column_count: hidden_width,
                     output_segments: [
                         ProjectionOutputSegment {
-                            output_column_count: *queries_keys_values_width,
+                            output_column_count: query_key_value_width,
                             output_rows: delta_net.queries_keys_values,
                         },
                         ProjectionOutputSegment {
-                            output_column_count: *values,
+                            output_column_count: output_gate_width,
                             output_rows: delta_net.output_gates,
                         },
                         ProjectionOutputSegment {
-                            output_column_count: *value_head_count,
+                            output_column_count: beta_width,
                             output_rows: delta_net.beta_inputs,
                         },
                         ProjectionOutputSegment {
-                            output_column_count: *value_head_count,
+                            output_column_count: decay_width,
                             output_rows: delta_net.decay_inputs,
                         },
                     ],
@@ -788,12 +793,12 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
                 project(
                     query_key_value,
-                    *queries_keys_values_width,
+                    query_key_value_width,
                     &delta_net.queries_keys_values,
                 )
-                .and_then(|()| project(output_gate, *values, &delta_net.output_gates))
-                .and_then(|()| project(beta, *value_head_count, &delta_net.beta_inputs))
-                .and_then(|()| project(decay, *value_head_count, &delta_net.decay_inputs))
+                .and_then(|()| project(output_gate, output_gate_width, &delta_net.output_gates))
+                .and_then(|()| project(beta, beta_width, &delta_net.beta_inputs))
+                .and_then(|()| project(decay, decay_width, &delta_net.decay_inputs))
             }
         }
     }
@@ -1048,11 +1053,10 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             ..
         }: &CudaMixtureOfExpertsRegions,
         routing_with_shared_expert: ExpertRouting,
+        assignment_rows: ForwardPassCountExpression,
         hidden_width: NonZeroU32,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace.mixture_of_experts;
-        let assignments_per_token = routing_with_shared_expert.experts_per_token;
-        let assignment_rows = ForwardPassCountExpression::TokensMultipliedBy(assignments_per_token);
         let expert_projection =
             |input_rows: CudaDeviceRegion,
              &CudaNvfp4ExpertWeightRegions {
@@ -1169,17 +1173,22 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             expert_count: mixture_of_experts.routed_and_shared_expert_count,
             experts_per_token: mixture_of_experts.routed_and_shared_experts_per_token,
         };
+        let assignment_rows = ForwardPassCountExpression::TokensMultipliedBy(
+            mixture_of_experts.routed_and_shared_experts_per_token,
+        );
 
         self.route_expert_assignments(
             mixture_of_experts,
             routing,
             routing_with_shared_expert,
+            assignment_rows,
             hidden_width,
         )
         .and_then(|()| {
             self.push_expert_projections(
                 mixture_of_experts,
                 routing_with_shared_expert,
+                assignment_rows,
                 hidden_width,
             )
         })
@@ -1349,6 +1358,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }: &CudaMixtureOfExpertsRegions,
         routing: ExpertRouting,
         routing_with_shared_expert: ExpertRouting,
+        assignment_rows: ForwardPassCountExpression,
         hidden_width: NonZeroU32,
     ) -> Result<(), CudaBackendError> {
         let normalized = self.memory.workspace.normalized;
@@ -1395,9 +1405,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 embedding_row_count: ROUND_TOKENS,
                 column_count: hidden_width,
                 token_ids: workspace.grouped_row_token_indices,
-                token_count: ForwardPassCountExpression::TokensMultipliedBy(
-                    routing_with_shared_expert.experts_per_token,
-                ),
+                token_count: assignment_rows,
                 gathered_rows: workspace.expert_inputs,
             }))
         })
