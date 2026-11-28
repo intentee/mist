@@ -370,6 +370,17 @@ mod tests {
     }
 
     #[test]
+    fn retained_parent_of_a_reclaimed_leaf_is_not_reclaimed() {
+        let mut cache = two_token_page_cache();
+        let first = insert(&mut cache, PrefixParent::Root, vec![1, 2], 10);
+        let second = insert(&mut cache, child_of(first), vec![3, 4], 11);
+
+        cache.release(&[second]);
+
+        assert_eq!(cache.reclaim_pages(u64::MAX), [11]);
+    }
+
+    #[test]
     fn retained_pages_are_never_reclaimed() {
         let mut cache = two_token_page_cache();
         insert(&mut cache, PrefixParent::Root, vec![1, 2], 10);

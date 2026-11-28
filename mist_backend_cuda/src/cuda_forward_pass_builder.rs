@@ -282,35 +282,36 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }: &CudaDeltaNetWeightRegions,
         CudaRecurrentStateFragmentIndices { convolution, .. }: CudaRecurrentStateFragmentIndices,
     ) -> Result<(), CudaBackendError> {
-        let fragments = self.recurrent_state_fragments(convolution)?;
-
-        self.push_launch(KernelLaunch::ConvolveChannelsAndDeriveTokenGates(
-            ConvolveChannelsAndDeriveTokenGates {
-                convolution: CausalConvolveChannels {
-                    inputs: delta_net.queries_keys_values,
-                    channel_kernels: *convolution_weights,
-                    token_count: ROUND_TOKENS,
-                    sequences: self.slotted_sequences(),
-                    states: ConvolutionStates {
-                        fragments,
-                        channel_count: *queries_keys_values,
-                        kernel_size: *convolution_kernel_size,
+        self.recurrent_state_fragments(convolution)
+            .and_then(|fragments| {
+                self.push_launch(KernelLaunch::ConvolveChannelsAndDeriveTokenGates(
+                    ConvolveChannelsAndDeriveTokenGates {
+                        convolution: CausalConvolveChannels {
+                            inputs: delta_net.queries_keys_values,
+                            channel_kernels: *convolution_weights,
+                            token_count: ROUND_TOKENS,
+                            sequences: self.slotted_sequences(),
+                            states: ConvolutionStates {
+                                fragments,
+                                channel_count: *queries_keys_values,
+                                kernel_size: *convolution_kernel_size,
+                            },
+                            outputs: delta_net.convolved_queries_keys_values,
+                        },
+                        token_gates: DeriveDeltaRuleTokenGates {
+                            decay_inputs: delta_net.decay_inputs,
+                            beta_inputs: delta_net.beta_inputs,
+                            decay_parameters: DeltaRuleDecayParameters {
+                                decay_rates: *decay_rates,
+                                dt_biases: *dt_biases,
+                            },
+                            token_count: ROUND_TOKENS,
+                            value_head_count: *value_head_count,
+                            token_gates: delta_net.token_gates,
+                        },
                     },
-                    outputs: delta_net.convolved_queries_keys_values,
-                },
-                token_gates: DeriveDeltaRuleTokenGates {
-                    decay_inputs: delta_net.decay_inputs,
-                    beta_inputs: delta_net.beta_inputs,
-                    decay_parameters: DeltaRuleDecayParameters {
-                        decay_rates: *decay_rates,
-                        dt_biases: *dt_biases,
-                    },
-                    token_count: ROUND_TOKENS,
-                    value_head_count: *value_head_count,
-                    token_gates: delta_net.token_gates,
-                },
-            },
-        ))
+                ))
+            })
     }
 
     const fn delta_net_shape(
@@ -996,7 +997,6 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             ..
         }: CudaRecurrentStateFragmentIndices,
     ) -> Result<(), CudaBackendError> {
-        let fragments = self.recurrent_state_fragments(first_delta_rule_head)?;
         let convolved_columns = |first_column: u32| TokenRowColumns {
             rows: delta_net.convolved_queries_keys_values,
             row_column_count: *queries_keys_values,
@@ -1016,7 +1016,8 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
         normalize(0, *query_scale, &delta_net.normalized_queries)
             .and_then(|()| normalize(queries_or_keys.get(), 1.0, &delta_net.normalized_keys))
-            .and_then(|()| {
+            .and_then(|()| self.recurrent_state_fragments(first_delta_rule_head))
+            .and_then(|fragments| {
                 self.push_launch(KernelLaunch::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
                     token_inputs: DeltaRuleTokenInputs {
                         queries: delta_net.normalized_queries,

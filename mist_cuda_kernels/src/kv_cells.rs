@@ -15,14 +15,19 @@ pub struct KvCells {
 
 impl KvCells {
     pub(crate) fn required_cell_byte_count(&self) -> Option<usize> {
-        let page_element_count = u64::from(self.tokens_per_page.get())
-            .checked_mul(u64::from(self.key_value_head_count.get()))?
-            .checked_mul(u64::from(self.head_dimension.get()))?;
-
-        u64::from(self.kv_page_count.get().saturating_sub(1))
-            .checked_mul(u64::from(self.elements_per_kv_page.get()))?
-            .checked_add(page_element_count)?
-            .checked_mul(u64::try_from(size_of::<u16>()).ok()?)
+        u64::from(self.tokens_per_page.get())
+            .checked_mul(u64::from(self.key_value_head_count.get()))
+            .and_then(|elements| elements.checked_mul(u64::from(self.head_dimension.get())))
+            .and_then(|page_element_count| {
+                u64::from(self.kv_page_count.get().saturating_sub(1))
+                    .checked_mul(u64::from(self.elements_per_kv_page.get()))
+                    .and_then(|elements| elements.checked_add(page_element_count))
+            })
+            .and_then(|element_count| {
+                u64::try_from(size_of::<u16>())
+                    .ok()
+                    .and_then(|element_byte_count| element_count.checked_mul(element_byte_count))
+            })
             .and_then(|byte_count| usize::try_from(byte_count).ok())
     }
 }

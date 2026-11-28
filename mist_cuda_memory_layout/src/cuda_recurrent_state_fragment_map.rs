@@ -2,6 +2,7 @@ use std::num::NonZeroU64;
 
 use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
 use crate::cuda_recurrent_state_fragment_placement::CudaRecurrentStateFragmentPlacement;
+use crate::recurrent_state_fragment_packing::RecurrentStateFragmentPacking;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CudaRecurrentStateFragmentMap {
@@ -18,66 +19,43 @@ impl CudaRecurrentStateFragmentMap {
         bytes_per_kv_page: NonZeroU64,
         fragment_alignment: NonZeroU64,
     ) -> Result<Self, CudaMemoryLayoutError> {
-        let mut placements = Vec::with_capacity(fragment_byte_counts.len());
-        let mut next_free = CudaRecurrentStateFragmentPlacement {
-            ordinal_among_recurrent_state_pages: 0,
-            byte_offset_in_kv_page: 0,
-        };
-
-        for &fragment_byte_count in fragment_byte_counts {
-            if fragment_byte_count > bytes_per_kv_page.get() {
-                return Err(
-                    CudaMemoryLayoutError::RecurrentStateFragmentLargerThanKvPage {
+        fragment_byte_counts
+            .iter()
+            .try_fold(
+                RecurrentStateFragmentPacking {
+                    placements: Vec::with_capacity(fragment_byte_counts.len()),
+                    next_free: CudaRecurrentStateFragmentPlacement {
+                        ordinal_among_recurrent_state_pages: 0,
+                        byte_offset_in_kv_page: 0,
+                    },
+                },
+                |packing, &fragment_byte_count| {
+                    packing.with_fragment(
                         fragment_byte_count,
                         bytes_per_kv_page,
-                    },
-                );
-            }
-
-            let aligned_offset = next_free
-                .byte_offset_in_kv_page
-                .checked_next_multiple_of(fragment_alignment.get())
-                .ok_or(CudaMemoryLayoutError::RecurrentStateFragmentOffsetOverflow)?;
-            let placement = if aligned_offset
-                .checked_add(fragment_byte_count)
-                .is_some_and(|fragment_end| fragment_end <= bytes_per_kv_page.get())
-            {
-                CudaRecurrentStateFragmentPlacement {
-                    ordinal_among_recurrent_state_pages: next_free
-                        .ordinal_among_recurrent_state_pages,
-                    byte_offset_in_kv_page: aligned_offset,
-                }
-            } else {
-                CudaRecurrentStateFragmentPlacement {
-                    ordinal_among_recurrent_state_pages: next_free
-                        .ordinal_among_recurrent_state_pages
-                        .checked_add(1)
-                        .ok_or(CudaMemoryLayoutError::RecurrentStatePageOrdinalExceedsU32)?,
-                    byte_offset_in_kv_page: 0,
-                }
-            };
-
-            placements.push(placement);
-            next_free = CudaRecurrentStateFragmentPlacement {
-                ordinal_among_recurrent_state_pages: placement.ordinal_among_recurrent_state_pages,
-                byte_offset_in_kv_page: placement
-                    .byte_offset_in_kv_page
-                    .saturating_add(fragment_byte_count),
-            };
-        }
-
-        Ok(Self {
-            kv_pages_per_recurrent_state: match placements.last() {
-                Some(&CudaRecurrentStateFragmentPlacement {
-                    ordinal_among_recurrent_state_pages,
-                    ..
-                }) => ordinal_among_recurrent_state_pages
-                    .checked_add(1)
-                    .ok_or(CudaMemoryLayoutError::RecurrentStatePageOrdinalExceedsU32)?,
-                None => 0,
-            },
-            placements,
-        })
+                        fragment_alignment,
+                    )
+                },
+            )
+            .and_then(|RecurrentStateFragmentPacking { placements, .. }| {
+                placements
+                    .last()
+                    .map_or(
+                        Ok(0),
+                        |&CudaRecurrentStateFragmentPlacement {
+                             ordinal_among_recurrent_state_pages,
+                             ..
+                         }| {
+                            ordinal_among_recurrent_state_pages
+                                .checked_add(1)
+                                .ok_or(CudaMemoryLayoutError::RecurrentStatePageOrdinalExceedsU32)
+                        },
+                    )
+                    .map(|kv_pages_per_recurrent_state| Self {
+                        placements,
+                        kv_pages_per_recurrent_state,
+                    })
+            })
     }
 }
 

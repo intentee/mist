@@ -136,16 +136,6 @@ impl CudaMemoryLayout<UnplacedLayerKeyOrValueSliceOfEveryKvPage, UnplacedKvPageP
             end_device_pointer,
         } = self;
         let mut cursor = ArenaCursor::starting_at(end_device_pointer);
-        let pool = usize::try_from(bytes_per_kv_page.get())
-            .map_err(CudaMemoryLayoutError::BytesPerKvPageExceedsUsize)
-            .map(|bytes_per_kv_page| {
-                cursor.region_of_elements(
-                    &[kv_pages.get()],
-                    bytes_per_kv_page,
-                    FIXED_REGION_ALIGNMENT,
-                )
-            })?;
-
         let elements_per_kv_page = u64::try_from(KERNEL_KV_CACHE_DTYPE.element_byte_count())
             .ok()
             .and_then(|element_byte_count| bytes_per_kv_page.get().checked_div(element_byte_count))
@@ -154,31 +144,43 @@ impl CudaMemoryLayout<UnplacedLayerKeyOrValueSliceOfEveryKvPage, UnplacedKvPageP
             .and_then(|kv_page_element_count| {
                 NonZeroU32::try_from(kv_page_element_count)
                     .map_err(CudaMemoryLayoutError::ElementsPerKvPageExceedsU32)
-            })?;
+            });
 
-        cursor.end_device_pointer().and_then(|end_device_pointer| {
-            KvPagePoolPlacement { pool }
-                .decoder_stack_regions(layers)
-                .map(|layers| CudaMemoryLayout {
-                    embedding,
-                    attention,
-                    layers,
-                    final_norm,
-                    logit_regions,
-                    hidden_state_readout,
-                    weight_uploads,
-                    workspace,
-                    weights_and_workspace_bytes,
-                    kv_page_pool: CudaKvPagePool {
-                        region: pool,
-                        bytes_per_kv_page,
-                        kv_page_count: kv_pages,
-                        elements_per_kv_page,
-                    },
-                    recurrent_state_fragment_map,
-                    end_device_pointer,
+        usize::try_from(bytes_per_kv_page.get())
+            .map_err(CudaMemoryLayoutError::BytesPerKvPageExceedsUsize)
+            .and_then(|pool_bytes_per_kv_page| {
+                let pool = cursor.region_of_elements(
+                    &[kv_pages.get()],
+                    pool_bytes_per_kv_page,
+                    FIXED_REGION_ALIGNMENT,
+                );
+
+                elements_per_kv_page.and_then(|elements_per_kv_page| {
+                    cursor.end_device_pointer().and_then(|end_device_pointer| {
+                        KvPagePoolPlacement { pool }
+                            .decoder_stack_regions(layers)
+                            .map(|layers| CudaMemoryLayout {
+                                embedding,
+                                attention,
+                                layers,
+                                final_norm,
+                                logit_regions,
+                                hidden_state_readout,
+                                weight_uploads,
+                                workspace,
+                                weights_and_workspace_bytes,
+                                kv_page_pool: CudaKvPagePool {
+                                    region: pool,
+                                    bytes_per_kv_page,
+                                    kv_page_count: kv_pages,
+                                    elements_per_kv_page,
+                                },
+                                recurrent_state_fragment_map,
+                                end_device_pointer,
+                            })
+                    })
                 })
-        })
+            })
     }
 }
 

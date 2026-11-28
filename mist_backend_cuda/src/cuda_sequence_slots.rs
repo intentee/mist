@@ -2,6 +2,8 @@ use mist_backend::backend_step::BackendStep;
 use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_backend::sequence_pages_source::SequencePagesSource;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_step_capacity::CudaStepCapacity;
 
@@ -29,52 +31,76 @@ impl CudaSequenceSlots {
             ..
         }: &CudaStepCapacity,
     ) -> Result<Self, CudaBackendError> {
-        let fragment_address_row_byte_count = checked_region_byte_count(
-            &[u32::try_from(recurrent_state_fragment_map.placements.len())
-                .map_err(CudaBackendError::RecurrentStateFragmentCountExceedsU32)?],
-            size_of::<u64>(),
-        )
-        .ok_or(CudaBackendError::RecurrentStateFragmentAddressRowOverflow)?;
-        let kv_page_table_row_byte_count =
-            checked_region_byte_count(&[max_kv_pages_per_sequence.get()], size_of::<u32>())
-                .ok_or(CudaBackendError::KvPageTableRegionByteCountOverflow)?;
-
-        (0..batch_row_capacity.get())
-            .map(|sequence_slot| {
-                let kv_page_table_offset = sequence_slot
-                    .checked_mul(max_kv_pages_per_sequence.get())
-                    .ok_or(CudaBackendError::KvPageTableOffsetExceedsU32 { sequence_slot })?;
-                let slot_index = usize::try_from(sequence_slot)
-                    .map_err(CudaBackendError::SequenceSlotExceedsUsize)?;
-                let kv_page_table_region = slot_index
-                    .checked_mul(kv_page_table_row_byte_count)
-                    .ok_or(CudaBackendError::KvPageTableRegionByteCountOverflow)
+        let carve =
+            |table: &CudaDeviceRegion,
+             slot_index: usize,
+             row_byte_count: usize,
+             overflow: CudaBackendError,
+             not_carved: fn(CudaDeviceRegionError) -> CudaBackendError| {
+                slot_index
+                    .checked_mul(row_byte_count)
+                    .ok_or(overflow)
                     .and_then(|byte_offset| {
-                        workspace
-                            .kv_page_tables
-                            .sub_region(byte_offset, kv_page_table_row_byte_count)
-                            .map_err(CudaBackendError::KvPageTableRegionNotCarved)
-                    })?;
-                let recurrent_state_fragment_addresses = slot_index
-                    .checked_mul(fragment_address_row_byte_count)
+                        table
+                            .sub_region(byte_offset, row_byte_count)
+                            .map_err(not_carved)
+                    })
+            };
+
+        u32::try_from(recurrent_state_fragment_map.placements.len())
+            .map_err(CudaBackendError::RecurrentStateFragmentCountExceedsU32)
+            .and_then(|fragment_count| {
+                checked_region_byte_count(&[fragment_count], size_of::<u64>())
                     .ok_or(CudaBackendError::RecurrentStateFragmentAddressRowOverflow)
-                    .and_then(|byte_offset| {
-                        workspace
-                            .recurrent_state_fragment_addresses
-                            .sub_region(byte_offset, fragment_address_row_byte_count)
-                            .map_err(CudaBackendError::RecurrentStateFragmentAddressRowNotCarved)
-                    })?;
-
-                Ok(CudaSequenceSlot {
-                    tables: CudaSequenceSlotTables {
-                        kv_page_table_region,
-                        kv_page_table_offset,
-                        recurrent_state_fragment_addresses,
-                    },
-                    pages: CudaSequenceSlotPages::NotAssigned,
-                })
             })
-            .collect::<Result<Vec<CudaSequenceSlot>, CudaBackendError>>()
+            .and_then(|fragment_address_row_byte_count| {
+                checked_region_byte_count(&[max_kv_pages_per_sequence.get()], size_of::<u32>())
+                    .ok_or(CudaBackendError::KvPageTableRegionByteCountOverflow)
+                    .and_then(|kv_page_table_row_byte_count| {
+                        (0..batch_row_capacity.get())
+                            .map(|sequence_slot| {
+                                let kv_page_table_offset = sequence_slot
+                                    .checked_mul(max_kv_pages_per_sequence.get())
+                                    .ok_or(CudaBackendError::KvPageTableOffsetExceedsU32 {
+                                        sequence_slot,
+                                    });
+
+                                usize::try_from(sequence_slot)
+                                    .map_err(CudaBackendError::SequenceSlotExceedsUsize)
+                                    .and_then(|slot_index| {
+                                        kv_page_table_offset.and_then(|kv_page_table_offset| {
+                                            carve(
+                                                &workspace.kv_page_tables,
+                                                slot_index,
+                                                kv_page_table_row_byte_count,
+                                                CudaBackendError::KvPageTableRegionByteCountOverflow,
+                                                CudaBackendError::KvPageTableRegionNotCarved,
+                                            )
+                                            .and_then(|kv_page_table_region| {
+                                                carve(
+                                                    &workspace.recurrent_state_fragment_addresses,
+                                                    slot_index,
+                                                    fragment_address_row_byte_count,
+                                                    CudaBackendError::RecurrentStateFragmentAddressRowOverflow,
+                                                    CudaBackendError::RecurrentStateFragmentAddressRowNotCarved,
+                                                )
+                                                .map(|recurrent_state_fragment_addresses| {
+                                                    CudaSequenceSlot {
+                                                        tables: CudaSequenceSlotTables {
+                                                            kv_page_table_region,
+                                                            kv_page_table_offset,
+                                                            recurrent_state_fragment_addresses,
+                                                        },
+                                                        pages: CudaSequenceSlotPages::NotAssigned,
+                                                    }
+                                                })
+                                            })
+                                        })
+                                    })
+                            })
+                            .collect::<Result<Vec<CudaSequenceSlot>, CudaBackendError>>()
+                    })
+            })
             .map(|sequence_slots| Self { sequence_slots })
     }
 

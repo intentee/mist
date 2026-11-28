@@ -59,6 +59,7 @@ pub mod laid_out_region;
 pub mod layer_key_or_value_slice_of_every_kv_page;
 mod memory_layout_builder;
 mod mixture_of_experts_widths;
+mod recurrent_state_fragment_packing;
 pub mod region_copy;
 pub mod row_range;
 pub mod tensor_row_ranges;
