@@ -10,7 +10,7 @@ fn nvfp4_linear_row_tiles_project_the_decompressed_weights_exactly() {
     let case = Nvfp4LinearRowsCase::seeded(
         NonZeroU32::MIN.saturating_add(19),
         NonZeroU32::MIN.saturating_add(511),
-        NonZeroU32::MIN.saturating_add(99),
+        NonZeroU32::MIN.saturating_add(1099),
     )
     .unwrap();
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
