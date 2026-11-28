@@ -1,8 +1,12 @@
+use std::num::NonZeroU32;
+
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
+use mist_cuda_kernels::state_slot_sequences::StateSlotSequences;
 use mist_dtype::dtype::Dtype;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
+use crate::delta_rule_case_sequence::DeltaRuleCaseSequence;
 
 #[derive(Clone, Copy, Debug)]
 pub struct KernelCaseDeviceMemory<'device> {
@@ -78,6 +82,41 @@ impl KernelCaseDeviceMemory<'_> {
                 .copy_to_device(&allocation, 0, bytes)
                 .map(|()| allocation)
                 .map_err(CudaKernelsTestsError::DeviceMemoryNotWritten)
+        })
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of a sequence count that is zero or does not fit `u32`, or of device memory that cannot be allocated or written.
+    pub fn uploaded_state_slot_sequences(
+        self,
+        sequences: &[DeltaRuleCaseSequence],
+    ) -> Result<StateSlotSequences, CudaKernelsTestsError> {
+        let sequence_field = |field: fn(&DeltaRuleCaseSequence) -> u32| -> Vec<u8> {
+            sequences
+                .iter()
+                .flat_map(|sequence| field(sequence).to_le_bytes())
+                .collect()
+        };
+        let sequence_count = u32::try_from(sequences.len())
+            .ok()
+            .and_then(NonZeroU32::new)
+            .ok_or(CudaKernelsTestsError::ElementCountNotNonZeroU32)?;
+        let token_starts = self.uploaded(&sequence_field(
+            |&DeltaRuleCaseSequence { token_start, .. }| token_start,
+        ))?;
+        let token_counts = self.uploaded(&sequence_field(
+            |&DeltaRuleCaseSequence { token_count, .. }| token_count,
+        ))?;
+        let state_slots = self.uploaded(&sequence_field(
+            |&DeltaRuleCaseSequence { state_slot, .. }| state_slot,
+        ))?;
+
+        Ok(StateSlotSequences {
+            token_starts: *token_starts,
+            token_counts: *token_counts,
+            state_slots: *state_slots,
+            sequence_count,
         })
     }
 }

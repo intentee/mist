@@ -1,15 +1,12 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
+use mist_cuda_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::delta_rule_decay_parameters::DeltaRuleDecayParameters;
 use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
 use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
-use mist_cuda_kernels::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
 use mist_cuda_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
-use mist_cuda_kernels::state_slot_sequences::StateSlotSequences;
 use mist_cuda_kernels::token_row_columns::TokenRowColumns;
-use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_reference_transformer::delta_rule_decay_factor::delta_rule_decay_factor;
@@ -17,26 +14,24 @@ use mist_reference_transformer::gated_delta_rule_head_state::GatedDeltaRuleHeadS
 use mist_vector_operations::sigmoid::sigmoid;
 
 use crate::bf16_rounding::Bf16Rounding;
+use crate::convolution_case::ConvolutionCase;
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::delta_rule_case_sequence::DeltaRuleCaseSequence;
 use crate::delta_rule_reference::DeltaRuleReference;
 use crate::delta_rule_rounding_bound::DeltaRuleRoundingBound;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
 use crate::rounding_error_bound::RoundingErrorBound;
+use crate::token_gate_case::TokenGateCase;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct GatedDeltaRuleCase {
     pub queries: Vec<f32>,
     pub keys: Vec<f32>,
     pub values: Vec<f32>,
-    pub decay_inputs: Vec<f32>,
-    pub beta_inputs: Vec<f32>,
-    pub a_logs: Vec<f64>,
-    pub dt_biases: Vec<f64>,
+    pub token_gates: TokenGateCase,
     pub sequences: Vec<DeltaRuleCaseSequence>,
     pub token_count: NonZeroU32,
     pub state_slot_count: NonZeroU32,
-    pub value_head_count: NonZeroU32,
     pub query_key_head_count: NonZeroU32,
     pub key_dimension: NonZeroU32,
     pub value_dimension: NonZeroU32,
@@ -52,25 +47,15 @@ impl GatedDeltaRuleCase {
         kernels: &CudaKernels,
         states: &CudaDeviceAllocation,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
-        let sequence_field = |field: fn(&DeltaRuleCaseSequence) -> u32| -> Vec<u8> {
-            self.sequences
-                .iter()
-                .flat_map(|sequence| field(sequence).to_le_bytes())
-                .collect()
-        };
+        let value_head_count = self.token_gates.value_head_count;
         let value_bytes = Bf16Dtype.encode_from_f32(&self.values);
-        let sequence_count = u32::try_from(self.sequences.len())
-            .ok()
-            .and_then(NonZeroU32::new)
-            .ok_or(CudaKernelsTestsError::ElementCountNotNonZeroU32)?;
         let queries = case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.queries))?;
         let keys = case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.keys))?;
         let query_or_key_width = self
             .query_key_head_count
             .checked_mul(self.key_dimension)
             .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?;
-        let value_width = self
-            .value_head_count
+        let value_width = value_head_count
             .checked_mul(self.value_dimension)
             .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?;
         let first_value_column = query_or_key_width
@@ -81,40 +66,23 @@ impl GatedDeltaRuleCase {
                 .uploaded(&Bf16Dtype.encode_from_f32(
                     &self.query_key_value_rows(query_or_key_width, value_width)?,
                 ))?;
-        let decay_inputs =
-            case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.decay_inputs))?;
-        let beta_inputs =
-            case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.beta_inputs))?;
-        let decay_rates = case_device_memory.uploaded(&self.decay_rate_bytes())?;
-        let dt_biases = case_device_memory.uploaded(&Self::f64_bytes(&self.dt_biases))?;
-        let token_starts = case_device_memory.uploaded(&sequence_field(
-            |&DeltaRuleCaseSequence { token_start, .. }| token_start,
-        ))?;
-        let token_counts = case_device_memory.uploaded(&sequence_field(
-            |&DeltaRuleCaseSequence { token_count, .. }| token_count,
-        ))?;
-        let state_slots = case_device_memory.uploaded(&sequence_field(
-            |&DeltaRuleCaseSequence { state_slot, .. }| state_slot,
-        ))?;
-        let outputs = case_device_memory.allocated(value_bytes.len())?;
-        let token_gates = case_device_memory.allocated(
-            self.decay_inputs
-                .len()
-                .checked_mul(size_of::<DeltaRuleTokenGate>())
-                .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?,
+        let companion_convolution = ConvolutionCase::zeroed(
+            self.token_count,
+            self.sequences.clone(),
+            self.state_slot_count,
         )?;
+        let companion_convolution_states =
+            companion_convolution.zeroed_states(case_device_memory)?;
+        let token_gates = self
+            .token_gates
+            .uploaded_derivation(case_device_memory, self.token_count)?;
+        let outputs = case_device_memory.allocated(value_bytes.len())?;
 
         kernels
-            .derive_delta_rule_token_gates(DeriveDeltaRuleTokenGates {
-                decay_inputs: *decay_inputs,
-                beta_inputs: *beta_inputs,
-                decay_parameters: DeltaRuleDecayParameters {
-                    decay_rates: *decay_rates,
-                    dt_biases: *dt_biases,
-                },
-                token_count: self.token_count,
-                value_head_count: self.value_head_count,
-                token_gates: *token_gates,
+            .convolve_channels_and_derive_token_gates(ConvolveChannelsAndDeriveTokenGates {
+                convolution: companion_convolution
+                    .uploaded_convolution(case_device_memory, &companion_convolution_states)?,
+                token_gates,
             })
             .map_err(CudaKernelsTestsError::KernelNotRun)?;
         kernels
@@ -129,19 +97,14 @@ impl GatedDeltaRuleCase {
                             .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?,
                         first_column: first_value_column.get(),
                     },
-                    token_gates: *token_gates,
+                    token_gates: token_gates.token_gates,
                     token_count: self.token_count,
                 },
-                sequences: StateSlotSequences {
-                    token_starts: *token_starts,
-                    token_counts: *token_counts,
-                    state_slots: *state_slots,
-                    sequence_count,
-                },
+                sequences: case_device_memory.uploaded_state_slot_sequences(&self.sequences)?,
                 states: DeltaRuleStates {
                     states: **states,
                     state_slot_count: self.state_slot_count,
-                    value_head_count: self.value_head_count,
+                    value_head_count,
                     query_key_head_count: self.query_key_head_count,
                     key_dimension: self.key_dimension,
                     value_dimension: self.value_dimension,
@@ -160,7 +123,7 @@ impl GatedDeltaRuleCase {
         let dimension = |value: NonZeroU32| {
             usize::try_from(value.get()).map_err(CudaKernelsTestsError::DimensionExceedsUsize)
         };
-        let value_head_count = dimension(self.value_head_count)?;
+        let value_head_count = dimension(self.token_gates.value_head_count)?;
         let query_key_head_count = dimension(self.query_key_head_count)?;
         let key_dimension = dimension(self.key_dimension)?;
         let value_dimension = dimension(self.value_dimension)?;
@@ -168,8 +131,8 @@ impl GatedDeltaRuleCase {
             Bf16Rounding::rounded_values(&self.queries)?,
             Bf16Rounding::rounded_values(&self.keys)?,
             Bf16Rounding::rounded_values(&self.values)?,
-            Bf16Rounding::rounded_values(&self.decay_inputs)?,
-            Bf16Rounding::rounded_values(&self.beta_inputs)?,
+            Bf16Rounding::rounded_values(&self.token_gates.decay_inputs)?,
+            Bf16Rounding::rounded_values(&self.token_gates.beta_inputs)?,
         ];
         let value_heads_per_query_key_head = value_head_count
             .checked_div(query_key_head_count)
@@ -214,7 +177,7 @@ impl GatedDeltaRuleCase {
     ) -> Result<CudaDeviceAllocation, CudaKernelsTestsError> {
         [
             self.state_slot_count.get(),
-            self.value_head_count.get(),
+            self.token_gates.value_head_count.get(),
             self.key_dimension.get(),
             self.value_dimension.get(),
         ]
@@ -226,20 +189,6 @@ impl GatedDeltaRuleCase {
         })
         .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)
         .and_then(|byte_count| case_device_memory.uploaded(&vec![0; byte_count]))
-    }
-
-    fn decay_rate_bytes(&self) -> Vec<u8> {
-        self.a_logs
-            .iter()
-            .flat_map(|a_log| a_log.exp().to_le_bytes())
-            .collect()
-    }
-
-    fn f64_bytes(values: &[f64]) -> Vec<u8> {
-        values
-            .iter()
-            .flat_map(|value| value.to_le_bytes())
-            .collect()
     }
 
     fn query_key_value_rows(
@@ -330,8 +279,8 @@ impl GatedDeltaRuleCase {
             let key = vector(keys, query_key_index, key_dimension)?;
             let value = vector(values, head_index, value_dimension)?;
             let decay = delta_rule_decay_factor(
-                scalar(&self.a_logs, head)?,
-                scalar(&self.dt_biases, head)?,
+                scalar(&self.token_gates.a_logs, head)?,
+                scalar(&self.token_gates.dt_biases, head)?,
                 scalar(decay_inputs, head_index)?,
             );
             let beta = sigmoid(scalar(beta_inputs, head_index)?);

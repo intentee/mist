@@ -7,7 +7,7 @@ use mist_cuda_kernels_tests::delta_rule_case_sequence::DeltaRuleCaseSequence;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 
 #[test]
-fn causal_convolve_channels_output_is_identical_when_a_sequence_is_split_across_launches() {
+fn channel_convolutions_are_identical_when_a_sequence_is_split_across_launches() {
     let inputs: Vec<f32> = (0_u32..480)
         .map(|index| {
             f32::from(u16::try_from(index.wrapping_mul(7919) % 2001).unwrap()) / 1000.0 - 1.0

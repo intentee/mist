@@ -160,7 +160,7 @@ pub enum CudaKernelsError {
         max_grid_block_count_y: u32,
     },
     #[error(
-        "derive_delta_rule_token_gates runs one thread per token and value head, but {token_count} tokens of {value_head_count} heads exceed u32"
+        "convolve_channels_and_derive_token_gates derives one gate per token and value head, but {token_count} tokens of {value_head_count} heads exceed u32"
     )]
     DeriveDeltaRuleTokenGatesTokenGateCountExceedsU32 {
         token_count: u32,
@@ -233,7 +233,7 @@ pub enum CudaKernelsError {
         max_grid_block_count_y: u32,
     },
     #[error(
-        "causal_convolve_channels needs {channel_block_count} blocks of channels, past the grid's y-dimension limit of {max_grid_block_count_y}"
+        "convolve_channels_and_derive_token_gates needs {channel_block_count} blocks of channels, past the grid's y-dimension limit of {max_grid_block_count_y}"
     )]
     CausalConvolveChannelsChannelBlocksPastGridLimit {
         channel_block_count: u32,

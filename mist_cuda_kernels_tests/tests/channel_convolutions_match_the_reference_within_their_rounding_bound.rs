@@ -8,7 +8,7 @@ use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::rounding_error_bound::RoundingErrorBound;
 
 #[test]
-fn causal_convolve_channels_match_the_reference_within_their_rounding_bound() {
+fn channel_convolutions_match_the_reference_within_their_rounding_bound() {
     let spread = |count: u32, multiplier: u32| -> Vec<f32> {
         (0..count)
             .map(|index| {

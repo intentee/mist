@@ -5,6 +5,7 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels_tests::delta_rule_case_sequence::DeltaRuleCaseSequence;
 use mist_cuda_kernels_tests::gated_delta_rule_case::GatedDeltaRuleCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
+use mist_cuda_kernels_tests::token_gate_case::TokenGateCase;
 
 #[test]
 fn gated_delta_rule_heads_match_the_reference_within_their_rounding_bound() {
@@ -35,10 +36,13 @@ fn gated_delta_rule_heads_match_the_reference_within_their_rounding_bound() {
         queries: normalized_heads(1024, 7919),
         keys: normalized_heads(1024, 104_729),
         values: spread(512, 1_299_709, 1.0),
-        decay_inputs: spread(16, 15_485_863, 3.0),
-        beta_inputs: spread(16, 32_452_843, 3.0),
-        a_logs: vec![0.1, -0.5],
-        dt_biases: vec![0.2, -0.1],
+        token_gates: TokenGateCase {
+            decay_inputs: spread(16, 15_485_863, 3.0),
+            beta_inputs: spread(16, 32_452_843, 3.0),
+            a_logs: vec![0.1, -0.5],
+            dt_biases: vec![0.2, -0.1],
+            value_head_count: NonZeroU32::new(2).unwrap(),
+        },
         sequences: vec![
             DeltaRuleCaseSequence {
                 token_start: 0,
@@ -53,7 +57,6 @@ fn gated_delta_rule_heads_match_the_reference_within_their_rounding_bound() {
         ],
         token_count: NonZeroU32::new(8).unwrap(),
         state_slot_count: NonZeroU32::new(2).unwrap(),
-        value_head_count: NonZeroU32::new(2).unwrap(),
         query_key_head_count: NonZeroU32::MIN,
         key_dimension: NonZeroU32::new(128).unwrap(),
         value_dimension: NonZeroU32::new(32).unwrap(),

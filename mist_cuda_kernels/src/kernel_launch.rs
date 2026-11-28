@@ -4,13 +4,13 @@ use crate::add_rms_norm_rows::AddRmsNormRows;
 use crate::affine_rows::AffineRows;
 use crate::attend_heads::AttendHeads;
 use crate::causal_convolve_channels::CausalConvolveChannels;
-use crate::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
 use crate::combine_expert_outputs::CombineExpertOutputs;
 use crate::constants::F32_AFFINE_ROWS_KERNEL;
 use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
 use crate::constants::LINEAR_ROWS_KERNEL;
 use crate::constants::LOGIT_ROWS_KERNEL;
 use crate::convolution_states::ConvolutionStates;
+use crate::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -164,7 +164,7 @@ impl KernelLaunch {
                         ..
                     },
                 ..
-            }) => FixedLaunchShape::channel_blocks(*channel_count),
+            }) => FixedLaunchShape::channel_blocks_of_at_least_one_warp(*channel_count),
             Self::SwigluRows(SwigluRows { column_count, .. }) => {
                 FixedLaunchShape::channel_blocks(*column_count)
             }

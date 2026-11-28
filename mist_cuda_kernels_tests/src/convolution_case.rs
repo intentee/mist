@@ -3,8 +3,8 @@ use std::num::NonZeroU32;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
 use mist_cuda_kernels::convolution_states::ConvolutionStates;
+use mist_cuda_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::state_slot_sequences::StateSlotSequences;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -16,6 +16,7 @@ use crate::bf16_rounding::Bf16Rounding;
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::delta_rule_case_sequence::DeltaRuleCaseSequence;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
+use crate::token_gate_case::TokenGateCase;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConvolutionCase {
@@ -31,6 +32,35 @@ pub struct ConvolutionCase {
 impl ConvolutionCase {
     /// # Errors
     ///
+    /// Returns the [`CudaKernelsTestsError`] of a channel count that overflows `usize`.
+    pub fn zeroed(
+        token_count: NonZeroU32,
+        sequences: Vec<DeltaRuleCaseSequence>,
+        state_slot_count: NonZeroU32,
+    ) -> Result<Self, CudaKernelsTestsError> {
+        let kernel_size = NonZeroU32::MIN.saturating_add(1);
+
+        Ok(Self {
+            inputs: vec![
+                0.0;
+                usize::try_from(token_count.get())
+                    .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?
+            ],
+            channel_kernels: vec![
+                0.0;
+                usize::try_from(kernel_size.get())
+                    .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?
+            ],
+            sequences,
+            token_count,
+            state_slot_count,
+            channel_count: NonZeroU32::MIN,
+            kernel_size,
+        })
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`CudaKernelsTestsError`] of a sequence count that is zero or does not fit `u32`, of device memory that cannot be allocated, written or read, or of a kernel that does not run.
     pub fn kernel_outputs(
         &self,
@@ -38,53 +68,23 @@ impl ConvolutionCase {
         kernels: &CudaKernels,
         states: &CudaDeviceAllocation,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
-        let sequence_field = |field: fn(&DeltaRuleCaseSequence) -> u32| -> Vec<u8> {
-            self.sequences
-                .iter()
-                .flat_map(|sequence| field(sequence).to_le_bytes())
-                .collect()
-        };
-        let input_bytes = Bf16Dtype.encode_from_f32(&self.inputs);
-        let sequence_count = u32::try_from(self.sequences.len())
-            .ok()
-            .and_then(NonZeroU32::new)
-            .ok_or(CudaKernelsTestsError::ElementCountNotNonZeroU32)?;
-        let inputs = case_device_memory.uploaded(&input_bytes)?;
-        let channel_kernels =
-            case_device_memory.uploaded(&F32Dtype.encode_from_f32(&self.channel_kernels))?;
-        let token_starts = case_device_memory.uploaded(&sequence_field(
-            |&DeltaRuleCaseSequence { token_start, .. }| token_start,
-        ))?;
-        let token_counts = case_device_memory.uploaded(&sequence_field(
-            |&DeltaRuleCaseSequence { token_count, .. }| token_count,
-        ))?;
-        let state_slots = case_device_memory.uploaded(&sequence_field(
-            |&DeltaRuleCaseSequence { state_slot, .. }| state_slot,
-        ))?;
-        let outputs = case_device_memory.allocated(input_bytes.len())?;
+        let convolution = self.uploaded_convolution(case_device_memory, states)?;
+        let token_gates = TokenGateCase::zeroed(self.token_count, NonZeroU32::MIN)?
+            .uploaded_derivation(case_device_memory, self.token_count)?;
 
         kernels
-            .causal_convolve_channels(CausalConvolveChannels {
-                inputs: *inputs,
-                channel_kernels: *channel_kernels,
-                token_count: self.token_count,
-                sequences: StateSlotSequences {
-                    token_starts: *token_starts,
-                    token_counts: *token_counts,
-                    state_slots: *state_slots,
-                    sequence_count,
-                },
-                states: ConvolutionStates {
-                    states: **states,
-                    state_slot_count: self.state_slot_count,
-                    channel_count: self.channel_count,
-                    kernel_size: self.kernel_size,
-                },
-                outputs: *outputs,
+            .convolve_channels_and_derive_token_gates(ConvolveChannelsAndDeriveTokenGates {
+                convolution,
+                token_gates,
             })
             .map_err(CudaKernelsTestsError::KernelNotRun)?;
 
-        case_device_memory.downloaded(&outputs, &Bf16Dtype)
+        case_device_memory.downloaded(
+            &CudaDeviceAllocation {
+                region: convolution.outputs,
+            },
+            &Bf16Dtype,
+        )
     }
 
     /// # Errors
@@ -163,6 +163,36 @@ impl ConvolutionCase {
         }
 
         Ok([outputs, magnitudes])
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of a sequence count that is zero or does not fit `u32`, or of device memory that cannot be allocated or written.
+    pub fn uploaded_convolution(
+        &self,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+        states: &CudaDeviceAllocation,
+    ) -> Result<CausalConvolveChannels, CudaKernelsTestsError> {
+        let input_bytes = Bf16Dtype.encode_from_f32(&self.inputs);
+        let inputs = case_device_memory.uploaded(&input_bytes)?;
+        let channel_kernels =
+            case_device_memory.uploaded(&F32Dtype.encode_from_f32(&self.channel_kernels))?;
+        let sequences = case_device_memory.uploaded_state_slot_sequences(&self.sequences)?;
+        let outputs = case_device_memory.allocated(input_bytes.len())?;
+
+        Ok(CausalConvolveChannels {
+            inputs: *inputs,
+            channel_kernels: *channel_kernels,
+            token_count: self.token_count,
+            sequences,
+            states: ConvolutionStates {
+                states: **states,
+                state_slot_count: self.state_slot_count,
+                channel_count: self.channel_count,
+                kernel_size: self.kernel_size,
+            },
+            outputs: *outputs,
+        })
     }
 
     /// # Errors

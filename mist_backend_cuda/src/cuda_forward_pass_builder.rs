@@ -5,9 +5,9 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernels::add_rms_norm_rows::AddRmsNormRows;
 use mist_cuda_kernels::attend_heads::AttendHeads;
 use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
-use mist_cuda_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
 use mist_cuda_kernels::combine_expert_outputs::CombineExpertOutputs;
 use mist_cuda_kernels::convolution_states::ConvolutionStates;
+use mist_cuda_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
 use mist_cuda_kernels::delta_rule_decay_parameters::DeltaRuleDecayParameters;
 use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
 use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
@@ -409,8 +409,10 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 cache,
             } => self
                 .project_delta_net_inputs(layout, delta_net, weights, ROUND_TOKENS, hidden_width)
-                .and_then(|()| self.convolve_delta_net_inputs_and_derive_token_gates(delta_net, weights, cache))
-                .and_then(|()| self.push_delta_rule(delta_net, weights, cache))
+                .and_then(|()| {
+                    self.convolve_delta_net_inputs_and_derive_token_gates(delta_net, weights, cache)
+                })
+                .and_then(|()| self.push_delta_rule(delta_net, cache))
                 .and_then(|()| {
                     self.project_delta_net_outputs(
                         layout,
@@ -998,11 +1000,6 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             workspace: delta_net,
             ..
         }: &CudaDeltaNetRegions,
-        CudaDeltaNetWeightRegions {
-            decay_rates,
-            dt_biases,
-            ..
-        }: &CudaDeltaNetWeightRegions,
         CudaRecurrentStateRegions { delta_rule, .. }: &CudaRecurrentStateRegions,
     ) -> Result<(), CudaBackendError> {
         let convolved_columns = |first_column: u32| TokenRowColumns {

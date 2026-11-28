@@ -57,6 +57,21 @@ impl FixedLaunchShape {
         }
     }
 
+    pub(crate) const fn channel_blocks_of_at_least_one_warp(channel_count: NonZeroU32) -> Self {
+        let channel_threads = Self::capped_threads(channel_count.get());
+        let threads_per_block = if channel_threads < THREADS_PER_WARP {
+            THREADS_PER_WARP
+        } else {
+            channel_threads
+        };
+
+        Self {
+            block_count_y: channel_count.get().div_ceil(threads_per_block),
+            threads_per_block,
+            row_tiling: RowTiling::Unavailable,
+        }
+    }
+
     pub(crate) const fn delta_rule_column_parts(
         value_head_count: NonZeroU32,
         key_dimension: NonZeroU32,

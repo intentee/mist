@@ -149,7 +149,9 @@ impl CudaKernel {
             Self::GroupExpertAssignments => c"group_expert_assignments",
             Self::CombineExpertOutputs => c"combine_expert_outputs",
             Self::AttendHeads => c"attend_heads",
-            Self::ConvolveChannelsAndDeriveTokenGates => c"convolve_channels_and_derive_token_gates",
+            Self::ConvolveChannelsAndDeriveTokenGates => {
+                c"convolve_channels_and_derive_token_gates"
+            }
             Self::F32AffineRowTiles => c"f32_affine_row_tiles",
             Self::F32AffineRows => c"f32_affine_rows",
             Self::F32LayerNormRows => c"f32_layer_norm_rows",

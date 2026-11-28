@@ -5,6 +5,7 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels_tests::delta_rule_case_sequence::DeltaRuleCaseSequence;
 use mist_cuda_kernels_tests::gated_delta_rule_case::GatedDeltaRuleCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
+use mist_cuda_kernels_tests::token_gate_case::TokenGateCase;
 
 #[test]
 fn gated_delta_rule_heads_output_is_identical_when_a_sequence_is_split_across_launches() {
@@ -34,10 +35,13 @@ fn gated_delta_rule_heads_output_is_identical_when_a_sequence_is_split_across_la
             queries: token_range(&queries, 32),
             keys: token_range(&keys, 32),
             values: token_range(&values, 64),
-            decay_inputs: token_range(&decay_inputs, 2),
-            beta_inputs: token_range(&beta_inputs, 2),
-            a_logs: vec![0.1, -0.5],
-            dt_biases: vec![0.2, -0.1],
+            token_gates: TokenGateCase {
+                decay_inputs: token_range(&decay_inputs, 2),
+                beta_inputs: token_range(&beta_inputs, 2),
+                a_logs: vec![0.1, -0.5],
+                dt_biases: vec![0.2, -0.1],
+                value_head_count: NonZeroU32::new(2).unwrap(),
+            },
             sequences: vec![DeltaRuleCaseSequence {
                 token_start: 0,
                 token_count,
@@ -45,7 +49,6 @@ fn gated_delta_rule_heads_output_is_identical_when_a_sequence_is_split_across_la
             }],
             token_count: NonZeroU32::new(token_count).unwrap(),
             state_slot_count: NonZeroU32::MIN,
-            value_head_count: NonZeroU32::new(2).unwrap(),
             query_key_head_count: NonZeroU32::MIN,
             key_dimension: NonZeroU32::new(32).unwrap(),
             value_dimension: NonZeroU32::new(32).unwrap(),
