@@ -9,10 +9,14 @@ use mist_chat_prompt::thinking_mode::ThinkingMode;
 use mist_tool_call::tool_call::ToolCall;
 use mist_tool_call::tool_declaration::ToolDeclaration;
 
+use crate::qwen3_5_chat_dialect::Qwen3_5ChatDialect;
 use crate::qwen3_5_chat_prompt_renderer_error::Qwen3_5ChatPromptRendererError;
+use crate::qwen3_5_history_reasoning::Qwen3_5HistoryReasoning;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Qwen3_5ChatPromptRenderer;
+pub struct Qwen3_5ChatPromptRenderer {
+    pub dialect: Qwen3_5ChatDialect,
+}
 
 impl ChatPromptRenderer for Qwen3_5ChatPromptRenderer {
     type Error = Qwen3_5ChatPromptRendererError;
@@ -23,6 +27,7 @@ impl ChatPromptRenderer for Qwen3_5ChatPromptRenderer {
         tool_declarations: &[ToolDeclaration],
         thinking_mode: ThinkingMode,
     ) -> Result<ChatPrompt, Qwen3_5ChatPromptRendererError> {
+        let reasoning_instructions = self.dialect.reasoning_instructions(thinking_mode)?;
         let mut prompt = ChatPrompt::default();
         let system_content = match messages.first() {
             None => return Err(Qwen3_5ChatPromptRendererError::NoMessages),
@@ -31,11 +36,14 @@ impl ChatPromptRenderer for Qwen3_5ChatPromptRenderer {
         };
 
         if tool_declarations.is_empty() {
-            if let Some(content) = system_content {
-                Self::push_message_of_role(&mut prompt, "system", content);
-            }
+            self.push_system_message(&mut prompt, reasoning_instructions, system_content);
         } else {
-            Self::push_tools_system_message(&mut prompt, tool_declarations, system_content);
+            Self::push_tools_system_message(
+                &mut prompt,
+                reasoning_instructions,
+                tool_declarations,
+                system_content,
+            );
         }
 
         let last_user_message_index = messages
@@ -52,6 +60,7 @@ impl ChatPromptRenderer for Qwen3_5ChatPromptRenderer {
                     messages,
                     index,
                     message,
+                    self.dialect.history_reasoning(),
                     last_user_message_index,
                 )
             })?;
@@ -77,6 +86,7 @@ impl Qwen3_5ChatPromptRenderer {
         messages: &[ChatMessage],
         index: usize,
         message: &ChatMessage,
+        history_reasoning: Qwen3_5HistoryReasoning,
         last_user_message_index: usize,
     ) -> Result<(), Qwen3_5ChatPromptRendererError> {
         match message {
@@ -94,7 +104,14 @@ impl Qwen3_5ChatPromptRenderer {
                 prompt.push_marker(ChatMarker::MessageStart);
                 prompt.push_text("assistant\n");
 
-                if index > last_user_message_index {
+                let renders_reasoning = match history_reasoning {
+                    Qwen3_5HistoryReasoning::AfterLastUserMessage => {
+                        index > last_user_message_index
+                    }
+                    Qwen3_5HistoryReasoning::EveryAssistantMessage => true,
+                };
+
+                if renders_reasoning {
                     prompt.push_marker(ChatMarker::ThinkStart);
                     prompt.push_text("\n");
                     prompt.push_text(reasoning);
@@ -166,6 +183,28 @@ impl Qwen3_5ChatPromptRenderer {
         prompt.push_text("\n");
     }
 
+    fn push_system_message(
+        self,
+        prompt: &mut ChatPrompt,
+        reasoning_instructions: Option<&str>,
+        system_content: Option<&str>,
+    ) {
+        let rendered_content = match self.dialect {
+            Qwen3_5ChatDialect::Qwen3_5 => system_content,
+            Qwen3_5ChatDialect::Qwen3_8 => system_content.filter(|content| !content.is_empty()),
+        };
+        let parts = reasoning_instructions
+            .into_iter()
+            .chain(rendered_content)
+            .collect::<Vec<&str>>();
+
+        if parts.is_empty() {
+            return;
+        }
+
+        Self::push_message_of_role(prompt, "system", &parts.join("\n\n"));
+    }
+
     fn push_tool_call(prompt: &mut ChatPrompt, ToolCall { name, arguments }: &ToolCall) {
         prompt.push_marker(ChatMarker::ToolCallStart);
         prompt.push_text(&format!("\n<function={name}>\n"));
@@ -185,12 +224,19 @@ impl Qwen3_5ChatPromptRenderer {
 
     fn push_tools_system_message(
         prompt: &mut ChatPrompt,
+        reasoning_instructions: Option<&str>,
         tool_declarations: &[ToolDeclaration],
         system_content: Option<&str>,
     ) {
         prompt.push_marker(ChatMarker::MessageStart);
-        prompt
-            .push_text("system\n# Tools\n\nYou have access to the following functions:\n\n<tools>");
+        prompt.push_text("system\n");
+
+        if let Some(instructions) = reasoning_instructions {
+            prompt.push_text(instructions);
+            prompt.push_text("\n\n");
+        }
+
+        prompt.push_text("# Tools\n\nYou have access to the following functions:\n\n<tools>");
 
         for ToolDeclaration {
             name,
@@ -240,18 +286,23 @@ impl Qwen3_5ChatPromptRenderer {
 mod tests {
     use mist_chat_prompt::chat_message::ChatMessage;
     use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
+    use mist_chat_prompt::reasoning_effort_request::ReasoningEffortRequest;
     use mist_chat_prompt::thinking_mode::ThinkingMode;
 
     use super::Qwen3_5ChatPromptRenderer;
+    use crate::qwen3_5_chat_dialect::Qwen3_5ChatDialect;
     use crate::qwen3_5_chat_prompt_renderer_error::Qwen3_5ChatPromptRendererError;
 
     #[test]
     fn conversation_without_messages_is_rejected() {
         assert!(matches!(
-            Qwen3_5ChatPromptRenderer.render_with_generation_prompt(
+            Qwen3_5ChatPromptRenderer {
+                dialect: Qwen3_5ChatDialect::Qwen3_5,
+            }
+            .render_with_generation_prompt(
                 &[],
                 &[],
-                ThinkingMode::Enabled
+                ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested)
             ),
             Err(Qwen3_5ChatPromptRendererError::NoMessages)
         ));
@@ -260,12 +311,15 @@ mod tests {
     #[test]
     fn conversation_without_user_message_is_rejected() {
         assert!(matches!(
-            Qwen3_5ChatPromptRenderer.render_with_generation_prompt(
+            Qwen3_5ChatPromptRenderer {
+                dialect: Qwen3_5ChatDialect::Qwen3_5,
+            }
+            .render_with_generation_prompt(
                 &[ChatMessage::System {
                     content: "Be brief.".to_owned(),
                 }],
                 &[],
-                ThinkingMode::Enabled
+                ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested)
             ),
             Err(Qwen3_5ChatPromptRendererError::NoUserMessage)
         ));
@@ -274,7 +328,10 @@ mod tests {
     #[test]
     fn system_message_after_the_first_is_rejected() {
         assert!(matches!(
-            Qwen3_5ChatPromptRenderer.render_with_generation_prompt(
+            Qwen3_5ChatPromptRenderer {
+                dialect: Qwen3_5ChatDialect::Qwen3_5,
+            }
+            .render_with_generation_prompt(
                 &[
                     ChatMessage::User {
                         content: "Hello".to_owned(),
@@ -284,7 +341,7 @@ mod tests {
                     },
                 ],
                 &[],
-                ThinkingMode::Enabled
+                ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested)
             ),
             Err(Qwen3_5ChatPromptRendererError::SystemMessageNotFirst { index: 1 })
         ));
@@ -293,7 +350,10 @@ mod tests {
     #[test]
     fn tool_response_not_directly_after_an_assistant_message_is_rejected() {
         assert!(matches!(
-            Qwen3_5ChatPromptRenderer.render_with_generation_prompt(
+            Qwen3_5ChatPromptRenderer {
+                dialect: Qwen3_5ChatDialect::Qwen3_5,
+            }
+            .render_with_generation_prompt(
                 &[
                     ChatMessage::User {
                         content: "Hello".to_owned(),
@@ -303,7 +363,7 @@ mod tests {
                     },
                 ],
                 &[],
-                ThinkingMode::Enabled
+                ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested)
             ),
             Err(Qwen3_5ChatPromptRendererError::ToolResponseNotDirectlyAfterAssistant { index: 1 })
         ));

@@ -31,7 +31,7 @@ impl QwenXmlToolCallFormat {
         let mut rules = vec![
             match thinking_mode {
                 ThinkingMode::Disabled => "start: CONTENT? tool_calls?".to_owned(),
-                ThinkingMode::Enabled => {
+                ThinkingMode::Enabled(_) => {
                     "start: REASONING? </think> CONTENT? tool_calls?".to_owned()
                 }
             },
@@ -159,6 +159,7 @@ mod tests {
 
     use serde_json::json;
 
+    use mist_chat_prompt::reasoning_effort_request::ReasoningEffortRequest;
     use mist_chat_prompt::thinking_mode::ThinkingMode;
     use mist_token_constraint::grammar_capture::GrammarCapture;
     use mist_token_constraint::token_constraint::TokenConstraint;
@@ -252,7 +253,7 @@ mod tests {
 
     #[test]
     fn reasoning_precedes_tool_calls_that_omit_optional_parameters() {
-        let grammar = weather_grammar(ThinkingMode::Enabled);
+        let grammar = weather_grammar(ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested));
         let token_ids: Vec<u32> = text_token_ids("hmm")
             .into_iter()
             .chain([ByteLevelSpecialToken::ThinkEnd.token_id()])

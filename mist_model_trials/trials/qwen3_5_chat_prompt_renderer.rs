@@ -5,7 +5,9 @@ use serde_json::json;
 use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
 use mist_chat_prompt::chat_message::ChatMessage;
 use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
+use mist_chat_prompt::reasoning_effort_request::ReasoningEffortRequest;
 use mist_chat_prompt::thinking_mode::ThinkingMode;
+use mist_chat_prompt_qwen3_5::qwen3_5_chat_dialect::Qwen3_5ChatDialect;
 use mist_chat_prompt_qwen3_5::qwen3_5_chat_prompt_renderer::Qwen3_5ChatPromptRenderer;
 use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
 use mist_model_trials_macros::model_trial;
@@ -21,13 +23,15 @@ fn assert_decoded_prompt(
     thinking_mode: ThinkingMode,
     expected_prompt: &str,
 ) {
-    let decoded_prompt = Qwen3_5ChatPromptRenderer
-        .render_with_generation_prompt(messages, tool_declarations, thinking_mode)
-        .map(|prompt| {
-            prompt
-                .encode(tokenizer, &ChatMarkerTokenIds::new(tokenizer))
-                .map(|token_ids| tokenizer.decode(&token_ids))
-        });
+    let decoded_prompt = Qwen3_5ChatPromptRenderer {
+        dialect: Qwen3_5ChatDialect::Qwen3_5,
+    }
+    .render_with_generation_prompt(messages, tool_declarations, thinking_mode)
+    .map(|prompt| {
+        prompt
+            .encode(tokenizer, &ChatMarkerTokenIds::new(tokenizer))
+            .map(|token_ids| tokenizer.decode(&token_ids))
+    });
 
     assert!(
         matches!(&decoded_prompt, Ok(Ok(Ok(decoded))) if decoded == expected_prompt),
@@ -122,7 +126,7 @@ fn consecutive_tool_responses_share_one_user_turn(
             tool_response("Logged"),
         ],
         &[],
-        ThinkingMode::Enabled,
+        ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested),
         "<|im_start|>user\nWeather?<|im_end|>\n<|im_start|>assistant\n<think>\nAsk both tools.\n</think>\n\n<|im_end|>\n<|im_start|>user\n<tool_response>\nSunny\n</tool_response>\n<tool_response>\nWarm\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\nBoth answered.\n</think>\n\nSunny and warm.<|im_end|>\n<|im_start|>user\n<tool_response>\nLogged\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
     );
 }
@@ -135,7 +139,7 @@ fn enabled_thinking_leaves_the_think_block_open(
         tokenizer,
         &[user("Hello")],
         &[],
-        ThinkingMode::Enabled,
+        ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested),
         "<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>\n",
     );
 }
@@ -161,7 +165,7 @@ fn reasoning_before_the_last_user_message_is_dropped(
         tokenizer,
         &[user("2+2?"), assistant("4", "Add."), user("3+3?")],
         &[],
-        ThinkingMode::Enabled,
+        ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested),
         "<|im_start|>user\n2+2?<|im_end|>\n<|im_start|>assistant\n4<|im_end|>\n<|im_start|>user\n3+3?<|im_end|>\n<|im_start|>assistant\n<think>\n",
     );
 }
@@ -174,7 +178,7 @@ fn system_message_opens_the_prompt(
         tokenizer,
         &[system("Be brief."), user("Hello")],
         &[],
-        ThinkingMode::Enabled,
+        ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested),
         "<|im_start|>system\nBe brief.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>\n",
     );
 }
@@ -211,7 +215,7 @@ fn tools_are_declared_before_the_system_message_content(
         tokenizer,
         &[system("Be brief."), user("Hello")],
         &[weather_tool_declaration()],
-        ThinkingMode::Enabled,
+        ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested),
         concat!(
             "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n",
             r#"{"type":"function","function":{"name":"get_weather","description":"Weather of a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}}"#,

@@ -21,7 +21,7 @@ impl ChatOutputSplitter {
         Self {
             section: match thinking_mode {
                 ThinkingMode::Disabled => ChatOutputSection::Content,
-                ThinkingMode::Enabled => ChatOutputSection::Reasoning,
+                ThinkingMode::Enabled(_) => ChatOutputSection::Reasoning,
             },
             marker_token_ids,
         }
@@ -86,6 +86,7 @@ impl ChatOutputSplitter {
 
 #[cfg(test)]
 mod tests {
+    use mist_chat_prompt::reasoning_effort_request::ReasoningEffortRequest;
     use mist_chat_prompt::thinking_mode::ThinkingMode;
     use mist_incremental_text_decoder::decoded_token::DecodedToken;
 
@@ -106,7 +107,10 @@ mod tests {
 
     #[test]
     fn reasoning_then_content_then_tool_call_follow_their_markers() {
-        let mut splitter = ChatOutputSplitter::new(ThinkingMode::Enabled, MARKER_TOKEN_IDS);
+        let mut splitter = ChatOutputSplitter::new(
+            ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested),
+            MARKER_TOKEN_IDS,
+        );
 
         assert_eq!(
             [
@@ -164,7 +168,11 @@ mod tests {
     #[test]
     fn control_token_other_than_the_think_end_in_the_reasoning_is_rejected() {
         assert!(matches!(
-            ChatOutputSplitter::new(ThinkingMode::Enabled, MARKER_TOKEN_IDS).push(control(26)),
+            ChatOutputSplitter::new(
+                ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested),
+                MARKER_TOKEN_IDS
+            )
+            .push(control(26)),
             Err(ChatOutputError::ReasoningInterruptedByControlToken { token_id: 26 })
         ));
     }

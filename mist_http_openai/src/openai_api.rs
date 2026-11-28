@@ -28,6 +28,7 @@ use mist_chat_output::chat_output_splitter::ChatOutputSplitter;
 use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
 use mist_chat_prompt::chat_message::ChatMessage;
 use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
+use mist_chat_prompt::reasoning_effort_request::ReasoningEffortRequest;
 use mist_chat_prompt::thinking_mode::ThinkingMode;
 use mist_generation_gateway::completed_generation::CompletedGeneration;
 use mist_generation_gateway::generation_gateway::GenerationGateway;
@@ -77,8 +78,10 @@ use crate::openai_finish_reason::OpenAiFinishReason;
 use crate::openai_function_call::OpenAiFunctionCall;
 use crate::openai_json_schema_format::OpenAiJsonSchemaFormat;
 use crate::openai_object::OpenAiObject;
+use crate::openai_reasoning_effort::OpenAiReasoningEffort;
 use crate::openai_response_format::OpenAiResponseFormat;
 use crate::openai_sampling::OpenAiSampling;
+use crate::openai_thinking::OpenAiThinking;
 use crate::openai_token_log_probability::OpenAiTokenLogProbability;
 use crate::openai_token_usage::OpenAiTokenUsage;
 use crate::openai_tool::OpenAiTool;
@@ -762,12 +765,13 @@ where
             top_logprobs,
             response_format,
             thinking,
+            reasoning_effort,
             tools,
         }: OpenAiChatCompletionRequest,
     ) -> Result<PreparedChat, ApiError<TBackend, TCompiler, TRenderer>> {
         self.ensure_served_model(model)?;
 
-        let thinking_mode = ThinkingMode::from(thinking);
+        let thinking_mode = Self::thinking_mode(thinking, reasoning_effort)?;
         let token_sampling = OpenAiSampling {
             temperature,
             top_p,
@@ -978,7 +982,23 @@ where
     ) -> Result<OutputFormat, ApiError<TBackend, TCompiler, TRenderer>> {
         match thinking_mode {
             ThinkingMode::Disabled => Ok(output_format),
-            ThinkingMode::Enabled => Err(OpenAiApiError::ResponseFormatWithThinking),
+            ThinkingMode::Enabled(_) => Err(OpenAiApiError::ResponseFormatWithThinking),
+        }
+    }
+
+    fn thinking_mode(
+        thinking: OpenAiThinking,
+        reasoning_effort: Option<OpenAiReasoningEffort>,
+    ) -> Result<ThinkingMode, ApiError<TBackend, TCompiler, TRenderer>> {
+        match thinking {
+            OpenAiThinking::Disabled => reasoning_effort.map_or(Ok(ThinkingMode::Disabled), |_| {
+                Err(OpenAiApiError::ReasoningEffortWithThinkingDisabled)
+            }),
+            OpenAiThinking::Enabled => Ok(ThinkingMode::Enabled(
+                reasoning_effort.map_or(ReasoningEffortRequest::NotRequested, |reasoning_effort| {
+                    ReasoningEffortRequest::Requested(reasoning_effort.into())
+                }),
+            )),
         }
     }
 
@@ -1119,7 +1139,7 @@ where
                                                     content,
                                                     reasoning_content: match thinking_mode {
                                                         ThinkingMode::Disabled => None,
-                                                        ThinkingMode::Enabled => Some(reasoning),
+                                                        ThinkingMode::Enabled(_) => Some(reasoning),
                                                     },
                                                     tool_calls: tool_calls
                                                         .into_iter()

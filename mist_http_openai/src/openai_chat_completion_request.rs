@@ -4,6 +4,7 @@ use std::num::NonZeroUsize;
 use serde::Deserialize;
 
 use crate::openai_chat_message::OpenAiChatMessage;
+use crate::openai_reasoning_effort::OpenAiReasoningEffort;
 use crate::openai_response_format::OpenAiResponseFormat;
 use crate::openai_thinking::OpenAiThinking;
 use crate::openai_tool::OpenAiTool;
@@ -23,5 +24,6 @@ pub struct OpenAiChatCompletionRequest {
     pub top_logprobs: Option<usize>,
     pub response_format: Option<OpenAiResponseFormat>,
     pub thinking: OpenAiThinking,
+    pub reasoning_effort: Option<OpenAiReasoningEffort>,
     pub tools: Option<Vec<OpenAiTool>>,
 }

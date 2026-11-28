@@ -60,6 +60,8 @@ pub enum OpenAiApiError<
     },
     #[error("the request body is not a valid request")]
     RequestBodyRejected(#[source] JsonRejection),
+    #[error("a reasoning effort applies only to thinking, but thinking is disabled")]
+    ReasoningEffortWithThinkingDisabled,
     #[error(
         "a response format cannot constrain output that starts with reasoning; disable thinking"
     )]
@@ -138,6 +140,7 @@ where
             }
             Self::ModelNotServed { .. } => "model_not_served",
             Self::RequestBodyRejected(_) => "request_body_rejected",
+            Self::ReasoningEffortWithThinkingDisabled => "reasoning_effort_with_thinking_disabled",
             Self::ResponseFormatWithThinking => "response_format_with_thinking",
             Self::SamplingParameterMissing { .. } => "sampling_parameter_missing",
             Self::SamplingParameterWithGreedyDecoding { .. } => {
@@ -178,6 +181,7 @@ where
             | Self::ChatPromptNotEncodable(_)
             | Self::ChatPromptNotRenderable(_)
             | Self::JsonSchemaStrictFlagFalse
+            | Self::ReasoningEffortWithThinkingDisabled
             | Self::RequestBodyRejected(_)
             | Self::ResponseFormatWithThinking
             | Self::SamplingParameterMissing { .. }

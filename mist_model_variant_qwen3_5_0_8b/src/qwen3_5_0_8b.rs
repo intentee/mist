@@ -1,3 +1,4 @@
+use mist_chat_prompt_qwen3_5::qwen3_5_chat_dialect::Qwen3_5ChatDialect;
 use std::num::NonZeroUsize;
 
 use mist_decoder_layout::projection_format::ProjectionFormat;
@@ -129,6 +130,10 @@ impl Qwen3_5_0_8b {
 }
 
 impl GenerationModelVariant for Qwen3_5_0_8b {
+    fn chat_dialect(&self) -> Qwen3_5ChatDialect {
+        Qwen3_5ChatDialect::Qwen3_5
+    }
+
     fn end_of_generation_token_texts(&self) -> &'static [&'static str] {
         &["<|im_end|>", "<|endoftext|>"]
     }

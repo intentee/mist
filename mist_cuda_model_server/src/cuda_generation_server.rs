@@ -49,6 +49,7 @@ impl CudaGenerationServer<'_> {
         kernels: CudaKernels,
     ) -> Result<MistServer<CudaBackend, LlguidanceTokenConstraint>, CudaModelServerError> {
         let served_model_id = self.variant.served_model_id();
+        let chat_dialect = self.variant.chat_dialect();
         let PreparedGenerationServer {
             loaded_engine,
             model_tokenizer,
@@ -97,7 +98,9 @@ impl CudaGenerationServer<'_> {
                                         generation_gateway,
                                         served_model_id: served_model_id.to_owned(),
                                         end_of_generation_token_ids,
-                                        chat_prompt_renderer: Qwen3_5ChatPromptRenderer,
+                                        chat_prompt_renderer: Qwen3_5ChatPromptRenderer {
+                                            dialect: chat_dialect,
+                                        },
                                         model_tokenizer,
                                         chat_marker_token_ids,
                                         chat_output_marker_token_ids,

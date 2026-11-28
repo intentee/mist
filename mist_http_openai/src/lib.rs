@@ -23,6 +23,7 @@ pub mod openai_function_call;
 pub mod openai_function_declaration;
 pub mod openai_json_schema_format;
 pub mod openai_object;
+pub mod openai_reasoning_effort;
 pub mod openai_response_format;
 pub mod openai_sampling;
 pub mod openai_thinking;
