@@ -125,6 +125,18 @@ impl FixedLaunchShape {
         }
     }
 
+    pub(crate) const fn whole_warp_row_slices(
+        column_count: NonZeroU32,
+        slice_count: NonZeroU32,
+    ) -> Self {
+        Self {
+            block_count_y: slice_count.get(),
+            threads_per_block: Self::capped_threads(column_count.get().div_ceil(slice_count.get()))
+                .next_multiple_of(THREADS_PER_WARP),
+            row_tiling: RowTiling::Unavailable,
+        }
+    }
+
     pub(crate) const fn ensure_projection_grid(
         self,
         kernel: CudaKernel,

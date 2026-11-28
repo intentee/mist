@@ -94,12 +94,16 @@ extern "C" __global__ void highest_vocabulary_logit_rows(
     __shared__ RowRanking warp_rankings[mist::threads_per_warp];
 
     const float* const logit_row = logit_rows + (static_cast<std::uint64_t>(blockIdx.x) * logit_row_width);
+    const std::uint32_t slice_width = (logit_row_width + gridDim.y - 1) / gridDim.y;
+    const std::uint32_t first_slice_token_id = blockIdx.y * slice_width;
+    const std::uint32_t slice_end_token_id = min(first_slice_token_id + slice_width, logit_row_width);
     const unsigned int lane = threadIdx.x % mist::threads_per_warp;
     const unsigned int warp = threadIdx.x / mist::threads_per_warp;
     RowRanking ranking = unranked_row();
 
 #pragma unroll 4
-    for (std::uint32_t token_id = threadIdx.x; token_id < logit_row_width; token_id += blockDim.x) {
+    for (std::uint32_t token_id = first_slice_token_id + threadIdx.x; token_id < slice_end_token_id;
+         token_id += blockDim.x) {
         const float logit = logit_row[token_id];
         const bool in_vocabulary =
             ((vocabulary_token_bits[token_id / token_ids_per_bitmask_word] >> (token_id % token_ids_per_bitmask_word)) & 1U) != 0;
@@ -120,7 +124,8 @@ extern "C" __global__ void highest_vocabulary_logit_rows(
             lane < blockDim.x / mist::threads_per_warp ? warp_rankings[lane] : unranked_row());
 
         if (lane == 0) {
-            std::uint32_t* const highest_logit = highest_logits + (static_cast<std::uint64_t>(blockIdx.x) * highest_logit_word_count);
+            std::uint32_t* const highest_logit = highest_logits
+                + (((static_cast<std::uint64_t>(blockIdx.x) * gridDim.y) + blockIdx.y) * highest_logit_word_count);
 
             highest_logit[0] = ranking.has_non_finite_logit;
             highest_logit[1] = ranking.non_finite_token_id;

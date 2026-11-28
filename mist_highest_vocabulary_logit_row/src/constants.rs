@@ -1,1 +1,8 @@
+use std::num::NonZeroU32;
+
 pub const HIGHEST_VOCABULARY_LOGIT_ROW_WORD_COUNT: usize = 5;
+
+pub const HIGHEST_VOCABULARY_LOGIT_ROW_SLICE_COUNT: NonZeroU32 = NonZeroU32::MIN.saturating_add(63);
+
+pub const HIGHEST_VOCABULARY_LOGIT_ROW_SLICES: usize =
+    HIGHEST_VOCABULARY_LOGIT_ROW_SLICE_COUNT.get() as usize;

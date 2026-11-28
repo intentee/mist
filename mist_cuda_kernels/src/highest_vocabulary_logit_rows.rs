@@ -20,7 +20,10 @@ pub struct HighestVocabularyLogitRows {
 
 impl HighestVocabularyLogitRows {
     pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
-        FixedLaunchShape::whole_warp_row(self.logit_row_width)
+        FixedLaunchShape::whole_warp_row_slices(
+            self.logit_row_width,
+            HighestVocabularyLogitRow::slice_count(),
+        )
     }
 
     pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
