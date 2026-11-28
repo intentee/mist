@@ -16,6 +16,11 @@ struct AssignmentGroupedRowIndices {
 };
 
 template <typename Element>
+struct BranchRows {
+    Element* elements;
+};
+
+template <typename Element>
 struct GroupedRowTokenIndices {
     Element* elements;
 };
@@ -163,6 +168,11 @@ struct NormalizedRowScale {
     double value;
 };
 
+template <typename Element>
+struct NormalizedRows {
+    Element* elements;
+};
+
 struct OutputColumnCount {
     std::uint32_t value;
 };
@@ -187,6 +197,11 @@ struct Queries {
 
 struct QueryKeyHeadCount {
     std::uint32_t value;
+};
+
+template <typename Element>
+struct ResidualRows {
+    Element* elements;
 };
 
 struct RotatedPairCount {
@@ -229,6 +244,11 @@ struct SharedExpertOutputRows {
 
 struct StateSlotCount {
     std::uint32_t value;
+};
+
+template <typename Element>
+struct SumRows {
+    Element* elements;
 };
 
 struct TokenCount {

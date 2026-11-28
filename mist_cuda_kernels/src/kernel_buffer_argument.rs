@@ -1,8 +1,7 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum KernelBufferArgument {
-    AddElementsLeft,
-    AddElementsOutput,
-    AddElementsRight,
+    AddRmsNormRowsBranchRows,
+    AddRmsNormRowsResidualRows,
     AttendHeadsKeyCells,
     AttendHeadsOutput,
     AttendHeadsPageTable,

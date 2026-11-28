@@ -1,0 +1,67 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+
+use crate::buffer_requirement::BufferRequirement;
+use crate::count_expression::CountExpression;
+use crate::cuda_kernels_error::CudaKernelsError;
+use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::rms_norm_rows::RmsNormRows;
+
+#[derive(Clone, Copy, Debug)]
+pub struct AddRmsNormRows<TCount = NonZeroU32> {
+    pub residual_rows: CudaDeviceRegion,
+    pub branch_rows: CudaDeviceRegion,
+    pub norm: RmsNormRows<TCount>,
+}
+
+impl<TCount: CountExpression> AddRmsNormRows<TCount> {
+    #[must_use]
+    pub fn resolve(self, counts: TCount::Counts) -> AddRmsNormRows {
+        let Self {
+            residual_rows,
+            branch_rows,
+            norm,
+        } = self;
+
+        AddRmsNormRows {
+            residual_rows,
+            branch_rows,
+            norm: norm.resolve(counts),
+        }
+    }
+}
+
+impl AddRmsNormRows {
+    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+        let &Self {
+            residual_rows,
+            branch_rows,
+            norm:
+                RmsNormRows {
+                    row_count,
+                    column_count,
+                    ..
+                },
+        } = self;
+        let rows_byte_count =
+            checked_region_byte_count(&[row_count.get(), column_count.get()], size_of::<u16>());
+
+        [
+            BufferRequirement {
+                argument: KernelBufferArgument::AddRmsNormRowsResidualRows,
+                allocation: residual_rows,
+                required_byte_count: rows_byte_count,
+            },
+            BufferRequirement {
+                argument: KernelBufferArgument::AddRmsNormRowsBranchRows,
+                allocation: branch_rows,
+                required_byte_count: rows_byte_count,
+            },
+        ]
+        .into_iter()
+        .try_for_each(BufferRequirement::ensure_satisfied)
+        .and_then(|()| self.norm.validate())
+    }
+}

@@ -2,7 +2,7 @@ use std::ffi::CStr;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CudaKernel {
-    AddElements,
+    AddRmsNormRows,
     AttendHeads,
     CausalConvolveChannels,
     CombineExpertOutputs,
@@ -42,7 +42,7 @@ impl CudaKernel {
     #[must_use]
     pub const fn all() -> [Self; 34] {
         [
-            Self::AddElements,
+            Self::AddRmsNormRows,
             Self::AttendHeads,
             Self::CausalConvolveChannels,
             Self::CombineExpertOutputs,
@@ -87,7 +87,9 @@ impl CudaKernel {
     #[must_use]
     pub const fn cubin(self) -> &'static [u8] {
         match self {
-            Self::AddElements => include_bytes!(concat!(env!("OUT_DIR"), "/add_elements.cubin")),
+            Self::AddRmsNormRows => {
+                include_bytes!(concat!(env!("OUT_DIR"), "/add_rms_norm_rows.cubin"))
+            }
             Self::RouteTokens => include_bytes!(concat!(env!("OUT_DIR"), "/route_tokens.cubin")),
             Self::Nvfp4ExpertLinearRowTiles => include_bytes!(concat!(
                 env!("OUT_DIR"),
@@ -189,7 +191,7 @@ impl CudaKernel {
     #[must_use]
     pub const fn function_name(self) -> &'static CStr {
         match self {
-            Self::AddElements => c"add_elements",
+            Self::AddRmsNormRows => c"add_rms_norm_rows",
             Self::RouteTokens => c"route_tokens",
             Self::Nvfp4ExpertLinearRowTiles => c"nvfp4_expert_linear_row_tiles",
             Self::Nvfp4ExpertLinearRows => c"nvfp4_expert_linear_rows",
@@ -229,7 +231,7 @@ impl CudaKernel {
     #[must_use]
     pub const fn ordinal(self) -> usize {
         match self {
-            Self::AddElements => 0,
+            Self::AddRmsNormRows => 0,
             Self::AttendHeads => 1,
             Self::CausalConvolveChannels => 2,
             Self::CombineExpertOutputs => 3,

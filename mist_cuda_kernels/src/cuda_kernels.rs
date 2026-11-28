@@ -9,7 +9,7 @@ use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_status::CudaStatus;
 use mist_cuda_driver_api::cuda_version::CudaVersion;
 
-use crate::add_elements::AddElements;
+use crate::add_rms_norm_rows::AddRmsNormRows;
 use crate::affine_rows::AffineRows;
 use crate::attend_heads::AttendHeads;
 use crate::causal_convolve_channels::CausalConvolveChannels;
@@ -108,9 +108,12 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its elements, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
-    pub fn add_elements(&self, add_elements: AddElements) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::AddElements(add_elements))
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows or scale, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn add_rms_norm_rows(
+        &self,
+        add_rms_norm_rows: AddRmsNormRows,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(KernelLaunch::AddRmsNormRows(add_rms_norm_rows))
     }
 
     /// # Errors
@@ -418,17 +421,43 @@ impl CudaKernels {
             })
     }
 
-    pub(crate) fn launch_add_elements(
+    pub(crate) fn launch_add_rms_norm_rows(
         &self,
-        AddElements {
-            left,
-            right,
-            element_count,
-            output,
-        }: AddElements,
+        AddRmsNormRows {
+            residual_rows,
+            branch_rows,
+            norm:
+                RmsNormRows {
+                    input_rows: sum_rows,
+                    scale,
+                    epsilon,
+                    column_count,
+                    output_rows: normalized_rows,
+                    ..
+                },
+        }: AddRmsNormRows,
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
-        self.launch_element_pair([left, right, output], element_count, planned)
+        let mut residual_rows_pointer = residual_rows.device_pointer;
+        let mut branch_rows_pointer = branch_rows.device_pointer;
+        let mut scale_pointer = scale.device_pointer;
+        let mut epsilon = epsilon;
+        let mut column_count = column_count.get();
+        let mut sum_rows_pointer = sum_rows.device_pointer;
+        let mut normalized_rows_pointer = normalized_rows.device_pointer;
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut residual_rows_pointer).cast(),
+                (&raw mut branch_rows_pointer).cast(),
+                (&raw mut scale_pointer).cast(),
+                (&raw mut epsilon).cast(),
+                (&raw mut column_count).cast(),
+                (&raw mut sum_rows_pointer).cast(),
+                (&raw mut normalized_rows_pointer).cast(),
+            ],
+        )
     }
 
     pub(crate) fn launch_attend_heads(
@@ -927,7 +956,9 @@ impl CudaKernels {
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         match launch {
-            KernelLaunch::AddElements(arguments) => self.launch_add_elements(arguments, planned),
+            KernelLaunch::AddRmsNormRows(arguments) => {
+                self.launch_add_rms_norm_rows(arguments, planned)
+            }
             KernelLaunch::AttendHeads(arguments) => self.launch_attend_heads(arguments, planned),
             KernelLaunch::CausalConvolveChannels(arguments) => {
                 self.launch_causal_convolve_channels(arguments, planned)

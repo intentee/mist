@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use crate::add_elements::AddElements;
+use crate::add_rms_norm_rows::AddRmsNormRows;
 use crate::affine_rows::AffineRows;
 use crate::attend_heads::AttendHeads;
 use crate::causal_convolve_channels::CausalConvolveChannels;
@@ -38,7 +38,7 @@ use crate::write_kv_cells::WriteKvCells;
 
 #[derive(Clone, Copy, Debug)]
 pub enum KernelLaunch<TCount = NonZeroU32> {
-    AddElements(AddElements<TCount>),
+    AddRmsNormRows(AddRmsNormRows<TCount>),
     AttendHeads(AttendHeads<TCount>),
     CausalConvolveChannels(CausalConvolveChannels<TCount>),
     CombineExpertOutputs(CombineExpertOutputs<TCount>),
@@ -70,7 +70,9 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
     #[must_use]
     pub fn resolve(self, counts: TCount::Counts) -> KernelLaunch {
         match self {
-            Self::AddElements(arguments) => KernelLaunch::AddElements(arguments.resolve(counts)),
+            Self::AddRmsNormRows(arguments) => {
+                KernelLaunch::AddRmsNormRows(arguments.resolve(counts))
+            }
             Self::AttendHeads(arguments) => KernelLaunch::AttendHeads(arguments.resolve(counts)),
             Self::CausalConvolveChannels(arguments) => {
                 KernelLaunch::CausalConvolveChannels(arguments.resolve(counts))
@@ -139,7 +141,7 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
 impl KernelLaunch {
     pub(crate) fn fixed_launch_shape(&self) -> FixedLaunchShape {
         match self {
-            Self::AddElements(_) | Self::SigmoidGateElements(_) | Self::SwigluElements(_) => {
+            Self::SigmoidGateElements(_) | Self::SwigluElements(_) => {
                 FixedLaunchShape::elementwise()
             }
             Self::DeriveDeltaRuleTokenGates(_) | Self::RouteTokens(_) => {
@@ -182,7 +184,11 @@ impl KernelLaunch {
             Self::Nvfp4LinearRows(arguments) => {
                 FixedLaunchShape::projection(arguments.output_column_count, arguments.row_tiling())
             }
-            Self::F32LayerNormRows(LayerNormRows { column_count, .. })
+            Self::AddRmsNormRows(AddRmsNormRows {
+                norm: RmsNormRows { column_count, .. },
+                ..
+            })
+            | Self::F32LayerNormRows(LayerNormRows { column_count, .. })
             | Self::GatedRmsNormRows(GatedRmsNormRows { column_count, .. })
             | Self::L2NormalizeRows(L2NormalizeRows { column_count, .. })
             | Self::LayerNormRows(LayerNormRows { column_count, .. })
@@ -230,9 +236,10 @@ impl KernelLaunch {
         fixed_shape: FixedLaunchShape,
     ) -> PlannedKernelLaunch {
         match self {
-            Self::AddElements(AddElements { element_count, .. }) => {
-                fixed_shape.planned_elementwise_launch(CudaKernel::AddElements, *element_count)
-            }
+            Self::AddRmsNormRows(AddRmsNormRows {
+                norm: RmsNormRows { row_count, .. },
+                ..
+            }) => fixed_shape.planned_launch(CudaKernel::AddRmsNormRows, row_count.get()),
             Self::AttendHeads(AttendHeads { token_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::AttendHeads, token_count.get())
             }
@@ -332,7 +339,7 @@ impl KernelLaunch {
     /// Returns the [`CudaKernelsError`] of arguments the kernel cannot be launched with.
     pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
         match self {
-            Self::AddElements(arguments) => arguments.validate(),
+            Self::AddRmsNormRows(arguments) => arguments.validate(),
             Self::AttendHeads(arguments) => arguments.validate(),
             Self::CausalConvolveChannels(arguments) => arguments.validate(fixed_shape),
             Self::CombineExpertOutputs(arguments) => arguments.validate(),

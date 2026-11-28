@@ -1,6 +1,7 @@
 #![cfg(feature = "cuda")]
 
-mod add_elements_match_the_reference_within_their_rounding_bound;
+mod add_rms_norm_rows_normalize_their_sums_as_rms_norm_rows_does;
+mod add_rms_norm_rows_sums_match_the_reference_within_their_rounding_bound;
 mod attend_heads_match_the_reference_within_their_rounding_bound;
 mod attend_heads_output_is_identical_for_a_token_alone_and_among_other_tokens;
 mod causal_convolve_channels_match_the_reference_within_their_rounding_bound;

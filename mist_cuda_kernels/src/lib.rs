@@ -1,5 +1,5 @@
 #[cfg(feature = "cuda")]
-pub mod add_elements;
+pub mod add_rms_norm_rows;
 #[cfg(feature = "cuda")]
 pub mod affine_rows;
 #[cfg(feature = "cuda")]

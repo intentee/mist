@@ -27,7 +27,7 @@ const MAX_EXPERT_COUNT: u32 = 1_024;
 const MAX_EXPERTS_PER_TOKEN: u32 = 32;
 
 const KERNEL_NAMES: [&str; 34] = [
-    "add_elements",
+    "add_rms_norm_rows",
     "attend_heads",
     "causal_convolve_channels",
     "combine_expert_outputs",

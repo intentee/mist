@@ -1,4 +1,7 @@
 #[cfg(feature = "cuda")]
+pub mod add_rms_norm_rows_case;
+pub mod add_rms_norm_rows_output;
+#[cfg(feature = "cuda")]
 pub mod affine_rows_case;
 #[cfg(feature = "cuda")]
 pub mod attend_heads_case;
