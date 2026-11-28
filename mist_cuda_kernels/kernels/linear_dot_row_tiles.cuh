@@ -285,11 +285,18 @@ __device__ inline void accumulate_projection_chunk(
     ProjectionLanePartialSums& sums)
 {
     static_assert(ChunkInputColumns % projection_consecutive_input_columns_per_lane == 0);
+    static_assert(
+        projection_tile_chunk_input_columns % ChunkInputColumns == 0 ||
+        ChunkInputColumns % projection_tile_chunk_input_columns == 0);
 
     const std::uint32_t lane = threadIdx.x % threads_per_warp;
     const std::uint32_t warp_first_column = warp_first_tile_column();
+    const std::uint32_t lane_first_chunk_column =
+        ((lane * projection_consecutive_input_columns_per_lane) + projection_tile_chunk_input_columns -
+         (chunk_first_column % projection_tile_chunk_input_columns)) %
+        projection_tile_chunk_input_columns;
 
-    for (std::uint32_t chunk_column = lane * projection_consecutive_input_columns_per_lane; chunk_column < ChunkInputColumns;
+    for (std::uint32_t chunk_column = lane_first_chunk_column; chunk_column < ChunkInputColumns;
          chunk_column += projection_tile_chunk_input_columns) {
         if (chunk_first_column + chunk_column < input_column_count) {
             float weights[projection_tile_columns_per_warp][projection_consecutive_input_columns_per_lane];
