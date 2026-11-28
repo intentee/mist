@@ -82,8 +82,8 @@ use crate::weight_upload::WeightUpload;
 use crate::weight_upload_source::WeightUploadSource;
 
 const FIXED_REGION_ALIGNMENT: usize = 256;
-const KERNEL_KV_CACHE_DTYPE: SafetensorsDtype = SafetensorsDtype::Bf16;
-const KERNEL_RECURRENT_STATE_DTYPE: SafetensorsDtype = SafetensorsDtype::F32;
+const KERNEL_KV_CACHE_DTYPE: DenseFloatDtype = DenseFloatDtype::Bf16;
+const KERNEL_RECURRENT_STATE_DTYPE: DenseFloatDtype = DenseFloatDtype::F32;
 
 pub struct MemoryLayoutBuilder {
     fixed_cursor: ArenaCursor,
@@ -702,7 +702,7 @@ impl MemoryLayoutBuilder {
             KERNEL_RECURRENT_STATE_DTYPE,
             CudaMemoryLayoutError::ConvolutionStateDtypeUnsupported {
                 declared_dtype: *convolution_state_dtype,
-                kernel_dtype: KERNEL_RECURRENT_STATE_DTYPE,
+                kernel_dtype: KERNEL_RECURRENT_STATE_DTYPE.safetensors_dtype(),
             },
         );
         let delta_rule_state_element_byte_count = self.kernel_cache_element_byte_count(
@@ -710,7 +710,7 @@ impl MemoryLayoutBuilder {
             KERNEL_RECURRENT_STATE_DTYPE,
             CudaMemoryLayoutError::DeltaRuleStateDtypeUnsupported {
                 declared_dtype: *delta_rule_state_dtype,
-                kernel_dtype: KERNEL_RECURRENT_STATE_DTYPE,
+                kernel_dtype: KERNEL_RECURRENT_STATE_DTYPE.safetensors_dtype(),
             },
         );
         let widths = DeltaNetWidths {
@@ -790,10 +790,10 @@ impl MemoryLayoutBuilder {
     fn kernel_cache_element_byte_count(
         &mut self,
         declared_dtype: SafetensorsDtype,
-        kernel_dtype: SafetensorsDtype,
+        kernel_dtype: DenseFloatDtype,
         unsupported_error: CudaMemoryLayoutError,
     ) -> usize {
-        if declared_dtype != kernel_dtype {
+        if declared_dtype != kernel_dtype.safetensors_dtype() {
             self.fixed_cursor.reject(unsupported_error);
         }
 
@@ -818,7 +818,7 @@ impl MemoryLayoutBuilder {
             KERNEL_KV_CACHE_DTYPE,
             CudaMemoryLayoutError::KvCacheDtypeUnsupported {
                 declared_dtype: kv_cache_dtype,
-                kernel_dtype: KERNEL_KV_CACHE_DTYPE,
+                kernel_dtype: KERNEL_KV_CACHE_DTYPE.safetensors_dtype(),
             },
         );
         let unit = self.fixed_cursor.unplaced_array(

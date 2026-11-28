@@ -8,15 +8,6 @@ pub enum SafetensorsDtype {
 
 impl SafetensorsDtype {
     #[must_use]
-    pub const fn element_byte_count(self) -> usize {
-        match self {
-            Self::Bf16 => size_of::<u16>(),
-            Self::F32 => size_of::<f32>(),
-            Self::F8E4m3 | Self::U8 => size_of::<u8>(),
-        }
-    }
-
-    #[must_use]
     pub const fn tag(self) -> &'static str {
         match self {
             Self::Bf16 => "BF16",
