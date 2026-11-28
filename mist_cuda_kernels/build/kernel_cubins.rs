@@ -27,12 +27,11 @@ const MAX_THREADS_PER_BLOCK: u32 = 1_024;
 const MAX_EXPERT_COUNT: u32 = 1_024;
 const MAX_EXPERTS_PER_TOKEN: u32 = 32;
 
-const KERNEL_NAMES: [&str; 36] = [
+const KERNEL_NAMES: [&str; 35] = [
     "add_rms_norm_rows",
     "attend_heads",
-    "causal_convolve_channels",
     "combine_expert_outputs",
-    "derive_delta_rule_token_gates",
+    "convolve_channels_and_derive_token_gates",
     "f32_affine_row_tiles",
     "f32_affine_rows",
     "f32_layer_norm_rows",

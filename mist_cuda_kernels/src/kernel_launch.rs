@@ -4,6 +4,7 @@ use crate::add_rms_norm_rows::AddRmsNormRows;
 use crate::affine_rows::AffineRows;
 use crate::attend_heads::AttendHeads;
 use crate::causal_convolve_channels::CausalConvolveChannels;
+use crate::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
 use crate::combine_expert_outputs::CombineExpertOutputs;
 use crate::constants::F32_AFFINE_ROWS_KERNEL;
 use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
@@ -14,7 +15,6 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_states::DeltaRuleStates;
-use crate::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use crate::gated_rms_norm_rows::GatedRmsNormRows;
@@ -41,12 +41,11 @@ use crate::write_kv_cells::WriteKvCells;
 pub enum KernelLaunch<TCount = NonZeroU32> {
     AddRmsNormRows(AddRmsNormRows<TCount>),
     AttendHeads(AttendHeads<TCount>),
-    CausalConvolveChannels(CausalConvolveChannels<TCount>),
     CombineExpertOutputs(CombineExpertOutputs<TCount>),
+    ConvolveChannelsAndDeriveTokenGates(ConvolveChannelsAndDeriveTokenGates<TCount>),
     F32AffineRows(AffineRows<TCount>),
     F32LayerNormRows(LayerNormRows<TCount>),
     F32WeightLogitRows(LinearRows<TCount>),
-    DeriveDeltaRuleTokenGates(DeriveDeltaRuleTokenGates<TCount>),
     GatedDeltaRuleHeads(GatedDeltaRuleHeads<TCount>),
     GatedRmsNormRows(GatedRmsNormRows<TCount>),
     GatherEmbeddingRows(GatherEmbeddingRows<TCount>),
@@ -76,11 +75,11 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
                 KernelLaunch::AddRmsNormRows(arguments.resolve(counts))
             }
             Self::AttendHeads(arguments) => KernelLaunch::AttendHeads(arguments.resolve(counts)),
-            Self::CausalConvolveChannels(arguments) => {
-                KernelLaunch::CausalConvolveChannels(arguments.resolve(counts))
-            }
             Self::CombineExpertOutputs(arguments) => {
                 KernelLaunch::CombineExpertOutputs(arguments.resolve(counts))
+            }
+            Self::ConvolveChannelsAndDeriveTokenGates(arguments) => {
+                KernelLaunch::ConvolveChannelsAndDeriveTokenGates(arguments.resolve(counts))
             }
             Self::F32AffineRows(arguments) => {
                 KernelLaunch::F32AffineRows(arguments.resolve(counts))
@@ -90,9 +89,6 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             }
             Self::F32WeightLogitRows(arguments) => {
                 KernelLaunch::F32WeightLogitRows(arguments.resolve(counts))
-            }
-            Self::DeriveDeltaRuleTokenGates(arguments) => {
-                KernelLaunch::DeriveDeltaRuleTokenGates(arguments.resolve(counts))
             }
             Self::GatedDeltaRuleHeads(arguments) => {
                 KernelLaunch::GatedDeltaRuleHeads(arguments.resolve(counts))
@@ -144,9 +140,7 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
 impl KernelLaunch {
     pub(crate) fn fixed_launch_shape(&self) -> FixedLaunchShape {
         match self {
-            Self::DeriveDeltaRuleTokenGates(_) | Self::RouteTokens(_) => {
-                FixedLaunchShape::single_warp_blocks()
-            }
+            Self::RouteTokens(_) => FixedLaunchShape::single_warp_blocks(),
             Self::GroupExpertAssignments(_) | Self::SigmoidGateElements(_) => {
                 FixedLaunchShape::elementwise()
             }
@@ -163,8 +157,12 @@ impl KernelLaunch {
                 kv_cells: KvCells { head_dimension, .. },
                 ..
             }) => FixedLaunchShape::attention_key_slices(*query_head_count, *head_dimension),
-            Self::CausalConvolveChannels(CausalConvolveChannels {
-                states: ConvolutionStates { channel_count, .. },
+            Self::ConvolveChannelsAndDeriveTokenGates(ConvolveChannelsAndDeriveTokenGates {
+                convolution:
+                    CausalConvolveChannels {
+                        states: ConvolutionStates { channel_count, .. },
+                        ..
+                    },
                 ..
             }) => FixedLaunchShape::channel_blocks(*channel_count),
             Self::SwigluRows(SwigluRows { column_count, .. }) => {
@@ -249,12 +247,10 @@ impl KernelLaunch {
             Self::AttendHeads(AttendHeads { token_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::AttendHeads, token_count.get())
             }
-            Self::CausalConvolveChannels(CausalConvolveChannels {
-                sequences: StateSlotSequences { sequence_count, .. },
-                ..
-            }) => {
-                fixed_shape.planned_launch(CudaKernel::CausalConvolveChannels, sequence_count.get())
-            }
+            Self::ConvolveChannelsAndDeriveTokenGates(arguments) => fixed_shape.planned_launch(
+                CudaKernel::ConvolveChannelsAndDeriveTokenGates,
+                arguments.saturating_block_count_x(fixed_shape),
+            ),
             Self::CombineExpertOutputs(CombineExpertOutputs { token_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::CombineExpertOutputs, token_count.get())
             }
@@ -284,12 +280,6 @@ impl KernelLaunch {
             Self::F32WeightLogitRows(projection) => {
                 projection.planned_launch(F32_WEIGHT_LOGIT_ROWS_KERNEL, fixed_shape)
             }
-            Self::DeriveDeltaRuleTokenGates(arguments) => fixed_shape.planned_launch(
-                CudaKernel::DeriveDeltaRuleTokenGates,
-                arguments
-                    .saturating_token_gate_count()
-                    .div_ceil(fixed_shape.threads_per_block),
-            ),
             Self::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
                 sequences: StateSlotSequences { sequence_count, .. },
                 ..
@@ -348,8 +338,8 @@ impl KernelLaunch {
         match self {
             Self::AddRmsNormRows(arguments) => arguments.validate(),
             Self::AttendHeads(arguments) => arguments.validate(),
-            Self::CausalConvolveChannels(arguments) => arguments.validate(fixed_shape),
             Self::CombineExpertOutputs(arguments) => arguments.validate(),
+            Self::ConvolveChannelsAndDeriveTokenGates(arguments) => arguments.validate(fixed_shape),
             Self::GroupExpertAssignments(arguments) => arguments.validate(),
             Self::LogitRows(arguments) => {
                 arguments.validate_projection(LOGIT_ROWS_KERNEL, fixed_shape)
@@ -361,7 +351,6 @@ impl KernelLaunch {
             Self::F32WeightLogitRows(arguments) => {
                 arguments.validate_f32_weight_logit_rows(fixed_shape)
             }
-            Self::DeriveDeltaRuleTokenGates(arguments) => arguments.validate(),
             Self::GatedDeltaRuleHeads(arguments) => arguments.validate(),
             Self::GatedRmsNormRows(arguments) => arguments.validate(),
             Self::GatherEmbeddingRows(arguments) => arguments.validate_gather_embedding_rows(),

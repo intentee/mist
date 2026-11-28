@@ -5,6 +5,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernels::add_rms_norm_rows::AddRmsNormRows;
 use mist_cuda_kernels::attend_heads::AttendHeads;
 use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
+use mist_cuda_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
 use mist_cuda_kernels::combine_expert_outputs::CombineExpertOutputs;
 use mist_cuda_kernels::convolution_states::ConvolutionStates;
 use mist_cuda_kernels::delta_rule_decay_parameters::DeltaRuleDecayParameters;
@@ -267,12 +268,16 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }))
     }
 
-    fn convolve_delta_net_inputs(
+    fn convolve_delta_net_inputs_and_derive_token_gates(
         &self,
         CudaDeltaNetRegions {
             layout:
                 SharedDeltaNetLayout {
                     convolution_kernel_size,
+                    heads:
+                        DeltaRuleHeadsLayout {
+                            value_head_count, ..
+                        },
                     ..
                 },
             widths:
@@ -285,23 +290,38 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }: &CudaDeltaNetRegions,
         CudaDeltaNetWeightRegions {
             convolution_weights,
+            decay_rates,
+            dt_biases,
             ..
         }: &CudaDeltaNetWeightRegions,
         CudaRecurrentStateRegions { convolution, .. }: &CudaRecurrentStateRegions,
     ) -> Result<(), CudaBackendError> {
-        self.push_launch(KernelLaunch::CausalConvolveChannels(
-            CausalConvolveChannels {
-                inputs: delta_net.queries_keys_values,
-                channel_kernels: *convolution_weights,
-                token_count: ROUND_TOKENS,
-                sequences: self.state_slot_sequences(),
-                states: ConvolutionStates {
-                    states: convolution.region,
-                    state_slot_count: self.cache_capacity.state_slots,
-                    channel_count: *queries_keys_values,
-                    kernel_size: *convolution_kernel_size,
+        self.push_launch(KernelLaunch::ConvolveChannelsAndDeriveTokenGates(
+            ConvolveChannelsAndDeriveTokenGates {
+                convolution: CausalConvolveChannels {
+                    inputs: delta_net.queries_keys_values,
+                    channel_kernels: *convolution_weights,
+                    token_count: ROUND_TOKENS,
+                    sequences: self.state_slot_sequences(),
+                    states: ConvolutionStates {
+                        states: convolution.region,
+                        state_slot_count: self.cache_capacity.state_slots,
+                        channel_count: *queries_keys_values,
+                        kernel_size: *convolution_kernel_size,
+                    },
+                    outputs: delta_net.convolved_queries_keys_values,
                 },
-                outputs: delta_net.convolved_queries_keys_values,
+                token_gates: DeriveDeltaRuleTokenGates {
+                    decay_inputs: delta_net.decay_inputs,
+                    beta_inputs: delta_net.beta_inputs,
+                    decay_parameters: DeltaRuleDecayParameters {
+                        decay_rates: *decay_rates,
+                        dt_biases: *dt_biases,
+                    },
+                    token_count: ROUND_TOKENS,
+                    value_head_count: *value_head_count,
+                    token_gates: delta_net.token_gates,
+                },
             },
         ))
     }
@@ -389,7 +409,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 cache,
             } => self
                 .project_delta_net_inputs(layout, delta_net, weights, ROUND_TOKENS, hidden_width)
-                .and_then(|()| self.convolve_delta_net_inputs(delta_net, weights, cache))
+                .and_then(|()| self.convolve_delta_net_inputs_and_derive_token_gates(delta_net, weights, cache))
                 .and_then(|()| self.push_delta_rule(delta_net, weights, cache))
                 .and_then(|()| {
                     self.project_delta_net_outputs(
@@ -1004,21 +1024,6 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
         normalize(0, *query_scale, &delta_net.normalized_queries)
             .and_then(|()| normalize(queries_or_keys.get(), 1.0, &delta_net.normalized_keys))
-            .and_then(|()| {
-                self.push_launch(KernelLaunch::DeriveDeltaRuleTokenGates(
-                    DeriveDeltaRuleTokenGates {
-                        decay_inputs: delta_net.decay_inputs,
-                        beta_inputs: delta_net.beta_inputs,
-                        decay_parameters: DeltaRuleDecayParameters {
-                            decay_rates: *decay_rates,
-                            dt_biases: *dt_biases,
-                        },
-                        token_count: ROUND_TOKENS,
-                        value_head_count: *value_head_count,
-                        token_gates: delta_net.token_gates,
-                    },
-                ))
-            })
             .and_then(|()| {
                 self.push_launch(KernelLaunch::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
                     token_inputs: DeltaRuleTokenInputs {

@@ -253,6 +253,10 @@ struct RowCount {
     std::uint32_t value;
 };
 
+struct SequenceCount {
+    std::uint32_t value;
+};
+
 template <typename Element>
 struct SequenceStateSlots {
     Element* elements;

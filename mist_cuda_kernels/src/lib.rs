@@ -19,6 +19,8 @@ mod constants;
 #[cfg(feature = "cuda")]
 pub mod convolution_states;
 #[cfg(feature = "cuda")]
+pub mod convolve_channels_and_derive_token_gates;
+#[cfg(feature = "cuda")]
 pub mod count_expression;
 #[cfg(feature = "cuda")]
 pub mod counts;

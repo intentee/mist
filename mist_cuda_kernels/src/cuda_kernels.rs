@@ -13,6 +13,7 @@ use crate::add_rms_norm_rows::AddRmsNormRows;
 use crate::affine_rows::AffineRows;
 use crate::attend_heads::AttendHeads;
 use crate::causal_convolve_channels::CausalConvolveChannels;
+use crate::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
 use crate::combine_expert_outputs::CombineExpertOutputs;
 use crate::convolution_states::ConvolutionStates;
 use crate::cu_launch_config::CuLaunchConfig;
@@ -124,18 +125,6 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of channels that need more blocks than the grid allows, of a buffer too small for its tokens, channels, sequences or states, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a sequence's tokens or state slot past their buffers.
-    pub fn causal_convolve_channels(
-        &self,
-        causal_convolve_channels: CausalConvolveChannels,
-    ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::CausalConvolveChannels(
-            causal_convolve_channels,
-        ))
-    }
-
-    /// # Errors
-    ///
     /// Returns the [`CudaKernelsError`] of a buffer too small for its weights, rows or gates, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn combine_expert_outputs(
         &self,
@@ -144,21 +133,21 @@ impl CudaKernels {
         self.validated_launch(KernelLaunch::CombineExpertOutputs(combine_expert_outputs))
     }
 
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of channel blocks past the grid limit, of tokens and heads past `u32`, of a buffer too small for its inputs, channel kernels, sequences, states, outputs or gates, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn convolve_channels_and_derive_token_gates(
+        &self,
+        convolve_channels_and_derive_token_gates: ConvolveChannelsAndDeriveTokenGates,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(KernelLaunch::ConvolveChannelsAndDeriveTokenGates(
+            convolve_channels_and_derive_token_gates,
+        ))
+    }
+
     #[must_use]
     pub const fn cuda_toolkit_version() -> CudaVersion {
         include!(concat!(env!("OUT_DIR"), "/kernels_cuda_toolkit_version.rs"))
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsError`] of tokens and heads past `u32`, of a buffer too small for its tokens or heads, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
-    pub fn derive_delta_rule_token_gates(
-        &self,
-        derive_delta_rule_token_gates: DeriveDeltaRuleTokenGates,
-    ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::DeriveDeltaRuleTokenGates(
-            derive_delta_rule_token_gates,
-        ))
     }
 
     #[must_use]
@@ -529,78 +518,6 @@ impl CudaKernels {
         )
     }
 
-    pub(crate) fn launch_causal_convolve_channels(
-        &self,
-        CausalConvolveChannels {
-            inputs,
-            channel_kernels,
-            token_count,
-            sequences:
-                StateSlotSequences {
-                    token_starts,
-                    token_counts,
-                    state_slots,
-                    ..
-                },
-            states:
-                ConvolutionStates {
-                    states,
-                    state_slot_count,
-                    channel_count,
-                    kernel_size,
-                },
-            outputs,
-        }: CausalConvolveChannels,
-        planned: PlannedKernelLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        let [token_count, state_slot_count, channel_count, kernel_size] = [
-            token_count.get(),
-            state_slot_count.get(),
-            channel_count.get(),
-            kernel_size.get(),
-        ];
-        let mut pointers = [
-            inputs.device_pointer,
-            channel_kernels.device_pointer,
-            token_starts.device_pointer,
-            token_counts.device_pointer,
-            state_slots.device_pointer,
-        ];
-        let mut counts = [token_count, state_slot_count, channel_count, kernel_size];
-        let mut output_pointers = [states.device_pointer, outputs.device_pointer];
-        let [
-            inputs_pointer,
-            channel_kernels_pointer,
-            token_starts_pointer,
-            token_counts_pointer,
-            state_slots_pointer,
-        ] = &mut pointers;
-        let [
-            token_count_argument,
-            state_slot_count_argument,
-            channel_count_argument,
-            kernel_size_argument,
-        ] = &mut counts;
-        let [states_pointer, outputs_pointer] = &mut output_pointers;
-
-        self.launch(
-            planned,
-            &mut [
-                ptr::from_mut(inputs_pointer).cast(),
-                ptr::from_mut(channel_kernels_pointer).cast(),
-                ptr::from_mut(token_starts_pointer).cast(),
-                ptr::from_mut(token_counts_pointer).cast(),
-                ptr::from_mut(state_slots_pointer).cast(),
-                ptr::from_mut(token_count_argument).cast(),
-                ptr::from_mut(state_slot_count_argument).cast(),
-                ptr::from_mut(channel_count_argument).cast(),
-                ptr::from_mut(kernel_size_argument).cast(),
-                ptr::from_mut(states_pointer).cast(),
-                ptr::from_mut(outputs_pointer).cast(),
-            ],
-        )
-    }
-
     pub(crate) fn launch_combine_expert_outputs(
         &self,
         CombineExpertOutputs {
@@ -637,9 +554,32 @@ impl CudaKernels {
         )
     }
 
-    pub(crate) fn launch_derive_delta_rule_token_gates(
+    pub(crate) fn launch_convolve_channels_and_derive_token_gates(
         &self,
-        arguments: DeriveDeltaRuleTokenGates,
+        ConvolveChannelsAndDeriveTokenGates {
+            convolution:
+                CausalConvolveChannels {
+                    inputs,
+                    channel_kernels,
+                    token_count,
+                    sequences:
+                        StateSlotSequences {
+                            token_starts,
+                            token_counts,
+                            state_slots,
+                            sequence_count,
+                        },
+                    states:
+                        ConvolutionStates {
+                            states,
+                            state_slot_count,
+                            channel_count,
+                            kernel_size,
+                        },
+                    outputs,
+                },
+            token_gates,
+        }: ConvolveChannelsAndDeriveTokenGates,
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         let DeriveDeltaRuleTokenGates {
@@ -651,31 +591,73 @@ impl CudaKernels {
                     dt_biases,
                 },
             value_head_count,
-            token_gates,
+            token_gates: token_gates_region,
             ..
-        } = arguments;
-        let mut pointers = [
+        } = token_gates;
+        let mut convolution_pointers = [
+            inputs.device_pointer,
+            channel_kernels.device_pointer,
+            token_starts.device_pointer,
+            token_counts.device_pointer,
+            state_slots.device_pointer,
+        ];
+        let mut convolution_counts = [
+            sequence_count.get(),
+            token_count.get(),
+            state_slot_count.get(),
+            channel_count.get(),
+            kernel_size.get(),
+        ];
+        let mut convolution_output_pointers = [states.device_pointer, outputs.device_pointer];
+        let mut gate_pointers = [
             decay_inputs.device_pointer,
             beta_inputs.device_pointer,
             decay_rates.device_pointer,
             dt_biases.device_pointer,
         ];
-        let mut counts = [
-            arguments.saturating_token_gate_count(),
+        let mut gate_counts = [
+            token_gates.saturating_token_gate_count(),
             value_head_count.get(),
         ];
-        let mut token_gates_pointer = token_gates.device_pointer;
+        let mut token_gates_pointer = token_gates_region.device_pointer;
+        let [
+            inputs_pointer,
+            channel_kernels_pointer,
+            token_starts_pointer,
+            token_counts_pointer,
+            state_slots_pointer,
+        ] = &mut convolution_pointers;
+        let [
+            sequence_count_argument,
+            token_count_argument,
+            state_slot_count_argument,
+            channel_count_argument,
+            kernel_size_argument,
+        ] = &mut convolution_counts;
+        let [states_pointer, outputs_pointer] = &mut convolution_output_pointers;
         let [
             decay_inputs_pointer,
             beta_inputs_pointer,
             decay_rates_pointer,
             dt_biases_pointer,
-        ] = &mut pointers;
-        let [token_head_count_argument, value_head_count_argument] = &mut counts;
+        ] = &mut gate_pointers;
+        let [token_head_count_argument, value_head_count_argument] = &mut gate_counts;
 
         self.launch(
             planned,
             &mut [
+                ptr::from_mut(inputs_pointer).cast(),
+                ptr::from_mut(channel_kernels_pointer).cast(),
+                ptr::from_mut(token_starts_pointer).cast(),
+                ptr::from_mut(token_counts_pointer).cast(),
+                ptr::from_mut(state_slots_pointer).cast(),
+                ptr::from_mut(sequence_count_argument).cast(),
+                ptr::from_mut(token_count_argument).cast(),
+                ptr::from_mut(state_slot_count_argument).cast(),
+                ptr::from_mut(channel_count_argument).cast(),
+                ptr::from_mut(kernel_size_argument).cast(),
+                ptr::from_mut(states_pointer).cast(),
+                ptr::from_mut(outputs_pointer).cast(),
                 ptr::from_mut(decay_inputs_pointer).cast(),
                 ptr::from_mut(beta_inputs_pointer).cast(),
                 ptr::from_mut(decay_rates_pointer).cast(),
@@ -978,11 +960,11 @@ impl CudaKernels {
                 self.launch_add_rms_norm_rows(arguments, planned)
             }
             KernelLaunch::AttendHeads(arguments) => self.launch_attend_heads(arguments, planned),
-            KernelLaunch::CausalConvolveChannels(arguments) => {
-                self.launch_causal_convolve_channels(arguments, planned)
-            }
             KernelLaunch::CombineExpertOutputs(arguments) => {
                 self.launch_combine_expert_outputs(arguments, planned)
+            }
+            KernelLaunch::ConvolveChannelsAndDeriveTokenGates(arguments) => {
+                self.launch_convolve_channels_and_derive_token_gates(arguments, planned)
             }
             KernelLaunch::F32AffineRows(arguments) => {
                 self.launch_f32_affine_rows(arguments, planned)
@@ -992,9 +974,6 @@ impl CudaKernels {
             }
             KernelLaunch::F32WeightLogitRows(arguments) => {
                 self.launch_f32_weight_logit_rows(arguments, planned)
-            }
-            KernelLaunch::DeriveDeltaRuleTokenGates(arguments) => {
-                self.launch_derive_delta_rule_token_gates(arguments, planned)
             }
             KernelLaunch::GatedDeltaRuleHeads(arguments) => {
                 self.launch_gated_delta_rule_heads(arguments, planned)
