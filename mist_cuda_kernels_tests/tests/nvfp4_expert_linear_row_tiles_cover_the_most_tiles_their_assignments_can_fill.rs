@@ -9,12 +9,12 @@ use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 #[test]
 fn nvfp4_expert_linear_row_tiles_cover_the_most_tiles_their_assignments_can_fill() {
     let case = ExpertAssignmentsCase {
-        token_count: NonZeroU32::new(12).unwrap(),
+        token_count: NonZeroU32::new(20).unwrap(),
         routing: ExpertRouting {
             expert_count: NonZeroU32::new(4).unwrap(),
             experts_per_token: NonZeroU32::new(1).unwrap(),
         },
-        token_experts: vec![0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3],
+        token_experts: vec![0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3],
     };
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let [kernel_rows, expected_rows] = case

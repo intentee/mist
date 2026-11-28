@@ -14,6 +14,7 @@ pub const MAX_THREADS_PER_BLOCK: c_uint =
     include!(concat!(env!("OUT_DIR"), "/max_threads_per_block.rs"));
 pub const THREADS_PER_WARP: c_uint = 32;
 pub const PROJECTION_ROWS_KERNEL_WARPS: c_uint = 8;
+pub const EXPERT_ROWS_KERNEL_MAX_ASSIGNMENT_COUNT: c_uint = 16;
 pub const PROJECTION_ROWS_KERNEL_GROUP_ROWS: c_uint = include!(concat!(
     env!("OUT_DIR"),
     "/projection_rows_kernel_group_rows.rs"

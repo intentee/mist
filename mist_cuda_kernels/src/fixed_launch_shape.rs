@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 
 use crate::constants::DELTA_RULE_BLOCK_COLUMNS;
 use crate::constants::DELTA_RULE_COLUMN_PART_ROWS;
+use crate::constants::EXPERT_ROWS_KERNEL_MAX_ASSIGNMENT_COUNT;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::MAX_THREADS_PER_BLOCK;
 use crate::constants::PROJECTION_ROWS_KERNEL_GROUP_ROWS;
@@ -71,16 +72,15 @@ impl FixedLaunchShape {
         }
     }
 
-    pub(crate) const fn expert_row_tiles(output_column_count: NonZeroU32) -> Self {
-        let column_block_count = output_column_count
-            .get()
-            .div_ceil(PROJECTION_TILE.columns());
-
-        Self {
-            block_count_y: column_block_count,
-            threads_per_block: PROJECTION_TILE.warps.saturating_mul(THREADS_PER_WARP),
-            row_tiling: RowTiling::Available { column_block_count },
-        }
+    pub(crate) const fn expert_projection(output_column_count: NonZeroU32) -> Self {
+        Self::projection(
+            output_column_count,
+            RowTiling::Available {
+                column_block_count: output_column_count
+                    .get()
+                    .div_ceil(PROJECTION_TILE.columns()),
+            },
+        )
     }
 
     pub(crate) const fn grid(block_count_y: NonZeroU32, threads_per_block: NonZeroU32) -> Self {
@@ -147,6 +147,30 @@ impl FixedLaunchShape {
         element_count: NonZeroU32,
     ) -> PlannedKernelLaunch {
         self.planned_launch(kernel, element_count.get().div_ceil(self.threads_per_block))
+    }
+
+    pub(crate) const fn planned_expert_projection_launch(
+        self,
+        tile_capacity: c_uint,
+        assignment_count: NonZeroU32,
+    ) -> PlannedKernelLaunch {
+        match self.row_tiling {
+            RowTiling::Available { column_block_count }
+                if assignment_count.get() > EXPERT_ROWS_KERNEL_MAX_ASSIGNMENT_COUNT =>
+            {
+                PlannedKernelLaunch {
+                    kernel: CudaKernel::Nvfp4ExpertLinearRowTiles,
+                    shape: LaunchShape {
+                        block_count_x: tile_capacity,
+                        block_count_y: column_block_count,
+                        threads_per_block: PROJECTION_TILE.warps.saturating_mul(THREADS_PER_WARP),
+                    },
+                }
+            }
+            RowTiling::Available { .. } | RowTiling::Unavailable => {
+                self.planned_launch(CudaKernel::Nvfp4ExpertLinearRows, tile_capacity)
+            }
+        }
     }
 
     pub(crate) const fn planned_launch(

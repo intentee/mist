@@ -149,7 +149,7 @@ impl KernelLaunch {
             Self::Nvfp4ExpertLinearRows(Nvfp4ExpertLinearRows {
                 output_column_count,
                 ..
-            }) => FixedLaunchShape::expert_row_tiles(*output_column_count),
+            }) => FixedLaunchShape::expert_projection(*output_column_count),
             Self::LogitRows(projection) => FixedLaunchShape::projection(
                 projection.output_column_count,
                 projection.row_tiling(LOGIT_ROWS_KERNEL),
@@ -255,9 +255,9 @@ impl KernelLaunch {
                 routing,
                 assignment_count,
                 ..
-            }) => fixed_shape.planned_launch(
-                CudaKernel::Nvfp4ExpertLinearRowTiles,
+            }) => fixed_shape.planned_expert_projection_launch(
                 routing.tile_capacity(*assignment_count),
+                *assignment_count,
             ),
             Self::RouteTokens(RouteTokens { token_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::RouteTokens, token_count.get())

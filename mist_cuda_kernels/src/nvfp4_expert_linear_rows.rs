@@ -78,9 +78,7 @@ impl Nvfp4ExpertLinearRows {
 
         routing
             .validate()
-            .and_then(|()| {
-                fixed_shape.ensure_projection_grid(CudaKernel::Nvfp4ExpertLinearRowTiles)
-            })
+            .and_then(|()| fixed_shape.ensure_projection_grid(CudaKernel::Nvfp4ExpertLinearRows))
             .and_then(|()| self.row_tiled_row_bytes())
             .and_then(
                 |Nvfp4RowBytes {

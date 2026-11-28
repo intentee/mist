@@ -27,6 +27,7 @@ pub enum CudaKernel {
     LowRankUpdatedLinearRowTiles,
     LowRankUpdatedLinearRows,
     Nvfp4ExpertLinearRowTiles,
+    Nvfp4ExpertLinearRows,
     Nvfp4LinearRowTiles,
     Nvfp4LinearRows,
     RmsNormRows,
@@ -39,7 +40,7 @@ pub enum CudaKernel {
 
 impl CudaKernel {
     #[must_use]
-    pub const fn all() -> [Self; 33] {
+    pub const fn all() -> [Self; 34] {
         [
             Self::AddElements,
             Self::AttendHeads,
@@ -66,6 +67,7 @@ impl CudaKernel {
             Self::LowRankUpdatedLinearRowTiles,
             Self::LowRankUpdatedLinearRows,
             Self::Nvfp4ExpertLinearRowTiles,
+            Self::Nvfp4ExpertLinearRows,
             Self::Nvfp4LinearRowTiles,
             Self::Nvfp4LinearRows,
             Self::RmsNormRows,
@@ -91,6 +93,9 @@ impl CudaKernel {
                 env!("OUT_DIR"),
                 "/nvfp4_expert_linear_row_tiles.cubin"
             )),
+            Self::Nvfp4ExpertLinearRows => {
+                include_bytes!(concat!(env!("OUT_DIR"), "/nvfp4_expert_linear_rows.cubin"))
+            }
             Self::GroupExpertAssignments => {
                 include_bytes!(concat!(env!("OUT_DIR"), "/group_expert_assignments.cubin"))
             }
@@ -187,6 +192,7 @@ impl CudaKernel {
             Self::AddElements => c"add_elements",
             Self::RouteTokens => c"route_tokens",
             Self::Nvfp4ExpertLinearRowTiles => c"nvfp4_expert_linear_row_tiles",
+            Self::Nvfp4ExpertLinearRows => c"nvfp4_expert_linear_rows",
             Self::GroupExpertAssignments => c"group_expert_assignments",
             Self::CombineExpertOutputs => c"combine_expert_outputs",
             Self::AttendHeads => c"attend_heads",
@@ -248,14 +254,15 @@ impl CudaKernel {
             Self::LowRankUpdatedLinearRowTiles => 22,
             Self::LowRankUpdatedLinearRows => 23,
             Self::Nvfp4ExpertLinearRowTiles => 24,
-            Self::Nvfp4LinearRowTiles => 25,
-            Self::Nvfp4LinearRows => 26,
-            Self::RmsNormRows => 27,
-            Self::RotateHeads => 28,
-            Self::RouteTokens => 29,
-            Self::SigmoidGateElements => 30,
-            Self::SwigluElements => 31,
-            Self::WriteKvCells => 32,
+            Self::Nvfp4ExpertLinearRows => 25,
+            Self::Nvfp4LinearRowTiles => 26,
+            Self::Nvfp4LinearRows => 27,
+            Self::RmsNormRows => 28,
+            Self::RotateHeads => 29,
+            Self::RouteTokens => 30,
+            Self::SigmoidGateElements => 31,
+            Self::SwigluElements => 32,
+            Self::WriteKvCells => 33,
         }
     }
 }

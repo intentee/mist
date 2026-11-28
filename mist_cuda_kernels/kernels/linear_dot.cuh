@@ -324,6 +324,26 @@ __device__ inline ProjectionRowGroup<Input> projection_row_group(
 }
 
 template <typename Input, typename WeightRow, typename StoreRowSum>
+__device__ inline void project_row_group(
+    const ProjectionRowGroup<Input>& row_group,
+    const WeightRow& weight_row,
+    const StoreRowSum& store_group_row_sum)
+{
+    RowGroupLaneSums lane_sums {};
+
+    accumulate_row_group_lane_sums(row_group, weight_row, lane_sums);
+
+#pragma unroll
+    for (std::uint32_t group_row = 0; group_row < projection_rows_kernel_group_rows; ++group_row) {
+        const float sum = warp_sum(lane_sums[group_row]);
+
+        if (group_row < row_group.row_count.value && first_lane_of_warp()) {
+            store_group_row_sum(group_row, sum);
+        }
+    }
+}
+
+template <typename Input, typename WeightRow, typename StoreRowSum>
 __device__ inline void project_rows(
     const Input* const input_rows,
     const WeightRow& weight_row,
@@ -333,20 +353,10 @@ __device__ inline void project_rows(
 {
     for (std::uint32_t first_row = blockIdx.x * projection_rows_kernel_group_rows; first_row < row_count.value;
          first_row += gridDim.x * projection_rows_kernel_group_rows) {
-        const ProjectionRowGroup<Input> row_group =
-            projection_row_group(input_rows, first_row, row_count, input_column_count);
-        RowGroupLaneSums lane_sums {};
-
-        accumulate_row_group_lane_sums(row_group, weight_row, lane_sums);
-
-#pragma unroll
-        for (std::uint32_t group_row = 0; group_row < projection_rows_kernel_group_rows; ++group_row) {
-            const float sum = warp_sum(lane_sums[group_row]);
-
-            if (group_row < row_group.row_count.value && first_lane_of_warp()) {
-                store_row_sum(first_row + group_row, sum);
-            }
-        }
+        project_row_group(
+            projection_row_group(input_rows, first_row, row_count, input_column_count),
+            weight_row,
+            [&](const std::uint32_t group_row, const float sum) { store_row_sum(first_row + group_row, sum); });
     }
 }
 

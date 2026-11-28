@@ -25,7 +25,7 @@ const MAX_THREADS_PER_BLOCK: u32 = 1_024;
 const MAX_EXPERT_COUNT: u32 = 1_024;
 const MAX_EXPERTS_PER_TOKEN: u32 = 32;
 
-const KERNEL_NAMES: [&str; 33] = [
+const KERNEL_NAMES: [&str; 34] = [
     "add_elements",
     "attend_heads",
     "causal_convolve_channels",
@@ -51,6 +51,7 @@ const KERNEL_NAMES: [&str; 33] = [
     "low_rank_updated_linear_row_tiles",
     "low_rank_updated_linear_rows",
     "nvfp4_expert_linear_row_tiles",
+    "nvfp4_expert_linear_rows",
     "nvfp4_linear_row_tiles",
     "nvfp4_linear_rows",
     "rms_norm_rows",
