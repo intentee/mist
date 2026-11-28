@@ -479,6 +479,7 @@ impl CudaKernels {
                     cell_count,
                     tokens_per_page,
                     key_value_head_count,
+                    head_dimension,
                     ..
                 },
             token_key_ranges:
@@ -504,6 +505,7 @@ impl CudaKernels {
         let mut tokens_per_page_argument = tokens_per_page.get();
         let mut slot_count_argument = cell_count.get();
         let mut key_value_head_count_argument = key_value_head_count.get();
+        let mut head_column_count_argument = head_dimension.get();
         let mut scale_argument = scale;
         let mut output_pointer = output.device_pointer;
 
@@ -520,6 +522,7 @@ impl CudaKernels {
                 (&raw mut tokens_per_page_argument).cast(),
                 (&raw mut slot_count_argument).cast(),
                 (&raw mut key_value_head_count_argument).cast(),
+                (&raw mut head_column_count_argument).cast(),
                 (&raw mut scale_argument).cast(),
                 (&raw mut output_pointer).cast(),
             ],

@@ -13,6 +13,7 @@ pub const MAX_GRID_BLOCK_COUNT_Y: c_uint = 65_535;
 pub const MAX_THREADS_PER_BLOCK: c_uint =
     include!(concat!(env!("OUT_DIR"), "/max_threads_per_block.rs"));
 pub const THREADS_PER_WARP: c_uint = 32;
+pub const ATTENTION_KEY_GROUP_COUNT: c_uint = 4;
 pub const PROGRAMMATIC_STREAM_SERIALIZATION_ATTRIBUTE_ID: c_uint = 6;
 pub const PROJECTION_ROWS_KERNEL_WARPS: c_uint = 8;
 pub const EXPERT_ROWS_KERNEL_MAX_ASSIGNMENT_COUNT: c_uint = 16;
