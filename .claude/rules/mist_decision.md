@@ -12,5 +12,5 @@ kind: spec
 - Clef scores every question of one prompt jointly with its joint head.
 - Decision-2.0 scores options with its bilinear head over the marked option and question spans.
 - Temperatures and score biases come from the checkpoint; a question type with no declared temperature is rejected.
-- Kev's PyTorch head is read only through a converter that accepts tensor-rebuilding pickle opcodes and nothing else.
+- Checkpoint files are read as data; nothing they contain is executed.
 - Decision requests are batched across requests and share their common prompt prefix.
