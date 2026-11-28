@@ -14,10 +14,21 @@ pub struct ExpertRouting {
 
 impl ExpertRouting {
     pub(crate) const fn tile_capacity(self, assignment_count: NonZeroU32) -> c_uint {
+        let assignment_count = assignment_count.get();
+        let occupied_expert_count = if self.expert_count.get() < assignment_count {
+            self.expert_count.get()
+        } else {
+            assignment_count
+        };
+
         assignment_count
-            .get()
-            .div_ceil(PROJECTION_TILE.rows)
-            .saturating_add(self.expert_count.get())
+            .saturating_add(
+                PROJECTION_TILE
+                    .rows
+                    .saturating_sub(1)
+                    .saturating_mul(occupied_expert_count),
+            )
+            .div_euclid(PROJECTION_TILE.rows)
     }
 
     pub(crate) const fn validate(self) -> Result<(), CudaKernelsError> {
