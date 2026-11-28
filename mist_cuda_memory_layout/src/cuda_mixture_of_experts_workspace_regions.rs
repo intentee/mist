@@ -16,5 +16,4 @@ pub struct CudaMixtureOfExpertsWorkspaceRegions {
     pub expert_up_outputs: CudaDeviceRegion,
     pub expert_swiglu_outputs: CudaDeviceRegion,
     pub expert_outputs: CudaDeviceRegion,
-    pub shared_expert_outputs: CudaDeviceRegion,
 }

@@ -120,6 +120,7 @@ impl MemoryLayoutBuilder {
                 expert_count: 0,
                 experts_per_token: 0,
                 expert_intermediate_width: 0,
+                router_and_shared_expert_gate_width: 0,
             },
             bytes_per_kv_page: 0,
             bytes_per_state_slot: 0,
@@ -999,19 +1000,24 @@ impl MemoryLayoutBuilder {
                 row_count: row_count.get(),
             }]
         };
-
-        self.widest_mixture_of_experts =
-            self.widest_mixture_of_experts
-                .widest(MixtureOfExpertsWidths {
-                    expert_count: expert_count.get(),
-                    experts_per_token: experts_per_token.get(),
-                    expert_intermediate_width: expert_intermediate_width.get(),
-                });
-
+        let routed_and_shared_experts: Vec<Nvfp4SwigluExpert> = experts
+            .iter()
+            .cloned()
+            .chain([self.nvfp4_shared_expert(shared_expert, *expert_gate_and_up_shape)])
+            .collect();
         let router_and_shared_expert_gate_width = self.fixed_cursor.checked_nonzero(
             expert_count.checked_add(1),
             CudaMemoryLayoutError::WidthOverflow,
         );
+
+        self.widest_mixture_of_experts =
+            self.widest_mixture_of_experts
+                .widest(MixtureOfExpertsWidths {
+                    expert_count: router_and_shared_expert_gate_width.get(),
+                    experts_per_token: experts_per_token.get().saturating_add(1),
+                    expert_intermediate_width: expert_intermediate_width.get(),
+                    router_and_shared_expert_gate_width: router_and_shared_expert_gate_width.get(),
+                });
 
         CudaMixtureOfExpertsRegions {
             router_and_shared_expert_gate: self.concatenated_tensor_rows(
@@ -1033,24 +1039,23 @@ impl MemoryLayoutBuilder {
             experts_per_token: *experts_per_token,
             expert_gate_and_up_shape: *expert_gate_and_up_shape,
             expert_gate_projections: self.nvfp4_expert_weight_regions(
-                experts,
+                &routed_and_shared_experts,
                 |Nvfp4SwigluExpert { gate, .. }| gate,
                 expert_intermediate_width,
                 hidden_width,
             ),
             expert_up_projections: self.nvfp4_expert_weight_regions(
-                experts,
+                &routed_and_shared_experts,
                 |Nvfp4SwigluExpert { up, .. }| up,
                 expert_intermediate_width,
                 hidden_width,
             ),
             expert_down_projections: self.nvfp4_expert_weight_regions(
-                experts,
+                &routed_and_shared_experts,
                 |Nvfp4SwigluExpert { down, .. }| down,
                 hidden_width,
                 expert_intermediate_width,
             ),
-            shared_expert: self.swiglu_mlp_regions(shared_expert),
         }
     }
 
@@ -1063,6 +1068,7 @@ impl MemoryLayoutBuilder {
             expert_count,
             experts_per_token,
             expert_intermediate_width,
+            router_and_shared_expert_gate_width,
         } = self.widest_mixture_of_experts;
         let routes_experts = experts_per_token != 0;
         let routed_tokens = if routes_experts { tokens } else { 0 };
@@ -1083,7 +1089,7 @@ impl MemoryLayoutBuilder {
         CudaMixtureOfExpertsWorkspaceRegions {
             router_and_shared_expert_gate_logits: f32_elements(
                 self,
-                &[routed_tokens, expert_count.saturating_add(1)],
+                &[routed_tokens, router_and_shared_expert_gate_width],
             ),
             token_experts: self.u32_elements(assignments),
             token_expert_routing_weights: f32_elements(self, &[assignments]),
@@ -1098,7 +1104,6 @@ impl MemoryLayoutBuilder {
             expert_up_outputs: self.bf16_activations(assignments, expert_intermediate_width),
             expert_swiglu_outputs: self.bf16_activations(assignments, expert_intermediate_width),
             expert_outputs: self.bf16_activations(assignments, hidden_width),
-            shared_expert_outputs: self.bf16_activations(routed_tokens, hidden_width),
         }
     }
 
@@ -1241,6 +1246,60 @@ impl MemoryLayoutBuilder {
                 }],
                 DeviceWeightFormat::F32,
             ),
+        }
+    }
+
+    fn nvfp4_shared_expert(
+        &mut self,
+        SwigluMlpLayout { gate, up, down }: &SwigluMlpLayout,
+        expert_gate_and_up_shape: ProjectionShape,
+    ) -> Nvfp4SwigluExpert {
+        let ProjectionShape {
+            input_width: hidden_width,
+            output_width: expert_intermediate_width,
+        } = expert_gate_and_up_shape;
+        let expert_down_shape = ProjectionShape {
+            input_width: expert_intermediate_width,
+            output_width: hidden_width,
+        };
+
+        Nvfp4SwigluExpert {
+            gate: self.nvfp4_shared_expert_projection(gate, expert_gate_and_up_shape),
+            up: self.nvfp4_shared_expert_projection(up, expert_gate_and_up_shape),
+            down: self.nvfp4_shared_expert_projection(down, expert_down_shape),
+        }
+    }
+
+    fn nvfp4_shared_expert_projection(
+        &mut self,
+        ProjectionLayout { weights, shape }: &ProjectionLayout,
+        expert_shape: ProjectionShape,
+    ) -> Nvfp4ProjectionWeights {
+        if *shape != expert_shape {
+            self.fixed_cursor
+                .reject(CudaMemoryLayoutError::SharedExpertShapeDiffersFromExperts {
+                    projection_name: weights.checkpoint_name().to_owned(),
+                    input_width: shape.input_width.get(),
+                    output_width: shape.output_width.get(),
+                    expert_input_width: expert_shape.input_width.get(),
+                    expert_output_width: expert_shape.output_width.get(),
+                });
+        }
+
+        match weights {
+            ProjectionWeights::Nvfp4(nvfp4_weights) => nvfp4_weights.clone(),
+            ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
+                tensor_name, ..
+            }) => {
+                self.fixed_cursor
+                    .reject(CudaMemoryLayoutError::SharedExpertProjectionNotNvfp4 {
+                        projection_name: tensor_name.clone(),
+                    });
+
+                Nvfp4ProjectionWeights {
+                    module_name: tensor_name.clone(),
+                }
+            }
         }
     }
 

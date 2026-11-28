@@ -13,6 +13,7 @@ use crate::token_row_columns::TokenRowColumns;
 #[derive(Clone, Copy, Debug)]
 pub struct RouteTokens<TCount = NonZeroU32> {
     pub router_logits: TokenRowColumns,
+    pub shared_expert_gate_logits: TokenRowColumns,
     pub routing: ExpertRouting,
     pub token_count: TCount,
     pub token_experts: CudaDeviceRegion,
@@ -24,6 +25,7 @@ impl<TCount: CountExpression> RouteTokens<TCount> {
     pub fn resolve(self, counts: TCount::Counts) -> RouteTokens {
         let Self {
             router_logits,
+            shared_expert_gate_logits,
             routing,
             token_count,
             token_experts,
@@ -32,6 +34,7 @@ impl<TCount: CountExpression> RouteTokens<TCount> {
 
         RouteTokens {
             router_logits,
+            shared_expert_gate_logits,
             routing,
             token_count: token_count.resolve(counts),
             token_experts,
@@ -44,28 +47,37 @@ impl RouteTokens {
     pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
         let &Self {
             router_logits,
-            routing:
-                routing @ ExpertRouting {
-                    expert_count,
-                    experts_per_token,
-                },
+            shared_expert_gate_logits,
+            routing,
             token_count,
             token_experts,
             token_expert_routing_weights,
         } = self;
-        let [token_count, expert_count, experts_per_token] = [
-            token_count.get(),
-            expert_count.get(),
-            experts_per_token.get(),
-        ];
+        let assignment_routing = routing.with_shared_expert();
+        let assignment_count = checked_region_byte_count(
+            &[
+                token_count.get(),
+                assignment_routing.experts_per_token.get(),
+            ],
+            1,
+        );
 
         routing
             .validate()
+            .and_then(|()| assignment_routing.validate())
             .and_then(|()| {
                 router_logits.ensure_holds(
                     KernelBufferArgument::RouteTokensRouterLogits,
-                    self.token_count,
-                    u64::from(expert_count),
+                    token_count,
+                    u64::from(routing.expert_count.get()),
+                    size_of::<f32>(),
+                )
+            })
+            .and_then(|()| {
+                shared_expert_gate_logits.ensure_holds(
+                    KernelBufferArgument::RouteTokensSharedExpertGateLogits,
+                    token_count,
+                    1,
                     size_of::<f32>(),
                 )
             })
@@ -74,18 +86,14 @@ impl RouteTokens {
                     BufferRequirement {
                         argument: KernelBufferArgument::RouteTokensTokenExperts,
                         allocation: token_experts,
-                        required_byte_count: checked_region_byte_count(
-                            &[token_count, experts_per_token],
-                            size_of::<u32>(),
-                        ),
+                        required_byte_count: assignment_count
+                            .and_then(|count| count.checked_mul(size_of::<u32>())),
                     },
                     BufferRequirement {
                         argument: KernelBufferArgument::RouteTokensTokenExpertRoutingWeights,
                         allocation: token_expert_routing_weights,
-                        required_byte_count: checked_region_byte_count(
-                            &[token_count, experts_per_token],
-                            size_of::<f32>(),
-                        ),
+                        required_byte_count: assignment_count
+                            .and_then(|count| count.checked_mul(size_of::<f32>())),
                     },
                 ]
                 .into_iter()

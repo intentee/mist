@@ -3,6 +3,7 @@ pub struct MixtureOfExpertsWidths {
     pub expert_count: u32,
     pub experts_per_token: u32,
     pub expert_intermediate_width: u32,
+    pub router_and_shared_expert_gate_width: u32,
 }
 
 impl MixtureOfExpertsWidths {
@@ -13,6 +14,7 @@ impl MixtureOfExpertsWidths {
             expert_count,
             experts_per_token,
             expert_intermediate_width,
+            router_and_shared_expert_gate_width,
         }: Self,
     ) -> Self {
         Self {
@@ -21,6 +23,9 @@ impl MixtureOfExpertsWidths {
             expert_intermediate_width: self
                 .expert_intermediate_width
                 .max(expert_intermediate_width),
+            router_and_shared_expert_gate_width: self
+                .router_and_shared_expert_gate_width
+                .max(router_and_shared_expert_gate_width),
         }
     }
 }

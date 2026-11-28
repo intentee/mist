@@ -3,6 +3,7 @@
 
 #include <cuda_device_runtime_api.h>
 
+#include "activations.cuh"
 #include "kernel_arguments.cuh"
 #include "mixture_of_experts.cuh"
 #include "reductions.cuh"
@@ -80,6 +81,9 @@ extern "C" __global__ void __launch_bounds__(mist::threads_per_warp) route_token
     const mist::RouterLogits<const float> router_logits,
     const mist::RouterLogitTokenRowColumnCount router_logit_token_row_column_count,
     const mist::FirstRouterLogitColumn first_router_logit_column,
+    const mist::SharedExpertGateLogits<const float> shared_expert_gate_logits,
+    const mist::SharedExpertGateLogitTokenRowColumnCount shared_expert_gate_logit_token_row_column_count,
+    const mist::SharedExpertGateLogitColumn shared_expert_gate_logit_column,
     const mist::ExpertCount expert_count,
     const mist::ExpertsPerToken experts_per_token,
     const mist::TokenCount token_count,
@@ -136,6 +140,9 @@ extern "C" __global__ void __launch_bounds__(mist::threads_per_warp) route_token
 
     __syncwarp();
 
+    const std::uint32_t assignments_per_token = experts_per_token.value + 1;
+    const std::uint64_t first_output_index = static_cast<std::uint64_t>(token) * assignments_per_token;
+
     if (lane < experts_per_token.value) {
         float exponential_sum = 0.0F;
 
@@ -143,9 +150,16 @@ extern "C" __global__ void __launch_bounds__(mist::threads_per_warp) route_token
             exponential_sum = __fadd_rn(exponential_sum, ordered[position].logit);
         }
 
-        const std::uint64_t output_index = (static_cast<std::uint64_t>(token) * experts_per_token.value) + lane;
+        token_experts.elements[first_output_index + lane] = ordered[lane].expert;
+        token_expert_routing_weights.elements[first_output_index + lane] =
+            __fdiv_rn(ordered[lane].logit, exponential_sum);
+    }
 
-        token_experts.elements[output_index] = ordered[lane].expert;
-        token_expert_routing_weights.elements[output_index] = __fdiv_rn(ordered[lane].logit, exponential_sum);
+    if (lane == experts_per_token.value) {
+        token_experts.elements[first_output_index + lane] = expert_count.value;
+        token_expert_routing_weights.elements[first_output_index + lane] = mist::sigmoid(
+            shared_expert_gate_logits.elements
+                [(static_cast<std::uint64_t>(token) * shared_expert_gate_logit_token_row_column_count.value) +
+                 shared_expert_gate_logit_column.value]);
     }
 }

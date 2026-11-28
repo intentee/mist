@@ -265,11 +265,6 @@ struct SharedExpertGateLogits {
     Element* elements;
 };
 
-template <typename Element>
-struct SharedExpertOutputRows {
-    Element* elements;
-};
-
 struct StateSlotCount {
     std::uint32_t value;
 };

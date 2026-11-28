@@ -12,7 +12,7 @@ use mist_model_variant_qwen3_6_35b_a3b::qwen3_6_35b_a3b::Qwen3_6_35bA3b;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 
 #[test]
-fn qwen3_6_35b_a3b_cuda_plan_holds_26_state_slots_and_4119_kv_pages() {
+fn qwen3_6_35b_a3b_cuda_plan_holds_26_state_slots_and_4112_kv_pages() {
     let variant = Qwen3_6_35bA3b::default();
     let decoder_layout = variant.architecture.checked_decoder_layout().unwrap();
     let planned_backend = PlannedCudaBackend::with_most_fitting_batch_rows(
@@ -37,7 +37,7 @@ fn qwen3_6_35b_a3b_cuda_plan_holds_26_state_slots_and_4119_kv_pages() {
         planned_backend.capacity_plan,
         CapacityPlan {
             bytes_per_kv_page: 1_310_720,
-            kv_page_count: 4_119,
+            kv_page_count: 4_112,
             state_slot_count: 26,
             max_kv_pages_per_sequence: 4096,
             kv_pages_per_state_snapshot: 51,

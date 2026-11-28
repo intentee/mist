@@ -12,8 +12,6 @@ pub mod bf16_rounding;
 #[cfg(feature = "cuda")]
 pub mod combine_expert_outputs_case;
 #[cfg(feature = "cuda")]
-mod constants;
-#[cfg(feature = "cuda")]
 pub mod convolution_case;
 #[cfg(feature = "cuda")]
 pub mod cuda_kernels_tests_error;

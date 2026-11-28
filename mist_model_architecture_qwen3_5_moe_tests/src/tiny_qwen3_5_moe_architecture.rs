@@ -12,7 +12,7 @@ pub fn tiny_qwen3_5_moe_architecture() -> Qwen3_5Architecture {
             experts_per_token: 2,
             expert_intermediate_size: 128,
             shared_expert_intermediate_size: 128,
-            shared_expert_format: ProjectionFormat::Unquantized,
+            shared_expert_format: ProjectionFormat::Nvfp4,
         },
         ..tiny_nvfp4_qwen3_5_architecture()
     }

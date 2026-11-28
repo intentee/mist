@@ -23,6 +23,6 @@ fn synthetic_mixture_of_experts_shard_validates_against_its_architecture() {
         .unwrap()
         .tensors
         .len(),
-        215
+        239
     );
 }

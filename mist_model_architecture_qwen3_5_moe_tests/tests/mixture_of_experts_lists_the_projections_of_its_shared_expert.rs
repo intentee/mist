@@ -20,9 +20,9 @@ fn mixture_of_experts_lists_the_projections_of_its_shared_expert() {
                     .map(|ProjectionLayout { weights, .. }| weights.checkpoint_name().to_owned())
                     .collect::<Vec<String>>()
             }) == Some(vec![
-                "layers.0.mlp.shared_expert.gate_proj.weight".to_owned(),
-                "layers.0.mlp.shared_expert.up_proj.weight".to_owned(),
-                "layers.0.mlp.shared_expert.down_proj.weight".to_owned(),
+                "layers.0.mlp.shared_expert.gate_proj".to_owned(),
+                "layers.0.mlp.shared_expert.up_proj".to_owned(),
+                "layers.0.mlp.shared_expert.down_proj".to_owned(),
             ])
     ));
 }

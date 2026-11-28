@@ -15,9 +15,10 @@ use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5_moe_tests::tiny_qwen3_5_moe_architecture::tiny_qwen3_5_moe_architecture;
 
 #[test]
-fn nvfp4_experts_upload_the_rows_of_every_expert_into_one_array() {
+fn nvfp4_experts_and_their_shared_expert_upload_their_rows_into_one_array() {
     let expert_tensor_names: Vec<String> = (0..4)
         .map(|expert| format!("layers.0.mlp.experts.{expert}.down_proj.weight_packed"))
+        .chain(["layers.0.mlp.shared_expert.down_proj.weight_packed".to_owned()])
         .collect();
     let layout = CudaMemoryLayout::new(
         &tiny_qwen3_5_moe_architecture()
@@ -49,7 +50,7 @@ fn nvfp4_experts_upload_the_rows_of_every_expert_into_one_array() {
             .iter()
             .map(|WeightUpload { region, .. }| region.byte_count)
             .collect::<Vec<usize>>(),
-        [4 * 128 * 64]
+        [5 * 128 * 64]
     );
     assert_eq!(
         expert_uploads

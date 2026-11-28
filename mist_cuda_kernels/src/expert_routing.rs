@@ -13,6 +13,14 @@ pub struct ExpertRouting {
 }
 
 impl ExpertRouting {
+    #[must_use]
+    pub const fn with_shared_expert(self) -> Self {
+        Self {
+            expert_count: self.expert_count.saturating_add(1),
+            experts_per_token: self.experts_per_token.saturating_add(1),
+        }
+    }
+
     pub(crate) const fn max_tile_count(self, assignment_count: NonZeroU32) -> c_uint {
         let assignment_count = assignment_count.get();
         let occupied_expert_count = if self.expert_count.get() < assignment_count {

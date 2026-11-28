@@ -607,13 +607,6 @@ impl CudaKernels {
             token_expert_routing_weights,
             assignment_grouped_row_indices,
             expert_output_rows,
-            shared_expert_output_rows,
-            shared_expert_gate_logits:
-                TokenRowColumns {
-                    rows: shared_expert_gate_logits,
-                    row_column_count: shared_expert_gate_logit_row_column_count,
-                    first_column: shared_expert_gate_logit_column,
-                },
             experts_per_token,
             column_count,
             token_count,
@@ -625,16 +618,6 @@ impl CudaKernels {
         let mut assignment_grouped_row_indices_pointer =
             assignment_grouped_row_indices.device_pointer;
         let mut expert_output_rows_pointer = expert_output_rows.device_pointer;
-        let mut shared_expert_output_rows_pointer = shared_expert_output_rows.device_pointer;
-        let mut shared_expert_gate_logits_pointer = shared_expert_gate_logits.device_pointer;
-        let mut shared_expert_gate_logit_columns = [
-            shared_expert_gate_logit_row_column_count.get(),
-            shared_expert_gate_logit_column,
-        ];
-        let [
-            shared_expert_gate_logit_row_column_count_argument,
-            shared_expert_gate_logit_column_argument,
-        ] = &mut shared_expert_gate_logit_columns;
         let mut experts_per_token_argument = experts_per_token.get();
         let mut column_count_argument = column_count.get();
         let mut token_count_argument = token_count.get();
@@ -646,10 +629,6 @@ impl CudaKernels {
                 (&raw mut token_expert_routing_weights_pointer).cast(),
                 (&raw mut assignment_grouped_row_indices_pointer).cast(),
                 (&raw mut expert_output_rows_pointer).cast(),
-                (&raw mut shared_expert_output_rows_pointer).cast(),
-                (&raw mut shared_expert_gate_logits_pointer).cast(),
-                ptr::from_mut(shared_expert_gate_logit_row_column_count_argument).cast(),
-                ptr::from_mut(shared_expert_gate_logit_column_argument).cast(),
                 (&raw mut experts_per_token_argument).cast(),
                 (&raw mut column_count_argument).cast(),
                 (&raw mut token_count_argument).cast(),
@@ -1354,6 +1333,12 @@ impl CudaKernels {
                     row_column_count: router_logit_row_column_count,
                     first_column: first_router_logit_column,
                 },
+            shared_expert_gate_logits:
+                TokenRowColumns {
+                    rows: shared_expert_gate_logits,
+                    row_column_count: shared_expert_gate_logit_row_column_count,
+                    first_column: shared_expert_gate_logit_column,
+                },
             routing:
                 ExpertRouting {
                     expert_count,
@@ -1368,6 +1353,15 @@ impl CudaKernels {
         let mut router_logits_pointer = router_logits.device_pointer;
         let mut router_logit_row_column_count_argument = router_logit_row_column_count.get();
         let mut first_router_logit_column_argument = first_router_logit_column;
+        let mut shared_expert_gate_logits_pointer = shared_expert_gate_logits.device_pointer;
+        let mut shared_expert_gate_logit_columns = [
+            shared_expert_gate_logit_row_column_count.get(),
+            shared_expert_gate_logit_column,
+        ];
+        let [
+            shared_expert_gate_logit_row_column_count_argument,
+            shared_expert_gate_logit_column_argument,
+        ] = &mut shared_expert_gate_logit_columns;
         let mut expert_count_argument = expert_count.get();
         let mut experts_per_token_argument = experts_per_token.get();
         let mut token_count_argument = token_count.get();
@@ -1380,6 +1374,9 @@ impl CudaKernels {
                 (&raw mut router_logits_pointer).cast(),
                 (&raw mut router_logit_row_column_count_argument).cast(),
                 (&raw mut first_router_logit_column_argument).cast(),
+                (&raw mut shared_expert_gate_logits_pointer).cast(),
+                ptr::from_mut(shared_expert_gate_logit_row_column_count_argument).cast(),
+                ptr::from_mut(shared_expert_gate_logit_column_argument).cast(),
                 (&raw mut expert_count_argument).cast(),
                 (&raw mut experts_per_token_argument).cast(),
                 (&raw mut token_count_argument).cast(),

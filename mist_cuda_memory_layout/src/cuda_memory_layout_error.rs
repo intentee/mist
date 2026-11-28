@@ -39,6 +39,20 @@ pub enum CudaMemoryLayoutError {
     #[error("a mixture of experts holds no expert, or more experts than fit in 32 bits")]
     ExpertCountNotNonZeroU32,
     #[error(
+        "the shared expert projection {projection_name} is not NVFP4, so it cannot be computed among the NVFP4 experts"
+    )]
+    SharedExpertProjectionNotNvfp4 { projection_name: String },
+    #[error(
+        "the shared expert projection {projection_name} maps {input_width} to {output_width} columns, not the {expert_input_width} to {expert_output_width} of the experts it is computed among"
+    )]
+    SharedExpertShapeDiffersFromExperts {
+        projection_name: String,
+        input_width: u32,
+        output_width: u32,
+        expert_input_width: u32,
+        expert_output_width: u32,
+    },
+    #[error(
         "the NVFP4 experts read {input_width} input columns, which are not whole blocks of {block_element_count}"
     )]
     Nvfp4ExpertInputNotWholeBlocks {
