@@ -3,6 +3,7 @@ use std::num::NonZeroUsize;
 
 use mist_decision_clef::clef_head_layout::ClefHeadLayout;
 use mist_decision_clef::clef_model_variant::ClefModelVariant;
+use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
@@ -15,6 +16,7 @@ use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_weight_dtypes::Qwen3_5Ch
 use mist_model_architecture_qwen3_5::qwen3_5_full_attention::Qwen3_5FullAttention;
 use mist_model_architecture_qwen3_5::qwen3_5_layer_layout::Qwen3_5LayerLayout;
 use mist_model_architecture_qwen3_5::qwen3_5_linear_attention::Qwen3_5LinearAttention;
+use mist_model_architecture_qwen3_5::qwen3_5_projection_formats::Qwen3_5ProjectionFormats;
 use mist_model_architecture_qwen3_5::qwen3_5_rotary_position_embedding::Qwen3_5RotaryPositionEmbedding;
 use mist_model_architecture_qwen3_5::qwen3_5_vision_encoder::Qwen3_5VisionEncoder;
 use mist_model_variant::model_variant::ModelVariant;
@@ -99,6 +101,11 @@ impl Default for ClefFlash {
                 checkpoint_weight_dtypes: Qwen3_5CheckpointWeightDtypes {
                     embedding: DenseFloatDtype::Bf16,
                     projections: &Bf16Dtype,
+                    projection_formats: Qwen3_5ProjectionFormats {
+                        full_attention: ProjectionFormat::Unquantized,
+                        linear_attention: ProjectionFormat::Unquantized,
+                        mlp: ProjectionFormat::Unquantized,
+                    },
                     norms: &Bf16Dtype,
                     convolution: &Bf16Dtype,
                     linear_attention_a_log: &Bf16Dtype,

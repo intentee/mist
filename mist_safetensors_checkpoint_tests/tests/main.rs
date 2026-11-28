@@ -1,5 +1,4 @@
 #![cfg(test)]
-
 mod architecture_whose_ignored_tensor_shapes_exceed_u64_is_rejected;
 mod architecture_whose_tensor_shapes_exceed_u64_is_rejected;
 mod byte_range_reaching_past_the_end_of_its_tensor_is_rejected;
@@ -13,6 +12,7 @@ mod located_tensor_bytes_match_the_written_data;
 mod metadata_that_is_not_a_string_map_is_rejected;
 mod nonexistent_shard_is_unreadable;
 mod shard_truncated_inside_its_header_is_unreadable;
+mod synthetic_nvfp4_shard_validates_against_its_architecture;
 mod synthetic_shard_validates_against_its_architecture;
 mod tensor_entry_with_an_unknown_field_is_rejected;
 mod tensor_neither_consumed_nor_ignored_is_rejected;

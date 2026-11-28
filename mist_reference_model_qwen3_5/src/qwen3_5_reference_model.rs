@@ -102,11 +102,11 @@ impl Qwen3_5ReferenceModel {
         let mut tensor_values = ReferenceTensorValues::read(architecture, shard_paths)
             .map_err(Qwen3_5ReferenceModelError::ReferenceTransformer)?;
         let ReferenceTensorValues {
-            values: adapter_values,
+            tensors: adapter_tensors,
         } = ReferenceTensorValues::read(lora_adapter_tensor_schemas, adapter_shard_paths)
             .map_err(Qwen3_5ReferenceModelError::ReferenceTransformer)?;
 
-        tensor_values.values.extend(adapter_values);
+        tensor_values.tensors.extend(adapter_tensors);
 
         Self::from_tensor_values(
             lora_adapter_tensor_schemas.adapted_decoder_layout,

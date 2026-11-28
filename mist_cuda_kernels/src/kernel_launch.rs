@@ -22,6 +22,7 @@ use crate::l2_normalize_rows::L2NormalizeRows;
 use crate::layer_norm_rows::LayerNormRows;
 use crate::linear_rows::LinearRows;
 use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
+use crate::nvfp4_linear_rows::Nvfp4LinearRows;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::rms_norm_rows::RmsNormRows;
 use crate::rotate_heads::RotateHeads;
@@ -47,6 +48,7 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
     LayerNormRows(LayerNormRows<TCount>),
     LinearRows(LinearRows<TCount>),
     LowRankUpdatedLinearRows(LowRankUpdatedLinearRows<TCount>),
+    Nvfp4LinearRows(Nvfp4LinearRows<TCount>),
     RmsNormRows(RmsNormRows<TCount>),
     RotateHeads(RotateHeads<TCount>),
     SigmoidGateElements(SigmoidGateElements<TCount>),
@@ -97,6 +99,9 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             Self::LowRankUpdatedLinearRows(arguments) => {
                 KernelLaunch::LowRankUpdatedLinearRows(arguments.resolve(counts))
             }
+            Self::Nvfp4LinearRows(arguments) => {
+                KernelLaunch::Nvfp4LinearRows(arguments.resolve(counts))
+            }
             Self::RmsNormRows(arguments) => KernelLaunch::RmsNormRows(arguments.resolve(counts)),
             Self::RotateHeads(arguments) => KernelLaunch::RotateHeads(arguments.resolve(counts)),
             Self::SigmoidGateElements(arguments) => {
@@ -142,6 +147,9 @@ impl KernelLaunch {
                 arguments.linear_rows.output_column_count,
                 arguments.row_tiling(),
             ),
+            Self::Nvfp4LinearRows(arguments) => {
+                FixedLaunchShape::projection(arguments.output_column_count, arguments.row_tiling())
+            }
             Self::F32LayerNormRows(LayerNormRows { column_count, .. })
             | Self::GatedRmsNormRows(GatedRmsNormRows { column_count, .. })
             | Self::L2NormalizeRows(L2NormalizeRows { column_count, .. })
@@ -258,6 +266,12 @@ impl KernelLaunch {
                 CudaKernel::LowRankUpdatedLinearRows,
                 CudaKernel::LowRankUpdatedLinearRowTiles,
             ),
+            Self::Nvfp4LinearRows(Nvfp4LinearRows { row_count, .. }) => fixed_shape
+                .planned_projection_launch(
+                    *row_count,
+                    CudaKernel::Nvfp4LinearRows,
+                    CudaKernel::Nvfp4LinearRowTiles,
+                ),
             Self::RmsNormRows(RmsNormRows { row_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::RmsNormRows, row_count.get())
             }
@@ -304,6 +318,7 @@ impl KernelLaunch {
             Self::LayerNormRows(arguments) => arguments.validate_layer_norm_rows(),
             Self::LinearRows(arguments) => arguments.validate_linear_rows(fixed_shape),
             Self::LowRankUpdatedLinearRows(arguments) => arguments.validate(fixed_shape),
+            Self::Nvfp4LinearRows(arguments) => arguments.validate(fixed_shape),
             Self::RmsNormRows(arguments) => arguments.validate(),
             Self::RotateHeads(arguments) => arguments.validate(),
             Self::SigmoidGateElements(arguments) => arguments.validate(),

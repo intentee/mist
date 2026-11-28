@@ -20,8 +20,10 @@ cuda = [
   "dep:mist_dtype_bf16",
   "dep:mist_dtype_f32",
   "dep:mist_highest_vocabulary_logit_row",
+  "dep:mist_nvfp4_reference",
   "dep:mist_reference_transformer",
   "dep:mist_rotary_inverse_frequencies",
+  "dep:mist_synthetic_safetensors_shard",
   "dep:mist_token_sampler",
   "dep:mist_vector_operations",
   "dep:thiserror",
@@ -38,8 +40,10 @@ mist_dtype = { workspace = true, optional = true }
 mist_dtype_bf16 = { workspace = true, optional = true }
 mist_dtype_f32 = { workspace = true, optional = true }
 mist_highest_vocabulary_logit_row = { workspace = true, optional = true }
+mist_nvfp4_reference = { workspace = true, optional = true }
 mist_reference_transformer = { workspace = true, optional = true }
 mist_rotary_inverse_frequencies = { workspace = true, optional = true }
+mist_synthetic_safetensors_shard = { workspace = true, optional = true }
 mist_token_sampler = { workspace = true, optional = true }
 mist_vector_operations = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }

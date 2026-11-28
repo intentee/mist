@@ -22,6 +22,8 @@ use mist_cuda_kernels::kv_cells::KvCells;
 use mist_cuda_kernels::l2_normalize_rows::L2NormalizeRows;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_kernels::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
+use mist_cuda_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
+use mist_cuda_kernels::nvfp4_weight::Nvfp4Weight;
 use mist_cuda_kernels::rms_norm_rows::RmsNormRows;
 use mist_cuda_kernels::rotate_heads::RotateHeads;
 use mist_cuda_kernels::sigmoid_gate_elements::SigmoidGateElements;
@@ -32,6 +34,7 @@ use mist_cuda_kernels::write_kv_cells::WriteKvCells;
 use mist_cuda_memory_layout::attention_widths::AttentionWidths;
 use mist_cuda_memory_layout::cuda_attention_regions::CudaAttentionRegions;
 use mist_cuda_memory_layout::cuda_attention_weight_regions::CudaAttentionWeightRegions;
+use mist_cuda_memory_layout::cuda_bf16_projection_weights::CudaBf16ProjectionWeights;
 use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_memory_layout::cuda_decoder_stack_regions::CudaDecoderStackRegions;
 use mist_cuda_memory_layout::cuda_delta_net_regions::CudaDeltaNetRegions;
@@ -46,6 +49,8 @@ use mist_cuda_memory_layout::cuda_low_rank_update::CudaLowRankUpdate;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_mlp_regions::CudaMlpRegions;
 use mist_cuda_memory_layout::cuda_mlp_weight_regions::CudaMlpWeightRegions;
+use mist_cuda_memory_layout::cuda_nvfp4_projection_weights::CudaNvfp4ProjectionWeights;
+use mist_cuda_memory_layout::cuda_nvfp4_rows::CudaNvfp4Rows;
 use mist_cuda_memory_layout::cuda_projection_adaptation::CudaProjectionAdaptation;
 use mist_cuda_memory_layout::cuda_projection_weights::CudaProjectionWeights;
 use mist_cuda_memory_layout::cuda_recurrent_state_regions::CudaRecurrentStateRegions;
@@ -516,7 +521,93 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
     fn project<const PIECE_COUNT: usize>(
         &self,
         input_rows: &CudaDeviceRegion,
-        CudaProjectionWeights { pieces, adaptation }: &CudaProjectionWeights<PIECE_COUNT>,
+        weights: &CudaProjectionWeights<PIECE_COUNT>,
+        row_count: ForwardPassCountExpression,
+        input_column_count: NonZeroU32,
+        outputs: [ProjectionOutput<'_>; PIECE_COUNT],
+    ) -> Result<(), CudaBackendError> {
+        match weights {
+            CudaProjectionWeights::Bf16(CudaBf16ProjectionWeights { pieces, adaptation }) => self
+                .project_bf16(
+                    input_rows,
+                    pieces,
+                    adaptation,
+                    row_count,
+                    input_column_count,
+                    outputs,
+                ),
+            CudaProjectionWeights::Nvfp4(CudaNvfp4ProjectionWeights {
+                pieces,
+                global_scale,
+            }) => pieces.iter().zip(outputs).try_for_each(
+                |(
+                    &CudaNvfp4Rows {
+                        packed_rows,
+                        block_scale_rows,
+                    },
+                    ProjectionOutput {
+                        output_width,
+                        output_rows,
+                    },
+                )| {
+                    self.push_launch(KernelLaunch::Nvfp4LinearRows(Nvfp4LinearRows {
+                        input_rows: *input_rows,
+                        weight: Nvfp4Weight {
+                            packed_rows,
+                            block_scale_rows,
+                            global_scale: *global_scale,
+                        },
+                        row_count,
+                        input_column_count,
+                        output_column_count: output_width,
+                        output_rows: *output_rows,
+                    }))
+                },
+            ),
+        }
+    }
+
+    fn project_attention_inputs(
+        &self,
+        CudaAttentionWeightRegions { key, value, .. }: &CudaAttentionWeightRegions,
+        token_count: ForwardPassCountExpression,
+        hidden_width: NonZeroU32,
+        AttentionShape {
+            key_value_width, ..
+        }: AttentionShape,
+    ) -> Result<(), CudaBackendError> {
+        let workspace = &self.memory.workspace;
+        let attention = &workspace.attention;
+
+        self.project(
+            &workspace.normalized,
+            key,
+            token_count,
+            hidden_width,
+            [ProjectionOutput {
+                output_width: key_value_width,
+                output_rows: &attention.keys,
+            }],
+        )
+        .and_then(|()| {
+            self.project(
+                &workspace.normalized,
+                value,
+                token_count,
+                hidden_width,
+                [ProjectionOutput {
+                    output_width: key_value_width,
+                    output_rows: &attention.values,
+                }],
+            )
+        })
+    }
+
+    fn project_bf16<const PIECE_COUNT: usize>(
+        &self,
+        input_rows: &CudaDeviceRegion,
+        pieces: &[CudaDeviceRegion; PIECE_COUNT],
+        adaptation: &CudaProjectionAdaptation<PIECE_COUNT>,
         row_count: ForwardPassCountExpression,
         input_column_count: NonZeroU32,
         outputs: [ProjectionOutput<'_>; PIECE_COUNT],
@@ -587,42 +678,6 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 },
             ),
         }
-    }
-
-    fn project_attention_inputs(
-        &self,
-        CudaAttentionWeightRegions { key, value, .. }: &CudaAttentionWeightRegions,
-        token_count: ForwardPassCountExpression,
-        hidden_width: NonZeroU32,
-        AttentionShape {
-            key_value_width, ..
-        }: AttentionShape,
-    ) -> Result<(), CudaBackendError> {
-        let workspace = &self.memory.workspace;
-        let attention = &workspace.attention;
-
-        self.project(
-            &workspace.normalized,
-            key,
-            token_count,
-            hidden_width,
-            [ProjectionOutput {
-                output_width: key_value_width,
-                output_rows: &attention.keys,
-            }],
-        )
-        .and_then(|()| {
-            self.project(
-                &workspace.normalized,
-                value,
-                token_count,
-                hidden_width,
-                [ProjectionOutput {
-                    output_width: key_value_width,
-                    output_rows: &attention.values,
-                }],
-            )
-        })
     }
 
     fn project_delta_net_inputs(

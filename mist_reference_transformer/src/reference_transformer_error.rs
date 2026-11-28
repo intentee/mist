@@ -18,6 +18,12 @@ pub enum ReferenceTransformerError {
     SyntheticShardNotGenerated(#[source] SyntheticSafetensorsShardError),
     #[error("the synthetic shard cannot be written")]
     SyntheticShardNotWritten(#[source] WrittenShardError),
+    #[error("the NVFP4 global scale {name} holds {byte_count} bytes instead of one F32")]
+    GlobalScaleNotOneF32 { name: String, byte_count: usize },
+    #[error("the NVFP4 weight of {module_name} cannot be decompressed")]
+    Nvfp4WeightNotDecompressed { module_name: String },
+    #[error("the bytes of the tensor {name} are not whole values of its dtype")]
+    TensorBytesNotDecodable { name: String },
     #[error("the tensor {name} is missing from the loaded checkpoint")]
     TensorMissing { name: String },
     #[error("the token id {token_id} does not fit in a memory-sized index")]

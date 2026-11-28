@@ -36,7 +36,8 @@ fn query_key_value_projection_that_disagrees_with_its_heads_is_rejected() {
             0
         ),
         Err(CudaMemoryLayoutError::QueryKeyValueWidthMismatch {
-            tensor_name: "model.language_model.layers.0.linear_attn.in_proj_qkv.weight".to_owned(),
+            projection_name: "model.language_model.layers.0.linear_attn.in_proj_qkv.weight"
+                .to_owned(),
             output_width: 15,
             query_key_value_width: 16,
         })

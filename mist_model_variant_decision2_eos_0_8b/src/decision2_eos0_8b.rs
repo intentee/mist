@@ -3,6 +3,7 @@ use std::num::NonZeroU16;
 use mist_decision_decision2::decision2_head_layout::Decision2HeadLayout;
 use mist_decision_decision2::decision2_model_variant::Decision2ModelVariant;
 use mist_decision_decision2::decision2_prompt_format::Decision2PromptFormat;
+use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -13,6 +14,7 @@ use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_layout::Qwen3_5CheckpointLayout;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_weight_dtypes::Qwen3_5CheckpointWeightDtypes;
+use mist_model_architecture_qwen3_5::qwen3_5_projection_formats::Qwen3_5ProjectionFormats;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 
@@ -54,6 +56,11 @@ impl Default for Decision2Eos0_8b {
                 checkpoint_weight_dtypes: Qwen3_5CheckpointWeightDtypes {
                     embedding: DenseFloatDtype::F32,
                     projections: &Bf16Dtype,
+                    projection_formats: Qwen3_5ProjectionFormats {
+                        full_attention: ProjectionFormat::Unquantized,
+                        linear_attention: ProjectionFormat::Unquantized,
+                        mlp: ProjectionFormat::Unquantized,
+                    },
                     norms: &F32Dtype,
                     convolution: &F32Dtype,
                     linear_attention_a_log: &F32Dtype,

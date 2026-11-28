@@ -9,12 +9,13 @@ version.workspace = true
 doctest = false
 
 [dependencies]
-mist_dense_float_dtype = { workspace = true }
 mist_cuda_device_region = { workspace = true }
 mist_decoder_layout = { workspace = true }
-mist_dtype = { workspace = true }
 mist_delta_rule_token_gate = { workspace = true }
+mist_dense_float_dtype = { workspace = true }
+mist_dtype = { workspace = true }
 mist_highest_vocabulary_logit_row = { workspace = true }
+mist_nvfp4_row_bytes = { workspace = true }
 mist_readout_program = { workspace = true }
 thiserror = { workspace = true }
 

@@ -16,6 +16,7 @@ cuda = [
   "dep:mist_cuda_driver_api",
   "dep:mist_delta_rule_token_gate",
   "dep:mist_highest_vocabulary_logit_row",
+  "dep:mist_nvfp4_row_bytes",
   "dep:thiserror",
   "mist_cuda_driver_api/cuda",
 ]
@@ -25,6 +26,7 @@ mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 mist_delta_rule_token_gate = { workspace = true, optional = true }
 mist_highest_vocabulary_logit_row = { workspace = true, optional = true }
+mist_nvfp4_row_bytes = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [build-dependencies]

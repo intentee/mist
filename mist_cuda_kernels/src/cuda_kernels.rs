@@ -34,6 +34,8 @@ use crate::layer_norm_rows::LayerNormRows;
 use crate::linear_rows::LinearRows;
 use crate::loaded_kernel::LoadedKernel;
 use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
+use crate::nvfp4_linear_rows::Nvfp4LinearRows;
+use crate::nvfp4_weight::Nvfp4Weight;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::rms_norm_rows::RmsNormRows;
 use crate::rotate_heads::RotateHeads;
@@ -292,6 +294,16 @@ impl CudaKernels {
         self.validated_launch(KernelLaunch::LowRankUpdatedLinearRows(
             low_rank_updated_linear_rows,
         ))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of input columns that are not whole NVFP4 blocks, of output columns past the grid limit, of a buffer too small for its rows, packed weight rows, block scales or global scale, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn nvfp4_linear_rows(
+        &self,
+        nvfp4_linear_rows: Nvfp4LinearRows,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(KernelLaunch::Nvfp4LinearRows(nvfp4_linear_rows))
     }
 
     /// # Errors
@@ -830,6 +842,9 @@ impl CudaKernels {
             KernelLaunch::LowRankUpdatedLinearRows(arguments) => {
                 self.launch_low_rank_updated_linear_rows(arguments, planned)
             }
+            KernelLaunch::Nvfp4LinearRows(arguments) => {
+                self.launch_nvfp4_linear_rows(arguments, planned)
+            }
             KernelLaunch::RmsNormRows(arguments) => self.launch_rms_norm_rows(arguments, planned),
             KernelLaunch::RotateHeads(arguments) => self.launch_rotate_heads(arguments, planned),
             KernelLaunch::SigmoidGateElements(arguments) => {
@@ -930,6 +945,47 @@ impl CudaKernels {
                 (&raw mut input_column_count_argument).cast(),
                 (&raw mut output_column_count_argument).cast(),
                 (&raw mut rank_argument).cast(),
+                (&raw mut row_count_argument).cast(),
+                (&raw mut output_rows_pointer).cast(),
+            ],
+        )
+    }
+
+    pub(crate) fn launch_nvfp4_linear_rows(
+        &self,
+        Nvfp4LinearRows {
+            input_rows,
+            weight:
+                Nvfp4Weight {
+                    packed_rows,
+                    block_scale_rows,
+                    global_scale,
+                },
+            row_count,
+            input_column_count,
+            output_column_count,
+            output_rows,
+        }: Nvfp4LinearRows,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let mut input_rows_pointer = input_rows.device_pointer;
+        let mut packed_rows_pointer = packed_rows.device_pointer;
+        let mut block_scale_rows_pointer = block_scale_rows.device_pointer;
+        let mut global_scale_pointer = global_scale.device_pointer;
+        let mut input_column_count_argument = input_column_count.get();
+        let mut output_column_count_argument = output_column_count.get();
+        let mut row_count_argument = row_count.get();
+        let mut output_rows_pointer = output_rows.device_pointer;
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut input_rows_pointer).cast(),
+                (&raw mut packed_rows_pointer).cast(),
+                (&raw mut block_scale_rows_pointer).cast(),
+                (&raw mut global_scale_pointer).cast(),
+                (&raw mut input_column_count_argument).cast(),
+                (&raw mut output_column_count_argument).cast(),
                 (&raw mut row_count_argument).cast(),
                 (&raw mut output_rows_pointer).cast(),
             ],

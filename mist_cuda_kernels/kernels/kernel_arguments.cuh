@@ -19,6 +19,11 @@ struct BetaInputs {
     Element* elements;
 };
 
+template <typename Element>
+struct BlockScaleRows {
+    Element* elements;
+};
+
 struct CellCount {
     std::uint32_t value;
 };
@@ -59,6 +64,11 @@ struct Epsilon {
 
 template <typename Element>
 struct GateRows {
+    Element* elements;
+};
+
+template <typename Element>
+struct GlobalScale {
     Element* elements;
 };
 
@@ -112,6 +122,11 @@ struct NormalizedRowScale {
 
 struct OutputColumnCount {
     std::uint32_t value;
+};
+
+template <typename Element>
+struct PackedWeightRows {
+    Element* elements;
 };
 
 struct PageTableEntryCount {

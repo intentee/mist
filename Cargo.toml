@@ -84,6 +84,8 @@ members = [
   "mist_model_variant_kev_0_8b",
   "mist_model_variant_qwen3_5_0_8b",
   "mist_model_variant_qwen3_5_0_8b_tests",
+  "mist_nvfp4_reference",
+  "mist_nvfp4_row_bytes",
   "mist_output_validator_json_schema",
   "mist_philox",
   "mist_prefix_cache",
@@ -183,6 +185,8 @@ mist_device_profile_rtx_5090 = { path = "mist_device_profile_rtx_5090" }
 mist_dtype = { path = "mist_dtype" }
 mist_dtype_bf16 = { path = "mist_dtype_bf16" }
 mist_dtype_f32 = { path = "mist_dtype_f32" }
+mist_dtype_f8_e4m3 = { path = "mist_dtype_f8_e4m3" }
+mist_dtype_u8 = { path = "mist_dtype_u8" }
 mist_engine_client = { path = "mist_engine_client" }
 mist_engine_thread = { path = "mist_engine_thread" }
 mist_engine_thread_tests = { path = "mist_engine_thread_tests" }
@@ -219,6 +223,8 @@ mist_model_variant_decision2_kai_0_6b = { path = "mist_model_variant_decision2_k
 mist_model_variant_kev_0_8b = { path = "mist_model_variant_kev_0_8b" }
 mist_model_variant_qwen3_5_0_8b = { path = "mist_model_variant_qwen3_5_0_8b" }
 mist_model_variant_qwen3_5_0_8b_tests = { path = "mist_model_variant_qwen3_5_0_8b_tests" }
+mist_nvfp4_reference = { path = "mist_nvfp4_reference" }
+mist_nvfp4_row_bytes = { path = "mist_nvfp4_row_bytes" }
 mist_output_validator_json_schema = { path = "mist_output_validator_json_schema" }
 mist_philox = { path = "mist_philox" }
 mist_prefix_cache = { path = "mist_prefix_cache" }
@@ -321,6 +327,7 @@ test_crates = [
   "mist_model_trials",
   "mist_model_trials_macros",
   "mist_model_variant_qwen3_5_0_8b_tests",
+  "mist_nvfp4_reference",
   "mist_readout_program_reference",
   "mist_reference_model_qwen3",
   "mist_reference_model_qwen3_5",

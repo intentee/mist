@@ -36,7 +36,7 @@ fn query_projection_that_disagrees_with_its_query_and_gate_heads_is_rejected() {
             0
         ),
         Err(CudaMemoryLayoutError::QueryAndGateWidthMismatch {
-            tensor_name: "model.language_model.layers.3.self_attn.q_proj.weight".to_owned(),
+            projection_name: "model.language_model.layers.3.self_attn.q_proj.weight".to_owned(),
             output_width: 12,
             query_and_gate_width: 16,
         })

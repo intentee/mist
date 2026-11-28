@@ -14,6 +14,8 @@ pub enum TinyCudaBackendError {
     CheckpointNotValidated(#[source] SafetensorsCheckpointError),
     #[error("the tiny model's weights cannot be described to the backend")]
     ModelWeightsNotDescribable(#[source] CudaBackendError),
+    #[error("the tiny CUDA backend cannot be closed")]
+    BackendNotClosed(#[source] CudaBackendError),
     #[error("the tiny CUDA backend cannot be loaded")]
     BackendNotLoaded(#[source] CudaBackendError),
     #[error("the tiny architecture has no decoder layout")]
@@ -22,6 +24,10 @@ pub enum TinyCudaBackendError {
     EmbeddingWidthExceedsUsize(#[source] std::num::TryFromIntError),
     #[error("the device cannot be opened")]
     DeviceNotOpened(#[source] CudaDriverError),
+    #[error("the NVFP4 global scale of the tiny model is not one F32")]
+    Nvfp4GlobalScaleNotOneF32(#[source] std::array::TryFromSliceError),
+    #[error("an NVFP4 weight of the tiny model cannot be decompressed")]
+    Nvfp4WeightNotDecompressed,
     #[error("the kernels cannot be loaded")]
     KernelsNotLoaded(#[source] CudaKernelsError),
     #[error("the reference values of the tiny synthetic shard cannot be read")]

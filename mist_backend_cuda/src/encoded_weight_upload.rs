@@ -139,6 +139,7 @@ pub fn encoded_weight_upload(
 
                             dtype.exact_f32_bytes(row_bytes).ok_or(bytes_not_decodable)
                         }
+                        DeviceWeightFormat::StoredBytes => Ok(row_bytes),
                         DeviceWeightFormat::F64 => decoded_values(tensor_name, dtype, &row_bytes)
                             .map(|values| {
                                 values

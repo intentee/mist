@@ -36,18 +36,15 @@ impl Qwen3_5TensorName {
                 stack,
                 layer_index,
                 tensor,
-            } => {
-                let stack_prefix = match stack {
-                    Qwen3_5LayerStack::LanguageModel => language_model,
-                    Qwen3_5LayerStack::MultiTokenPrediction => "mtp.",
-                };
-
-                format!(
-                    "{stack_prefix}layers.{layer_index}.{}.{}",
-                    tensor.module_path_in_layer(),
-                    tensor.parameter_name()
-                )
-            }
+            } => format!(
+                "{}.{}",
+                checkpoint_layout.layer_module_name(
+                    stack,
+                    layer_index,
+                    tensor.module_path_in_layer()
+                ),
+                tensor.parameter_name()
+            ),
             Self::MultiTokenPrediction(tensor) => format!("mtp.{}", tensor.checkpoint_suffix()),
             Self::VisionEncoderBlock {
                 block_index,

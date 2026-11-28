@@ -5,6 +5,7 @@ pub enum DeviceWeightFormat {
     Bf16,
     F32,
     F64,
+    StoredBytes,
 }
 
 impl DeviceWeightFormat {
@@ -22,6 +23,7 @@ impl DeviceWeightFormat {
             Self::Bf16 => size_of::<u16>(),
             Self::F32 => size_of::<f32>(),
             Self::F64 => size_of::<f64>(),
+            Self::StoredBytes => size_of::<u8>(),
         }
     }
 }

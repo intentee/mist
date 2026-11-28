@@ -22,6 +22,8 @@ pub enum SyntheticSafetensorsShardError {
     TensorEntryUnparsable(#[source] serde_json::Error),
     #[error("a data offset of the synthetic shard does not fit in memory")]
     TensorDataOffsetExceedsUsize(#[source] TryFromIntError),
+    #[error("the data of the tensor {name} lies outside the synthetic shard")]
+    TensorDataOutsideShard { name: String },
     #[error("row {row_index} lies outside the data of the tensor {name}")]
     RowOutsideTensorData { name: String, row_index: usize },
     #[error("a tensor entry of the synthetic shard cannot be serialized")]

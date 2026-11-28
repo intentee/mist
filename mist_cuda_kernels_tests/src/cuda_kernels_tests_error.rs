@@ -46,6 +46,8 @@ pub enum CudaKernelsTestsError {
     SlotHeadMissing { slot_head: usize },
     #[error("the output of a kernel case needs a byte count that overflows usize")]
     OutputByteCountOverflow,
+    #[error("the NVFP4 weight of a case cannot be decompressed")]
+    Nvfp4WeightNotDecompressed,
     #[error(
         "the bytes downloaded from a kernel case are not a whole number of values of its dtype"
     )]

@@ -12,10 +12,12 @@ use mist_decoder_layout::lm_head_layout::LmHeadLayout;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
+use mist_decoder_layout::projection_weights::ProjectionWeights;
 use mist_decoder_layout::rms_norm_layout::RmsNormLayout;
 use mist_decoder_layout::rms_norm_weight_form::RmsNormWeightForm;
 use mist_decoder_layout::rotary_position_embedding_layout::RotaryPositionEmbeddingLayout;
 use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
+use mist_decoder_layout::unquantized_projection_weights::UnquantizedProjectionWeights;
 
 use mist_dtype::dtype::Dtype;
 use mist_model_architecture::model_architecture::ModelArchitecture;
@@ -55,13 +57,15 @@ impl Qwen3Architecture {
         layer_index: usize,
     ) -> DecoderLayerLayout<FullAttentionLayout> {
         let projection = |tensor, shape| ProjectionLayout {
-            tensor_name: Qwen3TensorName::Layer {
-                layer_index,
-                tensor,
-            }
-            .checkpoint_name(),
+            weights: ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
+                tensor_name: Qwen3TensorName::Layer {
+                    layer_index,
+                    tensor,
+                }
+                .checkpoint_name(),
+                adaptation: ProjectionAdaptation::Unadapted,
+            }),
             shape,
-            adaptation: ProjectionAdaptation::Unadapted,
         };
         let norm = |tensor| {
             self.rms_norm_layout(Qwen3TensorName::Layer {

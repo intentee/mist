@@ -9,6 +9,7 @@ pub struct ProjectionTile {
     pub rows: c_uint,
     pub warps: c_uint,
     pub columns_per_warp: c_uint,
+    pub chunk_input_columns: c_uint,
     pub vector_load_bytes: u16,
 }
 

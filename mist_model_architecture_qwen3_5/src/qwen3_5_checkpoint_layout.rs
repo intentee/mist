@@ -1,5 +1,6 @@
 use mist_dtype::dtype::Dtype;
 
+use crate::qwen3_5_layer_stack::Qwen3_5LayerStack;
 use crate::qwen3_5_multi_token_prediction::Qwen3_5MultiTokenPrediction;
 use crate::qwen3_5_vision_encoder::Qwen3_5VisionEncoder;
 
@@ -27,5 +28,20 @@ impl Qwen3_5CheckpointLayout {
             }
             Self::TextModel => "",
         }
+    }
+
+    #[must_use]
+    pub fn layer_module_name(
+        &self,
+        stack: Qwen3_5LayerStack,
+        layer_index: usize,
+        module_path_in_layer: &str,
+    ) -> String {
+        let stack_prefix = match stack {
+            Qwen3_5LayerStack::LanguageModel => self.language_model_prefix(),
+            Qwen3_5LayerStack::MultiTokenPrediction => "mtp.",
+        };
+
+        format!("{stack_prefix}layers.{layer_index}.{module_path_in_layer}")
     }
 }

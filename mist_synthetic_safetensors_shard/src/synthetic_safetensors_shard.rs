@@ -3,6 +3,7 @@ use std::iter;
 use serde_json::Map;
 use serde_json::Value;
 
+use mist_dtype::safetensors_dtype::SafetensorsDtype;
 use mist_safetensors_checkpoint::safetensors_tensor_entry::SafetensorsTensorEntry;
 use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
@@ -59,11 +60,19 @@ impl SyntheticSafetensorsShard {
         })?;
         let element_count = usize::try_from(element_count)
             .map_err(SyntheticSafetensorsShardError::ElementCountExceedsUsize)?;
-        let values: Vec<f32> =
-            iter::repeat_with(|| generator.next_uniform_f32_between_minus_one_and_one())
+        let bytes = match schema_entry.dtype.safetensors_dtype() {
+            SafetensorsDtype::Bf16 | SafetensorsDtype::F32 | SafetensorsDtype::F8E4m3 => {
+                let values: Vec<f32> =
+                    iter::repeat_with(|| generator.next_uniform_f32_between_minus_one_and_one())
+                        .take(element_count)
+                        .collect();
+
+                schema_entry.dtype.encode_from_f32(&values)
+            }
+            SafetensorsDtype::U8 => iter::repeat_with(|| generator.next_byte())
                 .take(element_count)
-                .collect();
-        let bytes = schema_entry.dtype.encode_from_f32(&values);
+                .collect(),
+        };
         let begin = u64::try_from(data.len())
             .map_err(SyntheticSafetensorsShardError::ByteCountExceedsU64)?;
         let byte_length = u64::try_from(bytes.len())

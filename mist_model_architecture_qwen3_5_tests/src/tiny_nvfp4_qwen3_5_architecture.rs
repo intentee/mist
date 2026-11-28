@@ -1,0 +1,32 @@
+use mist_decoder_layout::projection_format::ProjectionFormat;
+use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
+use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_layout::Qwen3_5CheckpointLayout;
+use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_weight_dtypes::Qwen3_5CheckpointWeightDtypes;
+use mist_model_architecture_qwen3_5::qwen3_5_full_attention::Qwen3_5FullAttention;
+use mist_model_architecture_qwen3_5::qwen3_5_projection_formats::Qwen3_5ProjectionFormats;
+
+use crate::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
+
+#[must_use]
+pub fn tiny_nvfp4_qwen3_5_architecture() -> Qwen3_5Architecture {
+    let tiny = tiny_qwen3_5_architecture();
+
+    Qwen3_5Architecture {
+        hidden_size: 32,
+        intermediate_size: 64,
+        full_attention: Qwen3_5FullAttention {
+            head_dimension: 32,
+            ..tiny.full_attention
+        },
+        checkpoint_layout: Qwen3_5CheckpointLayout::TextModel,
+        checkpoint_weight_dtypes: Qwen3_5CheckpointWeightDtypes {
+            projection_formats: Qwen3_5ProjectionFormats {
+                full_attention: ProjectionFormat::Nvfp4,
+                linear_attention: ProjectionFormat::Unquantized,
+                mlp: ProjectionFormat::Nvfp4,
+            },
+            ..tiny.checkpoint_weight_dtypes
+        },
+        ..tiny
+    }
+}

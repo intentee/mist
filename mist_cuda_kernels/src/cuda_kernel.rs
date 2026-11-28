@@ -24,6 +24,8 @@ pub enum CudaKernel {
     LogitRows,
     LowRankUpdatedLinearRowTiles,
     LowRankUpdatedLinearRows,
+    Nvfp4LinearRowTiles,
+    Nvfp4LinearRows,
     RmsNormRows,
     RotateHeads,
     SigmoidGateElements,
@@ -33,7 +35,7 @@ pub enum CudaKernel {
 
 impl CudaKernel {
     #[must_use]
-    pub const fn all() -> [Self; 27] {
+    pub const fn all() -> [Self; 29] {
         [
             Self::AddElements,
             Self::AttendHeads,
@@ -57,6 +59,8 @@ impl CudaKernel {
             Self::LogitRows,
             Self::LowRankUpdatedLinearRowTiles,
             Self::LowRankUpdatedLinearRows,
+            Self::Nvfp4LinearRowTiles,
+            Self::Nvfp4LinearRows,
             Self::RmsNormRows,
             Self::RotateHeads,
             Self::SigmoidGateElements,
@@ -140,6 +144,12 @@ impl CudaKernel {
                 env!("OUT_DIR"),
                 "/low_rank_updated_linear_rows.cubin"
             )),
+            Self::Nvfp4LinearRowTiles => {
+                include_bytes!(concat!(env!("OUT_DIR"), "/nvfp4_linear_row_tiles.cubin"))
+            }
+            Self::Nvfp4LinearRows => {
+                include_bytes!(concat!(env!("OUT_DIR"), "/nvfp4_linear_rows.cubin"))
+            }
             Self::RmsNormRows => include_bytes!(concat!(env!("OUT_DIR"), "/rms_norm_rows.cubin")),
             Self::RotateHeads => include_bytes!(concat!(env!("OUT_DIR"), "/rotate_heads.cubin")),
             Self::SigmoidGateElements => {
@@ -177,6 +187,8 @@ impl CudaKernel {
             Self::LogitRows => c"logit_rows",
             Self::LowRankUpdatedLinearRowTiles => c"low_rank_updated_linear_row_tiles",
             Self::LowRankUpdatedLinearRows => c"low_rank_updated_linear_rows",
+            Self::Nvfp4LinearRowTiles => c"nvfp4_linear_row_tiles",
+            Self::Nvfp4LinearRows => c"nvfp4_linear_rows",
             Self::RmsNormRows => c"rms_norm_rows",
             Self::RotateHeads => c"rotate_heads",
             Self::SigmoidGateElements => c"sigmoid_gate_elements",
@@ -210,11 +222,13 @@ impl CudaKernel {
             Self::LogitRows => 19,
             Self::LowRankUpdatedLinearRowTiles => 20,
             Self::LowRankUpdatedLinearRows => 21,
-            Self::RmsNormRows => 22,
-            Self::RotateHeads => 23,
-            Self::SigmoidGateElements => 24,
-            Self::SwigluElements => 25,
-            Self::WriteKvCells => 26,
+            Self::Nvfp4LinearRowTiles => 22,
+            Self::Nvfp4LinearRows => 23,
+            Self::RmsNormRows => 24,
+            Self::RotateHeads => 25,
+            Self::SigmoidGateElements => 26,
+            Self::SwigluElements => 27,
+            Self::WriteKvCells => 28,
         }
     }
 }

@@ -1958,6 +1958,8 @@ dependencies = [
  "mist_dense_float_dtype",
  "mist_device_profile",
  "mist_device_profile_rtx_5090",
+ "mist_dtype",
+ "mist_dtype_bf16",
  "mist_dtype_f32",
  "mist_model_architecture",
  "mist_model_architecture_qwen3",
@@ -1968,12 +1970,14 @@ dependencies = [
  "mist_model_variant_clef_flash",
  "mist_model_variant_decision2_kai_0_6b",
  "mist_model_variant_qwen3_5_0_8b",
+ "mist_nvfp4_reference",
  "mist_readout_program",
  "mist_reference_transformer",
  "mist_safetensors_checkpoint",
  "mist_safetensors_checkpoint_tests",
  "mist_serving_capacity_plan",
  "mist_synthetic_safetensors_shard",
+ "mist_tensor_schema",
  "mist_token_sampler",
  "thiserror",
 ]
@@ -2068,6 +2072,7 @@ dependencies = [
  "mist_cuda_driver_api",
  "mist_delta_rule_token_gate",
  "mist_highest_vocabulary_logit_row",
+ "mist_nvfp4_row_bytes",
  "serde_json",
  "thiserror",
 ]
@@ -2084,8 +2089,10 @@ dependencies = [
  "mist_dtype_bf16",
  "mist_dtype_f32",
  "mist_highest_vocabulary_logit_row",
+ "mist_nvfp4_reference",
  "mist_reference_transformer",
  "mist_rotary_inverse_frequencies",
+ "mist_synthetic_safetensors_shard",
  "mist_token_sampler",
  "mist_vector_operations",
  "serde_json",
@@ -2102,6 +2109,7 @@ dependencies = [
  "mist_dense_float_dtype",
  "mist_dtype",
  "mist_highest_vocabulary_logit_row",
+ "mist_nvfp4_row_bytes",
  "mist_readout_program",
  "thiserror",
 ]
@@ -2432,6 +2440,11 @@ version = "0.1.0"
 dependencies = [
  "mist_dense_float_dtype",
  "mist_dtype",
+ "mist_dtype_f32",
+ "mist_dtype_f8_e4m3",
+ "mist_dtype_u8",
+ "mist_nvfp4_row_bytes",
+ "mist_tensor_schema",
 ]
 
 [[package]]
@@ -2870,6 +2883,7 @@ dependencies = [
 name = "mist_model_architecture_qwen3_5_tests"
 version = "0.1.0"
 dependencies = [
+ "mist_decoder_layout",
  "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
  "mist_model_variant_qwen3_5_0_8b",
@@ -2966,6 +2980,7 @@ name = "mist_model_variant_clef_flash"
 version = "0.1.0"
 dependencies = [
  "mist_decision_clef",
+ "mist_decoder_layout",
  "mist_dense_float_dtype",
  "mist_dtype_bf16",
  "mist_huggingface_checkpoint_pin",
@@ -2980,6 +2995,7 @@ name = "mist_model_variant_decision2_eos_0_8b"
 version = "0.1.0"
 dependencies = [
  "mist_decision_decision2",
+ "mist_decoder_layout",
  "mist_dense_float_dtype",
  "mist_dtype_bf16",
  "mist_dtype_f32",
@@ -3022,6 +3038,7 @@ dependencies = [
 name = "mist_model_variant_qwen3_5_0_8b"
 version = "0.1.0"
 dependencies = [
+ "mist_decoder_layout",
  "mist_dense_float_dtype",
  "mist_dtype_bf16",
  "mist_dtype_f32",
@@ -3038,6 +3055,20 @@ dependencies = [
  "mist_huggingface_checkpoint_pin",
  "mist_model_variant_qwen3_5_0_8b",
 ]
+
+[[package]]
+name = "mist_nvfp4_reference"
+version = "0.1.0"
+dependencies = [
+ "mist_dtype",
+ "mist_dtype_bf16",
+ "mist_dtype_f8_e4m3",
+ "mist_synthetic_safetensors_shard",
+]
+
+[[package]]
+name = "mist_nvfp4_row_bytes"
+version = "0.1.0"
 
 [[package]]
 name = "mist_output_validator_json_schema"
@@ -3106,6 +3137,8 @@ name = "mist_reference_transformer"
 version = "0.1.0"
 dependencies = [
  "mist_decoder_layout",
+ "mist_dtype",
+ "mist_nvfp4_reference",
  "mist_rotary_inverse_frequencies",
  "mist_safetensors_checkpoint",
  "mist_safetensors_checkpoint_tests",
@@ -3248,6 +3281,7 @@ dependencies = [
 name = "mist_synthetic_safetensors_shard"
 version = "0.1.0"
 dependencies = [
+ "mist_dtype",
  "mist_model_architecture_qwen3_5_tests",
  "mist_safetensors_checkpoint",
  "mist_tensor_schema",

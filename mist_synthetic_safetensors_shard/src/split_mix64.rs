@@ -9,6 +9,12 @@ impl SplitMix64 {
         Self { state: seed }
     }
 
+    pub const fn next_byte(&mut self) -> u8 {
+        let [byte, ..] = self.next_u64().to_le_bytes();
+
+        byte
+    }
+
     pub const fn next_u64(&mut self) -> u64 {
         self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
 

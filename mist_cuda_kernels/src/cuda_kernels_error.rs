@@ -118,6 +118,13 @@ pub enum CudaKernelsError {
         query_head_count: u32,
         key_value_head_count: u32,
     },
+    #[error(
+        "nvfp4_linear_rows reads whole NVFP4 blocks of {block_element_count} input columns, which do not divide {input_column_count} input columns"
+    )]
+    Nvfp4LinearRowsInputColumnsNotWholeBlocks {
+        input_column_count: u32,
+        block_element_count: u32,
+    },
     #[error("the primary context of the device cannot be made current")]
     ContextNotMadeCurrent(#[source] CudaDriverError),
     #[error(

@@ -1,6 +1,8 @@
 use mist_decision_kev::kev_backbone_layout::KevBackboneLayout;
 use mist_decision_kev::kev_model_variant::KevModelVariant;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
+use mist_decoder_layout::projection_weights::ProjectionWeights;
+use mist_decoder_layout::unquantized_projection_weights::UnquantizedProjectionWeights;
 use mist_lora_adapter::lora_adapter_tensor_schemas::LoraAdapterTensorSchemas;
 use mist_model_variant_kev_0_8b::kev0_8b::Kev0_8b;
 use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
@@ -19,7 +21,13 @@ fn kev_backbone_layout_adapts_every_projection_of_the_published_backbone() {
             projections
                 .iter()
                 .filter(|projection| {
-                    matches!(projection.adaptation, ProjectionAdaptation::LowRank(_))
+                    matches!(
+                        projection.weights,
+                        ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
+                            adaptation: ProjectionAdaptation::LowRank(_),
+                            ..
+                        })
+                    )
                 })
                 .count(),
             LoraAdapterTensorSchemas {

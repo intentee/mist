@@ -9,7 +9,7 @@ fn decoder_layout_lists_the_projections_of_every_layer_in_order() {
         decoder_layout
             .projections()
             .iter()
-            .map(|projection| projection.tensor_name.clone())
+            .map(|projection| projection.weights.checkpoint_name().to_owned())
             .collect::<Vec<String>>(),
         (0..2)
             .flat_map(|layer_index| {

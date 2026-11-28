@@ -11,13 +11,17 @@ use mist_decoder_layout::gated_delta_net_layout::GatedDeltaNetLayout;
 use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
 use mist_decoder_layout::hybrid_token_mixer_layout::HybridTokenMixerLayout;
 use mist_decoder_layout::lm_head_layout::LmHeadLayout;
+use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
+use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
+use mist_decoder_layout::projection_weights::ProjectionWeights;
 use mist_decoder_layout::rms_norm_layout::RmsNormLayout;
 use mist_decoder_layout::rms_norm_weight_form::RmsNormWeightForm;
 use mist_decoder_layout::shared_delta_net_layout::SharedDeltaNetLayout;
 use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
+use mist_decoder_layout::unquantized_projection_weights::UnquantizedProjectionWeights;
 
 use mist_dtype::dtype::Dtype;
 use mist_model_architecture::model_architecture::ModelArchitecture;
@@ -39,6 +43,7 @@ use crate::qwen3_5_linear_attention::Qwen3_5LinearAttention;
 use crate::qwen3_5_multi_token_prediction::Qwen3_5MultiTokenPrediction;
 use crate::qwen3_5_multi_token_prediction_tensor::Qwen3_5MultiTokenPredictionTensor;
 use crate::qwen3_5_runtime_cache_dtypes::Qwen3_5RuntimeCacheDtypes;
+use crate::qwen3_5_schema_entries::Qwen3_5SchemaEntries;
 use crate::qwen3_5_tensor_name::Qwen3_5TensorName;
 use crate::qwen3_5_vision_encoder::Qwen3_5VisionEncoder;
 use crate::qwen3_5_vision_encoder_block_tensor::Qwen3_5VisionEncoderBlockTensor;
@@ -164,9 +169,16 @@ impl Qwen3_5Architecture {
         layer_kind: Qwen3_5LayerKind,
         adaptation_of_projection: &dyn Fn(usize, Qwen3_5LayerTensor) -> ProjectionAdaptation,
     ) -> DecoderLayerLayout<HybridTokenMixerLayout> {
-        let projection_layout = |tensor, shape| {
-            self.layer_projection_layout(layer_index, tensor, shape, adaptation_of_projection)
+        let projection_layout = |format, tensor, shape| {
+            self.layer_projection_layout(
+                layer_index,
+                tensor,
+                shape,
+                format,
+                adaptation_of_projection,
+            )
         };
+        let mlp_format = self.checkpoint_weight_dtypes.projection_formats.mlp;
 
         DecoderLayerLayout {
             input_norm: self.layer_rms_norm_layout(
@@ -188,9 +200,17 @@ impl Qwen3_5Architecture {
                 RmsNormWeightForm::ZeroCentered,
             ),
             mlp: SwigluMlpLayout {
-                gate: projection_layout(Qwen3_5LayerTensor::MlpGateProj, *mlp_expansion),
-                up: projection_layout(Qwen3_5LayerTensor::MlpUpProj, *mlp_expansion),
-                down: projection_layout(Qwen3_5LayerTensor::MlpDownProj, *mlp_contraction),
+                gate: projection_layout(
+                    mlp_format,
+                    Qwen3_5LayerTensor::MlpGateProj,
+                    *mlp_expansion,
+                ),
+                up: projection_layout(mlp_format, Qwen3_5LayerTensor::MlpUpProj, *mlp_expansion),
+                down: projection_layout(
+                    mlp_format,
+                    Qwen3_5LayerTensor::MlpDownProj,
+                    *mlp_contraction,
+                ),
             },
         }
     }
@@ -199,54 +219,65 @@ impl Qwen3_5Architecture {
         &self,
         stack: Qwen3_5LayerStack,
         layer_index: usize,
-    ) -> Option<Vec<TensorSchemaEntry>> {
+    ) -> Option<Qwen3_5SchemaEntries> {
         let hidden = self.hidden_size;
         let attention = self.full_attention;
+        let format = self
+            .checkpoint_weight_dtypes
+            .projection_formats
+            .full_attention;
+        let projection_entries = |tensor, output_width, input_width| {
+            self.layer_projection_entries(
+                stack,
+                layer_index,
+                tensor,
+                format,
+                output_width,
+                input_width,
+            )
+        };
 
         attention
             .checked_query_and_gate_projection_width()
             .zip(attention.checked_key_or_value_width())
             .zip(attention.checked_query_width())
-            .map(
+            .and_then(
                 |((query_and_gate_width, key_or_value_width), query_width)| {
-                    vec![
-                        self.layer_entry(
-                            stack,
-                            layer_index,
+                    [
+                        projection_entries(
                             Qwen3_5LayerTensor::SelfAttnQProj,
-                            vec![query_and_gate_width, hidden],
+                            query_and_gate_width,
+                            hidden,
                         ),
-                        self.layer_entry(
-                            stack,
-                            layer_index,
+                        projection_entries(
                             Qwen3_5LayerTensor::SelfAttnKProj,
-                            vec![key_or_value_width, hidden],
+                            key_or_value_width,
+                            hidden,
                         ),
-                        self.layer_entry(
-                            stack,
-                            layer_index,
+                        projection_entries(
                             Qwen3_5LayerTensor::SelfAttnVProj,
-                            vec![key_or_value_width, hidden],
+                            key_or_value_width,
+                            hidden,
                         ),
-                        self.layer_entry(
-                            stack,
-                            layer_index,
-                            Qwen3_5LayerTensor::SelfAttnOProj,
-                            vec![hidden, query_width],
-                        ),
-                        self.layer_entry(
-                            stack,
-                            layer_index,
-                            Qwen3_5LayerTensor::SelfAttnQNorm,
-                            vec![attention.head_dimension],
-                        ),
-                        self.layer_entry(
-                            stack,
-                            layer_index,
-                            Qwen3_5LayerTensor::SelfAttnKNorm,
-                            vec![attention.head_dimension],
-                        ),
+                        projection_entries(Qwen3_5LayerTensor::SelfAttnOProj, hidden, query_width),
+                        Some(Qwen3_5SchemaEntries::consumed(vec![
+                            self.layer_entry(
+                                stack,
+                                layer_index,
+                                Qwen3_5LayerTensor::SelfAttnQNorm,
+                                vec![attention.head_dimension],
+                            ),
+                            self.layer_entry(
+                                stack,
+                                layer_index,
+                                Qwen3_5LayerTensor::SelfAttnKNorm,
+                                vec![attention.head_dimension],
+                            ),
+                        ])),
                     ]
+                    .into_iter()
+                    .collect::<Option<Vec<Qwen3_5SchemaEntries>>>()
+                    .map(Qwen3_5SchemaEntries::concatenated)
                 },
             )
     }
@@ -261,25 +292,37 @@ impl Qwen3_5Architecture {
             ..
         }: &Qwen3_5DeltaNetShapes,
         layer_index: usize,
-        projection_layout: &dyn Fn(Qwen3_5LayerTensor, ProjectionShape) -> ProjectionLayout,
+        projection_layout: &dyn Fn(
+            ProjectionFormat,
+            Qwen3_5LayerTensor,
+            ProjectionShape,
+        ) -> ProjectionLayout,
     ) -> GatedDeltaNetLayout {
         let tensor_name =
             |tensor| self.layer_tensor_name(Qwen3_5LayerStack::LanguageModel, layer_index, tensor);
+        let format = self
+            .checkpoint_weight_dtypes
+            .projection_formats
+            .linear_attention;
 
         GatedDeltaNetLayout {
             query_key_value_projection: projection_layout(
+                format,
                 Qwen3_5LayerTensor::LinearAttnInProjQkv,
                 query_key_value,
             ),
             output_gate_projection: projection_layout(
+                format,
                 Qwen3_5LayerTensor::LinearAttnInProjZ,
                 output_gate,
             ),
             beta_projection: projection_layout(
+                format,
                 Qwen3_5LayerTensor::LinearAttnInProjB,
                 per_value_head,
             ),
             decay_projection: projection_layout(
+                format,
                 Qwen3_5LayerTensor::LinearAttnInProjA,
                 per_value_head,
             ),
@@ -291,7 +334,11 @@ impl Qwen3_5Architecture {
                 Qwen3_5LayerTensor::LinearAttnNorm,
                 RmsNormWeightForm::Scale,
             ),
-            output_projection: projection_layout(Qwen3_5LayerTensor::LinearAttnOutProj, output),
+            output_projection: projection_layout(
+                format,
+                Qwen3_5LayerTensor::LinearAttnOutProj,
+                output,
+            ),
         }
     }
 
@@ -304,13 +351,34 @@ impl Qwen3_5Architecture {
             ..
         }: &Qwen3_5AttentionShapes,
         layer_index: usize,
-        projection_layout: &dyn Fn(Qwen3_5LayerTensor, ProjectionShape) -> ProjectionLayout,
+        projection_layout: &dyn Fn(
+            ProjectionFormat,
+            Qwen3_5LayerTensor,
+            ProjectionShape,
+        ) -> ProjectionLayout,
     ) -> FullAttentionLayout {
+        let format = self
+            .checkpoint_weight_dtypes
+            .projection_formats
+            .full_attention;
+
         FullAttentionLayout {
-            query_projection: projection_layout(Qwen3_5LayerTensor::SelfAttnQProj, query_and_gate),
-            key_projection: projection_layout(Qwen3_5LayerTensor::SelfAttnKProj, key_or_value),
-            value_projection: projection_layout(Qwen3_5LayerTensor::SelfAttnVProj, key_or_value),
-            output_projection: projection_layout(Qwen3_5LayerTensor::SelfAttnOProj, output),
+            query_projection: projection_layout(
+                format,
+                Qwen3_5LayerTensor::SelfAttnQProj,
+                query_and_gate,
+            ),
+            key_projection: projection_layout(
+                format,
+                Qwen3_5LayerTensor::SelfAttnKProj,
+                key_or_value,
+            ),
+            value_projection: projection_layout(
+                format,
+                Qwen3_5LayerTensor::SelfAttnVProj,
+                key_or_value,
+            ),
+            output_projection: projection_layout(format, Qwen3_5LayerTensor::SelfAttnOProj, output),
             query_norm: self.layer_rms_norm_layout(
                 layer_index,
                 Qwen3_5LayerTensor::SelfAttnQNorm,
@@ -322,6 +390,16 @@ impl Qwen3_5Architecture {
                 RmsNormWeightForm::ZeroCentered,
             ),
         }
+    }
+
+    fn language_model_layer_schema_entries(&self) -> Option<Vec<Qwen3_5SchemaEntries>> {
+        self.layer_layout
+            .layer_kinds()
+            .enumerate()
+            .map(|(index, layer_kind)| {
+                self.layer_schema_entries(Qwen3_5LayerStack::LanguageModel, index, layer_kind)
+            })
+            .collect()
     }
 
     fn layer_entry(
@@ -342,42 +420,89 @@ impl Qwen3_5Architecture {
         &self,
         stack: Qwen3_5LayerStack,
         layer_index: usize,
-    ) -> Vec<TensorSchemaEntry> {
+    ) -> Option<Qwen3_5SchemaEntries> {
         let hidden = self.hidden_size;
         let intermediate = self.intermediate_size;
+        let format = self.checkpoint_weight_dtypes.projection_formats.mlp;
+        let projection_entries = |tensor, output_width, input_width| {
+            self.layer_projection_entries(
+                stack,
+                layer_index,
+                tensor,
+                format,
+                output_width,
+                input_width,
+            )
+        };
 
-        vec![
-            self.layer_entry(
-                stack,
-                layer_index,
-                Qwen3_5LayerTensor::InputLayernorm,
-                vec![hidden],
-            ),
-            self.layer_entry(
-                stack,
-                layer_index,
-                Qwen3_5LayerTensor::PostAttentionLayernorm,
-                vec![hidden],
-            ),
-            self.layer_entry(
-                stack,
-                layer_index,
-                Qwen3_5LayerTensor::MlpGateProj,
-                vec![intermediate, hidden],
-            ),
-            self.layer_entry(
-                stack,
-                layer_index,
-                Qwen3_5LayerTensor::MlpUpProj,
-                vec![intermediate, hidden],
-            ),
-            self.layer_entry(
-                stack,
-                layer_index,
-                Qwen3_5LayerTensor::MlpDownProj,
-                vec![hidden, intermediate],
-            ),
+        [
+            Some(Qwen3_5SchemaEntries::consumed(vec![
+                self.layer_entry(
+                    stack,
+                    layer_index,
+                    Qwen3_5LayerTensor::InputLayernorm,
+                    vec![hidden],
+                ),
+                self.layer_entry(
+                    stack,
+                    layer_index,
+                    Qwen3_5LayerTensor::PostAttentionLayernorm,
+                    vec![hidden],
+                ),
+            ])),
+            projection_entries(Qwen3_5LayerTensor::MlpGateProj, intermediate, hidden),
+            projection_entries(Qwen3_5LayerTensor::MlpUpProj, intermediate, hidden),
+            projection_entries(Qwen3_5LayerTensor::MlpDownProj, hidden, intermediate),
         ]
+        .into_iter()
+        .collect::<Option<Vec<Qwen3_5SchemaEntries>>>()
+        .map(Qwen3_5SchemaEntries::concatenated)
+    }
+
+    fn layer_nvfp4_weights(
+        &self,
+        stack: Qwen3_5LayerStack,
+        layer_index: usize,
+        tensor: Qwen3_5LayerTensor,
+    ) -> Nvfp4ProjectionWeights {
+        Nvfp4ProjectionWeights {
+            module_name: self.checkpoint_layout.layer_module_name(
+                stack,
+                layer_index,
+                tensor.module_path_in_layer(),
+            ),
+        }
+    }
+
+    fn layer_projection_entries(
+        &self,
+        stack: Qwen3_5LayerStack,
+        layer_index: usize,
+        tensor: Qwen3_5LayerTensor,
+        format: ProjectionFormat,
+        output_width: u64,
+        input_width: u64,
+    ) -> Option<Qwen3_5SchemaEntries> {
+        match format {
+            ProjectionFormat::Nvfp4 => {
+                let weights = self.layer_nvfp4_weights(stack, layer_index, tensor);
+
+                weights
+                    .checked_consumed_schema_entries(output_width, input_width)
+                    .map(|consumed| Qwen3_5SchemaEntries {
+                        consumed: consumed.into(),
+                        ignored: vec![weights.ignored_schema_entry()],
+                    })
+            }
+            ProjectionFormat::Unquantized => {
+                Some(Qwen3_5SchemaEntries::consumed(vec![self.layer_entry(
+                    stack,
+                    layer_index,
+                    tensor,
+                    vec![output_width, input_width],
+                )]))
+            }
+        }
     }
 
     fn layer_projection_layout(
@@ -385,16 +510,24 @@ impl Qwen3_5Architecture {
         layer_index: usize,
         tensor: Qwen3_5LayerTensor,
         shape: ProjectionShape,
+        format: ProjectionFormat,
         adaptation_of_projection: &dyn Fn(usize, Qwen3_5LayerTensor) -> ProjectionAdaptation,
     ) -> ProjectionLayout {
+        let stack = Qwen3_5LayerStack::LanguageModel;
+
         ProjectionLayout {
-            tensor_name: self.layer_tensor_name(
-                Qwen3_5LayerStack::LanguageModel,
-                layer_index,
-                tensor,
-            ),
+            weights: match format {
+                ProjectionFormat::Nvfp4 => {
+                    ProjectionWeights::Nvfp4(self.layer_nvfp4_weights(stack, layer_index, tensor))
+                }
+                ProjectionFormat::Unquantized => {
+                    ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
+                        tensor_name: self.layer_tensor_name(stack, layer_index, tensor),
+                        adaptation: adaptation_of_projection(layer_index, tensor),
+                    })
+                }
+            },
             shape,
-            adaptation: adaptation_of_projection(layer_index, tensor),
         }
     }
 
@@ -415,18 +548,17 @@ impl Qwen3_5Architecture {
         stack: Qwen3_5LayerStack,
         index: usize,
         layer_kind: Qwen3_5LayerKind,
-    ) -> Option<Vec<TensorSchemaEntry>> {
+    ) -> Option<Qwen3_5SchemaEntries> {
         let mixer = match layer_kind {
             Qwen3_5LayerKind::FullAttention => self.full_attention_schema_entries(stack, index),
             Qwen3_5LayerKind::LinearAttention => self.linear_attention_schema_entries(stack, index),
         };
 
-        mixer.map(|mixer| {
-            self.layer_norms_and_mlp_schema_entries(stack, index)
-                .into_iter()
-                .chain(mixer)
-                .collect()
-        })
+        mixer
+            .zip(self.layer_norms_and_mlp_schema_entries(stack, index))
+            .map(|(mixer, norms_and_mlp)| {
+                Qwen3_5SchemaEntries::concatenated(vec![norms_and_mlp, mixer])
+            })
     }
 
     fn layer_tensor_name(
@@ -447,70 +579,67 @@ impl Qwen3_5Architecture {
         &self,
         stack: Qwen3_5LayerStack,
         layer_index: usize,
-    ) -> Option<Vec<TensorSchemaEntry>> {
+    ) -> Option<Qwen3_5SchemaEntries> {
         let hidden = self.hidden_size;
         let linear = self.linear_attention;
+        let format = self
+            .checkpoint_weight_dtypes
+            .projection_formats
+            .linear_attention;
+        let projection_entries = |tensor, output_width, input_width| {
+            self.layer_projection_entries(
+                stack,
+                layer_index,
+                tensor,
+                format,
+                output_width,
+                input_width,
+            )
+        };
+        let entry = |tensor, shape| {
+            Some(Qwen3_5SchemaEntries::consumed(vec![self.layer_entry(
+                stack,
+                layer_index,
+                tensor,
+                shape,
+            )]))
+        };
 
         linear
             .checked_convolution_channels()
             .zip(linear.checked_value_width())
-            .map(|(channels, value_width)| {
-                vec![
-                    self.layer_entry(
-                        stack,
-                        layer_index,
-                        Qwen3_5LayerTensor::LinearAttnInProjQkv,
-                        vec![channels, hidden],
-                    ),
-                    self.layer_entry(
-                        stack,
-                        layer_index,
-                        Qwen3_5LayerTensor::LinearAttnInProjZ,
-                        vec![value_width, hidden],
-                    ),
-                    self.layer_entry(
-                        stack,
-                        layer_index,
+            .and_then(|(channels, value_width)| {
+                [
+                    projection_entries(Qwen3_5LayerTensor::LinearAttnInProjQkv, channels, hidden),
+                    projection_entries(Qwen3_5LayerTensor::LinearAttnInProjZ, value_width, hidden),
+                    projection_entries(
                         Qwen3_5LayerTensor::LinearAttnInProjB,
-                        vec![linear.value_heads, hidden],
+                        linear.value_heads,
+                        hidden,
                     ),
-                    self.layer_entry(
-                        stack,
-                        layer_index,
+                    projection_entries(
                         Qwen3_5LayerTensor::LinearAttnInProjA,
-                        vec![linear.value_heads, hidden],
+                        linear.value_heads,
+                        hidden,
                     ),
-                    self.layer_entry(
-                        stack,
-                        layer_index,
+                    entry(
                         Qwen3_5LayerTensor::LinearAttnConv1d,
                         vec![channels, 1, linear.convolution_kernel_size],
                     ),
-                    self.layer_entry(
-                        stack,
-                        layer_index,
+                    entry(
                         Qwen3_5LayerTensor::LinearAttnDtBias,
                         vec![linear.value_heads],
                     ),
-                    self.layer_entry(
-                        stack,
-                        layer_index,
-                        Qwen3_5LayerTensor::LinearAttnALog,
-                        vec![linear.value_heads],
-                    ),
-                    self.layer_entry(
-                        stack,
-                        layer_index,
+                    entry(Qwen3_5LayerTensor::LinearAttnALog, vec![linear.value_heads]),
+                    entry(
                         Qwen3_5LayerTensor::LinearAttnNorm,
                         vec![linear.value_head_dimension],
                     ),
-                    self.layer_entry(
-                        stack,
-                        layer_index,
-                        Qwen3_5LayerTensor::LinearAttnOutProj,
-                        vec![hidden, value_width],
-                    ),
+                    projection_entries(Qwen3_5LayerTensor::LinearAttnOutProj, hidden, value_width),
                 ]
+                .into_iter()
+                .collect::<Option<Vec<Qwen3_5SchemaEntries>>>()
+                .map(Qwen3_5SchemaEntries::concatenated)
             })
     }
 
@@ -550,7 +679,7 @@ impl Qwen3_5Architecture {
                     Qwen3_5LayerKind::FullAttention,
                 )
             })
-            .collect::<Option<Vec<Vec<TensorSchemaEntry>>>>()
+            .collect::<Option<Vec<Qwen3_5SchemaEntries>>>()
             .zip(hidden.checked_mul(2))
             .zip(self.vision_encoder_schema_entries(vision_encoder, dtype))
             .map(|((layers, concatenated_width), vision)| TensorSchema {
@@ -574,7 +703,11 @@ impl Qwen3_5Architecture {
                             vec![hidden],
                         ),
                     ])
-                    .chain(layers.into_iter().flatten())
+                    .chain(layers.into_iter().flat_map(
+                        |Qwen3_5SchemaEntries { consumed, ignored }| {
+                            consumed.into_iter().chain(ignored)
+                        },
+                    ))
                     .collect(),
             })
     }
@@ -735,16 +868,14 @@ impl CheckpointTensorSchemas for Qwen3_5Architecture {
             )
         });
 
-        self.layer_layout
-            .layer_kinds()
-            .enumerate()
-            .map(|(index, layer_kind)| {
-                self.layer_schema_entries(Qwen3_5LayerStack::LanguageModel, index, layer_kind)
-            })
-            .collect::<Option<Vec<Vec<TensorSchemaEntry>>>>()
+        self.language_model_layer_schema_entries()
             .map(|layers| TensorSchema {
                 entries: iter::once(embedding)
-                    .chain(layers.into_iter().flatten())
+                    .chain(
+                        layers
+                            .into_iter()
+                            .flat_map(|Qwen3_5SchemaEntries { consumed, .. }| consumed),
+                    )
                     .chain(iter::once(final_norm))
                     .chain(output_head)
                     .collect(),
@@ -752,7 +883,7 @@ impl CheckpointTensorSchemas for Qwen3_5Architecture {
     }
 
     fn checked_ignored_tensor_schema(&self) -> Option<TensorSchema> {
-        match self.checkpoint_layout {
+        let checkpoint_layout_schema = match self.checkpoint_layout {
             Qwen3_5CheckpointLayout::ConditionalGeneration {
                 vision_encoder,
                 multi_token_prediction,
@@ -771,7 +902,21 @@ impl CheckpointTensorSchemas for Qwen3_5Architecture {
             Qwen3_5CheckpointLayout::TextModel => Some(TensorSchema {
                 entries: Vec::new(),
             }),
-        }
+        };
+
+        checkpoint_layout_schema
+            .zip(self.language_model_layer_schema_entries())
+            .map(|(checkpoint_layout_schema, layers)| TensorSchema {
+                entries: checkpoint_layout_schema
+                    .entries
+                    .into_iter()
+                    .chain(
+                        layers
+                            .into_iter()
+                            .flat_map(|Qwen3_5SchemaEntries { ignored, .. }| ignored),
+                    )
+                    .collect(),
+            })
     }
 }
 

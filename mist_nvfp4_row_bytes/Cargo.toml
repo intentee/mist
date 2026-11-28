@@ -1,0 +1,12 @@
+[package]
+name = "mist_nvfp4_row_bytes"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true

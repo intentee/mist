@@ -2,8 +2,11 @@ use std::num::NonZeroU32;
 
 use mist_decision_kev::kev_backbone_layout::KevBackboneLayout;
 use mist_decoder_layout::low_rank_adaptation::LowRankAdaptation;
+use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
+use mist_decoder_layout::projection_weights::ProjectionWeights;
+use mist_decoder_layout::unquantized_projection_weights::UnquantizedProjectionWeights;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
 use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
@@ -20,22 +23,25 @@ fn kev_adapter_targets_every_projection_of_every_layer() {
     let adapted_projections = adapted_decoder_layout
         .projections()
         .into_iter()
-        .map(
-            |ProjectionLayout {
-                 tensor_name,
-                 adaptation,
-                 ..
-             }| match adaptation {
-                ProjectionAdaptation::LowRank(low_rank_adaptation) => {
-                    let LowRankAdaptation {
-                        down_tensor_name, ..
-                    } = low_rank_adaptation.as_ref();
+        .map(|ProjectionLayout { weights, .. }| match weights {
+            ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
+                tensor_name,
+                adaptation: ProjectionAdaptation::LowRank(low_rank_adaptation),
+            }) => {
+                let LowRankAdaptation {
+                    down_tensor_name, ..
+                } = low_rank_adaptation.as_ref();
 
-                    [tensor_name.as_str(), down_tensor_name.as_str()]
-                }
-                ProjectionAdaptation::Unadapted => [tensor_name.as_str(), "unadapted"],
-            },
-        )
+                [tensor_name.as_str(), down_tensor_name.as_str()]
+            }
+            ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
+                tensor_name,
+                adaptation: ProjectionAdaptation::Unadapted,
+            }) => [tensor_name.as_str(), "unadapted"],
+            ProjectionWeights::Nvfp4(Nvfp4ProjectionWeights { module_name }) => {
+                [module_name.as_str(), "nvfp4"]
+            }
+        })
         .collect::<Vec<[&str; 2]>>();
 
     assert_eq!(

@@ -1,9 +1,8 @@
-use crate::projection_adaptation::ProjectionAdaptation;
 use crate::projection_shape::ProjectionShape;
+use crate::projection_weights::ProjectionWeights;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProjectionLayout {
-    pub tensor_name: String,
+    pub weights: ProjectionWeights,
     pub shape: ProjectionShape,
-    pub adaptation: ProjectionAdaptation,
 }

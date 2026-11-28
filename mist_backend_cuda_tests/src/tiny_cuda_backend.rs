@@ -120,6 +120,24 @@ pub fn tiny_cuda_backend(
 
 /// # Errors
 ///
+/// Returns the [`TinyCudaBackendError`] of a shard, device, kernels or backend that cannot be set up.
+pub fn tiny_cuda_backend_of_contents(
+    architecture: &dyn ModelArchitecture,
+    contents: &SafetensorsShardContents,
+) -> Result<CudaBackend, TinyCudaBackendError> {
+    tiny_cuda_backend_of_vocabulary(
+        architecture,
+        8,
+        3,
+        CudaLogitReadout::Enabled,
+        &CudaHiddenStateReadout::FinalHiddenStates,
+        contents,
+        every_token_id,
+    )
+}
+
+/// # Errors
+///
 /// Returns the [`TinyCudaBackendError`] of a synthetic shard, device, kernels or backend that cannot be set up.
 pub fn tiny_cuda_backend_with_empty_vocabulary(
     architecture: &dyn ModelArchitecture,

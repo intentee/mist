@@ -37,18 +37,26 @@ pub enum CudaMemoryLayoutError {
         kernel_dtype: SafetensorsDtype,
     },
     #[error(
-        "the query-key-value projection {tensor_name} has {output_width} output rows, not the {query_key_value_width} its heads need"
+        "the NVFP4 projection {module_name} has {input_width} input columns, which are not whole blocks of {block_element_count}"
+    )]
+    Nvfp4ProjectionInputNotWholeBlocks {
+        module_name: String,
+        input_width: u32,
+        block_element_count: u32,
+    },
+    #[error(
+        "the query-key-value projection {projection_name} has {output_width} output rows, not the {query_key_value_width} its heads need"
     )]
     QueryKeyValueWidthMismatch {
-        tensor_name: String,
+        projection_name: String,
         output_width: u32,
         query_key_value_width: u64,
     },
     #[error(
-        "the query projection {tensor_name} has {output_width} output rows, not the {query_and_gate_width} its query and gate heads need"
+        "the query projection {projection_name} has {output_width} output rows, not the {query_and_gate_width} its query and gate heads need"
     )]
     QueryAndGateWidthMismatch {
-        tensor_name: String,
+        projection_name: String,
         output_width: u32,
         query_and_gate_width: u64,
     },

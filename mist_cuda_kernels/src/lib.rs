@@ -77,6 +77,10 @@ pub mod logit_projection_weight_dtype;
 #[cfg(feature = "cuda")]
 pub mod low_rank_updated_linear_rows;
 #[cfg(feature = "cuda")]
+pub mod nvfp4_linear_rows;
+#[cfg(feature = "cuda")]
+pub mod nvfp4_weight;
+#[cfg(feature = "cuda")]
 mod planned_kernel_launch;
 #[cfg(feature = "cuda")]
 mod projection_kernel;

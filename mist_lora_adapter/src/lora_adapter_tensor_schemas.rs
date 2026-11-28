@@ -3,6 +3,8 @@ use mist_decoder_layout::low_rank_adaptation::LowRankAdaptation;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
+use mist_decoder_layout::projection_weights::ProjectionWeights;
+use mist_decoder_layout::unquantized_projection_weights::UnquantizedProjectionWeights;
 use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
 use mist_tensor_schema::tensor_schema::TensorSchema;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
@@ -28,10 +30,12 @@ impl CheckpointTensorSchemas for LoraAdapterTensorSchemas<'_> {
                                  input_width,
                                  output_width,
                              },
-                         adaptation,
-                         ..
-                     }| match adaptation {
-                        ProjectionAdaptation::LowRank(low_rank_adaptation) => {
+                         weights,
+                     }| match weights {
+                        ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
+                            adaptation: ProjectionAdaptation::LowRank(low_rank_adaptation),
+                            ..
+                        }) => {
                             let LowRankAdaptation {
                                 down_tensor_name,
                                 up_tensor_name,
@@ -53,7 +57,11 @@ impl CheckpointTensorSchemas for LoraAdapterTensorSchemas<'_> {
                                 ),
                             ]
                         }
-                        ProjectionAdaptation::Unadapted => Vec::new(),
+                        ProjectionWeights::Nvfp4(_)
+                        | ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
+                            adaptation: ProjectionAdaptation::Unadapted,
+                            ..
+                        }) => Vec::new(),
                     },
                 )
                 .collect(),

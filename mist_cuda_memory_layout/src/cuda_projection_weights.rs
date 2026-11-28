@@ -1,9 +1,8 @@
-use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
-
-use crate::cuda_projection_adaptation::CudaProjectionAdaptation;
+use crate::cuda_bf16_projection_weights::CudaBf16ProjectionWeights;
+use crate::cuda_nvfp4_projection_weights::CudaNvfp4ProjectionWeights;
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct CudaProjectionWeights<const PIECE_COUNT: usize> {
-    pub pieces: [CudaDeviceRegion; PIECE_COUNT],
-    pub adaptation: CudaProjectionAdaptation<PIECE_COUNT>,
+pub enum CudaProjectionWeights<const PIECE_COUNT: usize> {
+    Bf16(CudaBf16ProjectionWeights<PIECE_COUNT>),
+    Nvfp4(CudaNvfp4ProjectionWeights<PIECE_COUNT>),
 }

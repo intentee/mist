@@ -15,15 +15,19 @@ use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
 use mist_decoder_layout::hybrid_token_mixer_layout::HybridTokenMixerLayout;
 use mist_decoder_layout::lm_head_layout::LmHeadLayout;
 use mist_decoder_layout::low_rank_adaptation::LowRankAdaptation;
+use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
+use mist_decoder_layout::projection_weights::ProjectionWeights;
 use mist_decoder_layout::rms_norm_layout::RmsNormLayout;
 use mist_decoder_layout::shared_delta_net_layout::SharedDeltaNetLayout;
+use mist_decoder_layout::unquantized_projection_weights::UnquantizedProjectionWeights;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
 use mist_highest_vocabulary_logit_row::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
+use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 use mist_readout_program::readout_affine::ReadoutAffine;
 use mist_readout_program::readout_bias::ReadoutBias;
 use mist_readout_program::readout_instruction::ReadoutInstruction;
@@ -36,6 +40,7 @@ use crate::attention_widths::AttentionWidths;
 use crate::cuda_attention_regions::CudaAttentionRegions;
 use crate::cuda_attention_weight_regions::CudaAttentionWeightRegions;
 use crate::cuda_attention_workspace_regions::CudaAttentionWorkspaceRegions;
+use crate::cuda_bf16_projection_weights::CudaBf16ProjectionWeights;
 use crate::cuda_decoder_stack_regions::CudaDecoderStackRegions;
 use crate::cuda_delta_net_regions::CudaDeltaNetRegions;
 use crate::cuda_delta_net_weight_regions::CudaDeltaNetWeightRegions;
@@ -56,6 +61,8 @@ use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
 use crate::cuda_mlp_regions::CudaMlpRegions;
 use crate::cuda_mlp_weight_regions::CudaMlpWeightRegions;
 use crate::cuda_mlp_workspace_regions::CudaMlpWorkspaceRegions;
+use crate::cuda_nvfp4_projection_weights::CudaNvfp4ProjectionWeights;
+use crate::cuda_nvfp4_rows::CudaNvfp4Rows;
 use crate::cuda_projection_adaptation::CudaProjectionAdaptation;
 use crate::cuda_projection_weights::CudaProjectionWeights;
 use crate::cuda_readout_instruction_regions::CudaReadoutInstructionRegions;
@@ -475,6 +482,57 @@ impl MemoryLayoutBuilder {
         )
     }
 
+    fn bf16_projection_pieces<const PIECE_COUNT: usize>(
+        &mut self,
+        tensor_name: &str,
+        adaptation: &ProjectionAdaptation,
+        input_width: NonZeroU32,
+        piece_row_ranges: [Vec<RowRange>; PIECE_COUNT],
+    ) -> CudaBf16ProjectionWeights<PIECE_COUNT> {
+        let pieces = piece_row_ranges
+            .clone()
+            .map(|row_ranges| self.bf16_rows(tensor_name, input_width, row_ranges));
+
+        CudaBf16ProjectionWeights {
+            pieces,
+            adaptation: match adaptation {
+                ProjectionAdaptation::LowRank(low_rank_adaptation) => {
+                    let LowRankAdaptation {
+                        down_tensor_name,
+                        up_tensor_name,
+                        rank,
+                        scale,
+                    } = low_rank_adaptation.as_ref();
+
+                    self.widest_low_rank = self.widest_low_rank.max(rank.get());
+
+                    CudaProjectionAdaptation::LowRank(Box::new(CudaLowRankUpdate {
+                        down: self.tensor_rows(
+                            down_tensor_name,
+                            input_width,
+                            vec![RowRange {
+                                first_row: 0,
+                                row_count: rank.get(),
+                            }],
+                            DeviceWeightFormat::F32,
+                        ),
+                        up_pieces: piece_row_ranges.map(|row_ranges| {
+                            self.tensor_rows(
+                                up_tensor_name,
+                                *rank,
+                                row_ranges,
+                                DeviceWeightFormat::F32,
+                            )
+                        }),
+                        rank: *rank,
+                        scale: *scale,
+                    }))
+                }
+                ProjectionAdaptation::Unadapted => CudaProjectionAdaptation::Unadapted,
+            },
+        }
+    }
+
     fn bf16_rows(
         &mut self,
         tensor_name: &str,
@@ -510,9 +568,8 @@ impl MemoryLayoutBuilder {
         let query_key_width = query_key_width.get();
         let value_width = value_width.get();
         let ProjectionLayout {
-            tensor_name: query_key_value_tensor_name,
+            weights,
             shape: ProjectionShape { output_width, .. },
-            ..
         } = query_key_value_projection;
         let query_key_value_width = u64::from(query_key_width)
             .saturating_mul(2)
@@ -521,7 +578,7 @@ impl MemoryLayoutBuilder {
         if query_key_value_width != u64::from(output_width.get()) {
             self.fixed_cursor
                 .reject(CudaMemoryLayoutError::QueryKeyValueWidthMismatch {
-                    tensor_name: query_key_value_tensor_name.clone(),
+                    projection_name: weights.checkpoint_name().to_owned(),
                     output_width: output_width.get(),
                     query_key_value_width,
                 });
@@ -835,6 +892,55 @@ impl MemoryLayoutBuilder {
         region
     }
 
+    fn nvfp4_projection_pieces<const PIECE_COUNT: usize>(
+        &mut self,
+        nvfp4_weights: &Nvfp4ProjectionWeights,
+        input_width: NonZeroU32,
+        piece_row_ranges: [Vec<RowRange>; PIECE_COUNT],
+    ) -> CudaNvfp4ProjectionWeights<PIECE_COUNT> {
+        let row_bytes = Nvfp4RowBytes::of_input_columns(input_width).unwrap_or_else(|| {
+            self.fixed_cursor
+                .reject(CudaMemoryLayoutError::Nvfp4ProjectionInputNotWholeBlocks {
+                    module_name: nvfp4_weights.module_name.clone(),
+                    input_width: input_width.get(),
+                    block_element_count: Nvfp4RowBytes::block_element_count().get(),
+                });
+
+            Nvfp4RowBytes {
+                packed_byte_count: NonZeroU32::MIN,
+                block_scale_byte_count: NonZeroU32::MIN,
+            }
+        });
+        let packed_tensor_name = nvfp4_weights.packed_tensor_name();
+        let block_scale_tensor_name = nvfp4_weights.block_scale_tensor_name();
+
+        CudaNvfp4ProjectionWeights {
+            pieces: piece_row_ranges.map(|row_ranges| CudaNvfp4Rows {
+                packed_rows: self.tensor_rows(
+                    &packed_tensor_name,
+                    row_bytes.packed_byte_count,
+                    row_ranges.clone(),
+                    DeviceWeightFormat::StoredBytes,
+                ),
+                block_scale_rows: self.tensor_rows(
+                    &block_scale_tensor_name,
+                    row_bytes.block_scale_byte_count,
+                    row_ranges,
+                    DeviceWeightFormat::StoredBytes,
+                ),
+            }),
+            global_scale: self.tensor_rows(
+                &nvfp4_weights.global_scale_tensor_name(),
+                NonZeroU32::MIN,
+                vec![RowRange {
+                    first_row: 0,
+                    row_count: 1,
+                }],
+                DeviceWeightFormat::F32,
+            ),
+        }
+    }
+
     fn projection(&mut self, projection: &ProjectionLayout) -> CudaProjectionWeights<1> {
         self.projection_pieces(
             projection,
@@ -848,53 +954,24 @@ impl MemoryLayoutBuilder {
     fn projection_pieces<const PIECE_COUNT: usize>(
         &mut self,
         ProjectionLayout {
-            tensor_name,
+            weights,
             shape: ProjectionShape { input_width, .. },
-            adaptation,
         }: &ProjectionLayout,
         piece_row_ranges: [Vec<RowRange>; PIECE_COUNT],
     ) -> CudaProjectionWeights<PIECE_COUNT> {
-        let pieces = piece_row_ranges
-            .clone()
-            .map(|row_ranges| self.bf16_rows(tensor_name, *input_width, row_ranges));
-
-        CudaProjectionWeights {
-            pieces,
-            adaptation: match adaptation {
-                ProjectionAdaptation::LowRank(low_rank_adaptation) => {
-                    let LowRankAdaptation {
-                        down_tensor_name,
-                        up_tensor_name,
-                        rank,
-                        scale,
-                    } = low_rank_adaptation.as_ref();
-
-                    self.widest_low_rank = self.widest_low_rank.max(rank.get());
-
-                    CudaProjectionAdaptation::LowRank(Box::new(CudaLowRankUpdate {
-                        down: self.tensor_rows(
-                            down_tensor_name,
-                            *input_width,
-                            vec![RowRange {
-                                first_row: 0,
-                                row_count: rank.get(),
-                            }],
-                            DeviceWeightFormat::F32,
-                        ),
-                        up_pieces: piece_row_ranges.map(|row_ranges| {
-                            self.tensor_rows(
-                                up_tensor_name,
-                                *rank,
-                                row_ranges,
-                                DeviceWeightFormat::F32,
-                            )
-                        }),
-                        rank: *rank,
-                        scale: *scale,
-                    }))
-                }
-                ProjectionAdaptation::Unadapted => CudaProjectionAdaptation::Unadapted,
-            },
+        match weights {
+            ProjectionWeights::Nvfp4(nvfp4_weights) => CudaProjectionWeights::Nvfp4(
+                self.nvfp4_projection_pieces(nvfp4_weights, *input_width, piece_row_ranges),
+            ),
+            ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
+                tensor_name,
+                adaptation,
+            }) => CudaProjectionWeights::Bf16(self.bf16_projection_pieces(
+                tensor_name,
+                adaptation,
+                *input_width,
+                piece_row_ranges,
+            )),
         }
     }
 
@@ -910,9 +987,8 @@ impl MemoryLayoutBuilder {
         }: &AttentionHeadsLayout,
     ) -> CudaProjectionWeights<2> {
         let ProjectionLayout {
-            tensor_name,
+            weights,
             shape: ProjectionShape { output_width, .. },
-            ..
         } = query_projection;
         let head_dimension = head_dimension.get();
         let query_and_gate_width = u64::from(query_head_count.get())
@@ -922,7 +998,7 @@ impl MemoryLayoutBuilder {
         if query_and_gate_width != u64::from(output_width.get()) {
             self.fixed_cursor
                 .reject(CudaMemoryLayoutError::QueryAndGateWidthMismatch {
-                    tensor_name: tensor_name.clone(),
+                    projection_name: weights.checkpoint_name().to_owned(),
                     output_width: output_width.get(),
                     query_and_gate_width,
                 });

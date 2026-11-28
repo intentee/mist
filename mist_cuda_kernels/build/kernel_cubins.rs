@@ -20,7 +20,7 @@ const PROJECTION_TILE_CHUNK_INPUT_COLUMNS: u32 = 128;
 const PROJECTION_TILE_VECTOR_LOAD_BYTES: u32 = 16;
 const DELTA_RULE_COLUMN_PART_ROWS: u32 = 16;
 
-const KERNEL_NAMES: [&str; 27] = [
+const KERNEL_NAMES: [&str; 29] = [
     "add_elements",
     "attend_heads",
     "causal_convolve_channels",
@@ -43,6 +43,8 @@ const KERNEL_NAMES: [&str; 27] = [
     "logit_rows",
     "low_rank_updated_linear_row_tiles",
     "low_rank_updated_linear_rows",
+    "nvfp4_linear_row_tiles",
+    "nvfp4_linear_rows",
     "rms_norm_rows",
     "rotate_heads",
     "sigmoid_gate_elements",
@@ -118,7 +120,7 @@ impl KernelCubins {
                 fs::write(
                     self.out_dir.join("projection_tile.rs"),
                     format!(
-                        "ProjectionTile {{ rows: {PROJECTION_TILE_ROWS}, warps: {PROJECTION_TILE_WARPS}, columns_per_warp: {PROJECTION_TILE_COLUMNS_PER_WARP}, vector_load_bytes: {PROJECTION_TILE_VECTOR_LOAD_BYTES} }}"
+                        "ProjectionTile {{ rows: {PROJECTION_TILE_ROWS}, warps: {PROJECTION_TILE_WARPS}, columns_per_warp: {PROJECTION_TILE_COLUMNS_PER_WARP}, chunk_input_columns: {PROJECTION_TILE_CHUNK_INPUT_COLUMNS}, vector_load_bytes: {PROJECTION_TILE_VECTOR_LOAD_BYTES} }}"
                     ),
                 )
                 .map_err(KernelBuildScriptError::ProjectionTileNotWritten)

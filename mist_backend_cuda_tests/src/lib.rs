@@ -12,3 +12,7 @@ pub mod tiny_cuda_backend_error;
 pub mod tiny_cuda_qwen3_5_architecture;
 #[cfg(feature = "cuda")]
 pub mod tiny_cuda_qwen3_architecture;
+#[cfg(feature = "cuda")]
+pub mod tiny_nvfp4_twin;
+#[cfg(feature = "cuda")]
+pub mod two_sequence_prefill_logits;

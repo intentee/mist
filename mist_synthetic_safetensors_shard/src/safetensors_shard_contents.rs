@@ -24,17 +24,7 @@ impl SafetensorsShardContents {
         let SafetensorsTensorEntry {
             data_offsets: [tensor_begin, tensor_end],
             ..
-        } = self
-            .header
-            .get(tensor_name)
-            .cloned()
-            .ok_or_else(|| SyntheticSafetensorsShardError::TensorEntryMissing {
-                name: tensor_name.to_owned(),
-            })
-            .and_then(|entry| {
-                serde_json::from_value(entry)
-                    .map_err(SyntheticSafetensorsShardError::TensorEntryUnparsable)
-            })?;
+        } = self.tensor_entry(tensor_name)?;
         let row_outside = || SyntheticSafetensorsShardError::RowOutsideTensorData {
             name: tensor_name.to_owned(),
             row_index,
@@ -85,6 +75,42 @@ impl SafetensorsShardContents {
                     .chain(header)
                     .chain(data.iter().copied())
                     .collect()
+            })
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`SyntheticSafetensorsShardError`] of a tensor the header does not hold or cannot parse, or of data offsets outside the shard.
+    pub fn tensor_bytes(&self, tensor_name: &str) -> Result<&[u8], SyntheticSafetensorsShardError> {
+        let SafetensorsTensorEntry {
+            data_offsets: [tensor_begin, tensor_end],
+            ..
+        } = self.tensor_entry(tensor_name)?;
+        let tensor_begin = usize::try_from(tensor_begin)
+            .map_err(SyntheticSafetensorsShardError::TensorDataOffsetExceedsUsize)?;
+        let tensor_end = usize::try_from(tensor_end)
+            .map_err(SyntheticSafetensorsShardError::TensorDataOffsetExceedsUsize)?;
+
+        self.data.get(tensor_begin..tensor_end).ok_or_else(|| {
+            SyntheticSafetensorsShardError::TensorDataOutsideShard {
+                name: tensor_name.to_owned(),
+            }
+        })
+    }
+
+    fn tensor_entry(
+        &self,
+        tensor_name: &str,
+    ) -> Result<SafetensorsTensorEntry, SyntheticSafetensorsShardError> {
+        self.header
+            .get(tensor_name)
+            .cloned()
+            .ok_or_else(|| SyntheticSafetensorsShardError::TensorEntryMissing {
+                name: tensor_name.to_owned(),
+            })
+            .and_then(|entry| {
+                serde_json::from_value(entry)
+                    .map_err(SyntheticSafetensorsShardError::TensorEntryUnparsable)
             })
     }
 }

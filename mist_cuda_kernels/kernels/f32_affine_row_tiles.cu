@@ -15,14 +15,14 @@ extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads) f32_
     const mist::RowCount row_count,
     float* const output_rows)
 {
-    __shared__ __align__(16) mist::ProjectionTileStaging<float, __nv_bfloat16, mist::projection_tile_chunk_input_columns>
+    __shared__ __align__(16) mist::ProjectionTileStaging<float, mist::DenseWeightRows<__nv_bfloat16>, mist::projection_tile_chunk_input_columns>
         staging;
     const mist::ProjectionTile tile = mist::projection_tile(row_count.value, output_column_count.value);
     mist::ProjectionLanePartialSums partial_sums;
     mist::ProjectionLaneReducedSums reduced_sums;
 
     mist::accumulate_projection_tile(
-        input_rows, weight, input_column_count.value, tile, staging, partial_sums);
+        input_rows, mist::DenseWeightRows<__nv_bfloat16> {weight}, input_column_count.value, tile, staging, partial_sums);
     mist::reduce_scatter_projection_sums(partial_sums, reduced_sums);
     mist::store_projection_tile(
         tile,
