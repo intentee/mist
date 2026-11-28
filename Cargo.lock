@@ -2084,6 +2084,7 @@ name = "mist_cuda_kernels_tests"
 version = "0.1.0"
 dependencies = [
  "mist_allowed_token_id_set",
+ "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_cuda_kernels",
  "mist_delta_rule_token_gate",

@@ -5,6 +5,7 @@ use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::device_weight_format::DeviceWeightFormat;
 use mist_cuda_memory_layout::row_range::RowRange;
+use mist_cuda_memory_layout::tensor_row_ranges::TensorRowRanges;
 use mist_cuda_memory_layout::weight_upload::WeightUpload;
 use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
 use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
@@ -37,8 +38,8 @@ fn nvfp4_experts_upload_the_rows_of_every_expert_into_one_array() {
         .filter(|WeightUpload { source, .. }| {
             matches!(
                 source,
-                WeightUploadSource::ConcatenatedTensorRows { tensor_names, .. }
-                    if tensor_names == &expert_tensor_names
+                WeightUploadSource::ConcatenatedTensorRows { tensor_rows, .. }
+                    if tensor_rows.iter().map(|TensorRowRanges { tensor_name, .. }| tensor_name).eq(&expert_tensor_names)
             )
         })
         .collect();
@@ -56,12 +57,17 @@ fn nvfp4_experts_upload_the_rows_of_every_expert_into_one_array() {
             .map(|WeightUpload { source, .. }| source.clone())
             .collect::<Vec<WeightUploadSource>>(),
         [WeightUploadSource::ConcatenatedTensorRows {
-            tensor_names: expert_tensor_names.clone(),
+            tensor_rows: expert_tensor_names
+                .iter()
+                .map(|tensor_name| TensorRowRanges {
+                    tensor_name: tensor_name.clone(),
+                    row_ranges: vec![RowRange {
+                        first_row: 0,
+                        row_count: 128,
+                    }],
+                })
+                .collect(),
             row_width: NonZeroU32::new(64).unwrap(),
-            row_ranges: vec![RowRange {
-                first_row: 0,
-                row_count: 128,
-            }],
             device_format: DeviceWeightFormat::StoredBytes,
         }]
     );

@@ -30,9 +30,11 @@ use mist_cuda_kernels::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use mist_cuda_kernels::nvfp4_expert_weights::Nvfp4ExpertWeights;
 use mist_cuda_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
 use mist_cuda_kernels::nvfp4_weight::Nvfp4Weight;
+use mist_cuda_kernels::projection_output_segment::ProjectionOutputSegment;
 use mist_cuda_kernels::rms_norm_rows::RmsNormRows;
 use mist_cuda_kernels::rotate_heads::RotateHeads;
 use mist_cuda_kernels::route_tokens::RouteTokens;
+use mist_cuda_kernels::segmented_linear_rows::SegmentedLinearRows;
 use mist_cuda_kernels::sigmoid_gate_elements::SigmoidGateElements;
 use mist_cuda_kernels::state_slot_sequences::StateSlotSequences;
 use mist_cuda_kernels::swiglu_elements::SwigluElements;
@@ -44,7 +46,9 @@ use mist_cuda_memory_layout::cuda_attention_weight_regions::CudaAttentionWeightR
 use mist_cuda_memory_layout::cuda_bf16_projection_weights::CudaBf16ProjectionWeights;
 use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_memory_layout::cuda_decoder_stack_regions::CudaDecoderStackRegions;
+use mist_cuda_memory_layout::cuda_delta_net_input_projections::CudaDeltaNetInputProjections;
 use mist_cuda_memory_layout::cuda_delta_net_regions::CudaDeltaNetRegions;
+use mist_cuda_memory_layout::cuda_delta_net_separate_input_projections::CudaDeltaNetSeparateInputProjections;
 use mist_cuda_memory_layout::cuda_delta_net_weight_regions::CudaDeltaNetWeightRegions;
 use mist_cuda_memory_layout::cuda_embedding_regions::CudaEmbeddingRegions;
 use mist_cuda_memory_layout::cuda_full_attention_regions::CudaFullAttentionRegions;
@@ -795,11 +799,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             ..
         }: &CudaDeltaNetRegions,
         CudaDeltaNetWeightRegions {
-            query_key_value,
-            output_gate,
-            beta,
-            decay,
-            ..
+            input_projections, ..
         }: &CudaDeltaNetWeightRegions,
         token_count: ForwardPassCountExpression,
         hidden_width: NonZeroU32,
@@ -810,44 +810,89 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }: DeltaNetShape,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
-        let project = |weights: &CudaProjectionWeights<1>,
-                       output_width: NonZeroU32,
-                       output_rows: &CudaDeviceRegion| {
-            self.project(
-                &workspace.normalized,
-                weights,
-                token_count,
-                hidden_width,
-                [ProjectionOutput {
-                    output_width,
-                    output_rows,
-                }],
-            )
-        };
 
-        self.project(
-            &workspace.normalized,
-            query_key_value,
-            token_count,
-            hidden_width,
-            [
-                ProjectionOutput {
-                    output_width: query_key_width,
-                    output_rows: &delta_net.queries,
-                },
-                ProjectionOutput {
-                    output_width: query_key_width,
-                    output_rows: &delta_net.keys,
-                },
-                ProjectionOutput {
-                    output_width: value_width,
-                    output_rows: &delta_net.values,
-                },
-            ],
-        )
-        .and_then(|()| project(output_gate, value_width, &delta_net.output_gates))
-        .and_then(|()| project(beta, *value_head_count, &delta_net.beta_inputs))
-        .and_then(|()| project(decay, *value_head_count, &delta_net.decay_inputs))
+        match input_projections {
+            CudaDeltaNetInputProjections::Fused { weight } => {
+                self.push_launch(KernelLaunch::SegmentedLinearRows(SegmentedLinearRows {
+                    input_rows: workspace.normalized,
+                    weight: *weight,
+                    row_count: token_count,
+                    input_column_count: hidden_width,
+                    output_segments: [
+                        ProjectionOutputSegment {
+                            output_column_count: query_key_width,
+                            output_rows: delta_net.queries,
+                        },
+                        ProjectionOutputSegment {
+                            output_column_count: query_key_width,
+                            output_rows: delta_net.keys,
+                        },
+                        ProjectionOutputSegment {
+                            output_column_count: value_width,
+                            output_rows: delta_net.values,
+                        },
+                        ProjectionOutputSegment {
+                            output_column_count: value_width,
+                            output_rows: delta_net.output_gates,
+                        },
+                        ProjectionOutputSegment {
+                            output_column_count: *value_head_count,
+                            output_rows: delta_net.beta_inputs,
+                        },
+                        ProjectionOutputSegment {
+                            output_column_count: *value_head_count,
+                            output_rows: delta_net.decay_inputs,
+                        },
+                    ],
+                }))
+            }
+            CudaDeltaNetInputProjections::Separate(separate_input_projections) => {
+                let CudaDeltaNetSeparateInputProjections {
+                    query_key_value,
+                    output_gate,
+                    beta,
+                    decay,
+                } = separate_input_projections.as_ref();
+                let project = |weights: &CudaProjectionWeights<1>,
+                               output_width: NonZeroU32,
+                               output_rows: &CudaDeviceRegion| {
+                    self.project(
+                        &workspace.normalized,
+                        weights,
+                        token_count,
+                        hidden_width,
+                        [ProjectionOutput {
+                            output_width,
+                            output_rows,
+                        }],
+                    )
+                };
+
+                self.project(
+                    &workspace.normalized,
+                    query_key_value,
+                    token_count,
+                    hidden_width,
+                    [
+                        ProjectionOutput {
+                            output_width: query_key_width,
+                            output_rows: &delta_net.queries,
+                        },
+                        ProjectionOutput {
+                            output_width: query_key_width,
+                            output_rows: &delta_net.keys,
+                        },
+                        ProjectionOutput {
+                            output_width: value_width,
+                            output_rows: &delta_net.values,
+                        },
+                    ],
+                )
+                .and_then(|()| project(output_gate, value_width, &delta_net.output_gates))
+                .and_then(|()| project(beta, *value_head_count, &delta_net.beta_inputs))
+                .and_then(|()| project(decay, *value_head_count, &delta_net.decay_inputs))
+            }
+        }
     }
 
     fn project_delta_net_outputs(

@@ -50,3 +50,5 @@ pub mod rotate_heads_case;
 pub mod rounding_error_bound;
 #[cfg(feature = "cuda")]
 pub mod routed_token;
+#[cfg(feature = "cuda")]
+pub mod segmented_linear_rows_case;

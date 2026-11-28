@@ -24,6 +24,11 @@ pub enum KernelBuildScriptError {
     MixtureOfExpertsLimitsNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
     #[error(
+        "the output segment count of the segmented projection kernels cannot be written for the library"
+    )]
+    ProjectionOutputSegmentCountNotWritten(#[source] std::io::Error),
+    #[cfg(target_os = "linux")]
+    #[error(
         "the row-group height of the projection rows kernels cannot be written for the library"
     )]
     ProjectionRowsKernelRowsPerGroupNotWritten(#[source] std::io::Error),

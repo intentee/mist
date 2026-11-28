@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_memory_layout::device_weight_format::DeviceWeightFormat;
 use mist_cuda_memory_layout::row_range::RowRange;
+use mist_cuda_memory_layout::tensor_row_ranges::TensorRowRanges;
 use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
 use mist_decoder_layout::rotary_position_embedding_layout::RotaryPositionEmbeddingLayout;
 use mist_dtype::dtype::Dtype;
@@ -156,21 +157,25 @@ pub fn encoded_weight_upload(
                 .collect(),
         ),
         WeightUploadSource::ConcatenatedTensorRows {
-            tensor_names,
+            tensor_rows,
             row_width,
-            row_ranges,
             device_format,
-        } => tensor_names
+        } => tensor_rows
             .iter()
-            .map(|tensor_name| {
-                encoded_tensor_rows(
-                    tensor_name,
-                    *row_width,
-                    row_ranges,
-                    *device_format,
-                    located_tensors,
-                )
-            })
+            .map(
+                |TensorRowRanges {
+                     tensor_name,
+                     row_ranges,
+                 }| {
+                    encoded_tensor_rows(
+                        tensor_name,
+                        *row_width,
+                        row_ranges,
+                        *device_format,
+                        located_tensors,
+                    )
+                },
+            )
             .collect::<Result<Vec<Vec<u8>>, CudaBackendError>>()
             .map(|tensors| tensors.concat()),
         WeightUploadSource::TensorRows {

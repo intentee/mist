@@ -46,7 +46,9 @@ use crate::cuda_attention_weight_regions::CudaAttentionWeightRegions;
 use crate::cuda_attention_workspace_regions::CudaAttentionWorkspaceRegions;
 use crate::cuda_bf16_projection_weights::CudaBf16ProjectionWeights;
 use crate::cuda_decoder_stack_regions::CudaDecoderStackRegions;
+use crate::cuda_delta_net_input_projections::CudaDeltaNetInputProjections;
 use crate::cuda_delta_net_regions::CudaDeltaNetRegions;
+use crate::cuda_delta_net_separate_input_projections::CudaDeltaNetSeparateInputProjections;
 use crate::cuda_delta_net_weight_regions::CudaDeltaNetWeightRegions;
 use crate::cuda_delta_net_workspace_regions::CudaDeltaNetWorkspaceRegions;
 use crate::cuda_embedding_regions::CudaEmbeddingRegions;
@@ -86,6 +88,7 @@ use crate::device_weight_format::DeviceWeightFormat;
 use crate::finished_memory_layout::FinishedMemoryLayout;
 use crate::mixture_of_experts_widths::MixtureOfExpertsWidths;
 use crate::row_range::RowRange;
+use crate::tensor_row_ranges::TensorRowRanges;
 use crate::unplaced_arena_array::UnplacedArenaArray;
 use crate::weight_upload::WeightUpload;
 use crate::weight_upload_source::WeightUploadSource;
@@ -560,24 +563,25 @@ impl MemoryLayoutBuilder {
 
     fn concatenated_tensor_rows(
         &mut self,
-        tensor_names: Vec<String>,
+        tensor_rows: Vec<TensorRowRanges>,
         row_width: NonZeroU32,
-        row_ranges: Vec<RowRange>,
         device_format: DeviceWeightFormat,
     ) -> CudaDeviceRegion {
-        let rows_per_tensor = self.fixed_cursor.checked_width(row_ranges.iter().try_fold(
-            0_u32,
-            |row_count,
-             &RowRange {
-                 row_count: range_row_count,
-                 ..
-             }| row_count.checked_add(range_row_count),
-        ));
-        let tensor_count = self
-            .fixed_cursor
-            .checked_width(u32::try_from(tensor_names.len()).ok());
+        let row_count = self.fixed_cursor.checked_width(
+            tensor_rows
+                .iter()
+                .flat_map(|TensorRowRanges { row_ranges, .. }| row_ranges)
+                .try_fold(
+                    0_u32,
+                    |row_count,
+                     &RowRange {
+                         row_count: range_row_count,
+                         ..
+                     }| row_count.checked_add(range_row_count),
+                ),
+        );
         let region = self.fixed_cursor.region_of_elements(
-            &[tensor_count, rows_per_tensor, row_width.get()],
+            &[row_count, row_width.get()],
             device_format.element_byte_count(),
             FIXED_REGION_ALIGNMENT,
         );
@@ -585,14 +589,88 @@ impl MemoryLayoutBuilder {
         self.weight_uploads.push(WeightUpload {
             region,
             source: WeightUploadSource::ConcatenatedTensorRows {
-                tensor_names,
+                tensor_rows,
                 row_width,
-                row_ranges,
                 device_format,
             },
         });
 
         region
+    }
+
+    fn delta_net_input_projections(
+        &mut self,
+        [
+            query_key_value_projection,
+            output_gate_projection,
+            beta_projection,
+            decay_projection,
+        ]: [&ProjectionLayout; 4],
+        query_key_value_ranges: [RowRange; 3],
+    ) -> CudaDeltaNetInputProjections {
+        let input_width = query_key_value_projection.shape.input_width;
+
+        match [
+            &query_key_value_projection.weights,
+            &output_gate_projection.weights,
+            &beta_projection.weights,
+            &decay_projection.weights,
+        ] {
+            [
+                ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
+                    adaptation: ProjectionAdaptation::Unadapted,
+                    ..
+                }),
+                ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
+                    adaptation: ProjectionAdaptation::Unadapted,
+                    ..
+                }),
+                ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
+                    adaptation: ProjectionAdaptation::Unadapted,
+                    ..
+                }),
+                ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
+                    adaptation: ProjectionAdaptation::Unadapted,
+                    ..
+                }),
+            ] => CudaDeltaNetInputProjections::Fused {
+                weight: self.concatenated_tensor_rows(
+                    [
+                        query_key_value_projection,
+                        output_gate_projection,
+                        beta_projection,
+                        decay_projection,
+                    ]
+                    .into_iter()
+                    .map(
+                        |ProjectionLayout {
+                             weights,
+                             shape: ProjectionShape { output_width, .. },
+                         }| TensorRowRanges {
+                            tensor_name: weights.checkpoint_name().to_owned(),
+                            row_ranges: vec![RowRange {
+                                first_row: 0,
+                                row_count: output_width.get(),
+                            }],
+                        },
+                    )
+                    .collect(),
+                    input_width,
+                    DeviceWeightFormat::Bf16,
+                ),
+            },
+            _ => CudaDeltaNetInputProjections::Separate(Box::new(
+                CudaDeltaNetSeparateInputProjections {
+                    query_key_value: self.projection_pieces(
+                        query_key_value_projection,
+                        query_key_value_ranges.map(|range| vec![range]),
+                    ),
+                    output_gate: self.projection(output_gate_projection),
+                    beta: self.projection(beta_projection),
+                    decay: self.projection(decay_projection),
+                },
+            )),
+        }
     }
 
     fn delta_net_weight_regions(
@@ -651,8 +729,15 @@ impl MemoryLayoutBuilder {
                 row_count: value_width,
             },
         ];
-        let query_key_value =
-            self.projection_pieces(query_key_value_projection, ranges.map(|range| vec![range]));
+        let input_projections = self.delta_net_input_projections(
+            [
+                query_key_value_projection,
+                output_gate_projection,
+                beta_projection,
+                decay_projection,
+            ],
+            ranges,
+        );
         let [
             query_convolution_kernels,
             key_convolution_kernels,
@@ -678,10 +763,7 @@ impl MemoryLayoutBuilder {
         };
 
         CudaDeltaNetWeightRegions {
-            query_key_value,
-            output_gate: self.projection(output_gate_projection),
-            beta: self.projection(beta_projection),
-            decay: self.projection(decay_projection),
+            input_projections,
             query_convolution_kernels,
             key_convolution_kernels,
             value_convolution_kernels,
@@ -1086,31 +1168,37 @@ impl MemoryLayoutBuilder {
             packed_rows: self.concatenated_tensor_rows(
                 experts
                     .iter()
-                    .map(|expert| projection_of_expert(expert).packed_tensor_name())
+                    .map(|expert| TensorRowRanges {
+                        tensor_name: projection_of_expert(expert).packed_tensor_name(),
+                        row_ranges: rows.clone(),
+                    })
                     .collect(),
                 packed_byte_count,
-                rows.clone(),
                 DeviceWeightFormat::StoredBytes,
             ),
             block_scale_rows: self.concatenated_tensor_rows(
                 experts
                     .iter()
-                    .map(|expert| projection_of_expert(expert).block_scale_tensor_name())
+                    .map(|expert| TensorRowRanges {
+                        tensor_name: projection_of_expert(expert).block_scale_tensor_name(),
+                        row_ranges: rows.clone(),
+                    })
                     .collect(),
                 block_scale_byte_count,
-                rows,
                 DeviceWeightFormat::StoredBytes,
             ),
             global_scales: self.concatenated_tensor_rows(
                 experts
                     .iter()
-                    .map(|expert| projection_of_expert(expert).global_scale_tensor_name())
+                    .map(|expert| TensorRowRanges {
+                        tensor_name: projection_of_expert(expert).global_scale_tensor_name(),
+                        row_ranges: vec![RowRange {
+                            first_row: 0,
+                            row_count: 1,
+                        }],
+                    })
                     .collect(),
                 NonZeroU32::MIN,
-                vec![RowRange {
-                    first_row: 0,
-                    row_count: 1,
-                }],
                 DeviceWeightFormat::F32,
             ),
         }

@@ -5,13 +5,13 @@ use mist_decoder_layout::rotary_position_embedding_layout::RotaryPositionEmbeddi
 
 use crate::device_weight_format::DeviceWeightFormat;
 use crate::row_range::RowRange;
+use crate::tensor_row_ranges::TensorRowRanges;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum WeightUploadSource {
     ConcatenatedTensorRows {
-        tensor_names: Vec<String>,
+        tensor_rows: Vec<TensorRowRanges>,
         row_width: NonZeroU32,
-        row_ranges: Vec<RowRange>,
         device_format: DeviceWeightFormat,
     },
     NormScales {

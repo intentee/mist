@@ -23,13 +23,13 @@ impl LinearRowsCase {
     /// # Errors
     ///
     /// Returns the [`CudaKernelsTestsError`] of a generated value that does not fit `u16`.
-    pub fn spanning_row_tiles(
+    pub fn seeded(
         input_dtype: &'static dyn Dtype,
         weight_dtype: &'static dyn Dtype,
+        row_count: NonZeroU32,
+        input_column_count: NonZeroU32,
+        output_column_count: NonZeroU32,
     ) -> Result<Self, CudaKernelsTestsError> {
-        let row_count = NonZeroU32::MIN.saturating_add(19);
-        let input_column_count = NonZeroU32::MIN.saturating_add(1511);
-        let output_column_count = NonZeroU32::MIN.saturating_add(1099);
         let values_of =
             |count: NonZeroU32, multiplier: u32, modulus: NonZeroU32, scale: f32, offset: f32| {
                 (0..count.get().saturating_mul(input_column_count.get()))
@@ -62,6 +62,22 @@ impl LinearRowsCase {
             input_column_count,
             output_column_count,
         })
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of a generated value that does not fit `u16`.
+    pub fn spanning_row_tiles(
+        input_dtype: &'static dyn Dtype,
+        weight_dtype: &'static dyn Dtype,
+    ) -> Result<Self, CudaKernelsTestsError> {
+        Self::seeded(
+            input_dtype,
+            weight_dtype,
+            NonZeroU32::MIN.saturating_add(19),
+            NonZeroU32::MIN.saturating_add(1511),
+            NonZeroU32::MIN.saturating_add(1099),
+        )
     }
 
     /// # Errors

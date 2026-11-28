@@ -1,5 +1,11 @@
 use std::ffi::CStr;
 
+macro_rules! kernel_cubin {
+    ($kernel_name:literal) => {
+        include_bytes!(concat!(env!("OUT_DIR"), "/", $kernel_name, ".cubin"))
+    };
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CudaKernel {
     AddRmsNormRows,
@@ -33,6 +39,8 @@ pub enum CudaKernel {
     RmsNormRows,
     RotateHeads,
     RouteTokens,
+    SegmentedLinearRowTiles,
+    SegmentedLinearRows,
     SigmoidGateElements,
     SwigluElements,
     WriteKvCells,
@@ -40,7 +48,7 @@ pub enum CudaKernel {
 
 impl CudaKernel {
     #[must_use]
-    pub const fn all() -> [Self; 34] {
+    pub const fn all() -> [Self; 36] {
         [
             Self::AddRmsNormRows,
             Self::AttendHeads,
@@ -73,6 +81,8 @@ impl CudaKernel {
             Self::RmsNormRows,
             Self::RotateHeads,
             Self::RouteTokens,
+            Self::SegmentedLinearRowTiles,
+            Self::SegmentedLinearRows,
             Self::SigmoidGateElements,
             Self::SwigluElements,
             Self::WriteKvCells,
@@ -87,104 +97,44 @@ impl CudaKernel {
     #[must_use]
     pub const fn cubin(self) -> &'static [u8] {
         match self {
-            Self::AddRmsNormRows => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/add_rms_norm_rows.cubin"))
+            Self::AddRmsNormRows => kernel_cubin!("add_rms_norm_rows"),
+            Self::RouteTokens => kernel_cubin!("route_tokens"),
+            Self::SegmentedLinearRowTiles => kernel_cubin!("segmented_linear_row_tiles"),
+            Self::SegmentedLinearRows => kernel_cubin!("segmented_linear_rows"),
+            Self::Nvfp4ExpertLinearRowTiles => kernel_cubin!("nvfp4_expert_linear_row_tiles"),
+            Self::Nvfp4ExpertLinearRows => kernel_cubin!("nvfp4_expert_linear_rows"),
+            Self::GroupExpertAssignments => kernel_cubin!("group_expert_assignments"),
+            Self::CombineExpertOutputs => kernel_cubin!("combine_expert_outputs"),
+            Self::AttendHeads => kernel_cubin!("attend_heads"),
+            Self::CausalConvolveChannels => kernel_cubin!("causal_convolve_channels"),
+            Self::DeriveDeltaRuleTokenGates => kernel_cubin!("derive_delta_rule_token_gates"),
+            Self::F32AffineRowTiles => kernel_cubin!("f32_affine_row_tiles"),
+            Self::F32AffineRows => kernel_cubin!("f32_affine_rows"),
+            Self::F32LayerNormRows => kernel_cubin!("f32_layer_norm_rows"),
+            Self::F32WeightLogitRowTiles => kernel_cubin!("f32_weight_logit_row_tiles"),
+            Self::F32WeightLogitRows => kernel_cubin!("f32_weight_logit_rows"),
+            Self::GatedDeltaRuleHeads => kernel_cubin!("gated_delta_rule_heads"),
+            Self::GatedRmsNormRows => kernel_cubin!("gated_rms_norm_rows"),
+            Self::GatherEmbeddingRows => kernel_cubin!("gather_embedding_rows"),
+            Self::GatherF32EmbeddingRows => kernel_cubin!("gather_f32_embedding_rows"),
+            Self::HighestVocabularyLogitRows => kernel_cubin!("highest_vocabulary_logit_rows"),
+            Self::L2NormalizeRows => kernel_cubin!("l2_normalize_rows"),
+            Self::LayerNormRows => kernel_cubin!("layer_norm_rows"),
+            Self::LinearRowTiles => kernel_cubin!("linear_row_tiles"),
+            Self::LinearRows => kernel_cubin!("linear_rows"),
+            Self::LogitRowTiles => kernel_cubin!("logit_row_tiles"),
+            Self::LogitRows => kernel_cubin!("logit_rows"),
+            Self::LowRankUpdatedLinearRowTiles => {
+                kernel_cubin!("low_rank_updated_linear_row_tiles")
             }
-            Self::RouteTokens => include_bytes!(concat!(env!("OUT_DIR"), "/route_tokens.cubin")),
-            Self::Nvfp4ExpertLinearRowTiles => include_bytes!(concat!(
-                env!("OUT_DIR"),
-                "/nvfp4_expert_linear_row_tiles.cubin"
-            )),
-            Self::Nvfp4ExpertLinearRows => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/nvfp4_expert_linear_rows.cubin"))
-            }
-            Self::GroupExpertAssignments => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/group_expert_assignments.cubin"))
-            }
-            Self::CombineExpertOutputs => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/combine_expert_outputs.cubin"))
-            }
-            Self::AttendHeads => include_bytes!(concat!(env!("OUT_DIR"), "/attend_heads.cubin")),
-            Self::CausalConvolveChannels => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/causal_convolve_channels.cubin"))
-            }
-            Self::DeriveDeltaRuleTokenGates => {
-                include_bytes!(concat!(
-                    env!("OUT_DIR"),
-                    "/derive_delta_rule_token_gates.cubin"
-                ))
-            }
-            Self::F32AffineRowTiles => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/f32_affine_row_tiles.cubin"))
-            }
-            Self::F32AffineRows => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/f32_affine_rows.cubin"))
-            }
-            Self::F32LayerNormRows => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/f32_layer_norm_rows.cubin"))
-            }
-            Self::F32WeightLogitRowTiles => include_bytes!(concat!(
-                env!("OUT_DIR"),
-                "/f32_weight_logit_row_tiles.cubin"
-            )),
-            Self::F32WeightLogitRows => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/f32_weight_logit_rows.cubin"))
-            }
-            Self::GatedDeltaRuleHeads => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/gated_delta_rule_heads.cubin"))
-            }
-            Self::GatedRmsNormRows => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/gated_rms_norm_rows.cubin"))
-            }
-            Self::GatherEmbeddingRows => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/gather_embedding_rows.cubin"))
-            }
-            Self::GatherF32EmbeddingRows => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/gather_f32_embedding_rows.cubin"))
-            }
-            Self::HighestVocabularyLogitRows => {
-                include_bytes!(concat!(
-                    env!("OUT_DIR"),
-                    "/highest_vocabulary_logit_rows.cubin"
-                ))
-            }
-            Self::L2NormalizeRows => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/l2_normalize_rows.cubin"))
-            }
-            Self::LayerNormRows => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/layer_norm_rows.cubin"))
-            }
-            Self::LinearRowTiles => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/linear_row_tiles.cubin"))
-            }
-            Self::LinearRows => include_bytes!(concat!(env!("OUT_DIR"), "/linear_rows.cubin")),
-            Self::LogitRowTiles => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/logit_row_tiles.cubin"))
-            }
-            Self::LogitRows => include_bytes!(concat!(env!("OUT_DIR"), "/logit_rows.cubin")),
-            Self::LowRankUpdatedLinearRowTiles => include_bytes!(concat!(
-                env!("OUT_DIR"),
-                "/low_rank_updated_linear_row_tiles.cubin"
-            )),
-            Self::LowRankUpdatedLinearRows => include_bytes!(concat!(
-                env!("OUT_DIR"),
-                "/low_rank_updated_linear_rows.cubin"
-            )),
-            Self::Nvfp4LinearRowTiles => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/nvfp4_linear_row_tiles.cubin"))
-            }
-            Self::Nvfp4LinearRows => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/nvfp4_linear_rows.cubin"))
-            }
-            Self::RmsNormRows => include_bytes!(concat!(env!("OUT_DIR"), "/rms_norm_rows.cubin")),
-            Self::RotateHeads => include_bytes!(concat!(env!("OUT_DIR"), "/rotate_heads.cubin")),
-            Self::SigmoidGateElements => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/sigmoid_gate_elements.cubin"))
-            }
-            Self::SwigluElements => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/swiglu_elements.cubin"))
-            }
-            Self::WriteKvCells => include_bytes!(concat!(env!("OUT_DIR"), "/write_kv_cells.cubin")),
+            Self::LowRankUpdatedLinearRows => kernel_cubin!("low_rank_updated_linear_rows"),
+            Self::Nvfp4LinearRowTiles => kernel_cubin!("nvfp4_linear_row_tiles"),
+            Self::Nvfp4LinearRows => kernel_cubin!("nvfp4_linear_rows"),
+            Self::RmsNormRows => kernel_cubin!("rms_norm_rows"),
+            Self::RotateHeads => kernel_cubin!("rotate_heads"),
+            Self::SigmoidGateElements => kernel_cubin!("sigmoid_gate_elements"),
+            Self::SwigluElements => kernel_cubin!("swiglu_elements"),
+            Self::WriteKvCells => kernel_cubin!("write_kv_cells"),
         }
     }
 
@@ -193,6 +143,8 @@ impl CudaKernel {
         match self {
             Self::AddRmsNormRows => c"add_rms_norm_rows",
             Self::RouteTokens => c"route_tokens",
+            Self::SegmentedLinearRowTiles => c"segmented_linear_row_tiles",
+            Self::SegmentedLinearRows => c"segmented_linear_rows",
             Self::Nvfp4ExpertLinearRowTiles => c"nvfp4_expert_linear_row_tiles",
             Self::Nvfp4ExpertLinearRows => c"nvfp4_expert_linear_rows",
             Self::GroupExpertAssignments => c"group_expert_assignments",
@@ -262,9 +214,11 @@ impl CudaKernel {
             Self::RmsNormRows => 28,
             Self::RotateHeads => 29,
             Self::RouteTokens => 30,
-            Self::SigmoidGateElements => 31,
-            Self::SwigluElements => 32,
-            Self::WriteKvCells => 33,
+            Self::SegmentedLinearRowTiles => 31,
+            Self::SegmentedLinearRows => 32,
+            Self::SigmoidGateElements => 33,
+            Self::SwigluElements => 34,
+            Self::WriteKvCells => 35,
         }
     }
 }

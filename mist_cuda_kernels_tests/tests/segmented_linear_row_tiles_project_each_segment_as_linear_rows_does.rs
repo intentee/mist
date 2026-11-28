@@ -1,0 +1,34 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
+use mist_cuda_kernels_tests::segmented_linear_rows_case::SegmentedLinearRowsCase;
+
+#[test]
+fn segmented_linear_row_tiles_project_each_segment_as_linear_rows_does() {
+    let case = SegmentedLinearRowsCase::seeded(
+        NonZeroU32::new(40).unwrap(),
+        [96, 96, 160, 160, 16, 16]
+            .map(|width| NonZeroU32::new(width).unwrap())
+            .to_vec(),
+    )
+    .unwrap();
+    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let case_device_memory = KernelCaseDeviceMemory {
+        device: kernels.device(),
+    };
+
+    assert_eq!(
+        case.segmented_output_rows(case_device_memory, &kernels)
+            .unwrap()
+            .iter()
+            .map(|segment| segment.iter().map(|value| value.to_bits()).collect())
+            .collect::<Vec<Vec<u64>>>(),
+        case.each_segment_alone_output_rows(case_device_memory, &kernels)
+            .unwrap()
+            .iter()
+            .map(|segment| segment.iter().map(|value| value.to_bits()).collect())
+            .collect::<Vec<Vec<u64>>>()
+    );
+}

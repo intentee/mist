@@ -99,6 +99,10 @@ mod planned_kernel_launch;
 #[cfg(feature = "cuda")]
 mod projection_kernel;
 #[cfg(feature = "cuda")]
+pub mod projection_output_segment;
+#[cfg(feature = "cuda")]
+pub(crate) mod projection_output_segments_parameter;
+#[cfg(feature = "cuda")]
 mod projection_tile;
 #[cfg(feature = "cuda")]
 pub mod readout_gather_count_expression;
@@ -116,6 +120,8 @@ pub mod rotate_heads;
 pub mod route_tokens;
 #[cfg(feature = "cuda")]
 mod row_tiling;
+#[cfg(feature = "cuda")]
+pub mod segmented_linear_rows;
 #[cfg(feature = "cuda")]
 mod shaped_kernel_launch;
 #[cfg(feature = "cuda")]

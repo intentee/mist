@@ -41,9 +41,12 @@ use crate::nvfp4_expert_weights::Nvfp4ExpertWeights;
 use crate::nvfp4_linear_rows::Nvfp4LinearRows;
 use crate::nvfp4_weight::Nvfp4Weight;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
+use crate::projection_output_segment::ProjectionOutputSegment;
+use crate::projection_output_segments_parameter::ProjectionOutputSegmentsParameter;
 use crate::rms_norm_rows::RmsNormRows;
 use crate::rotate_heads::RotateHeads;
 use crate::route_tokens::RouteTokens;
+use crate::segmented_linear_rows::SegmentedLinearRows;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
 use crate::state_slot_sequences::StateSlotSequences;
 use crate::swiglu_elements::SwigluElements;
@@ -352,6 +355,16 @@ impl CudaKernels {
     /// Returns the [`CudaKernelsError`] of routing past the kernels' limits, of a buffer too small for its logits, experts or weights, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn route_tokens(&self, route_tokens: RouteTokens) -> Result<(), CudaKernelsError> {
         self.validated_launch(KernelLaunch::RouteTokens(route_tokens))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, weight or output segments, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn segmented_linear_rows(
+        &self,
+        segmented_linear_rows: SegmentedLinearRows,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(KernelLaunch::SegmentedLinearRows(segmented_linear_rows))
     }
 
     /// # Errors
@@ -1010,6 +1023,9 @@ impl CudaKernels {
             }
             KernelLaunch::RmsNormRows(arguments) => self.launch_rms_norm_rows(arguments, planned),
             KernelLaunch::RotateHeads(arguments) => self.launch_rotate_heads(arguments, planned),
+            KernelLaunch::SegmentedLinearRows(arguments) => {
+                self.launch_segmented_linear_rows(arguments, planned)
+            }
             KernelLaunch::RouteTokens(arguments) => self.launch_route_tokens(arguments, planned),
             KernelLaunch::SigmoidGateElements(arguments) => {
                 self.launch_sigmoid_gate_elements(arguments, planned)
@@ -1327,6 +1343,52 @@ impl CudaKernels {
                 (&raw mut token_count_argument).cast(),
                 (&raw mut token_experts_pointer).cast(),
                 (&raw mut token_expert_routing_weights_pointer).cast(),
+            ],
+        )
+    }
+
+    pub(crate) fn launch_segmented_linear_rows(
+        &self,
+        segmented_linear_rows: SegmentedLinearRows,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let SegmentedLinearRows {
+            input_rows,
+            weight,
+            row_count,
+            input_column_count,
+            output_segments,
+        } = segmented_linear_rows;
+        let mut input_rows_pointer = input_rows.device_pointer;
+        let mut weight_pointer = weight.device_pointer;
+        let mut input_column_count_argument = input_column_count.get();
+        let mut output_column_count_argument = segmented_linear_rows.output_column_count().get();
+        let mut row_count_argument = row_count.get();
+        let mut end_column = 0_u32;
+        let mut output_segments_argument = ProjectionOutputSegmentsParameter {
+            rows: output_segments
+                .map(|ProjectionOutputSegment { output_rows, .. }| output_rows.device_pointer),
+            end_columns: output_segments.map(
+                |ProjectionOutputSegment {
+                     output_column_count,
+                     ..
+                 }| {
+                    end_column = end_column.saturating_add(output_column_count.get());
+
+                    end_column
+                },
+            ),
+        };
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut input_rows_pointer).cast(),
+                (&raw mut weight_pointer).cast(),
+                (&raw mut input_column_count_argument).cast(),
+                (&raw mut output_column_count_argument).cast(),
+                (&raw mut row_count_argument).cast(),
+                (&raw mut output_segments_argument).cast(),
             ],
         )
     }
