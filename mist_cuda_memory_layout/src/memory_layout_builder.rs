@@ -758,8 +758,8 @@ impl MemoryLayoutBuilder {
         );
 
         DeltaNetWidths {
-            query_or_key,
-            value,
+            queries_or_keys: query_or_key,
+            values: value,
             queries_and_keys,
             queries_keys_values: self.fixed_cursor.checked_nonzero(
                 queries_and_keys.checked_add(value.get()),
@@ -774,8 +774,8 @@ impl MemoryLayoutBuilder {
             value_head_count, ..
         }: &DeltaRuleHeadsLayout,
         DeltaNetWidths {
-            query_or_key: query_key_width,
-            value: value_width,
+            queries_or_keys: query_key_width,
+            values: value_width,
             queries_keys_values: query_key_value_width,
             ..
         }: DeltaNetWidths,
@@ -984,7 +984,7 @@ impl MemoryLayoutBuilder {
         MixtureOfExpertsLayout {
             router_tensor_name,
             experts_per_token,
-            expert_gate_and_up_shape,
+            expert_gate_or_up_shape,
             experts,
             shared_expert,
             shared_expert_gate_tensor_name,
@@ -993,7 +993,7 @@ impl MemoryLayoutBuilder {
         let ProjectionShape {
             input_width: hidden_width,
             output_width: expert_intermediate_width,
-        } = *expert_gate_and_up_shape;
+        } = *expert_gate_or_up_shape;
         let expert_count = self.fixed_cursor.checked_nonzero(
             u32::try_from(experts.len()).ok().and_then(NonZeroU32::new),
             CudaMemoryLayoutError::ExpertCountNotNonZeroU32,
@@ -1007,7 +1007,7 @@ impl MemoryLayoutBuilder {
         let routed_and_shared_experts: Vec<Nvfp4SwigluExpert> = experts
             .iter()
             .cloned()
-            .chain([self.nvfp4_shared_expert(shared_expert, *expert_gate_and_up_shape)])
+            .chain([self.nvfp4_shared_expert(shared_expert, *expert_gate_or_up_shape)])
             .collect();
         let routed_and_shared_expert_count = self.fixed_cursor.checked_nonzero(
             expert_count.checked_add(1),
@@ -1041,11 +1041,11 @@ impl MemoryLayoutBuilder {
                 hidden_width,
                 DeviceWeightFormat::Bf16,
             ),
-            expert_count,
-            experts_per_token: *experts_per_token,
+            routed_expert_count: expert_count,
+            routed_experts_per_token: *experts_per_token,
             routed_and_shared_expert_count,
             expert_assignments_per_token,
-            expert_gate_and_up_shape: *expert_gate_and_up_shape,
+            expert_gate_or_up_shape: *expert_gate_or_up_shape,
             expert_gate_projections: self.nvfp4_expert_weight_regions(
                 &routed_and_shared_experts,
                 |Nvfp4SwigluExpert { gate, .. }| gate,
@@ -1259,20 +1259,20 @@ impl MemoryLayoutBuilder {
     fn nvfp4_shared_expert(
         &mut self,
         SwigluMlpLayout { gate, up, down }: &SwigluMlpLayout,
-        expert_gate_and_up_shape: ProjectionShape,
+        expert_gate_or_up_shape: ProjectionShape,
     ) -> Nvfp4SwigluExpert {
         let ProjectionShape {
             input_width: hidden_width,
             output_width: expert_intermediate_width,
-        } = expert_gate_and_up_shape;
+        } = expert_gate_or_up_shape;
         let expert_down_shape = ProjectionShape {
             input_width: expert_intermediate_width,
             output_width: hidden_width,
         };
 
         Nvfp4SwigluExpert {
-            gate: self.nvfp4_shared_expert_projection(gate, expert_gate_and_up_shape),
-            up: self.nvfp4_shared_expert_projection(up, expert_gate_and_up_shape),
+            gate: self.nvfp4_shared_expert_projection(gate, expert_gate_or_up_shape),
+            up: self.nvfp4_shared_expert_projection(up, expert_gate_or_up_shape),
             down: self.nvfp4_shared_expert_projection(down, expert_down_shape),
         }
     }

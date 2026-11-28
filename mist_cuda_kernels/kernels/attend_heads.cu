@@ -13,7 +13,7 @@ namespace {
 constexpr unsigned int max_threads_per_block = 1024;
 
 using QueryHeadElements = float[max_threads_per_block];
-using TileKeyFloats = float[max_threads_per_block];
+using TileKeyScalars = float[max_threads_per_block];
 using KeySliceValueSums = float[max_threads_per_block];
 
 __device__ float query_key_dot(
@@ -51,8 +51,8 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) attend_heads
     cudaGridDependencySynchronize();
 
     __shared__ QueryHeadElements query;
-    __shared__ TileKeyFloats tile_scores;
-    __shared__ TileKeyFloats tile_weights;
+    __shared__ TileKeyScalars tile_scores;
+    __shared__ TileKeyScalars tile_weights;
     __shared__ std::uint64_t tile_cells[max_threads_per_block];
     __shared__ KeySliceValueSums key_slice_value_sums;
     __shared__ mist::BlockReductionScratch<float> warp_maxima;

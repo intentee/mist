@@ -28,7 +28,7 @@ impl ReferenceMixtureOfExperts {
         MixtureOfExpertsLayout {
             router_tensor_name,
             experts_per_token,
-            expert_gate_and_up_shape:
+            expert_gate_or_up_shape:
                 ProjectionShape {
                     input_width,
                     output_width,

@@ -719,7 +719,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 },
             widths:
                 DeltaNetWidths {
-                    value,
+                    values,
                     queries_keys_values: queries_keys_values_width,
                     ..
                 },
@@ -747,7 +747,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                             output_rows: delta_net.queries_keys_values,
                         },
                         ProjectionOutputSegment {
-                            output_column_count: *value,
+                            output_column_count: *values,
                             output_rows: delta_net.output_gates,
                         },
                         ProjectionOutputSegment {
@@ -788,7 +788,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     *queries_keys_values_width,
                     &delta_net.queries_keys_values,
                 )
-                .and_then(|()| project(output_gate, *value, &delta_net.output_gates))
+                .and_then(|()| project(output_gate, *values, &delta_net.output_gates))
                 .and_then(|()| project(beta, *value_head_count, &delta_net.beta_inputs))
                 .and_then(|()| project(decay, *value_head_count, &delta_net.decay_inputs))
             }
@@ -961,7 +961,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 },
             widths:
                 DeltaNetWidths {
-                    query_or_key,
+                    queries_or_keys,
                     queries_and_keys,
                     queries_keys_values,
                     ..
@@ -993,7 +993,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         };
 
         normalize(0, *query_scale, &delta_net.normalized_queries)
-            .and_then(|()| normalize(query_or_key.get(), 1.0, &delta_net.normalized_keys))
+            .and_then(|()| normalize(queries_or_keys.get(), 1.0, &delta_net.normalized_keys))
             .and_then(|()| {
                 self.push_launch(KernelLaunch::DeriveDeltaRuleTokenGates(
                     DeriveDeltaRuleTokenGates {
@@ -1035,7 +1035,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
     fn push_expert_projections(
         &self,
         CudaMixtureOfExpertsRegions {
-            expert_gate_and_up_shape:
+            expert_gate_or_up_shape:
                 ProjectionShape {
                     output_width: expert_intermediate_width,
                     ..
@@ -1166,8 +1166,8 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         output_rows: &CudaDeviceRegion,
     ) -> Result<(), CudaBackendError> {
         let routing = ExpertRouting {
-            expert_count: mixture_of_experts.expert_count,
-            experts_per_token: mixture_of_experts.experts_per_token,
+            expert_count: mixture_of_experts.routed_expert_count,
+            experts_per_token: mixture_of_experts.routed_experts_per_token,
         };
         let routing_with_shared_expert = ExpertRouting {
             expert_count: mixture_of_experts.routed_and_shared_expert_count,

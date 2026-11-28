@@ -9,7 +9,7 @@ use crate::swiglu_mlp_layout::SwigluMlpLayout;
 pub struct MixtureOfExpertsLayout {
     pub router_tensor_name: String,
     pub experts_per_token: NonZeroU32,
-    pub expert_gate_and_up_shape: ProjectionShape,
+    pub expert_gate_or_up_shape: ProjectionShape,
     pub experts: Vec<Nvfp4SwigluExpert>,
     pub shared_expert: SwigluMlpLayout,
     pub shared_expert_gate_tensor_name: String,

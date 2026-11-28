@@ -113,7 +113,7 @@ impl Qwen3_5Mlp for Qwen3_5MixtureOfExperts {
                 MlpLayout::MixtureOfExperts(MixtureOfExpertsLayout {
                     router_tensor_name: modules.unquantized_tensor_name(ROUTER_MODULE_PATH),
                     experts_per_token,
-                    expert_gate_and_up_shape: ProjectionShape {
+                    expert_gate_or_up_shape: ProjectionShape {
                         input_width: hidden_width,
                         output_width: expert_intermediate_width,
                     },
