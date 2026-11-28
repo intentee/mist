@@ -17,9 +17,9 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 
 **State of the repository**
 - `main` is at `44cf38d`, gated (gate 101: fmt, clippy in both configurations, Heisenberg check and both coverage checks, clang-tidy, the model trials, 592 default and 716 CUDA tests) and pushed.
-- Branch `handoff-2026-11-28` holds two commits on top of `main`:
-  1. this `TODO.md`;
-  2. an **unfinished WIP commit**: the fused convolution and gate-derivation launch (section 9). It does not compile yet.
+- Branch `handoff-2026-11-28` sits on top of `main`:
+  - the commits that write `TODO.md`;
+  - one **unfinished WIP commit** (`05b5296`): the fused convolution and gate-derivation launch (section 9). It does not compile yet.
 - `TODO.md` reaches `main` only through a passing gate, like every other commit.
 
 **Files copied to the host** (under `~/workspace/intentee/bench/handoff-2026-11-28/`):
