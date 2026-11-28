@@ -23,7 +23,8 @@ fn nvfp4_expert_linear_rows_project_each_row_with_its_expert_exactly() {
             },
             &kernels,
             NonZeroU32::new(256).unwrap(),
-            NonZeroU32::new(160).unwrap(),
+            NonZeroU32::new(256).unwrap(),
+            NonZeroU32::new(128).unwrap(),
         )
         .unwrap();
 

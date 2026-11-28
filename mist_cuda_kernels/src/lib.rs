@@ -133,7 +133,7 @@ pub mod split_output_linear_rows;
 #[cfg(feature = "cuda")]
 pub mod state_slot_sequences;
 #[cfg(feature = "cuda")]
-pub mod swiglu_elements;
+pub mod swiglu_rows;
 #[cfg(feature = "cuda")]
 pub mod token_key_ranges;
 #[cfg(feature = "cuda")]

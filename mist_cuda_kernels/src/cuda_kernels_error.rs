@@ -226,11 +226,26 @@ pub enum CudaKernelsError {
         max_threads_per_block: u32,
     },
     #[error(
+        "swiglu_rows needs {column_block_count} blocks of columns, past the grid's y-dimension limit of {max_grid_block_count_y}"
+    )]
+    SwigluRowsColumnBlocksPastGridLimit {
+        column_block_count: u32,
+        max_grid_block_count_y: u32,
+    },
+    #[error(
         "causal_convolve_channels needs {channel_block_count} blocks of channels, past the grid's y-dimension limit of {max_grid_block_count_y}"
     )]
     CausalConvolveChannelsChannelBlocksPastGridLimit {
         channel_block_count: u32,
         max_grid_block_count_y: u32,
+    },
+    #[error(
+        "an NVFP4 expert projection shares each global scale among {columns_per_global_scale} of its {output_column_count} output columns, which is not a whole number of tiles of {tile_column_count} columns dividing them"
+    )]
+    Nvfp4ExpertGlobalScaleColumnsNotWholeTiles {
+        columns_per_global_scale: u32,
+        output_column_count: u32,
+        tile_column_count: u32,
     },
     #[error(
         "{argument:?} reads {column_count} columns from column {first_column}, past the {row_column_count} columns of each token row"

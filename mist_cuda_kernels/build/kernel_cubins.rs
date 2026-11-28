@@ -62,7 +62,7 @@ const KERNEL_NAMES: [&str; 36] = [
     "split_output_linear_row_tiles",
     "split_output_linear_rows",
     "sigmoid_gate_elements",
-    "swiglu_elements",
+    "swiglu_rows",
     "write_kv_cells",
 ];
 

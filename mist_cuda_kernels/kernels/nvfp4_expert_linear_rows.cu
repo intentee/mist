@@ -12,6 +12,7 @@ extern "C" __global__ void nvfp4_expert_linear_rows(
     const mist::PackedWeightRows<const std::uint8_t> packed_weight_rows,
     const mist::BlockScaleRows<const std::uint8_t> block_scale_rows,
     const mist::GlobalScale<const float> global_scales,
+    const mist::ColumnsPerGlobalScale columns_per_global_scale,
     const mist::ExpertTileExperts<const std::uint32_t> tile_experts,
     const mist::ExpertTileFirstRows<const std::uint32_t> tile_first_rows,
     const mist::ExpertTileRowCounts<const std::uint32_t> tile_row_counts,
@@ -36,7 +37,9 @@ extern "C" __global__ void nvfp4_expert_linear_rows(
     const mist::Nvfp4WeightRow weight_row {
         packed_weight_rows.elements + (expert_weight_row * (input_column_count.value / mist::nvfp4_elements_per_packed_byte)),
         block_scale_rows.elements + (expert_weight_row * (input_column_count.value / mist::nvfp4_elements_per_block)),
-        global_scales.elements[expert],
+        global_scales.elements
+            [(static_cast<std::uint64_t>(expert) * (output_column_count.value / columns_per_global_scale.value)) +
+             (output_column / columns_per_global_scale.value)],
     };
     const __nv_bfloat16* const tile_input_rows =
         input_rows + (static_cast<std::uint64_t>(tile_first_row) * input_column_count.value);

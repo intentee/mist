@@ -51,7 +51,7 @@ use crate::route_tokens::RouteTokens;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
 use crate::split_output_linear_rows::SplitOutputLinearRows;
 use crate::state_slot_sequences::StateSlotSequences;
-use crate::swiglu_elements::SwigluElements;
+use crate::swiglu_rows::SwigluRows;
 use crate::token_key_ranges::TokenKeyRanges;
 use crate::token_row_columns::TokenRowColumns;
 use crate::write_kv_cells::WriteKvCells;
@@ -378,8 +378,8 @@ impl CudaKernels {
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of a buffer too small for its elements, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
-    pub fn swiglu_elements(&self, swiglu_elements: SwigluElements) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::SwigluElements(swiglu_elements))
+    pub fn swiglu_rows(&self, swiglu_rows: SwigluRows) -> Result<(), CudaKernelsError> {
+        self.validated_launch(KernelLaunch::SwigluRows(swiglu_rows))
     }
 
     /// # Errors
@@ -1034,9 +1034,7 @@ impl CudaKernels {
             KernelLaunch::SigmoidGateElements(arguments) => {
                 self.launch_sigmoid_gate_elements(arguments, planned)
             }
-            KernelLaunch::SwigluElements(arguments) => {
-                self.launch_swiglu_elements(arguments, planned)
-            }
+            KernelLaunch::SwigluRows(arguments) => self.launch_swiglu_rows(arguments, planned),
             KernelLaunch::WriteKvCells(arguments) => self.launch_write_kv_cells(arguments, planned),
         }
     }
@@ -1144,6 +1142,7 @@ impl CudaKernels {
                     packed_rows,
                     block_scale_rows,
                     global_scales,
+                    columns_per_global_scale,
                 },
             expert_tiles:
                 ExpertTiles {
@@ -1163,6 +1162,7 @@ impl CudaKernels {
         let mut packed_rows_pointer = packed_rows.device_pointer;
         let mut block_scale_rows_pointer = block_scale_rows.device_pointer;
         let mut global_scales_pointer = global_scales.device_pointer;
+        let mut columns_per_global_scale_argument = columns_per_global_scale.get();
         let mut tile_experts_pointer = tile_experts.device_pointer;
         let mut tile_first_rows_pointer = tile_first_rows.device_pointer;
         let mut tile_row_counts_pointer = tile_row_counts.device_pointer;
@@ -1178,6 +1178,7 @@ impl CudaKernels {
                 (&raw mut packed_rows_pointer).cast(),
                 (&raw mut block_scale_rows_pointer).cast(),
                 (&raw mut global_scales_pointer).cast(),
+                (&raw mut columns_per_global_scale_argument).cast(),
                 (&raw mut tile_experts_pointer).cast(),
                 (&raw mut tile_first_rows_pointer).cast(),
                 (&raw mut tile_row_counts_pointer).cast(),
@@ -1445,17 +1446,48 @@ impl CudaKernels {
         )
     }
 
-    pub(crate) fn launch_swiglu_elements(
+    pub(crate) fn launch_swiglu_rows(
         &self,
-        SwigluElements {
+        SwigluRows {
             gate,
             up,
-            element_count,
-            output,
-        }: SwigluElements,
+            column_count,
+            output_rows,
+            ..
+        }: SwigluRows,
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
-        self.launch_element_pair([gate, up, output], element_count, planned)
+        let mut gate_rows_pointer = gate.rows.device_pointer;
+        let mut up_rows_pointer = up.rows.device_pointer;
+        let mut output_rows_pointer = output_rows.device_pointer;
+        let mut counts = [
+            gate.row_column_count.get(),
+            gate.first_column,
+            up.row_column_count.get(),
+            up.first_column,
+            column_count.get(),
+        ];
+        let [
+            gate_row_column_count_argument,
+            first_gate_column_argument,
+            up_row_column_count_argument,
+            first_up_column_argument,
+            column_count_argument,
+        ] = &mut counts;
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut gate_rows_pointer).cast(),
+                ptr::from_mut(gate_row_column_count_argument).cast(),
+                ptr::from_mut(first_gate_column_argument).cast(),
+                (&raw mut up_rows_pointer).cast(),
+                ptr::from_mut(up_row_column_count_argument).cast(),
+                ptr::from_mut(first_up_column_argument).cast(),
+                ptr::from_mut(column_count_argument).cast(),
+                (&raw mut output_rows_pointer).cast(),
+            ],
+        )
     }
 
     pub(crate) fn launch_write_kv_cells(

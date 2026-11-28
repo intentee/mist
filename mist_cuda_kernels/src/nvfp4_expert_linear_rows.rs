@@ -63,6 +63,7 @@ impl Nvfp4ExpertLinearRows {
                     packed_rows,
                     block_scale_rows,
                     global_scales,
+                    columns_per_global_scale,
                 },
             routing,
             expert_tiles,
@@ -80,6 +81,7 @@ impl Nvfp4ExpertLinearRows {
             .validate()
             .and_then(|()| fixed_shape.ensure_projection_grid(CudaKernel::Nvfp4ExpertLinearRows))
             .and_then(|()| self.row_tiled_row_bytes())
+            .and_then(|row_bytes| self.ensure_whole_tile_global_scales().map(|()| row_bytes))
             .and_then(
                 |Nvfp4RowBytes {
                      packed_byte_count,
@@ -114,7 +116,10 @@ impl Nvfp4ExpertLinearRows {
                             argument: KernelBufferArgument::Nvfp4ExpertLinearRowsGlobalScales,
                             allocation: global_scales,
                             required_byte_count: checked_region_byte_count(
-                                &[routing.expert_count.get()],
+                                &[
+                                    routing.expert_count.get(),
+                                    output_column_count.get() / columns_per_global_scale,
+                                ],
                                 size_of::<f32>(),
                             ),
                         },
@@ -140,6 +145,38 @@ impl Nvfp4ExpertLinearRows {
                     .try_for_each(BufferRequirement::ensure_satisfied)
                 },
             )
+    }
+
+    fn ensure_whole_tile_global_scales(&self) -> Result<(), CudaKernelsError> {
+        let &Self {
+            weights:
+                Nvfp4ExpertWeights {
+                    columns_per_global_scale,
+                    ..
+                },
+            output_column_count,
+            ..
+        } = self;
+        let [
+            columns_per_global_scale,
+            output_column_count,
+            tile_column_count,
+        ] = [
+            columns_per_global_scale.get(),
+            output_column_count.get(),
+            PROJECTION_TILE.columns(),
+        ];
+
+        (output_column_count.is_multiple_of(columns_per_global_scale)
+            && columns_per_global_scale.is_multiple_of(tile_column_count))
+        .then_some(())
+        .ok_or(
+            CudaKernelsError::Nvfp4ExpertGlobalScaleColumnsNotWholeTiles {
+                columns_per_global_scale,
+                output_column_count,
+                tile_column_count,
+            },
+        )
     }
 
     fn row_tiled_row_bytes(&self) -> Result<Nvfp4RowBytes, CudaKernelsError> {

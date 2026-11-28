@@ -13,7 +13,6 @@ pub struct CudaMixtureOfExpertsRegions {
     pub routed_and_shared_expert_count: NonZeroU32,
     pub routed_and_shared_experts_per_token: NonZeroU32,
     pub expert_gate_or_up_shape: ProjectionShape,
-    pub expert_gate_projections: CudaNvfp4ExpertWeightRegions,
-    pub expert_up_projections: CudaNvfp4ExpertWeightRegions,
+    pub expert_gate_and_up_projections: CudaNvfp4ExpertWeightRegions,
     pub expert_down_projections: CudaNvfp4ExpertWeightRegions,
 }

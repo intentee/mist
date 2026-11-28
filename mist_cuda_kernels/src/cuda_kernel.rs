@@ -42,7 +42,7 @@ pub enum CudaKernel {
     SplitOutputLinearRowTiles,
     SplitOutputLinearRows,
     SigmoidGateElements,
-    SwigluElements,
+    SwigluRows,
     WriteKvCells,
 }
 
@@ -84,7 +84,7 @@ impl CudaKernel {
             Self::SplitOutputLinearRowTiles,
             Self::SplitOutputLinearRows,
             Self::SigmoidGateElements,
-            Self::SwigluElements,
+            Self::SwigluRows,
             Self::WriteKvCells,
         ]
     }
@@ -133,7 +133,7 @@ impl CudaKernel {
             Self::RmsNormRows => kernel_cubin!("rms_norm_rows"),
             Self::RotateHeads => kernel_cubin!("rotate_heads"),
             Self::SigmoidGateElements => kernel_cubin!("sigmoid_gate_elements"),
-            Self::SwigluElements => kernel_cubin!("swiglu_elements"),
+            Self::SwigluRows => kernel_cubin!("swiglu_rows"),
             Self::WriteKvCells => kernel_cubin!("write_kv_cells"),
         }
     }
@@ -175,7 +175,7 @@ impl CudaKernel {
             Self::RmsNormRows => c"rms_norm_rows",
             Self::RotateHeads => c"rotate_heads",
             Self::SigmoidGateElements => c"sigmoid_gate_elements",
-            Self::SwigluElements => c"swiglu_elements",
+            Self::SwigluRows => c"swiglu_rows",
             Self::WriteKvCells => c"write_kv_cells",
         }
     }
@@ -217,7 +217,7 @@ impl CudaKernel {
             Self::SplitOutputLinearRowTiles => 31,
             Self::SplitOutputLinearRows => 32,
             Self::SigmoidGateElements => 33,
-            Self::SwigluElements => 34,
+            Self::SwigluRows => 34,
             Self::WriteKvCells => 35,
         }
     }

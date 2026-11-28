@@ -120,6 +120,7 @@ impl MemoryLayoutBuilder {
                 routed_and_shared_expert_count: 0,
                 routed_and_shared_experts_per_token: 0,
                 expert_intermediate_width: 0,
+                expert_gate_and_up_width: 0,
             },
             bytes_per_kv_page: 0,
             bytes_per_state_slot: 0,
@@ -1018,12 +1019,18 @@ impl MemoryLayoutBuilder {
             CudaMemoryLayoutError::WidthOverflow,
         );
 
+        let expert_gate_and_up_width = self.fixed_cursor.checked_nonzero(
+            expert_intermediate_width.checked_add(expert_intermediate_width.get()),
+            CudaMemoryLayoutError::WidthOverflow,
+        );
+
         self.widest_mixture_of_experts =
             self.widest_mixture_of_experts
                 .widest(MixtureOfExpertsWidths {
                     routed_and_shared_expert_count: routed_and_shared_expert_count.get(),
                     routed_and_shared_experts_per_token: routed_and_shared_experts_per_token.get(),
                     expert_intermediate_width: expert_intermediate_width.get(),
+                    expert_gate_and_up_width: expert_gate_and_up_width.get(),
                 });
 
         CudaMixtureOfExpertsRegions {
@@ -1046,21 +1053,17 @@ impl MemoryLayoutBuilder {
             routed_and_shared_expert_count,
             routed_and_shared_experts_per_token,
             expert_gate_or_up_shape: *expert_gate_or_up_shape,
-            expert_gate_projections: self.nvfp4_expert_weight_regions(
+            expert_gate_and_up_projections: self.nvfp4_expert_weight_regions(
                 &routed_and_shared_experts,
-                |Nvfp4SwigluExpert { gate, .. }| gate,
+                |Nvfp4SwigluExpert { gate, up, .. }| vec![gate, up],
                 expert_intermediate_width,
-                hidden_width,
-            ),
-            expert_up_projections: self.nvfp4_expert_weight_regions(
-                &routed_and_shared_experts,
-                |Nvfp4SwigluExpert { up, .. }| up,
-                expert_intermediate_width,
+                expert_gate_and_up_width,
                 hidden_width,
             ),
             expert_down_projections: self.nvfp4_expert_weight_regions(
                 &routed_and_shared_experts,
-                |Nvfp4SwigluExpert { down, .. }| down,
+                |Nvfp4SwigluExpert { down, .. }| vec![down],
+                hidden_width,
                 hidden_width,
                 expert_intermediate_width,
             ),
@@ -1076,6 +1079,7 @@ impl MemoryLayoutBuilder {
             routed_and_shared_expert_count,
             routed_and_shared_experts_per_token,
             expert_intermediate_width,
+            expert_gate_and_up_width,
         } = self.widest_mixture_of_experts;
         let routes_experts = routed_and_shared_experts_per_token != 0;
         let routed_tokens = if routes_experts { tokens } else { 0 };
@@ -1107,8 +1111,8 @@ impl MemoryLayoutBuilder {
             tile_row_counts: self.u32_elements(max_tile_count),
             tile_count: self.u32_elements(u32::from(routes_experts)),
             expert_inputs: self.bf16_activations(assignments, hidden_width),
-            expert_gate_outputs: self.bf16_activations(assignments, expert_intermediate_width),
-            expert_up_outputs: self.bf16_activations(assignments, expert_intermediate_width),
+            expert_gate_and_up_outputs: self
+                .bf16_activations(assignments, expert_gate_and_up_width),
             expert_swiglu_outputs: self.bf16_activations(assignments, expert_intermediate_width),
             expert_outputs: self.bf16_activations(assignments, hidden_width),
         }
@@ -1143,8 +1147,9 @@ impl MemoryLayoutBuilder {
     fn nvfp4_expert_weight_regions(
         &mut self,
         experts: &[Nvfp4SwigluExpert],
-        projection_of_expert: fn(&Nvfp4SwigluExpert) -> &Nvfp4ProjectionWeights,
-        output_width: NonZeroU32,
+        projections_of_expert: fn(&Nvfp4SwigluExpert) -> Vec<&Nvfp4ProjectionWeights>,
+        columns_per_global_scale: NonZeroU32,
+        output_column_count: NonZeroU32,
         input_width: NonZeroU32,
     ) -> CudaNvfp4ExpertWeightRegions {
         let Nvfp4RowBytes {
@@ -1164,15 +1169,17 @@ impl MemoryLayoutBuilder {
         });
         let rows = vec![RowRange {
             first_row: 0,
-            row_count: output_width.get(),
+            row_count: columns_per_global_scale.get(),
         }];
+        let projections: Vec<&Nvfp4ProjectionWeights> =
+            experts.iter().flat_map(projections_of_expert).collect();
 
         CudaNvfp4ExpertWeightRegions {
             packed_rows: self.concatenated_tensor_rows(
-                experts
+                projections
                     .iter()
-                    .map(|expert| TensorRowRanges {
-                        tensor_name: projection_of_expert(expert).packed_tensor_name(),
+                    .map(|projection| TensorRowRanges {
+                        tensor_name: projection.packed_tensor_name(),
                         row_ranges: rows.clone(),
                     })
                     .collect(),
@@ -1180,10 +1187,10 @@ impl MemoryLayoutBuilder {
                 DeviceWeightFormat::StoredBytes,
             ),
             block_scale_rows: self.concatenated_tensor_rows(
-                experts
+                projections
                     .iter()
-                    .map(|expert| TensorRowRanges {
-                        tensor_name: projection_of_expert(expert).block_scale_tensor_name(),
+                    .map(|projection| TensorRowRanges {
+                        tensor_name: projection.block_scale_tensor_name(),
                         row_ranges: rows.clone(),
                     })
                     .collect(),
@@ -1191,10 +1198,10 @@ impl MemoryLayoutBuilder {
                 DeviceWeightFormat::StoredBytes,
             ),
             global_scales: self.concatenated_tensor_rows(
-                experts
+                projections
                     .iter()
-                    .map(|expert| TensorRowRanges {
-                        tensor_name: projection_of_expert(expert).global_scale_tensor_name(),
+                    .map(|projection| TensorRowRanges {
+                        tensor_name: projection.global_scale_tensor_name(),
                         row_ranges: vec![RowRange {
                             first_row: 0,
                             row_count: 1,
@@ -1204,6 +1211,8 @@ impl MemoryLayoutBuilder {
                 NonZeroU32::MIN,
                 DeviceWeightFormat::F32,
             ),
+            output_column_count,
+            columns_per_global_scale,
         }
     }
 

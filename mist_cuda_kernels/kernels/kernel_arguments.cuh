@@ -51,6 +51,10 @@ struct ColumnCount {
     std::uint32_t value;
 };
 
+struct ColumnsPerGlobalScale {
+    std::uint32_t value;
+};
+
 struct ConvolutionKernelSize {
     std::uint32_t value;
 };
@@ -110,6 +114,10 @@ struct ExpertsPerToken {
     std::uint32_t value;
 };
 
+struct FirstGateColumn {
+    std::uint32_t value;
+};
+
 struct FirstInputColumn {
     std::uint32_t value;
 };
@@ -118,7 +126,15 @@ struct FirstRouterLogitColumn {
     std::uint32_t value;
 };
 
+struct FirstUpColumn {
+    std::uint32_t value;
+};
+
 struct FirstValueColumn {
+    std::uint32_t value;
+};
+
+struct GateRowColumnCount {
     std::uint32_t value;
 };
 
@@ -299,6 +315,10 @@ struct TokenPositions {
 };
 
 struct TokensPerPage {
+    std::uint32_t value;
+};
+
+struct UpRowColumnCount {
     std::uint32_t value;
 };
 

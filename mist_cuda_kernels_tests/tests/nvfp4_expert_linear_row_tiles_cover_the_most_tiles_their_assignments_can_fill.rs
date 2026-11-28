@@ -25,6 +25,7 @@ fn nvfp4_expert_linear_row_tiles_cover_the_most_tiles_their_assignments_can_fill
             &kernels,
             NonZeroU32::new(256).unwrap(),
             NonZeroU32::new(160).unwrap(),
+            NonZeroU32::new(160).unwrap(),
         )
         .unwrap();
 

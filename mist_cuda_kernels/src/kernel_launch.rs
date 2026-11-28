@@ -34,7 +34,7 @@ use crate::route_tokens::RouteTokens;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
 use crate::split_output_linear_rows::SplitOutputLinearRows;
 use crate::state_slot_sequences::StateSlotSequences;
-use crate::swiglu_elements::SwigluElements;
+use crate::swiglu_rows::SwigluRows;
 use crate::write_kv_cells::WriteKvCells;
 
 #[derive(Clone, Copy, Debug)]
@@ -64,7 +64,7 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
     SplitOutputLinearRows(SplitOutputLinearRows<TCount>),
     RouteTokens(RouteTokens<TCount>),
     SigmoidGateElements(SigmoidGateElements<TCount>),
-    SwigluElements(SwigluElements<TCount>),
+    SwigluRows(SwigluRows<TCount>),
     WriteKvCells(WriteKvCells<TCount>),
 }
 
@@ -135,9 +135,7 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             Self::SigmoidGateElements(arguments) => {
                 KernelLaunch::SigmoidGateElements(arguments.resolve(counts))
             }
-            Self::SwigluElements(arguments) => {
-                KernelLaunch::SwigluElements(arguments.resolve(counts))
-            }
+            Self::SwigluRows(arguments) => KernelLaunch::SwigluRows(arguments.resolve(counts)),
             Self::WriteKvCells(arguments) => KernelLaunch::WriteKvCells(arguments.resolve(counts)),
         }
     }
@@ -146,13 +144,12 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
 impl KernelLaunch {
     pub(crate) fn fixed_launch_shape(&self) -> FixedLaunchShape {
         match self {
-            Self::SigmoidGateElements(_) | Self::SwigluElements(_) => {
-                FixedLaunchShape::elementwise()
-            }
             Self::DeriveDeltaRuleTokenGates(_) | Self::RouteTokens(_) => {
                 FixedLaunchShape::single_warp_blocks()
             }
-            Self::GroupExpertAssignments(_) => FixedLaunchShape::elementwise(),
+            Self::GroupExpertAssignments(_) | Self::SigmoidGateElements(_) => {
+                FixedLaunchShape::elementwise()
+            }
             Self::Nvfp4ExpertLinearRows(Nvfp4ExpertLinearRows {
                 output_column_count,
                 ..
@@ -170,6 +167,9 @@ impl KernelLaunch {
                 states: ConvolutionStates { channel_count, .. },
                 ..
             }) => FixedLaunchShape::channel_blocks(*channel_count),
+            Self::SwigluRows(SwigluRows { column_count, .. }) => {
+                FixedLaunchShape::channel_blocks(*column_count)
+            }
             Self::F32AffineRows(AffineRows { projection, .. }) => FixedLaunchShape::projection(
                 projection.output_column_count,
                 projection.row_tiling(F32_AFFINE_ROWS_KERNEL),
@@ -332,8 +332,8 @@ impl KernelLaunch {
             Self::SplitOutputLinearRows(arguments) => arguments.planned_launch(fixed_shape),
             Self::SigmoidGateElements(SigmoidGateElements { element_count, .. }) => fixed_shape
                 .planned_elementwise_launch(CudaKernel::SigmoidGateElements, *element_count),
-            Self::SwigluElements(SwigluElements { element_count, .. }) => {
-                fixed_shape.planned_elementwise_launch(CudaKernel::SwigluElements, *element_count)
+            Self::SwigluRows(SwigluRows { row_count, .. }) => {
+                fixed_shape.planned_launch(CudaKernel::SwigluRows, row_count.get())
             }
             Self::WriteKvCells(WriteKvCells { token_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::WriteKvCells, token_count.get())
@@ -377,7 +377,7 @@ impl KernelLaunch {
             Self::RotateHeads(arguments) => arguments.validate(),
             Self::SplitOutputLinearRows(arguments) => arguments.validate(fixed_shape),
             Self::SigmoidGateElements(arguments) => arguments.validate(),
-            Self::SwigluElements(arguments) => arguments.validate(),
+            Self::SwigluRows(arguments) => arguments.validate(fixed_shape),
             Self::WriteKvCells(arguments) => arguments.validate(),
         }
     }

@@ -56,6 +56,7 @@ impl ExpertAssignmentsCase {
         kernels: &CudaKernels,
         input_column_count: NonZeroU32,
         output_column_count: NonZeroU32,
+        columns_per_global_scale: NonZeroU32,
     ) -> Result<[Vec<f64>; 2], CudaKernelsTestsError> {
         let assignment_count = NonZeroU32::new(
             u32::try_from(self.token_experts.len())
@@ -71,14 +72,26 @@ impl ExpertAssignmentsCase {
         let grouped_inputs: Vec<f32> = (0..self.token_experts.len().saturating_mul(input_columns))
             .map(|_| generator.next_uniform_f32_between_minus_one_and_one())
             .collect();
-        let experts: Vec<Nvfp4Rows> = (0..self.routing.expert_count.get())
+        let global_scale_columns = usize::try_from(columns_per_global_scale.get())
+            .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
+        let experts: Vec<Vec<Nvfp4Rows>> = (0..self.routing.expert_count.get())
             .map(|expert| {
-                Nvfp4Rows::seeded(
-                    u64::from(expert).saturating_add(61),
-                    output_columns,
-                    input_columns,
-                    2.5 + f32::from(u16::try_from(expert).unwrap_or(0)),
-                )
+                (0..output_column_count.get() / columns_per_global_scale)
+                    .map(|projection| {
+                        Nvfp4Rows::seeded(
+                            u64::from(expert)
+                                .saturating_mul(8)
+                                .saturating_add(u64::from(projection))
+                                .saturating_add(61),
+                            global_scale_columns,
+                            input_columns,
+                            0.25_f32.mul_add(
+                                f32::from(u16::try_from(projection).unwrap_or(0)),
+                                2.5 + f32::from(u16::try_from(expert).unwrap_or(0)),
+                            ),
+                        )
+                    })
+                    .collect()
             })
             .collect();
         let grouped = self.kernel_grouped_assignments(case_device_memory, kernels)?;
@@ -87,12 +100,14 @@ impl ExpertAssignmentsCase {
         let packed_rows = case_device_memory.uploaded(
             &experts
                 .iter()
+                .flatten()
                 .flat_map(|Nvfp4Rows { packed_rows, .. }| packed_rows.clone())
                 .collect::<Vec<u8>>(),
         )?;
         let block_scale_rows = case_device_memory.uploaded(
             &experts
                 .iter()
+                .flatten()
                 .flat_map(
                     |Nvfp4Rows {
                          block_scale_rows, ..
@@ -103,6 +118,7 @@ impl ExpertAssignmentsCase {
         let global_scales = case_device_memory.uploaded(
             &experts
                 .iter()
+                .flatten()
                 .flat_map(|Nvfp4Rows { global_scale, .. }| global_scale.to_le_bytes())
                 .collect::<Vec<u8>>(),
         )?;
@@ -120,6 +136,7 @@ impl ExpertAssignmentsCase {
                     packed_rows: *packed_rows,
                     block_scale_rows: *block_scale_rows,
                     global_scales: *global_scales,
+                    columns_per_global_scale,
                 },
                 routing: self.routing,
                 expert_tiles: grouped.expert_tiles(),
@@ -136,8 +153,11 @@ impl ExpertAssignmentsCase {
             kernels,
             &grouped_inputs,
             experts,
-            input_column_count,
-            output_column_count,
+            [
+                input_column_count,
+                output_column_count,
+                columns_per_global_scale,
+            ],
         )?;
 
         Ok([kernel_rows, expected_rows])
@@ -214,20 +234,25 @@ impl ExpertAssignmentsCase {
         case_device_memory: KernelCaseDeviceMemory<'_>,
         kernels: &CudaKernels,
         grouped_inputs: &[f32],
-        experts: Vec<Nvfp4Rows>,
-        input_column_count: NonZeroU32,
-        output_column_count: NonZeroU32,
+        experts: Vec<Vec<Nvfp4Rows>>,
+        [
+            input_column_count,
+            output_column_count,
+            columns_per_global_scale,
+        ]: [NonZeroU32; 3],
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         let [input_columns, output_columns] =
             [input_column_count, output_column_count].map(|count| usize::try_from(count.get()));
         let input_columns = input_columns.map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
         let output_columns =
             output_columns.map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
+        let global_scale_columns = usize::try_from(columns_per_global_scale.get())
+            .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
         let grouped_experts = self.reference_grouped_experts();
         let mut expected_rows =
             vec![f64::NAN; self.token_experts.len().saturating_mul(output_columns)];
 
-        for (expert, weight) in (0_u32..).zip(experts) {
+        for (expert, projections) in (0_u32..).zip(experts) {
             let rows: Vec<usize> = grouped_experts
                 .iter()
                 .enumerate()
@@ -236,30 +261,39 @@ impl ExpertAssignmentsCase {
                 .collect();
 
             if let Some(row_count) = u32::try_from(rows.len()).ok().and_then(NonZeroU32::new) {
-                let expert_rows = Nvfp4LinearRowsCase {
-                    input_rows: rows
-                        .iter()
-                        .flat_map(|&row| {
-                            grouped_inputs
-                                .iter()
-                                .skip(row.saturating_mul(input_columns))
-                                .take(input_columns)
-                                .copied()
-                        })
-                        .collect(),
-                    weight,
-                    row_count,
-                    input_column_count,
-                    output_column_count,
-                }
-                .nvfp4_output_rows(case_device_memory, kernels)?;
+                for (projection, weight) in projections.into_iter().enumerate() {
+                    let projection_rows = Nvfp4LinearRowsCase {
+                        input_rows: rows
+                            .iter()
+                            .flat_map(|&row| {
+                                grouped_inputs
+                                    .iter()
+                                    .skip(row.saturating_mul(input_columns))
+                                    .take(input_columns)
+                                    .copied()
+                            })
+                            .collect(),
+                        weight,
+                        row_count,
+                        input_column_count,
+                        output_column_count: columns_per_global_scale,
+                    }
+                    .nvfp4_output_rows(case_device_memory, kernels)?;
 
-                for (&row, values) in rows.iter().zip(expert_rows.chunks(output_columns)) {
-                    expected_rows
-                        .iter_mut()
-                        .skip(row.saturating_mul(output_columns))
-                        .zip(values)
-                        .for_each(|(expected, &value)| *expected = value);
+                    for (&row, values) in rows
+                        .iter()
+                        .zip(projection_rows.chunks(global_scale_columns))
+                    {
+                        expected_rows
+                            .iter_mut()
+                            .skip(
+                                row.saturating_mul(output_columns).saturating_add(
+                                    projection.saturating_mul(global_scale_columns),
+                                ),
+                            )
+                            .zip(values)
+                            .for_each(|(expected, &value)| *expected = value);
+                    }
                 }
             }
         }

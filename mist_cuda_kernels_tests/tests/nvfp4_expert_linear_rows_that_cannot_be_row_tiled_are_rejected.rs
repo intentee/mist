@@ -27,6 +27,7 @@ fn nvfp4_expert_linear_rows_that_cannot_be_row_tiled_are_rejected() {
             &kernels,
             NonZeroU32::new(48).unwrap(),
             NonZeroU32::new(8).unwrap(),
+            NonZeroU32::new(8).unwrap(),
         ),
         Err(CudaKernelsTestsError::KernelNotRun(
             CudaKernelsError::Nvfp4ExpertLinearRowsNotRowTiled {
