@@ -16,10 +16,10 @@ use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
 pub struct CombineExpertOutputsCase {
     pub assignments: ExpertAssignmentsCase,
     pub column_count: NonZeroU32,
-    pub token_expert_weights: Vec<f32>,
+    pub token_expert_routing_weights: Vec<f32>,
     pub expert_outputs: Vec<f32>,
-    pub shared_expert_rows: Vec<f32>,
-    pub shared_expert_gates: Vec<f32>,
+    pub shared_expert_output_rows: Vec<f32>,
+    pub shared_expert_gate_logits: Vec<f32>,
 }
 
 impl CombineExpertOutputsCase {
@@ -43,10 +43,13 @@ impl CombineExpertOutputsCase {
         };
 
         Ok(Self {
-            token_expert_weights: values(assignment_count).into_iter().map(f32::abs).collect(),
+            token_expert_routing_weights: values(assignment_count)
+                .into_iter()
+                .map(f32::abs)
+                .collect(),
             expert_outputs: values(assignment_count.saturating_mul(columns)),
-            shared_expert_rows: values(tokens.saturating_mul(columns)),
-            shared_expert_gates: values(tokens),
+            shared_expert_output_rows: values(tokens.saturating_mul(columns)),
+            shared_expert_gate_logits: values(tokens),
             assignments,
             column_count,
         })
@@ -60,35 +63,35 @@ impl CombineExpertOutputsCase {
         case_device_memory: KernelCaseDeviceMemory<'_>,
         kernels: &CudaKernels,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
-        let token_expert_weights =
-            case_device_memory.uploaded(&F32Dtype.encode_from_f32(&self.token_expert_weights))?;
-        let assignment_rows = case_device_memory.uploaded(
+        let token_expert_routing_weights = case_device_memory
+            .uploaded(&F32Dtype.encode_from_f32(&self.token_expert_routing_weights))?;
+        let assignment_grouped_row_indices = case_device_memory.uploaded(
             &self
                 .assignments
-                .reference_assignment_rows()
+                .reference_assignment_grouped_row_indices()
                 .iter()
                 .flat_map(|row| row.to_le_bytes())
                 .collect::<Vec<u8>>(),
         )?;
         let expert_output_rows =
             case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.expert_outputs))?;
-        let shared_expert_rows =
-            case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.shared_expert_rows))?;
-        let shared_expert_gates =
-            case_device_memory.uploaded(&F32Dtype.encode_from_f32(&self.shared_expert_gates))?;
+        let shared_expert_output_rows = case_device_memory
+            .uploaded(&Bf16Dtype.encode_from_f32(&self.shared_expert_output_rows))?;
+        let shared_expert_gate_logits = case_device_memory
+            .uploaded(&F32Dtype.encode_from_f32(&self.shared_expert_gate_logits))?;
         let output_rows = case_device_memory.allocated(
-            self.shared_expert_rows
+            self.shared_expert_output_rows
                 .len()
                 .saturating_mul(size_of::<u16>()),
         )?;
 
         kernels
             .combine_expert_outputs(CombineExpertOutputs {
-                token_expert_weights: *token_expert_weights,
-                assignment_rows: *assignment_rows,
+                token_expert_routing_weights: *token_expert_routing_weights,
+                assignment_grouped_row_indices: *assignment_grouped_row_indices,
                 expert_output_rows: *expert_output_rows,
-                shared_expert_rows: *shared_expert_rows,
-                shared_expert_gates: *shared_expert_gates,
+                shared_expert_output_rows: *shared_expert_output_rows,
+                shared_expert_gate_logits: *shared_expert_gate_logits,
                 experts_per_token: self.assignments.routing.experts_per_token,
                 column_count: self.column_count,
                 token_count: self.assignments.token_count,
@@ -110,20 +113,21 @@ impl CombineExpertOutputsCase {
         let expert_outputs = Bf16Dtype
             .decode_to_f64(&Bf16Dtype.encode_from_f32(&self.expert_outputs))
             .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotDtypeMultiple)?;
-        let shared_expert_rows = Bf16Dtype
-            .decode_to_f64(&Bf16Dtype.encode_from_f32(&self.shared_expert_rows))
+        let shared_expert_output_rows = Bf16Dtype
+            .decode_to_f64(&Bf16Dtype.encode_from_f32(&self.shared_expert_output_rows))
             .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotDtypeMultiple)?;
-        let assignment_rows = self.assignments.reference_assignment_rows();
+        let assignment_grouped_row_indices =
+            self.assignments.reference_assignment_grouped_row_indices();
         let terms_of = |token: usize, column: usize| -> Vec<f64> {
             let shared_term = |shared_weight: f64| {
                 shared_weight
-                    * shared_expert_rows
+                    * shared_expert_output_rows
                         .get(token.saturating_mul(columns).saturating_add(column))
                         .copied()
                         .unwrap_or(f64::NAN)
             };
             let shared_weight = sigmoid(f64::from(
-                self.shared_expert_gates
+                self.shared_expert_gate_logits
                     .get(token)
                     .copied()
                     .unwrap_or(f32::NAN),
@@ -132,13 +136,13 @@ impl CombineExpertOutputsCase {
             (0..experts_per_token)
                 .map(|rank| {
                     let assignment = token.saturating_mul(experts_per_token).saturating_add(rank);
-                    let row = assignment_rows
+                    let row = assignment_grouped_row_indices
                         .get(assignment)
                         .and_then(|&row| usize::try_from(row).ok())
                         .unwrap_or(usize::MAX);
 
                     f64::from(
-                        self.token_expert_weights
+                        self.token_expert_routing_weights
                             .get(assignment)
                             .copied()
                             .unwrap_or(f32::NAN),
@@ -150,7 +154,7 @@ impl CombineExpertOutputsCase {
                 .chain([shared_term(shared_weight)])
                 .collect()
         };
-        let element_terms: Vec<Vec<f64>> = (0..self.shared_expert_rows.len())
+        let element_terms: Vec<Vec<f64>> = (0..self.shared_expert_output_rows.len())
             .map(|element| {
                 terms_of(
                     element.checked_div(columns).unwrap_or(usize::MAX),

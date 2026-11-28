@@ -10,11 +10,11 @@ use crate::kernel_buffer_argument::KernelBufferArgument;
 
 #[derive(Clone, Copy, Debug)]
 pub struct CombineExpertOutputs<TCount = NonZeroU32> {
-    pub token_expert_weights: CudaDeviceRegion,
-    pub assignment_rows: CudaDeviceRegion,
+    pub token_expert_routing_weights: CudaDeviceRegion,
+    pub assignment_grouped_row_indices: CudaDeviceRegion,
     pub expert_output_rows: CudaDeviceRegion,
-    pub shared_expert_rows: CudaDeviceRegion,
-    pub shared_expert_gates: CudaDeviceRegion,
+    pub shared_expert_output_rows: CudaDeviceRegion,
+    pub shared_expert_gate_logits: CudaDeviceRegion,
     pub experts_per_token: NonZeroU32,
     pub column_count: NonZeroU32,
     pub token_count: TCount,
@@ -25,11 +25,11 @@ impl<TCount: CountExpression> CombineExpertOutputs<TCount> {
     #[must_use]
     pub fn resolve(self, counts: TCount::Counts) -> CombineExpertOutputs {
         let Self {
-            token_expert_weights,
-            assignment_rows,
+            token_expert_routing_weights,
+            assignment_grouped_row_indices,
             expert_output_rows,
-            shared_expert_rows,
-            shared_expert_gates,
+            shared_expert_output_rows,
+            shared_expert_gate_logits,
             experts_per_token,
             column_count,
             token_count,
@@ -37,11 +37,11 @@ impl<TCount: CountExpression> CombineExpertOutputs<TCount> {
         } = self;
 
         CombineExpertOutputs {
-            token_expert_weights,
-            assignment_rows,
+            token_expert_routing_weights,
+            assignment_grouped_row_indices,
             expert_output_rows,
-            shared_expert_rows,
-            shared_expert_gates,
+            shared_expert_output_rows,
+            shared_expert_gate_logits,
             experts_per_token,
             column_count,
             token_count: token_count.resolve(counts),
@@ -53,11 +53,11 @@ impl<TCount: CountExpression> CombineExpertOutputs<TCount> {
 impl CombineExpertOutputs {
     pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
         let &Self {
-            token_expert_weights,
-            assignment_rows,
+            token_expert_routing_weights,
+            assignment_grouped_row_indices,
             expert_output_rows,
-            shared_expert_rows,
-            shared_expert_gates,
+            shared_expert_output_rows,
+            shared_expert_gate_logits,
             experts_per_token,
             column_count,
             token_count,
@@ -71,16 +71,16 @@ impl CombineExpertOutputs {
 
         [
             BufferRequirement {
-                argument: KernelBufferArgument::CombineExpertOutputsTokenExpertWeights,
-                allocation: token_expert_weights,
+                argument: KernelBufferArgument::CombineExpertOutputsTokenExpertRoutingWeights,
+                allocation: token_expert_routing_weights,
                 required_byte_count: checked_region_byte_count(
                     &[token_count, experts_per_token],
                     size_of::<f32>(),
                 ),
             },
             BufferRequirement {
-                argument: KernelBufferArgument::CombineExpertOutputsAssignmentRows,
-                allocation: assignment_rows,
+                argument: KernelBufferArgument::CombineExpertOutputsAssignmentGroupedRowIndices,
+                allocation: assignment_grouped_row_indices,
                 required_byte_count: checked_region_byte_count(
                     &[token_count, experts_per_token],
                     size_of::<u32>(),
@@ -95,16 +95,16 @@ impl CombineExpertOutputs {
                 ),
             },
             BufferRequirement {
-                argument: KernelBufferArgument::CombineExpertOutputsSharedExpertRows,
-                allocation: shared_expert_rows,
+                argument: KernelBufferArgument::CombineExpertOutputsSharedExpertOutputRows,
+                allocation: shared_expert_output_rows,
                 required_byte_count: checked_region_byte_count(
                     &[token_count, column_count],
                     size_of::<u16>(),
                 ),
             },
             BufferRequirement {
-                argument: KernelBufferArgument::CombineExpertOutputsSharedExpertGates,
-                allocation: shared_expert_gates,
+                argument: KernelBufferArgument::CombineExpertOutputsSharedExpertGateLogits,
+                allocation: shared_expert_gate_logits,
                 required_byte_count: checked_region_byte_count(&[token_count], size_of::<f32>()),
             },
             BufferRequirement {

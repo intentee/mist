@@ -46,6 +46,4 @@ pub mod rms_norm_rows_case;
 pub mod rotate_heads_case;
 pub mod rounding_error_bound;
 #[cfg(feature = "cuda")]
-pub mod routed_logit;
-#[cfg(feature = "cuda")]
 pub mod routed_token;

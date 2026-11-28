@@ -2,8 +2,8 @@ use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::expert_tiles::ExpertTiles;
 
 pub struct GroupedExpertAssignments {
-    pub assignment_tokens: CudaDeviceAllocation,
-    pub assignment_rows: CudaDeviceAllocation,
+    pub grouped_row_token_indices: CudaDeviceAllocation,
+    pub assignment_grouped_row_indices: CudaDeviceAllocation,
     pub tile_experts: CudaDeviceAllocation,
     pub tile_first_rows: CudaDeviceAllocation,
     pub tile_row_counts: CudaDeviceAllocation,

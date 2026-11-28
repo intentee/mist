@@ -15,8 +15,8 @@ pub struct GroupExpertAssignments<TCount = NonZeroU32> {
     pub token_experts: CudaDeviceRegion,
     pub routing: ExpertRouting,
     pub token_count: TCount,
-    pub assignment_tokens: CudaDeviceRegion,
-    pub assignment_rows: CudaDeviceRegion,
+    pub grouped_row_token_indices: CudaDeviceRegion,
+    pub assignment_grouped_row_indices: CudaDeviceRegion,
     pub expert_tiles: ExpertTiles,
 }
 
@@ -27,8 +27,8 @@ impl<TCount: CountExpression> GroupExpertAssignments<TCount> {
             token_experts,
             routing,
             token_count,
-            assignment_tokens,
-            assignment_rows,
+            grouped_row_token_indices,
+            assignment_grouped_row_indices,
             expert_tiles,
         } = self;
 
@@ -36,8 +36,8 @@ impl<TCount: CountExpression> GroupExpertAssignments<TCount> {
             token_experts,
             routing,
             token_count: token_count.resolve(counts),
-            assignment_tokens,
-            assignment_rows,
+            grouped_row_token_indices,
+            assignment_grouped_row_indices,
             expert_tiles,
         }
     }
@@ -49,8 +49,8 @@ impl GroupExpertAssignments {
             token_experts,
             routing,
             token_count,
-            assignment_tokens,
-            assignment_rows,
+            grouped_row_token_indices,
+            assignment_grouped_row_indices,
             expert_tiles,
         } = self;
         let assignment_count = token_count.saturating_mul(routing.experts_per_token);
@@ -65,19 +65,20 @@ impl GroupExpertAssignments {
                     required_byte_count: assignment_byte_count,
                 },
                 BufferRequirement {
-                    argument: KernelBufferArgument::GroupExpertAssignmentsAssignmentTokens,
-                    allocation: assignment_tokens,
+                    argument: KernelBufferArgument::GroupExpertAssignmentsGroupedRowTokenIndices,
+                    allocation: grouped_row_token_indices,
                     required_byte_count: assignment_byte_count,
                 },
                 BufferRequirement {
-                    argument: KernelBufferArgument::GroupExpertAssignmentsAssignmentRows,
-                    allocation: assignment_rows,
+                    argument:
+                        KernelBufferArgument::GroupExpertAssignmentsAssignmentGroupedRowIndices,
+                    allocation: assignment_grouped_row_indices,
                     required_byte_count: assignment_byte_count,
                 },
             ]
             .into_iter()
             .chain(expert_tiles.requirements(
-                routing.tile_capacity(assignment_count),
+                routing.max_tile_count(assignment_count),
                 [
                     KernelBufferArgument::GroupExpertAssignmentsTileExperts,
                     KernelBufferArgument::GroupExpertAssignmentsTileFirstRows,

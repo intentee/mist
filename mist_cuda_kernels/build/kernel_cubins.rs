@@ -20,7 +20,8 @@ const PROJECTION_TILE_CHUNK_INPUT_COLUMNS: u32 = 128;
 const PROJECTION_TILE_VECTOR_LOAD_BYTES: u32 = 16;
 const DELTA_RULE_COLUMN_PART_ROWS: u32 = 16;
 const PROJECTION_ROWS_KERNEL_GROUP_ROWS: u32 = 4;
-const PROJECTION_ROWS_KERNEL_UNROLLED_CHUNKS: u32 = 4;
+const PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS: u32 = 4;
+const PROJECTION_ROWS_KERNEL_NVFP4_UNROLLED_CHUNKS: u32 = 8;
 const MAX_THREADS_PER_BLOCK: u32 = 1_024;
 const MAX_EXPERT_COUNT: u32 = 1_024;
 const MAX_EXPERTS_PER_TOKEN: u32 = 32;
@@ -190,8 +191,12 @@ impl KernelCubins {
                 value: i64::from(PROJECTION_ROWS_KERNEL_GROUP_ROWS),
             },
             MacroDefinition {
-                name: "MIST_PROJECTION_ROWS_KERNEL_UNROLLED_CHUNKS".to_owned(),
-                value: i64::from(PROJECTION_ROWS_KERNEL_UNROLLED_CHUNKS),
+                name: "MIST_PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS".to_owned(),
+                value: i64::from(PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS),
+            },
+            MacroDefinition {
+                name: "MIST_PROJECTION_ROWS_KERNEL_NVFP4_UNROLLED_CHUNKS".to_owned(),
+                value: i64::from(PROJECTION_ROWS_KERNEL_NVFP4_UNROLLED_CHUNKS),
             },
             MacroDefinition {
                 name: "MIST_PROJECTION_TILE_ROWS".to_owned(),

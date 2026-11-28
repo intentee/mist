@@ -11,12 +11,12 @@ struct ALogs {
 };
 
 template <typename Element>
-struct AssignmentRows {
+struct AssignmentGroupedRowIndices {
     Element* elements;
 };
 
 template <typename Element>
-struct AssignmentTokens {
+struct GroupedRowTokenIndices {
     Element* elements;
 };
 
@@ -218,12 +218,12 @@ struct SequenceTokenStarts {
 };
 
 template <typename Element>
-struct SharedExpertGates {
+struct SharedExpertGateLogits {
     Element* elements;
 };
 
 template <typename Element>
-struct SharedExpertRows {
+struct SharedExpertOutputRows {
     Element* elements;
 };
 
@@ -236,7 +236,7 @@ struct TokenCount {
 };
 
 template <typename Element>
-struct TokenExpertWeights {
+struct TokenExpertRoutingWeights {
     Element* elements;
 };
 

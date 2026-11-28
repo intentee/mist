@@ -26,7 +26,7 @@ fn nvfp4_experts_whose_input_is_not_whole_blocks_are_rejected() {
             ..
         }) = layers.first_mut()
     {
-        mixture_of_experts.expert_expansion.input_width = NonZeroU32::new(40).unwrap();
+        mixture_of_experts.expert_gate_and_up_shape.input_width = NonZeroU32::new(40).unwrap();
     }
 
     assert_eq!(

@@ -15,7 +15,7 @@ pub struct RouteTokens<TCount = NonZeroU32> {
     pub routing: ExpertRouting,
     pub token_count: TCount,
     pub token_experts: CudaDeviceRegion,
-    pub token_expert_weights: CudaDeviceRegion,
+    pub token_expert_routing_weights: CudaDeviceRegion,
 }
 
 impl<TCount: CountExpression> RouteTokens<TCount> {
@@ -26,7 +26,7 @@ impl<TCount: CountExpression> RouteTokens<TCount> {
             routing,
             token_count,
             token_experts,
-            token_expert_weights,
+            token_expert_routing_weights,
         } = self;
 
         RouteTokens {
@@ -34,7 +34,7 @@ impl<TCount: CountExpression> RouteTokens<TCount> {
             routing,
             token_count: token_count.resolve(counts),
             token_experts,
-            token_expert_weights,
+            token_expert_routing_weights,
         }
     }
 }
@@ -50,7 +50,7 @@ impl RouteTokens {
                 },
             token_count,
             token_experts,
-            token_expert_weights,
+            token_expert_routing_weights,
         } = self;
         let [token_count, expert_count, experts_per_token] = [
             token_count.get(),
@@ -77,8 +77,8 @@ impl RouteTokens {
                     ),
                 },
                 BufferRequirement {
-                    argument: KernelBufferArgument::RouteTokensTokenExpertWeights,
-                    allocation: token_expert_weights,
+                    argument: KernelBufferArgument::RouteTokensTokenExpertRoutingWeights,
+                    allocation: token_expert_routing_weights,
                     required_byte_count: checked_region_byte_count(
                         &[token_count, experts_per_token],
                         size_of::<f32>(),

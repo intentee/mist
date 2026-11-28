@@ -255,16 +255,16 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 row_count: ROUND_TOKENS,
                 input_column_count: hidden_width,
                 output_column_count: NonZeroU32::MIN,
-                output_rows: workspace.shared_expert_gates,
+                output_rows: workspace.shared_expert_gate_logits,
             }))
         })
         .and_then(|()| {
             self.push_launch(KernelLaunch::CombineExpertOutputs(CombineExpertOutputs {
-                token_expert_weights: workspace.token_expert_weights,
-                assignment_rows: workspace.assignment_rows,
+                token_expert_routing_weights: workspace.token_expert_routing_weights,
+                assignment_grouped_row_indices: workspace.assignment_grouped_row_indices,
                 expert_output_rows: workspace.expert_outputs,
-                shared_expert_rows: workspace.shared_expert_outputs,
-                shared_expert_gates: workspace.shared_expert_gates,
+                shared_expert_output_rows: workspace.shared_expert_outputs,
+                shared_expert_gate_logits: workspace.shared_expert_gate_logits,
                 experts_per_token: *experts_per_token,
                 column_count: hidden_width,
                 token_count: ROUND_TOKENS,
@@ -975,14 +975,14 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         CudaMixtureOfExpertsRegions {
             expert_count,
             experts_per_token,
-            expert_expansion:
+            expert_gate_and_up_shape:
                 ProjectionShape {
                     output_width: expert_intermediate_width,
                     ..
                 },
-            expert_gates,
-            expert_ups,
-            expert_downs,
+            expert_gate_projections,
+            expert_up_projections,
+            expert_down_projections,
             ..
         }: &CudaMixtureOfExpertsRegions,
         hidden_width: NonZeroU32,
@@ -1021,34 +1021,34 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
         expert_projection(
             workspace.expert_inputs,
-            expert_gates,
+            expert_gate_projections,
             hidden_width,
             *expert_intermediate_width,
-            workspace.expert_gates,
+            workspace.expert_gate_outputs,
         )
         .and_then(|()| {
             expert_projection(
                 workspace.expert_inputs,
-                expert_ups,
+                expert_up_projections,
                 hidden_width,
                 *expert_intermediate_width,
-                workspace.expert_ups,
+                workspace.expert_up_outputs,
             )
         })
         .and_then(|()| {
             self.push_launch(KernelLaunch::SwigluElements(SwigluElements {
-                gate: workspace.expert_gates,
-                up: workspace.expert_ups,
+                gate: workspace.expert_gate_outputs,
+                up: workspace.expert_up_outputs,
                 element_count: ForwardPassCountExpression::TokensMultipliedBy(
                     experts_per_token.saturating_mul(*expert_intermediate_width),
                 ),
-                output: workspace.expert_activated,
+                output: workspace.expert_activations,
             }))
         })
         .and_then(|()| {
             expert_projection(
-                workspace.expert_activated,
-                expert_downs,
+                workspace.expert_activations,
+                expert_down_projections,
                 *expert_intermediate_width,
                 hidden_width,
                 workspace.expert_outputs,
@@ -1313,7 +1313,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 routing,
                 token_count: ROUND_TOKENS,
                 token_experts: workspace.token_experts,
-                token_expert_weights: workspace.token_expert_weights,
+                token_expert_routing_weights: workspace.token_expert_routing_weights,
             }))
         })
         .and_then(|()| {
@@ -1322,8 +1322,8 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     token_experts: workspace.token_experts,
                     routing,
                     token_count: ROUND_TOKENS,
-                    assignment_tokens: workspace.assignment_tokens,
-                    assignment_rows: workspace.assignment_rows,
+                    grouped_row_token_indices: workspace.grouped_row_token_indices,
+                    assignment_grouped_row_indices: workspace.assignment_grouped_row_indices,
                     expert_tiles: self.expert_tiles(),
                 },
             ))
@@ -1333,7 +1333,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 embedding_rows: normalized,
                 embedding_row_count: ROUND_TOKENS,
                 column_count: hidden_width,
-                token_ids: workspace.assignment_tokens,
+                token_ids: workspace.grouped_row_token_indices,
                 token_count: ForwardPassCountExpression::TokensMultipliedBy(*experts_per_token),
                 gathered_rows: workspace.expert_inputs,
             }))

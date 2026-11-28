@@ -564,11 +564,11 @@ impl CudaKernels {
     pub(crate) fn launch_combine_expert_outputs(
         &self,
         CombineExpertOutputs {
-            token_expert_weights,
-            assignment_rows,
+            token_expert_routing_weights,
+            assignment_grouped_row_indices,
             expert_output_rows,
-            shared_expert_rows,
-            shared_expert_gates,
+            shared_expert_output_rows,
+            shared_expert_gate_logits,
             experts_per_token,
             column_count,
             token_count,
@@ -576,11 +576,12 @@ impl CudaKernels {
         }: CombineExpertOutputs,
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
-        let mut token_expert_weights_pointer = token_expert_weights.device_pointer;
-        let mut assignment_rows_pointer = assignment_rows.device_pointer;
+        let mut token_expert_routing_weights_pointer = token_expert_routing_weights.device_pointer;
+        let mut assignment_grouped_row_indices_pointer =
+            assignment_grouped_row_indices.device_pointer;
         let mut expert_output_rows_pointer = expert_output_rows.device_pointer;
-        let mut shared_expert_rows_pointer = shared_expert_rows.device_pointer;
-        let mut shared_expert_gates_pointer = shared_expert_gates.device_pointer;
+        let mut shared_expert_output_rows_pointer = shared_expert_output_rows.device_pointer;
+        let mut shared_expert_gate_logits_pointer = shared_expert_gate_logits.device_pointer;
         let mut experts_per_token_argument = experts_per_token.get();
         let mut column_count_argument = column_count.get();
         let mut token_count_argument = token_count.get();
@@ -589,11 +590,11 @@ impl CudaKernels {
         self.launch(
             planned,
             &mut [
-                (&raw mut token_expert_weights_pointer).cast(),
-                (&raw mut assignment_rows_pointer).cast(),
+                (&raw mut token_expert_routing_weights_pointer).cast(),
+                (&raw mut assignment_grouped_row_indices_pointer).cast(),
                 (&raw mut expert_output_rows_pointer).cast(),
-                (&raw mut shared_expert_rows_pointer).cast(),
-                (&raw mut shared_expert_gates_pointer).cast(),
+                (&raw mut shared_expert_output_rows_pointer).cast(),
+                (&raw mut shared_expert_gate_logits_pointer).cast(),
                 (&raw mut experts_per_token_argument).cast(),
                 (&raw mut column_count_argument).cast(),
                 (&raw mut token_count_argument).cast(),
@@ -849,8 +850,8 @@ impl CudaKernels {
                     experts_per_token,
                 },
             token_count,
-            assignment_tokens,
-            assignment_rows,
+            grouped_row_token_indices,
+            assignment_grouped_row_indices,
             expert_tiles:
                 ExpertTiles {
                     experts: tile_experts,
@@ -865,8 +866,9 @@ impl CudaKernels {
         let mut token_count_argument = token_count.get();
         let mut experts_per_token_argument = experts_per_token.get();
         let mut expert_count_argument = expert_count.get();
-        let mut assignment_tokens_pointer = assignment_tokens.device_pointer;
-        let mut assignment_rows_pointer = assignment_rows.device_pointer;
+        let mut grouped_row_token_indices_pointer = grouped_row_token_indices.device_pointer;
+        let mut assignment_grouped_row_indices_pointer =
+            assignment_grouped_row_indices.device_pointer;
         let mut tile_experts_pointer = tile_experts.device_pointer;
         let mut tile_first_rows_pointer = tile_first_rows.device_pointer;
         let mut tile_row_counts_pointer = tile_row_counts.device_pointer;
@@ -879,8 +881,8 @@ impl CudaKernels {
                 (&raw mut token_count_argument).cast(),
                 (&raw mut experts_per_token_argument).cast(),
                 (&raw mut expert_count_argument).cast(),
-                (&raw mut assignment_tokens_pointer).cast(),
-                (&raw mut assignment_rows_pointer).cast(),
+                (&raw mut grouped_row_token_indices_pointer).cast(),
+                (&raw mut assignment_grouped_row_indices_pointer).cast(),
                 (&raw mut tile_experts_pointer).cast(),
                 (&raw mut tile_first_rows_pointer).cast(),
                 (&raw mut tile_row_counts_pointer).cast(),
@@ -1277,7 +1279,7 @@ impl CudaKernels {
                 },
             token_count,
             token_experts,
-            token_expert_weights,
+            token_expert_routing_weights,
         }: RouteTokens,
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
@@ -1286,7 +1288,7 @@ impl CudaKernels {
         let mut experts_per_token_argument = experts_per_token.get();
         let mut token_count_argument = token_count.get();
         let mut token_experts_pointer = token_experts.device_pointer;
-        let mut token_expert_weights_pointer = token_expert_weights.device_pointer;
+        let mut token_expert_routing_weights_pointer = token_expert_routing_weights.device_pointer;
 
         self.launch(
             planned,
@@ -1296,7 +1298,7 @@ impl CudaKernels {
                 (&raw mut experts_per_token_argument).cast(),
                 (&raw mut token_count_argument).cast(),
                 (&raw mut token_experts_pointer).cast(),
-                (&raw mut token_expert_weights_pointer).cast(),
+                (&raw mut token_expert_routing_weights_pointer).cast(),
             ],
         )
     }

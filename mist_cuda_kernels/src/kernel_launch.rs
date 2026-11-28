@@ -256,7 +256,7 @@ impl KernelLaunch {
                 assignment_count,
                 ..
             }) => fixed_shape.planned_expert_projection_launch(
-                routing.tile_capacity(*assignment_count),
+                routing.max_tile_count(*assignment_count),
                 *assignment_count,
             ),
             Self::RouteTokens(RouteTokens { token_count, .. }) => {

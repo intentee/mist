@@ -7,7 +7,7 @@ use mist_dtype::safetensors_dtype::SafetensorsDtype;
 use crate::constants::IMPLICIT_LEADING_BIT;
 use crate::constants::MANTISSA_BITS;
 use crate::constants::MANTISSA_MASK;
-use crate::constants::NAN_MAGNITUDE_BITS;
+use crate::constants::NAN_MAGNITUDE_CODE;
 use crate::constants::SIGN_BIT;
 use crate::constants::SIGNIFICAND_UNIT_AT_EXPONENT_ZERO;
 
@@ -16,8 +16,8 @@ pub struct F8E4m3Dtype;
 
 impl F8E4m3Dtype {
     fn decoded(byte: u8) -> f32 {
-        let magnitude_bits = byte & NAN_MAGNITUDE_BITS;
-        let magnitude = if magnitude_bits == NAN_MAGNITUDE_BITS {
+        let magnitude_bits = byte & NAN_MAGNITUDE_CODE;
+        let magnitude = if magnitude_bits == NAN_MAGNITUDE_CODE {
             f32::NAN
         } else {
             Self::finite_magnitude(magnitude_bits)
@@ -37,9 +37,9 @@ impl F8E4m3Dtype {
             0
         };
         let magnitude = value.abs();
-        let magnitude_bits = (0..NAN_MAGNITUDE_BITS)
+        let magnitude_bits = (0..NAN_MAGNITUDE_CODE)
             .find(|&magnitude_bits| Self::rounds_to(magnitude_bits, magnitude))
-            .unwrap_or(NAN_MAGNITUDE_BITS);
+            .unwrap_or(NAN_MAGNITUDE_CODE);
 
         sign_bit | magnitude_bits
     }

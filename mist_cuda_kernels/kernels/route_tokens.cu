@@ -20,19 +20,37 @@ __device__ bool ranks_before(const ExpertCandidate challenger, const ExpertCandi
                 || (challenger.logit == incumbent.logit && challenger.expert < incumbent.expert)));
 }
 
-__device__ ExpertCandidate best_unselected_expert(
+using LaneRouterLogits = float[mist::route_tokens_selected_slots_per_lane];
+
+__device__ void load_lane_router_logits(
     const float* const token_logits,
+    const mist::ExpertCount expert_count,
+    LaneRouterLogits& lane_logits)
+{
+    const std::uint32_t lane = threadIdx.x % mist::threads_per_warp;
+
+#pragma unroll
+    for (std::uint32_t slot = 0; slot < mist::route_tokens_selected_slots_per_lane; ++slot) {
+        const std::uint32_t expert = lane + (slot * mist::threads_per_warp);
+
+        lane_logits[slot] = expert < expert_count.value ? token_logits[expert] : 0.0F;
+    }
+}
+
+__device__ ExpertCandidate best_unselected_expert(
+    const LaneRouterLogits& lane_logits,
     const mist::ExpertCount expert_count,
     const std::uint32_t selected_slots)
 {
     const std::uint32_t lane = threadIdx.x % mist::threads_per_warp;
     ExpertCandidate best {mist::no_expert, 0.0F};
 
-    for (std::uint32_t slot = 0; lane + (slot * mist::threads_per_warp) < expert_count.value; ++slot) {
+#pragma unroll
+    for (std::uint32_t slot = 0; slot < mist::route_tokens_selected_slots_per_lane; ++slot) {
         const std::uint32_t expert = lane + (slot * mist::threads_per_warp);
 
-        if (((selected_slots >> slot) & 1U) == 0U) {
-            const ExpertCandidate candidate {expert, token_logits[expert]};
+        if (expert < expert_count.value && ((selected_slots >> slot) & 1U) == 0U) {
+            const ExpertCandidate candidate {expert, lane_logits[slot]};
 
             if (ranks_before(candidate, best)) {
                 best = candidate;
@@ -62,7 +80,7 @@ extern "C" __global__ void __launch_bounds__(mist::threads_per_warp) route_token
     const mist::ExpertsPerToken experts_per_token,
     const mist::TokenCount token_count,
     const mist::TokenExperts<std::uint32_t> token_experts,
-    const mist::TokenExpertWeights<float> token_expert_weights)
+    const mist::TokenExpertRoutingWeights<float> token_expert_routing_weights)
 {
     __shared__ ExpertCandidate selected[mist::max_experts_per_token];
     __shared__ ExpertCandidate ordered[mist::max_experts_per_token];
@@ -74,10 +92,14 @@ extern "C" __global__ void __launch_bounds__(mist::threads_per_warp) route_token
     }
 
     const float* const token_logits = router_logits.elements + (static_cast<std::uint64_t>(token) * expert_count.value);
+    LaneRouterLogits lane_logits;
+
+    load_lane_router_logits(token_logits, expert_count, lane_logits);
+
     std::uint32_t selected_slots = 0;
 
     for (std::uint32_t rank = 0; rank < experts_per_token.value; ++rank) {
-        const ExpertCandidate best = best_unselected_expert(token_logits, expert_count, selected_slots);
+        const ExpertCandidate best = best_unselected_expert(lane_logits, expert_count, selected_slots);
 
         if (lane == best.expert % mist::threads_per_warp) {
             selected_slots |= 1U << (best.expert / mist::threads_per_warp);
@@ -116,6 +138,6 @@ extern "C" __global__ void __launch_bounds__(mist::threads_per_warp) route_token
         const std::uint64_t output_index = (static_cast<std::uint64_t>(token) * experts_per_token.value) + lane;
 
         token_experts.elements[output_index] = ordered[lane].expert;
-        token_expert_weights.elements[output_index] = __fdiv_rn(ordered[lane].logit, exponential_sum);
+        token_expert_routing_weights.elements[output_index] = __fdiv_rn(ordered[lane].logit, exponential_sum);
     }
 }

@@ -129,7 +129,7 @@ impl Nvfp4ExpertLinearRows {
                     ]
                     .into_iter()
                     .chain(expert_tiles.requirements(
-                        routing.tile_capacity(assignment_count),
+                        routing.max_tile_count(assignment_count),
                         [
                             KernelBufferArgument::Nvfp4ExpertLinearRowsTileExperts,
                             KernelBufferArgument::Nvfp4ExpertLinearRowsTileFirstRows,

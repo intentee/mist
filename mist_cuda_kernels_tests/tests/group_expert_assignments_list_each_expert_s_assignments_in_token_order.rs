@@ -26,15 +26,15 @@ fn group_expert_assignments_list_each_expert_s_assignments_in_token_order() {
     assert_eq!(
         [
             case_device_memory
-                .downloaded_u32s(&grouped.assignment_tokens)
+                .downloaded_u32s(&grouped.grouped_row_token_indices)
                 .unwrap(),
             case_device_memory
-                .downloaded_u32s(&grouped.assignment_rows)
+                .downloaded_u32s(&grouped.assignment_grouped_row_indices)
                 .unwrap(),
         ],
         [
-            case.reference_assignment_tokens(),
-            case.reference_assignment_rows()
+            case.reference_grouped_row_token_indices(),
+            case.reference_assignment_grouped_row_indices()
         ]
     );
 }

@@ -14,6 +14,7 @@ pub mod l2_normalize;
 pub mod reference_attention_heads;
 pub mod reference_delta_rule_heads;
 pub mod reference_dimension;
+pub mod reference_expert_routing;
 pub mod reference_mixture_of_experts;
 pub mod reference_mlp;
 pub mod reference_tensor_bytes;

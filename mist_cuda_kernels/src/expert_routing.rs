@@ -13,7 +13,7 @@ pub struct ExpertRouting {
 }
 
 impl ExpertRouting {
-    pub(crate) const fn tile_capacity(self, assignment_count: NonZeroU32) -> c_uint {
+    pub(crate) const fn max_tile_count(self, assignment_count: NonZeroU32) -> c_uint {
         let assignment_count = assignment_count.get();
         let occupied_expert_count = if self.expert_count.get() < assignment_count {
             self.expert_count.get()

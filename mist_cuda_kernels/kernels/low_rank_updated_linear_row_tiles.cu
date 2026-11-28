@@ -22,10 +22,10 @@ extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads)
 {
     __shared__ __align__(16) mist::ProjectionTileStaging<
         __nv_bfloat16,
-        mist::DenseWeightRows<__nv_bfloat16>,
+        mist::UnpackedWeightRows<__nv_bfloat16>,
         mist::projection_tile_chunk_input_columns>
         base_staging;
-    __shared__ __align__(16) mist::ProjectionTileStaging<float, mist::DenseWeightRows<float>, mist::threads_per_warp>
+    __shared__ __align__(16) mist::ProjectionTileStaging<float, mist::UnpackedWeightRows<float>, mist::threads_per_warp>
         update_staging;
     const mist::ProjectionTile tile = mist::projection_tile(row_count.value, output_column_count.value);
     mist::ProjectionLanePartialSums bases;
@@ -35,14 +35,14 @@ extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads)
 
     mist::accumulate_projection_tile(
         input_rows,
-        mist::DenseWeightRows<__nv_bfloat16> {weight},
+        mist::UnpackedWeightRows<__nv_bfloat16> {weight},
         input_column_count.value,
         tile,
         base_staging,
         bases);
     mist::reduce_scatter_projection_sums(bases, lane_bases);
     mist::accumulate_projection_tile(
-        low_rank_rows, mist::DenseWeightRows<float> {up_weight}, rank.value, tile, update_staging, updates);
+        low_rank_rows, mist::UnpackedWeightRows<float> {up_weight}, rank.value, tile, update_staging, updates);
     mist::reduce_scatter_projection_sums(updates, lane_updates);
     mist::store_projection_tile(
         tile,

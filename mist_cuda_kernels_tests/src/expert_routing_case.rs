@@ -5,12 +5,11 @@ use mist_cuda_kernels::expert_routing::ExpertRouting;
 use mist_cuda_kernels::route_tokens::RouteTokens;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
+use mist_reference_transformer::reference_expert_routing::ReferenceExpertRouting;
 use mist_synthetic_safetensors_shard::split_mix64::SplitMix64;
-use mist_vector_operations::softmax::softmax;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
-use crate::routed_logit::RoutedLogit;
 use crate::routed_token::RoutedToken;
 
 #[derive(Clone, Debug)]
@@ -62,7 +61,7 @@ impl ExpertRoutingCase {
             case_device_memory.uploaded(&F32Dtype.encode_from_f32(&self.router_logits))?;
         let token_experts =
             case_device_memory.allocated(assignment_count.saturating_mul(size_of::<u32>()))?;
-        let token_expert_weights =
+        let token_expert_routing_weights =
             case_device_memory.allocated(assignment_count.saturating_mul(size_of::<f32>()))?;
 
         kernels
@@ -71,23 +70,30 @@ impl ExpertRoutingCase {
                 routing: self.routing,
                 token_count: self.token_count,
                 token_experts: *token_experts,
-                token_expert_weights: *token_expert_weights,
+                token_expert_routing_weights: *token_expert_routing_weights,
             })
             .map_err(CudaKernelsTestsError::KernelNotRun)?;
 
         let experts = case_device_memory.downloaded_u32s(&token_experts)?;
-        let weights = case_device_memory.downloaded(&token_expert_weights, &F32Dtype)?;
+        let weights = case_device_memory.downloaded(&token_expert_routing_weights, &F32Dtype)?;
         let experts_per_token = usize::try_from(self.routing.experts_per_token.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
 
-        Ok(experts
+        experts
             .chunks(experts_per_token)
             .zip(weights.chunks(experts_per_token))
-            .map(|(experts, weights)| RoutedToken {
-                experts: experts.to_vec(),
-                weights: weights.to_vec(),
+            .map(|(experts, weights)| {
+                experts
+                    .iter()
+                    .map(|&expert| usize::try_from(expert))
+                    .collect::<Result<Vec<usize>, _>>()
+                    .map_err(CudaKernelsTestsError::DimensionExceedsUsize)
+                    .map(|experts| RoutedToken {
+                        experts,
+                        weights: weights.to_vec(),
+                    })
             })
-            .collect())
+            .collect()
     }
 
     /// # Errors
@@ -103,40 +109,20 @@ impl ExpertRoutingCase {
             .router_logits
             .chunks(expert_count)
             .map(|token_logits| {
-                let mut ranked: Vec<RoutedLogit> = token_logits
-                    .iter()
-                    .zip(0_u32..)
-                    .map(|(&logit, expert)| RoutedLogit { expert, logit })
-                    .collect();
-
-                ranked.sort_by(
-                    |RoutedLogit {
-                         expert: left_expert,
-                         logit: left_logit,
-                     },
-                     RoutedLogit {
-                         expert: right_expert,
-                         logit: right_logit,
-                     }| {
-                        right_logit
-                            .total_cmp(left_logit)
-                            .then(left_expert.cmp(right_expert))
-                    },
+                let ReferenceExpertRouting {
+                    expert_indices,
+                    weights,
+                } = ReferenceExpertRouting::of_router_logits(
+                    &token_logits
+                        .iter()
+                        .map(|&logit| f64::from(logit))
+                        .collect::<Vec<f64>>(),
+                    experts_per_token,
                 );
-                ranked.truncate(experts_per_token);
-                ranked.sort_by_key(|&RoutedLogit { expert, .. }| expert);
 
                 RoutedToken {
-                    experts: ranked
-                        .iter()
-                        .map(|&RoutedLogit { expert, .. }| expert)
-                        .collect(),
-                    weights: softmax(
-                        &ranked
-                            .iter()
-                            .map(|&RoutedLogit { logit, .. }| f64::from(logit))
-                            .collect::<Vec<f64>>(),
-                    ),
+                    experts: expert_indices,
+                    weights,
                 }
             })
             .collect())

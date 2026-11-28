@@ -151,7 +151,7 @@ impl FixedLaunchShape {
 
     pub(crate) const fn planned_expert_projection_launch(
         self,
-        tile_capacity: c_uint,
+        max_tile_count: c_uint,
         assignment_count: NonZeroU32,
     ) -> PlannedKernelLaunch {
         match self.row_tiling {
@@ -161,14 +161,14 @@ impl FixedLaunchShape {
                 PlannedKernelLaunch {
                     kernel: CudaKernel::Nvfp4ExpertLinearRowTiles,
                     shape: LaunchShape {
-                        block_count_x: tile_capacity,
+                        block_count_x: max_tile_count,
                         block_count_y: column_block_count,
                         threads_per_block: PROJECTION_TILE.warps.saturating_mul(THREADS_PER_WARP),
                     },
                 }
             }
             RowTiling::Available { .. } | RowTiling::Unavailable => {
-                self.planned_launch(CudaKernel::Nvfp4ExpertLinearRows, tile_capacity)
+                self.planned_launch(CudaKernel::Nvfp4ExpertLinearRows, max_tile_count)
             }
         }
     }

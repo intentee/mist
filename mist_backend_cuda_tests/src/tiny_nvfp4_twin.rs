@@ -127,7 +127,7 @@ impl TinyNvfp4Twin {
             block_scale_rows: bytes_of(nvfp4_weights.block_scale_tensor_name())?,
             global_scale: <[u8; 4]>::try_from(global_scale.as_slice())
                 .map(f32::from_le_bytes)
-                .map_err(TinyCudaBackendError::Nvfp4GlobalScaleNotOneF32)?,
+                .map_err(TinyCudaBackendError::Nvfp4GlobalScaleNotSingleF32)?,
             input_column_count: usize::try_from(input_column_count)
                 .map_err(TinyCudaBackendError::EmbeddingWidthExceedsUsize)?,
         }

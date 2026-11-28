@@ -22,7 +22,7 @@ fn route_tokens_select_the_highest_logits_with_ties_to_the_lower_expert() {
         routed_tokens
             .into_iter()
             .map(|RoutedToken { experts, .. }| experts)
-            .collect::<Vec<Vec<u32>>>()
+            .collect::<Vec<Vec<usize>>>()
     };
 
     assert_eq!(

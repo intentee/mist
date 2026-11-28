@@ -115,7 +115,7 @@ impl ReferenceTensorValues {
             .take_tensor_bytes(global_scale_name.clone())
             .and_then(|ReferenceTensorBytes { bytes, .. }| {
                 <[u8; 4]>::try_from(bytes).map_err(|bytes| {
-                    ReferenceTransformerError::GlobalScaleNotOneF32 {
+                    ReferenceTransformerError::GlobalScaleNotSingleF32 {
                         name: global_scale_name.clone(),
                         byte_count: bytes.len(),
                     }

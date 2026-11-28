@@ -3,13 +3,12 @@ use mist_decoder_layout::nvfp4_swiglu_expert::Nvfp4SwigluExpert;
 use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_vector_operations::elementwise_sum::elementwise_sum;
 use mist_vector_operations::sigmoid::sigmoid;
-use mist_vector_operations::softmax::softmax;
 
 use crate::dense_matrix::DenseMatrix;
 use crate::reference_dimension::reference_dimension;
+use crate::reference_expert_routing::ReferenceExpertRouting;
 use crate::reference_tensor_values::ReferenceTensorValues;
 use crate::reference_transformer_error::ReferenceTransformerError;
-use crate::routed_expert::RoutedExpert;
 use crate::swiglu_mlp::SwiGluMlp;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -29,7 +28,7 @@ impl ReferenceMixtureOfExperts {
         MixtureOfExpertsLayout {
             router_tensor_name,
             experts_per_token,
-            expert_expansion:
+            expert_gate_and_up_shape:
                 ProjectionShape {
                     input_width,
                     output_width,
@@ -64,39 +63,12 @@ impl ReferenceMixtureOfExperts {
 
     #[must_use]
     pub fn apply(&self, hidden: &[f64]) -> Vec<f64> {
-        let mut ranked: Vec<RoutedExpert> = self
-            .router
-            .multiply_vector(hidden)
-            .into_iter()
-            .enumerate()
-            .map(|(expert_index, logit)| RoutedExpert {
-                expert_index,
-                logit,
-            })
-            .collect();
-
-        ranked.sort_by(
-            |RoutedExpert {
-                 expert_index: left_index,
-                 logit: left_logit,
-             },
-             RoutedExpert {
-                 expert_index: right_index,
-                 logit: right_logit,
-             }| {
-                right_logit
-                    .total_cmp(left_logit)
-                    .then(left_index.cmp(right_index))
-            },
-        );
-        ranked.truncate(self.experts_per_token);
-        ranked.sort_by_key(|&RoutedExpert { expert_index, .. }| expert_index);
-
-        let weights = softmax(
-            &ranked
-                .iter()
-                .map(|&RoutedExpert { logit, .. }| logit)
-                .collect::<Vec<f64>>(),
+        let ReferenceExpertRouting {
+            expert_indices,
+            weights,
+        } = ReferenceExpertRouting::of_router_logits(
+            &self.router.multiply_vector(hidden),
+            self.experts_per_token,
         );
         let shared_weight = sigmoid(
             self.shared_expert_gate
@@ -105,30 +77,18 @@ impl ReferenceMixtureOfExperts {
                 .sum(),
         );
 
-        let selected: Vec<RoutedExpert> = ranked
-            .iter()
-            .zip(weights)
-            .map(
-                |(&RoutedExpert { expert_index, .. }, weight)| RoutedExpert {
-                    expert_index,
-                    logit: weight,
-                },
-            )
-            .collect();
-
         self.experts.iter().enumerate().fold(
             self.shared_expert
                 .apply(hidden)
                 .into_iter()
                 .map(|value| shared_weight * value)
                 .collect(),
-            |sum, (expert_index, expert)| match selected.iter().find(
-                |&&RoutedExpert {
-                     expert_index: selected_index,
-                     ..
-                 }| selected_index == expert_index,
-            ) {
-                Some(RoutedExpert { logit: weight, .. }) => elementwise_sum(
+            |sum, (expert_index, expert)| match expert_indices
+                .iter()
+                .zip(&weights)
+                .find(|&(&selected_index, _)| selected_index == expert_index)
+            {
+                Some((_, &weight)) => elementwise_sum(
                     &sum,
                     &expert
                         .apply(hidden)

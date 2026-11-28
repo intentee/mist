@@ -922,7 +922,7 @@ impl MemoryLayoutBuilder {
         MixtureOfExpertsLayout {
             router_tensor_name,
             experts_per_token,
-            expert_expansion,
+            expert_gate_and_up_shape,
             experts,
             shared_expert,
             shared_expert_gate_tensor_name,
@@ -931,7 +931,7 @@ impl MemoryLayoutBuilder {
         let ProjectionShape {
             input_width: hidden_width,
             output_width: expert_intermediate_width,
-        } = *expert_expansion;
+        } = *expert_gate_and_up_shape;
         let expert_count = self.fixed_cursor.checked_nonzero(
             u32::try_from(experts.len()).ok().and_then(NonZeroU32::new),
             CudaMemoryLayoutError::ExpertCountNotNonZeroU32,
@@ -955,20 +955,20 @@ impl MemoryLayoutBuilder {
             router: self.bf16_rows(router_tensor_name, hidden_width, whole_rows(expert_count)),
             expert_count,
             experts_per_token: *experts_per_token,
-            expert_expansion: *expert_expansion,
-            expert_gates: self.nvfp4_expert_weight_regions(
+            expert_gate_and_up_shape: *expert_gate_and_up_shape,
+            expert_gate_projections: self.nvfp4_expert_weight_regions(
                 experts,
                 |Nvfp4SwigluExpert { gate, .. }| gate,
                 expert_intermediate_width,
                 hidden_width,
             ),
-            expert_ups: self.nvfp4_expert_weight_regions(
+            expert_up_projections: self.nvfp4_expert_weight_regions(
                 experts,
                 |Nvfp4SwigluExpert { up, .. }| up,
                 expert_intermediate_width,
                 hidden_width,
             ),
-            expert_downs: self.nvfp4_expert_weight_regions(
+            expert_down_projections: self.nvfp4_expert_weight_regions(
                 experts,
                 |Nvfp4SwigluExpert { down, .. }| down,
                 hidden_width,
@@ -998,7 +998,7 @@ impl MemoryLayoutBuilder {
         let assignments = self
             .fixed_cursor
             .checked_width(tokens.checked_mul(experts_per_token));
-        let tile_capacity = self
+        let max_tile_count = self
             .fixed_cursor
             .checked_width(assignments.checked_add(expert_count));
         let f32_elements = |Self { fixed_cursor, .. }: &mut Self, element_counts: &[u32]| {
@@ -1012,20 +1012,20 @@ impl MemoryLayoutBuilder {
         CudaMixtureOfExpertsWorkspaceRegions {
             router_logits: f32_elements(self, &[routed_tokens, expert_count]),
             token_experts: self.u32_elements(assignments),
-            token_expert_weights: f32_elements(self, &[assignments]),
-            assignment_tokens: self.u32_elements(assignments),
-            assignment_rows: self.u32_elements(assignments),
-            tile_experts: self.u32_elements(tile_capacity),
-            tile_first_rows: self.u32_elements(tile_capacity),
-            tile_row_counts: self.u32_elements(tile_capacity),
+            token_expert_routing_weights: f32_elements(self, &[assignments]),
+            grouped_row_token_indices: self.u32_elements(assignments),
+            assignment_grouped_row_indices: self.u32_elements(assignments),
+            tile_experts: self.u32_elements(max_tile_count),
+            tile_first_rows: self.u32_elements(max_tile_count),
+            tile_row_counts: self.u32_elements(max_tile_count),
             tile_count: self.u32_elements(u32::from(routes_experts)),
             expert_inputs: self.bf16_activations(assignments, hidden_width),
-            expert_gates: self.bf16_activations(assignments, expert_intermediate_width),
-            expert_ups: self.bf16_activations(assignments, expert_intermediate_width),
-            expert_activated: self.bf16_activations(assignments, expert_intermediate_width),
+            expert_gate_outputs: self.bf16_activations(assignments, expert_intermediate_width),
+            expert_up_outputs: self.bf16_activations(assignments, expert_intermediate_width),
+            expert_activations: self.bf16_activations(assignments, expert_intermediate_width),
             expert_outputs: self.bf16_activations(assignments, hidden_width),
             shared_expert_outputs: self.bf16_activations(routed_tokens, hidden_width),
-            shared_expert_gates: f32_elements(self, &[routed_tokens]),
+            shared_expert_gate_logits: f32_elements(self, &[routed_tokens]),
         }
     }
 

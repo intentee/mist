@@ -17,7 +17,7 @@ pub struct ExpertTiles {
 impl ExpertTiles {
     pub(crate) fn requirements(
         self,
-        tile_capacity: c_uint,
+        max_tile_count: c_uint,
         [
             tile_experts_argument,
             tile_first_rows_argument,
@@ -31,7 +31,7 @@ impl ExpertTiles {
             row_counts,
             count,
         } = self;
-        let tile_array_byte_count = checked_region_byte_count(&[tile_capacity], size_of::<u32>());
+        let tile_array_byte_count = checked_region_byte_count(&[max_tile_count], size_of::<u32>());
 
         [
             BufferRequirement {

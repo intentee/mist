@@ -31,12 +31,12 @@ extern "C" __global__ void low_rank_updated_linear_rows(
 
         mist::accumulate_row_group_lane_sums(
             mist::projection_row_group(input_rows, first_row, row_count, input_column_count),
-            mist::DenseWeightRow<__nv_bfloat16> {
+            mist::UnpackedWeightRow<__nv_bfloat16> {
                 weight + (static_cast<std::uint64_t>(output_column) * input_column_count.value)},
             base_lane_sums);
         mist::accumulate_row_group_lane_sums(
             mist::projection_row_group(low_rank_rows, first_row, row_count, mist::InputColumnCount {rank.value}),
-            mist::DenseWeightRow<float> {up_weight + (static_cast<std::uint64_t>(output_column) * rank.value)},
+            mist::UnpackedWeightRow<float> {up_weight + (static_cast<std::uint64_t>(output_column) * rank.value)},
             update_lane_sums);
 
 #pragma unroll

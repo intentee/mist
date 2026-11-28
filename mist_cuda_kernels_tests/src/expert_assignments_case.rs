@@ -164,8 +164,8 @@ impl ExpertAssignmentsCase {
                 .collect::<Vec<u8>>(),
         )?;
         let grouped = GroupedExpertAssignments {
-            assignment_tokens: case_device_memory.allocated(assignment_bytes)?,
-            assignment_rows: case_device_memory.allocated(assignment_bytes)?,
+            grouped_row_token_indices: case_device_memory.allocated(assignment_bytes)?,
+            assignment_grouped_row_indices: case_device_memory.allocated(assignment_bytes)?,
             tile_experts: case_device_memory.allocated(tile_bytes)?,
             tile_first_rows: case_device_memory.allocated(tile_bytes)?,
             tile_row_counts: case_device_memory.allocated(tile_bytes)?,
@@ -177,8 +177,8 @@ impl ExpertAssignmentsCase {
                 token_experts: *token_experts,
                 routing: self.routing,
                 token_count: self.token_count,
-                assignment_tokens: *grouped.assignment_tokens,
-                assignment_rows: *grouped.assignment_rows,
+                grouped_row_token_indices: *grouped.grouped_row_token_indices,
+                assignment_grouped_row_indices: *grouped.assignment_grouped_row_indices,
                 expert_tiles: grouped.expert_tiles(),
             })
             .map_err(CudaKernelsTestsError::KernelNotRun)
@@ -186,7 +186,7 @@ impl ExpertAssignmentsCase {
     }
 
     #[must_use]
-    pub fn reference_assignment_rows(&self) -> Vec<u32> {
+    pub fn reference_assignment_grouped_row_indices(&self) -> Vec<u32> {
         let grouped_assignments = self.reference_grouped_assignments();
 
         (0_u32..)
@@ -202,7 +202,7 @@ impl ExpertAssignmentsCase {
     }
 
     #[must_use]
-    pub fn reference_assignment_tokens(&self) -> Vec<u32> {
+    pub fn reference_grouped_row_token_indices(&self) -> Vec<u32> {
         self.reference_grouped_assignments()
             .into_iter()
             .map(|assignment| assignment / self.routing.experts_per_token)
