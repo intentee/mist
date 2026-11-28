@@ -6,6 +6,7 @@
 #include "kernel_arguments.cuh"
 #include "linear_dot.cuh"
 #include "linear_dot_row_tiles.cuh"
+#include "nvfp4.cuh"
 
 extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads) nvfp4_linear_row_tiles(
     const __nv_bfloat16* const input_rows,
@@ -22,13 +23,17 @@ extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads) nvfp
     __shared__ __align__(16) mist::
         ProjectionTileStaging<__nv_bfloat16, mist::Nvfp4WeightRows, mist::projection_tile_chunk_input_columns>
             staging;
+    __shared__ mist::Nvfp4BlockMultipliers block_multipliers;
+
+    mist::derive_nvfp4_block_multipliers(*global_scale.elements, block_multipliers);
+
     const mist::ProjectionTile tile = mist::projection_tile(row_count.value, output_column_count.value);
     mist::ProjectionLanePartialSums partial_sums;
     mist::ProjectionLaneReducedSums reduced_sums;
 
     mist::accumulate_projection_tile(
         input_rows,
-        mist::Nvfp4WeightRows {packed_weight_rows.elements, block_scale_rows.elements, *global_scale.elements},
+        mist::Nvfp4WeightRows {packed_weight_rows.elements, block_scale_rows.elements, &block_multipliers},
         input_column_count.value,
         tile,
         staging,

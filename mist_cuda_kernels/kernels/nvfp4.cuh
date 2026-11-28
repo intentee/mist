@@ -4,34 +4,26 @@
 #include <cstdint>
 
 #include <cuda_bf16.h>
+#include <cuda_fp16.h>
 #include <cuda_fp8.h>
 
 namespace mist {
 
 constexpr std::uint32_t nvfp4_elements_per_packed_byte = 2;
 constexpr std::uint32_t nvfp4_elements_per_block = 16;
-constexpr std::uint32_t nvfp4_magnitude_mask = 0x7U;
 constexpr std::uint32_t nvfp4_sign_bit = 0x8U;
 constexpr std::uint32_t nvfp4_nibble_bits = 4;
 constexpr std::uint32_t nvfp4_low_nibble_mask = 0xFU;
-constexpr std::uint32_t float_exponent_shift = 23;
-constexpr std::uint32_t float_leading_mantissa_shift = 22;
-constexpr std::uint32_t float_sign_shift_from_nibble_sign = 28;
-constexpr std::uint32_t e2m1_exponent_bias_offset = 126;
+constexpr std::uint32_t e2m1_magnitude_half_high_bytes_0_to_3 = 0x3E3C3800U;
+constexpr std::uint32_t e2m1_magnitude_half_high_bytes_4_to_7 = 0x46444240U;
+constexpr std::uint32_t low_half_high_byte_selector_shift = 4;
+constexpr std::uint32_t high_half_high_byte_selector_shift = 12;
+constexpr std::uint32_t low_half_sign_shift = 12;
+constexpr std::uint32_t high_half_sign_shift = 28;
+constexpr std::uint32_t half_bits_width = 16;
+constexpr std::uint32_t half_bits_mask = 0xFFFFU;
 
-__device__ inline float e2m1_value(const std::uint32_t nibble)
-{
-    const std::uint32_t magnitude_bits = nibble & nvfp4_magnitude_mask;
-    const std::uint32_t exponent_bits = magnitude_bits >> 1U;
-    const std::uint32_t mantissa_bit = magnitude_bits & 1U;
-    const std::uint32_t magnitude_float_bits = exponent_bits == 0U
-        ? mantissa_bit * (e2m1_exponent_bias_offset << float_exponent_shift)
-        : ((exponent_bits + e2m1_exponent_bias_offset) << float_exponent_shift)
-            | (mantissa_bit << float_leading_mantissa_shift);
-
-    return __uint_as_float(
-        magnitude_float_bits | ((nibble & nvfp4_sign_bit) << float_sign_shift_from_nibble_sign));
-}
+using Nvfp4ByteWeights = float[nvfp4_elements_per_packed_byte];
 
 __device__ inline float e4m3_value(const std::uint8_t code)
 {
@@ -47,14 +39,39 @@ __device__ inline float nvfp4_block_multiplier(const std::uint8_t block_scale_co
     return __fdiv_rn(e4m3_value(block_scale_code), global_scale);
 }
 
-__device__ inline float nvfp4_weight(const std::uint32_t nibble, const float block_multiplier)
+constexpr std::uint32_t e4m3_code_count = 256;
+
+using Nvfp4BlockMultipliers = float[e4m3_code_count];
+
+__device__ inline void derive_nvfp4_block_multipliers(const float global_scale, Nvfp4BlockMultipliers& block_multipliers)
 {
-    return __bfloat162float(__float2bfloat16_rn(__fmul_rn(e2m1_value(nibble), block_multiplier)));
+    for (std::uint32_t code = threadIdx.x; code < e4m3_code_count; code += blockDim.x) {
+        block_multipliers[code] = nvfp4_block_multiplier(static_cast<std::uint8_t>(code), global_scale);
+    }
 }
 
-__device__ inline std::uint32_t nvfp4_nibble(const std::uint8_t packed_byte, const std::uint32_t element_in_byte)
+__device__ inline float2 e2m1_pair(const std::uint32_t packed_byte)
 {
-    return (static_cast<std::uint32_t>(packed_byte) >> (element_in_byte * nvfp4_nibble_bits)) & nvfp4_low_nibble_mask;
+    const std::uint32_t low_nibble = packed_byte & nvfp4_low_nibble_mask;
+    const std::uint32_t high_nibble = (packed_byte >> nvfp4_nibble_bits) & nvfp4_low_nibble_mask;
+    const std::uint32_t half_bits =
+        __byte_perm(
+            e2m1_magnitude_half_high_bytes_0_to_3,
+            e2m1_magnitude_half_high_bytes_4_to_7,
+            (low_nibble << low_half_high_byte_selector_shift) | (high_nibble << high_half_high_byte_selector_shift))
+        | ((low_nibble & nvfp4_sign_bit) << low_half_sign_shift)
+        | ((high_nibble & nvfp4_sign_bit) << high_half_sign_shift);
+
+    return float2 {
+        __half2float(__ushort_as_half(static_cast<unsigned short>(half_bits & half_bits_mask))),
+        __half2float(__ushort_as_half(static_cast<unsigned short>(half_bits >> half_bits_width))),
+    };
+}
+
+__device__ inline void scale_nvfp4_pair(const float2 e2m1_values, const float block_multiplier, Nvfp4ByteWeights& weights)
+{
+    weights[0] = __bfloat162float(__float2bfloat16_rn(__fmul_rn(e2m1_values.x, block_multiplier)));
+    weights[1] = __bfloat162float(__float2bfloat16_rn(__fmul_rn(e2m1_values.y, block_multiplier)));
 }
 
 }

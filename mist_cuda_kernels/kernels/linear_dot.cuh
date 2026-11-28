@@ -164,11 +164,21 @@ __device__ inline void decode_lane_chunk(
     const float block_multiplier = nvfp4_block_multiplier(lane_chunk.block_scale, weight_row.global_scale);
 
 #pragma unroll
-    for (std::uint32_t lane_column = 0; lane_column < projection_consecutive_input_columns_per_lane; ++lane_column) {
-        columns[lane_column] = nvfp4_weight(
-            (static_cast<std::uint32_t>(lane_chunk.packed_columns) >> (lane_column * nvfp4_nibble_bits))
-                & nvfp4_low_nibble_mask,
-            block_multiplier);
+    for (std::uint32_t lane_byte = 0; lane_byte < projection_consecutive_input_columns_per_lane / nvfp4_elements_per_packed_byte;
+         ++lane_byte) {
+        Nvfp4ByteWeights byte_weights;
+
+        scale_nvfp4_pair(
+            e2m1_pair(
+                static_cast<std::uint32_t>(lane_chunk.packed_columns)
+                >> (lane_byte * nvfp4_elements_per_packed_byte * nvfp4_nibble_bits)),
+            block_multiplier,
+            byte_weights);
+
+#pragma unroll
+        for (std::uint32_t element_in_byte = 0; element_in_byte < nvfp4_elements_per_packed_byte; ++element_in_byte) {
+            columns[(lane_byte * nvfp4_elements_per_packed_byte) + element_in_byte] = byte_weights[element_in_byte];
+        }
     }
 }
 
@@ -180,11 +190,14 @@ __device__ inline float weight_column(const ElementWeightRow<Element>& weight_ro
 
 __device__ inline float weight_column(const Nvfp4WeightRow& weight_row, const std::uint32_t input_column)
 {
-    return nvfp4_weight(
-        nvfp4_nibble(
-            weight_row.packed[input_column / nvfp4_elements_per_packed_byte],
-            input_column % nvfp4_elements_per_packed_byte),
-        nvfp4_block_multiplier(weight_row.block_scales[input_column / nvfp4_elements_per_block], weight_row.global_scale));
+    Nvfp4ByteWeights byte_weights;
+
+    scale_nvfp4_pair(
+        e2m1_pair(weight_row.packed[input_column / nvfp4_elements_per_packed_byte]),
+        nvfp4_block_multiplier(weight_row.block_scales[input_column / nvfp4_elements_per_block], weight_row.global_scale),
+        byte_weights);
+
+    return byte_weights[input_column % nvfp4_elements_per_packed_byte];
 }
 
 template <typename Input>

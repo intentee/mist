@@ -197,7 +197,7 @@ struct ElementWeightRows {
 struct Nvfp4WeightRows {
     const std::uint8_t* packed_rows;
     const std::uint8_t* block_scale_rows;
-    float global_scale;
+    const Nvfp4BlockMultipliers* block_multipliers;
 
     template <std::uint32_t ChunkInputColumns>
     struct Staged {
@@ -251,18 +251,23 @@ struct Nvfp4WeightRows {
     {
         static_assert(nvfp4_elements_per_block % projection_consecutive_input_columns_per_lane == 0);
 
-        const float block_multiplier = nvfp4_block_multiplier(
-            staged.block_scales[tile_column][chunk_column / nvfp4_elements_per_block], global_scale);
+        const float block_multiplier =
+            (*block_multipliers)[staged.block_scales[tile_column][chunk_column / nvfp4_elements_per_block]];
 
 #pragma unroll
-        for (std::uint32_t lane_column = 0; lane_column < projection_consecutive_input_columns_per_lane; ++lane_column) {
-            const std::uint32_t chunk_element = chunk_column + lane_column;
+        for (std::uint32_t lane_byte = 0; lane_byte < projection_consecutive_input_columns_per_lane / nvfp4_elements_per_packed_byte;
+             ++lane_byte) {
+            Nvfp4ByteWeights byte_weights;
 
-            weights[lane_column] = nvfp4_weight(
-                nvfp4_nibble(
-                    staged.packed[tile_column][chunk_element / nvfp4_elements_per_packed_byte],
-                    chunk_element % nvfp4_elements_per_packed_byte),
-                block_multiplier);
+            scale_nvfp4_pair(
+                e2m1_pair(staged.packed[tile_column][(chunk_column / nvfp4_elements_per_packed_byte) + lane_byte]),
+                block_multiplier,
+                byte_weights);
+
+#pragma unroll
+            for (std::uint32_t element_in_byte = 0; element_in_byte < nvfp4_elements_per_packed_byte; ++element_in_byte) {
+                weights[(lane_byte * nvfp4_elements_per_packed_byte) + element_in_byte] = byte_weights[element_in_byte];
+            }
         }
     }
 };
@@ -273,6 +278,7 @@ __device__ inline void accumulate_projection_chunk(
     const ProjectionChunkStaging<Input, WeightRows, ChunkInputColumns>& staging,
     const std::uint32_t chunk_first_column,
     const std::uint32_t input_column_count,
+    const RowCount tile_row_count,
     ProjectionLanePartialSums& sums)
 {
     static_assert(ChunkInputColumns % projection_consecutive_input_columns_per_lane == 0);
@@ -283,13 +289,7 @@ __device__ inline void accumulate_projection_chunk(
     for (std::uint32_t chunk_column = lane * projection_consecutive_input_columns_per_lane; chunk_column < ChunkInputColumns;
          chunk_column += projection_tile_chunk_input_columns) {
         if (chunk_first_column + chunk_column < input_column_count) {
-            float inputs[projection_tile_rows][projection_consecutive_input_columns_per_lane];
             float weights[projection_tile_columns_per_warp][projection_consecutive_input_columns_per_lane];
-
-#pragma unroll
-            for (std::uint32_t tile_row = 0; tile_row < projection_tile_rows; ++tile_row) {
-                load_lane_input_columns(staging.inputs[tile_row], chunk_column, inputs[tile_row]);
-            }
 
 #pragma unroll
             for (std::uint32_t warp_column = 0; warp_column < projection_tile_columns_per_warp;
@@ -299,17 +299,24 @@ __device__ inline void accumulate_projection_chunk(
             }
 
 #pragma unroll
-            for (std::uint32_t lane_column = 0; lane_column < projection_consecutive_input_columns_per_lane; ++lane_column) {
+            for (std::uint32_t tile_row = 0; tile_row < projection_tile_rows; ++tile_row) {
+                if (tile_row < tile_row_count.value) {
+                    float inputs[projection_consecutive_input_columns_per_lane];
+
+                    load_lane_input_columns(staging.inputs[tile_row], chunk_column, inputs);
+
 #pragma unroll
-                for (std::uint32_t tile_row = 0; tile_row < projection_tile_rows; ++tile_row) {
+                    for (std::uint32_t lane_column = 0; lane_column < projection_consecutive_input_columns_per_lane;
+                         ++lane_column) {
 #pragma unroll
-                    for (std::uint32_t warp_column = 0;
-                         warp_column < projection_tile_columns_per_warp;
-                         ++warp_column) {
-                        sums[tile_row][warp_column] = __fmaf_rn(
-                            inputs[tile_row][lane_column],
-                            weights[warp_column][lane_column],
-                            sums[tile_row][warp_column]);
+                        for (std::uint32_t warp_column = 0;
+                             warp_column < projection_tile_columns_per_warp;
+                             ++warp_column) {
+                            sums[tile_row][warp_column] = __fmaf_rn(
+                                inputs[lane_column],
+                                weights[warp_column][lane_column],
+                                sums[tile_row][warp_column]);
+                        }
                     }
                 }
             }
@@ -354,31 +361,39 @@ __device__ inline void accumulate_projection_tile(
         }
     }
 
-    for (std::uint32_t chunk_first_column = 0; chunk_first_column < input_column_count;
-         chunk_first_column += ChunkInputColumns) {
-        const std::uint32_t chunk_index = chunk_first_column / ChunkInputColumns;
-        const std::uint32_t ahead_chunk_first_column =
-            chunk_first_column + ((projection_tile_staged_chunks - 1) * ChunkInputColumns);
+    const auto accumulate_chunks = [&](const RowCount accumulated_row_count) {
+        for (std::uint32_t chunk_first_column = 0; chunk_first_column < input_column_count;
+             chunk_first_column += ChunkInputColumns) {
+            const std::uint32_t chunk_index = chunk_first_column / ChunkInputColumns;
+            const std::uint32_t ahead_chunk_first_column =
+                chunk_first_column + ((projection_tile_staged_chunks - 1) * ChunkInputColumns);
 
-        if (ahead_chunk_first_column < input_column_count) {
-            stage_chunk(
-                ahead_chunk_first_column,
-                staging.chunk_buffers[(chunk_index + projection_tile_staged_chunks - 1) % projection_tile_staged_chunks]);
-        } else {
-            __pipeline_commit();
+            if (ahead_chunk_first_column < input_column_count) {
+                stage_chunk(
+                    ahead_chunk_first_column,
+                    staging.chunk_buffers[(chunk_index + projection_tile_staged_chunks - 1) % projection_tile_staged_chunks]);
+            } else {
+                __pipeline_commit();
+            }
+
+            __pipeline_wait_prior(projection_tile_staged_chunks - 1);
+            __syncthreads();
+            accumulate_projection_chunk(
+                weight_rows,
+                staging.chunk_buffers[chunk_index % projection_tile_staged_chunks],
+                chunk_first_column,
+                input_column_count,
+                accumulated_row_count,
+                sums);
+            __syncthreads();
         }
+    };
 
-        __pipeline_wait_prior(projection_tile_staged_chunks - 1);
-        __syncthreads();
-        accumulate_projection_chunk(
-            weight_rows,
-            staging.chunk_buffers[chunk_index % projection_tile_staged_chunks],
-            chunk_first_column,
-            input_column_count,
-            sums);
-        __syncthreads();
+    if (tile.row_count == projection_tile_rows) {
+        accumulate_chunks(RowCount {projection_tile_rows});
+    } else {
+        accumulate_chunks(RowCount {tile.row_count});
     }
-
 }
 
 __device__ inline void reduce_scatter_projection_sums(

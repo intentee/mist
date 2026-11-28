@@ -28,12 +28,21 @@ extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads) nvfp
         ProjectionTileStaging<__nv_bfloat16, mist::Nvfp4WeightRows, mist::projection_tile_chunk_input_columns>
             staging;
 
+    __shared__ mist::Nvfp4BlockMultipliers block_multipliers;
+
     if (blockIdx.x >= *tile_count.elements) {
         return;
     }
 
     const std::uint32_t expert = tile_experts.elements[blockIdx.x];
     const std::uint32_t first_column = blockIdx.y * mist::projection_tile_columns;
+
+    mist::derive_nvfp4_block_multipliers(
+        global_scales.elements
+            [(static_cast<std::uint64_t>(expert) * (output_column_count.value / output_columns_per_global_scale.value)) +
+             (first_column / output_columns_per_global_scale.value)],
+        block_multipliers);
+
     const mist::ProjectionTile tile {
         tile_first_rows.elements[blockIdx.x],
         tile_row_counts.elements[blockIdx.x],
@@ -51,9 +60,7 @@ extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads) nvfp
                 + (expert_weight_rows * (input_column_count.value / mist::nvfp4_elements_per_packed_byte)),
             block_scale_rows.elements
                 + (expert_weight_rows * (input_column_count.value / mist::nvfp4_elements_per_block)),
-            global_scales.elements
-                [(static_cast<std::uint64_t>(expert) * (output_column_count.value / output_columns_per_global_scale.value)) +
-                 (first_column / output_columns_per_global_scale.value)],
+            &block_multipliers,
         },
         input_column_count.value,
         tile,
