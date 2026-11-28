@@ -66,8 +66,8 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                             .ok_or(InferenceEngineError::StateSnapshotIntervalOverflow)
                     })
                     .and_then(|state_snapshot_interval_tokens| {
-                        usize::try_from(capacity_plan.kv_pages_per_state_snapshot)
-                            .map_err(InferenceEngineError::KvPagesPerStateSnapshotExceedsUsize)
+                        usize::try_from(capacity_plan.kv_pages_per_recurrent_state)
+                            .map_err(InferenceEngineError::KvPagesPerRecurrentStateExceedsUsize)
                             .and_then(|fork_kv_page_count| {
                                 AdmissionController::new(
                                     capacity_plan,
@@ -862,14 +862,14 @@ mod tests {
     }
 
     #[test]
-    fn backend_lacking_planned_state_slots_fails_the_step() {
+    fn backend_without_the_planned_batch_rows_fails_the_step() {
         let mut engine = InferenceEngine::<_, LlguidanceTokenConstraint>::new(
             ReferenceBackend::new(
                 Qwen3_5ReferenceModel::load_tiny_synthetic_shard()
                     .unwrap()
                     .transformer,
                 BackendProfile {
-                    state_slot_count: 0,
+                    batch_row_capacity: 0,
                     ..tiny_backend_profile()
                 },
                 Arc::new(tiny_vocabulary_token_ids()),

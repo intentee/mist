@@ -15,12 +15,12 @@ use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_states::DeltaRuleStates;
 use crate::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::state_slot_sequences::StateSlotSequences;
+use crate::slotted_sequences::SlottedSequences;
 
 #[derive(Clone, Copy, Debug)]
 pub struct GatedDeltaRuleHeads<TCount = NonZeroU32> {
     pub token_inputs: DeltaRuleTokenInputs<TCount>,
-    pub sequences: StateSlotSequences<TCount>,
+    pub sequences: SlottedSequences<TCount>,
     pub states: DeltaRuleStates,
     pub outputs: CudaDeviceRegion,
 }
@@ -146,19 +146,16 @@ impl GatedDeltaRuleHeads {
     fn ensure_state_buffers(&self) -> Result<(), CudaKernelsError> {
         let &Self {
             sequences:
-                StateSlotSequences {
+                SlottedSequences {
                     token_starts,
                     token_counts,
-                    state_slots,
+                    sequence_slots,
                     sequence_count,
                 },
             states:
                 DeltaRuleStates {
-                    states,
-                    state_slot_count,
+                    fragments,
                     value_head_count,
-                    key_dimension,
-                    value_dimension,
                     ..
                 },
             ..
@@ -178,26 +175,19 @@ impl GatedDeltaRuleHeads {
                 required_byte_count: sequence_byte_count,
             },
             BufferRequirement {
-                argument: KernelBufferArgument::GatedDeltaRuleHeadsSequenceStateSlots,
-                allocation: state_slots,
+                argument: KernelBufferArgument::GatedDeltaRuleHeadsSequenceSlots,
+                allocation: sequence_slots,
                 required_byte_count: sequence_byte_count,
-            },
-            BufferRequirement {
-                argument: KernelBufferArgument::GatedDeltaRuleHeadsStates,
-                allocation: states,
-                required_byte_count: checked_region_byte_count(
-                    &[
-                        state_slot_count.get(),
-                        value_head_count.get(),
-                        key_dimension.get(),
-                        value_dimension.get(),
-                    ],
-                    size_of::<f32>(),
-                ),
             },
         ]
         .into_iter()
         .try_for_each(BufferRequirement::ensure_satisfied)
+        .and_then(|()| {
+            fragments.validate(
+                value_head_count.get(),
+                KernelBufferArgument::GatedDeltaRuleHeadsStateFragmentAddresses,
+            )
+        })
     }
 
     fn ensure_token_buffers(&self) -> Result<(), CudaKernelsError> {

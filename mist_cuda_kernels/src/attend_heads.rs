@@ -60,11 +60,9 @@ impl AttendHeads {
             query_head_count,
             token_count,
             kv_cells:
-                KvCells {
+                kv_cells @ KvCells {
                     key_cells,
                     value_cells,
-                    cell_count,
-                    key_value_head_count,
                     head_dimension,
                     ..
                 },
@@ -81,14 +79,7 @@ impl AttendHeads {
             ],
             size_of::<u16>(),
         );
-        let slot_byte_count = checked_region_byte_count(
-            &[
-                cell_count.get(),
-                key_value_head_count.get(),
-                head_dimension.get(),
-            ],
-            size_of::<u16>(),
-        );
+        let slot_byte_count = kv_cells.required_cell_byte_count();
 
         BufferRequirement {
             argument: KernelBufferArgument::AttendHeadsQueries,

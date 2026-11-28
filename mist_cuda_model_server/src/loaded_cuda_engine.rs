@@ -56,14 +56,7 @@ impl LoadedCudaEngine {
                     variant.max_context_tokens(),
                 )
                 .and_then(|reserved_backend| {
-                    PlannedCudaBackend::with_most_fitting_batch_rows(
-                        reserved_backend,
-                        &model_weights.decoder_layout,
-                        logit_readout,
-                        hidden_state_readout,
-                        variant,
-                        device_profile,
-                    )
+                    PlannedCudaBackend::new(reserved_backend, variant, device_profile)
                 })
                 .map_err(CudaModelServerError::BackendMemoryNotReserved)
                 .and_then(

@@ -6,5 +6,5 @@ pub struct RoundMetadata {
     pub readout_row_indices: Vec<u32>,
     pub sequence_token_starts: Vec<u32>,
     pub sequence_token_counts: Vec<u32>,
-    pub sequence_state_slots: Vec<u32>,
+    pub sequence_slots: Vec<u32>,
 }

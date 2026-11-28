@@ -16,8 +16,8 @@ pub enum ReferenceBackendError {
     KvCellNotWritten { kv_page: u32, page_offset: u64 },
     #[error("the KV page {kv_page} holds a recurrent state snapshot, not KV cells")]
     KvPageHoldsRecurrentState { kv_page: u32 },
-    #[error("state slot {state_slot} has no KV page table assigned to keep resident")]
-    KvPageTableNotResident { state_slot: u32 },
+    #[error("sequence slot {sequence_slot} has no pages assigned to keep resident")]
+    SequencePagesNotResident { sequence_slot: u32 },
     #[error("the {kv_page_count} pages of the KV page table do not reach position {position}")]
     KvPageTableTooShort { position: u64, kv_page_count: usize },
     #[error(
@@ -34,13 +34,46 @@ pub enum ReferenceBackendError {
     #[error("the reference transformer cannot compute the step")]
     ReferenceTransformer(#[source] ReferenceTransformerError),
     #[error(
-        "the resident recurrent state of state slot {state_slot} does not summarize its KV prefix"
+        "the recurrent state page {recurrent_state_page} of sequence slot {sequence_slot} does not summarize its KV prefix"
     )]
-    ResidentStateDoesNotMatchKvPrefix { state_slot: u32 },
+    ResidentStateDoesNotMatchKvPrefix {
+        sequence_slot: u32,
+        recurrent_state_page: u32,
+    },
     #[error(
-        "state slot {state_slot} resumes a model with recurrent state from a snapshot without state pages"
+        "the recurrent state page {recurrent_state_page} of sequence slot {sequence_slot} holds KV cells"
     )]
-    SnapshotHoldingNoPages { state_slot: u32 },
+    RecurrentStatePageHoldsKvCells {
+        sequence_slot: u32,
+        recurrent_state_page: u32,
+    },
+    #[error(
+        "the recurrent state page {recurrent_state_page} of sequence slot {sequence_slot} was never written"
+    )]
+    RecurrentStatePageNeverWritten {
+        sequence_slot: u32,
+        recurrent_state_page: u32,
+    },
+    #[error(
+        "sequence slot {sequence_slot} is assigned {assigned_page_count} recurrent state pages, but the backend profile holds a recurrent state in {profile_page_count}"
+    )]
+    RecurrentStatePageCountDiffersFromProfile {
+        sequence_slot: u32,
+        assigned_page_count: usize,
+        profile_page_count: u64,
+    },
+    #[error(
+        "the backend profile holds a recurrent state in {profile_page_count} pages, but the model carries no recurrent state"
+    )]
+    RecurrentStatePagesForStatelessModel { profile_page_count: u64 },
+    #[error(
+        "the backend profile holds no recurrent state pages, but the model carries recurrent state"
+    )]
+    NoRecurrentStatePagesForStatefulModel,
+    #[error(
+        "sequence slot {sequence_slot} resumes a model with recurrent state from a snapshot without state pages"
+    )]
+    SnapshotHoldingNoPages { sequence_slot: u32 },
     #[error(
         "a snapshot after {token_count} tokens lies outside the {new_token_count} new tokens starting at position {first_new_token_position}"
     )]
@@ -49,10 +82,10 @@ pub enum ReferenceBackendError {
         first_new_token_position: u32,
         new_token_count: usize,
     },
-    #[error("the backend profile's state slots cannot be numbered with 32-bit ids")]
-    StateSlotCountExceedsU32(#[source] TryFromIntError),
-    #[error("the state slot {state_slot} is outside the backend profile")]
-    StateSlotOutsideProfile { state_slot: u32 },
+    #[error("the backend profile's batch rows cannot be numbered with 32-bit sequence slots")]
+    BatchRowCapacityExceedsU32(#[source] TryFromIntError),
+    #[error("the sequence slot {sequence_slot} is outside the backend profile")]
+    SequenceSlotOutsideProfile { sequence_slot: u32 },
     #[error("the snapshot in state page {snapshot_kv_page} does not summarize the KV prefix")]
     SnapshotKvPageDoesNotMatchKvPrefix { snapshot_kv_page: u32 },
     #[error("the state page {snapshot_kv_page} holds KV cells, not a recurrent state snapshot")]
@@ -60,10 +93,10 @@ pub enum ReferenceBackendError {
     #[error("no recurrent state snapshot was saved in the state page {snapshot_kv_page}")]
     SnapshotKvPageNotSaved { snapshot_kv_page: u32 },
     #[error(
-        "state slot {state_slot} starts from a zeroed recurrent state after a KV prefix of {kv_prefix_token_count} tokens"
+        "sequence slot {sequence_slot} starts from a zeroed recurrent state after a KV prefix of {kv_prefix_token_count} tokens"
     )]
     ZeroedStateWithNonEmptyKvPrefix {
-        state_slot: u32,
+        sequence_slot: u32,
         kv_prefix_token_count: usize,
     },
 }

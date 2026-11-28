@@ -7,6 +7,7 @@ pub struct BackendProfile {
     pub tokens_per_kv_page: NonZeroU64,
     pub max_kv_pages_per_sequence: u64,
     pub step_token_budget: NonZeroU64,
-    pub state_slot_count: u64,
+    pub batch_row_capacity: u64,
+    pub kv_pages_per_recurrent_state: u64,
     pub memory_footprint: BackendMemoryFootprint,
 }

@@ -45,10 +45,10 @@ fn gated_delta_rule_heads_output_is_identical_when_a_sequence_is_split_across_la
             sequences: vec![DeltaRuleCaseSequence {
                 token_start: 0,
                 token_count,
-                state_slot: 0,
+                sequence_slot: 0,
             }],
             token_count: NonZeroU32::new(token_count).unwrap(),
-            state_slot_count: NonZeroU32::MIN,
+            sequence_slot_count: NonZeroU32::MIN,
             query_key_head_count: NonZeroU32::MIN,
             key_dimension: NonZeroU32::new(32).unwrap(),
             value_dimension: NonZeroU32::new(32).unwrap(),

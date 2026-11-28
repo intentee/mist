@@ -27,10 +27,10 @@ fn channel_convolutions_are_identical_when_a_sequence_is_split_across_launches()
         sequences: vec![DeltaRuleCaseSequence {
             token_start: 0,
             token_count,
-            state_slot: 0,
+            sequence_slot: 0,
         }],
         token_count: NonZeroU32::new(token_count).unwrap(),
-        state_slot_count: NonZeroU32::MIN,
+        sequence_slot_count: NonZeroU32::MIN,
         channel_count: NonZeroU32::new(96).unwrap(),
         kernel_size: NonZeroU32::new(4).unwrap(),
     };

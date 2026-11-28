@@ -1,4 +1,6 @@
 #[cfg(feature = "cuda")]
+mod assigned_sequence_pages;
+#[cfg(feature = "cuda")]
 mod attention_shape;
 #[cfg(feature = "cuda")]
 mod constants;
@@ -12,8 +14,6 @@ pub mod cuda_fixed_memory;
 mod cuda_forward_pass_builder;
 #[cfg(feature = "cuda")]
 mod cuda_hidden_state_readout_launches;
-#[cfg(feature = "cuda")]
-mod cuda_kv_page_fragments;
 #[cfg(feature = "cuda")]
 mod cuda_logit_projection;
 #[cfg(feature = "cuda")]
@@ -29,9 +29,13 @@ mod cuda_returned_readout_plane;
 #[cfg(feature = "cuda")]
 mod cuda_round_launches;
 #[cfg(feature = "cuda")]
-mod cuda_state_slot;
+mod cuda_sequence_slot;
 #[cfg(feature = "cuda")]
-mod cuda_state_slot_regions;
+mod cuda_sequence_slot_pages;
+#[cfg(feature = "cuda")]
+mod cuda_sequence_slot_tables;
+#[cfg(feature = "cuda")]
+mod cuda_sequence_slots;
 #[cfg(feature = "cuda")]
 mod delta_net_shape;
 #[cfg(feature = "cuda")]
@@ -41,9 +45,9 @@ mod host_step_capacity;
 #[cfg(feature = "cuda")]
 pub mod planned_cuda_backend;
 #[cfg(feature = "cuda")]
-mod planned_fixed_memory;
-#[cfg(feature = "cuda")]
 mod planned_sequence;
+#[cfg(feature = "cuda")]
+mod planned_sequence_pages;
 #[cfg(feature = "cuda")]
 mod projection_output;
 #[cfg(feature = "cuda")]

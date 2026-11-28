@@ -1,0 +1,2 @@
+pub const TINY_KV_CELL_PAGE_COUNT: u32 = 8;
+pub const TINY_SEQUENCE_SLOT_COUNT: u32 = 3;

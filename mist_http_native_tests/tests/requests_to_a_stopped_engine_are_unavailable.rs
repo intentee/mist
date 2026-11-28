@@ -9,7 +9,7 @@ async fn requests_to_a_stopped_engine_are_unavailable() {
     let router = tiny_native_api_router_for(
         TinyEngineThreadParts::load()
             .unwrap()
-            .without_backend_state_slots()
+            .without_backend_batch_rows()
             .start()
             .unwrap(),
     )

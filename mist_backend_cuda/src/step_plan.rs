@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use mist_backend::backend_step::BackendStep;
@@ -6,7 +5,7 @@ use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 
 use crate::cuda_backend_error::CudaBackendError;
-use crate::cuda_state_slot_regions::CudaStateSlotRegions;
+use crate::cuda_sequence_slots::CudaSequenceSlots;
 use crate::host_step_capacity::HostStepCapacity;
 use crate::planned_sequence::PlannedSequence;
 
@@ -18,7 +17,7 @@ pub struct StepPlan<'step> {
 impl<'step> StepPlan<'step> {
     /// # Errors
     ///
-    /// Returns the [`CudaBackendError`] of a step past the backend's token budget or batch rows, of a state slot scheduled twice, or of a sequence the backend cannot serve.
+    /// Returns the [`CudaBackendError`] of a step past the backend's token budget or batch rows, of a sequence slot scheduled twice, or of a sequence the backend cannot serve.
     pub fn new(
         BackendStep { sequences }: &'step BackendStep,
         &HostStepCapacity {
@@ -27,8 +26,8 @@ impl<'step> StepPlan<'step> {
             max_kv_pages_per_sequence,
         }: &HostStepCapacity,
         cache_capacity: CudaCacheCapacity,
-        state_slot_regions: &'step CudaStateSlotRegions,
-        resident_kv_page_table_lengths: &'step BTreeMap<u32, usize>,
+        sequence_slots: &'step CudaSequenceSlots,
+        kv_pages_per_recurrent_state: u32,
     ) -> Result<Self, CudaBackendError> {
         let token_count = sequences
             .iter()
@@ -52,15 +51,19 @@ impl<'step> StepPlan<'step> {
             .and_then(|()| {
                 sequences.iter().try_fold(
                     BTreeSet::new(),
-                    |mut scheduled_slots, &ScheduledSequence { state_slot, .. }| {
+                    |mut scheduled_slots, &ScheduledSequence { sequence_slot, .. }| {
                         scheduled_slots
-                            .insert(state_slot)
+                            .insert(sequence_slot)
                             .then_some(scheduled_slots)
-                            .ok_or(CudaBackendError::StateSlotScheduledTwice { state_slot })
+                            .ok_or(CudaBackendError::SequenceSlotScheduledTwice { sequence_slot })
                     },
                 )
             })
             .and_then(|_| {
+                usize::try_from(kv_pages_per_recurrent_state)
+                    .map_err(CudaBackendError::KvPagesPerRecurrentStateExceedsUsize)
+            })
+            .and_then(|kv_pages_per_recurrent_state| {
                 sequences
                     .iter()
                     .map(|scheduled| {
@@ -68,8 +71,8 @@ impl<'step> StepPlan<'step> {
                             scheduled,
                             cache_capacity,
                             max_kv_pages_per_sequence,
-                            state_slot_regions,
-                            resident_kv_page_table_lengths,
+                            sequence_slots,
+                            kv_pages_per_recurrent_state,
                         )
                     })
                     .collect::<Result<Vec<PlannedSequence<'step>>, CudaBackendError>>()

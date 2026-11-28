@@ -46,12 +46,13 @@ use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::programmatic_stream_serialization_attribute::ProgrammaticStreamSerializationAttribute;
 use crate::projection_output_segment::ProjectionOutputSegment;
 use crate::projection_output_segments_parameter::ProjectionOutputSegmentsParameter;
+use crate::recurrent_state_fragments::RecurrentStateFragments;
 use crate::rms_norm_rows::RmsNormRows;
 use crate::rotate_heads::RotateHeads;
 use crate::route_tokens::RouteTokens;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
+use crate::slotted_sequences::SlottedSequences;
 use crate::split_output_linear_rows::SplitOutputLinearRows;
-use crate::state_slot_sequences::StateSlotSequences;
 use crate::swiglu_rows::SwigluRows;
 use crate::token_key_ranges::TokenKeyRanges;
 use crate::token_row_columns::TokenRowColumns;
@@ -184,7 +185,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a head shape the launch cannot take, of value heads that do not divide among the query-key heads, of a buffer too small for its tokens, heads, sequences or states, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a sequence's tokens or state slot past their buffers.
+    /// Returns the [`CudaKernelsError`] of a head shape the launch cannot take, of value heads that do not divide among the query-key heads, of a buffer too small for its tokens, heads, sequences or states, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a sequence's tokens or recurrent state fragments past their buffers.
     pub fn gated_delta_rule_heads(
         &self,
         gated_delta_rule_heads: GatedDeltaRuleHeads,
@@ -465,11 +466,11 @@ impl CudaKernels {
                 KvCells {
                     key_cells,
                     value_cells,
-                    cell_count,
+                    kv_page_count,
+                    elements_per_kv_page,
                     tokens_per_page,
                     key_value_head_count,
                     head_dimension,
-                    ..
                 },
             token_key_ranges:
                 TokenKeyRanges {
@@ -492,7 +493,8 @@ impl CudaKernels {
         let mut token_page_table_offsets_pointer = token_page_table_offsets.device_pointer;
         let mut token_positions_pointer = token_positions.device_pointer;
         let mut tokens_per_page_argument = tokens_per_page.get();
-        let mut slot_count_argument = cell_count.get();
+        let mut kv_page_count_argument = kv_page_count.get();
+        let mut elements_per_kv_page_argument = elements_per_kv_page.get();
         let mut key_value_head_count_argument = key_value_head_count.get();
         let mut head_column_count_argument = head_dimension.get();
         let mut scale_argument = scale;
@@ -509,7 +511,8 @@ impl CudaKernels {
                 (&raw mut token_page_table_offsets_pointer).cast(),
                 (&raw mut token_positions_pointer).cast(),
                 (&raw mut tokens_per_page_argument).cast(),
-                (&raw mut slot_count_argument).cast(),
+                (&raw mut kv_page_count_argument).cast(),
+                (&raw mut elements_per_kv_page_argument).cast(),
                 (&raw mut key_value_head_count_argument).cast(),
                 (&raw mut head_column_count_argument).cast(),
                 (&raw mut scale_argument).cast(),
@@ -563,16 +566,21 @@ impl CudaKernels {
                     channel_kernels,
                     token_count,
                     sequences:
-                        StateSlotSequences {
+                        SlottedSequences {
                             token_starts,
                             token_counts,
-                            state_slots,
+                            sequence_slots,
                             sequence_count,
                         },
                     states:
                         ConvolutionStates {
-                            states,
-                            state_slot_count,
+                            fragments:
+                                RecurrentStateFragments {
+                                    addresses,
+                                    sequence_slot_count,
+                                    fragments_per_sequence_slot,
+                                    first_fragment,
+                                },
                             channel_count,
                             kernel_size,
                         },
@@ -599,16 +607,18 @@ impl CudaKernels {
             channel_kernels.device_pointer,
             token_starts.device_pointer,
             token_counts.device_pointer,
-            state_slots.device_pointer,
+            sequence_slots.device_pointer,
         ];
         let mut convolution_counts = [
             sequence_count.get(),
             token_count.get(),
-            state_slot_count.get(),
+            sequence_slot_count.get(),
             channel_count.get(),
             kernel_size.get(),
         ];
-        let mut convolution_output_pointers = [states.device_pointer, outputs.device_pointer];
+        let mut fragment_addresses_pointer = addresses.device_pointer;
+        let mut fragment_counts = [fragments_per_sequence_slot.get(), first_fragment];
+        let mut outputs_pointer = outputs.device_pointer;
         let mut gate_pointers = [
             decay_inputs.device_pointer,
             beta_inputs.device_pointer,
@@ -625,16 +635,19 @@ impl CudaKernels {
             channel_kernels_pointer,
             token_starts_pointer,
             token_counts_pointer,
-            state_slots_pointer,
+            sequence_slots_pointer,
         ] = &mut convolution_pointers;
         let [
             sequence_count_argument,
             token_count_argument,
-            state_slot_count_argument,
+            sequence_slot_count_argument,
             channel_count_argument,
             kernel_size_argument,
         ] = &mut convolution_counts;
-        let [states_pointer, outputs_pointer] = &mut convolution_output_pointers;
+        let [
+            fragments_per_sequence_slot_argument,
+            first_fragment_argument,
+        ] = &mut fragment_counts;
         let [
             decay_inputs_pointer,
             beta_inputs_pointer,
@@ -650,14 +663,16 @@ impl CudaKernels {
                 ptr::from_mut(channel_kernels_pointer).cast(),
                 ptr::from_mut(token_starts_pointer).cast(),
                 ptr::from_mut(token_counts_pointer).cast(),
-                ptr::from_mut(state_slots_pointer).cast(),
+                ptr::from_mut(sequence_slots_pointer).cast(),
                 ptr::from_mut(sequence_count_argument).cast(),
                 ptr::from_mut(token_count_argument).cast(),
-                ptr::from_mut(state_slot_count_argument).cast(),
+                ptr::from_mut(sequence_slot_count_argument).cast(),
                 ptr::from_mut(channel_count_argument).cast(),
                 ptr::from_mut(kernel_size_argument).cast(),
-                ptr::from_mut(states_pointer).cast(),
-                ptr::from_mut(outputs_pointer).cast(),
+                (&raw mut fragment_addresses_pointer).cast(),
+                ptr::from_mut(fragments_per_sequence_slot_argument).cast(),
+                ptr::from_mut(first_fragment_argument).cast(),
+                (&raw mut outputs_pointer).cast(),
                 ptr::from_mut(decay_inputs_pointer).cast(),
                 ptr::from_mut(beta_inputs_pointer).cast(),
                 ptr::from_mut(decay_rates_pointer).cast(),
@@ -740,16 +755,21 @@ impl CudaKernels {
                     token_count,
                 },
             sequences:
-                StateSlotSequences {
+                SlottedSequences {
                     token_starts,
                     token_counts,
-                    state_slots,
+                    sequence_slots,
                     ..
                 },
             states:
                 DeltaRuleStates {
-                    states,
-                    state_slot_count,
+                    fragments:
+                        RecurrentStateFragments {
+                            addresses,
+                            sequence_slot_count,
+                            fragments_per_sequence_slot,
+                            first_fragment,
+                        },
                     query_key_head_count,
                     key_dimension,
                     value_dimension,
@@ -766,17 +786,19 @@ impl CudaKernels {
             token_gates.device_pointer,
             token_starts.device_pointer,
             token_counts.device_pointer,
-            state_slots.device_pointer,
+            sequence_slots.device_pointer,
         ];
         let mut value_columns = [value_row_column_count.get(), first_value_column];
         let mut counts = [
             token_count.get(),
-            state_slot_count.get(),
+            sequence_slot_count.get(),
             query_key_head_count.get(),
             key_dimension.get(),
             value_dimension.get(),
         ];
-        let mut output_pointers = [states.device_pointer, outputs.device_pointer];
+        let mut fragment_addresses_pointer = addresses.device_pointer;
+        let mut fragment_counts = [fragments_per_sequence_slot.get(), first_fragment];
+        let mut outputs_pointer = outputs.device_pointer;
         let [
             queries_pointer,
             keys_pointer,
@@ -784,17 +806,20 @@ impl CudaKernels {
             token_gates_pointer,
             token_starts_pointer,
             token_counts_pointer,
-            state_slots_pointer,
+            sequence_slots_pointer,
         ] = &mut pointers;
         let [value_row_column_count_argument, first_value_column_argument] = &mut value_columns;
         let [
             token_count_argument,
-            state_slot_count_argument,
+            sequence_slot_count_argument,
             query_key_head_count_argument,
             key_dimension_argument,
             value_dimension_argument,
         ] = &mut counts;
-        let [states_pointer, outputs_pointer] = &mut output_pointers;
+        let [
+            fragments_per_sequence_slot_argument,
+            first_fragment_argument,
+        ] = &mut fragment_counts;
 
         self.launch(
             planned,
@@ -807,14 +832,16 @@ impl CudaKernels {
                 ptr::from_mut(token_gates_pointer).cast(),
                 ptr::from_mut(token_starts_pointer).cast(),
                 ptr::from_mut(token_counts_pointer).cast(),
-                ptr::from_mut(state_slots_pointer).cast(),
+                ptr::from_mut(sequence_slots_pointer).cast(),
                 ptr::from_mut(token_count_argument).cast(),
-                ptr::from_mut(state_slot_count_argument).cast(),
+                ptr::from_mut(sequence_slot_count_argument).cast(),
                 ptr::from_mut(query_key_head_count_argument).cast(),
                 ptr::from_mut(key_dimension_argument).cast(),
                 ptr::from_mut(value_dimension_argument).cast(),
-                ptr::from_mut(states_pointer).cast(),
-                ptr::from_mut(outputs_pointer).cast(),
+                (&raw mut fragment_addresses_pointer).cast(),
+                ptr::from_mut(fragments_per_sequence_slot_argument).cast(),
+                ptr::from_mut(first_fragment_argument).cast(),
+                (&raw mut outputs_pointer).cast(),
             ],
         )
     }
@@ -1482,7 +1509,8 @@ impl CudaKernels {
                 KvCells {
                     key_cells,
                     value_cells,
-                    cell_count,
+                    kv_page_count,
+                    elements_per_kv_page,
                     tokens_per_page,
                     ..
                 },
@@ -1504,7 +1532,8 @@ impl CudaKernels {
         let mut token_page_table_offsets_pointer = token_page_table_offsets.device_pointer;
         let mut token_positions_pointer = token_positions.device_pointer;
         let mut tokens_per_page_argument = tokens_per_page.get();
-        let mut slot_count_argument = cell_count.get();
+        let mut kv_page_count_argument = kv_page_count.get();
+        let mut elements_per_kv_page_argument = elements_per_kv_page.get();
         let mut key_cells_pointer = key_cells.device_pointer;
         let mut value_cells_pointer = value_cells.device_pointer;
 
@@ -1518,7 +1547,8 @@ impl CudaKernels {
                 (&raw mut token_page_table_offsets_pointer).cast(),
                 (&raw mut token_positions_pointer).cast(),
                 (&raw mut tokens_per_page_argument).cast(),
-                (&raw mut slot_count_argument).cast(),
+                (&raw mut kv_page_count_argument).cast(),
+                (&raw mut elements_per_kv_page_argument).cast(),
                 (&raw mut key_cells_pointer).cast(),
                 (&raw mut value_cells_pointer).cast(),
             ],

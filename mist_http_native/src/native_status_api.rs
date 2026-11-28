@@ -69,7 +69,7 @@ where
                          KvMemoryOccupancy {
                              unreserved_kv_pages,
                              evictable_kv_pages,
-                             unreserved_state_slots,
+                             unreserved_sequence_slots,
                          },
                      queued_requests,
                      admitted_generations,
@@ -87,8 +87,8 @@ where
                         }
                         .to_string(),
                         GaugeMetric {
-                            metric_name: "mist_unreserved_state_slots",
-                            value: unreserved_state_slots,
+                            metric_name: "mist_unreserved_sequence_slots",
+                            value: unreserved_sequence_slots,
                         }
                         .to_string(),
                         GaugeMetric {

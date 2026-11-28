@@ -16,7 +16,7 @@ use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafe
 use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
-use crate::tiny_cuda_backend_error::TinyCudaBackendError;
+use crate::cuda_backend_tests_error::CudaBackendTestsError;
 
 pub struct TinyNvfp4Twin {
     pub nvfp4_architecture: Qwen3_5Architecture,
@@ -28,8 +28,8 @@ pub struct TinyNvfp4Twin {
 impl TinyNvfp4Twin {
     /// # Errors
     ///
-    /// Returns the [`TinyCudaBackendError`] of a shard that cannot be generated or read, of a layout that cannot be derived, or of NVFP4 weights that cannot be decompressed.
-    pub fn generate() -> Result<Self, TinyCudaBackendError> {
+    /// Returns the [`CudaBackendTestsError`] of a shard that cannot be generated or read, of a layout that cannot be derived, or of NVFP4 weights that cannot be decompressed.
+    pub fn generate() -> Result<Self, CudaBackendTestsError> {
         let nvfp4_architecture = tiny_nvfp4_qwen3_5_architecture();
         let bf16_architecture = Qwen3_5Architecture {
             checkpoint_weight_dtypes: Qwen3_5CheckpointWeightDtypes {
@@ -43,30 +43,30 @@ impl TinyNvfp4Twin {
         };
         let nvfp4_contents = SyntheticSafetensorsShard { seed: 1 }
             .generate_contents(&nvfp4_architecture)
-            .map_err(TinyCudaBackendError::ShardNotGenerated)?;
+            .map_err(CudaBackendTestsError::ShardNotGenerated)?;
         let shared_tensors_copied = bf16_architecture
             .checked_consumed_tensor_schema()
-            .ok_or(TinyCudaBackendError::DecoderLayoutNotDerivable)?
+            .ok_or(CudaBackendTestsError::DecoderLayoutNotDerivable)?
             .entries
             .into_iter()
             .filter(|TensorSchemaEntry { name, .. }| nvfp4_contents.header.contains_key(name))
             .try_fold(
                 SyntheticSafetensorsShard { seed: 1 }
                     .generate_contents(&bf16_architecture)
-                    .map_err(TinyCudaBackendError::ShardNotGenerated)?,
+                    .map_err(CudaBackendTestsError::ShardNotGenerated)?,
                 |bf16_contents, TensorSchemaEntry { name, .. }| {
                     nvfp4_contents
                         .tensor_bytes(&name)
                         .and_then(|bytes| bf16_contents.with_row_replaced(&name, 0, bytes))
-                        .map_err(TinyCudaBackendError::ShardNotGenerated)
+                        .map_err(CudaBackendTestsError::ShardNotGenerated)
                 },
             )?;
         let nvfp4_layout = nvfp4_architecture
             .checked_decoder_layout()
-            .ok_or(TinyCudaBackendError::DecoderLayoutNotDerivable)?;
+            .ok_or(CudaBackendTestsError::DecoderLayoutNotDerivable)?;
         let bf16_layout = bf16_architecture
             .checked_decoder_layout()
-            .ok_or(TinyCudaBackendError::DecoderLayoutNotDerivable)?;
+            .ok_or(CudaBackendTestsError::DecoderLayoutNotDerivable)?;
         let bf16_contents = nvfp4_layout
             .projections()
             .into_iter()
@@ -95,7 +95,7 @@ impl TinyNvfp4Twin {
                     .and_then(|bytes| {
                         bf16_contents
                             .with_row_replaced(tensor_name, 0, &bytes)
-                            .map_err(TinyCudaBackendError::ShardNotGenerated)
+                            .map_err(CudaBackendTestsError::ShardNotGenerated)
                     }),
                     _ => Ok(bf16_contents),
                 },
@@ -113,12 +113,12 @@ impl TinyNvfp4Twin {
         nvfp4_contents: &SafetensorsShardContents,
         nvfp4_weights: &Nvfp4ProjectionWeights,
         input_column_count: u32,
-    ) -> Result<Vec<u8>, TinyCudaBackendError> {
+    ) -> Result<Vec<u8>, CudaBackendTestsError> {
         let bytes_of = |name: String| {
             nvfp4_contents
                 .tensor_bytes(&name)
                 .map(<[u8]>::to_vec)
-                .map_err(TinyCudaBackendError::ShardNotGenerated)
+                .map_err(CudaBackendTestsError::ShardNotGenerated)
         };
         let global_scale = bytes_of(nvfp4_weights.global_scale_tensor_name())?;
 
@@ -127,12 +127,12 @@ impl TinyNvfp4Twin {
             block_scale_rows: bytes_of(nvfp4_weights.block_scale_tensor_name())?,
             global_scale: <[u8; 4]>::try_from(global_scale.as_slice())
                 .map(f32::from_le_bytes)
-                .map_err(TinyCudaBackendError::Nvfp4GlobalScaleNotSingleF32)?,
+                .map_err(CudaBackendTestsError::Nvfp4GlobalScaleNotSingleF32)?,
             input_column_count: usize::try_from(input_column_count)
-                .map_err(TinyCudaBackendError::EmbeddingWidthExceedsUsize)?,
+                .map_err(CudaBackendTestsError::EmbeddingWidthExceedsUsize)?,
         }
         .decompressed_values()
         .map(|values| Bf16Dtype.encode_from_f32(&values))
-        .ok_or(TinyCudaBackendError::Nvfp4WeightNotDecompressed)
+        .ok_or(CudaBackendTestsError::Nvfp4WeightNotDecompressed)
     }
 }

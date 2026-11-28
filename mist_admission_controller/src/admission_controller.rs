@@ -136,8 +136,8 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
                 required,
                 queue_unreserved: unreserved,
             }),
-            SequenceReservationOutcome::NoUnreservedStateSlot => {
-                Err(AdmissionControllerError::QueueOverCapacityStateSlots)
+            SequenceReservationOutcome::NoUnreservedSequenceSlot => {
+                Err(AdmissionControllerError::QueueOverCapacityBatchRows)
             }
         }
     }
@@ -201,8 +201,9 @@ mod tests {
                 request: "first",
                 sequence_memory: SequenceMemory {
                     reservation: SequenceReservation {
-                        state_slot: 0,
+                        sequence_slot: 0,
                         kv_pages: vec![0, 1],
+                        recurrent_state_pages: vec![2],
                     },
                     resumable_prefix: ResumablePrefix::default(),
                 },
@@ -243,14 +244,14 @@ mod tests {
         assert!(matches!(
             controller.submit("third", 4),
             Err(AdmissionControllerError::QueueOverCapacityKvPages {
-                required: 2,
-                queue_unreserved: 1,
+                required: 3,
+                queue_unreserved: 2,
             })
         ));
     }
 
     #[test]
-    fn request_beyond_the_queue_state_slot_budget_is_rejected() {
+    fn request_beyond_the_queue_batch_row_budget_is_rejected() {
         let mut controller = controller();
         let _first = controller.submit("first", 1).unwrap();
         let _second = controller.submit("second", 1).unwrap();
@@ -259,7 +260,7 @@ mod tests {
 
         assert!(matches!(
             controller.submit("fifth", 1),
-            Err(AdmissionControllerError::QueueOverCapacityStateSlots)
+            Err(AdmissionControllerError::QueueOverCapacityBatchRows)
         ));
     }
 

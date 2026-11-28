@@ -1,7 +1,9 @@
-use crate::arena_array::ArenaArray;
+use crate::layer_key_or_value_slice_of_every_kv_page::LayerKeyOrValueSliceOfEveryKvPage;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CudaKeyValueRegions<TCacheArray = ArenaArray> {
-    pub keys: TCacheArray,
-    pub values: TCacheArray,
+pub struct CudaKeyValueRegions<
+    TLayerKeyOrValueSliceOfEveryKvPage = LayerKeyOrValueSliceOfEveryKvPage,
+> {
+    pub keys: TLayerKeyOrValueSliceOfEveryKvPage,
+    pub values: TLayerKeyOrValueSliceOfEveryKvPage,
 }

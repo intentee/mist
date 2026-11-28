@@ -5,7 +5,7 @@ use mist_engine_thread_tests::tiny_engine_thread_parts::TinyEngineThreadParts;
 async fn occupancy_of_a_stopped_engine_is_unavailable() {
     let engine_client = TinyEngineThreadParts::load()
         .unwrap()
-        .without_backend_state_slots()
+        .without_backend_batch_rows()
         .start()
         .unwrap()
         .client();

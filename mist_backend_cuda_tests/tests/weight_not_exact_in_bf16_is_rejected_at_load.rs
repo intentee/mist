@@ -1,6 +1,6 @@
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
+use mist_backend_cuda_tests::cuda_backend_tests_error::CudaBackendTestsError;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
-use mist_backend_cuda_tests::tiny_cuda_backend_error::TinyCudaBackendError;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_architecture::tiny_cuda_qwen3_architecture;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
@@ -21,9 +21,10 @@ fn weight_not_exact_in_bf16_is_rejected_at_load() {
                 },
                 ..architecture
             },
-            8,
-            3, CudaLogitReadout::Enabled, &CudaHiddenStateReadout::FinalHiddenStates),
-        Err(TinyCudaBackendError::BackendNotLoaded(
+            CudaLogitReadout::Enabled,
+            &CudaHiddenStateReadout::FinalHiddenStates
+        ),
+        Err(CudaBackendTestsError::BackendNotLoaded(
             CudaBackendError::WeightNotExactInBf16 { tensor_name }
         )) if tensor_name == "layers.0.self_attn.q_proj.weight"
     ));

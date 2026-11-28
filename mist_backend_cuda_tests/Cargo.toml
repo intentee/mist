@@ -30,6 +30,7 @@ cuda = [
   "dep:mist_model_architecture_qwen3_5",
   "dep:mist_model_architecture_qwen3_5_tests",
   "dep:mist_model_architecture_qwen3_tests",
+  "dep:mist_model_variant",
   "dep:mist_nvfp4_reference",
   "dep:mist_readout_program",
   "dep:mist_reference_transformer",
@@ -64,6 +65,7 @@ mist_model_architecture_qwen3 = { workspace = true, optional = true }
 mist_model_architecture_qwen3_5 = { workspace = true, optional = true }
 mist_model_architecture_qwen3_5_tests = { workspace = true, optional = true }
 mist_model_architecture_qwen3_tests = { workspace = true, optional = true }
+mist_model_variant = { workspace = true, optional = true }
 mist_nvfp4_reference = { workspace = true, optional = true }
 mist_readout_program = { workspace = true, optional = true }
 mist_reference_transformer = { workspace = true, optional = true }
@@ -78,11 +80,11 @@ thiserror = { workspace = true, optional = true }
 mist_decision_clef = { workspace = true }
 mist_dtype_f32 = { workspace = true }
 mist_model_architecture_qwen3_5_moe_tests = { workspace = true }
-mist_model_variant = { workspace = true }
 mist_model_variant_clef_flash = { workspace = true }
 mist_model_variant_decision2_kai_0_6b = { workspace = true }
 mist_model_variant_qwen3_5_0_8b = { workspace = true }
 mist_model_variant_qwen3_6_35b_a3b = { workspace = true }
+mist_sequence_memory_reservations = { workspace = true }
 mist_token_sampler = { workspace = true }
 
 [[test]]

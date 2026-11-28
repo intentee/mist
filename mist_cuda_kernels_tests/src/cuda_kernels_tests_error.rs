@@ -16,6 +16,8 @@ pub enum CudaKernelsTestsError {
     SamplerHighestLogitNotFound(#[source] FiniteLogitsError),
     #[error("arithmetic on the dimensions of a kernel case overflows")]
     CaseArithmeticOverflow,
+    #[error("the bytes of a recurrent state fragment do not fit u64")]
+    FragmentByteCountExceedsU64(#[source] TryFromIntError),
     #[error("the residue an element of a kernel case is generated from does not fit u16")]
     CaseElementResidueExceedsU16(#[source] TryFromIntError),
     #[error("the key dimension of the case does not fit u32")]
@@ -41,11 +43,17 @@ pub enum CudaKernelsTestsError {
     #[error("the token count of a kernel case is zero or does not fit u32")]
     TokenCountNotNonZeroU32,
     #[error(
-        "a token gate case holds {decay_input_count} decay inputs and {beta_input_count} beta inputs, which are not the same whole number of tokens of {value_head_count} value heads"
+        "a token gate case holds {decay_token_count} tokens of decay inputs but {beta_token_count} tokens of beta inputs"
+    )]
+    TokenGateInputTokenCountsDiffer {
+        decay_token_count: usize,
+        beta_token_count: usize,
+    },
+    #[error(
+        "a token gate case holds {input_count} inputs of one kind, which are not whole tokens of {value_head_count} value heads"
     )]
     TokenGateInputsNotWholeTokens {
-        decay_input_count: usize,
-        beta_input_count: usize,
+        input_count: usize,
         value_head_count: u32,
     },
     #[error("an operand of a kernel case has no elements for token {token_index}")]

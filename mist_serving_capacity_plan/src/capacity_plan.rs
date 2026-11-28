@@ -14,9 +14,10 @@ use crate::capacity_plan_error::CapacityPlanError;
 pub struct CapacityPlan {
     pub bytes_per_kv_page: u64,
     pub kv_page_count: u64,
-    pub state_slot_count: u64,
+    pub batch_row_capacity: u64,
+    pub kv_pages_per_recurrent_state: u64,
     pub max_kv_pages_per_sequence: u64,
-    pub kv_pages_per_state_snapshot: u64,
+    pub served_context_tokens: u64,
 }
 
 impl CapacityPlan {
@@ -29,61 +30,63 @@ impl CapacityPlan {
         backend_profile: &BackendProfile,
     ) -> Result<Self, CapacityPlanError> {
         CapacityBudget::new(variant, device, backend_profile).and_then(|capacity_budget| {
-            Self::planned(&capacity_budget, backend_profile.state_slot_count)
+            Self::planned(
+                &capacity_budget,
+                backend_profile,
+                variant.max_context_tokens(),
+            )
         })
     }
 
     fn planned(
-        capacity_budget: &CapacityBudget,
-        state_slot_count: u64,
-    ) -> Result<Self, CapacityPlanError> {
-        let CapacityBudget {
+        &CapacityBudget {
             served_model_id,
             memory_footprint:
                 BackendMemoryFootprint {
-                    bytes_per_kv_page,
-                    bytes_per_state_slot,
-                    ..
+                    bytes_per_kv_page, ..
                 },
             remaining_bytes,
-            max_kv_pages_per_sequence,
-        } = *capacity_budget;
-
-        if state_slot_count == 0 {
-            return Err(CapacityPlanError::BackendWithoutStateSlots { served_model_id });
+        }: &CapacityBudget,
+        &BackendProfile {
+            tokens_per_kv_page,
+            max_kv_pages_per_sequence: declared_kv_pages_per_sequence,
+            batch_row_capacity,
+            kv_pages_per_recurrent_state,
+            ..
+        }: &BackendProfile,
+        declared_context_tokens: u64,
+    ) -> Result<Self, CapacityPlanError> {
+        if batch_row_capacity == 0 {
+            return Err(CapacityPlanError::BackendWithoutBatchRows { served_model_id });
         }
 
-        let kv_page_pool_bytes = state_slot_count
-            .checked_mul(bytes_per_state_slot)
-            .and_then(|state_slot_pool_bytes| remaining_bytes.checked_sub(state_slot_pool_bytes))
-            .ok_or(CapacityPlanError::StateSlotsExceedRemainingBudget {
-                served_model_id,
-                state_slot_count,
-                bytes_per_state_slot,
-                remaining_bytes,
-            })?;
-        let kv_page_count = kv_page_pool_bytes / bytes_per_kv_page;
-
-        if kv_page_count < max_kv_pages_per_sequence {
-            return Err(CapacityPlanError::MaxContextSequenceDoesNotFit {
-                served_model_id,
-                kv_page_count,
-                max_kv_pages_per_sequence,
-            });
-        }
+        let kv_page_count = remaining_bytes / bytes_per_kv_page;
+        let one_request_kv_pages = kv_page_count
+            .checked_sub(kv_pages_per_recurrent_state)
+            .filter(|&one_request_kv_pages| one_request_kv_pages > 0)
+            .ok_or(
+                CapacityPlanError::BudgetCannotHoldOnePageRequestWithRecurrentState {
+                    served_model_id,
+                    kv_page_count,
+                    kv_pages_per_recurrent_state,
+                },
+            )?;
+        let max_kv_pages_per_sequence = one_request_kv_pages.min(declared_kv_pages_per_sequence);
 
         Ok(Self {
             bytes_per_kv_page: bytes_per_kv_page.get(),
             kv_page_count,
-            state_slot_count,
+            batch_row_capacity,
+            kv_pages_per_recurrent_state,
             max_kv_pages_per_sequence,
-            kv_pages_per_state_snapshot: bytes_per_state_slot.div_ceil(bytes_per_kv_page.get()),
+            served_context_tokens: declared_context_tokens
+                .min(max_kv_pages_per_sequence.saturating_mul(tokens_per_kv_page.get())),
         })
     }
 
     #[must_use]
     pub const fn state_snapshot_interval_in_kv_pages(&self) -> NonZeroU64 {
-        NonZeroU64::MIN.saturating_add(self.kv_pages_per_state_snapshot.saturating_sub(1))
+        NonZeroU64::MIN.saturating_add(self.kv_pages_per_recurrent_state.saturating_sub(1))
     }
 }
 
@@ -97,9 +100,10 @@ mod tests {
             CapacityPlan {
                 bytes_per_kv_page: 1,
                 kv_page_count: 1,
-                state_slot_count: 1,
+                batch_row_capacity: 1,
+                kv_pages_per_recurrent_state: 0,
                 max_kv_pages_per_sequence: 1,
-                kv_pages_per_state_snapshot: 0,
+                served_context_tokens: 1,
             }
             .state_snapshot_interval_in_kv_pages()
             .get(),

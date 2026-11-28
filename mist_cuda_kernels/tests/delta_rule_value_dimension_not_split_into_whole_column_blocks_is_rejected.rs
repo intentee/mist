@@ -6,7 +6,8 @@ use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
 use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use mist_cuda_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
-use mist_cuda_kernels::state_slot_sequences::StateSlotSequences;
+use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
+use mist_cuda_kernels::slotted_sequences::SlottedSequences;
 use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 
 #[test]
@@ -28,15 +29,19 @@ fn delta_rule_value_dimension_not_split_into_whole_column_blocks_is_rejected() {
                 token_gates: *allocation,
                 token_count: NonZeroU32::MIN,
             },
-            sequences: StateSlotSequences {
+            sequences: SlottedSequences {
                 token_starts: *allocation,
                 token_counts: *allocation,
-                state_slots: *allocation,
+                sequence_slots: *allocation,
                 sequence_count: NonZeroU32::MIN,
             },
             states: DeltaRuleStates {
-                states: *allocation,
-                state_slot_count: NonZeroU32::MIN,
+                fragments: RecurrentStateFragments {
+                    addresses: *allocation,
+                    sequence_slot_count: NonZeroU32::MIN,
+                    fragments_per_sequence_slot: NonZeroU32::MIN,
+                    first_fragment: 0,
+                },
                 value_head_count: NonZeroU32::MIN,
                 query_key_head_count: NonZeroU32::MIN,
                 key_dimension: NonZeroU32::new(32).unwrap(),

@@ -160,6 +160,14 @@ pub enum CudaKernelsError {
         max_grid_block_count_y: u32,
     },
     #[error(
+        "{fragment_count} recurrent state fragments from fragment {first_fragment} reach past the {fragments_per_sequence_slot} fragments of a sequence slot"
+    )]
+    RecurrentStateFragmentsPastSequenceSlot {
+        first_fragment: u32,
+        fragment_count: u32,
+        fragments_per_sequence_slot: NonZeroU32,
+    },
+    #[error(
         "convolve_channels_and_derive_token_gates derives one gate per token and value head, but {token_count} tokens of {value_head_count} heads exceed u32"
     )]
     DeriveDeltaRuleTokenGatesTokenGateCountExceedsU32 {

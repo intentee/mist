@@ -10,7 +10,7 @@ async fn server_reports_an_engine_that_failed_when_it_shuts_down() {
     let mist_server = tiny_mist_server(
         TinyEngineThreadParts::load()
             .unwrap()
-            .without_backend_state_slots()
+            .without_backend_batch_rows()
             .start()
             .unwrap(),
     )

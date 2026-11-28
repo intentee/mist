@@ -31,7 +31,7 @@ pub struct GatedDeltaRuleCase {
     pub token_gates: TokenGateCase,
     pub sequences: Vec<DeltaRuleCaseSequence>,
     pub token_count: NonZeroU32,
-    pub state_slot_count: NonZeroU32,
+    pub sequence_slot_count: NonZeroU32,
     pub query_key_head_count: NonZeroU32,
     pub key_dimension: NonZeroU32,
     pub value_dimension: NonZeroU32,
@@ -66,10 +66,10 @@ impl GatedDeltaRuleCase {
                 .uploaded(&Bf16Dtype.encode_from_f32(
                     &self.query_key_value_rows(query_or_key_width, value_width)?,
                 ))?;
-        let companion_convolution = ConvolutionCase::zeroed_one_channel(
+        let companion_convolution = ConvolutionCase::zeroed_with_one_channel(
             self.token_count,
             self.sequences.clone(),
-            self.state_slot_count,
+            self.sequence_slot_count,
         )?;
         let companion_convolution_states =
             companion_convolution.zeroed_states(case_device_memory)?;
@@ -98,10 +98,14 @@ impl GatedDeltaRuleCase {
                     token_gates: token_gates.token_gates,
                     token_count: self.token_count,
                 },
-                sequences: case_device_memory.uploaded_state_slot_sequences(&self.sequences)?,
+                sequences: case_device_memory.uploaded_slotted_sequences(&self.sequences)?,
                 states: DeltaRuleStates {
-                    states: **states,
-                    state_slot_count: self.state_slot_count,
+                    fragments: case_device_memory.uploaded_contiguous_recurrent_state_fragments(
+                        states,
+                        self.sequence_slot_count,
+                        value_head_count,
+                        self.delta_rule_head_state_byte_count()?,
+                    )?,
                     value_head_count,
                     query_key_head_count: self.query_key_head_count,
                     key_dimension: self.key_dimension,
@@ -173,20 +177,32 @@ impl GatedDeltaRuleCase {
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
     ) -> Result<CudaDeviceAllocation, CudaKernelsTestsError> {
-        [
-            self.state_slot_count.get(),
-            self.token_gates.value_head_count.get(),
-            self.key_dimension.get(),
-            self.value_dimension.get(),
-        ]
-        .into_iter()
-        .try_fold(size_of::<f32>(), |byte_count, dimension| {
-            usize::try_from(dimension)
-                .ok()
-                .and_then(|dimension| byte_count.checked_mul(dimension))
-        })
-        .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)
-        .and_then(|byte_count| case_device_memory.uploaded(&vec![0; byte_count]))
+        self.delta_rule_head_state_byte_count()
+            .and_then(|byte_count| {
+                [
+                    self.sequence_slot_count.get(),
+                    self.token_gates.value_head_count.get(),
+                ]
+                .into_iter()
+                .try_fold(byte_count, |byte_count, count| {
+                    usize::try_from(count)
+                        .ok()
+                        .and_then(|count| byte_count.checked_mul(count))
+                })
+                .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)
+            })
+            .and_then(|byte_count| case_device_memory.uploaded(&vec![0; byte_count]))
+    }
+
+    fn delta_rule_head_state_byte_count(&self) -> Result<usize, CudaKernelsTestsError> {
+        [self.key_dimension.get(), self.value_dimension.get()]
+            .into_iter()
+            .try_fold(size_of::<f32>(), |byte_count, dimension| {
+                usize::try_from(dimension)
+                    .ok()
+                    .and_then(|dimension| byte_count.checked_mul(dimension))
+            })
+            .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)
     }
 
     fn query_key_value_rows(

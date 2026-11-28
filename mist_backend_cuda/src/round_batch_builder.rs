@@ -1,4 +1,4 @@
-use crate::cuda_state_slot::CudaStateSlot;
+use crate::cuda_sequence_slot_tables::CudaSequenceSlotTables;
 use crate::planned_sequence::PlannedSequence;
 use crate::readout_key::ReadoutKey;
 use crate::readout_kind::ReadoutKind;
@@ -29,7 +29,7 @@ impl RoundBatchBuilder {
                 readout_row_indices: Vec::new(),
                 sequence_token_starts: Vec::new(),
                 sequence_token_counts: Vec::new(),
-                sequence_state_slots: Vec::new(),
+                sequence_slots: Vec::new(),
             },
             logit_readouts: Vec::new(),
             highest_logit_readouts: Vec::new(),
@@ -55,8 +55,8 @@ impl RoundBatchBuilder {
             planned:
                 PlannedSequence {
                     scheduled,
-                    state_slot:
-                        CudaStateSlot {
+                    sequence_slot_tables:
+                        CudaSequenceSlotTables {
                             kv_page_table_offset,
                             ..
                         },
@@ -118,9 +118,7 @@ impl RoundBatchBuilder {
         self.metadata
             .sequence_token_counts
             .push(*segment_token_count);
-        self.metadata
-            .sequence_state_slots
-            .push(scheduled.state_slot);
+        self.metadata.sequence_slots.push(scheduled.sequence_slot);
         self.token_count = self.token_count.saturating_add(*segment_token_count);
     }
 }

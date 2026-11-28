@@ -7,7 +7,7 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
 use crate::fixed_launch_shape::FixedLaunchShape;
-use crate::state_slot_sequences::StateSlotSequences;
+use crate::slotted_sequences::SlottedSequences;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ConvolveChannelsAndDeriveTokenGates<TCount = NonZeroU32> {
@@ -36,7 +36,7 @@ impl ConvolveChannelsAndDeriveTokenGates {
         FixedLaunchShape { block_count_y, .. }: FixedLaunchShape,
     ) -> c_uint {
         let CausalConvolveChannels {
-            sequences: StateSlotSequences { sequence_count, .. },
+            sequences: SlottedSequences { sequence_count, .. },
             ..
         } = self.convolution;
 

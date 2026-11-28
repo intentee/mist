@@ -54,8 +54,9 @@ impl AdmittedDecision {
         SequenceMemory {
             reservation:
                 SequenceReservation {
-                    state_slot,
+                    sequence_slot,
                     mut kv_pages,
+                    recurrent_state_pages,
                 },
             resumable_prefix,
         }: SequenceMemory,
@@ -68,8 +69,9 @@ impl AdmittedDecision {
             decision_id,
             admitted_sequence_memory: AdmittedSequenceMemory::new(SequenceMemory {
                 reservation: SequenceReservation {
-                    state_slot,
+                    sequence_slot,
                     kv_pages,
+                    recurrent_state_pages,
                 },
                 resumable_prefix,
             }),
@@ -179,15 +181,17 @@ impl AdmittedDecision {
         let FinishedSequenceMemory {
             private_reservation:
                 SequenceReservation {
-                    state_slot,
+                    sequence_slot,
                     kv_pages,
+                    recurrent_state_pages,
                 },
             referenced_node_path,
         } = self.admitted_sequence_memory.end();
 
         FinishedSequenceMemory {
             private_reservation: SequenceReservation {
-                state_slot,
+                sequence_slot,
+                recurrent_state_pages,
                 kv_pages: match self.fork {
                     DecisionFork::Forked { fork_kv_pages } => {
                         kv_pages.into_iter().chain(fork_kv_pages).collect()

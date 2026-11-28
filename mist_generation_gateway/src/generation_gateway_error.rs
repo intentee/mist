@@ -142,7 +142,7 @@ mod tests {
         let error =
             GenerationGatewayError::<ReferenceBackend, Infallible, Infallible>::SubmissionRejected(
                 InferenceEngineError::SubmissionRejected(
-                    AdmissionControllerError::QueueOverCapacityStateSlots,
+                    AdmissionControllerError::QueueOverCapacityBatchRows,
                 ),
             );
 

@@ -7,13 +7,15 @@
 
 namespace mist {
 
-__device__ inline std::uint64_t kv_cell(
+__device__ inline std::uint64_t kv_cell_first_element(
     const std::uint32_t* const page_table,
     const PageTableEntryCount page_table_entry_count,
     const PageTableOffset page_table_offset,
     const std::uint32_t position,
     const TokensPerPage tokens_per_page,
-    const CellCount cell_count)
+    const KvPageCount kv_page_count,
+    const ElementsPerKvPage elements_per_kv_page,
+    const CellElementCount cell_element_count)
 {
     const std::uint64_t page_table_entry =
         static_cast<std::uint64_t>(page_table_offset.value) + (position / tokens_per_page.value);
@@ -22,15 +24,14 @@ __device__ inline std::uint64_t kv_cell(
         __trap();
     }
 
-    const std::uint64_t cell =
-        (static_cast<std::uint64_t>(page_table[page_table_entry]) * tokens_per_page.value) +
-        (position % tokens_per_page.value);
+    const std::uint32_t kv_page = page_table[page_table_entry];
 
-    if (cell >= cell_count.value) {
+    if (kv_page >= kv_page_count.value) {
         __trap();
     }
 
-    return cell;
+    return (static_cast<std::uint64_t>(kv_page) * elements_per_kv_page.value) +
+           (static_cast<std::uint64_t>(position % tokens_per_page.value) * cell_element_count.value);
 }
 
 }

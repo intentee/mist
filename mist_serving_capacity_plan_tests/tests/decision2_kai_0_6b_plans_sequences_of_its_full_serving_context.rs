@@ -9,15 +9,16 @@ fn decision2_kai_0_6b_plans_sequences_of_its_full_serving_context() {
         CapacityPlan::new(
             &Decision2Kai0_6b::default(),
             &Rtx5090,
-            &planning_backend_profile(&Decision2Kai0_6b::default(), 256).unwrap()
+            &planning_backend_profile(&Decision2Kai0_6b::default()).unwrap()
         )
         .unwrap(),
         CapacityPlan {
             bytes_per_kv_page: 7_340_032,
             kv_page_count: 3_671,
-            state_slot_count: 256,
+            batch_row_capacity: 256,
             max_kv_pages_per_sequence: 128,
-            kv_pages_per_state_snapshot: 0,
+            kv_pages_per_recurrent_state: 0,
+            served_context_tokens: 8_192,
         }
     );
 }

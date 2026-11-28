@@ -1,7 +1,9 @@
+use mist_backend::backend::Backend;
 use mist_backend_cuda_tests::prefill_sequence::prefill_sequence;
 use mist_backend_cuda_tests::step_vectors::step_vectors;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
+use mist_backend_cuda_tests::tiny_recurrent_state_pages::tiny_recurrent_state_pages;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 
@@ -10,30 +12,42 @@ fn sequence_logits_are_identical_alone_and_batched_with_another() {
     let architecture = tiny_cuda_qwen3_5_architecture();
     let mut alone_backend = tiny_cuda_backend(
         &architecture,
-        8,
-        3,
         CudaLogitReadout::Enabled,
         &CudaHiddenStateReadout::FinalHiddenStates,
     )
     .unwrap();
+    let profile = alone_backend.profile();
     let alone = step_vectors(
         &mut alone_backend,
-        vec![prefill_sequence(0, vec![0], vec![3, 7, 11, 2, 5])],
+        vec![prefill_sequence(
+            0,
+            vec![0],
+            tiny_recurrent_state_pages(&profile, 0).unwrap(),
+            vec![3, 7, 11, 2, 5],
+        )],
     )
     .unwrap();
     alone_backend.close().unwrap();
     let batched = step_vectors(
         &mut tiny_cuda_backend(
             &architecture,
-            8,
-            3,
             CudaLogitReadout::Enabled,
             &CudaHiddenStateReadout::FinalHiddenStates,
         )
         .unwrap(),
         vec![
-            prefill_sequence(2, vec![5], vec![9, 1, 4]),
-            prefill_sequence(0, vec![0], vec![3, 7, 11, 2, 5]),
+            prefill_sequence(
+                2,
+                vec![5],
+                tiny_recurrent_state_pages(&profile, 2).unwrap(),
+                vec![9, 1, 4],
+            ),
+            prefill_sequence(
+                0,
+                vec![0],
+                tiny_recurrent_state_pages(&profile, 0).unwrap(),
+                vec![3, 7, 11, 2, 5],
+            ),
         ],
     )
     .unwrap();

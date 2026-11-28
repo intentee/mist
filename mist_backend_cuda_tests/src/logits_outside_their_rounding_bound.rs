@@ -1,3 +1,4 @@
+use mist_backend::backend::Backend;
 use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_backend::sequence_readout::SequenceReadout;
 use mist_cuda_kernels_tests::rounding_error_bound::RoundingErrorBound;
@@ -9,17 +10,18 @@ use mist_decoder_layout::lm_head_layout::LmHeadLayout;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_reference_transformer::reference_tensor_values::ReferenceTensorValues;
 
+use crate::cuda_backend_tests_error::CudaBackendTestsError;
 use crate::prefill_sequence::prefill_sequence;
 use crate::step_vectors::step_vectors;
 use crate::tiny_cuda_backend::tiny_cuda_backend;
-use crate::tiny_cuda_backend_error::TinyCudaBackendError;
+use crate::tiny_recurrent_state_pages::tiny_recurrent_state_pages;
 
 /// # Errors
 ///
-/// Returns the [`TinyCudaBackendError`] of a backend, step, decoder layout or synthetic shard that cannot be set up.
+/// Returns the [`CudaBackendTestsError`] of a backend, step, decoder layout or synthetic shard that cannot be set up.
 pub fn logits_outside_their_rounding_bound(
     architecture: &dyn ModelArchitecture,
-) -> Result<Vec<usize>, TinyCudaBackendError> {
+) -> Result<Vec<usize>, CudaBackendTestsError> {
     let DecoderLayout {
         embedding: EmbeddingLayout {
             tensor_name, width, ..
@@ -28,45 +30,44 @@ pub fn logits_outside_their_rounding_bound(
         ..
     } = architecture
         .checked_decoder_layout()
-        .ok_or(TinyCudaBackendError::DecoderLayoutNotDerivable)?;
+        .ok_or(CudaBackendTestsError::DecoderLayoutNotDerivable)?;
     let lm_head_tensor_name = match lm_head {
         LmHeadLayout::TiedToEmbedding => tensor_name,
         LmHeadLayout::Untied { tensor_name } => tensor_name,
     };
     let mut backend = tiny_cuda_backend(
         architecture,
-        8,
-        3,
         CudaLogitReadout::Enabled,
         &CudaHiddenStateReadout::FinalHiddenStates,
     )?;
     let tokens = vec![3, 7, 11, 2, 5];
+    let recurrent_state_pages = tiny_recurrent_state_pages(&backend.profile(), 0)?;
     let final_hidden_state = step_vectors(
         &mut backend,
         vec![ScheduledSequence {
             readout: SequenceReadout::FinalHiddenStates {
                 new_token_offsets: vec![4],
             },
-            ..prefill_sequence(0, vec![0], tokens.clone())
+            ..prefill_sequence(0, vec![0], recurrent_state_pages.clone(), tokens.clone())
         }],
     )
-    .map_err(TinyCudaBackendError::StepNotRun)?
+    .map_err(CudaBackendTestsError::StepNotRun)?
     .concat()
     .concat();
     let logits = step_vectors(
         &mut backend,
         vec![ScheduledSequence {
             readout: SequenceReadout::LastNewTokenLogits,
-            ..prefill_sequence(0, vec![0], tokens)
+            ..prefill_sequence(0, vec![0], recurrent_state_pages, tokens)
         }],
     )
-    .map_err(TinyCudaBackendError::StepNotRun)?
+    .map_err(CudaBackendTestsError::StepNotRun)?
     .concat()
     .concat();
     let lm_head_rows = ReferenceTensorValues::read_synthetic_shard(architecture)
-        .map_err(TinyCudaBackendError::ReferenceValuesNotRead)?
+        .map_err(CudaBackendTestsError::ReferenceValuesNotRead)?
         .take(lm_head_tensor_name)
-        .map_err(TinyCudaBackendError::ReferenceValuesNotRead)?;
+        .map_err(CudaBackendTestsError::ReferenceValuesNotRead)?;
     let bound = RoundingErrorBound {
         rounded_operation_count: width.get(),
     };

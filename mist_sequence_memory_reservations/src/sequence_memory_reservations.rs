@@ -13,19 +13,21 @@ use crate::sequence_reservation_outcome::SequenceReservationOutcome;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SequenceMemoryReservations {
     unreserved_kv_pages: BTreeSet<u32>,
-    unreserved_state_slots: BTreeSet<u32>,
+    unreserved_sequence_slots: BTreeSet<u32>,
     tokens_per_kv_page: NonZeroU64,
     max_kv_pages_per_sequence: u64,
+    kv_pages_per_recurrent_state: u64,
 }
 
 impl SequenceMemoryReservations {
     /// # Errors
     ///
-    /// Returns [`SequenceMemoryReservationsError::KvPageCountExceedsU32`] or [`SequenceMemoryReservationsError::StateSlotCountExceedsU32`] when a count does not fit the 32-bit indices.
+    /// Returns [`SequenceMemoryReservationsError::KvPageCountExceedsU32`] or [`SequenceMemoryReservationsError::BatchRowCapacityExceedsU32`] when a count does not fit the 32-bit indices.
     pub fn new(
         &CapacityPlan {
             kv_page_count,
-            state_slot_count,
+            batch_row_capacity,
+            kv_pages_per_recurrent_state,
             max_kv_pages_per_sequence,
             ..
         }: &CapacityPlan,
@@ -35,14 +37,15 @@ impl SequenceMemoryReservations {
     ) -> Result<Self, SequenceMemoryReservationsError> {
         let kv_page_count = u32::try_from(kv_page_count)
             .map_err(SequenceMemoryReservationsError::KvPageCountExceedsU32)?;
-        let state_slot_count = u32::try_from(state_slot_count)
-            .map_err(SequenceMemoryReservationsError::StateSlotCountExceedsU32)?;
+        let batch_row_capacity = u32::try_from(batch_row_capacity)
+            .map_err(SequenceMemoryReservationsError::BatchRowCapacityExceedsU32)?;
 
         Ok(Self {
             unreserved_kv_pages: (0..kv_page_count).collect(),
-            unreserved_state_slots: (0..state_slot_count).collect(),
+            unreserved_sequence_slots: (0..batch_row_capacity).collect(),
             tokens_per_kv_page,
             max_kv_pages_per_sequence,
+            kv_pages_per_recurrent_state,
         })
     }
 
@@ -65,7 +68,10 @@ impl SequenceMemoryReservations {
             );
         }
 
-        Ok(KvPageDemand::new(worst_case_kv_pages))
+        Ok(KvPageDemand::new(
+            worst_case_kv_pages,
+            self.kv_pages_per_recurrent_state,
+        ))
     }
 
     pub fn release_kv_pages(&mut self, kv_pages: Vec<u32>) {
@@ -75,12 +81,14 @@ impl SequenceMemoryReservations {
     pub fn release_sequence(
         &mut self,
         SequenceReservation {
-            state_slot,
+            sequence_slot,
             kv_pages,
+            recurrent_state_pages,
         }: SequenceReservation,
     ) {
-        self.unreserved_state_slots.insert(state_slot);
+        self.unreserved_sequence_slots.insert(sequence_slot);
         self.release_kv_pages(kv_pages);
+        self.release_kv_pages(recurrent_state_pages);
     }
 
     pub fn reserve_kv_pages(&mut self, required: u64) -> KvPagesReservationOutcome {
@@ -94,14 +102,12 @@ impl SequenceMemoryReservations {
         }
 
         KvPagesReservationOutcome::Reserved {
-            kv_pages: (0..required)
-                .map_while(|_| self.unreserved_kv_pages.pop_first())
-                .collect(),
+            kv_pages: self.lowest_unreserved_kv_pages(required),
         }
     }
 
     pub fn reserve_sequence(&mut self, demand: KvPageDemand) -> SequenceReservationOutcome {
-        let required = demand.kv_pages();
+        let required = demand.page_count();
         let unreserved = self.unreserved_kv_page_count();
 
         if required > unreserved {
@@ -111,14 +117,14 @@ impl SequenceMemoryReservations {
             };
         }
 
-        self.unreserved_state_slots.pop_first().map_or(
-            SequenceReservationOutcome::NoUnreservedStateSlot,
-            |state_slot| {
+        self.unreserved_sequence_slots.pop_first().map_or(
+            SequenceReservationOutcome::NoUnreservedSequenceSlot,
+            |sequence_slot| {
                 SequenceReservationOutcome::Reserved(SequenceReservation {
-                    state_slot,
-                    kv_pages: (0..required)
-                        .map_while(|_| self.unreserved_kv_pages.pop_first())
-                        .collect(),
+                    sequence_slot,
+                    kv_pages: self.lowest_unreserved_kv_pages(demand.kv_pages()),
+                    recurrent_state_pages: self
+                        .lowest_unreserved_kv_pages(demand.recurrent_state_pages()),
                 })
             },
         )
@@ -130,8 +136,14 @@ impl SequenceMemoryReservations {
     }
 
     #[must_use]
-    pub fn unreserved_state_slot_count(&self) -> u64 {
-        self.unreserved_state_slots.len() as u64
+    pub fn unreserved_sequence_slot_count(&self) -> u64 {
+        self.unreserved_sequence_slots.len() as u64
+    }
+
+    fn lowest_unreserved_kv_pages(&mut self, count: u64) -> Vec<u32> {
+        (0..count)
+            .map_while(|_| self.unreserved_kv_pages.pop_first())
+            .collect()
     }
 }
 
@@ -163,7 +175,8 @@ mod tests {
     }
 
     #[test]
-    fn reservations_take_the_lowest_unreserved_pages_and_slot() {
+    fn reservations_take_the_lowest_unreserved_pages_and_slot_with_the_kv_pages_before_the_recurrent_state_pages()
+     {
         let mut reservations = reservations();
 
         assert_eq!(
@@ -173,12 +186,14 @@ mod tests {
             ],
             [
                 SequenceReservationOutcome::Reserved(SequenceReservation {
-                    state_slot: 0,
+                    sequence_slot: 0,
                     kv_pages: vec![0, 1],
+                    recurrent_state_pages: vec![2],
                 }),
                 SequenceReservationOutcome::Reserved(SequenceReservation {
-                    state_slot: 1,
-                    kv_pages: vec![2],
+                    sequence_slot: 1,
+                    kv_pages: vec![3],
+                    recurrent_state_pages: vec![4],
                 }),
             ]
         );
@@ -190,7 +205,7 @@ mod tests {
         let outcome = reserve_tokens(&mut reservations, 3);
         let while_reserved = (
             reservations.unreserved_kv_page_count(),
-            reservations.unreserved_state_slot_count(),
+            reservations.unreserved_sequence_slot_count(),
         );
 
         if let SequenceReservationOutcome::Reserved(reservation) = outcome {
@@ -202,10 +217,10 @@ mod tests {
                 while_reserved,
                 (
                     reservations.unreserved_kv_page_count(),
-                    reservations.unreserved_state_slot_count()
+                    reservations.unreserved_sequence_slot_count()
                 )
             ),
-            ((2, 1), (4, 2))
+            ((3, 1), (6, 2))
         );
     }
 
@@ -217,7 +232,7 @@ mod tests {
         assert_eq!(
             reservations.reserve_kv_pages(2),
             KvPagesReservationOutcome::Reserved {
-                kv_pages: vec![1, 2]
+                kv_pages: vec![2, 3]
             }
         );
     }
@@ -225,10 +240,10 @@ mod tests {
     #[test]
     fn page_reservation_beyond_the_unreserved_pages_does_not_fit() {
         assert_eq!(
-            reservations().reserve_kv_pages(5),
+            reservations().reserve_kv_pages(7),
             KvPagesReservationOutcome::NotEnoughUnreservedKvPages {
-                required: 5,
-                unreserved: 4,
+                required: 7,
+                unreserved: 6,
             }
         );
     }
@@ -254,21 +269,21 @@ mod tests {
         assert_eq!(
             reserve_tokens(&mut reservations, 6),
             SequenceReservationOutcome::NotEnoughUnreservedKvPages {
-                required: 3,
-                unreserved: 1,
+                required: 4,
+                unreserved: 2,
             }
         );
     }
 
     #[test]
-    fn reservation_does_not_fit_yet_when_every_state_slot_is_reserved() {
+    fn reservation_does_not_fit_yet_when_every_sequence_slot_is_reserved() {
         let mut reservations = reservations();
         let _first = reserve_tokens(&mut reservations, 1);
         let _second = reserve_tokens(&mut reservations, 1);
 
         assert_eq!(
             reserve_tokens(&mut reservations, 1),
-            SequenceReservationOutcome::NoUnreservedStateSlot
+            SequenceReservationOutcome::NoUnreservedSequenceSlot
         );
     }
 
@@ -286,15 +301,17 @@ mod tests {
     }
 
     #[test]
-    fn state_slot_count_beyond_the_32_bit_indices_is_rejected() {
+    fn batch_row_capacity_beyond_the_32_bit_indices_is_rejected() {
         let capacity_plan = CapacityPlan {
-            state_slot_count: u64::MAX,
+            batch_row_capacity: u64::MAX,
             ..tiny_capacity_plan()
         };
 
         assert!(matches!(
             SequenceMemoryReservations::new(&capacity_plan, &tiny_backend_profile()),
-            Err(SequenceMemoryReservationsError::StateSlotCountExceedsU32(_))
+            Err(SequenceMemoryReservationsError::BatchRowCapacityExceedsU32(
+                _
+            ))
         ));
     }
 }

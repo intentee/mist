@@ -2,7 +2,8 @@ use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
-use mist_cuda_kernels::state_slot_sequences::StateSlotSequences;
+use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
+use mist_cuda_kernels::slotted_sequences::SlottedSequences;
 use mist_dtype::dtype::Dtype;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
@@ -87,11 +88,46 @@ impl KernelCaseDeviceMemory<'_> {
 
     /// # Errors
     ///
+    /// Returns the [`CudaKernelsTestsError`] of fragment addresses that overflow, or of device memory that cannot be allocated or written.
+    pub fn uploaded_contiguous_recurrent_state_fragments(
+        self,
+        states: &CudaDeviceAllocation,
+        sequence_slot_count: NonZeroU32,
+        fragments_per_sequence_slot: NonZeroU32,
+        fragment_byte_count: usize,
+    ) -> Result<RecurrentStateFragments, CudaKernelsTestsError> {
+        let fragment_count = sequence_slot_count
+            .checked_mul(fragments_per_sequence_slot)
+            .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?;
+        let fragment_byte_count = u64::try_from(fragment_byte_count)
+            .map_err(CudaKernelsTestsError::FragmentByteCountExceedsU64)?;
+        let address_bytes = (0..u64::from(fragment_count.get()))
+            .map(|fragment| {
+                fragment
+                    .checked_mul(fragment_byte_count)
+                    .and_then(|byte_offset| states.device_pointer.checked_add(byte_offset))
+                    .map(u64::to_le_bytes)
+                    .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)
+            })
+            .collect::<Result<Vec<[u8; 8]>, CudaKernelsTestsError>>()?
+            .concat();
+        let addresses = self.uploaded(&address_bytes)?;
+
+        Ok(RecurrentStateFragments {
+            addresses: *addresses,
+            sequence_slot_count,
+            fragments_per_sequence_slot,
+            first_fragment: 0,
+        })
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`CudaKernelsTestsError`] of a sequence count that is zero or does not fit `u32`, or of device memory that cannot be allocated or written.
-    pub fn uploaded_state_slot_sequences(
+    pub fn uploaded_slotted_sequences(
         self,
         sequences: &[DeltaRuleCaseSequence],
-    ) -> Result<StateSlotSequences, CudaKernelsTestsError> {
+    ) -> Result<SlottedSequences, CudaKernelsTestsError> {
         let sequence_field = |field: fn(&DeltaRuleCaseSequence) -> u32| -> Vec<u8> {
             sequences
                 .iter()
@@ -108,14 +144,14 @@ impl KernelCaseDeviceMemory<'_> {
         let token_counts = self.uploaded(&sequence_field(
             |&DeltaRuleCaseSequence { token_count, .. }| token_count,
         ))?;
-        let state_slots = self.uploaded(&sequence_field(
-            |&DeltaRuleCaseSequence { state_slot, .. }| state_slot,
+        let sequence_slots = self.uploaded(&sequence_field(
+            |&DeltaRuleCaseSequence { sequence_slot, .. }| sequence_slot,
         ))?;
 
-        Ok(StateSlotSequences {
+        Ok(SlottedSequences {
             token_starts: *token_starts,
             token_counts: *token_counts,
-            state_slots: *state_slots,
+            sequence_slots: *sequence_slots,
             sequence_count,
         })
     }

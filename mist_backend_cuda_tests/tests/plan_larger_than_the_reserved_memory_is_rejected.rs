@@ -1,22 +1,70 @@
+use std::sync::Arc;
+
+use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
+use mist_backend::backend::Backend;
+use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
+use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
+use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
-use mist_backend_cuda_tests::tiny_cuda_backend_error::TinyCudaBackendError;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
+use mist_device_profile::device_profile::DeviceProfile;
+use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
+use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
+use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
+use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
+use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
 
 #[test]
 fn plan_larger_than_the_reserved_memory_is_rejected() {
+    let architecture = tiny_cuda_qwen3_5_architecture();
+    let backend = tiny_cuda_backend(
+        &architecture,
+        CudaLogitReadout::Enabled,
+        &CudaHiddenStateReadout::FinalHiddenStates,
+    )
+    .unwrap();
+    let profile = backend.profile();
+    let shard = WrittenShard::write(
+        &SyntheticSafetensorsShard { seed: 1 }
+            .generate_contents(&architecture)
+            .unwrap(),
+    )
+    .unwrap();
+    let weights = CudaModelWeights::of_architecture(
+        &architecture,
+        ValidatedSafetensorsCheckpoint::read_headers_and_validate(&architecture, &[shard.path])
+            .unwrap(),
+    )
+    .unwrap();
+    let reserved_backend = ReservedCudaBackend::reserve(
+        backend.unload().unwrap(),
+        &weights.decoder_layout,
+        CudaLogitReadout::Enabled,
+        &CudaHiddenStateReadout::FinalHiddenStates,
+        Rtx5090.memory_budget_bytes(),
+        128,
+    )
+    .unwrap();
+
     assert!(matches!(
-        tiny_cuda_backend(
-            &tiny_cuda_qwen3_5_architecture(),
-            8_000_000,
-            3,
-            CudaLogitReadout::Enabled,
-            &CudaHiddenStateReadout::FinalHiddenStates
+        CudaBackend::load(
+            reserved_backend,
+            &weights,
+            &CapacityPlan {
+                bytes_per_kv_page: profile.memory_footprint.bytes_per_kv_page.get(),
+                kv_page_count: 8_000_000,
+                batch_row_capacity: profile.batch_row_capacity,
+                kv_pages_per_recurrent_state: profile.kv_pages_per_recurrent_state,
+                max_kv_pages_per_sequence: profile.max_kv_pages_per_sequence,
+                served_context_tokens: 128,
+            },
+            Arc::new(AllowedTokenIdSet {
+                bit_words: Vec::new(),
+            }),
         ),
-        Err(TinyCudaBackendError::BackendNotLoaded(
-            CudaBackendError::LaidOutMemoryExceedsReservation { .. }
-        ))
+        Err(CudaBackendError::LaidOutMemoryExceedsReservation { .. })
     ));
 }

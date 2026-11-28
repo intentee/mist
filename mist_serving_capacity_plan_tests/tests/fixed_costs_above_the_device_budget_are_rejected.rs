@@ -9,7 +9,7 @@ use mist_serving_capacity_plan_tests::planning_backend_profile::planning_backend
 #[test]
 fn fixed_costs_above_the_device_budget_are_rejected() {
     let variant = Qwen3_5_0_8b::default();
-    let planning_profile = planning_backend_profile(&variant, 256).unwrap();
+    let planning_profile = planning_backend_profile(&variant).unwrap();
     let backend_profile = BackendProfile {
         memory_footprint: BackendMemoryFootprint {
             weights_and_workspace_bytes: 30_000_000_000,

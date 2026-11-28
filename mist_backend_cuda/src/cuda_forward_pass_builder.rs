@@ -32,12 +32,13 @@ use mist_cuda_kernels::nvfp4_expert_weights::Nvfp4ExpertWeights;
 use mist_cuda_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
 use mist_cuda_kernels::nvfp4_weight::Nvfp4Weight;
 use mist_cuda_kernels::projection_output_segment::ProjectionOutputSegment;
+use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_cuda_kernels::rms_norm_rows::RmsNormRows;
 use mist_cuda_kernels::rotate_heads::RotateHeads;
 use mist_cuda_kernels::route_tokens::RouteTokens;
 use mist_cuda_kernels::sigmoid_gate_elements::SigmoidGateElements;
+use mist_cuda_kernels::slotted_sequences::SlottedSequences;
 use mist_cuda_kernels::split_output_linear_rows::SplitOutputLinearRows;
-use mist_cuda_kernels::state_slot_sequences::StateSlotSequences;
 use mist_cuda_kernels::swiglu_rows::SwigluRows;
 use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
 use mist_cuda_kernels::token_row_columns::TokenRowColumns;
@@ -46,7 +47,6 @@ use mist_cuda_memory_layout::attention_widths::AttentionWidths;
 use mist_cuda_memory_layout::cuda_attention_regions::CudaAttentionRegions;
 use mist_cuda_memory_layout::cuda_attention_weight_regions::CudaAttentionWeightRegions;
 use mist_cuda_memory_layout::cuda_bf16_projection_weights::CudaBf16ProjectionWeights;
-use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_memory_layout::cuda_decoder_stack_regions::CudaDecoderStackRegions;
 use mist_cuda_memory_layout::cuda_delta_net_input_projections::CudaDeltaNetInputProjections;
 use mist_cuda_memory_layout::cuda_delta_net_regions::CudaDeltaNetRegions;
@@ -71,7 +71,7 @@ use mist_cuda_memory_layout::cuda_nvfp4_projection_weights::CudaNvfp4ProjectionW
 use mist_cuda_memory_layout::cuda_nvfp4_rows::CudaNvfp4Rows;
 use mist_cuda_memory_layout::cuda_projection_adaptation::CudaProjectionAdaptation;
 use mist_cuda_memory_layout::cuda_projection_weights::CudaProjectionWeights;
-use mist_cuda_memory_layout::cuda_recurrent_state_regions::CudaRecurrentStateRegions;
+use mist_cuda_memory_layout::cuda_recurrent_state_fragment_indices::CudaRecurrentStateFragmentIndices;
 use mist_cuda_memory_layout::cuda_rms_norm_regions::CudaRmsNormRegions;
 use mist_cuda_memory_layout::cuda_swiglu_mlp_regions::CudaSwigluMlpRegions;
 use mist_cuda_memory_layout::delta_net_widths::DeltaNetWidths;
@@ -100,38 +100,24 @@ const ROUND_TOKENS: ForwardPassCountExpression =
 #[derive(Debug)]
 pub struct CudaForwardPassBuilder<'backend> {
     memory: &'backend CudaMemoryLayout,
-    cache_capacity: CudaCacheCapacity,
-    kv_cell_count: NonZeroU32,
+    sequence_slot_count: NonZeroU32,
     kv_page_table_entry_count: NonZeroU32,
     launch_list_builder: RefCell<KernelLaunchListBuilder<ForwardPassCountExpression>>,
 }
 
 impl<'backend> CudaForwardPassBuilder<'backend> {
-    /// # Errors
-    ///
-    /// Returns [`CudaBackendError::CapacityPlanKvCellsExceedU32`] when the KV cells of the cache do not fit 32 bits.
-    pub fn new(
+    #[must_use]
+    pub const fn new(
         memory: &'backend CudaMemoryLayout,
-        cache_capacity: CudaCacheCapacity,
         step_capacity: ForwardPassCounts,
         kv_page_table_entry_count: NonZeroU32,
-    ) -> Result<Self, CudaBackendError> {
-        let kv_cells_exceed_u32 = CudaBackendError::CapacityPlanKvCellsExceedU32 {
-            kv_page_count: cache_capacity.kv_pages.get(),
-            tokens_per_kv_page: TOKENS_PER_KV_PAGE.get(),
-        };
-
-        cache_capacity
-            .kv_pages
-            .checked_mul(TOKENS_PER_KV_PAGE)
-            .ok_or(kv_cells_exceed_u32)
-            .map(|kv_cell_count| Self {
-                memory,
-                cache_capacity,
-                kv_cell_count,
-                kv_page_table_entry_count,
-                launch_list_builder: RefCell::new(KernelLaunchListBuilder::new(step_capacity)),
-            })
+    ) -> Self {
+        Self {
+            memory,
+            sequence_slot_count: step_capacity.sequences,
+            kv_page_table_entry_count,
+            launch_list_builder: RefCell::new(KernelLaunchListBuilder::new(step_capacity)),
+        }
     }
 
     /// # Errors
@@ -294,18 +280,19 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             dt_biases,
             ..
         }: &CudaDeltaNetWeightRegions,
-        CudaRecurrentStateRegions { convolution, .. }: &CudaRecurrentStateRegions,
+        CudaRecurrentStateFragmentIndices { convolution, .. }: CudaRecurrentStateFragmentIndices,
     ) -> Result<(), CudaBackendError> {
+        let fragments = self.recurrent_state_fragments(convolution)?;
+
         self.push_launch(KernelLaunch::ConvolveChannelsAndDeriveTokenGates(
             ConvolveChannelsAndDeriveTokenGates {
                 convolution: CausalConvolveChannels {
                     inputs: delta_net.queries_keys_values,
                     channel_kernels: *convolution_weights,
                     token_count: ROUND_TOKENS,
-                    sequences: self.state_slot_sequences(),
+                    sequences: self.slotted_sequences(),
                     states: ConvolutionStates {
-                        states: convolution.region,
-                        state_slot_count: self.cache_capacity.state_slots,
+                        fragments,
                         channel_count: *queries_keys_values,
                         kernel_size: *convolution_kernel_size,
                     },
@@ -406,13 +393,17 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             CudaHybridTokenMixerRegions::GatedDeltaNet {
                 layout,
                 weights,
-                cache,
+                state_fragments,
             } => self
                 .project_delta_net_inputs(layout, delta_net, weights, ROUND_TOKENS, hidden_width)
                 .and_then(|()| {
-                    self.convolve_delta_net_inputs_and_derive_token_gates(delta_net, weights, cache)
+                    self.convolve_delta_net_inputs_and_derive_token_gates(
+                        delta_net,
+                        weights,
+                        *state_fragments,
+                    )
                 })
-                .and_then(|()| self.push_delta_rule(delta_net, cache))
+                .and_then(|()| self.push_delta_rule(delta_net, *state_fragments))
                 .and_then(|()| {
                     self.project_delta_net_outputs(
                         layout,
@@ -1000,8 +991,12 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             workspace: delta_net,
             ..
         }: &CudaDeltaNetRegions,
-        CudaRecurrentStateRegions { delta_rule, .. }: &CudaRecurrentStateRegions,
+        CudaRecurrentStateFragmentIndices {
+            first_delta_rule_head,
+            ..
+        }: CudaRecurrentStateFragmentIndices,
     ) -> Result<(), CudaBackendError> {
+        let fragments = self.recurrent_state_fragments(first_delta_rule_head)?;
         let convolved_columns = |first_column: u32| TokenRowColumns {
             rows: delta_net.convolved_queries_keys_values,
             row_column_count: *queries_keys_values,
@@ -1030,10 +1025,9 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         token_gates: delta_net.token_gates,
                         token_count: ROUND_TOKENS,
                     },
-                    sequences: self.state_slot_sequences(),
+                    sequences: self.slotted_sequences(),
                     states: DeltaRuleStates {
-                        states: delta_rule.region,
-                        state_slot_count: self.cache_capacity.state_slots,
+                        fragments,
                         value_head_count: *value_head_count,
                         query_key_head_count: *query_key_head_count,
                         key_dimension: *query_key_head_dimension,
@@ -1297,6 +1291,24 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         })
     }
 
+    fn recurrent_state_fragments(
+        &self,
+        first_fragment: u32,
+    ) -> Result<RecurrentStateFragments, CudaBackendError> {
+        u32::try_from(self.memory.recurrent_state_fragment_map.placements.len())
+            .map_err(CudaBackendError::RecurrentStateFragmentCountExceedsU32)
+            .and_then(|fragment_count| {
+                NonZeroU32::new(fragment_count)
+                    .ok_or(CudaBackendError::DeltaNetLayerWithoutRecurrentStateFragments)
+            })
+            .map(|fragments_per_sequence_slot| RecurrentStateFragments {
+                addresses: self.memory.workspace.recurrent_state_fragment_addresses,
+                sequence_slot_count: self.sequence_slot_count,
+                fragments_per_sequence_slot,
+                first_fragment,
+            })
+    }
+
     fn rms_norm(
         &self,
         CudaRmsNormRegions { layout, scale }: &CudaRmsNormRegions,
@@ -1415,13 +1427,13 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         })
     }
 
-    const fn state_slot_sequences(&self) -> StateSlotSequences<ForwardPassCountExpression> {
+    const fn slotted_sequences(&self) -> SlottedSequences<ForwardPassCountExpression> {
         let metadata = &self.memory.workspace.metadata;
 
-        StateSlotSequences {
+        SlottedSequences {
             token_starts: metadata.sequence_token_starts,
             token_counts: metadata.sequence_token_counts,
-            state_slots: metadata.sequence_state_slots,
+            sequence_slots: metadata.sequence_slots,
             sequence_count: ForwardPassCountExpression::Sequences,
         }
     }
@@ -1448,9 +1460,10 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             ..
         } = &self.memory.attention;
         let kv_cells = KvCells {
-            key_cells: keys.region,
-            value_cells: values.region,
-            cell_count: self.kv_cell_count,
+            key_cells: keys.pool_starting_at_slice_of_page_zero,
+            value_cells: values.pool_starting_at_slice_of_page_zero,
+            kv_page_count: self.memory.kv_page_pool.kv_page_count,
+            elements_per_kv_page: self.memory.kv_page_pool.elements_per_kv_page,
             tokens_per_page: TOKENS_PER_KV_PAGE,
             key_value_head_count: *key_value_head_count,
             head_dimension: *head_dimension,

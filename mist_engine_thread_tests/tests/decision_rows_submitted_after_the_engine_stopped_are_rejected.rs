@@ -8,7 +8,7 @@ use mist_engine_thread_tests::tiny_engine_thread_parts::TinyEngineThreadParts;
 async fn decision_rows_submitted_after_the_engine_stopped_are_rejected() {
     let engine_client = TinyEngineThreadParts::load()
         .unwrap()
-        .without_backend_state_slots()
+        .without_backend_batch_rows()
         .start()
         .unwrap()
         .client();

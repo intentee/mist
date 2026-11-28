@@ -1,4 +1,6 @@
 use std::num::NonZeroU32;
+use std::num::NonZeroU64;
+use std::num::TryFromIntError;
 
 use thiserror::Error;
 
@@ -9,6 +11,10 @@ use mist_dtype::safetensors_dtype::SafetensorsDtype;
 pub enum CudaMemoryLayoutError {
     #[error("the byte count of the device arena overflows usize")]
     ArenaByteCountOverflow,
+    #[error("the bytes of one KV page do not fit usize")]
+    BytesPerKvPageExceedsUsize(#[source] TryFromIntError),
+    #[error("the KV cache elements of one KV page do not fit u32")]
+    ElementsPerKvPageExceedsU32(#[source] TryFromIntError),
     #[error(
         "the architecture declares {} convolution states, but the CUDA kernels store them as {}",
         declared_dtype.tag(),
@@ -90,6 +96,25 @@ pub enum CudaMemoryLayoutError {
         program_input_width: NonZeroU32,
         hidden_width: NonZeroU32,
     },
+    #[error(
+        "a recurrent state fragment of {fragment_byte_count} B does not fit a KV page of {bytes_per_kv_page} B"
+    )]
+    RecurrentStateFragmentLargerThanKvPage {
+        fragment_byte_count: u64,
+        bytes_per_kv_page: NonZeroU64,
+    },
+    #[error("the offset of a recurrent state fragment in its KV page overflows")]
+    RecurrentStateFragmentOffsetOverflow,
+    #[error("the recurrent state fragments of one sequence cannot be numbered with u32")]
+    RecurrentStateFragmentCountExceedsU32,
+    #[error("the KV page ordinals of one recurrent state do not fit u32")]
+    RecurrentStatePageOrdinalExceedsU32,
+    #[error("a decoder without full attention layers has no KV pages to size the pool by")]
+    DecoderWithoutFullAttentionLayers,
+    #[error(
+        "the slice of every KV page that holds a layer's keys or values cannot be carved out of the KV page pool"
+    )]
+    LayerKeyOrValueSliceOfEveryKvPageNotCarved(#[source] CudaDeviceRegionError),
     #[error("the remainder of a region copied in fragments cannot be carved from its region")]
     RegionCopyRemainderNotCarved(#[source] CudaDeviceRegionError),
     #[error("a width of the decoder does not fit in 32 bits")]

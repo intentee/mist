@@ -10,7 +10,7 @@ async fn occupancy_is_reported_while_serving() {
             .await
             .unwrap()
             .kv_memory
-            .unreserved_state_slots,
+            .unreserved_sequence_slots,
         2
     );
 }

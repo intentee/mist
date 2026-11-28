@@ -62,7 +62,6 @@ impl ReservedCudaBackend {
                             hidden_state_readout,
                             arena.device_pointer,
                             max_kv_pages_per_sequence,
-                            MAX_BATCH_ROWS,
                         )
                         .map(|fixed_memory| Self {
                             kernels,
@@ -73,23 +72,22 @@ impl ReservedCudaBackend {
             })
     }
 
-    pub(crate) fn laid_out_fixed_memory(
+    fn laid_out_fixed_memory(
         decoder_layout: &DecoderLayout,
         logit_readout: CudaLogitReadout,
         hidden_state_readout: &CudaHiddenStateReadout,
         base_device_pointer: u64,
         max_kv_pages_per_sequence: NonZeroU32,
-        batch_row_capacity: NonZeroU32,
     ) -> Result<CudaFixedMemory, CudaBackendError> {
         max_kv_pages_per_sequence
-            .checked_mul(batch_row_capacity)
+            .checked_mul(MAX_BATCH_ROWS)
             .ok_or(CudaBackendError::KvPageTableEntryCountExceedsU32 {
                 max_kv_pages_per_sequence,
-                batch_row_capacity,
+                batch_row_capacity: MAX_BATCH_ROWS,
             })
             .map(|kv_page_table_entry_count| CudaStepCapacity {
                 token_budget: STEP_TOKEN_BUDGET,
-                batch_row_capacity,
+                batch_row_capacity: MAX_BATCH_ROWS,
                 max_kv_pages_per_sequence,
                 kv_page_table_entry_count,
             })
@@ -103,28 +101,25 @@ impl ReservedCudaBackend {
                     base_device_pointer,
                 )
                 .map_err(CudaBackendError::DeviceMemoryNotLaidOut)
-                .and_then(|fixed_layout| {
-                    NonZeroU64::new(fixed_layout.bytes_per_kv_page)
-                        .ok_or(CudaBackendError::DecoderWithoutFullAttentionLayers)
-                        .map(|bytes_per_kv_page| CudaFixedMemory {
-                            profile: BackendProfile {
-                                tokens_per_kv_page: NonZeroU64::from(TOKENS_PER_KV_PAGE),
-                                max_kv_pages_per_sequence: u64::from(
-                                    max_kv_pages_per_sequence.get(),
-                                ),
-                                step_token_budget: NonZeroU64::from(STEP_TOKEN_BUDGET),
-                                state_slot_count: u64::from(batch_row_capacity.get()),
-                                memory_footprint: BackendMemoryFootprint {
-                                    weights_and_workspace_bytes: fixed_layout
-                                        .weights_and_workspace_bytes,
-                                    graph_pool_bytes: GRAPH_POOL_BYTES,
-                                    bytes_per_kv_page,
-                                    bytes_per_state_slot: fixed_layout.bytes_per_state_slot,
-                                },
-                            },
-                            fixed_layout,
-                            step_capacity,
-                        })
+                .map(|fixed_layout| CudaFixedMemory {
+                    profile: BackendProfile {
+                        tokens_per_kv_page: NonZeroU64::from(TOKENS_PER_KV_PAGE),
+                        max_kv_pages_per_sequence: u64::from(max_kv_pages_per_sequence.get()),
+                        step_token_budget: NonZeroU64::from(STEP_TOKEN_BUDGET),
+                        batch_row_capacity: u64::from(MAX_BATCH_ROWS.get()),
+                        kv_pages_per_recurrent_state: u64::from(
+                            fixed_layout
+                                .recurrent_state_fragment_map
+                                .kv_pages_per_recurrent_state,
+                        ),
+                        memory_footprint: BackendMemoryFootprint {
+                            weights_and_workspace_bytes: fixed_layout.weights_and_workspace_bytes,
+                            graph_pool_bytes: GRAPH_POOL_BYTES,
+                            bytes_per_kv_page: fixed_layout.kv_page_pool.bytes_per_kv_page,
+                        },
+                    },
+                    fixed_layout,
+                    step_capacity,
                 })
             })
     }

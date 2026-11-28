@@ -42,7 +42,8 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) attend_heads
     const mist::TokenPageTableOffsets<const std::uint32_t> token_page_table_offsets,
     const mist::TokenPositions<const std::uint32_t> token_positions,
     const mist::TokensPerPage tokens_per_page,
-    const mist::CellCount cell_count,
+    const mist::KvPageCount kv_page_count,
+    const mist::ElementsPerKvPage elements_per_kv_page,
     const mist::KeyValueHeadCount key_value_head_count,
     const mist::HeadColumnCount head_column_count,
     const mist::AttentionScale scale,
@@ -53,7 +54,7 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) attend_heads
     __shared__ QueryHeadElements query;
     __shared__ TileKeyScalars tile_scores;
     __shared__ TileKeyScalars tile_weights;
-    __shared__ std::uint64_t tile_cells[max_threads_per_block];
+    __shared__ std::uint64_t tile_key_head_first_elements[max_threads_per_block];
     __shared__ KeySliceValueSums key_slice_value_sums;
     __shared__ mist::BlockReductionScratch<float> warp_maxima;
     __shared__ mist::BlockReductionScratch<float> warp_sums;
@@ -88,13 +89,16 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) attend_heads
             min(static_cast<std::uint64_t>(last_position) - first_position + 1, static_cast<std::uint64_t>(head_dimension)));
 
         if (threadIdx.x < tile_key_count) {
-            tile_cells[threadIdx.x] = mist::kv_cell(
+            tile_key_head_first_elements[threadIdx.x] = mist::kv_cell_first_element(
                 page_table,
                 page_table_entry_count,
                 page_table_offset,
                 static_cast<std::uint32_t>(first_position + threadIdx.x),
                 tokens_per_page,
-                cell_count);
+                kv_page_count,
+                elements_per_kv_page,
+                mist::CellElementCount {key_value_head_count.value * head_dimension}) +
+                (static_cast<std::uint64_t>(key_value_head) * head_dimension);
         }
 
         __syncthreads();
@@ -106,8 +110,7 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) attend_heads
             const float key_score = __fmul_rn(
                 query_key_dot(
                     query,
-                    key_cells.elements +
-                        (((tile_cells[tile_key] * key_value_head_count.value) + key_value_head) * head_dimension),
+                    key_cells.elements + tile_key_head_first_elements[tile_key],
                     head_dimension),
                 score_scale);
 
@@ -147,9 +150,7 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) attend_heads
             accumulated = __fmaf_rn(
                 tile_weights[tile_key],
                 __bfloat162float(
-                    value_cells.elements
-                        [(((tile_cells[tile_key] * key_value_head_count.value) + key_value_head) * head_dimension) +
-                         column]),
+                    value_cells.elements[tile_key_head_first_elements[tile_key] + column]),
                 accumulated);
         }
 

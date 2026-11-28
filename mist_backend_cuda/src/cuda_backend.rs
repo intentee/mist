@@ -9,10 +9,9 @@ use mist_backend::backend::Backend;
 use mist_backend::backend_profile::BackendProfile;
 use mist_backend::backend_step::BackendStep;
 use mist_backend::backend_step_output::BackendStepOutput;
-use mist_backend::kv_page_table_source::KvPageTableSource;
 use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
 use mist_backend::recurrent_state_source::RecurrentStateSource;
-use mist_backend::scheduled_sequence::ScheduledSequence;
+use mist_backend::sequence_pages_source::SequencePagesSource;
 use mist_backend::sequence_readout_output::SequenceReadoutOutput;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
@@ -24,6 +23,7 @@ use mist_cuda_kernels::readout_program_counts::ReadoutProgramCounts;
 use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_memory_layout::cuda_logit_regions::CudaLogitRegions;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
+use mist_cuda_memory_layout::cuda_recurrent_state_fragment_placement::CudaRecurrentStateFragmentPlacement;
 use mist_cuda_memory_layout::region_copy::RegionCopy;
 use mist_cuda_memory_layout::weight_upload::WeightUpload;
 use mist_dtype::dtype::Dtype;
@@ -39,15 +39,14 @@ use mist_token_sampler::token_logit::TokenLogit;
 use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_fixed_memory::CudaFixedMemory;
 use crate::cuda_hidden_state_readout_launches::CudaHiddenStateReadoutLaunches;
-use crate::cuda_kv_page_fragments::CudaKvPageFragments;
 use crate::cuda_logit_projection::CudaLogitProjection;
 use crate::cuda_model_weights::CudaModelWeights;
 use crate::cuda_readout_program_launches::CudaReadoutProgramLaunches;
 use crate::cuda_readout_row_sizes::CudaReadoutRowSizes;
 use crate::cuda_returned_readout_plane::CudaReturnedReadoutPlane;
 use crate::cuda_round_launches::CudaRoundLaunches;
-use crate::cuda_state_slot::CudaStateSlot;
-use crate::cuda_state_slot_regions::CudaStateSlotRegions;
+use crate::cuda_sequence_slot_tables::CudaSequenceSlotTables;
+use crate::cuda_sequence_slots::CudaSequenceSlots;
 use crate::encoded_weight_upload::encoded_weight_upload;
 use crate::host_step_capacity::HostStepCapacity;
 use crate::planned_sequence::PlannedSequence;
@@ -70,9 +69,7 @@ pub struct CudaBackend {
     cache_capacity: CudaCacheCapacity,
     profile: BackendProfile,
     readout_row_sizes: CudaReadoutRowSizes,
-    state_slot_regions: CudaStateSlotRegions,
-    kv_page_fragments: CudaKvPageFragments,
-    resident_kv_page_table_lengths: BTreeMap<u32, usize>,
+    sequence_slots: CudaSequenceSlots,
     round_launches: CudaRoundLaunches,
     vocabulary_token_ids: Arc<AllowedTokenIdSet>,
 }
@@ -101,7 +98,7 @@ impl CudaBackend {
                             },
                     } = reserved_backend;
                     fixed_layout
-                        .place_caches(cache_capacity)
+                        .place_kv_page_pool(cache_capacity)
                         .map_err(CudaBackendError::DeviceMemoryNotLaidOut)
                         .and_then(|memory| {
                             let laid_out_byte_count = memory
@@ -133,47 +130,27 @@ impl CudaBackend {
                         .and_then(|memory| {
                             CudaReadoutRowSizes::of_embedding_layout(&memory.embedding.layout)
                                 .and_then(|readout_row_sizes| {
-                                    CudaStateSlotRegions::of_memory_layout(
-                                        &memory,
-                                        cache_capacity,
-                                        &step_capacity,
-                                    )
-                                    .and_then(
-                                        |state_slot_regions| {
-                                            CudaKvPageFragments::of_memory_layout(
+                                    CudaSequenceSlots::of_memory_layout(&memory, &step_capacity)
+                                        .and_then(|sequence_slots| {
+                                            CudaRoundLaunches::of_memory_layout(
                                                 &memory,
-                                                cache_capacity,
+                                                &step_capacity,
                                             )
-                                            .and_then(
-                                                |kv_page_fragments| {
-                                                    CudaRoundLaunches::of_memory_layout(
-                                                        &memory,
-                                                        cache_capacity,
-                                                        &step_capacity,
-                                                    )
-                                                    .map(|round_launches| Self {
-                                                        kernels,
-                                                        arena,
-                                                        memory,
-                                                        host_step_capacity,
-                                                        cache_capacity,
-                                                        profile: BackendProfile {
-                                                            state_slot_count: capacity_plan
-                                                                .state_slot_count,
-                                                            ..profile
-                                                        },
-                                                        readout_row_sizes,
-                                                        state_slot_regions,
-                                                        kv_page_fragments,
-                                                        resident_kv_page_table_lengths:
-                                                            BTreeMap::new(),
-                                                        round_launches,
-                                                        vocabulary_token_ids,
-                                                    })
+                                            .map(
+                                                |round_launches| Self {
+                                                    kernels,
+                                                    arena,
+                                                    memory,
+                                                    host_step_capacity,
+                                                    cache_capacity,
+                                                    profile,
+                                                    readout_row_sizes,
+                                                    sequence_slots,
+                                                    round_launches,
+                                                    vocabulary_token_ids,
                                                 },
                                             )
-                                        },
-                                    )
+                                        })
                                 })
                         })
                 })
@@ -206,51 +183,35 @@ impl CudaBackend {
     }
 
     fn cache_capacity(
-        &CapacityPlan {
-            kv_page_count,
-            state_slot_count,
-            ..
-        }: &CapacityPlan,
+        &CapacityPlan { kv_page_count, .. }: &CapacityPlan,
     ) -> Result<CudaCacheCapacity, CudaBackendError> {
-        NonZeroU64::new(state_slot_count)
-            .ok_or(CudaBackendError::CapacityPlanWithoutStateSlots)
-            .and_then(|state_slot_count| {
-                NonZeroU32::try_from(state_slot_count)
-                    .map_err(CudaBackendError::CapacityPlanStateSlotsExceedU32)
+        NonZeroU64::new(kv_page_count)
+            .ok_or(CudaBackendError::CapacityPlanWithoutKvPages)
+            .and_then(|kv_page_count| {
+                NonZeroU32::try_from(kv_page_count)
+                    .map_err(CudaBackendError::CapacityPlanKvPagesExceedU32)
             })
-            .and_then(|state_slots| {
-                NonZeroU64::new(kv_page_count)
-                    .ok_or(CudaBackendError::CapacityPlanWithoutKvPages)
-                    .and_then(|kv_page_count| {
-                        NonZeroU32::try_from(kv_page_count)
-                            .map_err(CudaBackendError::CapacityPlanKvPagesExceedU32)
-                    })
-                    .map(|kv_pages| CudaCacheCapacity {
-                        kv_pages,
-                        state_slots,
-                    })
-            })
+            .map(|kv_pages| CudaCacheCapacity { kv_pages })
     }
 
-    fn copy_state(
+    fn copy_kv_pages(
         &self,
-        sources: &[CudaDeviceRegion],
-        destinations: &[CudaDeviceRegion],
+        source_kv_pages: &[u32],
+        destination_kv_pages: &[u32],
     ) -> Result<(), CudaBackendError> {
-        RegionCopy::pairing(sources, destinations)
-            .map_err(CudaBackendError::StateCopyRemainderNotCarved)
-            .and_then(|copies| {
-                copies.iter().try_for_each(
-                    |RegionCopy {
-                         source,
-                         destination,
-                     }| {
-                        self.kernels
-                            .device()
-                            .copy_within_device(source, destination)
-                            .map_err(CudaBackendError::StateNotCopied)
-                    },
-                )
+        source_kv_pages
+            .iter()
+            .zip(destination_kv_pages)
+            .try_for_each(|(&source_kv_page, &destination_kv_page)| {
+                self.kv_page_region(source_kv_page).and_then(|source| {
+                    self.kv_page_region(destination_kv_page)
+                        .and_then(|destination| {
+                            self.kernels
+                                .device()
+                                .copy_within_device(&source, &destination)
+                                .map_err(CudaBackendError::StateNotCopied)
+                        })
+                })
             })
     }
 
@@ -291,7 +252,7 @@ impl CudaBackend {
         plan.sequences
             .iter()
             .try_for_each(|planned| {
-                self.upload_assigned_kv_page_table(planned)
+                self.upload_assigned_sequence_pages(planned)
                     .and_then(|()| self.prepare_state(planned))
             })
             .and_then(|()| {
@@ -415,57 +376,79 @@ impl CudaBackend {
             });
     }
 
-    fn make_assigned_kv_page_tables_resident(&mut self, BackendStep { sequences }: &BackendStep) {
-        for ScheduledSequence {
-            state_slot,
-            kv_page_table_source,
-            ..
-        } in sequences
-        {
-            if let KvPageTableSource::Assigned { kv_pages } = kv_page_table_source {
-                self.resident_kv_page_table_lengths
-                    .insert(*state_slot, kv_pages.len());
-            }
-        }
+    fn kv_page_region(&self, kv_page: u32) -> Result<CudaDeviceRegion, CudaBackendError> {
+        self.memory
+            .kv_page_pool
+            .checked_kv_page(kv_page)
+            .ok_or(CudaBackendError::KvPageRegionNotCarved { kv_page })
+    }
+
+    fn little_endian_recurrent_state_fragment_addresses(
+        &self,
+        recurrent_state_pages: &[u32],
+    ) -> Result<Vec<u8>, CudaBackendError> {
+        self.memory
+            .recurrent_state_fragment_map
+            .placements
+            .iter()
+            .map(
+                |&CudaRecurrentStateFragmentPlacement {
+                     ordinal_among_recurrent_state_pages,
+                     byte_offset_in_kv_page,
+                 }| {
+                    usize::try_from(ordinal_among_recurrent_state_pages)
+                        .ok()
+                        .and_then(|ordinal_among_recurrent_state_pages| {
+                            recurrent_state_pages.get(ordinal_among_recurrent_state_pages)
+                        })
+                        .ok_or(CudaBackendError::RecurrentStatePageOrdinalPastAssignment {
+                            ordinal_among_recurrent_state_pages,
+                        })
+                        .and_then(|&kv_page| self.kv_page_region(kv_page))
+                        .and_then(|CudaDeviceRegion { device_pointer, .. }| {
+                            device_pointer
+                                .checked_add(byte_offset_in_kv_page)
+                                .ok_or(CudaBackendError::RecurrentStateFragmentAddressOverflow)
+                        })
+                        .map(u64::to_le_bytes)
+                },
+            )
+            .collect::<Result<Vec<[u8; 8]>, CudaBackendError>>()
+            .map(|addresses| addresses.concat())
     }
 
     fn prepare_state(
         &self,
         PlannedSequence {
             scheduled,
-            state_slot:
-                CudaStateSlot {
-                    recurrent_state_fragments,
-                    ..
-                },
+            recurrent_state_pages,
             initial_saves,
             ..
         }: &PlannedSequence<'_>,
     ) -> Result<(), CudaBackendError> {
         match &scheduled.recurrent_state_source {
             RecurrentStateSource::Resident => Ok(()),
-            RecurrentStateSource::Snapshot { snapshot_kv_pages } => self
-                .kv_page_fragments
-                .snapshot_fragments(
-                    snapshot_kv_pages,
-                    self.state_slot_regions.bytes_per_state_slot,
-                )
-                .and_then(|page_fragments| {
-                    self.copy_state(&page_fragments, recurrent_state_fragments)
-                }),
+            RecurrentStateSource::Snapshot { snapshot_kv_pages } => {
+                self.copy_kv_pages(snapshot_kv_pages, recurrent_state_pages)
+            }
             RecurrentStateSource::Zeroed => {
-                recurrent_state_fragments.iter().try_for_each(|fragment| {
-                    self.kernels
-                        .device()
-                        .zero_memory(fragment)
-                        .map_err(CudaBackendError::StateSlotNotZeroed)
-                })
+                recurrent_state_pages
+                    .iter()
+                    .try_for_each(|&recurrent_state_page| {
+                        self.kv_page_region(recurrent_state_page)
+                            .and_then(|region| {
+                                self.kernels
+                                    .device()
+                                    .zero_memory(&region)
+                                    .map_err(CudaBackendError::RecurrentStatePageNotZeroed)
+                            })
+                    })
             }
         }
         .and_then(|()| {
             initial_saves
                 .iter()
-                .try_for_each(|save| self.save_snapshot(recurrent_state_fragments, save))
+                .try_for_each(|save| self.save_snapshot(recurrent_state_pages, save))
         })
     }
 
@@ -770,42 +753,39 @@ impl CudaBackend {
                  segment: SequenceSegment { saves, .. },
                  ..
              }| {
-                saves.iter().try_for_each(|save| {
-                    self.save_snapshot(&planned.state_slot.recurrent_state_fragments, save)
-                })
+                saves
+                    .iter()
+                    .try_for_each(|save| self.save_snapshot(planned.recurrent_state_pages, save))
             },
         )
     }
 
     fn save_snapshot(
         &self,
-        state_slot_fragments: &[CudaDeviceRegion],
+        recurrent_state_pages: &[u32],
         RecurrentStateSnapshotSave {
             snapshot_kv_pages, ..
         }: &RecurrentStateSnapshotSave,
     ) -> Result<(), CudaBackendError> {
-        self.kv_page_fragments
-            .snapshot_fragments(
-                snapshot_kv_pages,
-                self.state_slot_regions.bytes_per_state_slot,
-            )
-            .and_then(|page_fragments| self.copy_state(state_slot_fragments, &page_fragments))
+        self.copy_kv_pages(recurrent_state_pages, snapshot_kv_pages)
     }
 
-    fn upload_assigned_kv_page_table(
+    fn upload_assigned_sequence_pages(
         &self,
         PlannedSequence {
             scheduled,
-            state_slot:
-                CudaStateSlot {
+            sequence_slot_tables:
+                CudaSequenceSlotTables {
                     kv_page_table_region,
+                    recurrent_state_fragment_addresses,
                     ..
                 },
+            recurrent_state_pages,
             ..
         }: &PlannedSequence<'_>,
     ) -> Result<(), CudaBackendError> {
-        match &scheduled.kv_page_table_source {
-            KvPageTableSource::Assigned { kv_pages } => self
+        match &scheduled.pages_source {
+            SequencePagesSource::Assigned { kv_pages, .. } => self
                 .kernels
                 .device()
                 .copy_to_device(
@@ -816,8 +796,23 @@ impl CudaBackend {
                         .flat_map(|kv_page| kv_page.to_le_bytes())
                         .collect::<Vec<u8>>(),
                 )
-                .map_err(CudaBackendError::KvPageTableNotWritten),
-            KvPageTableSource::Resident => Ok(()),
+                .map_err(CudaBackendError::KvPageTableNotWritten)
+                .and_then(|()| {
+                    self.little_endian_recurrent_state_fragment_addresses(recurrent_state_pages)
+                        .and_then(|address_bytes| {
+                            self.kernels
+                                .device()
+                                .copy_to_device(
+                                    recurrent_state_fragment_addresses,
+                                    0,
+                                    &address_bytes,
+                                )
+                                .map_err(
+                                    CudaBackendError::RecurrentStateFragmentAddressesNotWritten,
+                                )
+                        })
+                }),
+            SequencePagesSource::Resident => Ok(()),
         }
     }
 
@@ -861,12 +856,7 @@ impl CudaBackend {
                     &metadata.sequence_token_counts,
                 )
             })
-            .and_then(|()| {
-                write(
-                    &regions.sequence_state_slots,
-                    &metadata.sequence_state_slots,
-                )
-            })
+            .and_then(|()| write(&regions.sequence_slots, &metadata.sequence_slots))
     }
 
     fn upload_vocabulary_token_bits(
@@ -963,11 +953,17 @@ impl Backend for CudaBackend {
             step,
             &self.host_step_capacity,
             self.cache_capacity,
-            &self.state_slot_regions,
-            &self.resident_kv_page_table_lengths,
+            &self.sequence_slots,
+            self.memory
+                .recurrent_state_fragment_map
+                .kv_pages_per_recurrent_state,
         )
         .and_then(|plan| self.execute(&plan))
-        .inspect(|_| self.make_assigned_kv_page_tables_resident(step))
+        .and_then(|output| {
+            self.sequence_slots
+                .set_slot_pages_to_new_assignments_of_successful_step(step)
+                .map(|()| output)
+        })
     }
 
     fn vocabulary_token_ids(&self) -> &Arc<AllowedTokenIdSet> {

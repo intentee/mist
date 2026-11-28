@@ -7,6 +7,7 @@ use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
+use mist_backend_cuda_tests::tiny_kv_page_count::tiny_kv_page_count;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_device_profile::device_profile::DeviceProfile;
@@ -21,8 +22,6 @@ fn unloaded_backend_returns_kernels_that_load_another_backend() {
     let architecture = tiny_cuda_qwen3_5_architecture();
     let backend = tiny_cuda_backend(
         &architecture,
-        8,
-        3,
         CudaLogitReadout::Enabled,
         &CudaHiddenStateReadout::FinalHiddenStates,
     )
@@ -56,11 +55,12 @@ fn unloaded_backend_returns_kernels_that_load_another_backend() {
             reserved_backend,
             &weights,
             &CapacityPlan {
-                bytes_per_kv_page: 8192,
-                kv_page_count: 8,
-                state_slot_count: 3,
-                max_kv_pages_per_sequence: 2,
-                kv_pages_per_state_snapshot: 1,
+                bytes_per_kv_page: profile.memory_footprint.bytes_per_kv_page.get(),
+                kv_page_count: tiny_kv_page_count(&profile),
+                batch_row_capacity: profile.batch_row_capacity,
+                kv_pages_per_recurrent_state: profile.kv_pages_per_recurrent_state,
+                max_kv_pages_per_sequence: profile.max_kv_pages_per_sequence,
+                served_context_tokens: 128,
             },
             Arc::new(AllowedTokenIdSet {
                 bit_words: Vec::new(),

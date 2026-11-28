@@ -5,5 +5,5 @@ use crate::sequence_reservation::SequenceReservation;
 pub enum SequenceReservationOutcome {
     Reserved(SequenceReservation),
     NotEnoughUnreservedKvPages { required: u64, unreserved: u64 },
-    NoUnreservedStateSlot,
+    NoUnreservedSequenceSlot,
 }

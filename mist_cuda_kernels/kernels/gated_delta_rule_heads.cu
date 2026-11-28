@@ -131,13 +131,15 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
     const mist::DeltaRuleTokenGate* const token_gates,
     const mist::SequenceTokenStarts<const std::uint32_t> sequence_token_starts,
     const mist::SequenceTokenCounts<const std::uint32_t> sequence_token_counts,
-    const mist::SequenceStateSlots<const std::uint32_t> sequence_state_slots,
+    const mist::SequenceSlots<const std::uint32_t> sequence_slots,
     const mist::TokenCount token_count,
-    const mist::StateSlotCount state_slot_count,
+    const mist::SequenceSlotCount sequence_slot_count,
     const mist::QueryKeyHeadCount query_key_head_count,
     const mist::KeyDimension key_dimension,
     const mist::ValueDimension value_dimension,
-    float* const states,
+    const mist::RecurrentStateFragments<float* const> recurrent_state_fragments,
+    const mist::RecurrentStateFragmentsPerSequenceSlot fragments_per_sequence_slot,
+    const mist::FirstRecurrentStateFragment first_head_fragment,
     __nv_bfloat16* const outputs)
 {
     cudaGridDependencySynchronize();
@@ -156,15 +158,16 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
     const std::uint32_t query_key_head = head / (value_head_count / query_key_head_count.value);
     const std::uint32_t first_token = sequence_token_starts.elements[blockIdx.x];
     const std::uint32_t sequence_token_count = sequence_token_counts.elements[blockIdx.x];
-    const std::uint32_t state_slot = sequence_state_slots.elements[blockIdx.x];
+    const std::uint32_t sequence_slot = sequence_slots.elements[blockIdx.x];
 
-    if (state_slot >= state_slot_count.value || first_token > token_count.value ||
+    if (sequence_slot >= sequence_slot_count.value || first_token > token_count.value ||
         sequence_token_count > token_count.value - first_token) {
         __trap();
     }
 
-    float* const state = states + (((static_cast<std::uint64_t>(state_slot) * value_head_count) + head) *
-                                      key_dimension.value * value_dimension.value);
+    float* const state = recurrent_state_fragments.elements
+        [(static_cast<std::uint64_t>(sequence_slot) * fragments_per_sequence_slot.value) + first_head_fragment.value +
+         head];
     ColumnPartState column_state;
 
     zero_padding_rows(token_buffers, key_dimension, column_part);

@@ -854,7 +854,28 @@ impl CheckpointTensorSchemas for Qwen3_5Architecture {
 }
 
 impl ModelArchitecture for Qwen3_5Architecture {
-    fn checked_bytes_per_state_slot(&self) -> Option<u64> {
+    fn checked_decoder_layout(&self) -> Option<DecoderLayout> {
+        self.checked_adapted_decoder_layout(&|_layer_index, _tensor| {
+            ProjectionAdaptation::Unadapted
+        })
+    }
+
+    fn checked_kv_cache_bytes_per_token(&self) -> Option<u64> {
+        self.checked_layer_count(Qwen3_5LayerKind::FullAttention)
+            .and_then(|layers| {
+                self.full_attention
+                    .checked_key_or_value_width()
+                    .and_then(|width| layers.checked_mul(width))
+            })
+            .and_then(|elements| elements.checked_mul(2))
+            .and_then(|elements| {
+                self.runtime_cache_dtypes
+                    .kv_cache
+                    .checked_storage_bytes(elements)
+            })
+    }
+
+    fn checked_recurrent_state_bytes_per_sequence(&self) -> Option<u64> {
         let linear = self.linear_attention;
         let Qwen3_5RuntimeCacheDtypes {
             convolution_state,
@@ -876,27 +897,6 @@ impl ModelArchitecture for Qwen3_5Architecture {
                             })
                     })
                     .and_then(|bytes_per_layer| layers.checked_mul(bytes_per_layer))
-            })
-    }
-
-    fn checked_decoder_layout(&self) -> Option<DecoderLayout> {
-        self.checked_adapted_decoder_layout(&|_layer_index, _tensor| {
-            ProjectionAdaptation::Unadapted
-        })
-    }
-
-    fn checked_kv_cache_bytes_per_token(&self) -> Option<u64> {
-        self.checked_layer_count(Qwen3_5LayerKind::FullAttention)
-            .and_then(|layers| {
-                self.full_attention
-                    .checked_key_or_value_width()
-                    .and_then(|width| layers.checked_mul(width))
-            })
-            .and_then(|elements| elements.checked_mul(2))
-            .and_then(|elements| {
-                self.runtime_cache_dtypes
-                    .kv_cache
-                    .checked_storage_bytes(elements)
             })
     }
 }

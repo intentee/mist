@@ -132,7 +132,7 @@ mod tests {
         assert_eq!(
             kind_and_status(&TinyDecisionGatewayError::SubmissionFailed(
                 EngineClientError::SubmissionRejected(InferenceEngineError::SubmissionRejected(
-                    AdmissionControllerError::QueueOverCapacityStateSlots
+                    AdmissionControllerError::QueueOverCapacityBatchRows
                 ))
             )),
             [

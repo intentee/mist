@@ -11,8 +11,8 @@ pub enum AdmissionControllerError {
         required: u64,
         queue_unreserved: u64,
     },
-    #[error("the queue holds a device's worth of sequences")]
-    QueueOverCapacityStateSlots,
+    #[error("the queue holds a device's worth of sequences, one per batch row")]
+    QueueOverCapacityBatchRows,
     #[error("the request can never start on this device")]
     RequestCanNeverStart(#[source] SequenceMemoryReservationsError),
     #[error("the sequence memory reservations cannot be created from the capacity plan")]

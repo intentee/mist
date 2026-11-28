@@ -9,6 +9,7 @@ use crate::cuda_step_metadata_regions::CudaStepMetadataRegions;
 pub struct CudaStepWorkspaceRegions {
     pub metadata: CudaStepMetadataRegions,
     pub kv_page_tables: CudaDeviceRegion,
+    pub recurrent_state_fragment_addresses: CudaDeviceRegion,
     pub hidden: CudaDeviceRegion,
     pub residual: CudaDeviceRegion,
     pub normalized: CudaDeviceRegion,

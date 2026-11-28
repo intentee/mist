@@ -8,5 +8,5 @@ pub struct CudaStepMetadataRegions {
     pub readout_row_indices: CudaDeviceRegion,
     pub sequence_token_starts: CudaDeviceRegion,
     pub sequence_token_counts: CudaDeviceRegion,
-    pub sequence_state_slots: CudaDeviceRegion,
+    pub sequence_slots: CudaDeviceRegion,
 }

@@ -49,10 +49,9 @@ impl WriteKvCells {
             new_values,
             token_count,
             kv_cells:
-                KvCells {
+                kv_cells @ KvCells {
                     key_cells,
                     value_cells,
-                    cell_count,
                     key_value_head_count,
                     head_dimension,
                     ..
@@ -65,8 +64,7 @@ impl WriteKvCells {
         let slot_element_count = key_value_head_count.saturating_mul(head_dimension);
         let new_byte_count =
             checked_region_byte_count(&[token_count.get(), slot_element_count], size_of::<u16>());
-        let slot_byte_count =
-            checked_region_byte_count(&[cell_count.get(), slot_element_count], size_of::<u16>());
+        let slot_byte_count = kv_cells.required_cell_byte_count();
 
         (head_dimension <= MAX_THREADS_PER_BLOCK)
             .then_some(())

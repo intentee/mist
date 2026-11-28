@@ -9,7 +9,6 @@ pub struct CapacityBudget {
     pub served_model_id: &'static str,
     pub memory_footprint: BackendMemoryFootprint,
     pub remaining_bytes: u64,
-    pub max_kv_pages_per_sequence: u64,
 }
 
 impl CapacityBudget {
@@ -17,9 +16,7 @@ impl CapacityBudget {
         variant: &dyn ModelVariant,
         device: &dyn DeviceProfile,
         &BackendProfile {
-            max_kv_pages_per_sequence,
-            memory_footprint,
-            ..
+            memory_footprint, ..
         }: &BackendProfile,
     ) -> Result<Self, CapacityPlanError> {
         let served_model_id = variant.served_model_id();
@@ -43,7 +40,6 @@ impl CapacityBudget {
                 served_model_id,
                 memory_footprint,
                 remaining_bytes,
-                max_kv_pages_per_sequence,
             })
     }
 }

@@ -1,11 +1,10 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use crate::recurrent_state_fragments::RecurrentStateFragments;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ConvolutionStates {
-    pub states: CudaDeviceRegion,
-    pub state_slot_count: NonZeroU32,
+    pub fragments: RecurrentStateFragments,
     pub channel_count: NonZeroU32,
     pub kernel_size: NonZeroU32,
 }

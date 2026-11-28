@@ -119,6 +119,8 @@ pub mod readout_program_count_expression;
 #[cfg(feature = "cuda")]
 pub mod readout_program_counts;
 #[cfg(feature = "cuda")]
+pub mod recurrent_state_fragments;
+#[cfg(feature = "cuda")]
 pub mod rms_norm_rows;
 #[cfg(feature = "cuda")]
 pub mod rotate_heads;
@@ -131,9 +133,9 @@ mod shaped_kernel_launch;
 #[cfg(feature = "cuda")]
 pub mod sigmoid_gate_elements;
 #[cfg(feature = "cuda")]
-pub mod split_output_linear_rows;
+pub mod slotted_sequences;
 #[cfg(feature = "cuda")]
-pub mod state_slot_sequences;
+pub mod split_output_linear_rows;
 #[cfg(feature = "cuda")]
 pub mod swiglu_rows;
 #[cfg(feature = "cuda")]

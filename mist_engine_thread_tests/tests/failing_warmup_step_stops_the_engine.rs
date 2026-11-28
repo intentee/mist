@@ -7,7 +7,7 @@ fn failing_warmup_step_stops_the_engine() {
     assert!(matches!(
         TinyEngineThreadParts::load()
             .unwrap()
-            .without_backend_state_slots()
+            .without_backend_batch_rows()
             .start()
             .unwrap()
             .shutdown(),

@@ -9,15 +9,16 @@ fn kev_0_8b_plans_sequences_of_its_full_serving_context() {
         CapacityPlan::new(
             &Kev0_8b::default(),
             &Rtx5090,
-            &planning_backend_profile(&Kev0_8b::default(), 256).unwrap()
+            &planning_backend_profile(&Kev0_8b::default()).unwrap()
         )
         .unwrap(),
         CapacityPlan {
             bytes_per_kv_page: 786_432,
-            kv_page_count: 27_691,
-            state_slot_count: 256,
+            kv_page_count: 34_267,
+            batch_row_capacity: 256,
             max_kv_pages_per_sequence: 1_152,
-            kv_pages_per_state_snapshot: 26,
+            kv_pages_per_recurrent_state: 26,
+            served_context_tokens: 73_728,
         }
     );
 }

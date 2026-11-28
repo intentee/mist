@@ -1977,6 +1977,7 @@ dependencies = [
  "mist_reference_transformer",
  "mist_safetensors_checkpoint",
  "mist_safetensors_checkpoint_tests",
+ "mist_sequence_memory_reservations",
  "mist_serving_capacity_plan",
  "mist_synthetic_safetensors_shard",
  "mist_tensor_schema",
@@ -3277,6 +3278,7 @@ name = "mist_serving_capacity_plan_tests"
 version = "0.1.0"
 dependencies = [
  "mist_backend",
+ "mist_device_profile",
  "mist_device_profile_rtx_5090",
  "mist_model_memory_footprint",
  "mist_model_variant",

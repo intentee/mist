@@ -59,8 +59,8 @@ pub enum InferenceEngineError<TBackendError> {
     },
     #[error("the prompt token id {token_id} is logit padding the vocabulary assigns no token to")]
     PromptTokenIdUnassigned { token_id: u32 },
-    #[error("the KV pages of one state snapshot do not fit in memory-sized integers")]
-    KvPagesPerStateSnapshotExceedsUsize(#[source] TryFromIntError),
+    #[error("the KV pages of one recurrent state do not fit in memory-sized integers")]
+    KvPagesPerRecurrentStateExceedsUsize(#[source] TryFromIntError),
     #[error("a sequence position does not fit the backend's 32-bit positions")]
     SequencePositionExceedsU32(#[source] TryFromIntError),
     #[error("the state snapshot interval in tokens overflows memory-sized integers")]
@@ -91,7 +91,7 @@ impl<TBackendError> InferenceEngineError<TBackendError> {
             self,
             Self::SubmissionRejected(
                 AdmissionControllerError::QueueOverCapacityKvPages { .. }
-                    | AdmissionControllerError::QueueOverCapacityStateSlots
+                    | AdmissionControllerError::QueueOverCapacityBatchRows
             )
         )
     }

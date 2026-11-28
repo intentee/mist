@@ -8,7 +8,7 @@ use crate::model_memory_footprint_error::ModelMemoryFootprintError;
 pub struct ModelMemoryFootprint {
     pub weight_bytes: u64,
     pub bytes_per_kv_page: NonZeroU64,
-    pub bytes_per_state_slot: u64,
+    pub recurrent_state_bytes_per_sequence: u64,
 }
 
 impl ModelMemoryFootprint {
@@ -29,16 +29,16 @@ impl ModelMemoryFootprint {
                         bytes_per_token.checked_mul(tokens_per_kv_page.get())
                     }),
             )
-            .zip(architecture.checked_bytes_per_state_slot())
+            .zip(architecture.checked_recurrent_state_bytes_per_sequence())
             .ok_or(ModelMemoryFootprintError::ArithmeticOverflow)
             .and_then(
-                |((weight_bytes, bytes_per_kv_page), bytes_per_state_slot)| {
+                |((weight_bytes, bytes_per_kv_page), recurrent_state_bytes_per_sequence)| {
                     NonZeroU64::new(bytes_per_kv_page)
                         .ok_or(ModelMemoryFootprintError::ZeroByteKvPage)
                         .map(|bytes_per_kv_page| Self {
                             weight_bytes,
                             bytes_per_kv_page,
-                            bytes_per_state_slot,
+                            recurrent_state_bytes_per_sequence,
                         })
                 },
             )
@@ -71,7 +71,7 @@ mod tests {
             ModelMemoryFootprint {
                 weight_bytes: 1_504_791_232,
                 bytes_per_kv_page: NonZeroU64::new(786_432).unwrap(),
-                bytes_per_state_slot: 20_201_472,
+                recurrent_state_bytes_per_sequence: 20_201_472,
             }
         );
     }

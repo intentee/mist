@@ -24,7 +24,7 @@ pub struct ConvolutionCase {
     pub channel_kernels: Vec<f32>,
     pub sequences: Vec<DeltaRuleCaseSequence>,
     pub token_count: NonZeroU32,
-    pub state_slot_count: NonZeroU32,
+    pub sequence_slot_count: NonZeroU32,
     pub channel_count: NonZeroU32,
     pub kernel_size: NonZeroU32,
 }
@@ -33,10 +33,10 @@ impl ConvolutionCase {
     /// # Errors
     ///
     /// Returns the [`CudaKernelsTestsError`] of a channel count that overflows `usize`.
-    pub fn zeroed_one_channel(
+    pub fn zeroed_with_one_channel(
         token_count: NonZeroU32,
         sequences: Vec<DeltaRuleCaseSequence>,
-        state_slot_count: NonZeroU32,
+        sequence_slot_count: NonZeroU32,
     ) -> Result<Self, CudaKernelsTestsError> {
         let kernel_size = NonZeroU32::MIN.saturating_add(1);
 
@@ -53,7 +53,7 @@ impl ConvolutionCase {
             ],
             sequences,
             token_count,
-            state_slot_count,
+            sequence_slot_count,
             channel_count: NonZeroU32::MIN,
             kernel_size,
         })
@@ -177,7 +177,7 @@ impl ConvolutionCase {
         let inputs = case_device_memory.uploaded(&input_bytes)?;
         let channel_kernels =
             case_device_memory.uploaded(&F32Dtype.encode_from_f32(&self.channel_kernels))?;
-        let sequences = case_device_memory.uploaded_state_slot_sequences(&self.sequences)?;
+        let sequences = case_device_memory.uploaded_slotted_sequences(&self.sequences)?;
         let outputs = case_device_memory.allocated(input_bytes.len())?;
 
         Ok(CausalConvolveChannels {
@@ -186,8 +186,12 @@ impl ConvolutionCase {
             token_count: self.token_count,
             sequences,
             states: ConvolutionStates {
-                states: **states,
-                state_slot_count: self.state_slot_count,
+                fragments: case_device_memory.uploaded_contiguous_recurrent_state_fragments(
+                    states,
+                    self.sequence_slot_count,
+                    NonZeroU32::MIN,
+                    self.state_byte_count_per_sequence_slot()?,
+                )?,
                 channel_count: self.channel_count,
                 kernel_size: self.kernel_size,
             },
@@ -202,8 +206,18 @@ impl ConvolutionCase {
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
     ) -> Result<CudaDeviceAllocation, CudaKernelsTestsError> {
+        self.state_byte_count_per_sequence_slot()
+            .and_then(|byte_count| {
+                usize::try_from(self.sequence_slot_count.get())
+                    .ok()
+                    .and_then(|sequence_slot_count| byte_count.checked_mul(sequence_slot_count))
+                    .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)
+            })
+            .and_then(|byte_count| case_device_memory.uploaded(&vec![0; byte_count]))
+    }
+
+    fn state_byte_count_per_sequence_slot(&self) -> Result<usize, CudaKernelsTestsError> {
         [
-            self.state_slot_count.get(),
             self.kernel_size.get().saturating_sub(1),
             self.channel_count.get(),
         ]
@@ -214,6 +228,5 @@ impl ConvolutionCase {
                 .and_then(|dimension| byte_count.checked_mul(dimension))
         })
         .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)
-        .and_then(|byte_count| case_device_memory.uploaded(&vec![0; byte_count]))
     }
 }

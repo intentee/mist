@@ -2,10 +2,10 @@ use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 use std::num::TryFromIntError;
 
-use mist_backend::kv_page_table_source::KvPageTableSource;
 use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
 use mist_backend::recurrent_state_source::RecurrentStateSource;
 use mist_backend::scheduled_sequence::ScheduledSequence;
+use mist_backend::sequence_pages_source::SequencePagesSource;
 use mist_kv_memory::kv_memory::KvMemory;
 use mist_kv_memory::sequence_memory::SequenceMemory;
 use mist_prefix_cache::kv_page_insertion::KvPageInsertion;
@@ -17,16 +17,17 @@ use mist_sequence_memory_reservations::sequence_reservation::SequenceReservation
 
 use crate::admitted_sequence_memory_step::AdmittedSequenceMemoryStep;
 use crate::finished_sequence_memory::FinishedSequenceMemory;
-use crate::kv_page_table_residency::KvPageTableResidency;
 use crate::planned_state_snapshot::PlannedStateSnapshot;
+use crate::sequence_pages_residency::SequencePagesResidency;
 use crate::sequence_step_commit::SequenceStepCommit;
 use crate::sequence_step_plan::SequenceStepPlan;
 use crate::step_token_span::StepTokenSpan;
 
 pub struct AdmittedSequenceMemory {
-    state_slot: u32,
+    sequence_slot: u32,
     kv_page_table: Vec<u32>,
-    kv_page_table_residency: KvPageTableResidency,
+    recurrent_state_pages: Vec<u32>,
+    sequence_pages_residency: SequencePagesResidency,
     unshared_kv_pages: BTreeSet<u32>,
     referenced_node_path: Vec<PrefixNodeId>,
     next_recurrent_state_source: RecurrentStateSource,
@@ -38,8 +39,9 @@ impl AdmittedSequenceMemory {
         SequenceMemory {
             reservation:
                 SequenceReservation {
-                    state_slot,
+                    sequence_slot,
                     kv_pages,
+                    recurrent_state_pages,
                 },
             resumable_prefix:
                 ResumablePrefix {
@@ -51,9 +53,10 @@ impl AdmittedSequenceMemory {
         }: SequenceMemory,
     ) -> Self {
         Self {
-            state_slot,
+            sequence_slot,
             kv_page_table: kv_page_table.into_iter().chain(kv_pages.clone()).collect(),
-            kv_page_table_residency: KvPageTableResidency::NotResident,
+            recurrent_state_pages,
+            sequence_pages_residency: SequencePagesResidency::NotResident,
             unshared_kv_pages: kv_pages.into_iter().collect(),
             referenced_node_path: node_path,
             next_recurrent_state_source: if token_count == 0 {
@@ -77,7 +80,7 @@ impl AdmittedSequenceMemory {
         tokens_per_kv_page: NonZeroUsize,
     ) {
         self.cached_token_count = next_cached_token_count;
-        self.kv_page_table_residency = KvPageTableResidency::Resident;
+        self.sequence_pages_residency = SequencePagesResidency::Resident;
         self.next_recurrent_state_source = RecurrentStateSource::Resident;
         self.cache_filled_kv_pages(
             known_token_ids,
@@ -95,8 +98,9 @@ impl AdmittedSequenceMemory {
     pub fn end(self) -> FinishedSequenceMemory {
         FinishedSequenceMemory {
             private_reservation: SequenceReservation {
-                state_slot: self.state_slot,
+                sequence_slot: self.sequence_slot,
                 kv_pages: self.unshared_kv_pages.into_iter().collect(),
+                recurrent_state_pages: self.recurrent_state_pages,
             },
             referenced_node_path: self.referenced_node_path,
         }
@@ -158,14 +162,19 @@ impl AdmittedSequenceMemory {
                     u32::try_from(next_cached_token_count).map(|next_token_position| {
                         SequenceStepPlan {
                             scheduled_sequence: ScheduledSequence {
-                                state_slot: self.state_slot,
-                                kv_page_table_source: match self.kv_page_table_residency {
-                                    KvPageTableResidency::NotResident => {
-                                        KvPageTableSource::Assigned {
+                                sequence_slot: self.sequence_slot,
+                                pages_source: match self.sequence_pages_residency {
+                                    SequencePagesResidency::NotResident => {
+                                        SequencePagesSource::Assigned {
                                             kv_pages: self.kv_page_table.clone(),
+                                            recurrent_state_pages: self
+                                                .recurrent_state_pages
+                                                .clone(),
                                         }
                                     }
-                                    KvPageTableResidency::Resident => KvPageTableSource::Resident,
+                                    SequencePagesResidency::Resident => {
+                                        SequencePagesSource::Resident
+                                    }
                                 },
                                 first_new_token_position,
                                 new_token_ids: known_token_ids

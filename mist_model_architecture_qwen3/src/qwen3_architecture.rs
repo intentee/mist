@@ -184,10 +184,6 @@ impl CheckpointTensorSchemas for Qwen3Architecture {
 }
 
 impl ModelArchitecture for Qwen3Architecture {
-    fn checked_bytes_per_state_slot(&self) -> Option<u64> {
-        Some(0)
-    }
-
     fn checked_decoder_layout(&self) -> Option<DecoderLayout> {
         let attention = self.attention;
 
@@ -281,5 +277,9 @@ impl ModelArchitecture for Qwen3Architecture {
             })
             .and_then(|elements| elements.checked_mul(2))
             .and_then(|elements| self.kv_cache_dtype.checked_storage_bytes(elements))
+    }
+
+    fn checked_recurrent_state_bytes_per_sequence(&self) -> Option<u64> {
+        Some(0)
     }
 }

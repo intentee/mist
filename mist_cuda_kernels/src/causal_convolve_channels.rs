@@ -10,14 +10,14 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::state_slot_sequences::StateSlotSequences;
+use crate::slotted_sequences::SlottedSequences;
 
 #[derive(Clone, Copy, Debug)]
 pub struct CausalConvolveChannels<TCount = NonZeroU32> {
     pub inputs: CudaDeviceRegion,
     pub channel_kernels: CudaDeviceRegion,
     pub token_count: TCount,
-    pub sequences: StateSlotSequences<TCount>,
+    pub sequences: SlottedSequences<TCount>,
     pub states: ConvolutionStates,
     pub outputs: CudaDeviceRegion,
 }
@@ -52,31 +52,23 @@ impl CausalConvolveChannels {
             channel_kernels,
             token_count,
             sequences:
-                StateSlotSequences {
+                SlottedSequences {
                     token_starts,
                     token_counts,
-                    state_slots,
+                    sequence_slots,
                     sequence_count,
                 },
             states:
                 ConvolutionStates {
-                    states,
-                    state_slot_count,
+                    fragments,
                     channel_count,
                     kernel_size,
                 },
             outputs,
         } = self;
 
-        let [
-            token_count,
-            state_slot_count,
-            channel_count,
-            kernel_size,
-            sequence_count,
-        ] = [
+        let [token_count, channel_count, kernel_size, sequence_count] = [
             token_count.get(),
-            state_slot_count.get(),
             channel_count.get(),
             kernel_size.get(),
             sequence_count.get(),
@@ -128,25 +120,19 @@ impl CausalConvolveChannels {
                         required_byte_count: sequence_byte_count,
                     },
                     BufferRequirement {
-                        argument: KernelBufferArgument::CausalConvolveChannelsSequenceStateSlots,
-                        allocation: state_slots,
+                        argument: KernelBufferArgument::CausalConvolveChannelsSequenceSlots,
+                        allocation: sequence_slots,
                         required_byte_count: sequence_byte_count,
-                    },
-                    BufferRequirement {
-                        argument: KernelBufferArgument::CausalConvolveChannelsStates,
-                        allocation: states,
-                        required_byte_count: checked_region_byte_count(
-                            &[
-                                state_slot_count,
-                                kernel_size.saturating_sub(1),
-                                channel_count,
-                            ],
-                            size_of::<f32>(),
-                        ),
                     },
                 ]
                 .into_iter()
                 .try_for_each(BufferRequirement::ensure_satisfied)
+            })
+            .and_then(|()| {
+                fragments.validate(
+                    1,
+                    KernelBufferArgument::CausalConvolveChannelsStateFragmentAddresses,
+                )
             })
     }
 }

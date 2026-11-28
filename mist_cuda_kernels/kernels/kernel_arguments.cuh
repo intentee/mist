@@ -34,7 +34,7 @@ struct BlockScaleRows {
     Element* elements;
 };
 
-struct CellCount {
+struct CellElementCount {
     std::uint32_t value;
 };
 
@@ -118,6 +118,10 @@ struct FirstInputColumn {
     std::uint32_t value;
 };
 
+struct FirstRecurrentStateFragment {
+    std::uint32_t value;
+};
+
 struct FirstRouterLogitColumn {
     std::uint32_t value;
 };
@@ -172,6 +176,14 @@ struct KeyValueHeadCount {
 template <typename Element>
 struct Keys {
     Element* elements;
+};
+
+struct KvPageCount {
+    std::uint32_t value;
+};
+
+struct ElementsPerKvPage {
+    std::uint32_t value;
 };
 
 struct LowRankUpdateRank {
@@ -232,6 +244,15 @@ struct QueryKeyHeadCount {
 };
 
 template <typename Element>
+struct RecurrentStateFragments {
+    Element* elements;
+};
+
+struct RecurrentStateFragmentsPerSequenceSlot {
+    std::uint32_t value;
+};
+
+template <typename Element>
 struct ResidualRows {
     Element* elements;
 };
@@ -257,8 +278,12 @@ struct SequenceCount {
     std::uint32_t value;
 };
 
+struct SequenceSlotCount {
+    std::uint32_t value;
+};
+
 template <typename Element>
-struct SequenceStateSlots {
+struct SequenceSlots {
     Element* elements;
 };
 
@@ -283,10 +308,6 @@ struct SharedExpertGateLogitTokenRowColumnCount {
 template <typename Element>
 struct SharedExpertGateLogits {
     Element* elements;
-};
-
-struct StateSlotCount {
-    std::uint32_t value;
 };
 
 template <typename Element>

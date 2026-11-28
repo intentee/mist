@@ -29,31 +29,18 @@ pub enum CudaBackendError {
     ArenaByteCountExceedsU64(#[source] TryFromIntError),
     #[error("the batch rows of a step do not fit usize")]
     BatchRowCapacityExceedsUsize(#[source] TryFromIntError),
-    #[error("not even one batch row fits beside one full-context sequence")]
-    NoBatchRowFits(#[source] CapacityPlanError),
+    #[error("the device budget cannot hold the backend's fixed costs and one page-long request")]
+    CapacityNotPlanned(#[source] CapacityPlanError),
     #[error("the KV pages of the capacity plan do not fit 32 bits")]
     CapacityPlanKvPagesExceedU32(#[source] TryFromIntError),
-    #[error(
-        "the capacity plan's {kv_page_count} KV pages of {tokens_per_kv_page} tokens do not fit 32-bit KV cells"
-    )]
-    CapacityPlanKvCellsExceedU32 {
-        kv_page_count: u32,
-        tokens_per_kv_page: u32,
-    },
-    #[error("the state slots of the capacity plan do not fit 32 bits")]
-    CapacityPlanStateSlotsExceedU32(#[source] TryFromIntError),
     #[error("the capacity plan holds no KV pages")]
     CapacityPlanWithoutKvPages,
-    #[error("the capacity plan holds no state slots")]
-    CapacityPlanWithoutStateSlots,
     #[error("the architecture has no decoder layout")]
     DecoderLayoutNotDerivable,
     #[error("the device memory of the backend cannot be laid out")]
     DeviceMemoryNotLaidOut(#[source] CudaMemoryLayoutError),
     #[error("the device of the backend cannot be closed")]
     DeviceNotClosed(#[source] CudaDriverError),
-    #[error("a region of the device arena cannot be addressed")]
-    DeviceRegionNotAddressable(#[source] CudaDeviceRegionError),
     #[error("the forward pass of a step fails")]
     ForwardPassFailed(#[source] CudaKernelsError),
     #[error("the readout gather of a step fails")]
@@ -84,23 +71,21 @@ pub enum CudaBackendError {
     #[error("the kernels of the backend cannot be unloaded")]
     KernelsNotUnloaded(#[source] CudaKernelsError),
     #[error(
-        "the KV page {kv_page} of state slot {state_slot} is outside the {kv_page_count} KV pages"
+        "the KV page {kv_page} of sequence slot {sequence_slot} is outside the {kv_page_count} KV pages"
     )]
     KvPageOutsideCache {
-        state_slot: u32,
+        sequence_slot: u32,
         kv_page: u32,
         kv_page_count: u32,
     },
     #[error(
-        "the KV page table of state slot {state_slot} has {kv_page_table_length} pages, too few for position {position}"
+        "the KV page table of sequence slot {sequence_slot} has {kv_page_table_length} pages, too few for position {position}"
     )]
     KvPageTableTooShort {
-        state_slot: u32,
+        sequence_slot: u32,
         kv_page_table_length: usize,
         position: u32,
     },
-    #[error("the KV pages of the decoder hold no bytes, because it has no attention layer")]
-    DecoderWithoutFullAttentionLayers,
     #[error("the KV pages of one sequence do not fit usize")]
     MaxKvPagesPerSequenceExceedsUsize(#[source] TryFromIntError),
     #[error("the KV page table index of a token position does not fit usize")]
@@ -109,22 +94,66 @@ pub enum CudaBackendError {
         "a step reads out {requested_row_count} logit rows from a backend whose logit readout is disabled and which holds no LM head"
     )]
     LogitReadoutDisabled { requested_row_count: usize },
-    #[error("state slot {state_slot} has no KV page table assigned to keep resident")]
-    KvPageTableNotResident { state_slot: u32 },
+    #[error("sequence slot {sequence_slot} has no KV page table assigned to keep resident")]
+    SequencePagesNotResident { sequence_slot: u32 },
     #[error(
-        "the KV page table assigned to state slot {state_slot} has {kv_page_table_length} pages, more than the {max_kv_pages_per_sequence} pages of one sequence"
+        "the KV page table assigned to sequence slot {sequence_slot} has {kv_page_table_length} pages, more than the {max_kv_pages_per_sequence} pages of one sequence"
     )]
     KvPageTableLongerThanMaxKvPagesPerSequence {
-        state_slot: u32,
+        sequence_slot: u32,
         kv_page_table_length: usize,
         max_kv_pages_per_sequence: usize,
     },
-    #[error("the KV page table offset of state slot {state_slot} does not fit 32 bits")]
-    KvPageTableOffsetExceedsU32 { state_slot: u32 },
-    #[error("the KV page table region of state slot {state_slot} has a byte range past usize")]
-    KvPageTableRegionByteCountOverflow { state_slot: u32 },
+    #[error("the KV page table offset of sequence slot {sequence_slot} does not fit 32 bits")]
+    KvPageTableOffsetExceedsU32 { sequence_slot: u32 },
+    #[error("the KV page table rows of the sequence slots have a byte range past usize")]
+    KvPageTableRegionByteCountOverflow,
     #[error(
-        "a state slot's KV page table region cannot be carved from the resident KV page tables"
+        "sequence slot {sequence_slot} is assigned {assigned_page_count} recurrent state pages, but one recurrent state occupies {kv_pages_per_recurrent_state}"
+    )]
+    RecurrentStatePageCountDiffersFromLayout {
+        sequence_slot: u32,
+        assigned_page_count: usize,
+        kv_pages_per_recurrent_state: usize,
+    },
+    #[error("the recurrent state fragment addresses of a sequence slot cannot be written")]
+    RecurrentStateFragmentAddressesNotWritten(#[source] CudaDriverError),
+    #[error(
+        "the recurrent state fragment address rows of the sequence slots have a byte range past usize"
+    )]
+    RecurrentStateFragmentAddressRowOverflow,
+    #[error(
+        "the recurrent state fragment address row of a sequence slot cannot be carved out of the workspace"
+    )]
+    RecurrentStateFragmentAddressRowNotCarved(#[source] CudaDeviceRegionError),
+    #[error("the recurrent state fragments of one sequence cannot be numbered with u32")]
+    RecurrentStateFragmentCountExceedsU32(#[source] TryFromIntError),
+    #[error(
+        "the recurrent state page {recurrent_state_page} of sequence slot {sequence_slot} is outside the {kv_page_count} KV pages"
+    )]
+    RecurrentStatePageOutsideCache {
+        sequence_slot: u32,
+        recurrent_state_page: u32,
+        kv_page_count: u32,
+    },
+    #[error("a decoder with gated DeltaNet layers lays out no recurrent state fragment")]
+    DeltaNetLayerWithoutRecurrentStateFragments,
+    #[error("the KV pages of one recurrent state do not fit usize")]
+    KvPagesPerRecurrentStateExceedsUsize(#[source] TryFromIntError),
+    #[error("a sequence slot does not fit usize")]
+    SequenceSlotExceedsUsize(#[source] TryFromIntError),
+    #[error("the KV page {kv_page} cannot be carved out of the KV page pool")]
+    KvPageRegionNotCarved { kv_page: u32 },
+    #[error("a recurrent state fragment address overflows the device address space")]
+    RecurrentStateFragmentAddressOverflow,
+    #[error(
+        "the recurrent state of a sequence slot holds no page of ordinal {ordinal_among_recurrent_state_pages}"
+    )]
+    RecurrentStatePageOrdinalPastAssignment {
+        ordinal_among_recurrent_state_pages: u32,
+    },
+    #[error(
+        "a sequence slot's KV page table region cannot be carved from the resident KV page tables"
     )]
     KvPageTableRegionNotCarved(#[source] CudaDeviceRegionError),
     #[error("an assigned KV page table cannot be written to the device")]
@@ -148,10 +177,10 @@ pub enum CudaBackendError {
         reserved_byte_count: u64,
     },
     #[error(
-        "the new token offset {new_token_offset} is outside the {new_token_count} new tokens of state slot {state_slot}"
+        "the new token offset {new_token_offset} is outside the {new_token_count} new tokens of sequence slot {sequence_slot}"
     )]
     NewTokenOffsetOutsideNewTokens {
-        state_slot: u32,
+        sequence_slot: u32,
         new_token_offset: u32,
         new_token_count: u32,
     },
@@ -178,30 +207,23 @@ pub enum CudaBackendError {
     ReadoutBytesNotDecodable,
     #[error("a width of the decoder does not fit usize")]
     WidthExceedsUsize(#[source] TryFromIntError),
-    #[error("the bytes of one KV page do not fit usize")]
-    BytesPerKvPageExceedsUsize(#[source] TryFromIntError),
-    #[error("a state page does not fit usize")]
-    SnapshotKvPageExceedsUsize(#[source] TryFromIntError),
-    #[error("the bytes of one state slot do not fit usize")]
-    BytesPerStateSlotExceedsUsize(#[source] TryFromIntError),
     #[error("the readout rows of a step cannot be read from the device")]
     ReadoutNotRead(#[source] CudaDriverError),
     #[error(
-        "the snapshot of {snapshot_token_count} tokens is outside the step of state slot {state_slot}, which holds positions {first_new_token_position} to {first_new_token_position} + {new_token_count}"
+        "the snapshot of {snapshot_token_count} tokens is outside the step of sequence slot {sequence_slot}, which holds positions {first_new_token_position} to {first_new_token_position} + {new_token_count}"
     )]
     SnapshotTokenCountOutsideStep {
-        state_slot: u32,
+        sequence_slot: u32,
         snapshot_token_count: u32,
         first_new_token_position: u32,
         new_token_count: u32,
     },
     #[error(
-        "the {snapshot_kv_page_count} state pages of a snapshot hold {snapshot_byte_count} bytes, fewer than the {bytes_per_state_slot} bytes of a state slot"
+        "a snapshot holds {snapshot_kv_page_count} pages, but one recurrent state occupies {kv_pages_per_recurrent_state}"
     )]
-    SnapshotKvPagesHoldLessThanStateSlot {
+    SnapshotPageCountDiffersFromRecurrentState {
         snapshot_kv_page_count: usize,
-        snapshot_byte_count: usize,
-        bytes_per_state_slot: usize,
+        kv_pages_per_recurrent_state: usize,
     },
     #[error("the state page {snapshot_kv_page} is outside the {kv_page_count} KV pages")]
     SnapshotKvPageOutsideCache {
@@ -227,19 +249,19 @@ pub enum CudaBackendError {
         instruction_index: usize,
         read_instruction_index: usize,
     },
-    #[error("the remainder of a recurrent state fragment cannot be carved after a partial copy")]
-    StateCopyRemainderNotCarved(#[source] CudaMemoryLayoutError),
     #[error("recurrent state cannot be copied within the device")]
     StateNotCopied(#[source] CudaDriverError),
-    #[error("a state slot cannot be zeroed")]
-    StateSlotNotZeroed(#[source] CudaDriverError),
-    #[error("the state slot {state_slot} is outside the {state_slot_count} state slots")]
-    StateSlotOutsideBackend {
-        state_slot: u32,
-        state_slot_count: u32,
+    #[error("a sequence slot cannot be zeroed")]
+    RecurrentStatePageNotZeroed(#[source] CudaDriverError),
+    #[error(
+        "the sequence slot {sequence_slot} is outside the {sequence_slot_count} sequence slots"
+    )]
+    SequenceSlotOutsideBackend {
+        sequence_slot: u32,
+        sequence_slot_count: usize,
     },
-    #[error("the state slot {state_slot} is scheduled twice in one step")]
-    StateSlotScheduledTwice { state_slot: u32 },
+    #[error("the sequence slot {sequence_slot} is scheduled twice in one step")]
+    SequenceSlotScheduledTwice { sequence_slot: u32 },
     #[error("the step metadata cannot be written to the device")]
     StepMetadataNotWritten(#[source] CudaDriverError),
     #[error("the step's {sequence_count} sequences exceed the {batch_row_capacity} batch rows")]
@@ -255,10 +277,10 @@ pub enum CudaBackendError {
         token_budget: usize,
     },
     #[error(
-        "a position of state slot {state_slot} past {first_new_token_position} does not fit 32 bits"
+        "a position of sequence slot {sequence_slot} past {first_new_token_position} does not fit 32 bits"
     )]
     TokenPositionExceedsU32 {
-        state_slot: u32,
+        sequence_slot: u32,
         first_new_token_position: u32,
     },
     #[error(

@@ -32,8 +32,8 @@ use crate::rms_norm_rows::RmsNormRows;
 use crate::rotate_heads::RotateHeads;
 use crate::route_tokens::RouteTokens;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
+use crate::slotted_sequences::SlottedSequences;
 use crate::split_output_linear_rows::SplitOutputLinearRows;
-use crate::state_slot_sequences::StateSlotSequences;
 use crate::swiglu_rows::SwigluRows;
 use crate::write_kv_cells::WriteKvCells;
 
@@ -281,7 +281,7 @@ impl KernelLaunch {
                 projection.planned_launch(F32_WEIGHT_LOGIT_ROWS_KERNEL, fixed_shape)
             }
             Self::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
-                sequences: StateSlotSequences { sequence_count, .. },
+                sequences: SlottedSequences { sequence_count, .. },
                 ..
             }) => fixed_shape.planned_launch(CudaKernel::GatedDeltaRuleHeads, sequence_count.get()),
             Self::GatedRmsNormRows(GatedRmsNormRows { row_count, .. }) => {

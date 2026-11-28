@@ -5,8 +5,9 @@ use crate::tiny_capacity_plan::tiny_capacity_plan;
 #[must_use]
 pub const fn tiny_long_context_capacity_plan() -> CapacityPlan {
     CapacityPlan {
-        kv_page_count: 64,
+        kv_page_count: 66,
         max_kv_pages_per_sequence: 32,
+        served_context_tokens: 64,
         ..tiny_capacity_plan()
     }
 }

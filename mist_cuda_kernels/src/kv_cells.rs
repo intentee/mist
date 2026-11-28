@@ -6,8 +6,23 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 pub struct KvCells {
     pub key_cells: CudaDeviceRegion,
     pub value_cells: CudaDeviceRegion,
-    pub cell_count: NonZeroU32,
+    pub kv_page_count: NonZeroU32,
+    pub elements_per_kv_page: NonZeroU32,
     pub tokens_per_page: NonZeroU32,
     pub key_value_head_count: NonZeroU32,
     pub head_dimension: NonZeroU32,
+}
+
+impl KvCells {
+    pub(crate) fn required_cell_byte_count(&self) -> Option<usize> {
+        let page_element_count = u64::from(self.tokens_per_page.get())
+            .checked_mul(u64::from(self.key_value_head_count.get()))?
+            .checked_mul(u64::from(self.head_dimension.get()))?;
+
+        u64::from(self.kv_page_count.get().saturating_sub(1))
+            .checked_mul(u64::from(self.elements_per_kv_page.get()))?
+            .checked_add(page_element_count)?
+            .checked_mul(u64::try_from(size_of::<u16>()).ok()?)
+            .and_then(|byte_count| usize::try_from(byte_count).ok())
+    }
 }

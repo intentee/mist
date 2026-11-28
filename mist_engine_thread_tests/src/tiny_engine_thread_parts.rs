@@ -48,7 +48,10 @@ impl TinyEngineThreadParts {
         Self::assembled(
             tiny_byte_level_token_byte_table(),
             Ok(transformer),
-            tiny_byte_level_backend_profile(),
+            BackendProfile {
+                kv_pages_per_recurrent_state: capacity_plan.kv_pages_per_recurrent_state,
+                ..tiny_byte_level_backend_profile()
+            },
             capacity_plan,
         )
     }
@@ -93,10 +96,10 @@ impl TinyEngineThreadParts {
     }
 
     #[must_use]
-    pub fn without_backend_state_slots(self) -> Self {
+    pub fn without_backend_batch_rows(self) -> Self {
         Self {
             backend_profile: BackendProfile {
-                state_slot_count: 0,
+                batch_row_capacity: 0,
                 ..self.backend_profile
             },
             ..self

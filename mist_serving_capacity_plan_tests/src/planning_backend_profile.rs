@@ -11,7 +11,6 @@ use mist_model_variant::model_variant::ModelVariant;
 /// Returns the [`ModelMemoryFootprintError`] of a variant whose architecture has no memory footprint.
 pub fn planning_backend_profile(
     variant: &dyn ModelVariant,
-    state_slot_count: u64,
 ) -> Result<BackendProfile, ModelMemoryFootprintError> {
     let tokens_per_kv_page = NonZeroU64::MIN.saturating_add(63);
 
@@ -19,19 +18,20 @@ pub fn planning_backend_profile(
         |ModelMemoryFootprint {
              weight_bytes,
              bytes_per_kv_page,
-             bytes_per_state_slot,
+             recurrent_state_bytes_per_sequence,
          }| BackendProfile {
             tokens_per_kv_page,
             max_kv_pages_per_sequence: variant
                 .max_context_tokens()
                 .div_ceil(tokens_per_kv_page.get()),
             step_token_budget: NonZeroU64::MIN.saturating_add(63),
-            state_slot_count,
+            batch_row_capacity: 256,
+            kv_pages_per_recurrent_state: recurrent_state_bytes_per_sequence
+                .div_ceil(bytes_per_kv_page.get()),
             memory_footprint: BackendMemoryFootprint {
                 weights_and_workspace_bytes: weight_bytes.saturating_add(1_073_741_824),
                 graph_pool_bytes: 536_870_912,
                 bytes_per_kv_page,
-                bytes_per_state_slot,
             },
         },
     )

@@ -2,5 +2,5 @@
 pub struct DeltaRuleCaseSequence {
     pub token_start: u32,
     pub token_count: u32,
-    pub state_slot: u32,
+    pub sequence_slot: u32,
 }

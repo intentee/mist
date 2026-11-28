@@ -60,7 +60,8 @@ fn written_kv_cells_hold_the_new_tokens() {
             kv_cells: KvCells {
                 key_cells: *key_cells_allocation,
                 value_cells: *value_cells_allocation,
-                cell_count: NonZeroU32::new(4).unwrap(),
+                kv_page_count: NonZeroU32::new(2).unwrap(),
+                elements_per_kv_page: NonZeroU32::new(8).unwrap(),
                 tokens_per_page: NonZeroU32::new(2).unwrap(),
                 key_value_head_count: NonZeroU32::new(2).unwrap(),
                 head_dimension: NonZeroU32::new(2).unwrap(),

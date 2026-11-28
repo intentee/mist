@@ -90,24 +90,31 @@ impl TokenGateCase {
     }
 
     fn token_count(&self) -> Result<NonZeroU32, CudaKernelsTestsError> {
-        let not_whole_tokens = CudaKernelsTestsError::TokenGateInputsNotWholeTokens {
-            decay_input_count: self.decay_inputs.len(),
-            beta_input_count: self.beta_inputs.len(),
-            value_head_count: self.value_head_count.get(),
-        };
         let head_count = usize::try_from(self.value_head_count.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
+        let whole_tokens = |inputs: &[f32]| {
+            inputs
+                .len()
+                .is_multiple_of(head_count)
+                .then(|| inputs.len().checked_div(head_count))
+                .flatten()
+                .ok_or_else(|| CudaKernelsTestsError::TokenGateInputsNotWholeTokens {
+                    input_count: inputs.len(),
+                    value_head_count: self.value_head_count.get(),
+                })
+        };
+        let decay_token_count = whole_tokens(&self.decay_inputs)?;
+        let beta_token_count = whole_tokens(&self.beta_inputs)?;
 
-        if self.beta_inputs.len() != self.decay_inputs.len()
-            || !self.decay_inputs.len().is_multiple_of(head_count)
-        {
-            return Err(not_whole_tokens);
+        if decay_token_count != beta_token_count {
+            return Err(CudaKernelsTestsError::TokenGateInputTokenCountsDiffer {
+                decay_token_count,
+                beta_token_count,
+            });
         }
 
-        self.decay_inputs
-            .len()
-            .checked_div(head_count)
-            .and_then(|token_count| u32::try_from(token_count).ok())
+        u32::try_from(decay_token_count)
+            .ok()
             .and_then(NonZeroU32::new)
             .ok_or(CudaKernelsTestsError::TokenCountNotNonZeroU32)
     }

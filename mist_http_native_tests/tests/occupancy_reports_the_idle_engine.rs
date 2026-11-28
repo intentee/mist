@@ -14,9 +14,9 @@ async fn occupancy_reports_the_idle_engine() {
             status: StatusCode::OK,
             body: json!({
                 "kv_memory": {
-                    "unreserved_kv_pages": 4,
+                    "unreserved_kv_pages": 6,
                     "evictable_kv_pages": 0,
-                    "unreserved_state_slots": 2
+                    "unreserved_sequence_slots": 2
                 },
                 "queued_requests": 0,
                 "admitted_generations": 0,

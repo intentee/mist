@@ -6,8 +6,8 @@ use thiserror::Error;
 pub enum SequenceMemoryReservationsError {
     #[error("the KV page count does not fit the 32-bit page indices")]
     KvPageCountExceedsU32(#[source] TryFromIntError),
-    #[error("the state slot count does not fit the 32-bit slot indices")]
-    StateSlotCountExceedsU32(#[source] TryFromIntError),
+    #[error("the batch row capacity does not fit the 32-bit sequence slot indices")]
+    BatchRowCapacityExceedsU32(#[source] TryFromIntError),
     #[error(
         "the worst case of the sequence needs {worst_case_kv_pages} KV pages, above the {max_kv_pages_per_sequence} KV pages of one sequence"
     )]

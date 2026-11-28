@@ -20,7 +20,7 @@ use crate::sequence_memory_reservation_outcome::SequenceMemoryReservationOutcome
 pub struct KvMemory {
     reservations: SequenceMemoryReservations,
     prefix_cache: PrefixCache,
-    kv_pages_per_state_snapshot: u64,
+    kv_pages_per_recurrent_state: u64,
 }
 
 impl KvMemory {
@@ -28,7 +28,7 @@ impl KvMemory {
     pub const fn new(
         reservations: SequenceMemoryReservations,
         &CapacityPlan {
-            kv_pages_per_state_snapshot,
+            kv_pages_per_recurrent_state,
             ..
         }: &CapacityPlan,
         tokens_per_kv_page: NonZeroUsize,
@@ -36,7 +36,7 @@ impl KvMemory {
         Self {
             reservations,
             prefix_cache: PrefixCache::new(tokens_per_kv_page),
-            kv_pages_per_state_snapshot,
+            kv_pages_per_recurrent_state,
         }
     }
 
@@ -66,7 +66,7 @@ impl KvMemory {
         KvMemoryOccupancy {
             unreserved_kv_pages: self.reservations.unreserved_kv_page_count(),
             evictable_kv_pages: self.prefix_cache.evictable_page_count(),
-            unreserved_state_slots: self.reservations.unreserved_state_slot_count(),
+            unreserved_sequence_slots: self.reservations.unreserved_sequence_slot_count(),
         }
     }
 
@@ -91,12 +91,12 @@ impl KvMemory {
         let demand = demand.without_shared_kv_pages(resumable_prefix.kv_page_table.len() as u64);
         let evictable_page_count = self.prefix_cache.evictable_page_count();
         let shortfall = demand
-            .kv_pages()
+            .page_count()
             .saturating_sub(self.reservations.unreserved_kv_page_count());
 
         if shortfall > 0
             && shortfall <= evictable_page_count
-            && self.reservations.unreserved_state_slot_count() > 0
+            && self.reservations.unreserved_sequence_slot_count() > 0
         {
             self.reservations
                 .release_kv_pages(self.prefix_cache.reclaim_pages(shortfall));
@@ -120,17 +120,17 @@ impl KvMemory {
                     available: unreserved.saturating_add(evictable_page_count),
                 }
             }
-            SequenceReservationOutcome::NoUnreservedStateSlot => {
+            SequenceReservationOutcome::NoUnreservedSequenceSlot => {
                 self.prefix_cache.release(&resumable_prefix.node_path);
 
-                SequenceMemoryReservationOutcome::NoUnreservedStateSlot
+                SequenceMemoryReservationOutcome::NoUnreservedSequenceSlot
             }
         }
     }
 
     pub fn try_reserve_state_snapshot_pages(&mut self) -> KvPagesReservationOutcome {
         self.reservations
-            .reserve_kv_pages(self.kv_pages_per_state_snapshot)
+            .reserve_kv_pages(self.kv_pages_per_recurrent_state)
     }
 }
 
@@ -173,7 +173,7 @@ mod tests {
         match admission {
             SequenceMemoryReservationOutcome::Reserved(sequence_memory) => Some(sequence_memory),
             SequenceMemoryReservationOutcome::NotEnoughKvPages { .. }
-            | SequenceMemoryReservationOutcome::NoUnreservedStateSlot => None,
+            | SequenceMemoryReservationOutcome::NoUnreservedSequenceSlot => None,
         }
         .unwrap()
     }
@@ -203,8 +203,9 @@ mod tests {
         memory.cache_state_snapshot(node_id, snapshot_kv_pages);
         memory.release(
             SequenceReservation {
-                state_slot: first.reservation.state_slot,
+                sequence_slot: first.reservation.sequence_slot,
                 kv_pages: vec![1, 2],
+                recurrent_state_pages: first.reservation.recurrent_state_pages,
             },
             &[node_id],
         );
@@ -220,14 +221,15 @@ mod tests {
             memory.reserve_sequence(&[1, 2, 3, 4, 5], demand(6)),
             SequenceMemoryReservationOutcome::Reserved(SequenceMemory {
                 reservation: SequenceReservation {
-                    state_slot: 0,
+                    sequence_slot: 0,
                     kv_pages: vec![1, 2],
+                    recurrent_state_pages: vec![3],
                 },
                 resumable_prefix: ResumablePrefix {
                     token_count: 2,
                     node_path: vec![PrefixNodeId { creation_serial: 0 }],
                     kv_page_table: vec![0],
-                    resume_snapshot_kv_pages: vec![3],
+                    resume_snapshot_kv_pages: vec![4],
                 },
             })
         );
@@ -236,12 +238,14 @@ mod tests {
     #[test]
     fn admission_evicts_the_unretained_cached_pages_it_needs() {
         let mut memory = memory_with_a_finished_resumable_prefix();
+        let _occupying = admitted(memory.reserve_sequence(&[9], demand(1)));
 
         assert_eq!(
             admitted(memory.reserve_sequence(&[7, 8, 9], demand(6))).reservation,
             SequenceReservation {
-                state_slot: 0,
-                kv_pages: vec![0, 1, 2],
+                sequence_slot: 1,
+                kv_pages: vec![0, 3, 4],
+                recurrent_state_pages: vec![5],
             }
         );
     }
@@ -254,8 +258,8 @@ mod tests {
         assert_eq!(
             memory.reserve_sequence(&[7], demand(6)),
             SequenceMemoryReservationOutcome::NotEnoughKvPages {
-                required: 3,
-                available: 1,
+                required: 4,
+                available: 2,
             }
         );
     }

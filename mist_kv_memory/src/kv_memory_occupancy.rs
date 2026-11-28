@@ -4,5 +4,5 @@ use serde::Serialize;
 pub struct KvMemoryOccupancy {
     pub unreserved_kv_pages: u64,
     pub evictable_kv_pages: u64,
-    pub unreserved_state_slots: u64,
+    pub unreserved_sequence_slots: u64,
 }

@@ -3,10 +3,8 @@ use std::num::NonZeroU32;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
-use crate::arena_array::ArenaArray;
 use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
 use crate::laid_out_region::LaidOutRegion;
-use crate::unplaced_arena_array::UnplacedArenaArray;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ArenaCursor {
@@ -29,6 +27,18 @@ impl ArenaCursor {
         })
     }
 
+    pub fn checked_byte_count_of_elements(
+        &mut self,
+        element_counts: &[u32],
+        element_byte_count: usize,
+    ) -> usize {
+        checked_region_byte_count(element_counts, element_byte_count).unwrap_or_else(|| {
+            self.reject(CudaMemoryLayoutError::ArenaByteCountOverflow);
+
+            0
+        })
+    }
+
     pub fn checked_nonzero(
         &mut self,
         value: Option<NonZeroU32>,
@@ -41,12 +51,16 @@ impl ArenaCursor {
         })
     }
 
-    pub fn checked_width(&mut self, width: Option<u32>) -> u32 {
-        width.unwrap_or_else(|| {
-            self.reject(CudaMemoryLayoutError::WidthOverflow);
+    pub fn checked_u32(&mut self, value: Option<u32>, failure: CudaMemoryLayoutError) -> u32 {
+        value.unwrap_or_else(|| {
+            self.reject(failure);
 
             0
         })
+    }
+
+    pub fn checked_width(&mut self, width: Option<u32>) -> u32 {
+        self.checked_u32(width, CudaMemoryLayoutError::WidthOverflow)
     }
 
     /// # Errors
@@ -54,20 +68,6 @@ impl ArenaCursor {
     /// Returns the first [`CudaMemoryLayoutError`] met while laying out regions.
     pub fn end_device_pointer(self) -> Result<u64, CudaMemoryLayoutError> {
         self.next_device_pointer
-    }
-
-    pub fn placed_array(
-        &mut self,
-        unit_count: u32,
-        UnplacedArenaArray {
-            unit_byte_count,
-            element_byte_count,
-        }: UnplacedArenaArray,
-    ) -> ArenaArray {
-        ArenaArray {
-            region: self.region_of_elements(&[unit_count], unit_byte_count, element_byte_count),
-            unit_byte_count,
-        }
     }
 
     pub fn region_of_elements(
@@ -127,22 +127,6 @@ impl ArenaCursor {
 
     pub fn reject(&mut self, error: CudaMemoryLayoutError) {
         self.next_device_pointer = self.next_device_pointer.clone().and(Err(error));
-    }
-
-    pub fn unplaced_array(
-        &mut self,
-        unit_element_counts: &[u32],
-        element_byte_count: usize,
-    ) -> UnplacedArenaArray {
-        UnplacedArenaArray {
-            unit_byte_count: checked_region_byte_count(unit_element_counts, element_byte_count)
-                .unwrap_or_else(|| {
-                    self.reject(CudaMemoryLayoutError::ArenaByteCountOverflow);
-
-                    0
-                }),
-            element_byte_count,
-        }
     }
 }
 
@@ -212,10 +196,10 @@ mod tests {
     }
 
     #[test]
-    fn unplaced_array_whose_unit_size_overflows_fails_the_layout() {
+    fn elements_whose_byte_count_overflows_fail_the_layout() {
         let mut cursor = ArenaCursor::starting_at(0);
 
-        cursor.unplaced_array(&[u32::MAX, u32::MAX, u32::MAX], 8);
+        cursor.checked_byte_count_of_elements(&[u32::MAX, u32::MAX, u32::MAX], 8);
 
         assert_eq!(
             cursor.end_device_pointer(),

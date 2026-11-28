@@ -23,17 +23,19 @@ __device__ double widened(const __nv_bfloat16 value)
     return static_cast<double>(__bfloat162float(value));
 }
 
-__device__ void convolve_channel_of_sequence_of_block(
+__device__ void convolve_sequence_channel(
     const __nv_bfloat16* const inputs,
     const float* const channel_kernels,
     const mist::SequenceTokenStarts<const std::uint32_t> sequence_token_starts,
     const mist::SequenceTokenCounts<const std::uint32_t> sequence_token_counts,
-    const mist::SequenceStateSlots<const std::uint32_t> sequence_state_slots,
+    const mist::SequenceSlots<const std::uint32_t> sequence_slots,
     const mist::TokenCount token_count,
-    const mist::StateSlotCount state_slot_count,
+    const mist::SequenceSlotCount sequence_slot_count,
     const mist::ChannelCount channel_count,
     const mist::ConvolutionKernelSize kernel_size,
-    float* const states,
+    const mist::RecurrentStateFragments<float* const> recurrent_state_fragments,
+    const mist::RecurrentStateFragmentsPerSequenceSlot fragments_per_sequence_slot,
+    const mist::FirstRecurrentStateFragment convolution_fragment,
     __nv_bfloat16* const outputs,
     const std::uint32_t channel)
 {
@@ -43,17 +45,16 @@ __device__ void convolve_channel_of_sequence_of_block(
 
     const std::uint32_t first_token = sequence_token_starts.elements[blockIdx.x];
     const std::uint32_t sequence_token_count = sequence_token_counts.elements[blockIdx.x];
-    const std::uint32_t state_slot = sequence_state_slots.elements[blockIdx.x];
+    const std::uint32_t sequence_slot = sequence_slots.elements[blockIdx.x];
 
-    if (state_slot >= state_slot_count.value || first_token > token_count.value ||
+    if (sequence_slot >= sequence_slot_count.value || first_token > token_count.value ||
         sequence_token_count > token_count.value - first_token) {
         __trap();
     }
 
     const std::int64_t history_length = static_cast<std::int64_t>(kernel_size.value) - 1;
-    float* const state =
-        states + (static_cast<std::uint64_t>(state_slot) * static_cast<std::uint64_t>(history_length) *
-                     channel_count.value);
+    float* const state = recurrent_state_fragments.elements
+        [(static_cast<std::uint64_t>(sequence_slot) * fragments_per_sequence_slot.value) + convolution_fragment.value];
 
     for (std::uint32_t offset = 0; offset < sequence_token_count; ++offset) {
         float sum = 0.0F;
@@ -123,13 +124,15 @@ extern "C" __global__ void convolve_channels_and_derive_token_gates(
     const float* const channel_kernels,
     const mist::SequenceTokenStarts<const std::uint32_t> sequence_token_starts,
     const mist::SequenceTokenCounts<const std::uint32_t> sequence_token_counts,
-    const mist::SequenceStateSlots<const std::uint32_t> sequence_state_slots,
+    const mist::SequenceSlots<const std::uint32_t> sequence_slots,
     const mist::SequenceCount sequence_count,
     const mist::TokenCount token_count,
-    const mist::StateSlotCount state_slot_count,
+    const mist::SequenceSlotCount sequence_slot_count,
     const mist::ChannelCount channel_count,
     const mist::ConvolutionKernelSize kernel_size,
-    float* const states,
+    const mist::RecurrentStateFragments<float* const> recurrent_state_fragments,
+    const mist::RecurrentStateFragmentsPerSequenceSlot fragments_per_sequence_slot,
+    const mist::FirstRecurrentStateFragment convolution_fragment,
     __nv_bfloat16* const outputs,
     const mist::DecayInputs<const __nv_bfloat16> decay_inputs,
     const mist::BetaInputs<const __nv_bfloat16> beta_inputs,
@@ -142,17 +145,19 @@ extern "C" __global__ void convolve_channels_and_derive_token_gates(
     cudaGridDependencySynchronize();
 
     if (blockIdx.x < sequence_count.value) {
-        convolve_channel_of_sequence_of_block(
+        convolve_sequence_channel(
             inputs,
             channel_kernels,
             sequence_token_starts,
             sequence_token_counts,
-            sequence_state_slots,
+            sequence_slots,
             token_count,
-            state_slot_count,
+            sequence_slot_count,
             channel_count,
             kernel_size,
-            states,
+            recurrent_state_fragments,
+            fragments_per_sequence_slot,
+            convolution_fragment,
             outputs,
             (blockIdx.y * blockDim.x) + threadIdx.x);
     } else if (threadIdx.x < mist::threads_per_warp) {

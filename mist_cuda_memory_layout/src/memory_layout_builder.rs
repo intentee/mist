@@ -1,5 +1,6 @@
 use std::iter;
 use std::num::NonZeroU32;
+use std::num::NonZeroU64;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_decoder_layout::attention_heads_layout::AttentionHeadsLayout;
@@ -42,6 +43,9 @@ use mist_readout_program::readout_tensor_rows::ReadoutTensorRows;
 use crate::arena_cursor::ArenaCursor;
 use crate::attention_widths::AttentionWidths;
 use crate::concatenated_rows_region::ConcatenatedRowsRegion;
+use crate::constants::FIXED_REGION_ALIGNMENT;
+use crate::constants::KERNEL_KV_CACHE_DTYPE;
+use crate::constants::KERNEL_RECURRENT_STATE_DTYPE;
 use crate::cuda_attention_regions::CudaAttentionRegions;
 use crate::cuda_attention_weight_regions::CudaAttentionWeightRegions;
 use crate::cuda_attention_workspace_regions::CudaAttentionWorkspaceRegions;
@@ -80,7 +84,8 @@ use crate::cuda_projection_weights::CudaProjectionWeights;
 use crate::cuda_readout_instruction_regions::CudaReadoutInstructionRegions;
 use crate::cuda_readout_operation_regions::CudaReadoutOperationRegions;
 use crate::cuda_readout_program_regions::CudaReadoutProgramRegions;
-use crate::cuda_recurrent_state_regions::CudaRecurrentStateRegions;
+use crate::cuda_recurrent_state_fragment_indices::CudaRecurrentStateFragmentIndices;
+use crate::cuda_recurrent_state_fragment_map::CudaRecurrentStateFragmentMap;
 use crate::cuda_rms_norm_regions::CudaRmsNormRegions;
 use crate::cuda_step_capacity::CudaStepCapacity;
 use crate::cuda_step_metadata_regions::CudaStepMetadataRegions;
@@ -92,13 +97,10 @@ use crate::finished_memory_layout::FinishedMemoryLayout;
 use crate::mixture_of_experts_widths::MixtureOfExpertsWidths;
 use crate::row_range::RowRange;
 use crate::tensor_row_ranges::TensorRowRanges;
-use crate::unplaced_arena_array::UnplacedArenaArray;
+use crate::unplaced_kv_page_pool::UnplacedKvPagePool;
+use crate::unplaced_layer_key_or_value_slice_of_every_kv_page::UnplacedLayerKeyOrValueSliceOfEveryKvPage;
 use crate::weight_upload::WeightUpload;
 use crate::weight_upload_source::WeightUploadSource;
-
-const FIXED_REGION_ALIGNMENT: usize = 256;
-const KERNEL_KV_CACHE_DTYPE: DenseFloatDtype = DenseFloatDtype::Bf16;
-const KERNEL_RECURRENT_STATE_DTYPE: DenseFloatDtype = DenseFloatDtype::F32;
 
 pub struct MemoryLayoutBuilder {
     fixed_cursor: ArenaCursor,
@@ -108,7 +110,7 @@ pub struct MemoryLayoutBuilder {
     widest_intermediate_width: u32,
     widest_mixture_of_experts: MixtureOfExpertsWidths,
     bytes_per_kv_page: u64,
-    bytes_per_state_slot: u64,
+    recurrent_state_fragment_byte_counts: Vec<u64>,
 }
 
 impl MemoryLayoutBuilder {
@@ -126,7 +128,7 @@ impl MemoryLayoutBuilder {
                 expert_gate_and_up_width: 0,
             },
             bytes_per_kv_page: 0,
-            bytes_per_state_slot: 0,
+            recurrent_state_fragment_byte_counts: Vec::new(),
         }
     }
 
@@ -180,9 +182,9 @@ impl MemoryLayoutBuilder {
         attention: &AttentionLayout,
         width: NonZeroU32,
         token_budget: u32,
-    ) -> CudaDecoderStackRegions<UnplacedArenaArray> {
+    ) -> CudaDecoderStackRegions<UnplacedLayerKeyOrValueSliceOfEveryKvPage> {
         let heads = &attention.heads;
-        let key_value_units = self.key_value_units(attention);
+        let key_or_value_slice_byte_count = self.key_or_value_slice_byte_count(attention);
 
         match layers {
             DecoderStackLayout::FullAttention(layers) => CudaDecoderStackRegions::FullAttention(
@@ -190,13 +192,11 @@ impl MemoryLayoutBuilder {
                     .iter()
                     .map(|layer| {
                         self.layer_regions(layer, width, &|builder, attention| {
-                            builder.add_kv_page_units(key_value_units);
-
                             CudaFullAttentionRegions {
                                 layout: Box::new(attention.clone()),
                                 query: builder.projection(&attention.query_projection),
                                 weights: builder.attention_weight_regions(attention, heads),
-                                cache: key_value_units,
+                                cache: builder.next_key_value_slices(key_or_value_slice_byte_count),
                             }
                         })
                     })
@@ -206,7 +206,7 @@ impl MemoryLayoutBuilder {
                 CudaDecoderStackRegions::Hybrid(self.hybrid_stack_regions(
                     hybrid_layers,
                     heads,
-                    key_value_units,
+                    key_or_value_slice_byte_count,
                     width,
                     token_budget,
                 ))
@@ -234,17 +234,34 @@ impl MemoryLayoutBuilder {
             fixed_cursor,
             weight_uploads,
             bytes_per_kv_page,
-            bytes_per_state_slot,
+            recurrent_state_fragment_byte_counts,
             ..
         } = self;
 
         fixed_cursor
             .end_device_pointer()
-            .map(|fixed_end_device_pointer| FinishedMemoryLayout {
-                weight_uploads,
-                fixed_end_device_pointer,
-                bytes_per_kv_page,
-                bytes_per_state_slot,
+            .and_then(|fixed_end_device_pointer| {
+                NonZeroU64::new(bytes_per_kv_page)
+                    .ok_or(CudaMemoryLayoutError::DecoderWithoutFullAttentionLayers)
+                    .and_then(|bytes_per_kv_page| {
+                        u64::try_from(FIXED_REGION_ALIGNMENT)
+                            .ok()
+                            .and_then(NonZeroU64::new)
+                            .ok_or(CudaMemoryLayoutError::ArenaByteCountOverflow)
+                            .and_then(|fragment_alignment| {
+                                CudaRecurrentStateFragmentMap::packed(
+                                    &recurrent_state_fragment_byte_counts,
+                                    bytes_per_kv_page,
+                                    fragment_alignment,
+                                )
+                            })
+                            .map(|recurrent_state_fragment_map| FinishedMemoryLayout {
+                                weight_uploads,
+                                fixed_end_device_pointer,
+                                kv_page_pool: UnplacedKvPagePool { bytes_per_kv_page },
+                                recurrent_state_fragment_map,
+                            })
+                    })
             })
     }
 
@@ -384,9 +401,11 @@ impl MemoryLayoutBuilder {
                 readout_row_indices: self.u32_elements(tokens),
                 sequence_token_starts: self.u32_elements(batch_row_capacity.get()),
                 sequence_token_counts: self.u32_elements(batch_row_capacity.get()),
-                sequence_state_slots: self.u32_elements(batch_row_capacity.get()),
+                sequence_slots: self.u32_elements(batch_row_capacity.get()),
             },
             kv_page_tables: self.u32_elements(kv_page_table_entry_count.get()),
+            recurrent_state_fragment_addresses: self
+                .recurrent_state_fragment_address_table(batch_row_capacity),
             hidden: self.bf16_activations(tokens, width.get()),
             residual: self.bf16_activations(tokens, width.get()),
             normalized: self.bf16_activations(tokens, width.get()),
@@ -402,41 +421,6 @@ impl MemoryLayoutBuilder {
             ),
             readout_rows: self.bf16_activations(tokens, width.get()),
         }
-    }
-
-    fn add_kv_page_units(
-        &mut self,
-        CudaKeyValueRegions { keys, values }: CudaKeyValueRegions<UnplacedArenaArray>,
-    ) {
-        self.bytes_per_kv_page =
-            self.added_unit_byte_count(self.bytes_per_kv_page, &[keys, values]);
-    }
-
-    fn add_state_slot_units(
-        &mut self,
-        CudaRecurrentStateRegions {
-            convolution,
-            delta_rule,
-        }: CudaRecurrentStateRegions<UnplacedArenaArray>,
-    ) {
-        self.bytes_per_state_slot =
-            self.added_unit_byte_count(self.bytes_per_state_slot, &[convolution, delta_rule]);
-    }
-
-    fn added_unit_byte_count(&mut self, byte_count: u64, units: &[UnplacedArenaArray]) -> u64 {
-        let total = units.iter().try_fold(
-            byte_count,
-            |total,
-             &UnplacedArenaArray {
-                 unit_byte_count, ..
-             }| {
-                u64::try_from(unit_byte_count)
-                    .ok()
-                    .and_then(|unit_byte_count| total.checked_add(unit_byte_count))
-            },
-        );
-
-        self.fixed_cursor.checked_byte_count(total)
     }
 
     fn attention_weight_regions(
@@ -812,10 +796,10 @@ impl MemoryLayoutBuilder {
         &mut self,
         HybridStackLayout { delta_net, layers }: &HybridStackLayout,
         attention_heads: &AttentionHeadsLayout,
-        key_value_units: CudaKeyValueRegions<UnplacedArenaArray>,
+        key_or_value_slice_byte_count: usize,
         width: NonZeroU32,
         token_budget: u32,
-    ) -> CudaHybridStackRegions<UnplacedArenaArray> {
+    ) -> CudaHybridStackRegions<UnplacedLayerKeyOrValueSliceOfEveryKvPage> {
         let SharedDeltaNetLayout {
             heads:
                 delta_rule_heads @ DeltaRuleHeadsLayout {
@@ -846,30 +830,22 @@ impl MemoryLayoutBuilder {
             },
         );
         let widths = self.delta_net_widths(delta_rule_heads);
-        let recurrent_state_units = CudaRecurrentStateRegions {
-            convolution: self.fixed_cursor.unplaced_array(
-                &[
-                    convolution_kernel_size.get().saturating_sub(1),
-                    widths.queries_keys_values.get(),
-                ],
-                convolution_state_element_byte_count,
-            ),
-            delta_rule: self.fixed_cursor.unplaced_array(
-                &[
-                    value_head_count.get(),
-                    query_key_head_dimension.get(),
-                    value_head_dimension.get(),
-                ],
-                delta_rule_state_element_byte_count,
-            ),
-        };
+        let convolution_fragment_byte_count = self.fixed_cursor.checked_byte_count_of_elements(
+            &[
+                convolution_kernel_size.get().saturating_sub(1),
+                widths.queries_keys_values.get(),
+            ],
+            convolution_state_element_byte_count,
+        );
+        let delta_rule_head_fragment_byte_count = self.fixed_cursor.checked_byte_count_of_elements(
+            &[query_key_head_dimension.get(), value_head_dimension.get()],
+            delta_rule_state_element_byte_count,
+        );
         let layers = layers
             .iter()
             .map(|layer| {
                 self.layer_regions(layer, width, &|builder, token_mixer| match token_mixer {
                     HybridTokenMixerLayout::GatedDeltaNet(layer_delta_net) => {
-                        builder.add_state_slot_units(recurrent_state_units);
-
                         CudaHybridTokenMixerRegions::GatedDeltaNet {
                             layout: Box::new(layer_delta_net.clone()),
                             weights: builder.delta_net_weight_regions(
@@ -877,18 +853,20 @@ impl MemoryLayoutBuilder {
                                 delta_net,
                                 widths,
                             ),
-                            cache: recurrent_state_units,
+                            state_fragments: builder.next_recurrent_state_fragments(
+                                convolution_fragment_byte_count,
+                                delta_rule_head_fragment_byte_count,
+                                *value_head_count,
+                            ),
                         }
                     }
                     HybridTokenMixerLayout::GatedFullAttention(attention) => {
-                        builder.add_kv_page_units(key_value_units);
-
                         CudaHybridTokenMixerRegions::GatedFullAttention {
                             layout: Box::new(attention.clone()),
                             query_and_gate: builder
                                 .query_and_gate_weights(attention, attention_heads),
                             weights: builder.attention_weight_regions(attention, attention_heads),
-                            cache: key_value_units,
+                            cache: builder.next_key_value_slices(key_or_value_slice_byte_count),
                         }
                     }
                 })
@@ -929,7 +907,7 @@ impl MemoryLayoutBuilder {
         kernel_dtype.element_byte_count()
     }
 
-    fn key_value_units(
+    fn key_or_value_slice_byte_count(
         &mut self,
         &AttentionLayout {
             heads:
@@ -941,7 +919,7 @@ impl MemoryLayoutBuilder {
             kv_cache_dtype,
             ..
         }: &AttentionLayout,
-    ) -> CudaKeyValueRegions<UnplacedArenaArray> {
+    ) -> usize {
         let element_byte_count = self.kernel_cache_element_byte_count(
             kv_cache_dtype,
             KERNEL_KV_CACHE_DTYPE,
@@ -950,19 +928,14 @@ impl MemoryLayoutBuilder {
                 kernel_dtype: KERNEL_KV_CACHE_DTYPE.safetensors_dtype(),
             },
         );
-        let unit = self.fixed_cursor.unplaced_array(
+        self.fixed_cursor.checked_byte_count_of_elements(
             &[
                 self.tokens_per_kv_page.get(),
                 key_value_head_count.get(),
                 head_dimension.get(),
             ],
             element_byte_count,
-        );
-
-        CudaKeyValueRegions {
-            keys: unit,
-            values: unit,
-        }
+        )
     }
 
     fn layer_regions<TTokenMixerLayout, TTokenMixerRegions>(
@@ -1157,6 +1130,63 @@ impl MemoryLayoutBuilder {
             separate_gate,
             separate_up,
             swiglu: self.bf16_activations(tokens, intermediate_width),
+        }
+    }
+
+    fn next_key_value_slices(
+        &mut self,
+        slice_byte_count: usize,
+    ) -> CudaKeyValueRegions<UnplacedLayerKeyOrValueSliceOfEveryKvPage> {
+        let keys_offset_in_kv_page = self.bytes_per_kv_page;
+        let unit_bytes = u64::try_from(slice_byte_count).ok();
+        let values_offset_in_kv_page = self.fixed_cursor.checked_byte_count(
+            unit_bytes.and_then(|unit_bytes| keys_offset_in_kv_page.checked_add(unit_bytes)),
+        );
+
+        self.bytes_per_kv_page = self.fixed_cursor.checked_byte_count(
+            unit_bytes.and_then(|unit_bytes| values_offset_in_kv_page.checked_add(unit_bytes)),
+        );
+
+        CudaKeyValueRegions {
+            keys: UnplacedLayerKeyOrValueSliceOfEveryKvPage {
+                slice_byte_count,
+                byte_offset_in_kv_page: keys_offset_in_kv_page,
+            },
+            values: UnplacedLayerKeyOrValueSliceOfEveryKvPage {
+                slice_byte_count,
+                byte_offset_in_kv_page: values_offset_in_kv_page,
+            },
+        }
+    }
+
+    fn next_recurrent_state_fragments(
+        &mut self,
+        convolution_fragment_byte_count: usize,
+        delta_rule_head_fragment_byte_count: usize,
+        value_head_count: NonZeroU32,
+    ) -> CudaRecurrentStateFragmentIndices {
+        let convolution = self.fixed_cursor.checked_u32(
+            u32::try_from(self.recurrent_state_fragment_byte_counts.len()).ok(),
+            CudaMemoryLayoutError::RecurrentStateFragmentCountExceedsU32,
+        );
+        let byte_counts = [
+            convolution_fragment_byte_count,
+            delta_rule_head_fragment_byte_count,
+        ]
+        .map(|byte_count| {
+            self.fixed_cursor
+                .checked_byte_count(u64::try_from(byte_count).ok())
+        });
+        let [convolution_byte_count, delta_rule_head_byte_count] = byte_counts;
+
+        self.recurrent_state_fragment_byte_counts.extend(
+            iter::once(convolution_byte_count)
+                .chain((0..value_head_count.get()).map(|_| delta_rule_head_byte_count)),
+        );
+
+        CudaRecurrentStateFragmentIndices {
+            convolution,
+            first_delta_rule_head: convolution.saturating_add(1),
         }
     }
 
@@ -1537,6 +1567,22 @@ impl MemoryLayoutBuilder {
                 row_count: row_count.get(),
             }],
             device_format,
+        )
+    }
+
+    fn recurrent_state_fragment_address_table(
+        &mut self,
+        batch_row_capacity: NonZeroU32,
+    ) -> CudaDeviceRegion {
+        let fragment_count = self.fixed_cursor.checked_u32(
+            u32::try_from(self.recurrent_state_fragment_byte_counts.len()).ok(),
+            CudaMemoryLayoutError::RecurrentStateFragmentCountExceedsU32,
+        );
+
+        self.fixed_cursor.region_of_elements(
+            &[batch_row_capacity.get(), fragment_count],
+            size_of::<u64>(),
+            FIXED_REGION_ALIGNMENT,
         )
     }
 

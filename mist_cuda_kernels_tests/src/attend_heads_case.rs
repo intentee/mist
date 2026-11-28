@@ -124,7 +124,15 @@ impl AttendHeadsCase {
                 kv_cells: KvCells {
                     key_cells: **key_cells,
                     value_cells: **value_cells,
-                    cell_count: self.cell_count,
+                    kv_page_count: NonZeroU32::new(
+                        self.cell_count.get().div_ceil(self.tokens_per_page.get()),
+                    )
+                    .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?,
+                    elements_per_kv_page: self
+                        .tokens_per_page
+                        .checked_mul(self.key_value_head_count)
+                        .and_then(|page_cells| page_cells.checked_mul(self.head_dimension))
+                        .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?,
                     tokens_per_page: self.tokens_per_page,
                     key_value_head_count: self.key_value_head_count,
                     head_dimension: self.head_dimension,

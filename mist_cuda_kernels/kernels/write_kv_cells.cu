@@ -14,7 +14,8 @@ extern "C" __global__ void write_kv_cells(
     const mist::TokenPageTableOffsets<const std::uint32_t> token_page_table_offsets,
     const mist::TokenPositions<const std::uint32_t> token_positions,
     const mist::TokensPerPage tokens_per_page,
-    const mist::CellCount cell_count,
+    const mist::KvPageCount kv_page_count,
+    const mist::ElementsPerKvPage elements_per_kv_page,
     const mist::KeyCells<__nv_bfloat16> key_cells,
     const mist::ValueCells<__nv_bfloat16> value_cells)
 {
@@ -22,18 +23,20 @@ extern "C" __global__ void write_kv_cells(
 
     const std::uint32_t key_value_head_count = gridDim.y;
     const std::uint32_t head_dimension = blockDim.x;
-    const std::uint64_t cell = mist::kv_cell(
+    const std::uint64_t cell_first_element = mist::kv_cell_first_element(
         page_table,
         page_table_entry_count,
         mist::PageTableOffset {token_page_table_offsets.elements[blockIdx.x]},
         token_positions.elements[blockIdx.x],
         tokens_per_page,
-        cell_count);
+        kv_page_count,
+        elements_per_kv_page,
+        mist::CellElementCount {key_value_head_count * head_dimension});
     const std::uint64_t token_element =
         (((static_cast<std::uint64_t>(blockIdx.x) * key_value_head_count) + blockIdx.y) * head_dimension) +
         threadIdx.x;
     const std::uint64_t cell_element =
-        (((cell * key_value_head_count) + blockIdx.y) * head_dimension) + threadIdx.x;
+        cell_first_element + (static_cast<std::uint64_t>(blockIdx.y) * head_dimension) + threadIdx.x;
 
     key_cells.elements[cell_element] = new_keys.elements[token_element];
     value_cells.elements[cell_element] = new_values.elements[token_element];
