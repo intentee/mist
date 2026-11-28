@@ -14,6 +14,9 @@ pub enum WeightUploadSource {
         row_width: NonZeroU32,
         device_format: DeviceWeightFormat,
     },
+    DeltaRuleDecayRates {
+        a_log_tensor_name: String,
+    },
     NormScales {
         tensor_name: String,
         weight_form: RmsNormWeightForm,

@@ -643,6 +643,27 @@ impl MemoryLayoutBuilder {
         }
     }
 
+    fn delta_rule_decay_rates(
+        &mut self,
+        a_log_tensor_name: &str,
+        value_head_count: NonZeroU32,
+    ) -> CudaDeviceRegion {
+        let region = self.fixed_cursor.region_of_elements(
+            &[value_head_count.get()],
+            size_of::<f64>(),
+            FIXED_REGION_ALIGNMENT,
+        );
+
+        self.weight_uploads.push(WeightUpload {
+            region,
+            source: WeightUploadSource::DeltaRuleDecayRates {
+                a_log_tensor_name: a_log_tensor_name.to_owned(),
+            },
+        });
+
+        region
+    }
+
     fn delta_net_weight_regions(
         &mut self,
         GatedDeltaNetLayout {
@@ -710,7 +731,7 @@ impl MemoryLayoutBuilder {
         CudaDeltaNetWeightRegions {
             input_projections,
             convolution_weights,
-            a_logs: per_value_head(self, a_log_tensor_name),
+            decay_rates: self.delta_rule_decay_rates(a_log_tensor_name, heads.value_head_count),
             dt_biases: per_value_head(self, dt_bias_tensor_name),
             norm_scale: self.norm_scales(output_norm, heads.value_head_dimension),
             output: self.projection(output_projection),

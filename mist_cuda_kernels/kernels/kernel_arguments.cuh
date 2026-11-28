@@ -6,11 +6,6 @@
 namespace mist {
 
 template <typename Element>
-struct ALogs {
-    Element* elements;
-};
-
-template <typename Element>
 struct AssignmentGroupedRowIndices {
     Element* elements;
 };
@@ -57,6 +52,11 @@ struct ConvolutionKernelSize {
 
 template <typename Element>
 struct DecayInputs {
+    Element* elements;
+};
+
+template <typename Element>
+struct DecayRates {
     Element* elements;
 };
 

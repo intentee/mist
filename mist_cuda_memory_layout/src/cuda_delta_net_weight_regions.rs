@@ -7,7 +7,7 @@ use crate::cuda_projection_weights::CudaProjectionWeights;
 pub struct CudaDeltaNetWeightRegions {
     pub input_projections: CudaDeltaNetInputProjections,
     pub convolution_weights: CudaDeviceRegion,
-    pub a_logs: CudaDeviceRegion,
+    pub decay_rates: CudaDeviceRegion,
     pub dt_biases: CudaDeviceRegion,
     pub norm_scale: CudaDeviceRegion,
     pub output: CudaProjectionWeights<1>,

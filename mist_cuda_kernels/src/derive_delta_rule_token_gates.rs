@@ -54,7 +54,11 @@ impl DeriveDeltaRuleTokenGates {
         let &Self {
             decay_inputs,
             beta_inputs,
-            decay_parameters: DeltaRuleDecayParameters { a_logs, dt_biases },
+            decay_parameters:
+                DeltaRuleDecayParameters {
+                    decay_rates,
+                    dt_biases,
+                },
             token_count,
             value_head_count,
             token_gates,
@@ -87,8 +91,8 @@ impl DeriveDeltaRuleTokenGates {
                         required_byte_count: gate_input_byte_count,
                     },
                     BufferRequirement {
-                        argument: KernelBufferArgument::DeriveDeltaRuleTokenGatesALogs,
-                        allocation: a_logs,
+                        argument: KernelBufferArgument::DeriveDeltaRuleTokenGatesDecayRates,
+                        allocation: decay_rates,
                         required_byte_count: gate_parameter_byte_count,
                     },
                     BufferRequirement {

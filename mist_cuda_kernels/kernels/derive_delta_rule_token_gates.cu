@@ -26,7 +26,7 @@ __device__ double widened(const __nv_bfloat16 value)
 extern "C" __global__ void derive_delta_rule_token_gates(
     const mist::DecayInputs<const __nv_bfloat16> decay_inputs,
     const mist::BetaInputs<const __nv_bfloat16> beta_inputs,
-    const mist::ALogs<const double> a_logs,
+    const mist::DecayRates<const double> decay_rates,
     const mist::DtBiases<const double> dt_biases,
     const mist::ElementCount token_head_count,
     const mist::ValueHeadCount value_head_count,
@@ -44,7 +44,7 @@ extern "C" __global__ void derive_delta_rule_token_gates(
 
     token_gates[token_head] = mist::DeltaRuleTokenGate {
         __double2float_rn(exp(__dmul_rn(
-            -exp(a_logs.elements[head]),
+            -decay_rates.elements[head],
             softplus(__dadd_rn(widened(decay_inputs.elements[token_head]), dt_biases.elements[head]))))),
         __double2float_rn(__ddiv_rn(1.0, __dadd_rn(1.0, exp(-widened(beta_inputs.elements[token_head]))))),
     };

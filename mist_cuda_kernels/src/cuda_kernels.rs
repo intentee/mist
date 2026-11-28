@@ -645,7 +645,11 @@ impl CudaKernels {
         let DeriveDeltaRuleTokenGates {
             decay_inputs,
             beta_inputs,
-            decay_parameters: DeltaRuleDecayParameters { a_logs, dt_biases },
+            decay_parameters:
+                DeltaRuleDecayParameters {
+                    decay_rates,
+                    dt_biases,
+                },
             value_head_count,
             token_gates,
             ..
@@ -653,7 +657,7 @@ impl CudaKernels {
         let mut pointers = [
             decay_inputs.device_pointer,
             beta_inputs.device_pointer,
-            a_logs.device_pointer,
+            decay_rates.device_pointer,
             dt_biases.device_pointer,
         ];
         let mut counts = [
@@ -664,7 +668,7 @@ impl CudaKernels {
         let [
             decay_inputs_pointer,
             beta_inputs_pointer,
-            a_logs_pointer,
+            decay_rates_pointer,
             dt_biases_pointer,
         ] = &mut pointers;
         let [token_head_count_argument, value_head_count_argument] = &mut counts;
@@ -674,7 +678,7 @@ impl CudaKernels {
             &mut [
                 ptr::from_mut(decay_inputs_pointer).cast(),
                 ptr::from_mut(beta_inputs_pointer).cast(),
-                ptr::from_mut(a_logs_pointer).cast(),
+                ptr::from_mut(decay_rates_pointer).cast(),
                 ptr::from_mut(dt_biases_pointer).cast(),
                 ptr::from_mut(token_head_count_argument).cast(),
                 ptr::from_mut(value_head_count_argument).cast(),

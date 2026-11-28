@@ -85,7 +85,7 @@ impl GatedDeltaRuleCase {
             case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.decay_inputs))?;
         let beta_inputs =
             case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.beta_inputs))?;
-        let a_logs = case_device_memory.uploaded(&Self::f64_bytes(&self.a_logs))?;
+        let decay_rates = case_device_memory.uploaded(&self.decay_rate_bytes())?;
         let dt_biases = case_device_memory.uploaded(&Self::f64_bytes(&self.dt_biases))?;
         let token_starts = case_device_memory.uploaded(&sequence_field(
             |&DeltaRuleCaseSequence { token_start, .. }| token_start,
@@ -109,7 +109,7 @@ impl GatedDeltaRuleCase {
                 decay_inputs: *decay_inputs,
                 beta_inputs: *beta_inputs,
                 decay_parameters: DeltaRuleDecayParameters {
-                    a_logs: *a_logs,
+                    decay_rates: *decay_rates,
                     dt_biases: *dt_biases,
                 },
                 token_count: self.token_count,
@@ -226,6 +226,13 @@ impl GatedDeltaRuleCase {
         })
         .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)
         .and_then(|byte_count| case_device_memory.uploaded(&vec![0; byte_count]))
+    }
+
+    fn decay_rate_bytes(&self) -> Vec<u8> {
+        self.a_logs
+            .iter()
+            .flat_map(|a_log| a_log.exp().to_le_bytes())
+            .collect()
     }
 
     fn f64_bytes(values: &[f64]) -> Vec<u8> {

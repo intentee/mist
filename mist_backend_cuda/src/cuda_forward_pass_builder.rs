@@ -979,7 +979,9 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             ..
         }: &CudaDeltaNetRegions,
         CudaDeltaNetWeightRegions {
-            a_logs, dt_biases, ..
+            decay_rates,
+            dt_biases,
+            ..
         }: &CudaDeltaNetWeightRegions,
         CudaRecurrentStateRegions { delta_rule, .. }: &CudaRecurrentStateRegions,
     ) -> Result<(), CudaBackendError> {
@@ -1008,7 +1010,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         decay_inputs: delta_net.decay_inputs,
                         beta_inputs: delta_net.beta_inputs,
                         decay_parameters: DeltaRuleDecayParameters {
-                            a_logs: *a_logs,
+                            decay_rates: *decay_rates,
                             dt_biases: *dt_biases,
                         },
                         token_count: ROUND_TOKENS,

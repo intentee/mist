@@ -134,6 +134,22 @@ pub fn encoded_weight_upload(
     located_tensors: &BTreeMap<&str, &LocatedTensor>,
 ) -> Result<Vec<u8>, CudaBackendError> {
     match source {
+        WeightUploadSource::DeltaRuleDecayRates { a_log_tensor_name } => {
+            located_tensor(a_log_tensor_name, located_tensors).and_then(|located_tensor| {
+                located_tensor
+                    .read_bytes()
+                    .map_err(CudaBackendError::WeightTensorNotReadable)
+                    .and_then(|bytes| {
+                        decoded_values(a_log_tensor_name, located_tensor.schema_entry.dtype, &bytes)
+                    })
+                    .map(|a_logs| {
+                        a_logs
+                            .iter()
+                            .flat_map(|&a_log| f64::from(a_log).exp().to_le_bytes())
+                            .collect()
+                    })
+            })
+        }
         WeightUploadSource::NormScales {
             tensor_name,
             weight_form,
