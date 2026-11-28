@@ -2,7 +2,14 @@
 
 Everything a new session needs to continue the work.
 
-The previous session ran on the desktop PC; this one continues on the benchmark host 192.168.2.70. The complete working log (about 2,500 lines, every measurement and decision since the project began) is on the host at `~/workspace/intentee/bench/handoff-2026-11-28/session_plan_log.md`. This file is the structured summary; consult the log for any detail not repeated here.
+The previous session ran on the desktop PC; this one continues on the benchmark host 192.168.2.70.
+
+**How this file is organized:**
+- **Section 0:** how to start on the host.
+- **Project purpose:** why mist exists and what it must be.
+- **Section 1:** every instruction the user typed, verbatim.
+- **Sections 2–11:** goals, principles, workflow, results, research, the remaining gap, open decisions, the unfinished work, experiments not to repeat, and where the evidence for each goal is.
+- **Appendix A:** the complete original plan and working log, verbatim. It holds the architecture, milestones and fixed decisions, every measurement, design, decision and naming round since the project began.
 
 ---
 
@@ -55,19 +62,368 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 
 ---
 
-## 1. User instructions, verbatim
+## Project purpose (from the user's original brief, 2026-11-25)
 
-Earlier sessions (the project brief) are summarized in section 3 and in the log. These were the instructions in force during this session:
+**Why mist exists.** Working with `llama-cpp-bindings` and `paddler` was painful, because llama.cpp changes constantly and is much slower than vLLM. The user needs only a few models (Qwen and decision models) and wants a custom engine, optimized for specific hardware and models, with a stable API. mist replaces both llama.cpp (the engine) and paddler (the serving layer), and carries over none of their patterns.
 
-> "i brought up benchmark host; also test with 27B and 35B models, compare to official benchmarks, make sure Mist is faster (or at least as fast)"
+**What it must be:**
+- Purely Rust on the host. CUDA C++ is allowed only for kernels (later Metal Shading Language). Python is never acceptable, including tooling.
+- A closed set of models: Qwen 3.5 and Qwen 3.8, plus the decision models OpenJev, Kev, Clef and Decision-2.0, which use Qwen backbones. Custom grammars and decision models are used extensively.
+- Backends are cargo-feature plugins: CUDA first (RTX 5090), then Metal, then CPU.
+- Fast by default, at least as fast as vLLM on an RTX 5090, optimizing for throughput: the number of parallel requests served without significant per-request degradation.
+- Deterministic capacity: the maximum resources and requests are computable ahead of time, so the engine is easy to scale up and down, on AWS for example.
+- Deterministic, valid output: bit-exact batch invariance; tool calls and structured output are validated.
+- Strict: any ambiguity is a hard, typed error.
+- No user-end configuration: only the model and the listen address.
+- A Heisenberg-clean codebase with 100% coverage, checked continuously rather than as a last step.
+- Specs in the Heisenberg style, as rules in `.claude/rules`. They are not linked to tests and nothing generates code from them.
+- Architectures, models, heads and devices are pluggable, each its own crate, modelled as objects rather than constants or config files.
+- Hugging Face is the only weight source: hf-hub's shared cache is reused and never re-verified.
+- Every name passes a blind adversarial review.
+- Opinionated where that removes ambiguity. The project "is really important and will help a lot of people", so quality comes first.
 
-> "27B, 35B for sure work, you can use quantized versions / you can use both this host and 192.168.2.70 / and do not ask me whether to continue, just continue / i am going to take a nap, be back later; continue work as far as you can go, leave doubts and questions (if any) until the last moment, so you can do as much as possible until I return"
+The full original plan (architecture, milestones M0–M10, fixed decisions, kernel and performance strategy, stability, capacity and benchmark design, crate naming history) is reproduced verbatim in **Appendix A**.
 
-> "continue"
+## 1. Every instruction the user typed, verbatim and in order
 
-> "also remember, if you need unused PC you can ssh into 192.168.2.70 to do clean benchmarks"
+Extracted from the session transcript: slash-command arguments (`/discuss`, `/plan`, `/goal`) and typed messages. System messages and hook feedback are left out.
 
-> "i need you to document and transfer everything, save it into TODO.md file in the repo and i will run a claude session there"
+**2026-11-25 16:59 UTC**
+
+> `/discuss` it is really painful for me to work with ~/workspace/intentee/llama-cpp-bindings and ~/workspace/intentee/paddler because of how much llama.cpp changes; plus llama.cpp itself is much slower than VLLM and others; i need to support just a few models (like qwen, or decision models); i want to create my own custom engine optimized for a really specific hardware and models with a stable API (you can take inspiration from llama.cpp, VLLM, and other open source projects); what options do I have?
+
+**2026-11-25 17:23 UTC**
+
+> `/discuss` i am leaning towards a custom engine that only supports a few speciufic models and works on both CPU, Metal, CUDA as plugins; it needs to be fast by default; i need to control the inference and supported models; python is never acceptable
+
+**2026-11-25 17:23 UTC**
+
+> `/discuss` i am leaning towards a custom engine that only supports a few speciufic models and works on both CPU, Metal, CUDA as plugins; it needs to be fast by default; i need to control the inference and supported models; python is never acceptable; it must be rust
+
+**2026-11-25 17:23 UTC**
+
+> `/discuss` i am leaning towards a custom engine that only supports a few speciufic models and works on both CPU, Metal, CUDA as plugins; it needs to be fast by default; i need to control the inference and supported models; python is never acceptable; it must be rust; i am optimizing for throughput (the number of requests in parallel it can handle without the performance degrading siginificantly)
+
+**2026-11-25 17:25 UTC**
+
+> i am looking for a general, performant  solution to the problem; backwards compatibility doest not matter to me
+
+**2026-11-25 17:26 UTC**
+
+> also I need to optimize for small models (anything that can fit into RTX 5090) if that helps
+
+**2026-11-25 17:27 UTC**
+
+> also i am using custom grammars, and decision models extensively
+
+**2026-11-25 17:29 UTC**
+
+> ignore my code; i only used it to illustrate the issues, but i need to move forward with something else, something better
+
+**2026-11-25 17:29 UTC**
+
+> its not even that, do not treat it as a list of requirements, my requirements are what i write in the session myself
+
+**2026-11-25 17:50 UTC**
+
+> `/plan` ok let us plan this, we need a custom purely rust solution, that needs to support qwen 3.5, qwen 3.8, and the decision models and other features I mentioned; it must be scalable, so the maximum amount of resources and requests it can support must be deterministic (so it must be easy to scale up/down on AWS for example); plus the codebase must be compatible with heisenberg linter rules; optimize for GPU from the start (you can use C++ for CUDA and such, or other low level stuff, that's fine); it must be at least as fast as VLLM on RTX 5090; it can be opinionated; backends can be compiled in (enabled by cargo features); by decision models i mean stuff like openjev, or something that uses qwen as a backbone
+
+**2026-11-25 18:01 UTC**
+
+> also i need proper specs, and specs conformance tests so the project is maintainable
+
+**2026-11-25 18:13 UTC**
+
+> also determinism, and valid output are exteremly imporatnt to me, so for example tool calls must be validated, configuration must be strict and so one; kind of same mentality that heisenberg checks, just apply it to the entire project
+
+**2026-11-25 18:14 UTC**
+
+> yes, any kind of ambiguity must be a hard error that needs to be corrected
+
+**2026-11-25 18:17 UTC**
+
+> also use heisenberg to validaet the codebase from time to time; do not leave it as a last step
+
+**2026-11-25 18:21 UTC**
+
+> `/plan` do not do that; remember i want to replace paddler and llama.cpp so do not carry over the existing bad patterns
+
+**2026-11-25 18:33 UTC**
+
+> do not add project requirements based on heisenberg etc; do not add metarequirements to specs, remove them
+
+**2026-11-25 18:34 UTC**
+
+> only use the heisenberg version installed locally
+
+**2026-11-25 18:36 UTC**
+
+> `/plan` can you rebuild specs as macro attributes instead? so the tests can point to specs they satisfy instead? I want to kind of reverse the order of responsibility here
+
+**2026-11-25 18:39 UTC**
+
+> you know what remove the code generator for specs; do it heisenberg style
+
+**2026-11-25 18:40 UTC**
+
+> do not link tests with specs, thats a wrong assumption
+
+**2026-11-25 18:46 UTC**
+
+> `/plan` i need you to rething this; architectures and models need to be transparent and pluggable, each represented by its own crates; divide the project into mroe semantic crates
+
+**2026-11-25 18:47 UTC**
+
+> so instead of defining constants, do this oop style with a proper architecture
+
+**2026-11-25 18:47 UTC**
+
+> i do not want to rely on config files at all either
+
+**2026-11-25 18:47 UTC**
+
+> the less configuration options the better (preferable no configurablilty at user-end)
+
+**2026-11-25 19:05 UTC**
+
+> remove everyrthing platform specific from makeifle, remove test  models , and cache paths
+
+**2026-11-25 19:06 UTC**
+
+> makefile cannot  be a part of domain logic, or a test harness
+
+**2026-11-25 19:08 UTC**
+
+> also if possible reuse the existing huggingface cache, and default to huggingface
+
+**2026-11-25 19:09 UTC**
+
+> i do not want mist to reimplement and kind of model downloads cache IF it is pointed towards huggingface; the point of huggingface client is to reuse cache between projects; do not go against that
+
+**2026-11-25 19:10 UTC**
+
+> do not double check what hugggingface client already does
+
+**2026-11-25 19:10 UTC**
+
+> `/plan` generally  model downloads must be decoupled from the remaining processes
+
+**2026-11-25 19:11 UTC**
+
+> only support loading from huggingface for now
+
+**2026-11-25 19:33 UTC**
+
+> `/plan` rename mist_architecture, mist_reference to something that objectively explains what the crate does; do blind test of the naming with adversarial agents first always
+
+**2026-11-25 19:33 UTC**
+
+> same for all the crates really
+
+**2026-11-25 19:35 UTC**
+
+> do the same for all the naming
+
+**2026-11-25 20:30 UTC**
+
+> try to never mock anything; instead try to move logic to a shared behavior crate instead (if possible)
+
+**2026-11-25 20:31 UTC**
+
+> yes, make sure there is zero duplication
+
+**2026-11-25 21:17 UTC**
+
+> `/plan` i do not want arbitrary slots
+
+**2026-11-25 21:17 UTC**
+
+> we need some objective measure
+
+**2026-11-25 21:18 UTC**
+
+> we need some objective measure, like something based on sequences maybe; suggest something also
+
+**2026-11-25 21:29 UTC**
+
+> i am going to take a nap, be back later; continue work as far as you can go, leave doubts and questions (if any) until the last moment, so you can do as much as possible until I return
+
+**2026-11-25 21:46 UTC**
+
+> `/plan` make sure there are zero string heuristics in the project, and especially there is nothing that digs into templates or python specifics, or templates, nor anything similar
+
+**2026-11-26 12:15 UTC**
+
+> do use tokio and serde_json in tests
+
+**2026-11-26 12:15 UTC**
+
+> i think you misunderstood the purpose behind heisenberg's rule
+
+**2026-11-26 14:43 UTC**
+
+> `/goal` 1. make sure the plan is implemented
+> 2. make sure that all the entire project respects all the local, and global rules
+> 3. make sure the entire project has 100% code coverage (according to heisenberg linter)
+> 4. make sure that the same data is never computed more than once, or inferred more than once over the entire lifecycle (only applies to Intentee-owned code, never vendored code)
+> 5. make sure that there are no string heuristics (or any kind of heuristics and guessing) in the project; everything must be logically inferred and deterministically testable
+> 6. make sure that all the issues reported by heisenberg linter are correctly resolved
+
+**2026-11-26 14:47 UTC**
+
+> `/plan` when it comes to testing specific models you can take inspiration from how ~/workspace/intentee/llama-cpp-bindings do that; it implemented a custom harness to minimize model reloads and model-related tests download them and load them before timing a tests; we can create an improved version of that, mist-specific for certain tests that involve testing the same thing over multiple models, or loading models; that could also eliminate the model download/fetch as a separate step
+
+**2026-11-26 14:48 UTC**
+
+> i do not want you to model it on llama-cpp-bindings, you should only use the principle, but model something better
+
+**2026-11-26 14:55 UTC**
+
+> i do approve the plan
+
+**2026-11-26 14:57 UTC**
+
+> i do accept the plan
+
+**2026-11-26 14:59 UTC**
+
+> you can use 192.168.2.70 (you can ssh into that) if you need GPU (recreate same directory structure as on this PC) if you want to run something on unoccupied GPU
+
+**2026-11-26 15:02 UTC**
+
+> i mean through /etc/nixos
+
+**2026-11-26 16:41 UTC**
+
+> you can reboot 192.168.2.70; make sure everything you do will be of the utmost quality; please, the project you are working on is really important and will help a lot of people, so please do your best to keep it unambiguous, solid, well architected
+
+**2026-11-26 16:55 UTC**
+
+> do not modify heisenberg; you can only modify mist
+
+**2026-11-26 16:56 UTC**
+
+> i mean, sure you can update remote heisenberg to its latest version, but do not touch heisenberg's code itself
+
+**2026-11-26 21:56 UTC**
+
+> i mean, if something is ENTIRELY unused do not upload it to GPU, there is no point i guess
+
+**2026-11-27 07:41 UTC**
+
+> do reorganize them to be optimal, yes
+
+**2026-11-27 09:07 UTC**
+
+> build just on this host, i am making changes to the remote one
+
+**2026-11-27 11:41 UTC**
+
+> just make sure to pick solutions that are never ambiguous, that are always deterministic, treat any kind of ambiguity, guessing or heuristics as an issue
+
+**2026-11-27 11:57 UTC**
+
+> also the harness needs some fixes; killing the harness abruptly would orphan mist serve and lose its coverage profile.
+
+**2026-11-27 11:59 UTC**
+
+> Goal set: 1. make sure the plan is implemented
+> 2. make sure that all the entire project respects all the local, and global rules
+> 3. make sure the entire project has 100% code coverage (according to heisenberg linter)
+> 4. make sure that the same data is never computed more than once, or inferred more than once over the entire lifecycle (only applies to Intentee-owned code, never vendored code)
+> 5. make sure that there are no string heuristics (or any kind of heuristics and guessing) in the project; everything must be logically inferred and deterministically testable
+> 6. make sure that every supported model is covered by automated tests (make sure that model loading time does not count towards the tests themselves - i do not want to test the host's IO)
+> 7. make sure all the naming you introduced (structs, classes, functions, any item) is objectively understandable; do blind adversarial testing to confirm this
+> 8. make sure there are no memory leaks or orphaned resources left (even in the case of failure) in the entire project
+> 9. make sure that mist harness and tests do not spawn any binaries
+> 10. make sure that all the issues reported by heisenberg linter are correctly resolved
+
+**2026-11-27 12:01 UTC**
+
+> Goal set: 1. make sure the plan is implemented
+> 2. make sure that all the entire project respects all the local, and global rules
+> 3. make sure the entire project has 100% code coverage (according to heisenberg linter)
+> 4. make sure that the same data is never computed more than once, or inferred more than once over the entire lifecycle (only applies to Intentee-owned code, never vendored code)
+> 5. make sure that there are no string heuristics (or any kind of heuristics and guessing) in the project; everything must be logically inferred and deterministically testable
+> 6. make sure that every supported model is covered by automated tests (make sure that model loading time does not count towards the tests themselves - i do not want to test the host's IO)
+> 7. make sure all the naming you introduced (structs, classes, functions, any item) is objectively understandable; do blind adversarial testing to confirm this
+> 8. make sure there are no memory leaks or orphaned resources left (even in the case of failure) in the entire project
+> 9. make sure that mist harness and tests do not spawn any binaries; the exception is testing `main`, and singnal handling (only if necessary)
+> 10. make sure that all the issues reported by heisenberg linter are correctly resolved
+
+**2026-11-27 12:10 UTC**
+
+> `/goal` 1. make sure the plan is implemented
+> 2. make sure that all the entire project respects all the local, and global rules
+> 3. make sure the entire project has 100% code coverage (according to heisenberg linter)
+> 4. make sure that the same data is never computed more than once, or inferred more than once over the entire lifecycle (only applies to Intentee-owned code, never vendored code)
+> 5. make sure that there are no string heuristics (or any kind of heuristics and guessing) in the project; everything must be logically inferred and deterministically testable
+> 6. make sure that every supported model is covered by automated tests (make sure that model loading time does not count towards the tests themselves - i do not want to test the host's IO)
+> 7. make sure all the naming you introduced (structs, classes, functions, any item) is objectively understandable; do blind adversarial testing to confirm this
+> 8. make sure there are no memory leaks or orphaned resources left (even in the case of failure) in the entire project
+> 9. make sure that mist harness and tests do not spawn any binaries; the exception is testing `main`, and singnal handling (only if necessary)
+> 10. mist must work on linux, and mac (but only test it in a current setup, so never cross-compile; if you are developing on linux only test on linux etc)
+> 11. make sure that all the issues reported by heisenberg linter are correctly resolved
+
+**2026-11-27 14:45 UTC**
+
+> continue
+
+**2026-11-27 14:49 UTC**
+
+> can you repair it?
+
+**2026-11-27 14:50 UTC**
+
+> i will install claude-restore-dump myself
+
+**2026-11-27 20:18 UTC**
+
+> you do not need the repo, i installed it locally
+
+**2026-11-27 20:18 UTC**
+
+> nvm use the older version
+
+**2026-11-28 00:43 UTC**
+
+> 27B, 35B for sure work, you can use quantized versions
+
+**2026-11-28 00:43 UTC**
+
+> you can use both this host and 192.168.2.70
+
+**2026-11-28 00:44 UTC**
+
+> and do not ask me whether to continue, just continue
+
+**2026-11-28 14:05 UTC**
+
+> also remember, if you need unused PC you can ssh into 192.168.2.70 to do clean benchmarks
+
+**2026-11-28 14:06 UTC**
+
+> wait, i need to use THIS pc for something else; is there a way you can transfer all your in-progress work to 192.168.2.70 and continue there? just asking
+
+**2026-11-28 14:07 UTC**
+
+> nah, i need you to document and transfer everything, save it into TODO.md file in the repo and i will run a claude session there
+
+**2026-11-28 14:07 UTC**
+
+> i need you to document and transfer everything, save it into TODO.md file in the repo and i will run a claude session there; so option 2 I guesss
+
+**2026-11-28 14:07 UTC**
+
+> but make sure to document everything, the research, the principles, the plan, the goals, the progress etc
+
+**2026-11-28 14:12 UTC**
+
+> can you put mist in ~/workspace/intentee/mist? I do not want to spawn multiple projects; also point the mist repo there to the same origin, i want to keep both PCs more or less in sync
+
+**2026-11-28 14:13 UTC**
+
+> did you document everything? including the original plan, projects purpose etc?
 
 ## 2. Standing goals, verbatim (the stop hook checks all eleven)
 
@@ -371,3 +727,2505 @@ All in `session_plan_log.md`:
 - the duplicate-computation audits: three rounds plus this session's kernel scan;
 - the zero-heuristics sweep;
 - every blind naming round (1–50) with its applied and rejected renames.
+
+---
+
+# Appendix A: the complete plan and working log, verbatim
+
+The plan file maintained throughout the project, oldest decisions at the bottom of each section. Headings are demoted by one level; nothing else is changed. Paths under `/tmp/claude-1026/.../scratchpad` refer to the desktop's scratch directory, whose tools were copied to `~/workspace/intentee/bench/handoff-2026-11-28/` on the host.
+
+## mist: a spec-driven Rust inference engine that replaces llama.cpp and paddler
+
+### Current task (2026-11-26): model trials harness, nothing computed twice, every model tested
+
+#### Context
+Your seven goals:
+1. the plan is implemented;
+2. every local and global rule holds;
+3. coverage is 100%;
+4. no data is computed or inferred twice;
+5. there are no heuristics or guesses;
+6. every supported model is covered by automated tests, without model loading counting toward test time;
+7. Heisenberg is clean.
+
+You also asked for a model test harness:
+- It follows the principle of llama-cpp-bindings: provision and load each model once, before any trial is timed, share it across trials, and make the separate fetch step unnecessary.
+- It must be designed better, not copied.
+- You like the attribute macro.
+
+The state now:
+- `003eacb` is on `main`, gate clean.
+- Uncommitted: serving opens only the single visible CUDA device (`CudaDevice::open_only_visible`, `VisibleDeviceCountNotOne`), instead of guessing device 0 (goal 5).
+- Two read-only audits found 46 duplicate-computation candidates, and I checked the key claims. Clef-Flash (9B) has no end-to-end automated test.
+
+#### 1. Model trials harness (goal 6)
+**Crates (test crates):**
+- `mist_model_trials_macros` is a proc-macro crate providing `#[model_trial]`.
+- `mist_model_trials` contains the runner, fixtures, provisioning and registry, plus a `harness = false` test target holding every trial.
+
+**Declaring a trial:**
+```rust
+#[model_trial(models = [Kev0_8b, Decision2Kai0_6b, Decision2Eos0_8b, ClefFlash], fixture = Served)]
+async fn decision_answers_the_support_ticket_questions(served_model: &ServedModel) { /* asserts */ }
+```
+- Models are named by their variant types, so a typo is a compile error. The harness also checks each id against `SupportedModels` and rejects an unknown id with a typed error.
+- The fixture is stated explicitly, never inferred from the parameter type. The generated registration holds a function pointer of that fixture's type, so a mismatch fails to compile.
+- One trial can run on several models, which covers "the same thing over multiple models".
+
+**Registry:**
+- Registrations go into a `linkme` distributed slice: a static, link-time collection with no code running before `main`.
+- `linkme` must be vetted before it is added (dtolnay, MIT/Apache).
+- The harness sorts trials by (model, fixture, trial name), so runs are deterministic whatever the linker's order.
+
+**Phases:**
+- A phase is one model with one fixture kind:
+  - `Checkpoint`: the pinned files, provisioned (default configuration).
+  - `Served`: a real `CudaModelServer` on HTTP, the production path (`cuda` configuration).
+- The harness answers nextest's custom-harness interface (`--list --format terse`, `--ignored`, `--exact NAME --nocapture`) using clap, which is already vetted. It lists one nextest test per phase, `<served-model-id>::<fixture>`.
+- So nextest runs each phase in its own process, the model loads once per phase, and every trial of that phase shares it. Plain `cargo test` runs all phases in one process.
+
+**Each phase runs in this order:**
+1. Provisioning, untimed:
+   - `HuggingFaceDownloader::download_into_cache` for each pin downloads what is missing (hf-hub verifies). This makes `mist fetch` unnecessary for tests.
+   - Served phases also open the device, start the server and warm it up.
+2. Each trial in name order, bounded by `TRIAL_TIME_LIMIT`:
+   - Its panics are caught (`catch_unwind`) and reported with their message.
+   - Each trial prints `ok`, `FAILED` or `over its time limit`, with its duration.
+3. Teardown: the server shuts down, which frees the GPU before the next phase. One model fills the device budget.
+4. The phase fails if any trial failed, naming each failed trial.
+
+**Coverage of every model (goal 6):**
+- A listed test, `supported-models::served`, fails when a supported model has no `Served` trial.
+- So goal 6 holds by construction.
+
+**Time limits:**
+- `TRIAL_TIME_LIMIT` is 20 s, the per-test limit `.config/nextest.toml` gives every other test (period 10 s × 2).
+- A nextest override for the trials binary sets `slow-timeout = { period = "10s" }` with no `terminate-after`. Provisioning (host IO) is therefore never timed; only trials are.
+
+**Migration (all published-checkpoint tests become trials in `mist_model_trials`):**
+- From `mist_tokenizer_tests`, `mist_decision_{clef,decision2,kev,openjev}_tests`, `mist_safetensors_checkpoint_tests`, `mist_token_constraint_llguidance_tests` and `mist_huggingface_cache_lookup_tests`.
+- From the inline tests of `mist_token_byte_table`, `mist_chat_prompt` and `mist_chat_prompt_qwen3_5`.
+- From the `mist fetch` tests.
+- `mist_cuda_model_server_tests`' served tests become `Served` trials: Qwen chat (" Paris"), and the support-ticket decision for Kai, Eos, Kev and Clef-Flash. The tiny-Clef CUDA test stays a plain test (synthetic files).
+- `cached_paths_for_role` gives way to provisioned paths.
+- The `mist` process tests keep only the serve failures that need no model (unsupported, uncached).
+
+**Clef-Flash within one trial (one decision under 20 s in debug):**
+- Add `.cargo/config.toml` `target-feature=+fma` for `x86_64-unknown-linux-gnu`. Hardware FMA is IEEE-identical, so results don't change; the host head goes from 11.5 s to 3.4 s in release.
+- Set `[profile.dev.package.<crate>] opt-level = 3` for the host numeric crates (`mist_vector_operations`, `mist_affine_map`, `mist_decision_clef`, `mist_reference_transformer`).
+- Remove the head's repeated work (4.n below). The joint head moves to the GPU in M5, as planned.
+
+#### Harness as built (2026-11-26), departures from the design above
+- **Not a nextest target.** Heisenberg H090 forbids per-test nextest overrides and H091 caps termination at 20 s, so a nextest-run phase would time its model load. The trials are a `[[bin]] model_trials` of the test crate `mist_model_trials`, run by `make test.models` / `make test.models.cuda` and by both coverage targets (`cargo llvm-cov run --no-report`). The harness enforces the same 20 s per trial itself (thread + `recv_timeout` for checkpoint trials, `tokio::time::timeout` + `catch_unwind` for served ones); provisioning, tokenizer opening and serving are untimed and reported separately. `make test` is now model-free (519 tests, 9 s), which also settles the CI concern about published checkpoints.
+- **Registry: `inventory` 0.3**, not linkme. linkme's slice in another crate makes Heisenberg flag its generated `pub use` (Reexport); in the same crate rustc's `unsafe_code` fires on its `link_section`. inventory (dtolnay, MIT/Apache, 170M downloads, 1,405 reverse deps, 0.3.25 seven weeks old, advisories RUSTSEC-2023-0057/0058 informational and patched) registers inside its own `macro_rules`.
+- **Fixtures:** `Checkpoint` trials are sync `fn(&ProvisionedCheckpoint { served_model_id, file_paths, tokenizer })` (the tokenizer is opened once per model, untimed); `Served` trials are `async fn(&ServedModel)`. The macro rejects a mismatched asyncness or an empty model list at compile time (`ModelTrialMacroError`).
+- **One plan per supported model:** provisioned once, checkpoint trials, then one served phase; `SupportedModelWithoutCheckpointTrial` / `SupportedModelWithoutServedTrial` enforce goal 6 before anything runs.
+- **New crate `mist_checkpoint_file_paths`** (default configuration): `CheckpointFilePaths::{find_cached(&[pins]), paths_for_role, single_path_for_role}` and `From<Vec<LocalCheckpointFiles>>`, shared by `mist serve`, the CUDA server and the harness. `mist_tokenizer_tests` and `mist_huggingface_cache_lookup_tests` are gone.
+- **Defect fixed (TDD):** a served model never released its device arena, so a second model in one process ran out of memory (`tiny_cuda_clef_is_served_again_after_its_shutdown`). `InferenceEngine::into_backend`, `EngineDriver::shutdown` and `MistServer::serve` now hand the backend back, and `CudaBackend::close` (arena, kernels, primary context) runs in `ServedModel::shut_down` and `mist serve`.
+- **Clef-Flash in one trial:** `+fma` through `.cargo/config.toml` is refused by Heisenberg ("cannot account for rustflags"), so only `[profile.dev.package.{mist_affine_map,mist_decision_clef,mist_vector_operations}] opt-level = 3` and the hoisted global projection remain: the served decision takes 12.2 s (limit 20 s). The joint head moves to the GPU in M5.
+- **Kept for the user's decision:** `mist/tests/serving_qwen3_5_0_8b_reports_its_address_and_exits_cleanly_when_interrupted` is a nextest process test whose time includes loading Qwen3.5-0.8B (about 4 s); the trials binary cannot locate the `mist` binary (`CARGO_BIN_EXE_*` exists only for the package's own tests).
+
+#### Goal 4 progress (2026-11-26, each gated on the remote host and pushed)
+- Done:
+  - `tokenizer.json` read and parsed once (`mist_tokenizer_document::TokenizerDocument`; `ModelTokenizer::new` and `TokenByteTable::new` take it; codecs take the built tokenizer; the trials fixture keeps the document);
+  - Decision-2.0's decision suffix encoded once per codec (`Decision2PromptEncoder`);
+  - attention heads and rotary embedding stated once per model (`DecoderLayout.attention`), rotary frequencies uploaded once, attention shape derived once per round, reference attention parameters computed once;
+  - the log normalizer computed once per token (`NormalizedLogits`);
+  - sequence memory reservations built once and cloned for the queue;
+  - grammar captures returned by the engine with each token (`TokenGeneration.completed_grammar_captures`, `TokenConstraint::captures_after`), so tool calls no longer replay the grammar.
+  - top log probabilities and the top-k sampler rank only the kept tokens (partial selection, same total order); Philox round keys and the sampler's key are derived once; the Clef head's scales and residual gate are derived once when it is read.
+- Judged not duplicates: the vocabulary filter (each token's logits are new data; membership is an O(1) bitset lookup on a set built once).
+- OpenJev chunk rows check finiteness (`QuestionScores::ensure_finite_scores`) without computing a softmax they discard.
+- Round-8 blind naming review, verified and applied:
+  - `mist_tokenizer_json::TokenizerJson { tokenizer_path, value }` ("document" read as input text);
+  - `LogitsWithLogNormalizer` (it holds raw logits);
+  - `ToolCallStream::accept_grammar_captures` (`collect` clashed with `Iterator::collect`);
+  - `ServedTrialFn`, `ModelTrialPlan::empty`, `TokenizerNotExactlyOneFile`, `RuntimeNotBuildable`.
+  - Rejected, as established conventions: `of_*` constructors, NotX-able error names, the `*Regions` suffix, `ensure_*` checks.
+- **A5 done (`82fc578`, gated remotely and pushed):** Kev's adapter is applied while the decoder layout is built. `Qwen3_5Architecture::checked_adapted_decoder_layout(adaptation_of_projection: &dyn Fn(layer index, Qwen3_5LayerTensor) -> ProjectionAdaptation)`. The adapter checkpoint's schema is derived from the adapted layout: `LoraAdapterTensorSchemas { lora_adapter_layout, adapted_decoder_layout }`. `LoraAdapterLayout { rank, scale, dtype }::{new(rank, alpha, dtype), low_rank_adaptation_of_module}` and `KevBackboneLayout { adapted_decoder_layout }::new(architecture, lora_adapter_layout)`. `DecoderLayout::projections()` replaces the consuming `map_projections`. `LoraTarget`, `LoraAdapterError`, `KevLoraLayout`, name matching and the second shape derivation are gone.
+- **B4 done (uncommitted at the time of writing):** fixed prompt text is encoded once per codec, and request text once per request.
+  - `mist_tokenizer::MemoizingTokenizer` (a per-request memo) and `TextPiece::{Encoded, Unencoded}` are shared by all three families.
+  - Kev: `KevPromptFormat { markers, no_option_name, yes_option_name, max_option_count }::new(markers, tokenizer, max)`, `KevOptionName { text, token_ids }::{new, described_text, option_piece}`.
+  - Decision-2.0: `Decision2PromptEncoder.{undescribed_no_option_token_ids, undescribed_yes_option_token_ids}`, `Decision2OptionPayload::{no_option, yes_option, segment_text}`.
+  - Clef: `ClefPromptFormat { prefix_token_ids, schema_fields_heading_token_ids, suffix_token_ids, field: ClefFieldTokenIds }`, `ClefPromptPiece::{Instructions, OptionPayload, State, Structure}`, `ClefRequestOption`, `ClefOptionPiece`.
+  - Each family has `FixedPromptTextNotEncodable`, separate from the request-text `TextNotEncodable`.
+  - OpenJev is unchanged: each question prompt is one whole text.
+- **Round-9 blind naming review (A5 and B4), applied:** `MemoizingTokenizer` ("TextEncoder" read as a neural encoder); one `TextPiece` instead of three per-family enums; "undescribed" instead of "default" (default read as a fallback); `no_option`/`yes_option` in every family; `KevOptionName` (label collides with OpenJev's scored labels); `adapted_decoder_layout` everywhere; `_token_ids` named containers (`ClefFieldTokenIds`, because clippy rejects a shared field postfix); Clef's `head`/`tail` renamed to prefix/suffix (`head` collided with the joint head); `FixedPromptTextNotEncodable`; `low_rank_adaptation_of_module` returns `LowRankAdaptation`; a `'layout` lifetime; tests renamed and the two-behaviour LoRA test split.
+  - **Rejected after checking the code:**
+    - `checked_` plus `Option` (the established overflow convention).
+    - `scale` (the existing `LowRankAdaptation.scale`).
+    - "module" (PEFT's adapter tensor prefix, named by the parameter `adapter_module_name`).
+    - `key`/`option_id` (the published JSON field names of each format).
+    - `request_index` (existing, matches `RequestOrderedLogit` and `option_request_indices`, reviewed in round 7).
+    - `max_option_count` in `KevPromptFormat` (the published API limit the prompt enforces).
+    - "field" in Clef (the authors' term).
+    - `segment_text` vs `json` (Decision-2.0's segment wraps the JSON in option tags).
+- **Found, to fix next:** `CudaBackend::batch_row_capacity` falls back to `usize::MAX` (`unwrap_or`). Also, a readout chunk's row count reports `ReadoutBytesNotDecodable`, and a readout count overflow silently skips the gather.
+- **A4 analysis:** the CUDA forward pass derives the delta-net shape and the query scale per layer per round. The memory layout takes the widest of per-layer heads. Fixing this properly means stating delta-rule heads once per model in `DecoderLayout`, which needs an explicit two-family representation (attention-only vs. hybrid), not an `Option`.
+- **Also done (local commits, pending the gate):**
+  - The CUDA step limits are converted to `usize` once at load; this removes the `usize::MAX` fallback. Readouts and capacity plans that are empty or oversized now get their own errors.
+  - The attention score scale is computed once in `CudaAttentionRegions`.
+  - Each token's display text lives in `TokenBytes::{Text { bytes, lossy_text }, Control { content }}`, computed once per vocabulary.
+  - B2: `CompletedGeneration.validated_output: ValidatedOutput::{JsonSchema { text_pieces }, Unvalidated}`, so JSON-schema output is decoded once.
+  - Judged unavoidable: the incremental decoder's second UTF-8 pass over a token's pending bytes. Safe Rust builds a `&str` only through validation, and `unsafe` is confined to the FFI crates.
+- **Second duplicate-computation audit (engine, gateways, HTTP, memory, scheduler), each finding verified in the code:**
+  - **Fixed:**
+    - (1) Stop-ness is decided once per token: `TokenGeneration::{Output { generated_token, completed_grammar_captures }, Stop { generated_token }}`. The gateway stream no longer keeps its own copy of the stop set.
+    - (2) Completion log probabilities count each text piece's characters once (an offset scan that never counts the last piece). Tokens without log probabilities contribute nothing.
+    - (3) `PrefixCache::retain_kv_page` inserts pages already retained by their inserter, so `attach_snapshot` no longer needs its unretained-node branch.
+    - (6) Chat output markers are resolved once at startup (`ChatOutputMarkerTokenIds::new`); the per-request `ChatOutputMarkerNotInVocabulary` is gone.
+    - (9) The engine converts the KV page size to `usize` once and hands it to `StepScheduler::new(step_token_budget, tokens_per_kv_page)` and `AdmissionController::new(.., tokens_per_kv_page)`. `KvMemory::new` is infallible, and `KvMemoryError` is gone.
+    - (10) `CapacityBudget` (remaining bytes, full-context pages) is computed once, and `CapacityPlan::planned` builds each plan from it.
+    - Also: a backend step whose outputs do not match its scheduled sequences one to one is rejected (`BackendOutputCountMismatch`). Before, `zip` silently dropped the sequences without an output.
+  - **Open:**
+    - (4) The engine step partitions scheduled and idle sequences three times and re-sorts by arrival. A single pass needs an `Option` per sequence to pair backend outputs, or a re-derived order.
+    - (5) Small arithmetic repeats in the scheduler and engine.
+    - (8) The decision fork is decided at submit, at admission and every step.
+    - (7) Prompt ids are range-checked by the gateway (typed HTTP errors) and again by the engine. These are equivalent only through the CUDA server's wiring.
+    - Also: the CUDA backend re-checks token ids against the embedding in every step (B6).
+- **A3 done (2026-11-26, night):**
+  - `b2f81e9` (gated, pushed): `ReservedCudaBackend::reserve(kernels, &DecoderLayout, memory_budget_bytes, max_context_tokens)` allocates the device budget and lays out the fixed part once at its base; `CudaBackend::load(reserved, weights, plan)` attaches the caches (`CudaMemoryLayout::{fixed, with_caches}`). Test `memory_budget_larger_than_the_device_is_not_allocated` (my mistake: the stage-2 rename had left `ArenaNotAllocated` untested; caught by the remote coverage gate).
+  - `b724916` (gating): `BackendProfile { tokens_per_kv_page, step_token_budget, state_slot_count, memory_footprint: BackendMemoryFootprint { fixed_bytes, graph_pool_bytes, bytes_per_kv_page, bytes_per_state_slot } }`. The CUDA fixed layout computes each layer's cache units once (`ArenaUnit`; `CudaMemoryLayout<TCacheArray>` is `<ArenaUnit>` before the caches and `<ArenaArray>` after) and sums `kv_page_byte_count`/`state_slot_byte_count`; the capacity plan reads the profile (no `ModelMemoryFootprint` in production, `CapacityPlanError::ModelMemoryFootprint` gone, `FixedCostsExceedBudget { fixed_bytes, graph_pool_bytes }`); `checked_cache_bytes` and its two untested errors are gone (the plan's cache bytes are the layout's by construction; `MemoryPastReservation` still guards the arena). `KvPageWithoutBytes` (test: a decoder without attention layers). The delta-net widths are computed once per layer for both its weights and its state units. Exported plans unchanged (Qwen3.5-0.8B: 256 slots, 29,140 pages).
+  - **Found, open:** the CUDA layout stores KV as BF16 and recurrent state as F32 by `size_of`, not from the architecture's declared `runtime_cache_dtypes`; the architecture formula (`checked_kv_cache_bytes_per_token`, `checked_bytes_per_state_slot`, `ModelMemoryFootprint`) is now only the independent oracle of `cache_fragments_hold_the_architecture_bytes_per_kv_page_and_state_slot` and the planning fixture. Proper fix: `DecoderLayout` carries the declared cache dtypes and the layout rejects ones its kernels do not support.
+  - **Found, open:** under `make coverage.cuda` on this desktop (Ryzen 9 9900X) the Clef-Flash served decision exceeds the 20 s trial limit, reproducibly (no swapping, one busy core); uninstrumented here it takes 11.7 s, instrumented on the gate host (Ryzen 5 8500G) 12.3–13.0 s. The host f64 joint head (an `fma` libcall per multiply-add, since `+fma` rustflags are refused by Heisenberg) dominates; the root fix is the M5 GPU joint head.
+- **Done after A3 (each gated remotely and pushed):**
+  - `fec99b8` A4: `DecoderLayout { embedding, attention, layers: DecoderLayersLayout::{FullAttention(Vec<DecoderLayerLayout<FullAttentionLayout>>), Hybrid(HybridLayersLayout { delta_net: DeltaNetLayout { heads, convolution_kernel_size, l2_norm_epsilon, .. }, layers: Vec<DecoderLayerLayout<HybridTokenMixerLayout>> })}, .. }`; `TokenMixerLayout` is the trait listing a mixer's projections. The CUDA side mirrors it (`CudaLayersRegions`, `CudaHybridLayersRegions { delta_net: Box<CudaDeltaNetRegions { layout, query_scale, workspace }>, layers }`): delta-net widths and cache units are computed once per model, the delta-net shape once per round, the hidden element count once per round; the reference derives `ReferenceDeltaRuleHeads` once.
+  - `916887a`: `AttentionLayout.kv_cache_dtype`, `DeltaNetLayout.{convolution_state_dtype, delta_rule_state_dtype}` come from the architecture's declared runtime cache dtypes; the CUDA layout rejects one its kernels do not store (`KvCacheDtypeUnsupported { declared_dtype, stored_dtype }` and the two state variants).
+  - `3b9ad62` (A2, the goal-4 half): each checkpoint's shard headers are validated once; `CudaModelWeights { decoder_layout, checkpoints: Vec<ValidatedSafetensorsCheckpoint> }::of_architecture(architecture, checkpoint)`; the server hands the same validated backbone to `ClefDecisionCodec::read` / `ClefOutputEmbeddings::read` and to the backend.
+  - `5774404` (gating): blind-review renames `UnplacedArenaArray`, layout `bytes_per_kv_page`/`bytes_per_state_slot`, `weights_and_workspace_bytes`, `LaidOutMemoryExceedsReservation`, `DecoderWithoutFullAttentionLayers`, `CudaMemoryLayout::of_fixed_part`, `ValidationOutcome::{JsonSchemaValidated, NotValidated}`, `StepParticipation`, `DecodeTokenAllocation`. Rejected after checking the code: `TokenGeneration::Output` (it also covers the last token at the length limit, so "Continue" would be wrong), `PrefixCache::retain_kv_page` (pairs with `retain`/`release`), `IncludedTokenLogProbabilities` (echoes `GeneratedTokenLogProbabilities::Included`), `ReferenceDeltaRuleHeads` and `CudaDeltaNetRegions` (mirror `ReferenceAttentionHeads` and `CudaAttentionRegions`).
+  - `04de265`: served trials run against the real `mist serve` process (`MistServeProcess`, started untimed before the trials, `interrupt_and_wait` after them; `make test.models.cuda` and `make coverage.cuda` pass `--mist-binary`, and the child's profile counts toward CUDA coverage); the process test that timed Qwen's load is gone (goal 6). `mist serve` installs its interrupt handler before announcing (`InterruptHandlerNotInstalled`), so an interrupt right after the announcement shuts it down gracefully (found while restructuring; no deterministic reproduction exists for that race). Second-round renames: `NotRequested` in both validation enums, layout `weights_and_workspace_bytes`, `of_weights_and_workspace`, `place_caches`, `placed_array`, `kernel_dtype`.
+  - `b179a81` (gating): third-round renames (`MistServeProcess::interrupt_and_wait`, `UnexpectedServingAnnouncement`, `ServingInterruptNotSent`, `ServingInterruptCommandFailed { kill_status }`, `ServingProcessExitNotAwaited`, `ServingProcessStdoutNotPiped`, `InterruptHandlerNotInstalled`, `DecodePassTokens::{Decoding, DeferredToPrefillPass}`, `kernel_cache_element_byte_count`). Kept: `unplaced_array` on the cursor (it records overflow there), `ValidationOutcome`.
+  - `d7c700f` (A2, user: "if something is ENTIRELY unused do not upload it to GPU"): `CudaLogitReadout::{Served, NotServed}` chosen by the server (generation serves logits, every decision server does not); `CudaLogitsRegions::{Served { lm_head, logits }, NotServed}` lays out neither an untied LM head nor the logits workspace when logits are not served; `LogitReadoutNotServed { readout_count }`.
+  - `e067745` (gating; user: "the rules are clear enough"): every token id is validated once, at engine submission, against the vocabulary (`PromptTokenIdOutsideEmbedding`, new `PromptTokenIdUnassigned`); the generation gateway no longer checks and reports the engine's rejection under its existing HTTP kinds (`prompt_token_id_outside_token_byte_table`, `prompt_token_id_unassigned`); the CUDA backend no longer re-checks each step's ids (an engine bug now fails the step through the embedding gather's trap, test `token_id_outside_the_embedding_fails_the_embedding_gather`).
+- **Was open, all closed since (see "Status of every item earlier lists left open"):** A2's memory half (Clef-Flash's unused untied `lm_head`, about 2 GB, is uploaded; dropping it raises Clef-Flash's exported capacity); B6 (per-step token id re-check in the CUDA backend; needs an engine-minted typed id); the gateway and the engine both range-check prompt ids (audit 7); `mist serve` process test load time; the Clef-Flash trial under local CUDA coverage on this desktop; the four spec edits.
+- **Decisions that were open (2026-11-26, late), all since decided and implemented:**
+  - A4: state the delta-rule heads once per model. Recommended: a decoder layout typed by family. An enum would leave "delta-net layers without delta-rule parameters" representable.
+  - A2/A3: count device-resident weights in capacity. This lets the CUDA layout be computed once and Clef-Flash's unused `lm_head` stay off the GPU, but it changes the exported numbers.
+  - B6: the CUDA backend re-checks token ids in every step. Removing that check needs an engine-minted typed id, because otherwise an invalid id traps the device.
+  - Engine step (audit items 4, 5 and 8): a single pass that avoids re-partitioning needs either an `Option` per scheduled sequence to pair outputs, or a re-derived order.
+  - `mist serve` process test load time; the four spec edits.
+- Questions for the user (asked at the end of the session):
+  1. `mist serve` process test loads Qwen inside its nextest time. Options: keep it; move `mist serve`'s success path into a trial with an injectable announcer and shutdown (its load then belongs to the fixture); or let the Makefile pass the built `mist` binary to the trials harness.
+  2. Capacity accounting by device-resident weights (measured by the backend layout) instead of checkpoint weights: needed to stop uploading Clef-Flash's unused 2 GB `lm_head` and to lay out CUDA memory once. It changes the exported capacity numbers.
+  3. Decoding JSON-schema output once: either `generate` always decodes (the native API would decode output it does not return) or `CompletedGeneration` carries an explicit decoded/undecoded output enum.
+  4. Rebooting 192.168.2.70 into the staged NixOS generation (driver 620.73.04 and Rust 1.100 as the system toolchain; the generation is installed as the boot default).
+- Remaining at the time (all closed since; see "Status of every item earlier lists left open"):
+  - A2: Clef-Flash's untied `lm_head` is still uploaded to the GPU although no logits are read, and its backbone headers are validated by the codec and again by the backend. Not uploading it needs the capacity plan to count device-resident weights (reported by the backend profile) instead of checkpoint weights.
+  - ~~A3: the CUDA memory layout is computed four times during startup~~ (done: `b2f81e9`, `b724916`).
+  - A4: delta-rule heads remain per layer, so the delta-net shape is derived per layer per round.
+  - A5: Kev's adapter targets are still derived from schema shapes and matched to projections by tensor name.
+  - B2: JSON-schema output is decoded for validation and again by the OpenAI layer.
+  - B3: `ModelTokenizer::encode` normalizes twice and decodes to check coverage.
+  - B4: Clef, Kev and OpenJev still encode constant prompt text per question.
+  - B5: top log probabilities use a full sort instead of a partial selection.
+  - B6–B8: page tables are uploaded per step, there are per-round CUDA constants, and some small repeats remain.
+
+#### Status of the open items (2026-11-26, late night)
+- **Harness orphan fixed (`7d3bb2b`).** A served trial over its time limit returned early through `?` and never interrupted the child `mist serve`, which kept about 29 GB of the GPU and made later CUDA tests fail with `ArenaNotAllocated` (I first misattributed this to another process). `served_trial_failures` now always calls `interrupt_and_wait`; when both the trials and the interrupt fail, `ServedTrialsAndInterruptFailed { trials_error, interrupt_error }` keeps both. Verified on a real over-time run: the GPU returned to 2,144 MiB afterwards. There is no fast deterministic reproduction: the trigger is a trial over 20 s, and the runtime-build failure cannot be provoked.
+- **Clef-Flash under local CUDA coverage: measured, not fixable on the host without M5.**
+  - The served decision passes on the gate host under coverage (15.9 s with the 20 s limit) and uninstrumented everywhere. On this desktop it runs past 20 s under coverage.
+  - Cause, measured with a scratch binary (one 4096→1024 projection of 250 rows, the head's memory projection). It is one of about 4.2 G f64 multiply-adds per decision.
+    - Uninstrumented: 1.72 s with one thread, 0.13 s with 24.
+    - Under coverage instrumentation: 3.94 s with one thread, 10.9 s with 24.
+  - The coverage counter in the inner loop makes each multiply-add increment one shared global, so the threads contend and parallelism makes it slower. `mul_add` is also a libm call, because Heisenberg refuses `+fma` rustflags.
+  - The parallel projections were therefore dropped, not committed.
+  - No safe host GEMM is available. `matrixmultiply` 0.3.11 (bluss, MIT/Apache, 177M downloads, released 2026-07-14) exposes only `unsafe fn dgemm`, and `unsafe` is confined to the FFI crates.
+  - Root fix: the GPU joint head (M5). The backbone's hidden states are already on the device.
+- **Spec edits:** the four texts in "History: zero heuristics", step 1, were denied by the permission classifier. The user has to apply them or allow edits to `.claude/rules/`.
+- **Round-5 naming verdict applied (`79615c0`):** `mist_decision_engine_tests` became `mist_tiny_decision_engine`.
+- **Goal 4, engine (`7121382`):** the decision fork (audit item 8) is decided once, at submission: `PlannedDecisionFork::{Forked { fork_kv_page_count }, Unforked }` travels in `PendingSequence::Decision`, gives the worst case its fork pages, and at admission `DecisionFork::carved_out_of(reserved_kv_pages, planned_fork)` takes the pages; `AdmittedDecision::forks` is gone. Each engine step is planned in one pass (audit item 4): scheduled sequences are collected while planning, and `StepParticipation` is no longer generic.
+- **B3 judged:** mist normalizes a text once; the second normalization is inside `tokenizers`' `Tokenizer::encode`, whose `do_pre_tokenize`/`do_tokenize` are private (tokenizers 0.23.2, `src/tokenizer/mod.rs:762-805`). Avoiding it would mean reproducing the library's private pipeline. The decode is the inverse, used for the round-trip check.
+- **Round-10 blind naming review, verified and applied (`2e02973`):** `PlannedDecisionFork::of_request`, `DecisionFork::carved_out_of(reserved_kv_pages, planned_fork)` (the preposition pointed at the wrong argument), `StepParticipation::NotScheduled` (a sequence left out by a full token budget is not idle), `TrialsErroredAndInterruptFailed` ("TrialsFailed" collided with `FailedTrial`), `ModelTrialPlan::run_trials_against`, crate `mist_tiny_decision_engine_fixture` (nothing marked it as test support). A second blind round confirmed these at 3–4. Kept after it: `of_request` (the `of_*` constructor convention), and "tiny" in the crate name (the project prefix for tiny synthetic-model fixtures, matching `TinyDecisionEngine`).
+
+#### Third duplicate-computation audit (2026-11-27), each finding verified in the code
+- **Fixed:**
+  - `30a40ed`: the top-k/top-p maximum taken from its ranking (±0.0 ties give identical weights); the resumable prefix built once (no clone per snapshot node); LM head rows and dtype resolved by the layout (`CudaLmHeadRows`), readout row widths once at load (`CudaReadoutWidths`); Clef output-embedding rows decoded once per decision (entry memo); OpenJev question prompts (`OpenJevQuestionPrompt`) built once per decision and carried across rounds.
+  - `4728a45`/`ca3c3cd`: each state slot's fragments resolved once at load (`CudaStateSlotRegions`), a sequence's slot once at planning, the slot byte count from the layout; kernels launched by their fixed position in the kernel list (`CudaKernel::position`, agreement test) instead of a search. My first attempt (a named-field table loaded with `?`) left per-kernel early returns uncovered; gate 18 caught it.
+  - `d0c92d8`: pages per sequence stated once in `BackendProfile.max_kv_pages_per_sequence` (the CUDA backend sizes its page tables with it, the capacity plan reads it); `step_capacity` no longer discards a `TryFromIntError` through `.ok()` (`MaxKvPagesPerSequenceExceedsU32`, `MaxContextWithoutKvPages`).
+  - `4424b47`: generated tool calls resolve their tool once, from the capture (`GeneratedToolCall { tool, arguments }::validated`; the unreachable `ToolCallOfUndeclaredTool` is gone); chat markers resolved once per vocabulary (`ChatMarkerTokenIds` of `ChatMarkerTokenId::{InVocabulary, NotInVocabulary}`), chat output markers derived from it at startup, a prompt using a missing marker still rejected per request (`MarkerNotInVocabulary { marker }`, new unit test).
+  - `cae57d0`: the JSON-object output format compiled once by `GenerationGateway::new` (validator and grammar), copied per request (`TokenConstraint::independent_copy`, llguidance `Matcher::deep_clone`).
+- **#9 decided by the user (2026-11-27): "do reorganize them to be optimal, yes". Design (in progress):**
+  - **Soundness constraint:** the kernel API is safe Rust over unsafe launches. A launch may skip checks only when its arguments provably passed validation, and an identity check per launch would itself be a repeated inference.
+  - **Launch schedule.** The CUDA forward pass becomes a launch schedule, built and validated once at load:
+    - `mist_cuda_kernels::launch_schedule::LaunchSchedule`, built by `LaunchScheduleBuilder::new(capacity)` with one validated push per launch;
+    - per round, `kernels.run_schedule(&schedule, RoundCounts)` checks the round's counts against the capacity once, then launches every entry with no checks.
+    - Validation at capacity covers every smaller round, because each buffer requirement and grid size grows with the counts.
+  - **Kernel argument structs:**
+    - they own their regions (`CudaDeviceRegion` is Copy; no `'allocations` lifetime), so the schedule can store them;
+    - their round-varying counts are generic, `TCount = NonZeroU32`; scheduled entries use `RoundCount::{TokenMultiple(n), Sequences, PageTableEntries, ReadoutRows}`, resolved against `RoundCounts`.
+  - **Validation split:** each kernel splits into `validate_*` (the existing checks) and a private `launch_*`. The public checked API (`kernels.attend_heads(args)` …) stays for kernel tests and tools.
+  - **Backend:**
+    - `CudaForwardPass` turns into the schedule builder, run once at load and stored in `CudaBackend`;
+    - per round the backend uploads metadata, then runs the schedule;
+    - logits stay per chunk, checking only the chunk's rows against the capacity validated at load.
+  - **Single source:** the schedule is derived once from the layout (immutable copies of region descriptors), as the single-source rule allows ("derive it").
+  - **Also to fix on the way:** `RoundBatch::new` uses a tuple `zip` and discards a `TryFromIntError` with `.ok()`.
+- **#9 implemented (`ea223a1`, gate 22 running).** As designed, with these refinements:
+  - **Validation homes:**
+    - each argument type validates itself (`AttendHeads::validate`, `LinearRows::validate_{linear_rows,logit_rows,f32_weight_logit_rows}`, `GatherEmbeddingRows::validate_gather_{,f32_}embedding_rows`);
+    - `ElementPair` is shared by the element-wise kernels;
+    - `BufferRequirement::ensure_held`;
+    - the launch limits and kernel descriptors live in `crate::constants`, as Heisenberg H0xx PublicAssociatedConstant requires.
+  - **Validated once at push time:** `LaunchScheduleBuilder::push` validates a launch at the capacity, and `finish` seals the schedule. `CudaForwardPass::new` followed by `into_launch_schedule` builds it.
+  - **Backend:**
+    - `CudaLaunchPlan { forward, readout_gather, logit_chunks }` is built at load;
+    - per round: metadata upload, `forward.run`, the readout gather run, then `LogitChunks::launch_chunk` per chunk.
+  - **Verification:**
+    - all 609 CUDA tests and all 5 served-model trials pass unchanged;
+    - eight new tests cover the guards: a launch invalid at capacity, the five counts above capacity, and the two logit-chunk bounds.
+  - **Rule fix on the way:** `RoundBatch::new` used tuple `zip` and discarded a `TryFromIntError` with `.ok()`; it now reports `RoundSequenceCountExceedsU32`.
+- **`ea223a1` gated (gate 22: EXIT 0, 3× "No errors found") and pushed.**
+- **Round-12 blind naming review, verified and applied (`eb3266f`, gate 23 running):**
+  - "schedule" collided with request scheduling: `LaunchSequence::replay`, `LaunchSequenceBuilder`, `KernelLaunch`, `CudaLaunchSequences` (field `CudaBackend.launch_sequences`), `CudaForwardPass::{into_launch_sequence, push_launch, push_launches}` with `round_capacity`;
+  - `CountExpression::resolve` / `CountValues::ensure_within`, `RoundCount::TokensTimes`, `ChunkedLogitProjection::launch_chunk(kernels, first_input_row, row_count)` and `CudaLogitProjection`, `LogitWeightDtype`, `BinaryElementwiseBuffers { first_input, second_input, .. }`, `BufferRequirement::ensure_satisfied`;
+  - errors `…PastStepCapacity`, `KernelLaunchInvalidAtStepCapacity`, `LogitChunkRowsPastChunkCapacity`; descriptor constants `*_KERNEL`;
+  - rule fix on the way: the logit chunks are walked by a fold over their first input rows instead of a zipped tuple.
+  - Kept: "capacity" in the builder (matches `CudaStepCapacity`), "Past" (the project's limit-check form), `LaidOut`/`NotLaidOut` (mirror `CudaLogitRegions`), `CountExpression::Counts` (matches `RoundCounts`/`ReadoutCounts`).
+- **`eb3266f` gated (gate 23 clean) and pushed.**
+- **Round-13 blind review, verified and applied (`99beb21`, gate 24 running):**
+  - Defect, fixed with a failing test first: a readout gather's tokens past the step capacity were reported as `RoundTokensPastStepCapacity`; now `ReadoutTokensPastStepCapacity`.
+  - "sequence" collided with request sequences (`RoundCount::Sequences`): `KernelLaunchList::launch_all` (also avoids CUDA-graph "replay"), `KernelLaunchListBuilder`, `CudaKernelLaunches` (field `kernel_launches`), `CudaForwardPassBuilder::{into_launch_list, push_launch, push_forward_pass, push_layer, push_layers, push_delta_rule}`.
+  - The singular/plural pairs read as element/collection: `RoundCountExpression`, `ReadoutCountExpression`, `CountExpression::Values`, `TokensMultipliedBy`; one name `step_capacity`.
+  - `BinaryElementwiseArguments` (it holds a count), `chunk_logits()` (one chunk's rows), `LogitInputColumnCountExceedsUsize`, `CudaLogitProjection::{Enabled, Disabled}` (mirrors `CudaLogitReadout`).
+  - Rejected: "Past" → "Exceed" (the project's limit-check form: `…PastGridLimit`, `MemoryPastReservation`; "Exceeds" is kept for type-range overflow), renaming the kernel-family descriptor constants (named after kernels that passed round 10).
+- **Round-14 blind review, verified and applied (`7c5759a`):** `PerRoundCounts`/`PerRoundCountExpression` (`RoundCounts` sat next to `StepPlan::round_count()`, the number of rounds); capacity variants and tests use "Exceed" (`RoundTokensExceedStepCapacity`, `…_exceeding_the_step_capacity_…`): my round-13 rejection was wrong, the workspace already uses "Exceed" for domain limits (`FixedCostsExceedBudget`, `StateSlotsExceedRemainingBudget`, `WorstCaseExceedsMaxKvPagesPerSequence`) and "PastStepCapacity" reads as "the previous step's capacity"; `CudaStepLaunches` (field `step_launches`), `ChunkedLogitProjection::logit_chunk`, the circular `push_forward_pass` inlined into `into_launch_list`. Kept: `into_launch_list` (the builder has no public push), `CudaLogitProjection::{Enabled, Disabled}` (a load-time choice mirroring `CudaLogitReadout`), `step_capacity` as `CudaStepCapacity` in the backend and `PerRoundCounts` in the kernel lists (one value at two layers).
+- **Gate 24 (`99beb21`) was cut by a reboot of the gate host** at 09:36, an orderly shutdown requested by another session finishing a `/home` disk migration (`/root/disk-migration/finalize.sh home`); the workspace and the Hugging Face cache (`~/hf_home` → `/var/cache/mcharytoniuk/hf_home`) are intact. Gate 25 runs on `7c5759a`.
+- **Round-15 blind review:** only two renames called necessary. Applied (`13025ca`): the readout gather's source count is `final_hidden_rows` (`ReadoutCountExpression::FinalHiddenRows`, `ReadoutFinalHiddenRowsExceedStepCapacity`), since "readout tokens" and "readout rows" read as one quantity. Rejected after checking the code: renaming `StepLimits`/`CudaStepCapacity` (`StepLimits` is the host-side set of limits every step is validated against, capacity plus cache sizes the forward builder needs for state and KV slots; `CudaStepCapacity` is the capacity alone in device u32 form; both derived once at load and immutable).
+- **`7c5759a` gated (gate 25 clean) and pushed.** Round 16 confirmed the readout names; its conditional finding held (the readout gather runs every round, so "PerRound" vs "Readout" split along two axes): `ForwardPassCounts`, `ForwardPassCountExpression`, `ForwardPass{Tokens,Sequences,PageTableEntries}ExceedStepCapacity` (`271e511`, gate 26 running; round 17 confirming the whole set).
+- **Round-17 blind review (fresh, broader), verified:** applied (`ec0d530`) trait `Counts` with `type Counts` (one term with the `*Counts` structs), `ReadoutGather*` and field `forward_pass` (count types named after the list they serve), `LogitProjectionWeightDtype`, `logit_chunk_region()`; and, flagged twice (rounds 15, 17) and confirmed in the code, `StepLimits` split by responsibility into `HostStepCapacity` (the step capacity in host indices) and `CudaCacheCounts { state_slots, kv_pages, key_value_slots }`, tokens per KV page one constant (`crate::constants::TOKENS_PER_KV_PAGE`), the vocabulary rows read from the embedding layout (single source); a token's page table index that does not fit usize is `PageTableIndexExceedsUsize` (a `.ok()` had folded it into `KvPageTableTooShort`). Rejected: `CudaLogitProjection::{Enabled, Disabled}` (the server's per-family choice, mirroring `CudaLogitReadout`), `LinearRows` (its rows are activation rows; round 10), `KernelLaunchInvalidAtStepCapacity` (validation also fails on grid and block limits), `sequences` vs "batch rows" (it counts sequences; the capacity is `batch_row_capacity`).
+- **Discarded errors found while editing, fixed with failing tests first (`318f638`):** `CudaDeviceRegion::sub_region` folded an offset not fitting u64 and a range past the device address space into `SubRegionOutsideRegion` (now `SubRegionOffsetExceedsU64`, `SubRegionPastDeviceAddressSpace`); `RegionCopy::remainder_after` turned a sub-region failure into "no remainder", which would silently end a state copy early (now `pairing` returns `Result`, `RegionCopyRemainderNotCarved`, backend `StateCopyNotPaired`); the driver's `device_address` duplicated `sub_region`'s arithmetic (now `copy_{from,to}_device` use `sub_region`, `Copy{From,To}DeviceRangeOutsideRegion(CudaDeviceRegionError)`). Remaining `.ok()` uses are `checked_*` Option conventions, array conversions whose error is the input value, and senders to receivers a client dropped (judged in the whole-project audit).
+- **Gate 26 (`271e511`) was cut by a second reboot of the gate host (09:51, recorded as a crash) while the other session ran `/root/disk-migration/finalize.sh var`.** The Hugging Face cache (under `/var/cache`) survived intact (25 GB, six repositories). Gate 27 runs on `ec0d530`.
+- **One unexplained local CUDA test-run failure** (before `ec0d530` was committed; nextest kept no record); six later full runs passed. The desktop GPU is shared with the compositor and Discord while some tests reserve the 28 GiB budget; not confirmed as the cause.
+- **Previously open (#9):** every kernel launch re-checks constant shapes (12 checks in 5 kernels) and constant buffers (weights, KV slots, states) against constant dimensions. Validating once requires typed, validated kernel geometries produced by the memory layout (kernel argument types in a pure crate shared by the layout and the kernels), touching all 17 kernel APIs, 16 launch sites and 21 kernel test files; copying regions into prepared launches would duplicate the layout's data.
+
+#### Clef joint head on the GPU (user decision 2026-11-27: "GPU joint head now")
+- **Why now:** gating is local-only (the user is changing 192.168.2.70). On this desktop, `make coverage.cuda` fails only because the Clef-Flash served trial runs past 20 s under instrumentation. That is the host f64 joint head: 4.2 G sequential fused multiply-adds per decision.
+- **Where the cost is (measured from the code):** every multiply-add over all prompt tokens is a layer norm or an affine map of a token's final hidden state:
+  - `hidden_norm` (LN, 4096) then `memory_projection` (4096→1024);
+  - per evidence-routing layer (2), `memory_norm` (LN) then the key and value rows of `in_proj` (1024→1024 each);
+  - per field-decoder layer (4), the cross-attention key and value rows of `in_proj` over the raw memory.
+  - Everything else is per field or option (a few vectors).
+- **Design: a model-declared readout program executed by the backend.**
+  - New production crate `mist_readout_program`:
+    - `ReadoutProgram { input_width, steps, outputs }::new` validates that each step reads an earlier plane, that widths agree, and that outputs exist (`ReadoutProgramError`);
+    - `ReadoutStep::{LayerNorm(ReadoutLayerNorm { input, weight, bias, epsilon }), Affine(ReadoutAffine { input, weight, bias: ReadoutBias::{Rows, Zero} })}`;
+    - `ReadoutTensorRows { tensor_name, first_row, row_count }` (a row range of a checkpoint tensor, so the key and value rows of a packed `in_proj` can be referenced);
+    - plane 0 is the final hidden state, step i writes plane i + 1, and a readout vector is the concatenation of the output planes.
+  - The f64 executor is a production crate shared by the reference backend. It uses the same `LayerNorm` and `AffineMap`, so reference results stay bit-identical to today's host head.
+  - CUDA executes the program with kernels on the gathered readout rows, chunk by chunk:
+    - `layer_norm_rows` (BF16 or F32 in, F32 out) and `affine_rows` (F32 in, BF16 weight rows, F32 bias, F32 out), each verified against f64 within derived rounding bounds;
+    - program weights and plane workspace laid out at load and counted in the backend profile, so the capacity plan includes them.
+  - Clef:
+    - `ClefHeadLayout::readout_program()` declares the program;
+    - the head checkpoint is validated once and shared;
+    - `ClefJointHead` reads only the tensors and rows the host still needs (the query rows of `in_proj` via `read_spans`), and consumes the program's planes: the normalized hidden states plus key/value planes per layer.
+  - The Backend trait does not change: the program is a load-time property of a backend, like `CudaLogitReadout`.
+- **Refined (after commit B, `69a3862`, kernels done):**
+  - **Crates:**
+    - `mist_readout_program` (production) holds the IR, private fields, `new` validation and `plane_widths()`.
+    - `mist_readout_program_reference` (test crate) holds `ReferenceReadoutProgram::{read(program, &ValidatedSafetensorsCheckpoint), execute(hidden_state)}`, built from `LayerNorm` and `AffineMap` sliced exactly as the head does today.
+    - The reference backend gets `ReferenceHiddenStateReadout::{FinalHiddenStates, Program}`.
+  - **Clef:**
+    - `ClefHeadLayout::readout_program()`.
+    - `ClefJointHead::read(&ValidatedSafetensorsCheckpoint, layout)` reads the host tensors only: the query rows of the routing and cross-attention `in_proj` via `read_spans`.
+    - `MultiHeadAttention` attends to supplied keys and values. Decoder self-attention keeps its own key and value projections.
+    - `question_logits` takes the per-token readout vectors (normalized hidden state, then key and value per routing layer, then per decoder layer).
+  - **CUDA:**
+    - The layout adds the program's weight uploads (BF16 rows; F32 norm weights and biases) and a plane workspace for one chunk of `batch_row_capacity` rows.
+    - Per chunk: copy the chunk's readout rows into the fixed plane-0 workspace (`copy_within_device`), run one `KernelLaunchList` validated at the chunk capacity, then download the output planes.
+    - An affine step reading plane 0 (BF16) is rejected at layout (`ReadoutAffineOfFinalHiddenStateUnsupported`).
+  - **Wiring:** the head checkpoint is validated once by the server or fixture, then shared by the codec (host tensors) and the backend (program tensors).
+- **Commits:**
+  - A: IR, f64 executor, reference backend and Clef refactor, with the CUDA backend running the f64 executor on downloaded rows in the interim. Results are bit-identical.
+  - B: the two CUDA kernels with bound tests.
+  - C: the CUDA program layout and execution, replacing the interim path, plus capacity accounting.
+  - Push A–C together after the local gate passes, including `coverage.cuda`.
+
+- **Implemented (local commits, not yet pushed):**
+  - `69a3862` kernels: `layer_norm_rows`, `f32_layer_norm_rows` and `affine_rows`, with bound tests.
+  - `812e0f7` adds `mist_readout_program`, the reference executor, Clef on the program, the CUDA layout and per-chunk execution, and the server wiring. Notes:
+    - The IR widths are `NonZeroU32` and `first_row` is `u32`, since the kernels count in u32; the host converts once.
+    - Each chunk's readout rows are copied into the fixed plane-0 workspace, then one launch list validated at the chunk capacity runs.
+    - An affine over the BF16 final hidden states is rejected when the backend builds its launches (`ReadoutAffineOfFinalHiddenStateUnsupported`, tested); the layout only checks the program's input width.
+    - The tiny Clef head fixture is now BF16, like the published Clef-Flash head. The device path uploads BF16 affine weights, and any other dtype is the typed `WeightNotExactInBf16`.
+    - The head checkpoint is validated once; `ClefJointHead::read`/`ClefDecisionCodec::read` take the program, which is computed once.
+  - All 627 CUDA and 543 default tests pass, and clippy and Heisenberg are clean.
+  - A slip I fixed: adding workspace members had re-resolved and upgraded unvetted third-party crates in `Cargo.lock`. I restored the committed lock and added only the new crates offline.
+- **Outcome (2026-11-27, 11:5x): gated locally and pushed (`ec0d530..3fa6dc1`).**
+  - Gate 30 on this desktop: `make fmt.check clippy clippy.cuda heisenberg.check test.models test.models.cuda test test.cuda coverage coverage.cuda`, EXIT 0, 3× "No errors found"; 543 default and 627 CUDA tests.
+  - Clef-Flash served decision: 2.41 s uninstrumented (was 12.2 s), 3.55 s under CUDA coverage (was over the 20 s limit). The earlier gate-29 timeouts of the checkpoint trial were I/O contention from a 116 GB `mc` copy; with the copy finished it takes 1.65–2.74 s.
+  - Round-19 renames (`1bf896c`) and round-20 renames (`3fa6dc1`): `CudaReadoutStepRegions.output_disposition`, `ClefReadoutPlanes.{evidence_routing_layer_keys_and_values, field_decoder_layer_keys_and_values}`. Round 20 found no necessary renames; kept: `FinalHiddenStates` (the program's input plane, named like the backend's readout), `MultiHeadAttention::attend(query_inputs, keys, values)`.
+- **Status of every item earlier lists left open (checked in the code, 2026-11-27 midday):**
+  - Closed: A2 memory half (`d7c700f`, `3b9ad62`); A3 (`b2f81e9`, `b724916`); A4 (`fec99b8`); A5 (`82fc578`); B2 (`ValidatedOutput`); B3 (judged: the second normalization is inside tokenizers' private pipeline); B4; B5 (partial selection); B6 token ids and audit 7 (`e067745`); audit items 4 and 8 (`7121382`); audit 5 `is_decoding` and `generated` (now `SequenceTokenCounts { prompt, known, cached }`); per-round CUDA constants (`30a40ed`, `4728a45`, `ea223a1`); the `mist serve` process test load time (`04de265`); Clef-Flash under local CUDA coverage (`3fa6dc1`, gate 30).
+  - Fixed now (gate 31): a decision row's readout offsets were turned into suffix offsets with `saturating_sub` and back into row offsets every step; an offset inside the shareable region was silently clamped to the first suffix token (reproduced by `shared_prefix_ends_before_the_first_token_a_row_reads_out`). One `DecisionRowReadout { FinalHiddenStates { row_token_offsets }, LastTokenLogits }` in row coordinates, the shared prefix ends before the first token a row reads, the engine rejects an offset in the shared prefix (`DecisionRowReadoutOffsetInSharedPrefix`); audit 5's last repeat (the next cached token count, computed by the caller and again by `ResidentSequence::plan_step`) is one `StepTokenSpan` per step.
+  - B6 page tables: done (`83e61b4`, gate 36, pushed).
+  - Round 23 (blind, verified): `KvPageTableResidency::{NotResident, Resident}` (one axis), `make_assigned_kv_page_tables_resident` ("record" read as logging), pushed as `acd19c4` after gate 37. Kept: `kv_page_table_offset` (same unit as `token_page_table_offsets`), "NotCarved" (the project's verb: `ReadoutChunkNotCarved`, `RegionCopyRemainderNotCarved`).
+  - Goal 5 sweep (production crates, every string-inspecting call): only test assertions, exact format tags (pickle `"storage"`, the SSE `data:` field in the test client), exact set lookups and the requested regular-expression grammar.
+  - Goal 6 fix (`9315508`): the Clef-Flash checkpoint trial read the joint head and about 2 GB of output embeddings inside its timed body, so host IO counted toward the test (it timed out under a concurrent 200 GB copy). Clef prompts now render from `ClefPromptFormat::render_decision_rows(tokenizer, request)` like Kev and Decision-2.0; the trial (`clef_prompt_rendered_with_the_published_clef_flash_tokenizer_spans_every_question`, 3 ms) uses the provisioned tokenizer; the full codec read stays covered by the untimed served load and `tiny_clef_decision_engine`.
+  - Round 22 (blind, verified): `kv_page_table_offset` (was "first entry", read as a page id), `NotAssigned` in both enums, `recurrent_state_fragments`, `kv_page_table_region` ("row" collided with batch and decision rows), `upload_assigned_kv_page_table`, `record_assigned_kv_page_tables`, test `kv_page_table_longer_than_max_kv_pages_per_sequence_is_rejected`. Kept: `resident_kv_page_tables` (mirrors `KvPageTableSource::Resident`), `shareable_prefix_length` (same unit as `shared_prefix_length` beside it), `next_cached_token_count` (existing commit field).
+  - My mistake during B6: inserting a module line with sed detached `cuda_state_slot_regions` from its `#[cfg(feature = "cuda")]`, and I dismissed the language server's correct errors as configuration noise; gate 32 caught it.
+  - Still with the user: the four spec edits (the permission classifier denied them twice). They are ready as `/tmp/claude-1026/-home-mcharytoniuk-workspace-intentee-mist/95b5d0ff-9ab9-4353-aa65-df0e5e2c2233/scratchpad/spec_edits.patch` (checked with `git apply --check`); the code already behaves as they state (CUDA pages are 64 tokens; the queue bound, verbatim chat text with added-token rejection and the no-heuristics rule are implemented and tested).
+  - Re-checked in the code (2026-11-27, afternoon): B2 (JSON-schema output decoded once in `validate_output`, `decode_output` reuses its pieces), audit 7 (the gateway only maps the engine's prompt-id rejection), Clef head (`projected_global` once per round, output-embedding rows memoized per decision). Judged not a duplicate: the validator's `text_pieces.concat()` and the response's join are copies of one decoded text, as the earlier page-table copies would be without their repeated validation.
+- **B6 page tables, design:** a sequence's KV page table is fixed from admission to its end, yet every step clones it into `ScheduledSequence`, the CUDA backend re-validates every page against the cache (`KvPageOutsideCache`, `KvPageTableLengthExceedsU32`) and uploads it again every round.
+  - `mist_backend::KvPageTableSource::{Assigned { kv_pages }, Resident}` in `ScheduledSequence.kv_page_table_source`, mirroring `RecurrentStateSource`.
+  - Engine: `ResidentSequence` sends `Assigned` on its first planned step and `Resident` after (an explicit residency enum, no second copy of the table).
+  - Reference backend: page tables kept per state slot; `Resident` on a slot without one is `KvPageTableNotResident`.
+  - CUDA: the workspace page-table region (batch rows × pages per sequence, unchanged size, so the capacity plan is unchanged) becomes one resident row per state slot; each slot's row and its first entry are resolved once at load with its fragments; an assigned table is validated once and uploaded once into its row; a host copy per slot computes KV write slots; per round only `token_page_table_offsets` (the slot's first entry) is uploaded. The per-round page-table count, its capacity check and `StepPageTableEntriesPastCapacity`/`ForwardPassPageTableEntriesExceedStepCapacity` disappear with the per-round table.
+#### Closing audits (2026-11-27, afternoon) and the backlog they produced
+User rule (2026-11-27): "pick solutions that are never ambiguous, that are always deterministic, treat any kind of ambiguity, guessing or heuristics as an issue". User decision: batch rows follow memory (a model's CUDA batch rows are the most state slots its budget holds beside one full-context request, at most 256; the workspace is laid out for that many rows; state slots equal batch rows).
+
+Done before the backlog: spec edits applied (`d93e8c2`, user approved); blind review of all ~1,400 public names (two fixes: `reserve_sequence`/`release_sequence`/`SequenceReservationOutcome`, `TensorByteRange { offset, length }` with `read_ranges`, which also removed a tuple).
+
+Backlog, each verified in the code (H = ambiguity/heuristic, D = duplicate computation):
+- H1 batch rows follow memory (deterministic search over the real layout); `with_most_state_slots` lowering goes away.
+- H2 the device must report the compute capability the kernels are built for and at least the profile's budget.
+- H3 one pinned CUDA toolkit version: the build checks nvcc against it, the runtime compares the driver against the same constant.
+- H4 Kev and Decision-2.0 heads: head width checked against the backbone at load, every readout vector's width checked at the codec boundary (no `zip` truncation).
+- H5 the engine requires exactly the readout vectors it requested (typed error instead of `last()`/continue).
+- H6 the stop token travels typed to the gateway instead of being dropped by position.
+- H7 assigned token ids come from the tokenizer's declared vocabulary and added tokens, not from empty byte strings.
+- H8 a tool parameter schema must declare exactly one JSON type.
+- H9 one JSON Schema draft (2020-12) for validation; a schema declaring another draft is rejected.
+- H10 a warm-up that fails does not report Ready.
+- H11 every declared end-of-generation id is allowed when a grammar may end, not one picked of several.
+- H12 llguidance tokenizes with the model's tokenizer, not an approximate one.
+- Verified not issues (llguidance 1.9.1 source): H11 every registered end token is allowed (`tokenparser.rs:538-540`, `matcher.rs:193-196` returns the whole `eos_token_set`); H12 the approximate tokenizer is never reached (fast-forward tokens off by `InferenceCapabilities::default()`, non-canonical env disables forcing, mist never calls `process_prompt`/`compute_ff_tokens`).
+- Goal 8 (user, 2026-11-27): no memory leaks or orphaned resources, even on failure. H13 the trials harness: `mist serve` is spawned through `setpriv --pdeathsig INT` from the harness's main thread, so any harness death interrupts it and it writes its coverage profile; the serving address is bound by `mist serve` itself (`127.0.0.1:0`) and read from its announcement, removing the reserve-then-rebind port race. Then a project-wide audit of failure paths for unreleased device memory, contexts, modules, threads, processes and files.
+- D1 Clef field norm once per question. D2 withdrawn after gate 38: for a request without log probabilities every token is `Omitted`, so the builder yields no entries and its lazy offset scan never runs; nothing is computed, and the arm is the omitted-request path.
+- D3 the KV-write kernel derives each token's slot from the resident page table, as attention does (no host slot computation).
+- D4 snapshot page fragments resolved once per page at load; the snapshot size check once at load.
+- D5 the readout program's input planes resolved and its returned width taken once, at layout.
+- D6 attention and delta-net widths, rotated pairs and hidden row bytes derived once.
+- D7 kernel launch shapes fixed when the launch list is built.
+- D8 repeated integer conversions (fork pages/tokens, next cached count, vocabulary width, logit chunk rows, plan counts, OpenJev label ids).
+Kept after verification (sources recorded above): Decision-2.0 temperature 1 and score bias per listed level count; OpenJev calibration, option and context limits; Clef empty-instruction substitution; step budget and batch rows from vLLM's defaults; the device identity by exact name; per-question prompt encodes (different strings); the encode round trip; tokenizers' internal normalization (vendored); per-request rendering of Clef option labels; component-boundary validation in the backend (it guards device memory).
+
+#### 2. Duplicate computation (goal 4)
+Accepted after checking the code; the fixes are grouped.
+
+**A. Load once (startup):**
+1. **Tokenizer:** `tokenizer.json` is read and parsed once. One parsed document feeds both `ModelTokenizer` and `TokenByteTable`, and the codec `read` constructors take the opened `ModelTokenizer`. `TokenByteTable` keeps llguidance's byte vector for the grammar factory instead of converting twice. The end-of-generation ids are checked once.
+2. **Checkpoint headers:** shard headers are validated once (`ValidatedSafetensorsCheckpoint`), and the codec and the backend share them.
+   - Clef reads `lm_head` once.
+   - A decision codec declares its row readout. When no logits are read (Kev, Decision-2.0, Clef), an untied `lm_head` is not uploaded: `LmHeadLayout` gains that case, and the backend rejects logit readouts against it with a typed error.
+   - The safetensors header is parsed in one stage (map visitor).
+   - Each shard is opened once per upload pass.
+   - One Hugging Face client serves every pin.
+3. **Memory layout:**
+   - The CUDA layout is computed once, with fixed regions at offsets.
+   - `BackendProfile` carries what the layout measured: fixed bytes, bytes per KV page and bytes per state slot. `CapacityPlan` derives from the profile and the device budget alone, so `ModelMemoryFootprint`, the repeated consumed schema and `checked_cache_bytes` leave the CUDA path.
+   - `load` takes the planned layout, adds the caches and rebases once. The profile, step capacity and pages per sequence are each computed once.
+4. **Model-wide layouts:** `DecoderLayout` states the attention and delta-rule head layouts and the rotary layout once per kind. Rotary frequencies are uploaded once; static widths are fixed at load, and per-round shapes are computed once per round and kind.
+5. **Kev:** targets are derived from the decoder layout's projections in one pass, so there is no second shape derivation and no name matching.
+6. **Engine startup:** `SequenceMemoryReservations` is built once and cloned for the queue ledger, and the typed step limits are converted once.
+
+**B. Serve once (runtime):**
+1. **Grammar:** the engine hands the constraint's captures back with the generation (whole and streamed), so there is no grammar replay. Tool calls come from captures only, and captures are read from an offset rather than cloned.
+2. **Output:** `generate` returns the decoded output once.
+3. **Encoding:** `ModelTokenizer::encode` normalizes once (a tokenizer without a normalizer encodes the normalized text) and checks coverage through offsets, not by decoding. The tokenizers API must be checked first.
+4. **Constant text is encoded once at construction:**
+   - Decision-2.0's suffix and the "No"/"Yes" payloads; Clef's constant pieces; Kev's "no"/"yes"; OpenJev's tail.
+   - Repeated option texts are memoized per request.
+   - Chat marker ids are resolved at startup.
+5. **Sampling:**
+   - The log normalizer is computed once per token.
+   - The vocabulary filter's index list is computed once.
+   - Top-k uses partial selection with the same tie order (logit descending, then token id ascending).
+   - The top-k/top-p sampler takes its maximum from the ranking.
+6. **Page tables:** they stay resident per state slot on the device, uploaded at admission. Prompt ids are validated once, at admission, and carried as a typed id.
+7. **CUDA backend:** per-round constants are computed at load, and state-slot fragments once per slot.
+8. **Small repeats:**
+   - Clef: the global projection and per-question constants are hoisted, and rows and field norms memoized.
+   - Engine values from steps and commits are carried rather than recomputed.
+   - HTTP: character counts and logprob strings.
+   - OpenJev: options once, no discarded softmax.
+   - The UTF-8 prefix is sliced instead of rescanned.
+
+**Rejected:**
+- Decision-2.0 and OpenJev prompt prefixes per question: each question's published prefix is a different string, so the inputs differ.
+- JSON Schema re-validation of grammar output: the grammar and chat specs require it.
+- The queue head's prefix walk: the cache changes between calls.
+
+#### 3. Heuristics (goal 5)
+- Device selection is done (uncommitted): exactly one visible device, chosen by `CUDA_VISIBLE_DEVICES`, and a typed error otherwise.
+- The production sweep finds only exact typed lookups (ids, device names, tensor and archive keys) and numeric searches.
+
+#### 4. Order and verification
+1. Commit device selection after the gate.
+2. Build the harness: vet `linkme`, add the two crates, migrate the tests, add the nextest override.
+3. Clef performance (1.), then all five `Served` trials.
+4. Duplicate-computation batches A and B, each preserving behaviour; the existing tests pass unchanged, with renamed APIs.
+5. Blind naming review of this round's names.
+
+Every step:
+- `make fmt clippy clippy.cuda test test.cuda heisenberg.check coverage coverage.cuda` is clean;
+- each verified step is committed and pushed to `main`, never force-pushed.
+
+**End to end:**
+- `cargo nextest run --features cuda -p mist_model_trials` runs one phase per model.
+- Each phase loads its model once, prints per-trial durations that exclude loading, and passes. That includes Clef-Flash.
+- A machine without the models downloads them on the first run, with no `mist fetch` step.
+
+### History: zero heuristics (2026-11-25)
+
+#### Context
+You asked for:
+- no string heuristics anywhere in mist;
+- nothing that reproduces templates or Python specifics, or anything similar;
+- "no heuristics of any kind" written down as a rule.
+
+Your answers:
+- message text that contains a control token is a hard error;
+- the per-step token budget is my call;
+- prefill splits on the backend's KV page size.
+
+I swept every string-inspecting call in the workspace (`starts_with`, `ends_with`, `split`, `trim`, `find`, `contains`, and `==` or `!=` against string literals).
+
+| Site | Verdict | Change |
+|---|---|---|
+| `mist_chat_prompt_qwen3_5/src/trim_python_whitespace.rs` | Reproduces Python's `str.strip` | Delete it. Content and reasoning are rendered verbatim |
+| `chat_template.jinja` in the `Qwen3_5_0_8b` pin, plus `CheckpointFileRole::ChatTemplate` | Exists only for template parity | Remove both. Drop the `mist_chat_prompt_qwen3_5_tests` workspace member (the planned Jinja parity crate); minijinja is never added |
+| `Qwen3_5Architecture::ignores_checkpoint_tensor`, which takes `name.split('.')` and matches the `mtp` / `model.visual` prefixes | String heuristic. It also breaks the models spec, which says ignored tensors are explicit "with the expected element format and shape" | Explicit ignored-tensor schema (step 4) |
+| `SafetensorsShardHeader::read`, which filters `name != "__metadata__"` | String comparison | Typed header document (step 5) |
+| `ModelTokenizer::encode` | Inconsistent. Text that spells a special token encodes as plain text, while text that spells a non-special added token (`<think>`, `<tool_call>`, …) becomes a control token | Reject any added-token id produced from text (step 2) |
+| The lookup test's `local_path.ends_with("LICENSE")` | Loose suffix check | Exact equality with the downloader's result (step 6) |
+
+**Kept, because each is an exact typed lookup and not a heuristic:**
+- `SupportedModels::variant`, an exact served-model-id match;
+- `ModelTokenizer::token_id`, an exact vocabulary lookup of a marker;
+- `if name == "…"` exact expectations in tests;
+- `split_at` on numeric slices in the oracle;
+- tokenizers' `fancy-regex` feature, which runs the pre-tokenizer that the pinned `tokenizer.json` declares.
+
+#### Steps
+1. **Rules.** Specs are the project's rules.
+   - `mist_strictness.md`, add: "Nothing is decided by a heuristic: structure comes only from typed fields, token ids and the declared formats of files; text is never matched, trimmed or rewritten to infer it, and no template engine's or other language's behaviour is reproduced."
+   - `mist_chat.md`, add: "Message text is rendered verbatim; text that encodes to any added token of the vocabulary is rejected."
+   - `mist_scheduling.md`: "multiples of 64" becomes "multiples of the backend's KV page size".
+   - `mist_capacity.md`: apply the admission-queue wording approved earlier, whose edit permissions blocked: "Requests that do not fit wait in a first-in-first-out queue that holds at most one device's worth of worst-case reservations, in KV pages and state slots; a request that does not fit in it is rejected as over capacity."
+2. **Tokenizer** (`mist_tokenizer/src/model_tokenizer.rs`).
+   - Drop `set_encode_special_tokens(true)`.
+   - In `open`, take the ids of every added token, special or not, from `Tokenizer::get_added_tokens_decoder`.
+   - `encode` returns `TokenizerError::AddedTokenInText { token_id, token }` when its output contains one of them.
+   - Tests: `special_token_text_inside_content_encodes_as_plain_text` becomes `special_token_text_inside_text_is_rejected` (`<|im_start|>`); add `non_special_added_token_text_inside_text_is_rejected` (`<think>` 248068).
+3. **Chat prompt** (names already blind-reviewed once).
+   - **`mist_chat_prompt`** (was `mist_chat_dialect`):
+     - `ChatMessage::{System, User, Assistant { content, reasoning }, ToolResponse}`;
+     - `ChatMarker::{MessageStart, MessageEnd, ThinkStart, ThinkEnd, ToolResponseStart, ToolResponseEnd}::token_text`;
+     - `ChatPrompt::{push_marker, push_text, encode}`, which merges adjacent text so "\n\n" encodes as the model's single token;
+     - `ChatPromptError::{MarkerNotInVocabulary, TextEncodingFailed}` (sources typed);
+     - `ThinkingMode`.
+   - **`mist_chat_prompt_qwen3_5`:**
+     - `Qwen3_5ChatPromptRenderer::render_with_generation_prompt(messages, thinking_mode)`. It renders verbatim, and its structure depends only on message variants and positions:
+       - ChatML turns;
+       - reasoning is kept only in assistant turns after the last user message;
+       - consecutive tool responses are grouped into one user turn;
+       - the generation prompt has an empty think block when thinking is off.
+     - Errors: `NoMessages`, `NoUserMessage`, `SystemMessageNotFirst { index }`, `ToolResponseWithoutPrecedingAssistant { index }`.
+     - No string inspection at all.
+   - **Tests.**
+     - Inline in the renderer crate, using the cached Qwen3.5-0.8B tokenizer through `cached_qwen3_5_0_8b_paths_for_role`. Each one renders, encodes, decodes and compares with the exact expected ChatML text. That comparison is unambiguous because text can no longer produce a marker id.
+     - Cases: one per thinking mode; a system message; historical reasoning dropped; tool responses (grouped, closed before the next assistant turn, closed at the end); one test per error variant.
+     - In `mist_chat_prompt`: a marker encodes to its single id.
+4. **Explicit ignored tensors.**
+   - `ModelArchitecture::ignores_checkpoint_tensor(&str) -> bool` becomes `checked_ignored_tensor_schema() -> Option<TensorSchema>`.
+   - `Qwen3_5Architecture` gains two dimension structs:
+     - `Qwen3_5VisionEncoder { block_count, hidden_size, intermediate_size, input_channels, temporal_patch_size, patch_size, position_embedding_count, spatial_merge_size }`;
+     - `Qwen3_5MultiTokenPrediction { layer_count }`.
+   - The 0.8B states 12, 768, 3072, 3, 2, 16, 2304, 2 and 1. I checked these against the published header: 153 vision and 15 MTP tensors, all BF16; with the 320 required tensors that makes 488 in total.
+   - `Qwen3_5TensorName` gains MTP and vision variants (layer, block, merger, patch embedding, position embedding). The MTP layer's entries come from the same builder as a full-attention decoder layer.
+   - `ValidatedSafetensorsCheckpoint` validates ignored entries exactly like required ones (present, dtype, shape, byte range inside the shard) and doesn't keep them. It gets new variants `IgnoredTensorMissing { name }` and `IgnoredTensorSchemaArithmeticOverflow`.
+   - The tiny fixture gets tiny vision dimensions, and `SyntheticSafetensorsShard::generate_contents` writes both required and ignored entries.
+   - Tests:
+     - `vision_and_multi_token_prediction_tensors_are_ignored` is rewritten to assert those same names appear in the ignored schema with their dtype and shape;
+     - add `ignored_tensor_absent_from_every_shard_is_reported_missing` and `ignored_tensor_stored_in_another_shape_is_rejected`;
+     - the existing published-header test then covers all 488 real tensors.
+5. **Safetensors header.**
+   - `SafetensorsShardHeader::read` deserializes a typed document: `__metadata__` is the format's optional string-to-string map, and the remaining keys are tensor entries, each still parsed with its name for `TensorEntryUnparsable`.
+   - New test: `metadata_that_is_not_a_string_map_is_rejected`.
+6. **Downloader and lookup.**
+   - `HuggingFaceDownloader::download_into_cache` returns the `LocalCheckpointFiles` it resolved instead of dropping them.
+   - `cached_pinned_file_resolves_to_its_local_path` asserts that the lookup result equals that value.
+   - `mist fetch` behaves as before.
+7. **Blind naming review** of every new name:
+   - `checked_ignored_tensor_schema`;
+   - the vision and MTP structs and name variants;
+   - `IgnoredTensorMissing` and `AddedTokenInText`;
+   - a second round on the chat crates.
+8. **Scheduler decisions**, recorded for when it is built:
+   - `BackendProfile` gains a per-step token budget that each backend states from its own kernel and graph-bucket limits;
+   - prefill chunks are aligned to `tokens_per_kv_page`.
+
+   **Future text features follow the same rule:**
+   - tool declarations are serialized by serde_json, with no emulation of Python's `json.dumps`;
+   - tool-call output is parsed by the same grammar that constrained it, never by string matching.
+
+#### Verification
+- `make fmt clippy test heisenberg.check coverage` are all clean.
+- A final sweep of production code for string-inspection calls finds only the exact lookups listed as kept.
+
+#### Outcome (2026-11-25)
+- **Steps 2–6 are done.**
+  - 104 tests pass, and fmt, clippy, `heisenberg.check` and `coverage-check` are clean.
+  - The sweep finds only exact lookups.
+- **Step 1 (specs) was denied again by the permission classifier.** The user has to apply the four spec texts above.
+- **Departures from the plan:**
+  - Real-tokenizer tests moved to the new test crate `mist_tokenizer_tests` (`cached_qwen3_5_0_8b_tokenizer`). Without that, the helper would have been duplicated between the tokenizer and chat crates.
+  - `Qwen3_5ChatPromptRenderer` carries `thinking_mode` as a field, because clippy rejects the `unused_self` of a unit struct.
+  - The ignored schema is validated after the required tensors, which keeps the existing error order.
+  - The synthetic shard writes ignored tensors first.
+  - `located_tensor_bytes_match_the_written_data` reads the embedding's range from its header entry.
+  - New test: `architecture_whose_ignored_tensor_shapes_exceed_u64_is_rejected`.
+  - `FiniteLogits::highest` was moved before `token_logits`, because Heisenberg's MethodOutOfOrder flagged it.
+- **Round-2 blind naming review, verified and applied:**
+  - required becomes consumed, matching the spec: `checked_consumed_tensor_schema`, `ConsumedTensorMissing`, `ConsumedTensorSchemaArithmeticOverflow`, `TensorNeitherConsumedNorIgnored`;
+  - `TextNotTokenizable`, and the field `AddedTokenInText.token_text`;
+  - `checked_merger_hidden_width` and `checked_query_key_value_projection_width`;
+  - `Qwen3_5VisionEncoderTensor` / `Qwen3_5VisionEncoderBlockTensor`, with the name variants `VisionEncoder` / `VisionEncoderBlock`;
+  - `ToolResponseNotDirectlyAfterAssistant`;
+  - `TokenizerRoleNotExactlyOneFile`.
+- **Rejected after checking the code:**
+  - The claim that the tokenizer is found by file name. The pin role is typed.
+  - The claim that marker, added token and vocabulary are one concept. They are three nested sets.
+  - Adding "Weight" to MTP tensor names, which would break the layer-tensor convention.
+  - Renaming `checked_*`, `cached_*` and `download_into_cache`, which passed earlier rounds.
+- **Final state:** 104 tests; fmt, clippy, `heisenberg.check` and `coverage-check` are clean.
+
+#### Prefix sharing design (user decision 2026-11-26: also cache prefixes after their requests finish)
+- **Unit.** A full KV page of prompt or generated tokens is a node in a prefix tree, keyed by its parent node and the page's token ids. Partial pages are never shared.
+- **Recurrent state.**
+  - Hybrid models resume a prefix only from a snapshot of the recurrent state at a page boundary.
+  - Snapshots are stored in pages of the KV pool, `ceil(bytes_per_state_slot / bytes_per_kv_page)` pages each; this keeps "the rest becomes whole KV pages" true.
+  - They are taken every `snapshot_interval_pages` = the same ceiling, so snapshot memory is at most the KV memory of the prefix it serves.
+  - Models without recurrent state need no snapshots; their interval is one page.
+- **Backend interface.** Each `ScheduledSequence` carries:
+  - `recurrent_state_source`: `Empty` at position 0, `StateSlot` to continue, or `Snapshot { kv_pages }` to resume a cached prefix;
+  - `recurrent_state_snapshots`: `{ position, kv_pages }` entries to save as the chunk passes those positions. Chunked GDN prefill computes these states anyway.
+- **Admission.**
+  - Worst-case pages = KV pages for prompt plus maximum output, minus the full pages shared from the cache, plus snapshot pages for each snapshot boundary in the prompt. Deterministic per request and cache state.
+  - Free pages = unreserved pages plus cached pages no admitted request references.
+  - Evictable pages are reclaimed least-recently-used first, only when a reservation needs them.
+  - The queue bound stays one device's worth, counted without sharing.
+- **Engine.**
+  - On admission, match the longest cached prefix that ends at a snapshot, reference its pages, start `cached` at the matched tokens, and resume from the snapshot.
+  - As prefill completes full pages and snapshot boundaries, register them in the tree.
+  - On finish, drop the references; the pages stay cached until evicted.
+- **Spec wording to propose to the user:**
+  - capacity: admission counts the shared full pages once and treats unreferenced cached pages as free;
+  - scheduling: unreferenced cached prefixes are evicted least-recently-used first, only to admit requests.
+- **Steps:**
+  1. backend interface plus reference backend;
+  2. prefix tree with LRU (pure, unit-tested);
+  3. reservations and admission accounting;
+  4. engine integration with a test that shared and unshared prompts generate identical tokens and that the second request computes fewer tokens.
+
+#### Done 2026-11-26 (every check clean, 159 tests)
+- **Prefix sharing.**
+  - Crates: `mist_prefix_cache` (a page tree, retain and release, LRU leaf eviction) and `mist_kv_memory` (`KvMemory::{reserve_sequence, cache_filled_kv_page, cache_state_snapshot, release, try_reserve_state_snapshot_pages}`).
+  - The admission controller now reserves on `KvMemory`.
+  - The engine resumes from snapshots and registers filled pages. Snapshots only use spare pages, so they never reduce admission capacity.
+  - The backend interface carries `RecurrentStateSource::{Zeroed, Resident, Snapshot}` and `recurrent_state_snapshot_saves`.
+  - Engine tests check that output is identical with and without the cache, and that fewer tokens are computed.
+- **Grammars.**
+  - Interface crate `mist_token_constraint`: `OutputGrammar::{Lark, JsonSchema, RegularExpression}`, plus `TokenConstraint` with an associated error type.
+  - `mist_token_constraint_llguidance` (llguidance 1.9, vetted):
+    - token bytes come from the pinned `tokenizer.json` through llguidance's own extraction;
+    - every added token is marked special, so text never produces control tokens;
+    - masks are computed with `compute_mask_or_eos`.
+  - The engine is generic over the constraint type, and `FiniteLogits::retaining` drops disallowed tokens.
+  - Stop tokens are never fed to the grammar.
+  - Per-request failures surface as `GenerationEvent::GenerationFailed { failure: Sampling | TokenConstraint }`.
+- **Done afterwards** (189 tests, every check clean):
+  - `mist_output_validator_json_schema` (jsonschema 0.61.2, default features off, the newest release at least two weeks old);
+  - `mist_token_byte_table` (`TokenBytes::{Text, Control, Unassigned}` from the pinned `tokenizer.json`);
+  - `mist_incremental_text_decoder` (exact UTF-8 streaming; control tokens reported by id);
+  - log probabilities: `FiniteLogits::{log_normalizer, log_probabilities, top_log_probabilities}`; samplers return the sampled `TokenLogit`; `LogProbabilityRequest` and `GeneratedTokenLogProbabilities` in events;
+  - `mist_engine_driver`, with tests in `mist_engine_driver_tests`:
+    - a dedicated engine thread with warmup and readiness;
+    - async `submit` streaming events, and `occupancy`;
+    - `shutdown(self)` finishes generations in flight; the type rules out submissions after it;
+  - `EngineOccupancy`, `KvMemoryOccupancy`, and `Backend: Debug`;
+  - `TokenConstraintCompiler` trait, implemented by the llguidance factory.
+- **Still open, in this order:**
+  1. ~~JSON Schema output validation~~ (done);
+  2. HTTP API (axum 0.8 and tokio 1.54, vetted): native and OpenAI, streaming, log probabilities, health, capacity and occupancy, metrics; reject a grammar combined with tools, and a grammar combined with thinking;
+  3. tool calls in Qwen's XML format, using grammar captures;
+  4. decision models;
+  5. CUDA and M4–M10.
+- **Done 2026-11-26: native HTTP API** (209 tests; fmt, clippy, `heisenberg.check`, `coverage-check` clean).
+  - `mist_http_native`: `NativeApi { engine_driver, capacity_plan, token_constraint_compiler, token_byte_table }::into_router()` with `/v1/{capacity,generate,health,metrics,occupancy}`; strict request types; `NativeApiError` (generic over backend, compiler error, constraint error) with `{"error": {"kind", "message"}}` bodies; 400 request errors, 422 undecodable or schema-violating output, 429 queue over capacity, 500 generation failure, 503 engine unavailable or stopped mid-generation.
+  - **Defect fixed:** an out-of-vocabulary prompt token id made the backend step fail and stopped the whole engine. `Backend::vocabulary_size()` now exists and `GenerationEngine::submit` rejects such prompts with `PromptTokenIdOutsideVocabulary`.
+  - **Defect fixed:** the reference backend accepted a zeroed-state sequence on a slot outside its profile and silently created the slot; it now rejects every state source on such a slot.
+  - **Events reshaped:** `GenerationEvent::{TokenGenerated { generated_token: GeneratedToken }, Ended { outcome: GenerationOutcome::{Failed, Finished} }}`. The driver's `GenerationSubscription` is a token stream plus a one-shot outcome, so a generation cut by an engine stop is a typed `RecvError`, never a silently closed stream.
+  - **Driver loop:** serving and warmup share `step_and_route_events`; the serve loop is `iter::from_fn(serve_next_turn).collect()`.
+  - **Engine-failure tests** now use a real backend whose profile holds no state slots while the plan has two (`TinyEngineDriverParts::without_backend_state_slots`). `failing_backend_step_stops_the_engine` was removed: its only trigger was the vocabulary defect, and a post-warmup failure has no deterministic real trigger on the reference backend; the shared step path is covered by the warmup failure.
+  - **Known composition gap:** the engine does not compare the capacity plan's state slots with the backend profile's (the tests rely on that mismatch as their failure trigger).
+  - `IncrementalTextDecoder::push_text_token_id` with `ControlTokenInText`.
+- **Done 2026-11-26: OpenAI-compatible API** (248 tests; every check clean).
+  - **`mist_generation_gateway`**, shared by both APIs: `GenerationGateway::{generate, stream, decoded_output}`, `GenerationSpecification`, `TokenSampling`, `OutputFormat`, `GenerationStream::{next_token, finish_reason}`.
+    - Prompt ids are rejected when the byte table has no token for them (`PromptTokenIdNotInVocabulary`, `PromptTokenIdUnassigned`).
+    - Streaming output generated under a JSON Schema is rejected (`JsonSchemaOutputNotStreamable`), because the spec validates it before it is returned.
+  - **`mist_http_openai`**: `/v1/completions` (token-id prompts) and `/v1/chat/completions`, whole and streamed (SSE through `futures-util` 0.3.34, vetted: rust-lang, MIT/Apache, about 1.19 billion downloads, advisories patched since 0.3.7).
+    - Strict requests. `temperature` is required. A zero temperature is greedy and takes no `top_p`/`top_k`/`seed`; a positive one needs all three (`top_k` is a mist extension).
+    - Chat takes a required `thinking` (`enabled`/`disabled`). `response_format` (`text`, `json_object`, strict `json_schema`) is rejected together with thinking.
+    - Completion log probabilities name tokens `token_id:N`. Chat log probabilities carry exact `bytes`.
+    - Reasoning and content are split by the think-end token id (`mist_chat_output::ChatOutputSplitter`). Any other control token in the output is a typed 422.
+  - **Chat interface:** `ChatPromptRenderer` trait in `mist_chat_prompt`, implemented by the unit struct `Qwen3_5ChatPromptRenderer`; `ChatMarker::token_id`.
+  - **`TokenByteTable::token_bytes`** is the single id-to-bytes lookup, used by the decoder and the gateway.
+  - **Shared test fixtures:**
+    - `mist_generation_gateway_tests` holds the tiny byte-level `tokenizer.json`. The tokenizer and the byte table both load from it, and it contains the ChatML markers.
+    - `mist_http_test_client` provides JSON and SSE response readers.
+    - `tiny_long_context_capacity_plan` serves chat prompts.
+  - **Measured fixtures:** the probe values used by the tests (prompt ids and seeds) come from the deterministic tiny model.
+- **Done afterwards** (251 tests; every check clean):
+  - **Vocabulary mask.** `GenerationEngine::new(backend, plan, vocabulary_token_ids)` samples only ids the vocabulary assigns; `TokenByteTable::vocabulary_token_ids()` derives the set. Embedding padding is never sampled. The tiny vocabulary moved to `mist_token_byte_table_tests`.
+  - **Engine.** The sampling path carries `GeneratedToken` instead of a tuple.
+  - **Blind-review renames, verified:**
+    - `EngineStoppedDuringGeneration`;
+    - the model check is split from sampling conversion;
+    - wire types are paired whole and chunk (`OpenAiCompletion`/`OpenAiCompletionChunk`, `OpenAiChatCompletion`/`OpenAiChatCompletionChunk`, plus `OpenAiTokenUsage`);
+    - `into_finish_reason`, `if_requested`, `decode_output`, `JsonSchemaStrictFlagFalse`;
+    - one term for an id outside the table (`…OutsideTokenByteTable`).
+  - **Rejected after checking the code:**
+    - `TokenIdExceedsUsize { token_id }`: the conversion cannot fail on supported 64-bit targets, so the closure would be an unreachable region.
+    - `_token_count` usage fields: clippy rejects the shared postfix, so the struct is renamed instead.
+- **Done: server lifecycle** (254 tests; every check clean).
+  - **Driver split.** The driver is split into its owner, `EngineDriver::{start, client, shutdown}`, and a cloneable `EngineClient::{submit, occupancy, readiness, until_ready, request_shutdown}`.
+    - Shutdown is an engine command that closes the command channel.
+    - The engine then handles the commands already sent, finishes every generation in flight, and exits.
+    - Later submissions are rejected as `EngineStopped`.
+  - **`mist_server`.** `MistServer { engine_driver, router }::serve(listener, shutdown_signal)`. Axum's graceful shutdown lets in-flight HTTP exchanges finish, then the engine shutdown is joined. Typed `MistServerError`.
+  - **Tests.** `mist_server_tests` uses a real socket through the hyper client (pinned to 1.12.0, two weeks old; hyper-util 0.1.21; both vetted).
+  - **Still pending.** `mist serve <model> <address>` needs a production backend, which is CUDA (M4); the reference backend is the test oracle.
+- **Tool calls design** (chat spec plus grammar spec; Qwen3.5 template read from its published `chat_template.jinja`):
+  - **Format, from the template.**
+    - Declarations go in the system turn: `# Tools … <tools>` + `\n` + JSON per tool + `\n</tools>` + the fixed instruction text + optionally `\n\n` + the system content.
+    - Calls in assistant turns: `<tool_call>\n<function=NAME>\n` + per argument `<parameter=NAME>\nVALUE\n</parameter>\n` + `</function>\n</tool_call>`.
+    - mist serializes tool JSON and non-string argument values with serde_json; nothing emulates `tojson` or Python's `str()`.
+  - **Grammar.**
+    - The tool call grammar is generated as llguidance Lark from each tool's parameters schema:
+      - free reasoning up to `<\/think>` when thinking is on;
+      - then free content text;
+      - then zero or more `<tool_call>` blocks, each with a function alternative per tool;
+      - parameters in schema order, required ones mandatory;
+      - string values as lazy text up to `\n</parameter>`, and other values as `%json` of the property schema.
+    - Every value is a named `[capture]`.
+    - A request with tools and a response format is rejected (grammar spec).
+  - **Parsing.** By the same grammar, never by string matching: the gateway replays the generated tokens through a fresh constraint and reads its captures (`TokenConstraint::captures`). Each call's arguments object is then validated again against the tool's schema (jsonschema).
+  - **Validation of declarations.** Duplicate names, or schemas that do not compile, are rejected before generation.
+  - **Response.** `message.tool_calls[{id, type: function, function: {name, arguments}}]` and `finish_reason: tool_calls`. Streaming sends each complete call as one delta when its `</tool_call>` arrives.
+  - **Crates.**
+    - `mist_tool_call`: declarations and calls, validated declarations.
+    - `mist_tool_call_format_qwen_xml`: grammar and capture parsing.
+    - The renderer renders tools and assistant calls.
+    - `ChatMarker` gains `ToolCallStart` and `ToolCallEnd`.
+  - **Tests.**
+    - Grammar and capture parsing with llguidance over a byte-level vocabulary, with no model involved.
+    - End to end with a byte-level tiny tokenizer plus a tiny model with enough embedding rows, so that the tool system prompt can be encoded. A seeded generation is measured to call a tool.
+- **Done: tool calls** (284 tests; every check clean).
+  - **`mist_tool_call`.** `ValidatedToolDeclarations::{new, tools, validate_call}`. It rejects an empty list, duplicate names, names outside `[A-Za-z0-9_-]{1,64}`, non-object schemas and schemas that do not compile. Parameters keep their declaration order (`preserve_order`).
+  - **`mist_tool_call_format_qwen_xml`.** `QwenXmlToolCallGrammar::{new, tool_calls}`.
+    - It emits llguidance Lark: optional reasoning, then content, then `<tool_call>` blocks.
+    - Each function is captured; text values are `[capture, stop="\n</parameter>\n"]`, and other values are `%json` of the property schema.
+    - Calls are parsed from grammar captures only.
+  - **Constraint layer.** `TokenConstraint::captures()` returns `GrammarCapture { name, value }`. The gateway gained `grammar_replay` / `grammar_captures`, which replay the generated tokens.
+  - **Chat model.** `ChatMarker::{ToolCallStart, ToolCallEnd}` and `ChatMessage::Assistant.tool_calls`. `ChatPromptRenderer` takes tool declarations. The Qwen renderer writes the template's tools system turn and assistant calls, with the markers encoded as their tokens; it is verified against the real Qwen3.5 tokenizer.
+  - **Splitter.** It recognizes tool-call sections.
+  - **OpenAI layer.**
+    - `tools`, the assistant `tool_calls`, and the `tool` role.
+    - Responses carry `tool_calls` and `finish_reason: tool_calls`; streaming sends one complete call per delta.
+    - Errors for tools with a response format, rejected declarations, generated calls that the schema rejects or that cannot be parsed, and a call made without declared tools.
+  - **Defect fixed.** `ModelTokenizer::encode` silently dropped characters with no token (the tokenizers BPE without `unk`). Encoding now round-trips exactly against the tokenizer's own normalizer and returns `TextNotRepresentable` otherwise.
+  - **Fixtures.**
+    - A byte-level tiny tokenizer: 256 bytes plus 9 markers, with 272 embedding rows, so 7 padding ids.
+    - A one-layer byte-level tiny model: `load_synthetic_shard(architecture)`.
+    - `TinyEngineDriverParts::load_byte_level`.
+    - The tiny vocabulary gained `<tool_call>` and `</tool_call>` at ids 10 and 11.
+    - Seeds 38 and 251 are measured.
+- **Round-3 blind naming review, verified and applied** (285 tests; every check clean):
+  - `ToolError` (one enum for declaration and call validation by `ValidatedToolDeclarations`), `ToolDeclarationsEmpty`, `ToolNameMalformed`;
+  - `EngineShutdownTaskAborted`;
+  - `GeneratedToolCallWithoutDeclaredTools`;
+  - `QwenXmlToolCallFormat`, `UnknownCaptureName`, `replay_grammar_captures`;
+  - `ToolDeclaration.parameters_schema`, `TextNormalizationFailed`;
+  - one "byte-level" term in fixtures, `ByteLevelSpecialToken`;
+  - `streamed_tool_call_deltas`, `parsed_tool_calls`, `ToolCallStream`, `tool_calling_output_format`;
+  - `AssistantToolCallArgumentsNotJson` split from `AssistantToolCallArgumentsNotAnObject`, with a test;
+  - `DeclaredTools { validated_tool_declarations, tool_call_format }`, shared by `ToolCalling` and `ToolCallStream`.
+  - **Rejected:** `ControlTokenIn*` for every splitter variant (clippy `enum_variant_names`); offsets in `TextNotRepresentable` (the text already identifies the input).
+- **Open, next:**
+  - Decision models.
+  - CUDA and M4–M10.
+
+#### Decision models design (2026-11-26)
+- **Sources, read from the published files:**
+  - Kev: `jaredpalmer/kev` `kev/model.py` and `kev/api.py`; the `jaredpalmer/kev-0.8b` snapshot `788ddbdd` holds `adapter_model.safetensors` (372 F32 LoRA tensors, rank 16, alpha 32, over the attention, DeltaNet and MLP projections) and `head.pt` (pointer head `q`/`k` Linear 1024→256 with biases, F32, plus `temperature` 2.3510958125672174).
+  - The base is `Qwen/Qwen3.5-0.8B-Base@dc7cdfe2`, with the same 488-tensor layout as Qwen3.5-0.8B.
+- **Kev scoring on a hybrid backbone:**
+  - Each question is one causal row: `<|fim_prefix|>` state, then `<|fim_middle|>` instructions, then per option `<|box_start|>` text `<|box_end|>`, then `<|fim_suffix|>`.
+  - Logit_k = (K·h(box_end_k) + b_k)·(Q·h(fim_suffix) + b_q) / √256 / T, softmaxed per question. h is the backbone's final normalized hidden state.
+  - Options: noul is [`no`, `yes`]; choice is `key` or `key: description`; score is the level texts.
+- **Not reproduced (no heuristics):**
+  - the Python `render` of JSON states, so mist decision inputs are text;
+  - the `<|x|>` → `<¦x¦>` rewrite, so text that encodes to an added token is rejected, as for chat.
+- **Engine: one sequence per decision request, with branches run one after another in its state slot.**
+  - The shared prefix (the state) is prefilled once. When it has two or more branches, a recurrent-state snapshot is saved at the prefix end into pages reserved with the request.
+  - Each branch starts at the prefix end: the first continues the resident state, and later branches resume from the snapshot. Branch tokens overwrite the pages from the prefix end on.
+  - Only pages wholly inside the prefix are registered in the prefix cache.
+  - Worst case = pages for prefix + longest branch, plus the snapshot pages; one state slot.
+- **Backend:** `SequenceOutputRequest::{Nothing, LastNewTokenLogits, EveryNewTokenLogits, FinalHiddenStates { new_token_offsets }}` with `SequenceOutputRows`. The reference model exposes `final_hidden_states`.
+- **Steps:**
+  - D1 backend output request plus reference hidden states;
+  - D2 engine branch requests;
+  - D3 strict torch-pickle converter crate;
+  - D4 LoRA adapter merge;
+  - D5 Kev model crate (pins, prompt, pointer head);
+  - D6 decision protocol, gateway, driver and native `/v1/decide`;
+  - then Decision-2.0 (Eos, then the Qwen3 architecture for Kai), OpenJev and Clef (synthetic checkpoints).
+- **Done D1–D3** (346 tests; fmt, clippy, `heisenberg.check`, coverage-check clean):
+  - D1: `SequenceOutputRequest::{Nothing, LastNewTokenLogits, EveryNewTokenLogits, FinalHiddenStates { new_token_offsets }}`, `SequenceOutputRows`; `Qwen3_5ReferenceModel::{final_hidden_states, logits_of_final_hidden_state}`; reference backend rejects offsets past the step (`NewTokenOffsetOutsideNewTokens`).
+  - D2:
+    - `GenerationEngine::submit_decision_rows(DecisionRowsRequest { shared_prefix_token_ids, first_row, later_rows })` with `DecisionRow { token_ids, readout: DecisionRowReadout::{FinalHiddenStates { row_token_offsets }, LastTokenLogits} }`, emitting `GenerationEvent::DecisionRowsRead { decision_id, row_outputs }`.
+    - Sequence bookkeeping is shared in `ResidentSequence`; `AdmittedSequence::{DecisionRows, Generation}`.
+    - Fork snapshot pages are carved from the request's own reservation.
+    - The prefix cache never matches a whole prefix (it leaves the last token), so rows always resume from the snapshot saved at the prefix end.
+    - The driver has `EngineClient::submit_decision_rows`; occupancy and metrics report `admitted_decisions`.
+  - D3: `mist_torch_checkpoint`:
+    - `TorchCheckpoint::read(path, archive_name)` over a strict stored-zip reader;
+    - a pickle machine with protocol 2 only, the opcodes PyTorch emits, and the globals `collections.OrderedDict`, `torch._utils._rebuild_tensor_v2` and `torch.FloatStorage`;
+    - contiguous, little-endian float tensors, decoded to f64.
+  - Test crate `mist_torch_checkpoint_tests` (`PickleBytes`, `StoredZipBytes`, `WrittenTorchArchive`); every error variant has its test.
+  - **Known limitation:** a backend without recurrent state would get an empty fork snapshot page list; revisit with the Qwen3 architecture (Decision-2.0 Kai).
+- **D4 in progress:**
+  - **Done:** the `CheckpointTensorSchemas` trait (in `mist_tensor_schema`) is split out of `ModelArchitecture` (now its supertrait). Safetensors validation and the synthetic shard generator take `&dyn CheckpointTensorSchemas`.
+  - **Done:** `mist_lora_adapter`: `LoraAdapter { rank: NonZeroU16, alpha, dtype, targets: Vec<LoraTarget { adapter_module_name, base_tensor_name, input_width, output_width }> }`. Its consumed schema is `lora_A [rank, in]` plus `lora_B [out, rank]`; `merge(base, adapter)` computes W += alpha/rank · B·A with mul_add. 7 tests.
+  - **Next:** `Qwen3_5LayerTensor::{module_path, parameter_name}`, with `checkpoint_suffix` composed from them, so Kev's `base_model.model.layers.{i}.{module_path}` is built structurally. Then `Qwen3_5ReferenceModel::load_with_lora_adapter(architecture, shards, adapter, adapter_shards)`.
+- **D4 done** (356 tests, every check clean): `Qwen3_5LayerTensor::{module_path, parameter_name}`; `Qwen3_5ReferenceModel::load_with_lora_adapter`, with tests for alpha-0 identity, the adapter's effect, and a missing base tensor.
+- **D5 done** (every check clean):
+  - `mist_decision`, `mist_decision_kev` and `mist_model_variant_kev_0_8b` (`Kev0_8b` with fields `served_model_id`, `base_checkpoint_pin`, `kev_checkpoint_pin`, `architecture`, `adapter_layout`, `pointer_head_layout` and `max_option_count`).
+  - `CheckpointFileRole::{DecisionHead, LoraAdapterShard}`; `PickleValue::BuiltOrderedDict { entries, state }`; `cached_paths_for_role(pin, role)`.
+  - 28 tests in `mist_decision_kev_tests`, which reads the real Kev-0.8B files:
+    - the markers are 248060, 248061, 248049, 248050 and 248062;
+    - the adapter is 372 tensors and validates against the derived layout;
+    - the head temperature is bit-exact 2.3510958125672174;
+    - the base checkpoint is 320 consumed tensors.
+  - The end-to-end isolation property holds on the reference engine.
+  - A round-4 blind naming review of the D1–D5 names is running.
+- **Round-4 blind naming review, verified and applied** (394 tests, every check clean):
+  - **Crate.** `mist_generation_engine` is now `mist_inference_engine`: `InferenceEngine`, `InferenceEngineError`, `EngineEvent::DecisionRowsCompleted { decision_id, row_readout_vectors }`.
+  - **Backend.** `SequenceReadout` (field `readout`) and `SequenceReadoutVectors { vectors }`.
+  - **New crate `mist_decision_rows`**, which removes the dependency cycle in which the Kev crates pulled the engine in: `DecisionRowsRequest`, `DecisionRow { suffix_token_ids, readout }`, `DecisionRowReadout { FinalHiddenStates { suffix_token_offsets }, LastTokenLogits }`, `DecisionRowReadoutVectors { vectors }`.
+  - **Engine internals.** `SequenceStepCommit`, `rewind_to`, `ResidentSequenceStep`, `SequenceAdvance`, `AdmittedDecision`, `AdmittedSequence::Decision`, `DecisionRowReadoutOffsetsNotStrictlyIncreasing`.
+  - **Torch reader:**
+    - `record_directory`, `OrderedDictWithState`, `PickleStackValueUnexpected`;
+    - `ZipEntryDataOutsideFile`, `Zip64Unsupported`;
+    - `UncompressedZipArchive`, `UncompressedZipBytes` and `UncompressedZipEntry`;
+    - `Unpickler`, `PickleOpcodeReader`.
+  - **LoRA.** `LoraAdapterLayout::merge_into`, with `LoraTarget { input_features, output_features }`; `Qwen3_5LayerTensor::module_path_in_layer`.
+  - **Decision protocol.** `QuestionScores { question_name, option_scores }`, `QuestionScoresInvalid`.
+  - **Kev:**
+    - `KevPromptFormat::render_decision_rows`;
+    - `KevPointerHead` and `KevPointerHeadLayout { hidden_dimension, .. }`;
+    - `KevLoraLayout` (field `lora_layout`), `LoraTargetsNotDerivable`;
+    - `KevDecisionCodec::question_scores`;
+    - `DecisionPointVectorMissing { readout_vector_count }`.
+  - **Capacity plan tests moved** to `mist_serving_capacity_plan_tests/tests`, sharing `planning_backend_profile`; they now include Kev-0.8B (1,152 pages per sequence = 73,728 tokens).
+  - **Also done:** `ModelVariant::checkpoint_pins()` (Qwen keeps `Qwen3_5_0_8b::checkpoint_pin()`); Kev-0.8B is in `SupportedModels`, so `mist fetch kev-0.8b` works.
+  - **Rejected after checking the code:**
+    - `checked_*` on `CheckpointTensorSchemas`: the established checked-overflow convention.
+    - Renaming `DecisionRequest.state` and `instructions`: spec and published-API terms.
+    - Making the first row non-special: it does compute the prefix.
+    - `KvPagesPerStateSnapshotExceedsUsize`: it is the size of a snapshot in pages, not an interval.
+    - Replacing `PickleOpcodeNotAllowed`: it already exists as `PickleOpcodeUnsupported`.
+    - `BaseWeightsShard`: the instruct models' shards are not base weights.
+- **D6 progress** (394 tests, every check clean):
+  - **Step 1 done, by splitting the crate.** One error enum per crate meant splitting rather than adding a second enum.
+    - New `mist_engine_client`: `EngineClient`, `EngineCommand`, `EngineReadiness`, `GenerationReceiver`, `GenerationSender`, `EngineClientError { EngineStopped(RecvError), SubmissionRejected(InferenceEngineError) }`.
+    - `mist_engine_driver` keeps `EngineDriver`, `EngineLoop` and `EngineDriverError { InferenceFailed, ThreadPanicked, ThreadNotSpawnable }`.
+    - The generation gateway's `EngineStoppedBeforeSubmission` now wraps `RecvError`.
+  - **Step 2 done:** `InferenceEngineError::rejects_over_capacity()`.
+  - **Step 3 done:** the `mist_decision::DecisionCodec` trait, implemented by `KevDecisionCodec`.
+  - **Step 4 done** (403 tests, every check clean):
+    - `mist_decision_gateway::DecisionGateway { engine_client, tokenizer, decision_codec }::decide`, with `DecisionGatewayError::{DecisionNotRenderable, EngineStoppedDuringDecision, QuestionScoresNotComputable, SubmissionFailed(EngineClientError)}` and `kind`/`status_code` (6 unit tests).
+    - Test crate `mist_decision_gateway_tests`, with `TinyKevDecisionGateway::start()` (a `TinyKev` engine behind a real `EngineDriver`). Its three tests: the gateway scores exactly as the engine path does; a request without questions is not renderable; a decision longer than one sequence is rejected as `RequestCanNeverStart`.
+  - **Step 5 done** (406 tests, every check clean):
+    - `mist_http_native::native_error_response::NativeErrorResponse { status_code, kind, message }` is shared with `NativeApiError`.
+    - **Crate `mist_http_native_decision`:**
+      - `NativeDecisionApi { decision_gateway }::into_router()` serves `POST /v1/decide`;
+      - strict wire types `NativeDecisionRequest`, `NativeDecisionQuestion`, `NativeQuestionKind::{Choice, Score, YesOrNo}`, `NativeChoiceOption`, `NativeOptionDescription::{Absent, Text(String)}`;
+      - `NativeDecisionResponse { question_scores }` (`QuestionScores` and `OptionScore` derive `Serialize`);
+      - `NativeDecisionApiError::{DecisionFailed, RequestBodyRejected}`, which delegates kind and status to the gateway.
+    - **Tests** (`mist_http_native_decision_tests`, with `tiny_kev_native_decision_router`): every question kind scores as the engine path; an unknown field gets 400 `request_body_rejected`; a request without questions gets 400 `decision_not_renderable`.
+  - **Remaining for D6:**
+    - **Done (407 tests, every check clean): the native API split.**
+      - `NativeStatusApi { engine_client, capacity_plan }` and `NativeStatusApiError` live in `mist_http_native`; `NativeGenerationApi` and `NativeGenerationApiError` in `mist_http_native_generation`.
+      - The test fixtures `tiny_native_router` (status plus generation) and `tiny_kev_native_decision_router` (status plus decide) merge the routers, with a new decision-node readiness test.
+      - **Fixed:** `mist_http_test_client` parses JSON with serde_json `float_roundtrip`. The default parser was one ulp off for a decision score.
+    - **Split `NativeApi`**, decided (one error enum per crate):
+      - `mist_http_native` keeps `NativeStatusApi { engine_client, capacity_plan }` (`/v1/capacity`, `/v1/health`, `/v1/metrics`, `/v1/occupancy`), `NativeStatusApiError { OccupancyNotReported }`, `NativeErrorResponse` and `NativeReadinessReport`.
+      - New `mist_http_native_generation`: `NativeGenerationApi { generation_gateway }` (`/v1/generate`), `NativeGenerationApiError { Generation, RequestBodyRejected }`, and the generation wire types.
+      - Test routers merge the status router with the generation or decision router.
+    - **Warmup, done.** `mist_engine_driver::EngineWarmup::{DecisionRows, Generation}`; the tiny Kev gateway warms up on decision rows (407 tests, every check clean).
+    - **`mist serve`** composition stays blocked on a production backend (M4 CUDA).
+- **Decision-2.0 Eos findings (2026-11-26):**
+  - **Repository.** `vllm-sr/Decision-2.0-Eos-0.8B@52cad37ef21f598302fe964cbfa164739cb965d5` (Apache-2.0). Files: `backbone/model.safetensors`, `decision_head.safetensors`, `decision_config.json`, `tokenizer.json` (same SHA-256 as Kev's, 06b95093…e523), `config.json`, plus reference code `decision2/_vendor/dev2model/{decision_model,data,calibration,score_bias,infer}.py` and `modeling_decision2.py`. The text files are downloaded to the scratchpad `decision2_eos_download/`, read through `read_remote_safetensors_header.py` (HTTP range).
+  - **Backbone.** 320 text-model tensors named `embed_tokens.weight`, `layers.N.*` and `norm.weight`, without the `model.language_model.` prefix, with no vision or MTP tensors and no `lm_head`. Linear projections are BF16; embedding, norms, conv1d, `A_log` and `dt_bias` are F32. Same dimensions as Qwen3.5-0.8B (base_revision 2fc06364 of Qwen3.5-0.8B).
+  - **Head** (`decision_head.safetensors`, all F32):
+    - `candidate_norm.{weight,bias}` [1024], `query_norm.{weight,bias}` [1024] (LayerNorm);
+    - `key.weight` [256,1024], `query.weight` [256,1024] (no bias);
+    - `candidate_mlp.{weight [256,1024], bias [256]}`, `query_mlp.weight` [256,1024];
+    - `scalar.weight` [1,256].
+  - **`decision_config.json`:** `prompt_version` "decision2-segmented-options-global-query-v1", `head_dim` 256, `max_options` 255.
+  - **Architecture work this needs, in `Qwen3_5Architecture`:**
+    - a checkpoint layout enum `{ConditionalGeneration { vision_encoder, multi_token_prediction }, TextModel}` that decides tensor names and ignored tensors;
+    - per-category checkpoint dtypes (embedding, projections, norms, gated norm, convolution, `A_log`, `dt_bias`).
+  - **Then** a `mist_decision_decision2` family crate (prompt and bilinear head) and the `mist_model_variant_decision2_eos_0_8b` model crate.
+  - **Architecture refactor, exact design:**
+    - **Layout enum.** New `Qwen3_5CheckpointLayout::{ConditionalGeneration { vision_encoder, multi_token_prediction, ignored_tensor_dtype }, TextModel}` replaces the `vision_encoder` and `multi_token_prediction` fields of `Qwen3_5Architecture` (the new field is `checkpoint_layout`). It exposes the language-model name prefix (`model.language_model.` or empty).
+    - **Names.** `Qwen3_5TensorName` loses its `Display` impl in favour of `checkpoint_name(self, &Qwen3_5CheckpointLayout) -> String`. Callers to update: the schema builders, the reference model's `take`, `KevLoraLayout`, and tests.
+    - **Ignored schema.** Vision and MTP for `ConditionalGeneration`; empty for `TextModel`.
+    - **Dtypes.** `Qwen3_5CheckpointWeightDtypes { embedding, projections, norms, convolution, linear_attention_a_log, linear_attention_dt_bias, linear_attention_gated_norm }`.
+      - Qwen3.5-0.8B: A_log and the gated norm are F32; everything else, including vision and MTP, is BF16.
+      - Eos: projections are BF16; everything else is F32.
+  - **Architecture refactor done** (409 tests, every check clean):
+    - `Qwen3_5CheckpointLayout::{ConditionalGeneration { vision_encoder, multi_token_prediction, ignored_tensor_dtype }, TextModel}`;
+    - `Qwen3_5TensorName::checkpoint_name(layout)`;
+    - `Qwen3_5CheckpointWeightDtypes { embedding, projections, norms, convolution, linear_attention_a_log, linear_attention_dt_bias, linear_attention_gated_norm }::layer_tensor_dtype`;
+    - `Qwen3_5_0_8b::{vision_encoder, multi_token_prediction}()`; `tiny_qwen3_5_vision_encoder()`;
+    - tests for text-model naming and for its empty ignored schema.
+  - **Eos specification**, verified against `decision2/_vendor/dev2model/decision_model.py:56-94, 226-252`, `data.py:37-44`, `infer.py:95-137` and `config.json`:
+    - **One causal row per question,** with positions from 0. Tokens are encode(prefix), then encode of each option, then encode(suffix), each encoded separately without special tokens:
+      - prefix: `"Context:\n{state}\n\nTask type: {choice|noul|score}\nQuestion:\n{instructions}\nOptions:"`;
+      - each option: `"\n<option>\n" + {"description":<desc or null>,"key":"<key>"} + "\n</option>"`, the JSON being compact with sorted keys (description first), `ensure_ascii` false; serde_json produces identical bytes for string values;
+      - suffix: `"\n\nSelect the single option best supported by the context and instructions.\nDecision:"`.
+    - **Readout:** the last token of each option, then the last token of the suffix.
+    - **Options per kind:**
+      - score: keys "0".."K-1", descriptions = level texts, 2..10 levels;
+      - noul: keys false and true, descriptions defaulting to "No" and "Yes";
+      - choice: 2..255 options, a description may be null.
+    - Empty instructions are rejected.
+    - **Shared prefix:** the longest common token prefix of the rows, capped so every row keeps at least one token. This is exact under causal attention.
+    - **Head:**
+      - c = LN(h_opt) and q = LN(h_q), affine LayerNorm with eps 1e-5;
+      - s = (W_key c)·(W_query q)/√256 + w_scalar·GELU_erf(W_cand c + b_cand + W_qmlp q).
+    - **Probabilities:** softmax at T = 1. `config.json` has `"calibration": null` and the manifest states "raw probabilities (temperature 1; no calibration file)". **Interpretation to report to the user:** the checkpoint declares T = 1 for every type through its null calibration, so it is stated in code as temperature 1. The spec's "no declared temperature is rejected" does not fire because the declaration is explicit.
+    - **Max context** 16,384 tokens (`max_input_tokens`).
+  - **Vetted:** `libm` 0.2.16 (rust-lang/compiler-builtins, owner rust-lang-owner, MIT, about 626 million downloads, no RustSec advisories) supplies `erf` for the exact GELU; `f64::erf` is unstable on 1.100.
+  - **Code written, clippy clean, tests NOT yet written:**
+    - `mist_affine_map::AffineMap` extracted from Kev, which now uses it, with 1 test.
+    - `mist_decision_decision2`:
+      - `Decision2PromptFormat { min_options, max_choice_options, max_score_levels }::render_decision_rows`, with the shared prefix capped at each row's prompt-prefix token count;
+      - `Decision2HeadLayout { hidden_dimension: NonZeroU16, head_dimension: NonZeroU16, layer_norm_epsilon, dtype }` (implements `CheckpointTensorSchemas`; 10 tensors in sorted order);
+      - `Decision2Head::{read(shard_paths, layout), option_scores}` (exact-erf GELU via `libm`);
+      - `Decision2DecisionCodec { prompt_format, head, temperature }` implements `DecisionCodec`;
+      - `Decision2Error`.
+  - **Next:**
+    1. `mist_decision_decision2_tests`:
+       - exact rows for each kind, including the "No"/"Yes" defaults, a null description and a `"` inside a key;
+       - errors: empty instructions, option count out of range for choice and score, invalid request, text not encodable;
+       - exact head scores on a hand-built head shard;
+       - head errors; readout-count mismatch; non-finite scores;
+       - end to end on the tiny engine: a question gets the same answer alone as with other questions.
+    2. `mist_model_variant_decision2_eos_0_8b`:
+       - pin `vllm-sr/Decision-2.0-Eos-0.8B@52cad37ef21f598302fe964cbfa164739cb965d5`: `backbone/model.safetensors` (WeightsShard), `decision_head.safetensors` (DecisionHead), `tokenizer.json` (Tokenizer);
+       - architecture: the 0.8B one with the TextModel layout and Eos dtypes;
+       - max context 16,384; temperature 1; prompt limits 2/255/10; head 1024/256, eps 1e-5, F32;
+       - add it to `SupportedModels`; real-file tests after `mist fetch`.
+- **Decision-2.0 Eos done** (427 tests; fmt, clippy, `heisenberg.check`, coverage-check clean):
+  - `mist_decision_decision2_tests`, 15 tests:
+    - exact rows for every kind (a null description, a `"` in a key);
+    - absent yes/no descriptions render exactly as explicit "No"/"Yes";
+    - every prompt error;
+    - exact head scores [4.0, 1.0] on a hand-built shard;
+    - a head that cannot be loaded; a readout without a decision point; a readout-count mismatch; a non-finite hidden state;
+    - a question answers the same alone and asked second;
+    - the published backbone (320 tensors) and head (10 tensors) validate against the crate's layouts.
+  - `mist_decision_tests` (fixture crate): `QuestionIsolationRequests { alone, asked_second }`, shared by the Kev and Decision-2.0 isolation tests (Heisenberg DuplicatedFunctionBody).
+  - `mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b::Decision2Eos0_8b { served_model_id: "decision-2.0-eos-0.8b", checkpoint_pin, architecture (TextModel layout; projections BF16, every other weight F32), prompt_format (2/255/10), head_layout (1024/256, eps 1e-5, F32), temperature: 1.0 }`, with max context 16,384. It is in `SupportedModels`, and `mist fetch decision-2.0-eos-0.8b` has a test (files nested in repository directories).
+  - Capacity on the RTX 5090: 27,043 KV pages, 256 per sequence. Computed independently from the published header's 2,014,342,400 weight bytes with the formula that reproduces Kev's 27,691.
+  - Eos ships no `score_bias.json`, and `config.json` and `MODEL_MANIFEST.json` have `"calibration": null` ("raw probabilities (temperature 1; no calibration file)"), so it has no score bias and T = 1.
+  - **Open for CUDA (M4):** the capacity plan counts the backbone weights only. Decision heads (Kev's pointer head, Eos's 4,212,736-byte head) are scored on the host today; if a head moves to the device, its bytes join the plan.
+- **Round-5 blind naming review (D6 and Decision-2.0), verified and applied** (427 tests, every check clean):
+  - `InferenceEngine::submit_generation` and `EngineClient::submit_generation`, mirroring `submit_decision_rows` and `EngineWarmup::Generation`;
+  - `InferenceEngineError::is_over_capacity`;
+  - `EngineDriverError::InferenceEngineFailed`;
+  - `NativeGenerationApiError::GenerationFailed`, mirroring `DecisionFailed`;
+  - `Decision2Head::option_logits`. It returns values before temperature, while `KevPointerHead::option_scores` already divides by its temperature, so the two are different quantities;
+  - `HeadTensorBytesNotDecodable` and `TensorBytesNotDecodable` (the NotX-able convention);
+  - `TinyKev::decide` and `TinyDecision2::decide`, which run the engine end to end like `DecisionGateway::decide`;
+  - `TinyEngineDriverParts::into_engine`;
+  - `decision_rows_request` and `question_row_of_segments` in `Decision2PromptFormat`.
+  - **Rejected after checking the code:**
+    - `read` → `load`: `read` is the reader convention (`KevPointerHead::read`, `TorchCheckpoint::read`).
+    - `*Layout` → `*Architecture`: Layout is the established term (`KevPointerHeadLayout`, `LoraAdapterLayout`, `Qwen3_5CheckpointLayout`).
+    - `DecisionPointVectorMissing`: it names which vector is missing (round 4).
+    - width → dimension: width is the project's word for vector lengths.
+    - `TinyDecision2.engine`: it is an `InferenceEngine`.
+    - `QuestionRow`: a whole row before the prefix split, not a `DecisionRow`.
+    - `InstructionsEmpty`: the question's instructions field.
+    - `QuestionScoresInvalid` and `DecisionRequestInvalid`: these wrap `DecisionError` (round 4).
+    - `NativeChoiceOption`: only choice questions use it.
+- **Decision-2.0 Kai-0.6B findings** (`vllm-sr/Decision-2.0-Kai-0.6B@cc7f30cda9e7c7b28c5f71ef33f01e09385f1c4b`, Apache-2.0):
+  - **Prompt and head match Eos:** `data.py` has the same SHA-256, `decision_model.py`'s `segments`/`encode`/`CandidateHead` are the same, and the head variant is "shared".
+  - **Backbone:** `Qwen3Model`, 310 tensors with no prefix. Embedding F32 [151936, 1024]; norms F32; projections BF16. 28 layers, all full attention; 16 query heads and 8 key-value heads of dimension 128; intermediate 3,072; RoPE theta 1e6 over the full head; RMSNorm eps 1e-6 (standard `w·x`, not zero-centred); q_norm and k_norm over the head dimension; tied embeddings; no output gate.
+  - **Context and calibration:** `max_input_tokens` 8,192; `"calibration": null`, so T = 1.
+  - **`score_bias.json`** (`dev2-score-bias-v1`): offsets only for 5-level score questions, [0.039188, 0.203049, 0.079362, -0.15162, -0.169979]. They are added to the logits before temperature and softmax; every other level count, choice and noul are unchanged (`score_bias.py` `apply`).
+  - **Files to pin:** `backbone/model.safetensors`, `decision_head.safetensors`, `score_bias.json`, `tokenizer.json`.
+- **Kai plan:**
+  - **K1. Reference backend, KV emulation.** It reads prefix tokens through `kv_page_table` from emulated KV cells. Every restored recurrent state (state slot or snapshot pages) must hold exactly the KV prefix's token history: each state page stores a history, and zero pages hold no state, so nothing is special-cased. This fixes the known limitation that snapshots of a model without recurrent state would collide on an empty page list. The backend becomes generic over a `ReferenceModel` trait (new test crate `mist_reference_model`).
+  - **K2.** Shared f64 operators are extracted from `mist_reference_model_qwen3_5` into a test crate.
+  - **K3.** The `mist_model_architecture_qwen3` crate and its test crate with a tiny fixture.
+  - **K4.** `mist_reference_model_qwen3`.
+  - **K5.** `Decision2ScoreBias` read strictly from `score_bias.json` (new `CheckpointFileRole::ScoreBias`), applied by the codec before temperature.
+  - **K6.** `mist_model_variant_decision2_kai_0_6b`: pins, `SupportedModels`, fetch, real-file tests, the capacity plan, and a tiny Qwen3 Decision-2.0 isolation test.
+- **Kai done** (454 tests; fmt, clippy, `heisenberg.check`, coverage-check clean):
+  - **`LocatedTensor::read_values`** (`SafetensorsCheckpointError::TensorBytesNotDecodable`) is the one f64 decoder of a validated tensor. `Decision2Head` uses it, so `Decision2Error::HeadTensorBytesNotDecodable` is gone.
+  - **`mist_reference_transformer`** (test crate): the shared f64 operators and a concrete `ReferenceTransformer { embed_tokens, lm_head, layers, norm }` (`carries_recurrent_state`, `final_hidden_states`, `logits_of_final_hidden_state`, `logits_per_position`).
+    - `TokenMixer::{FullAttention, GatedDeltaNet, GatedFullAttention}` over a shared `GroupedQueryAttention`.
+    - One `RmsNorm`; Qwen3.5's zero-centred norms load as `1 + w`, which is bit-identical. `GatedRmsNorm { norm }`.
+    - `ReferenceTensorValues::{read, read_synthetic_shard, take, take_matrix}`; `ReferenceTransformerError`.
+  - **Model loaders:** `Qwen3_5ReferenceModel { transformer }` (now only a loader) and the new `mist_reference_model_qwen3::Qwen3ReferenceModel { transformer }`.
+  - **`mist_model_architecture_qwen3`:** `Qwen3Architecture { hidden_size, intermediate_size, embedding_rows, layer_count, rms_norm_epsilon, attention: Qwen3Attention, checkpoint_weight_dtypes, kv_cache_dtype }`, `Qwen3TensorName::checkpoint_name`, `Qwen3LayerTensor::checkpoint_suffix`. No recurrent state (0 bytes per state slot).
+  - **Test fixtures:** `mist_model_architecture_qwen3_tests` (`tiny_qwen3_architecture`, `tiny_byte_level_qwen3_architecture`, derived from Kai).
+  - **Reference backend, KV-cell emulation:**
+    - Pages are one store, each holding KV cells or a recurrent-state history. Prefix tokens are read through the page table.
+    - Every restored state slot or snapshot page must hold the KV prefix's history; zero state pages hold no state. A model with recurrent state may not resume from zero pages.
+    - New errors: `KvCellNotWritten`, `KvPageHoldsRecurrentState`, `KvPageTableTooShort`, `ResidentStateDoesNotMatchKvPrefix`, `SnapshotWithoutStatePages`, `StatePageDoesNotMatchKvPrefix`, `StatePageHoldsKvCells`, `StatePageNotSaved`, `ZeroedStateAfterKvPrefix`.
+    - The reproduction test `snapshots_without_state_pages_resume_the_prefix_their_kv_pages_hold` failed first, as TDD requires.
+    - Every engine test passes under the emulation, so the engine's page tables and snapshots are verified.
+  - **`Decision2ScoreBias { level_offsets }::{read(path, &prompt_format), biased_logits}`:**
+    - Strict `dev2-score-bias-v1` parsing: `deny_unknown_fields`, a typed format tag, and `fit`/`model_sha256` explicitly ignored, because the pin binds the file to its checkpoint.
+    - Offsets are collected as raw entries, so a duplicated key is a typed error and not a silent overwrite.
+    - Errors: `ScoreBiasFileUnreadable`, `ScoreBiasFileUnparsable`, `ScoreBiasLevelCountDuplicated`, `ScoreBiasLevelCountNotCanonical`, `ScoreBiasLevelCountOutOfRange` (the score levels the format renders), `ScoreBiasOffsetCountMismatch`.
+    - The codec applies the offsets to score questions only, before temperature. serde_json uses `float_roundtrip`, so the values are correctly rounded.
+  - **`Decision2PromptFormat::default()`** holds the published limits 2/255/10 (`infer.py`: score 2..10, choice and noul 2..255; noul defaults "No"/"Yes").
+  - **Other new pieces:**
+    - `CheckpointFileRole::ScoreBias`.
+    - `mist_written_temporary_file::WrittenTemporaryFile`, shared by `WrittenShard` and `WrittenTorchArchive`, removing their duplicated writers.
+    - `mist_decision_decision2_tests::explicit_decision2_head`.
+    - `TinyEngineDriverParts { transformer, .. }::load_byte_level_qwen3` with `tiny_byte_level_stateless_capacity_plan`.
+    - `TinyDecision2::load_qwen3_backbone`.
+  - **`mist_model_variant_decision2_kai_0_6b::Decision2Kai0_6b`** (`decision-2.0-kai-0.6b`, max context 8,192, T = 1). It is in `SupportedModels`, has a fetch test, and passes real-file tests: 310 backbone tensors, 10 head tensors, and score bias {5: [...]} read exactly.
+  - **Capacity on the RTX 5090:** 7,340,032 B per page, 3,671 pages, 128 per sequence, 0 pages per state snapshot. Computed independently from the published header's 1,503,395,840 weight bytes.
+- **Independent end-to-end check** (run outside the test suite as a release scratch binary at `scratchpad/kai_end_to_end_check`): the published Kai-0.6B goes through mist's f64 Qwen3 oracle, the Decision-2.0 prompt, the head and the score bias on the README quickstart. Results: route = returns (0.962), receipt = true (0.916), urgency = Today (0.639), all the expected answers.
+- **OpenJev done** (486 tests; every check clean). Source: `openjev/openjev@b4a89f5884f3482a5e894b2e7ff01db8ea033726`, CC-BY-NC-4.0, base Qwen3.8-27B. `OpenJev-1.1` (2026-11-24) is newer, but it was published less than two weeks before this pin.
+  - **Repository and checks:**
+    - `DecisionRowsRequest::sharing_common_prefix(first, later)` with `WholeDecisionRow { token_ids, readout: WholeDecisionRowReadout::{FinalHiddenStates { token_offsets }, LastTokenLogits}, shareable_token_count }`, shared by Decision-2.0 and OpenJev.
+    - `mist_engine_driver_tests::TinyDecisionEngine<TDecisionCodec> { engine, decision_codec, tokenizer }::decide` plus `TinyDecisionEngineError`. It replaces the duplicated `TinyKev`/`TinyDecision2` decide loops: `tiny_kev_decision_engine()`, `tiny_decision2_engine(engine_parts)` and `TinyEngineDriverParts::byte_level(transformer, plan)`.
+    - The published `tokenizer.json` is identical to Kev's (SHA-256 06b95093…e523).
+  - **`mist_decision_openjev`:**
+    - `OpenJevDecisionCodec::new(tokenizer, calibration)` implements `DecisionCodec`.
+    - `OpenJevLabel { letter, token_id }::every_label`: A–Z then a–z; each must encode to exactly one token, and all must differ.
+    - `OpenJevCalibration { readout_temperature 0.85, yes_or_no_slope 1.829074, yes_or_no_bias 0, yes_probability_margin 1e-4 }::default`. These are the served values from the published serve command (`README.md:157-160`, `serve/SERVE.md:43-51`), plus the clamp from `shim.py:241`.
+    - `OpenJevError`.
+  - **Prompt and scoring** (as `shim.py:132,145-146`):
+    - One chat prompt per question, rendered by `Qwen3_5ChatPromptRenderer` with one user message and thinking off.
+    - Content: `"State:\n{state}\n\nQuestion: {instructions}\nOptions:\n[L] {key}: {description}…\n\nAnswer with the letter of the best option only."`
+    - Score questions append `" Rate along the ordered levels below (lowest first)."`. Yes/no is rendered as [yes, no], with "The statement is true."/"The statement is false." for an absent or empty description.
+    - The readout is the last-token logits of the label ids divided by 0.85 (softmax). Yes/no: clamp p_yes to [1e-4, 1 − 1e-4], then logit / 1.829074 + 0, output as [no 0, yes z].
+    - Limits: choice 1..52, score 2..52.
+  - **Tests** (`mist_decision_openjev_tests`, 16):
+    - exact rows for every kind;
+    - the published letters are single tokens;
+    - a label that encodes to two tokens (Replace normalizer), labels that encode to the same token (Lowercase), and a label that cannot be encoded;
+    - range, encoding and request errors;
+    - exact choice scores and the clamped yes calibration;
+    - a non-finite logit fails its question;
+    - readout errors;
+    - isolation on the tiny engine.
+  - **Not reproduced, and to report:**
+    - More than 52 options. The published helper runs chunks of at most 52 and then a pass over the winners. That needs a second engine round trip, i.e. a two-stage `DecisionCodec`, so mist rejects such questions for now with `OptionCountOutOfRange`.
+    - Object states and instructions rendered with Python `json.dumps`/`repr`. mist decision inputs are text.
+  - **The 27B checkpoint** (54.7 GB BF16) does not fit the RTX 5090 budget, so the OpenJev model crate waits for NVFP4 (M5).
+- **Clef done** (486 tests; every check clean). Sources: `Cloudflare/clef@171287b2571042abec9e7b99752aee58216b0ed0` (Qwen3.8-27B) and `Cloudflare/clef-flash@22b75507981345858dd152fbd9a6f8c0c4068b0a` (Qwen3.5-9B), Apache-2.0; `joint_schema_model.py` is identical in both.
+  - **Trait change:** `DecisionCodec` gained `type DecisionLayout: Send`. `render_decision_rows` returns `RenderedDecision { rows_request, layout }` and `question_scores` takes `&layout`, so Clef's spans reach scoring as typed data. Kev, Decision-2.0 and OpenJev use `()`.
+  - **`mist_vector_operations`** (production): `dot_product`, `exact_gelu`, `LayerNorm`, `softmax`, `sigmoid`, `elementwise_sum`, `unit_vector`. These replace copies in Decision-2.0, Kev, `QuestionScores` and the reference transformer, with bit-identical results.
+  - **`WrittenShard::write_explicit`** (moved from the Decision-2.0 tests) encodes explicit values in each tensor's dtype.
+  - **`mist_decision_clef`:**
+    - `ClefHeadLayout` (122 tensors) is checked against the published clef-flash head header (all BF16, including the 0-d scalars). It is named through `ClefHeadTensor`, `ClefEvidenceLayerTensor`, `ClefDecoderLayerTensor`, `ClefAffineParameter` and `ClefAttentionParameter`.
+    - `ClefJointHead::{read, question_logits}`, built from `MultiHeadAttention`, `EvidenceRoutingLayer`, `FieldDecoderLayer` and `ClefFeedforward`.
+    - `ClefOutputEmbeddings::{read, row}`: the `lm_head` rows kept as raw bytes and decoded per token.
+    - `ClefDecisionCodec::new(tokenizer, head, output_embeddings)` with `ClefDecisionLayout { token_ids, questions: Vec<ClefQuestionLayout { kind, question_span, option_spans, option_request_indices }> }`.
+    - **Prompt** (J:103-196): markers by id and every text segment encoded separately. State, then schema fields: instructions, or the question name when empty, form the question span; each option is `{"description"?,"option_id"}` in sorted-key compact JSON and forms an option span. Choice options are sorted by key, noul is [true, false] with the published defaults, and score is "0".."K-1".
+    - **Readout:** one row with the final hidden states of every token.
+    - **Head math:** as J:344-459, including the evidence routing, field initialization, four pre-norm decoder layers, prior + sigmoid(gate)·(joint scale·cosine + residual), exp(min(scale, ln 100)), and the torch defaults for LayerNorm eps 1e-5, normalize eps 1e-12 and cosine eps 1e-8.
+    - **Scores:** a softmax per question at T = 1; Clef declares no temperature. Results are returned in request order.
+  - **Tests** (`mist_decision_clef_tests`, 14, plus 2 attention unit tests):
+    - exact prompt tokens and decoded spans;
+    - an exact prior path: the head is zero except `hidden_norm`, and the `lm_head` rows encode token parity, for yes/no and score questions;
+    - choice order invariance on the tiny engine;
+    - joint dependence;
+    - every reachable error.
+  - **Deviations to report:**
+    - Clef declares no temperature, so mist uses the softmax of the logits (T = 1).
+    - Marker text is built structurally. The reference tokenizes marker strings; mist rejects marker text in user input, as it does for chat.
+    - State longer than the context is rejected, not truncated.
+- **Clef-Flash done** (491 tests; every check clean):
+  - `Qwen3_5CheckpointLayout::ConditionalGenerationWithoutMultiTokenPrediction { vision_encoder, ignored_tensor_dtype }`.
+  - **`mist_model_variant_clef_flash::ClefFlash`** (`clef-flash`, pin `Cloudflare/clef-flash@22b75507…`: 4 weight shards, `joint_head.safetensors`, `tokenizer.json`).
+    - Architecture: Qwen3.5-9B with every tensor in BF16, an untied `lm_head`, vision 27×1152 and no MTP.
+    - Head layout: 4096/1024/2/4/16/4096, BF16.
+    - Max context 16,384.
+    - It is in `SupportedModels`, and `mist fetch clef-flash` has a test.
+  - **Real-file tests:** 427 consumed backbone tensors (plus 333 ignored vision tensors) and 122 head tensors.
+  - **Capacity on the RTX 5090:** the weights are 17,907,606,528 B, summed from the published headers. 189 state slots leave 280 pages for one 256-page sequence; 190 leave 255 and are rejected.
+- **Multi-stage decisions and codec-owned tokenizers, done** (495 tests; every check clean):
+  - `DecisionCodec { type DecisionLayout: Send; type Error; render_decision_rows(&self, request) -> RenderedDecision<DecisionLayout>; advance(&self, request, &layout, row_readout_vectors) -> DecisionProgress<DecisionLayout> }` with `DecisionProgress::{Completed { question_scores }, Continued { rendered_decision }}`. Every codec owns its `ModelTokenizer`; the gateway and `TinyDecisionEngine` no longer carry one.
+  - `DecisionGateway::decide` and `TinyDecisionEngine::decide` loop render, submit, advance until `Completed`; the gateway's round trip is the combinator `decision_round`.
+  - OpenJev scores more than 52 options as the published helper does: near-equal chunks (`chunk_count = n.div_ceil(52)`, `chunk_size = n.div_ceil(chunk_count)`), each chunk prompted as a question of its own options, then one row of the chunk winners; an option's score is the winners-row score of its chunk winner plus its own scaled logit minus the winner's. Questions already scored in an earlier round travel in `OpenJevDecisionLayout.scored_questions`, and results stay in request order. `OptionCountBelowMinimum` replaces `OptionCountOutOfRange`.
+  - Tests: chunk prompts, winners prompt, exact two-round composition, a whole question unaffected by a chunked one asked first (tiny engine), and `decision_gateway_continues_until_the_codec_completes` (gateway `Continued` path through the driver).
+  - `TinyKevDecisionGateway` became `TinyDecisionGateway<TDecisionCodec>::start(tiny_decision_engine)`; `tiny_kev_native_decision_router` has its own `TinyKevNativeDecisionRouterError`.
+- **Round-6 blind naming review, verified and applied:** `ClefHeadLayout.{evidence_routing_layer_count, field_decoder_layer_count, attention_head_count}`, `ClefEvidenceRoutingLayerTensor`, `ClefFieldDecoderLayerTensor`, `ClefHeadTensor::{EvidenceRoutingLayer, FieldDecoderLayer}`, `ClefHeadTensorValues::{evidence_routing_layer, field_decoder_layer}`, `ClefQuestionKindEmbeddings`, `WidthNotDivisibleByAttentionHeadCount`, `l2_normalized`, `readout_temperature` (Kev head, Decision-2.0 codec and model crates), `min_yes_or_no_probability`, `Decision2ScoreBiasEntries`/`Decision2ScoreBiasEntry`, `ZeroedStateWithNonEmptyKvPrefix`, `ExplicitTensor`, `TinyEngineDriverParts::for_byte_level_transformer`, `byte_level_tokenizer_with_normalizer`, `DecodedClefQuestionLayout`, `request_with_every_question_kind`.
+  - **Rejected after checking the code:** Qwen3 `embedding_rows`/`query_heads`/`key_value_heads`/`hidden_size` (they mirror `Qwen3_5Architecture` and `Qwen3_5FullAttention`, reviewed earlier); `ClefHeadLayout` → `*Architecture` and `width` → `model_width` (the head-layout convention and the published `width`; `hidden_dimension` means the backbone's width in every head layout); `Qwen3TensorName` (parallels `Qwen3_5TensorName`); `StatePageNotSaved` (the backend interface verb is save, `recurrent_state_snapshot_saves`); `ResidentStateDoesNotMatchKvPrefix` (named after `RecurrentStateSource::Resident`); `Dev2ScoreBiasV1` (the on-disk tag `dev2-score-bias-v1`); `load` → `read` (round 5).
+- **Clef-Flash fetch confirmed (2026-11-26):** all six pinned files of `Cloudflare/clef-flash@22b75507…` are in the shared cache (4 weight shards, `joint_head.safetensors`, `tokenizer.json`; 18 GB, no partial downloads). Real-file tests pass: backbone 427 consumed tensors, head 122 tensors, `mist fetch clef-flash` retrieves every shard, capacity 189 state slots fit and 190 do not. Full gate clean (495 tests; fmt, clippy, `heisenberg.check`, coverage-check).
+- **Round-7 blind naming review (multi-stage decisions), verified and applied:**
+  - `DecisionCodec::PendingRound` (was `DecisionLayout`; for Clef it is token spans, for OpenJev row purposes plus questions settled in earlier rounds, so "layout" was wrong and clashed with `*HeadLayout`), parameter `pending_round`, `RenderedRound { rows_request, pending_round }`, `DecisionProgress::Continued { next_round }`, `OpenJevPendingRound`, `ClefPendingRound`, `ClefQuestionSpans`, `DecodedClefQuestionSpans`, `pending_round_of`.
+  - OpenJev: `first_round_rows` (one word, "round", as `decision_round`), `scores_relative_to_winner`, `OpenJevRowOutcome::{QuestionScored, ChunkScored}`, `ChunkWinners { chunk_scores }`, `OpenJevError::RowsEmpty` (subject first; an internal invariant the types do not encode).
+  - Fixtures follow the NotX-able convention: `DriverNotStartable`, `GatewayNotStartable`.
+  - Tests: `clef_question_spans_cover_the_instructions_and_options_of_every_question`, `chunked_question_scores_compose_each_option_with_its_chunk_winner`.
+  - **Rejected after checking the code:** "answer"/"asked first" in `question_answer_does_not_depend_on_a_chunked_question_asked_first` (matches the sibling isolation tests and `QuestionIsolationRequests.asked_second`); `hidden_dimension` → `hidden_width` (the backbone width in every head layout); "field" → "question" in Clef (the authors' term: `fields`, `field_norm`, "Decide every field jointly"); `whole_question_scores` (handles only whole-question rows; winners rows go through `composed_scores`); `OpenJevChunkScores` → `OpenJevScoredChunk` (optional; the field `chunk_scores` already matches the type).
+  - OpenJev chunking re-checked against `helper/shim.py:203-217`: p(i) ∝ p_final(c)·p_chunk(i)/p_chunk(w) equals mist's softmax of z_final[c] + (z_i − z_w); the winner is the first maximum; letters restart per chunk; the winners row shows the original options.
+- **Whole-project rules audit (2026-11-26), 500 tests, every check clean:**
+  - Clean: no comments, no `#[allow]`/`#[expect]`, no `sleep`, no mocks, no error discarded with `|_|` (each such closure drops an `Ok` value or a replaced map entry), no banned word, no `anyhow`; `.PHONY` above each phony target; MAJOR.MINOR Cargo pins with the lock file; actions pinned by SHA; separate CI jobs.
+  - Fixed, each with a failing test first:
+    - `OpenAiApiError::AssistantMessageWithoutContentOrToolCalls`: an assistant message with neither was silently rendered as an empty turn (OpenAI requires content unless tool calls are given; the strictness spec says a missing field is an error).
+    - `tool_call_id` was accepted and ignored. Qwen's ChatML links tool responses to calls by position, so mist now requires the tool messages after an assistant message to answer its tool calls in order, exactly once: `ToolMessageAnswersAnotherToolCall { tool_call_id, awaited_tool_call_id }`, `ToolMessageWithoutAwaitedToolCall { tool_call_id }`, `ToolCallsNotAnswered { tool_call_ids }`. The check runs after per-message conversion, so earlier validations keep their order.
+    - `Decision2Error::ScoreBiasLevelCountNotNumeric { level_count_key, source: ParseIntError }` split from `ScoreBiasLevelCountNotCanonical`, which had swallowed the parse error.
+    - Metrics: `GaugeMetric { metric_name, value }` (Display) replaces a tuple array and an infallible `writeln!(…).ok()`; the exposition test pins the identical text.
+  - Kept, with reasons: published prompt defaults (Decision-2.0 "No"/"Yes", Clef and OpenJev descriptions) reproduce each model's format; `checked_*` conversions return `None` on overflow by convention; the engine loop and SSE senders ignore a receiver the client dropped, because the spec requires every admitted request to complete; absent OpenAI `reasoning_content`/`tool_calls` mean exactly what the template renders for them.
+  - Still blocked: the four spec edits (strictness, chat, scheduling page size, capacity queue wording) were denied by the permission classifier; they need the user to apply them or to allow edits to `.claude/rules/`.
+- **M4 readiness:** RTX 5090 (compute capability 12.0), driver 620.73.04, CUDA 13.2 (nvcc V13.2.86) on this host.
+- **M4.1 design: CUDA driver FFI crate (2026-11-26).**
+  - **Why our own FFI, not cudarc:** Heisenberg H016 allows `unsafe` only in a crate that itself declares foreign functions, so calling cudarc's `unsafe` launch API from mist code would violate it; the plan already fixed "kernels called through our own narrow C ABI" and "`unsafe` only in the FFI crate". cudarc was vetted (0.19.10, MIT/Apache, 12.7M downloads, used by candle) but is not added.
+  - **Crate `mist_cuda_driver`** (feature `cuda`; every module behind `cfg(feature = "cuda")`, so the default configuration and CI build it empty): `extern "C"` declarations of the driver API it uses (`cuInit`, `cuDriverGetVersion`, `cuDeviceGet`, `cuDeviceGetName`, `cuDeviceGetAttribute`, `cuDeviceTotalMem_v2`, `cuDevicePrimaryCtxRetain`, `cuDevicePrimaryCtxRelease_v2`, `cuCtxSetCurrent`, `cuMemAlloc_v2`, `cuMemFree_v2`), each in the module that calls it.
+    - `CudaStatus { code }::ensure_success(code)`: the one conversion of every driver result; its failure branch is covered by real failures (an ordinal past the device count, an allocation larger than the device).
+    - `CudaDevice::open(ordinal)` (init, device, primary context made current), `properties()` → `CudaDeviceProperties { name, compute_capability: CudaComputeCapability { major, minor }, total_memory_bytes, driver_version }`, `close(self)`.
+    - `DeviceMemoryArena::reserve(&CudaDevice, byte_count)` and `release(self)`: the startup reservation the stability spec requires; explicit release instead of `Drop`, so a failing free is a typed error.
+    - One `CudaDriverError`, a tuple variant per driver call wrapping its `CudaStatus`.
+  - **Lints:** the crate keeps every workspace lint except `unsafe_code` in its own `[lints]` table (cargo cannot override one inherited lint). This is the plan's FFI exception; no `allow` is written (H025).
+  - **Linking:** `build.rs` adds `$CUDA_PATH/lib/stubs` to the link search path when the toolkit is present; the real driver is loaded at run time from `LD_LIBRARY_PATH`.
+  - **Configuration:** Heisenberg configuration `cuda` (`features = ["cuda"]`); Makefile targets `clippy.cuda`, `test.cuda`, `heisenberg.check.cuda`, `coverage.cuda`; CI keeps running only the default configuration.
+  - **Tests (this RTX 5090):** the device reports its name and compute capability 12.0; an ordinal past the device count fails with `CUDA_ERROR_INVALID_DEVICE` (101); an allocation larger than the device fails with `CUDA_ERROR_OUT_OF_MEMORY` (2); the RTX 5090 budget (28 GiB) is reserved and released.
+  - **Next (M4.2):** a supported-devices catalogue that maps detected properties to a `DeviceProfile` and refuses others; the minimum driver version is stated with the first kernels (the CUDA version they are compiled with).
+- **M4.1 done (2026-11-26):** `mist_cuda_driver` (now `mist_cuda_driver_api`) as designed above. Gate: `make fmt clippy clippy.cuda test test.cuda heisenberg.check coverage coverage.cuda` all clean; default 500 tests, cuda 504 tests (4 on the RTX 5090); `heisenberg.check` analyses both configurations in one run (121 rules evaluated; a single-configuration run leaves 10 rules unevaluated); coverage-check clean in each configuration (`cuda_device.rs` 118/118 regions, `build.rs` included).
+  - Heisenberg H090 `ResultErrorNotAnError` moved the status conversion into `CudaDevice::driver_result(code, failure)`; `CudaStatus { code }` is plain data inside each error variant.
+  - Makefile: `HEISENBERG_WORKSPACE_ARGUMENTS`, `clippy.cuda`, `test.cuda`, `coverage.cuda` (export `target/llvm-cov-cuda.json`). CI still runs only the default configuration, where the crate compiles empty and its build script emits nothing without `CUDA_PATH`.
+  - Rule note for the user: the crate's own `[lints]` table repeats every workspace lint except `unsafe_code`, because cargo cannot override one inherited lint; this is the plan's FFI exception and Heisenberg H016 permits `unsafe` exactly there.
+  - Also: the RTX 5090 budget's grounding moved from a doc comment (forbidden by the no-comments rule) into this plan.
+- **M4.2 done (2026-11-26): supported devices.** `DeviceProfile::device_name()` (the exact name the driver reports; `Rtx5090` is "NVIDIA GeForce RTX 5090"); `mist_supported_devices::SupportedDevices::profile(device_name) -> Result<&dyn DeviceProfile, SupportedDevicesError::UnsupportedDevice { device_name, supported_device_names }>`, an exact identity lookup like `SupportedModels::variant`. Tests: the RTX 5090 name selects its profile; another name is unsupported; the GPU test asserts the detected name equals `Rtx5090.device_name()`. Gate clean in both configurations (502 default / 506 cuda tests).
+  - **Next (M4.3):** the startup composition that opens the device, refuses an unsupported one, plans capacity from its profile and reserves the arena; then the first kernels (nvcc → cubin in `OUT_DIR`, loaded with `cuModuleLoadData`), each verified against the f64 reference model on tiny synthetic checkpoints, with the minimum driver version stated by the CUDA version the kernels are built with.
+- **Round-8 blind naming review (CUDA crate), verified and applied** (gate clean in both configurations; 502 default / 507 cuda tests):
+  - crate `mist_cuda_driver` → `mist_cuda_driver_api` ("driver" already names `mist_engine_driver`);
+  - one vocabulary, the wrapped calls' own (`cuMemAlloc`/`cuMemFree`): `allocate_memory`, `free_memory`, `CudaDeviceAllocation`, `DeviceMemoryNotAllocated`, `DeviceMemoryNotFreed`, tests `memory_larger_than_the_device_is_not_allocated` and `device_budget_is_allocated_and_freed`. "reserve/release" are CUDA VMM terms (`cuMemAddressReserve`, `cuMemRelease`) and "arena" promises sub-allocation this type does not do;
+  - `make_current`, `PrimaryContextNotMadeCurrent`;
+  - `driver_cuda_version: CudaVersion { major, minor }` with `CudaVersion::from_driver_encoding` (cuda.h: "(1000 * major + 10 * minor). For example, CUDA 9.2 would be represented by 9020", unit-tested on that example), `DriverCudaVersionNotQueried`: the value is the CUDA version the driver supports, not the display-driver release.
+  - **Rejected:** removing `DeviceNameCapacityExceedsCInt` (a compile-time conversion needs an `as` cast that clippy denies; the typed conversion leaves no uncovered region).
+- **M4.3a done:** `CudaDevice::{copy_to_device, copy_from_device}(allocation, byte_offset, bytes)` (`cuMemcpyHtoD_v2`/`cuMemcpyDtoH_v2`), bounds-checked before any driver call (`CopyToDeviceOutsideAllocation`/`CopyFromDeviceOutsideAllocation { byte_offset, byte_count, allocation_byte_count }`), `DeviceMemoryNotWritten`/`DeviceMemoryNotRead`. GPU tests: bytes written at an offset read back there; reads and writes past the allocation are rejected. Gate clean (502 default / 510 cuda).
+- **M4.3b design: kernel build.** Heisenberg forbids negated cfgs (H021) and measures build scripts, so a build script cannot compile kernels only when the `cuda` feature is on (one branch would always be unexecuted, and the default configuration would need a negated `main`). Heisenberg's out_dirs setting exists for "a build script that cannot run on every host", which points to the intended model: the kernel crate's build script always runs nvcc (branch-free, fully covered), and only the Rust code that loads and launches kernels (linking libcuda) is gated by `cuda`. Consequences: Linux builds, CI included, need the CUDA toolkit (nvcc only; no GPU), and hosts without it analyse through a declared out_dir.
+  - `mist_cuda_build` (the plan's build library): `NvccCubinCompilation { source_path, cubin_path, gpu_architecture }::compile()` runs `nvcc --cubin --gpu-architecture=sm_120 --Werror all-warnings`, with typed errors (`NvccNotRunnable`, `NvccFailed { status }`), tested with a valid and an invalid source.
+  - `mist_cuda_kernels` (an FFI crate like `mist_cuda_driver_api`): `build.rs` compiles `kernels/*.cu` into `OUT_DIR`; behind `cuda`, the cubins are embedded, loaded with `cuModuleLoadData` and launched through typed wrappers, so each kernel's signature lives next to its source.
+  - First kernel: gathering embedding rows by token id, verified bit for bit against the rows of a synthetic BF16 checkpoint.
+- **M4.3b done (2026-11-26): first kernel.** Gate clean in both configurations (504 default / 515 cuda tests; 121 Heisenberg rules; coverage-check clean in each).
+  - `CudaStatus::result_of(code, failure) -> Result<(), TError>`: the one driver-result conversion, generic over the caller's error (H090 forbids `CudaStatus` itself as `Err`), shared by both FFI crates.
+  - `mist_cuda_build`: `NvccCubinCompilation { source_path, cubin_path, gpu_architecture: CudaGpuArchitecture::Sm120 }::compile()` (`nvcc --cubin --gpu-architecture=sm_120 --Werror all-warnings`), `CudaBuildError::{NvccFailed { source_path, status }, NvccNotRunnable}`; tests: a valid source compiles to a cubin, a source with a warning (#177-D) fails.
+  - `mist_cuda_kernels`: `build/main.rs` (own `KernelBuildScriptError::{KernelNotCompiled, OutDirNotSet}`, H086 forbids issuing the library's error) always compiles `kernels/gather_embedding_rows.cu`; behind `cuda`, `CudaKernels::{load, gather_embedding_rows, unload}` embeds the cubin, loads it with `cuModuleLoadData` and launches through the typed `GatherEmbeddingRows` arguments, checking every buffer's size first (`GatherEmbeddingRowsBufferTooSmall`/`…ByteCountOverflow { buffer: GatherEmbeddingRowsBuffer }`).
+  - The kernel copies one row per block, one warp per block, and `__trap()`s on a token id past the embedding rows; measured on the RTX 5090, the launch then fails with 719 (`CUDA_ERROR_LAUNCH_FAILED`). GPU tests: rows gathered by token id match exactly; an output buffer one byte short is rejected; an out-of-range token id fails the kernel.
+  - CI: a local composite action `install-nvcc` (NVIDIA's ubuntu2404 repository, keyring checked by SHA-256 `d2a6b11c…6dba`, every package pinned, `cuda-nvcc-13-2=13.2.86-1`, matching this host's V13.2.86) runs before `make clippy` and `make test`; runners pinned to `ubuntu-24.04` instead of the floating `ubuntu-latest`.
+- **Round-9 blind naming review (kernel build), verified and applied** (gate clean in both configurations, 504 default / 515 cuda tests):
+  - `CudaBuildError::SourceNotCompiled { source_path, status }` (subject plus NotXed, matching `KernelNotCompiled` and the test name);
+  - `checked_byte_count` (the overflow-checked convention);
+  - each launch and module error names its kernel: `GatherEmbeddingRowsModuleNotLoaded`, `…ModuleNotUnloaded`, `…NotLaunched`, `…NotCompleted` (one module per .cu file);
+  - `GatherEmbeddingRows.row_element_count: NonZeroU32` (the unit next to byte counts was unclear, and a zero-width launch is now unrepresentable);
+  - block size: `THREADS_PER_WARP` named a hardware fact the kernel does not rely on; the launch now uses one thread per row element up to `MAX_THREADS_PER_BLOCK` = 1024, CUDA's documented per-block limit, with the kernel's stride loop covering wider rows;
+  - design fix: `CudaKernels<'device>` borrows the device it was loaded on, so its handles cannot be launched in another context (`gather_embedding_rows(&self, arguments)`, `unload(self)`).
+  - Kept: `result_of`, `mist_cuda_build`, `NvccCubinCompilation::compile`, `CudaKernels`, `GatherEmbeddingRowsBuffer`, `install-nvcc` (it installs the compiler and its dependency closure, not the toolkit). The trap stays a last-resort assertion: prompt token ids are validated against the vocabulary at submission, and nextest isolates each test in its own process, so the sticky launch failure cannot leak between tests.
+- **M4.3c done (2026-11-26): RMSNorm kernel.** Gate clean in both configurations (505 default / 518 cuda tests).
+  - `rms_norm_rows` (BF16 rows in and out, F32 weight, F32 epsilon): one block per row in whole warps (`min(width, 1024)` rounded up to 32; the reduction uses full-warp shuffles), f32 `__fmaf_rn` sum of squares, warp xor-butterfly then cross-warp sum, and every later operation an explicit `__f*_rn` intrinsic, so nothing is contracted and the result is deterministic and batch-invariant.
+  - `CudaKernels` now loads every kernel through one path: `LoadedKernel { module, function, failures: KernelFailures }`, where `KernelFailures` holds that kernel's tuple-variant error constructors, so launch and unload code is shared without losing which kernel failed; `KernelBuffer` names every argument buffer for the one size check (`KernelBufferTooSmall`/`KernelBufferByteCountOverflow`).
+  - Verification (`mist_cuda_kernels_tests`, a test crate because it uses the f64 reference): `RoundingErrorBound { rounding_count }::bf16_result_relative_to_f64_reference()` = (γ32 + u_bf16 + γ32·u_bf16 + γ64)/(1 − γ64) with γ_k = k·u/(1 − k·u) (Higham, Lemma 3.1), u = machine epsilon / 2 for f32 and f64, u_bf16 = 2⁻⁸; RMSNorm makes n + 6 roundings per output on both sides (fma sum of squares, mean, epsilon, square root, reciprocal, two products). Tests: three rows of width 1500 (block 1024 plus the stride loop and a partial last warp) match the reference within the bound element by element; a row is bit-identical alone and among other rows.
+  - Rules audit, continued: two tuple accumulators removed: `Philox4x32_10::block` now folds the counter over `iter::successors` round keys (Random123 known answers unchanged), and the reference `inverse_root_mean_square` computes sum and count separately (same values).
+- **M4.3d done (2026-11-26): linear projection kernel (correctness baseline).** Gate clean in both configurations (505 default / 521 cuda tests).
+  - `linear_rows` (BF16 rows times the checkpoint's [output, input] BF16 weight, transposed; f32 `__fmaf_rn` accumulation in ascending input order; one thread per output element; rows on grid x, output-column blocks on grid y). Deterministic and batch-invariant by construction; it is the correctness baseline the CUTLASS kernel must later meet within the same bounds.
+  - `LaunchShape { block_count_x, block_count_y, threads_per_block }`; `LinearRowsOutputColumnBlocksPastGridLimit { output_column_block_count, grid_block_count_limit }` guards CUDA's documented grid-y limit of 65,535 blocks (test: 65,535 × 1024 + 1 columns need 65,536 blocks and are rejected before launch).
+  - `RoundingErrorBound::bf16_dot_product_tolerance(reference, Σ|aᵢbᵢ|)` = u_bf16·|r| + (1 + u_bf16)(γ32 + γ64)·S/(1 − γ64) (Higham's dot-product bound γ_K·Σ|aᵢbᵢ| on both sides, then the BF16 rounding). Tests: 3 × 1500 → 1100 (two column blocks, one partial) within the bound element by element; a row bit-identical alone and among other rows.
+  - Test fixtures: `KernelCaseDevice { device }::{allocated, uploaded, downloaded_bf16}` shared by the RMSNorm and linear cases; `CudaKernelsTestsError::{DimensionExceedsUsize, InputRowsNotBf16, OutputByteCountOverflow, OutputRowsNotBf16, …}`.
+- **Round-10 blind naming review (RMSNorm, linear, test bounds), verified and applied** (gate clean in both configurations, 505 default / 521 cuda tests):
+  - one axis vocabulary: `column_count` (gather, RMSNorm), `input_column_count`/`output_column_count` (linear), matching `row_count` and the existing "column" in `LinearRowsOutputColumnBlocksPastGridLimit { output_column_block_count, max_grid_block_count_y }`;
+  - `RmsNormRows.scale` (the effective multiplier, e.g. a precomputed 1 + w for Qwen3.5), `KernelBufferArgument` (it tags an argument, not memory) with `RmsNormRowsScale`, `KernelBufferRequiredByteCountOverflow`, `KernelErrorVariants`/`error_variants` (constructors, not failures that happened);
+  - bounds: `rounded_operation_count` (the same count applies to the f32 kernel and the f64 reference, so no precision prefix), `bf16_result_relative_tolerance()`, `bf16_dot_product_absolute_tolerance(reference_value, sum_of_absolute_products)`; `sums_of_absolute_products` removes the |Σ| vs Σ|·| ambiguity the bound depends on;
+  - test fixtures: `KernelCaseDeviceMemory`, `kernel_output_rows`; `DeviceMemoryNotUsable` split into `DeviceMemoryNotAllocated`/`NotWritten`/`NotRead`; decode failures named after their cause, `EncodedOperandByteCountNotBf16Multiple` and `DownloadedByteCountNotBf16Multiple`;
+  - parallel test names: `rms_norm_rows_output_is_identical_for_a_row_alone_and_among_other_rows`, `linear_rows_output_is_identical_for_a_row_alone_and_among_other_rows`, `linear_rows_output_column_blocks_past_the_grid_limit_are_rejected`.
+  - Kept: the `GatherEmbeddingRowsEmbeddingRows` stutter (mechanical rule), `LaunchShape`, `THREADS_PER_WARP`, `MAX_THREADS_PER_BLOCK` (a cap the launch sizes are clamped to), `linear_rows` (to be revisited when FP8/NVFP4 projections arrive). The LM head fits the grid limit: a 248,320-column vocabulary needs 243 column blocks.
+- **M4.3e done (2026-11-26): rotary position embedding kernel.** Gate clean in both configurations (506 default / 525 cuda tests).
+  - `mist_rotary_inverse_frequencies::RotaryInverseFrequencies { values }::new(base, rotated_dimensions_per_head)`: the production home of base^(−2i/d); the reference `RotaryPositionEmbedding::new` now takes its frequencies from it (no second copy of the formula).
+  - `rotate_heads` (in place on BF16 heads [token, head, column]; one block per token × head on grid x × y, one thread per rotated pair; half-split pairs i and i + d/2 as in the reference; columns past the rotated ones are untouched). Angles, `sincos` and the rotation run in f64 with explicit `__d*_rn` in the reference's order, then `__double2bfloat16` (round to nearest even, per cuda_bf16.h). f64 was chosen because an f32 table needs an f64→f32 `as` cast that clippy denies, and f32 angles lose about 10⁻³ rad at long positions; the f64 work is a few operations per pair.
+  - Guards: `RotateHeadsHeadCountPastGridLimit`, `RotateHeadsRotatedPairsPastBlockLimit` (the documented 65,535 and 1,024 limits), `RotateHeadsRotatedColumnsPastHead` (tested: 32 pairs need 64 columns, a 63-column head is rejected).
+  - Verification: the dot-product bound with 4 rounded operations per term (product, sum and the trig error, `sincos` documented within 2 ulp), where each |cos| and |sin| factor gets an absolute allowance of 2u·|angle| because both sides round the angle and |d cos/dθ| ≤ 1 (the relative bound alone would fail near zeros of cos or sin). Tests: 3 tokens at positions 0, 7 and 16,000 × 2 heads × 256 columns, 32 rotated pairs, base 10⁷, within the bound element by element; a token bit-identical alone and among other tokens.
+- **M4.3f done (2026-11-26): element-wise kernels.** Gate clean in both configurations (506 default / 527 cuda tests).
+  - Decision: the residual stream stays BF16 (as Hugging Face and vLLM run Qwen3.5; it halves residual bandwidth and matches the BF16 rows every kernel already takes).
+  - `add_elements` (residual add: f64 sum of the two BF16 operands, which is exact for any exponent gap that can change the rounding, then one `__double2bfloat16`) and `swiglu_elements` (f32 sigmoid in its overflow-safe form, 1/(1 + e^(−x)) for x ≥ 0 and e^x/(1 + e^x) below, `expf` documented within 2 ulp, then the explicitly rounded products). One thread per element, 1,024 per block.
+  - `CudaKernel` (crate-private enum: `cubin`, `function_name`, `error_variants` per kernel) replaced per-kernel constants and keeps `CudaKernels::load` within clippy's function size as kernels are added.
+  - Tests (shared `ElementPairCase` taking the launch as a closure): 2,500 elements (three blocks, the last partial) within the relative bound against f64 a + b (1 rounded operation) and against the reference `silu(gate) · up` (6: `expf` counted as 2, the add, the divide and two products), gate in [−8, 8].
+- **M4.3g done (2026-11-26): paged attention baseline.** Gate clean in both configurations (506 default / 530 cuda tests).
+  - Reference: the private per-query attention became `ScaledDotProductAttention { scale, head_dimension }::attend` (used by `GroupedQueryAttention` and by the kernel tests; behaviour unchanged).
+  - `write_key_value_slots` scatters each token's keys and values into its slot (slot = page × tokens_per_page + offset, computed by the host from the page table; a slot past the cache traps).
+  - `attend_heads`: causal grouped-query attention over paged slots; one block per token × query head, one thread per head dimension (whole warps, ≤ 1,024); each token reads its keys through its page-table offset and position, and query head h uses key-value head h / (query heads per key-value head), as the reference does. Correctness baseline only (production attention is FlashInfer, per the plan): everything in f64 (exact BF16 products, fixed-order block sum, online softmax with `exp`, one final `__double2bfloat16`), so its error is essentially the BF16 rounding; it is slow by design. Page-table or slot lookups past their buffers trap.
+  - Arguments grouped by responsibility: `KeyValueSlots { key_slots, value_slots, slot_count, tokens_per_page, key_value_head_count, head_dimension }` (the cache and its layout), `TokenKeyRanges { page_table, page_table_entry_count, token_page_table_offsets, token_positions }` (where each token's keys are), composed by `AttendHeads` and `WriteKeyValueSlots`. Host guards: head dimension within the block limit and whole warps, query heads within the grid limit and divisible by key-value heads. `checked_byte_count` takes any number of dimensions.
+  - Tolerance: the dot-product form with n = D + 3K + 4 + 2R rounded operations (score sum, three per key in the online softmax, the scaling and final divide, and the rounding of score differences up to the score range R), applied to Σₖ pₖ|vₖ| from the reference's own `attend` over absolute values; because the kernel runs in f64, the f32 γₙ term in the helper is a strict over-estimate of its error. Tests: 3 tokens of two sequences whose pages are out of order ([5, 1, 3] and [0, 4]), 4 query heads over 2 key-value heads, dimension 64, within the bound element by element; a token bit-identical alone and among other tokens; written slots hold exactly the new keys and values and the other slots stay zero.
+- **M4.3h done (2026-11-26): gated delta rule kernel.** Gate clean in both configurations (506 default / 532 cuda tests).
+  - Reference: `delta_rule_decay_factor(a_log, dt_bias, decay_input)` extracted from `GatedDeltaNet` (shared by the reference and the kernel tests); `GatedDeltaRuleHeadState::column_norms()` for the tests' bound.
+  - `gated_delta_rule_heads`: one block per sequence × value head, one thread per state column (no cross-thread reductions, deterministic); tokens of a sequence in order; decay exp(−exp(A_log)·softplus(a + dt_bias)) with PyTorch's softplus threshold of 20, β = σ(b), then S ← decay·S, δ = β(v − Sᵀk), S ← k·δ + S, output Sᵀq, all in f64 in exactly the reference's operation order (`__fma_rn` for its `mul_add`); the state is stored as the architecture's declared F32 after every token (`runtime_cache_dtypes.delta_rule_state`), the output rounded once to BF16. Each sequence's token range and state slot are checked on the device (traps).
+  - Arguments by responsibility: `DeltaRuleTokenInputs`, `DeltaRuleGateParameters { a_logs, dt_biases }` (f64, decoded exactly from the checkpoint), `DeltaRuleSequences { token_starts, token_counts, state_slots }`, `DeltaRuleStates { states, state_slot_count, value_head_count, query_key_head_count, key_dimension, value_dimension }`; buffer checks read as a list of `BufferRequirement`s.
+  - Bound: with ‖k‖₂ ≈ 1 and β ≤ 1 each column's update decay·(I − βkkᵀ)Sⱼ + βk vⱼ is a contraction, so per token the F32 storage rounding adds at most u₃₂·‖Sⱼ‖₂ to that column's error and earlier errors never grow; the test accumulates eₜ = eₜ₋₁ + u₃₂(‖Sⱼ,ₜ‖₂ + eₜ₋₁) + γ64ₙ(‖Sⱼ,ₜ₋₁‖₂ + ‖k‖(|vⱼ| + ‖Sⱼ,ₜ₋₁‖‖k‖)) with n = 2·dk + 16 (the kernel's and the reference's f64 operations and transcendental differences), and allows u_bf16·|r| + (1 + u_bf16)·‖q‖₂·(eₜ + γ64ₙ‖Sⱼ,ₜ‖₂).
+  - Tests: two sequences with interleaved state slots, 2 value heads over 1 query-key head, dimension 32, normalized keys, within the bound element by element; a sequence split across two launches gives bit-identical outputs to one launch (the property chunked prefill relies on).
+  - Test fixtures written flat with `?` (test libraries are outside Heisenberg's coverage rule); a deeply nested closure chain had made clippy run for over ten minutes. `Bf16Rounding::rounded_values` removed a duplicated function body.
+- **M4.3i done (2026-11-26): the remaining layer kernels.** Gate clean in both configurations (506 default / 537 cuda tests).
+  - Shared device code: `kernels/reductions.cuh` (`mist::warp_sum`, `mist::block_sum` for f32 and f64 with explicit rounding) and `kernels/activations.cuh` (`mist::sigmoid`, overflow-safe); `rms_norm_rows`, `attend_heads` and `swiglu_elements` now include them (same reduction order, so their results are unchanged).
+  - `causal_convolve_channels`: depthwise causal convolution fused with SiLU, in f64 in the reference's order (tap FMAs oldest input first, x·1/(1 + e^(−x))); one thread per channel and one block row per sequence; the per-slot state holds the previous kernel_size − 1 raw BF16 inputs (exact in the declared F32) and is shifted in place in an order that never overwrites a value still to be read. `StateSlotSequences` (renamed from `DeltaRuleSequences`) now serves both the convolution and the delta rule; `ConvolutionStates { states, state_slot_count, channel_count, kernel_size }`.
+  - `l2_normalize_rows` (f64: 1/√(Σx² + ε), times x, times scale, as the reference), `gated_rms_norm_rows` (f32 RMSNorm, times scale, times silu(gate)), `sigmoid_gate_elements` (value·σ(gate), the attention output gate).
+  - `CudaKernels` now loads `CudaKernel::all()` into a list and launches by identity (`KernelNotLoaded { kernel }` if absent); the nested load chain had made type checking run for over ten minutes. `KernelErrorVariants::of(kernel)` breaks the module cycle between the kernel list and the error. The three element-wise kernels share one private launcher, `element_pair`.
+  - Tests: convolution within u_bf16·|r| + (1 + u_bf16)(γ32 + γ64)(1.1·Σ|w||x| + |r|) over K + 6 rounded operations (1.1 bounds SiLU's slope, whose maximum is about 1.0998), and bit-identical when a sequence is split across launches including launches shorter than the history window; L2 normalisation, gated RMSNorm (width 1,500) and the sigmoid gate within their relative bounds.
+- **M4.3j done (2026-11-26): device regions and the logits path.** Gate clean in both configurations (540 cuda tests).
+  - `CudaDeviceRegion { device_pointer, byte_count }::sub_region(byte_offset, byte_count)` (`SubRegionOutsideRegion`); `CudaDeviceAllocation { region }` derefs to it; copies and every kernel argument take `&CudaDeviceRegion`, so one startup allocation can be carved into weight, KV, state and workspace regions.
+  - `kernels/linear_dot.cuh` (`mist::linear_dot`, the f32 `__fmaf_rn` dot product in ascending input order) is shared by `linear_rows` (BF16 output) and the new `logit_rows` (F32 output, no BF16 rounding, for the LM head).
+  - Rust: one private `project_rows(ProjectionKernel { kernel, output_element_bytes, input_rows_argument, weight_argument, output_rows_argument }, LinearRows)` launches both; the grid guard is `ProjectionOutputColumnBlocksPastGridLimit { kernel, .. }`, so errors still name their kernel.
+  - Tests: `KernelCaseDeviceMemory::downloaded(allocation, dtype)` decodes by dtype; `LinearRowsCase::kernel_output_rows(memory, output_dtype, launch)` is shared by the linear and logit tests; `RoundingErrorBound::f32_dot_product_absolute_tolerance(Σ|ab|)` = (γ32 + γ64)·S/(1 − γ64), and the BF16 bound is now u_bf16·|r| + (1 + u_bf16)·that. `logit_rows_match_the_reference_within_their_rounding_bound` (3 × 1500 → 1100) passes.
+- **M4.4 design: the CUDA backend (2026-11-26).**
+  - **One mapping from checkpoint to decoder.** New production crate `mist_decoder_layout`: `DecoderLayout { embedding, layers, final_norm, lm_head }` with `DecoderLayerLayout { input_norm, token_mixer, post_attention_norm, mlp }`, `TokenMixerLayout::{FullAttention, GatedFullAttention, GatedDeltaNet}`, `ProjectionLayout { tensor_name, input_width, output_width }`, `RmsNormLayout { weight_tensor_name, weight_form: RmsNormWeightForm::{Scale, ZeroCentered}, epsilon }`, `LmHeadLayout::{TiedToEmbedding, Untied}`. `Qwen3_5Architecture` and `Qwen3Architecture` build it (`checked_decoder_layout`); the reference transformer is built from it (`ReferenceTransformer::from_decoder_layout`), replacing the two hand-written loaders' mappings, and the CUDA loader reads the same layout.
+  - **Layouts the kernels need, by weight slicing (no kernel changes):** the gated attention's `q_proj` interleaves [query, gate] rows per head, so the loader uploads the query rows of every head, then the gate rows, and runs two projections; `in_proj_qkv` and `conv1d` are cut into their q, k and v row and channel ranges, each convolved with its own state region, so q and k rows are contiguous for `l2_normalize_rows` and the delta rule. Each output element is the same dot product, so numerics are unchanged.
+  - **Memory:** one allocation at startup, carved into weights, KV pages, state slots (convolution and delta-rule), the step workspace and the step's host-to-device staging; serving allocates nothing.
+  - **Verification:** exact properties first (a sequence's outputs bit-identical alone and batched, across chunked prefill and across snapshot resume), then agreement with the reference backend on tiny synthetic checkpoints.
+- **M4.4 progress (2026-11-26):**
+  - Done: `mist_decoder_layout` (+ `checked_layout_dimensions`, `RmsNormWeightForm::scales` generic over f32/f64), `Qwen3_5Architecture::checked_decoder_layout` / `Qwen3Architecture::checked_decoder_layout` (head grouping validated; tests for uneven query and value heads), `ReferenceTransformer::from_decoder_layout` (the two reference loaders shrink to one call; all 511 tests, including measured fixtures, unchanged, so the reference is bit-identical), `Qwen3_5LinearAttention::l2_norm_epsilon()` (1e-6, HF `l2norm`), `Dtype::decode_to_f32` as the one decoder with `decode_to_f64` its exact widening.
+  - Done: `CudaDevice::{copy_within_device, zero_memory}` (`cuMemcpyDtoD_v2`, `cuMemsetD8_v2`, GPU-tested); `CudaKernels` owns its `CudaDevice` (`device()`, `unload` returns it) and both are `Send`, because the engine runs its backend on its own thread and every call makes the primary context current first.
+  - Done: `mist_cuda_memory_layout` (pure, default configuration): `CudaFixedMemoryLayout` (weights as `WeightUpload { region, source: WeightUploadSource::{TensorRows, NormScales, RotaryInverseFrequencies} }`, the gated `q_proj` split into interleaved query/gate row ranges, `in_proj_qkv` and `conv1d` split into q/k/v ranges, derived f32 norm scales and f64 convolution/`A_log`/`dt_bias`/inverse frequencies, the step workspace for the token budget and batch rows), `CudaCacheMemoryLayout` (per-layer KV unit arrays and recurrent-state unit arrays, `checked_kv_page_fragments`, `checked_state_slot_fragments`), `RegionCopy::pairing` for snapshot copies, `ArenaCursor` that keeps its first failure so no `?` path is left uncovered. Tests: the fragments of a KV page and a state slot hold exactly `checked_kv_cache_bytes_per_token × 64` and `checked_bytes_per_state_slot`, so the arena matches the capacity plan byte for byte.
+  - Done: `CapacityPlan::with_most_state_slots` (the backend's batch rows cut to the most that leave one full-context sequence; `NoStateSlotBesideFullContextSequence`): Clef-Flash 189 of 256, stateless Kai keeps 256.
+  - **CUDA profile, grounded:** 64-token KV pages (the plan's page size); step token budget 2048 and at most 256 batch rows, which are vLLM v0.34.0's `vllm serve` defaults on a GPU under 70 GiB (`vllm/engine/arg_utils.py:3034-3043`, read from the tag), so "at least vLLM with default settings" compares like with like; graph pool 0 until CUDA graphs exist; workspace = fixed layout bytes − checkpoint weight bytes, so the plan's fixed costs equal the arena's fixed part exactly.
+  - **Interpretation to report:** the state-slot count is min(256, the most that fit beside one full-context sequence), read as "one state slot per batch row" with the backend's batch rows limited by memory.
+  - **Done after that:**
+    - RMSNorm kernels take an f64 epsilon rounded on the device with `__double2float_rn`; `ModelArchitecture::checked_decoder_layout`.
+    - `mist_cuda_device_region` (pure): `CudaDeviceRegion` and `sub_region` (`CudaDeviceRegionError::SubRegionOutsideRegion`) moved out of the driver crate, so the memory layout is computed directly in device addresses: `CudaMemoryLayout::new(decoder_layout, step_capacity, cache_capacity, base_device_pointer)` lays out the fixed part (weights, derived parameters, workspace) from the base and the caches after it in one traversal (a first pass measures the fixed size), and every `CudaLayerRegions` pairs its regions with its layout data (`CudaRmsNormRegions { layout, scale }`, `CudaMlpRegions`, `CudaTokenMixerRegions::{FullAttention, GatedDeltaNet, GatedFullAttention} { layout, weights, cache, .. }`), so the step program never matches two enums against each other. CUDA allocations are 256-byte aligned, so the layout at base 0 (profile) and at the arena's base (load) are byte-identical; load checks it (`ArenaLayoutDependsOnItsDevicePointer`).
+    - `mist_backend_cuda` (feature `cuda`): `CudaBackend::{backend_profile(architecture, max_context_tokens), load(kernels, architecture, weight_shard_paths, capacity_plan), unload}` and `Backend`. Load validates the checkpoint, uploads each `WeightUpload` exactly (`WeightNotExactInBf16` for weights BF16 cannot hold, e.g. the F32 embeddings of Kai and Eos, which need an F32 gather and logit path), checks the cache bytes against the plan (`CacheLayoutDisagreesWithCapacityPlan`). A step is planned on the host (`StepPlan`/`PlannedSequence`: state slots, pages, token ids, positions, KV slots, snapshot offsets and readouts validated with typed errors), split into rounds at snapshot saves (the kernels are split-invariant), and run by `CudaForwardPass` (metadata upload, embedding gather, per layer RMSNorm → gated attention (query/gate split, q/k norm, rotary, KV write, paged attention, sigmoid gate) or gated DeltaNet (q/k/v/z/b/a projections, three convolutions, L2 norms, delta rule, gated norm) → residual → RMSNorm → SwiGLU MLP → residual, final norm); readouts gather rows, logits run `logit_rows` in chunks of the batch rows. Recurrent state: `Zeroed` zeroes the slot's fragments, `Snapshot` and saves copy between slot and page fragments with `RegionCopy::pairing`.
+    - `mist_backend_cuda_tests` (GPU, 18 tests): bit-identical logits alone vs batched, across a prefill split over steps (gated and ungated attention), and across snapshot resume into another slot; logits equal the device's own final hidden states times the tied embedding or untied `lm_head` rows within the f32 dot-product bound; typed rejections for every step validation, a weight not exact in BF16 and a plan larger than the device. Test fixtures use head dimension 32 (`attend_heads` runs whole warps; real models use 128 and 256).
+    - Observed, not yet asserted: prefill logits of the tiny synthetic Qwen3.5 agree with the f64 reference to about 1% (e.g. 1.3274 vs 1.3115), consistent with BF16 activations. **Next verification step:** a rigorous end-to-end bound by midpoint-radius (interval) propagation through the reference, with the device's BF16 storage points and each kernel's proven bound as radii, so the agreement test needs no invented tolerance.
+  - Done after that (22 GPU tests): the Qwen3.5-0.8B CUDA plan on the RTX 5090 (256 state slots, 29,140 KV pages of 64 tokens, workspace 471,134,016 B), unload returning kernels that load another backend, a snapshot saved before a step's new tokens, the backend's reported rows and profile. Independent check (release scratch binary `scratchpad/cuda_paris_check`): the CUDA backend continues "The capital of France is" with " Paris.\nThe" on the published Qwen3.5-0.8B, as the f64 reference does; load 3.3 s, about 115 ms per step with the synchronizing baseline kernels.
+  - **`mist serve` design (M4.5):** generation models first. The model crate states its end-of-generation token texts (Qwen3.5-0.8B: `<|im_end|>`, the published tokenizer's `eos_token`, id 248046, and `<|endoftext|>`, `text_config.eos_token_id`, id 248044, read from the files at the pinned commit); the composition resolves them by exact vocabulary lookup. Startup: open device 0, refuse an unsupported device or a driver older than the CUDA version the kernels are built with (13.2), `CudaBackend::backend_profile` → `CapacityPlan::with_most_state_slots` → `CudaBackend::load` → `InferenceEngine` → `EngineDriver` with a one-token warmup → native status and generation APIs plus the OpenAI API → `MistServer::serve` until Ctrl-C. Decision models follow with their gateways.
+  - **M4.5 done (2026-11-26): `mist serve <model> <address>` on the CUDA backend** for generation models.
+    - `GenerationModelVariant::end_of_generation_token_texts` (Qwen3.5-0.8B: `<|im_end|>`, `<|endoftext|>`; real-file test: they are the published ids 248046 and 248044); `SupportedModels` holds `SupportedModel::{Generation, Decision}` with `generation_variant` (`NotAGenerationModel`).
+    - `Dtype::exact_bf16_bytes` (BF16: the bytes themselves; F32: the high halves when every low half is zero), so BF16 checkpoints upload as byte copies and the debug-build load of Qwen3.5-0.8B fits a test.
+    - `mist_cuda_serving_device::CudaServingDevice::open(&SupportedDevices)`: device 0, refuses an unsupported device and a driver whose CUDA version is older than 13.2 (the toolkit the kernels are compiled with), loads the kernels. `CudaDevice` and loaded kernel handles are `Send + Sync` (the HTTP layers require a `Sync` backend; the driver API is thread-safe and every call makes the primary context current).
+    - `mist_cuda_generation_server::CudaGenerationServer { variant, device_profile, checkpoint_files }::start(kernels)`: vocabulary and end tokens, `backend_profile` → `CapacityPlan::with_most_state_slots` → `CudaBackend::load` → token byte table → grammar compiler → `InferenceEngine` → `EngineDriver` with a one-token warmup → native status and generation APIs and the OpenAI API, refusing an engine that does not become ready.
+    - `mist serve` (feature `cuda`): resolves the cached pinned files, opens the device, prints `mist serves <model> at <address>` once listening, serves until Ctrl-C, then finishes in-flight work and exits 0.
+    - Verified by hand on the release build: `/v1/health` ready, `/v1/capacity` = the CUDA plan, a chat completion answers " Paris" (finish `stop`), streaming delivers token chunks. Binary tests (cuda, real model): the debug `mist serve qwen3.5-0.8b` answers the chat completion and exits 0 on SIGINT (4 s); serving a decision model and an uncached model exit with failure.
+  - **Done after M4.5 (all pushed to `main`):**
+    - Tests that need tokio and serde_json live in the test crate `mist_cuda_generation_server_tests` (Heisenberg H046: a production package must not declare an outside test library; the remedy is a test crate, not avoiding the library). It serves the real Qwen3.5-0.8B in-process and checks the " Paris" chat completion and a shutdown; `mist/tests` keeps only process-level checks (serving line and exit 0 on SIGINT, refused decision and uncached models).
+    - `SafetensorsDtype` (typed `Dtype::safetensors_dtype`); `EmbeddingLayout.dtype`; `DeviceWeightFormat::{Bf16, F32, F64}::of_checkpoint_dtype` keeps an F32 embedding in F32; kernels `gather_f32_embedding_rows` (exact round-to-nearest-even into the BF16 residual stream, tested bit for bit on ties) and `f32_weight_logit_rows` (`linear_dot` templated on the weight type; tested within the f32 dot-product bound); the backend selects them from the embedding dtype (tied LM heads follow the embedding).
+    - Kernel launch errors name their kernel (`KernelNotLaunched { kernel, status }` and the four others) instead of five variants per kernel; `CudaStatus::is_success`.
+    - Independent check (release scratch `scratchpad/cuda_kai_check`): Decision-2.0 Kai-0.6B loads on CUDA (plan: 256 slots, 3,853 pages of 64 tokens) and its final hidden state of a 13-token text is within 0.76% (relative norm) of the f64 reference, cosine 0.99998.
+    - CI: every job of the first pushes fails within 3 s with no runner assigned and no steps (an account-level block, e.g. Actions billing); annotations are not readable with the available token. Reported to the user.
+  - **Next:** decision models in `mist serve` (gateway per family); the midpoint-radius end-to-end bound; performance (asynchronous launches, CUDA graphs, tensor-core GEMMs, FlashInfer attention) and `mist_bench` against vLLM.
+  - **Done 2026-11-26 (`f0d65a0`): Decision-2.0 and Clef served by `mist serve`.**
+    - `mist_cuda_generation_server` became `mist_cuda_model_server`: `CudaModelServer { supported_model, device_profile, checkpoint_file_paths }` dispatches by family; `LoadedCudaEngine::{load, start}` and `ReadyCudaEngine` are shared by `CudaGenerationServer` and the generic `CudaDecisionServer<TDecisionCodec>` (status + `/v1/decide`; warmup = one decision row of the lowest assigned token id, `TokenByteTable::lowest_vocabulary_token_id`). `CheckpointFilePaths::find_cached(variant)` resolves pinned files; tests pass synthetic paths.
+    - Family traits `Decision2ModelVariant` and `ClefModelVariant`; `SupportedModel::{Clef, Decision, Decision2, Generation}` (`Decision` holds Kev until its CUDA path exists; serving it is `DecisionFamilyNotServable`). Codec assembly lives in the family crates: `Decision2DecisionCodec::read`, `ClefDecisionCodec::read`; `Decision2ScoreBias::read(&[paths])` reads every pinned score-bias file (none for Eos).
+    - `DeviceProfile` and `ModelVariant` are `Send` (immutable descriptions).
+    - Load speed: `LocatedTensor::read_spans` reads only the selected row spans in one pass (`FileByteRange::read_consecutive`); `Dtype::exact_bf16_bytes`/`exact_f32_bytes` take ownership and copy nothing when the device format is the checkpoint's. Eos backend load 13.1 s -> 2.0 s (debug).
+    - Linear kernels (`linear_rows`, `logit_rows`, `f32_weight_logit_rows`): one warp per output column, coalesced weight reads, lane-strided f32 FMA then the fixed xor-butterfly warp sum; rows stay independent, so batch and split invariance hold and each term passes fewer roundings than before (existing bounds still apply). Clef-Flash 249-token step 1.0 s (release); it was ~20 s.
+    - HTTP error bodies carry the whole cause chain (`mist_error_chain_message::error_chain_message`), so a rejected request says why (e.g. "the worst case of the sequence needs 7 KV pages, above the 3 KV pages of one sequence").
+    - Tests: Kai and Eos served on CUDA answer the support-ticket questions (returns / yes / Today; Kai matches the f64 reference: 0.962/0.914/0.642 vs 0.962/0.916/0.639); a tiny synthetic Clef served on CUDA scores choice options identically in either order; published codec reads (Kai bias, Eos none, Clef-Flash spans); span reads; `mist serve` of an unsupported model fails.
+    - Clef-Flash (9B) verified by hand: served on CUDA it answers returns 0.986, receipt yes 0.965. Not in the suite: an 18 GB debug load plus the host f64 joint head (11.5 s release; 3.4 s with hardware FMA, same results) exceed the 20 s trial limit on this shared host.
+  - **Done 2026-11-26 (`003eacb`): Kev served by `mist serve` on CUDA.**
+    - Decoder layout: `ProjectionLayout.adaptation: ProjectionAdaptation::{LowRank(Box<LowRankAdaptation { down_tensor_name, up_tensor_name, rank, scale }>), Unadapted}`; `DecoderLayout::map_projections`. `LoraAdapterLayout::adapted_decoder_layout` (errors `TargetShapeMismatch`, `TargetWithoutProjection`) replaces the name-keyed `merge_into`; the reference applies the update per projection (`DenseMatrix::low_rank_updated`, same arithmetic, so every reference result is bit-identical).
+    - CUDA: base weights stay BF16; `CudaProjectionWeights<PIECE_COUNT> { pieces, adaptation: CudaProjectionAdaptation::{LowRank(Box<CudaLowRankUpdate { down, up_pieces, rank, scale }>), Unadapted} }`, so a split tensor (DeltaNet q/k/v, gated query/gate) uploads its down factor once and computes its down projection once per step (`f32_weight_logit_rows` into the F32 workspace `low_rank_rows`), then the fused `low_rank_updated_linear_rows` adds `scale · t·Bᵀ` to the base dot product with one f32 FMA before the single BF16 rounding (kernel bound test: base 1,500 terms, update 16 terms, the FMA and the BF16 rounding). The gate of gated attention is now projected together with the query, which also removed a second computation of the attention shape.
+    - `CudaModelWeights { architecture, decoder_layout, checkpoints: Vec<CudaWeightCheckpoint { tensor_schemas, shard_paths }> }` (`of_architecture`); the backend validates every checkpoint and rejects names repeated across them; `CheckpointTensorSchemas: Sync`.
+    - Kev family: `KevModelVariant`, `KevDecisionCodec::read`, `KevBackboneLayout::of_variant`; `SupportedModel::Kev`; the generic `Decision` arm and `DecisionFamilyNotServable` are gone, with the obsolete process test.
+    - Verified: Kev-0.8B served on CUDA answers returns / yes / Today (test, 8 s debug); against the merged-LoRA f64 reference: route 0.9815 vs 0.9816, receipt yes 0.8693 vs 0.8691, urgency Today 0.569 vs 0.574.
+  - **Now:** goal 4, no data computed or inferred twice (audit of startup and runtime paths), then the Clef joint head performance, parallel pinned weight upload, and the blind naming review.
+  - (Earlier next-step note:) `mist serve` composition with the CUDA backend; F32 embedding gather and logits for Kai/Eos; the midpoint-radius verification; performance work (M4 optimizations 1 and 3).
+  - (Superseded design note:) the gated `mist_backend_cuda` (load: validate the checkpoint, upload each `WeightUpload` exactly, refusing weights not exact in BF16; step: rounds split at snapshot saves, metadata upload, the layer program, readouts by gathered rows and chunked F32 logits).
+- **Remaining for the CUDA backend:** the backend composition (`Backend` over these kernels with per-layer weight and KV regions inside one arena, which needs sub-allocation views), its `BackendProfile`, end-to-end comparison with the reference backend on tiny synthetic checkpoints, then `mist serve`.
+- **Next:** the Qwen3.5 forward kernels one by one (RMSNorm, linear projections, rotary embedding, attention, Gated DeltaNet), each verified against the f64 reference on tiny synthetic checkpoints with error bounds derived from the floating-point error analysis of its reduction order; then the CUDA `Backend` implementation, the CUDA `BackendProfile`, and `mist serve`.
+- **Open issue found during M4 (needs the user's decision):** the real-checkpoint tests (Qwen3.5-0.8B, Kev-0.8B, Decision-2.0, Clef-Flash: more than 20 GB) read the local Hugging Face cache, and `make test` is what CI runs, so a GitHub runner without those files (and without the disk for them) would fail. Recommended: a `published_checkpoints` Heisenberg configuration and feature for those tests, run on hosts that hold the cache, with CI staying on synthetic checkpoints as the plan intends.
+- **Next:**
+  - a "no MTP" conditional-generation layout for Qwen3.5;
+  - `mist_model_variant_clef_flash` (9B BF16 fits the RTX 5090), with real-file tests after `mist fetch`;
+  - the OpenJev 27B and Clef 27B model crates after NVFP4 (M5);
+  - then M4 CUDA.
+- **After D6:**
+  - Decision-2.0 Eos (Qwen3.5 backbone, bilinear head; download vllm-sr/Decision-2.0-Eos-0.8B); then the Qwen3 architecture, reference model and Kai-0.6B.
+  - OpenJev (label logits, via `DecisionRowReadout::LastTokenLogits`) and Clef (joint head) on synthetic checkpoints.
+  - Then M4 CUDA.
+- **D6 design, decided** (implement in this order; every step gated by `make fmt clippy test heisenberg.check coverage`):
+  1. **Submission errors.** `mist_engine_driver::EngineSubmissionError<TBackend> { EngineStopped(RecvError), Rejected(InferenceEngineError) }` is returned by `EngineClient::{submit, submit_decision_rows}`. The generation gateway maps these two variants only, dropping its impossible `EngineDriverError` arms. Update the driver tests.
+  2. **Over-capacity rule.** `InferenceEngineError::rejects_over_capacity()` (queue over capacity in KV pages or state slots) is used by both gateways for 429.
+  3. **Codec trait.** `mist_decision::DecisionCodec { type Error; render_decision_rows(&ModelTokenizer, &DecisionRequest) -> Result<DecisionRowsRequest>; question_scores(&DecisionRequest, &[DecisionRowReadoutVectors]) -> Result<Vec<QuestionScores>> }`; `KevDecisionCodec` implements it.
+  4. **Gateway.** `mist_decision_gateway::DecisionGateway { engine_client, tokenizer, decision_codec }::decide(&DecisionRequest)`, with `DecisionGatewayError::{DecisionNotRenderable (400), SubmissionRejected (429 if over capacity, else 400), EngineStoppedBeforeSubmission (503), EngineStoppedDuringDecision (503), QuestionScoresNotComputable (500)}` plus `kind()`/`status_code()`.
+  5. **Native `/v1/decide`** (deny_unknown_fields; explicit enums instead of optional fields): request `{ state, questions: [{ name, instructions, kind: { choice: { options: [{ key, description: "absent" | { text } }] } } | { score: { levels } } | { yes_or_no: { no_description, yes_description } } }] }`; response `{ question_scores: [{ question_name, option_scores: [{ score, probability }] }] }`.
+  6. **Tests** through a tiny Kev engine driver (synthetic base, adapter and head; byte-level tokenizer); the server composes the decision router for a decision model.
+- **Next, D6.** `ModelVariant` gains a list of pins (`checkpoint_pins`); a decision gateway; native `/v1/decide`; the server composes a decision model; `mist fetch kev-0.8b`.
+- (D5 working notes follow.)
+  - **`mist_decision`.** `DecisionRequest::validated_questions() -> ValidatedQuestions { first, later }`; `DecisionAnswer::from_scores`, a max-subtracted softmax that fails on a non-finite score; `DecisionQuestionKind::{Choice, Score, YesOrNo}`. 8 tests.
+  - **`mist_decision_kev`:**
+    - `KevPromptMarkers::from_tokenizer`;
+    - `KevPrompt { markers, max_option_count }::decision_rows`;
+    - `PointerHead::read(path, &PointerHeadLayout { archive_name, hidden_size, pointer_dimension: NonZeroU16, ignored_entry_keys })` and `option_scores`;
+    - `KevAdapterLayout { rank, alpha, dtype }::lora_adapter(&Qwen3_5Architecture)`, with targets derived from the consumed schema;
+    - `KevDecisionModel { prompt, pointer_head }::{decision_rows, answers}`;
+    - `KevError`.
+  - **Test plan** (test crate `mist_decision_kev_tests`; tiny byte-level tokenizer with explicit markers; head.pt fixtures from `PickleBytes`):
+    - exact prompt rows;
+    - too many options; invalid request; text not encodable in the state and in a question;
+    - markers missing from the tiny tokenizer, and the real Kev tokenizer's ids;
+    - every head.pt error, plus the real head's temperature 2.3510958125672174;
+    - exact `option_scores`; a readout without a decision point;
+    - answers: count mismatch, non-finite, happy path;
+    - adapter targets on the tiny architecture, the overflow architecture, and the real adapter validating (372 tensors);
+    - end to end on the reference engine: a question asked with others gets the same answer as alone.
+  - **Then** `mist_model_variant_kev_0_8b`:
+    - base pin `Qwen/Qwen3.5-0.8B-Base@dc7cdfe2ee4154fa7e30f5b51ca41bfa40174e68`;
+    - Kev pin `jaredpalmer/kev-0.8b@788ddbdd65715bb03a56788c822f6c632c9a551d` (Kev's own `tokenizer.json`, which differs from the base's);
+    - head metadata keys to ignore: args, suite_sha256, init_source, temperature_fit, base, base_revision, lora, head_dim, option_isolation, special_embeddings, weights_dtype, holdout, lora_placement;
+    - `max_option_count` 255 (kev/api.py);
+    - max context 73,728, which is SERVE_MAX_STATE 65,536 plus 8,192 (kev/model.py).
+- **D5 Kev crate plan:**
+  - **Crate.** `mist_model_variant_kev_0_8b` pins `Qwen/Qwen3.5-0.8B-Base@dc7cdfe2` (`model.safetensors-00001-of-00001.safetensors`, `tokenizer.json`) and `jaredpalmer/kev-0.8b@788ddbdd` (`adapter_model.safetensors`, `head.pt`).
+  - **Adapter.** Rank 16, alpha 32, F32. Targets are, per linear layer, `in_proj_qkv`, `in_proj_z`, `in_proj_a`, `in_proj_b` and `out_proj`; per full-attention layer, `q`, `k`, `v` and `o_proj`; per layer, `gate`, `up` and `down_proj`. Widths come from the architecture's consumed schema.
+  - **Head.** `head.pt` via `TorchCheckpoint::read(path, "head")`. It consumes `head` (Built OrderedDict `q.weight` [256,1024], `q.bias` [256], `k.weight`, `k.bias`) and `temperature`, and explicitly ignores the other keys.
+  - **Prompt** (token ids of `<|fim_prefix|>`, `<|fim_middle|>`, `<|box_start|>`, `<|box_end|>` and `<|fim_suffix|>` taken by exact vocabulary lookup):
+    - prefix = [fim_prefix] + state;
+    - row = [fim_middle] + instructions + per option [box_start] + text + [box_end], then [fim_suffix];
+    - readout offsets = each box_end, then fim_suffix.
+  - **Scores.** score_k = (K h_k + b_k)·(Q h_d + b_q)/16/T; probability = softmax.
+  - **Options.** choice is `key` or `key: description`; noul is [`no`(: d), `yes`(: d)]; score is the level texts.
+- **D6 plan:**
+  - `mist_decision` protocol types (request with state and named questions; answers with per-option score and probability);
+  - a decision gateway (tokenize strictly, build rows, submit, score, validate finite values and that probabilities sum to 1);
+  - native `/v1/decide`;
+  - the server composes a decision model.
+
+#### Spec conformance (2026-11-25; ✔ implemented and tested, ◐ partial, ✘ not started)
+
+**models**
+| Statement | Status | Evidence |
+|---|---|---|
+| Closed catalogue, one crate per model | ✔ | `mist_supported_models`, `mist_model_variant_qwen3_5_0_8b` |
+| Every dimension stated in code | ✔ | `Qwen3_5_0_8b::default` |
+| Pins by repository, commit and file | ✔ | `HuggingFaceCheckpointPin` |
+| Every tensor consumed or ignored, with dtype and shape | ✔ | consumed and ignored schemas; the published header test covers all 488 tensors |
+| Qwen3.5 MoE and Qwen3 architectures | ✘ | |
+| FP8 and NVFP4 | ✘ | |
+| Fits one device | ✔ | `CapacityPlan::new` rejections |
+| Text only | ✔ | ignored vision and MTP schema |
+
+**capacity**
+| Statement | Status | Evidence |
+|---|---|---|
+| Plan, budget rejection, worst-case admission, no preemption, bounded FIFO queue | ✔ | `mist_serving_capacity_plan`, `mist_admission_controller`, `mist_generation_engine` tests |
+| Queue wording in the spec | — | the spec edit is pending with the user |
+| Plan and occupancy exported | ✘ | needs the HTTP API |
+
+**performance**
+| Statement | Status | Evidence |
+|---|---|---|
+| All statements | ✘ | needs CUDA (M4–M6) |
+
+**api**
+| Statement | Status | Evidence |
+|---|---|---|
+| All statements | ✘ | |
+
+**strictness**
+| Statement | Status | Evidence |
+|---|---|---|
+| Typed errors, strict parsing of files and the CLI, no heuristics | ✔ | |
+| HTTP inputs | ✘ | |
+
+**grammar**
+| Statement | Status | Evidence |
+|---|---|---|
+| All statements | ✘ | |
+
+**determinism**
+| Statement | Status | Evidence |
+|---|---|---|
+| Batch-invariant output | ✔ | on the reference backend: `generation_is_identical_alone_and_batched_with_another` |
+| Seed required for non-greedy sampling | ✔ | `TopKTopPParameters.seed` |
+| Non-finite values fail only their own request | ✔ | engine test |
+| Same output across restarts | ✔ | by construction (Philox, no global state) |
+
+**decision**
+| Statement | Status | Evidence |
+|---|---|---|
+| All statements | ✘ | |
+
+**scheduling**
+| Statement | Status | Evidence |
+|---|---|---|
+| Budget fill, aligned prefill splits, arrival order | ✔ | `mist_step_scheduler` tests |
+| Prefix sharing | ✘ | open questions to the user |
+
+**stability**
+| Statement | Status | Evidence |
+|---|---|---|
+| All statements | ✘ | needs CUDA and the server |
+
+**chat**
+| Statement | Status | Evidence |
+|---|---|---|
+| Native ChatML, verbatim text, added-token rejection, thinking on/off | ✔ | |
+| Qwen3.8 reasoning effort, stream splitting, tools, stream finish reason | ✘ | the engine already reports `MaxGeneratedTokenCountReached` |
+
+#### Scheduler and engine core (2026-11-25; names blind-reviewed, 117 tests, every check clean)
+- **`BackendProfile.step_token_budget`** (`NonZeroU64`). Each backend states it; test fixtures use the smallest valid value, one KV page.
+- **`mist_step_scheduler`:**
+  - `StepScheduler::new(&BackendProfile)` rejects a budget below one KV page (`StepTokenBudgetBelowTokensPerKvPage`).
+  - `token_counts_to_compute(sequences_in_arrival_order: &[SequenceTokenCounts { prompt, generated, cached }]) -> Vec<usize>`, aligned with its input.
+  - Decode rows take the budget first, then prefill, each in arrival order.
+  - A chunk ends at the last known token or at an absolute position that is a multiple of the KV page size.
+- **`mist_generation_engine`:**
+  - `GenerationEngine<TBackend>::{new(backend, &CapacityPlan), submit(GenerationRequest) -> GenerationId { arrival_index }, step() -> Vec<GenerationEvent>}`.
+  - Events: `TokenGenerated`, `Finished { FinishReason::{StopTokenGenerated, MaxGeneratedTokenCountReached} }`, `SamplingFailed`. A non-finite logit fails only its own generation; `Err` from `step` is an engine-wide backend failure.
+  - Private types: `PendingGeneration`, `AdmittedGeneration`, `GenerationStepPlan`, `AdvancedGeneration<TGeneration>`.
+  - Tests on the reference backend:
+    - output is identical alone and batched;
+    - max-count and stop-token endings;
+    - a queued generation starts once an admitted one ends;
+    - non-finite logits are isolated, using the fixture `load_tiny_untied_synthetic_shard_with_non_finite_embedding_row`;
+    - a backend failure fails the step;
+    - empty, too-long and overflowing requests are rejected.
+- **Still open:**
+  - prefix sharing (radix tree plus page refcounts; admission counts shared full pages once);
+  - decision requests and rows;
+  - tool calls and grammars (llguidance, still to vet);
+  - output validators;
+  - HTTP surfaces;
+  - M4–M10.
+
+### Context
+
+mist replaces both llama.cpp (the engine) and paddler (the serving layer). It lives in the empty repository `~/workspace/intentee/mist` and must be:
+
+- **Built around specs, Heisenberg style.** Specs are rule documents in `.claude/rules/`, each with front matter and short normative statements. They are the source of truth for what the engine does. Nothing generates code from them and nothing links tests to them; tests are ordinary tests.
+- **Pure Rust on the host.** CUDA C++ (later Metal Shading Language) only for kernels. No Python anywhere, including tooling.
+- **Serving a closed set of models:** Qwen 3.5 and Qwen 3.8 (the 27B is the same architecture as Qwen3.5-27B), plus the decision families OpenJev, Kev, Clef and Decision-2.0 (vllm-decision2).
+- **At least as fast as vLLM on an RTX 5090**, under concurrency, by default.
+- **Deterministic in capacity and in outputs.** Capacity is computable ahead of time for AWS autoscaling, and results are bitwise batch-invariant.
+- **Strict:** any ambiguity is a hard, typed error.
+- **Heisenberg-clean continuously**, with 100% coverage.
+- **Innovative, optimized and stable.**
+- **Pluggable and transparent.** Every architecture, model, decision head and device is its own crate. Each crate is an object model of what it represents: types with methods behind traits, not constants modules and not data read from configuration files.
+- **No configuration.** mist reads no config files at all: neither HF `config.json` nor a mist config file. The only user-end inputs are the model to serve and the listen address. Everything else (memory budget, limits, concurrency) is derived deterministically from the model and the detected device.
+
+**Fixed decisions from this session:**
+- **Backends** are cargo features: `cuda` (SM 12.0) first, then `metal`, then `cpu`.
+- **Admission reserves the worst case.** No preemption ever.
+- **API:** native plus OpenAI-compatible.
+- **Scope:** text first, vision later.
+- **27B models** run as NVFP4 written by our own Rust quantizer.
+- **One engine node; no custom balancer.** Scaling uses standard AWS load balancing driven by `/capacity` and `/occupancy`.
+- **Kev** is loaded through a strict Rust converter for its PyTorch-pickle head.
+- **Test models** (my pick, the smallest that exist):
+  - Qwen3.5-0.8B; Kev-0.8B plus Qwen3.5-0.8B-Base; Decision-2.0-Kai-0.6B (Qwen3 backbone) and Decision-2.0-Eos-0.8B (Qwen3.5 backbone).
+  - OpenJev and Clef exist only at 27B, so tests use synthetic checkpoints for them; real-model validation runs on the benchmark host.
+- **Specs v1** are written by me; you own them from then on.
+- **Benchmark host:** 192.168.2.70, with the same paths and toolchain as this PC, and vLLM as the baseline.
+
+### 0. Nothing carried over from paddler or llama.cpp
+
+Every convention is derived from Heisenberg's rule catalogue (`heisenberg/.claude/rules/`, `heisenberg explain`), the specs, or measurement. Nothing is copied from paddler or llama-cpp-bindings.
+
+| What paddler / llama.cpp did | What mist does |
+|---|---|
+| GGUF; Jinja chat templates; GBNF grammars | HF safetensors only; native typed ChatML rendering; llguidance grammars (Lark, JSON Schema, regex) |
+| A C++ shim reaching into a moving upstream's internals | Kernels vendored as git submodules pinned to a commit, called through our own narrow C ABI. Upgrading one requires the whole test suite and the benchmarks to pass |
+| Per-slot contexts; one unified preallocated KV cache; decision heads limited to one sequence per micro-batch | A paged KV memory with recurrent-state slots, prefix sharing, and decisions batched across requests |
+| GGUF-metadata conventions for decision models | One crate per model, written from its own published files (weights, head safetensors, reference modeling code) |
+| A libtest-mimic/inventory/proc-macro test harness | Plain `#[test]` functions named after the behaviour they verify, with fixture files |
+| Test-category cargo features (`tests_that_use_llms`) | Tests separated by package and by Heisenberg configuration |
+| Fault-injection features to reach error branches | Every CUDA status goes through one conversion function, covered by real failures (an oversized allocation, an invalid device) |
+| Lint configuration copied between projects; Python venvs for linters | Only what Heisenberg requires plus restrictions we justify; no Python linters |
+| A custom balancer | Standard AWS scaling on exported capacity |
+
+### 1. Specs, Heisenberg style (`.claude/rules/`)
+
+- **Format.** Specs follow the layout of Heisenberg's own rules:
+  - one Markdown file per area, `.claude/rules/mist_<area>.md`;
+  - front matter with `kind: spec`, plus `paths:` where a spec only concerns some crates;
+  - a short list of normative statements, each as concise and to the point as possible;
+  - a root `CLAUDE.md` saying the specs are the source of truth.
+- **Content.** Product behaviour only. No meta-requirements (Heisenberg, coverage, language, process).
+- **No machinery.** There is no spec parser, no code generator, no conformance crate, and no link from tests to specs. Tests are ordinary tests, named after the behaviour they verify. A spec changes only when you decide it should.
+- **Areas, v1:**
+  - models (the closed set of model crates, their pinned checkpoints and the tensors each consumes);
+  - decision (OpenJev, Kev, Clef, Decision-2.0, each written from the model's own published files);
+  - chat and tool calls, grammar, validity and strictness;
+  - capacity, scheduling, determinism;
+  - API, stability, performance (workloads and pass criteria against vLLM).
+- **The current code changes as follows:**
+  - delete `specs/`, `mist_spec`, `mist_conformance` and `mist_conformance_codegen`;
+  - `mist_capacity` keeps its behaviour, verified by its own inline tests.
+- **Test oracle.** `mist_reference` remains a test crate: a deterministic f64 reference implementation of the supported architectures. Golden logprobs and tokens for the synthetic and small real models are pinned fixture files, regenerated bit-identically by `make` targets.
+
+### 2. Strictness and validity (each item is a spec statement)
+
+- **Tool calls.**
+  - The tools' JSON Schemas become an llguidance grammar that switches on lazily at `<tool_call>`, covering Qwen's `<function=…><parameter=…>` format.
+  - Each call is parsed with a hand-written state machine and validated against its schema again. An invalid call is a typed error.
+  - Duplicate tool names, or schemas that don't compile, are errors.
+- **Structured output and decisions are re-validated before they leave the engine.**
+  - Schema output is checked against its schema.
+  - Every decision option has a finite score, the probabilities sum to 1 within the tolerance the spec sets, and the answer kind matches the question type.
+- **Ambiguity is a typed error, never guessed.** Examples:
+  - a label that is not exactly one token;
+  - several temperatures with no rule for which applies;
+  - a grammar and tools combined without a rule for how;
+  - stop sequences that tokenize differently depending on context;
+  - a pinned model that is absent from the local Hugging Face cache (the error names `mist fetch <model>`);
+  - a missing seed on non-greedy sampling;
+  - an unsupported OpenAI parameter.
+- **Strict inputs.**
+  - Every request is parsed with `deny_unknown_fields` and has no silent defaults.
+  - A model's checkpoint is the exact set of files its model crate pins by repository and commit revision; hf-hub owns download, cache and integrity, and mist never re-verifies what it already verifies. No `config.json` is read; the model crate states every dimension in code.
+  - Every tensor must be consumed or explicitly ignored by the model crate, with matching dtype and shape.
+  - The Kev pickle reader accepts only the opcodes that rebuild tensors; any other opcode is an error.
+- **Numerics.**
+  - NaN or Inf in logits or decision rows is a typed error for that request only.
+  - Kernels use no non-deterministic atomics.
+  - Determinism is checked by running each case twice, alone, inside seeded mixed batches, and across a restart.
+- **Native code.**
+  - nvcc runs with warnings as errors.
+  - cppcheck, built from a pinned source by a real Makefile target, runs over `cuda/`.
+  - `sanitize.cuda` runs the GPU suite under compute-sanitizer memcheck, racecheck, initcheck and synccheck, and must report nothing.
+  - **Open issue, to raise with you at M3:** clang 21 only partially supports CUDA ≤ 12.8, so clang-tidy cannot parse our CUDA 13.2 sources today.
+
+### 3. Architecture (one concern and one error enum per crate, dependencies form a tree, `unsafe` only in the FFI crate)
+
+**How plugging works.**
+- Interface crates hold only traits and the value types those traits exchange.
+- Every implementation lives in its own crate and depends on the interface it implements, never on a sibling implementation.
+- **This applies to every feature, not only models.** Each feature is one interface crate plus one crate per implementation:
+  - element formats; chat dialects; tool-call formats; constraint engines; samplers; output validators; decision heads; API surfaces; quantizers; devices; backends.
+- **Catalogue crates are the only places that list implementations.** For example, `mist_models` lists models and `mist_devices` lists devices. Adding a feature means adding a crate and one catalogue entry.
+- Values are properties of types, exposed through methods (`fn hidden_size(&self)`, `fn page_tokens(&self)`), never constants modules. A fixed quantity belongs to the type it describes.
+
+**Interfaces:**
+- `mist_tensor`: shapes and tensor descriptors.
+- `mist_element_format`: the `ElementFormat` trait, with implementations `mist_element_bf16`, `mist_element_f32`, `mist_element_fp8_e4m3` and `mist_element_nvfp4`.
+- `mist_architecture`: the `Architecture` trait. It covers the layer sequence and layer kinds, the tensors each layer consumes (names, shapes, element types), KV bytes per token, recurrent-state bytes per sequence, and the forward structure a backend executes.
+- `mist_decision_head`: the `DecisionHead` trait. It covers which rows it reads, the tensors it consumes, how it scores and how it post-processes.
+- `mist_model`: the `Model` trait. It covers the model's id, its pinned checkpoint (owner, name, commit revision, file paths), its architecture, its tokenizer and chat dialect, and what it does: generation, or decision through a head.
+- `mist_device`: the `Device` trait. It covers identity (detected, never configured), the memory budget, and the backend that serves it.
+- `mist_backend`: the `Backend` trait, with an associated error type, plus the step types: ragged layout, block tables, slot mapping, state slots, output rows, bitmasks.
+
+**Architectures** (each implements `Architecture`):
+- `mist_architecture_qwen3_5`: hybrid Gated DeltaNet plus gated attention, dense.
+- `mist_architecture_qwen3_5_moe`.
+- `mist_architecture_qwen3`: the backbone of Decision-2.0 Kai.
+
+**Decision heads** (each implements `DecisionHead`):
+- `mist_decision_head_label_logits` (OpenJev).
+- `mist_decision_head_pointer` (Kev).
+- `mist_decision_head_joint` (Clef).
+- `mist_decision_head_bilinear` (Decision-2.0).
+
+**Models** (each implements `Model`, with every dimension stated in code):
+- **Generation:** `mist_model_qwen3_5_0_8b`, `_2b`, `_4b`, `_9b`, `_27b`, `mist_model_qwen3_5_35b_a3b`, `mist_model_qwen3_8_27b`.
+- **Decision:** `mist_model_openjev`, `mist_model_kev_0_8b` (then 4b, 9b, 27b), `mist_model_clef`, `mist_model_decision2_kai_0_6b`, `mist_model_decision2_eos_0_8b` (then the larger Decision-2.0 sizes).
+- **Order:** the test models first; the others follow, crate by crate.
+- **`mist_models`:** the catalogue, a closed list of every model crate, resolved by model id.
+
+**Devices:** the interface is `mist_device`; `mist_device_rtx_5090` is the first implementation, and `mist_devices` is the catalogue.
+
+**Weights. Hugging Face is the only source for now, and downloading is decoupled from everything else.**
+- There is no weight-source interface. `mist_huggingface_cache` is the single loader for serving and tests.
+  - It resolves the pinned files from the shared Hugging Face cache through hf-hub with `local_files_only`, so it never touches the network.
+  - A missing model is a typed error that names `mist fetch <model>`.
+- `mist_huggingface_download` is the only crate that downloads.
+  - It calls hf-hub to fetch the pinned files into the same shared cache.
+  - Only the `mist fetch <model>` command links it. The engine, `serve`, `plan`, the tests and the benchmarks do not depend on it, so they cannot download.
+- Any other Hugging Face tool that fills the shared cache works just as well.
+- hf-hub owns the cache location (`HF_HUB_CACHE`, then `HF_HOME`, then the XDG default), the cache layout and integrity. mist adds no cache paths and no checksums of its own.
+- The Makefile has no model or cache handling. Developers and hosts run `mist fetch` once, outside the test suite.
+- `mist_weights` reads safetensors with positional reads (memmap2's `map` is an `unsafe fn`). Every tensor must be consumed or explicitly ignored by the model.
+- The interface is `mist_checkpoint_converter`, implemented by `mist_kev_converter`: the strict pickle reader plus the LoRA merge.
+- The interface is `mist_quantizer`, implemented by `mist_quantizer_nvfp4`.
+
+**Text** (each line is an interface followed by its implementations):
+- `mist_tokenizer`.
+- `mist_chat_dialect`: `mist_chat_dialect_qwen3_5`, `mist_chat_dialect_qwen3_8`.
+- `mist_tool_call_format`: `mist_tool_call_format_qwen_xml`.
+- `mist_constraint`: `mist_constraint_llguidance`.
+- `mist_output_validator`: `mist_output_validator_json_schema`, `mist_output_validator_decision_answer`.
+
+**Serving:**
+- `mist_capacity`: a plan derived from the model and the device, with no inputs from the user.
+- `mist_kv_memory`: KV pages, state slots, reservations, and a prefix tree.
+- `mist_scheduler`.
+- `mist_sampler`: `mist_sampler_greedy`, `mist_sampler_top_k_top_p`.
+- `mist_decision`: the decision protocol, meaning questions, options and answers.
+
+**Execution:**
+- `mist_backend_cuda` (the FFI crate) and its build library `mist_cuda_build`.
+- Later, `mist_backend_metal` and `mist_backend_cpu`.
+- `mist_backends` is the catalogue.
+
+**Products:**
+- `mist_engine`: publishable, the stable API.
+- `mist_http_api` is the interface; `mist_http_native` and `mist_http_openai` implement it, both on axum.
+- `mist_server`: composes the API surfaces.
+- `mist`: the binary.
+  - `mist serve <model> <listen-address>` is the whole user-end surface.
+  - `mist plan <model>` prints the capacity plan for the detected device.
+  - `quantize` and `convert` produce the pinned artifacts that model crates reference.
+- `mist_bench`.
+
+**Test crates:**
+- `mist_reference`: the f64 oracle, implemented generically over `Architecture`.
+- `mist_synthetic_models`: tiny seeded models implementing `Model`, for every architecture and head.
+
+**Removed from the current code:**
+- the `config.json`-based `mist_architecture` that was started;
+- `mist_capacity`'s `constants.rs`. The page size becomes a method of the KV page layout, and capacity inputs come from `Model` and `Device` instead of a user-filled struct.
+
+### 4. Performance and innovation (to reach vLLM, then pass it)
+
+How vLLM v0.34.0 runs on SM120 (checked in its source):
+- attention: FA2 or FlashInfer (native prefill plus XQA decode);
+- block-FP8 GEMMs: CUTLASS;
+- FP8 MoE: Triton;
+- GDN prefill: FlashInfer;
+- GDN decode: Triton.
+
+These kernels must fit a 99 KB/block shared-memory budget and use mma.sync, since SM120 has no tcgen05. Every kernel below is batch-invariant by construction:
+- a fixed tile per weight shape, never per M;
+- no split-K;
+- a fixed split-KV size;
+- one fixed path per row type;
+- prefill chunks aligned to absolute positions.
+
+**Kernels** (vendored at pinned commits, all compiled by nvcc, no Python at build time):
+
+| Area | Source |
+|---|---|
+| Attention (head dim 256 for Qwen3.5, 128 for Qwen3, 64-token pages) | FlashInfer C++ headers (Apache-2.0) |
+| BF16, FP8 and NVFP4 GEMM; CUTLASS ≥ 4.6 sm120 grouped MoE GEMM | CUTLASS (BSD-3) |
+| GDN | FlashInfer's CUDA C++ GDN kernels if they prove invariant to chunk alignment; otherwise our own chunked tensor-core kernel following Yang et al., ICLR 2025 |
+| Everything else | Our own fused kernels |
+
+**Optimizations, in order of expected impact on throughput under concurrency:**
+1. **A host loop with no Python and no allocation.** Step N+1 is prepared while the GPU runs step N; this was vLLM V1's and SGLang's main source of gains for small models. Decode steps replay CUDA graphs for every batch bucket, including rows that carry a grammar mask.
+2. **NVFP4 W4A4 on the 5090's FP4 tensor cores** (1,676 dense TFLOPS against 209.5 for BF16, per NVIDIA's RTX Blackwell whitepaper), for prefill and decode alike, plus an FP8 KV cache. Both are gated by quality cases in the spec. W4A16 stays out, because its gain disappears at large batch sizes (QServe; Marlin).
+3. **Fused GDN decode,** one kernel per layer for all sequences, and **chunked GDN prefill** on tensor cores. Hybrid memory: 64-token pages plus fixed state slots (Qwen3.5-9B stores 32 KiB/token of KV, against 144 KiB/token for Qwen3-8B).
+4. **Decision-specific innovations:**
+   - The LM head computes only the label rows (OpenJev reads a handful of the 248,320 vocabulary entries).
+   - Shared prefixes are deduplicated by the radix tree.
+   - Suffixes used only for scoring release their pages as soon as the step ends.
+   - Decision rows share the token budget with generation, so mixed workloads keep the GPU full.
+5. **Speculative decoding with Qwen3.5's built-in MTP head** (`mtp_num_hidden_layers` = 1), only after tests prove bitwise equality with plain decoding: per-position Philox seeds and verification numerics identical to a single-token decode.
+6. **After parity:** a persistent decode megakernel for small batches (Hazy 2025; MPK, OSDI'26), as a research milestone.
+
+### 5. Stability
+
+- **Predictable memory.** One device arena is allocated at startup and nothing is allocated while serving. The graph-pool budget is a per-architecture constant in the spec, checked at startup, so `mist plan` always equals `/capacity`.
+- **Bounded overload.** A bounded FIFO queue, then a typed `CapacityExhausted` error. No preemption, no eviction thrash, and every admitted request finishes.
+- **Isolation.** A failure in one request (NaN, a validation error) affects only that request.
+- **Fail fast at startup.** The engine refuses to start on an unsupported GPU or driver, on any spec mismatch, or when its plan cannot fit a single maximum-size request. It shuts down gracefully, and `/health` reports readiness only after warmup and graph capture.
+- **Pinned everything.** `Cargo.lock`, submodules, the Docker digest and HF commit revisions. A dependency or kernel upgrade has to pass the tests, `sanitize.cuda` and benchmarks.
+- **API stability.** `openapi.json` is versioned in the spec, and any breaking change requires a new spec version.
+
+### 6. Deterministic capacity
+
+- **At startup:** usable memory = the device's memory budget − the model's exact weight bytes − workspace − the graph-pool budget. That gives pages and state slots, and from them the `CapacityPlan`. There are no user inputs: the maximum request length is the model's context length on that device, and the number of state slots follows a fixed policy of model × device.
+- **At admission:** a request is admitted exactly when its worst-case pages (less the shared full pages) and one state slot are free.
+- **Offline:** `mist plan <model>` prints the plan for the detected device, so autoscaling policies can be written ahead of time.
+
+### 7. Benchmarks (objective; no wall-clock arrival schedules)
+
+- **Workload:** `mist_bench` runs a closed loop at fixed concurrency levels, with seeded token-id prompts and fixed input and output lengths (`ignore_eos`, `min_tokens`). Both engines get identical weight files.
+- **Measurement:** the window is a range of requests; results are mist/vLLM ratios on the same idle host in the same session, as the median of N runs with its spread, plus per-step GPU time from CUDA events.
+- **Metrics:** throughput, per-request decode rate (P50 and P99), TTFT, and capacity-at-SLO. The SLO is a P99 decode rate of at least 0.5× the rate at concurrency 1; that 0.5 is a spec value you can change.
+- **Server lifecycle** (vLLM container and `mist serve`) is handled by Makefile targets, not Rust.
+
+### 8. Heisenberg: continuous
+
+- **When it runs:** `make heisenberg.check` and `make clippy` after every new crate and every logical change; `make coverage` with `heisenberg coverage-check` after every step that adds production code. Findings are fixed immediately. The Makefile uses the locally installed `heisenberg` from PATH.
+- **Configuration files, derived from the rules:**
+  - `[workspace.lints]` denies the required groups (`warnings`, `clippy::{all,nursery,pedantic}`) and the panicking lints.
+  - `clippy.toml` sets the three required settings.
+  - `rustfmt.toml` contains only stable layout settings.
+  - `rust-toolchain.toml` pins 1.100.0.
+  - `.config/nextest.toml` uses slow-timeout 10 s × 2, with `test-threads = 1` because a single GPU arena takes the whole device.
+- **Configurations:** `[workspace.metadata.heisenberg]` declares the host configuration and `x86_64-unknown-linux-gnu-cuda`, and `metal` later. Every configuration is analysed in full and gets its own coverage export.
+- **Code rules:**
+  - One public item per module; constants in `constants.rs`.
+  - No tuples, comments, suppressions, `cfg` negation or doc tests.
+  - The ProceduralFunction rule is met with constructors and methods.
+- **Tests:**
+  - Trials stay under the 20 s limit: the setup for a 0.8B model must be well under 10 s; models are downloaded ahead of time by a stamp target; 27B models and reference runs on real models never happen in tests.
+  - GitHub runs only the host configuration (reference backend on synthetic checkpoints), with fmt, clippy, tests and the Heisenberg check as separate jobs. Actions are pinned by SHA.
+
+### 9. Milestones (each one ends Heisenberg-clean, tests green, 100% coverage)
+
+- **M0, foundations:**
+  - The workspace and its configuration files, the Makefile and the workflows; vet axum and jsonschema.
+  - On 192.168.2.70, the `/etc/nixos` edits are staged but not applied: `configuration.nix` moves to Rust 1.100.0, and `flake.lock` pins nixpkgs and rust-overlay to this PC's revisions. Backups are `*.bak-mist-unify`. You stopped the build, so it resumes only when you ask. Then `~/workspace/intentee/mist` is synced and the vLLM v0.34.0 digest is pinned.
+- **M1, specs v1** as `.claude/rules/mist_*.md`, plus a root `CLAUDE.md`. Done; `mist_models.md` is updated to drop config files and add per-crate models.
+- **M2, the pluggable core:**
+  - interface crates (tensor, element format, architecture, decision head, model, device, backend);
+  - `mist_architecture_qwen3_5` and `mist_model_qwen3_5_0_8b`, the first end-to-end model;
+  - `mist_weights`, `mist_huggingface_cache` and `mist_huggingface_download`;
+  - `mist_reference` and `mist_synthetic_models`;
+  - capacity rewritten over `Model` and `Device`.
+- **M3:** the remaining test models and heads (Kev with its converter, Decision-2.0 Kai and Eos), then the engine core on the reference backend: text feature crates, decision, validation, memory, scheduler, engine, the HTTP surfaces.
+- **M4:** CUDA for dense Qwen3.5 and Qwen3 (optimizations 1 and 3); the `mist` binary and `mist_bench`.
+- **M5:** MoE, the four decision heads, FP8 and NVFP4 (optimizations 2 and 4), and `mist quantize`.
+- **M6:** parity, then going past it: benchmarks against vLLM, MTP speculation (optimization 5), and iterating until every ratio is at least 1.0.
+- **M7** Metal. **M8** CPU. **M9** vision. **M10** megakernel research.
+
+### 10. Risks raised, not worked around
+
+- **Batch invariance costs speed.** Thinking Machines measured Qwen3-8B on vLLM at 26 s by default against 42 s with batch-invariant kernels ([He, 2025](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/)). If any workload falls below vLLM, I bring it to you as a decision.
+- **NVFP4 quality without published checkpoints.** It depends on our calibration, so the spec includes quality cases.
+- **clang-tidy and CUDA 13.2.** clang-tidy cannot currently parse CUDA 13.2 (see section 2).
+
+### Verification
+
+- **Locally (RTX 5090):** `make fmt.check clippy test coverage heisenberg.check lint.cuda sanitize.cuda fixtures.check` all pass.
+- **End to end:** `mist serve` on Qwen3.5-0.8B handles a streamed chat, a JSON Schema request whose output validates, a validated tool call, and `/v1/decide` on Kev-0.8B, Decision-2.0-Kai-0.6B and Eos-0.8B.
+  - `/capacity` equals `mist plan`.
+  - When the queue is full, requests get `CapacityExhausted`.
+  - Running alone and inside a batch gives bit-identical results.
+  - Every ambiguity case returns its typed error.
+- **Performance:** on 192.168.2.70, `make bench.compare` passes every workload in `.claude/rules/mist_performance.md`.
+
+### Progress log (implementation state)
+
+- **Done, Heisenberg-clean, coverage-clean:**
+  - **Workspace:** `Cargo.toml` (lints, a `default` configuration, `confined_packages`), `clippy.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `.config/nextest.toml`.
+  - **Makefile:** no platform, model or cache logic; Cargo home default for Heisenberg.
+  - **CI:** separate fmt, clippy and test workflows, pinned by SHA.
+  - **Specs and context:** specs in `.claude/rules/mist_*.md` (models and capacity were updated for the no-config design); `CLAUDE.md`.
+  - **Interfaces and their first implementations:**
+    - `mist_element_format`, implemented by `mist_element_bf16` and `mist_element_f32` (decode to f64; encode from f32 with round-to-nearest-even);
+    - `mist_tensor` (`TensorSpec`, `TensorSet`);
+    - `mist_architecture`, implemented by `mist_architecture_qwen3_5` (layout, full-attention and linear-attention components);
+    - `mist_model` (`Checkpoint`: owner, name, revision and files with roles), implemented by `mist_model_qwen3_5_0_8b` (verified at 320 tensors and 1,504,791,232 bytes);
+    - `mist_models` (the catalogue);
+    - `mist_device`, implemented by `mist_device_rtx_5090` (a 28 GiB budget: the largest whole number of GiB that one allocation reached on both measured RTX 5090 hosts, 30.41 GB on a host driving a display and 32.69 GB headless, after the CUDA context was created; moved here from a doc comment, which the no-comments rule forbids).
+  - **Capacity:** `mist_capacity` (`CapacityPlan::new(model, device, ExecutionFootprint)`).
+  - **Hugging Face, on hf-hub's shared cache:** `mist_huggingface_files` (confined), `mist_huggingface_cache` (cache-only), `mist_huggingface_download`.
+  - **Weights:** `mist_weights` (safetensors header validation against the architecture; positional reads of tensor bytes).
+  - **Tokenizer:** `mist_tokenizer` (special tokens never parsed from text; ids outside the vocabulary rejected).
+  - **Binary:** `mist fetch <model>`.
+- **Learned patterns:**
+  - Library errors that cannot occur in practice are mapped with tuple-variant constructors (`map_err(Error::Variant)`) and returned directly, never with closures or `?`, so they leave no uncoverable regions.
+  - Real-model tests read Qwen3.5-0.8B from the shared HF cache (`HF_HOME=/home/mcharytoniuk/hf_home`), which `mist fetch qwen3.5-0.8b` fills once.
+  - Clippy rejects `self` methods that ignore `self`, so fixed values live in fields or in associated functions.
+- **Renames applied (all checks pass, 42 tests):**
+  - Every crate and item now uses the final names below.
+  - Two more adversarial reviews covered names introduced during implementation, and they added these renames:
+    - `TensorByteLengthExceedsU64` (split out of the old `Option` in `TensorByteLengthMismatch`, with a test);
+    - `TensorEntryInShard::validate_and_locate`;
+    - `layer_norms_and_mlp_schema_entries`;
+    - `shard_path` on every tensor error;
+    - test names that state their trigger and outcome.
+  - `mist_models.md` now pins by repository, commit and file path.
+- **Done after the renames:**
+  - Validation now rejects tensor data that runs past the end of its shard (`TensorDataBeyondShardEnd`, per the strictness spec).
+  - `Qwen3_5Architecture.rms_norm_epsilon` and `Qwen3_5FullAttention.rotary_position_embedding` (`base`, `rotated_dimensions_per_head`) are set to the published 1e-6, 1e7 and 64.
+  - New test crate `mist_synthetic_safetensors_shard` (`SplitMix64`, `SyntheticSafetensorsShard`).
+- **No mocks and zero duplication, applied** (48 tests; `heisenberg.check` and `coverage-check` clean). A few points differ from the steps below:
+  - The fixture is the library of `mist_model_architecture_qwen3_5_tests`. Heisenberg's `TestsOnlyPackageWithoutTestLibraries` rule requires that.
+  - The safetensors test helpers (`WrittenShard`, `WrittenShardError`, `tiny_shard_contents*`, `published_weights_shard_paths`) live in `mist_safetensors_checkpoint_tests/src`. Heisenberg's `NonTestItemInTestTarget` rule requires that.
+  - The byte-range reader is `FileByteRange::read_bytes_from`; the paths-by-role method is `local_paths_for_role`.
+  - `SafetensorsShardContents::encode_header_and_data` is the single encoder, `generate_contents` produces seeded contents, and a header is a `Map`.
+  - An independent duplication audit is running.
+
+- **Duplication audit: A–M done** (48 tests; fmt, clippy, `heisenberg.check` and `coverage-check` clean). New test libraries:
+  - `mist_model_variant_qwen3_5_0_8b_tests` (`qwen3_5_0_8b_pin_restricted_to_file`);
+  - `mist_huggingface_cache_lookup_tests` (`cached_qwen3_5_0_8b_paths_for_role`);
+  - safetensors test library helpers `validate_shards_against_tiny_qwen3_5_architecture` and `WrittenShard::{write, write_bytes, validate_against_tiny_qwen3_5_architecture}`;
+  - in the architecture test library, `tiny_qwen3_5_architecture_whose_tensor_sizes_exceed_u64`.
+
+  Other changes:
+  - New `PinnedCheckpointFileReference` (Display `owner/repository@commit:path`), used by both hub client errors.
+  - `TensorEntrySerializationFailed`.
+  - `decode_fixed_width_elements` in `mist_dtype`.
+  - `located_tensor_bytes_match_the_written_data` now compares exact bytes of a synthetic shard.
+- **Done: the f64 oracle `mist_reference_model_qwen3_5`** (a test crate; 58 tests across the workspace; every check clean).
+  - It loads weights by `Qwen3_5TensorName` / `Qwen3_5LayerTensor` (`layer_index`); the schema uses the same names, so each name exists once.
+  - Unit tests check each operator against hand-computed values, and model tests check causality and token-id rejection.
+  - Independent check, run outside the test suite from a scratch release binary: on the published 0.8B weights it greedily continues "The capital of France is" with " Paris.\nThe".
+  - Added `Qwen3_5LinearAttention::checked_query_key_width`.
+- **Done: the backend interface `mist_backend`.**
+  - `Backend { type Error; profile(); run_step(&BackendStep) -> BackendStepOutput }`.
+  - Step types:
+    - `BackendStep { sequences: Vec<ScheduledSequence> }`;
+    - `ScheduledSequence { state_slot, kv_page_table, first_new_token_position, new_token_ids, logits_request }`;
+    - `LogitsRequest { NoLogits, LastNewToken, EveryNewToken }`;
+    - `SequenceLogits { rows }` (f64, so f32 device output converts losslessly).
+  - `BackendProfile` moved here (`state_slot_count` replaces `max_concurrent_sequences`), and capacity depends on it.
+- **Done: the test crate `mist_backend_reference`.**
+  - `ReferenceBackend` runs the oracle over each state slot's token history.
+  - Position 0 resets a slot; a position that skips tokens is a typed error.
+  - Tests cover prefill followed by decode against a single pass, every-new-token logits, slot reuse and skipped positions.
+- **Other changes:**
+  - `Qwen3_5ReferenceModel::load_tiny_synthetic_checkpoint` and `WrittenShard::write_tiny_qwen3_5_contents` are shared fixtures.
+  - The current state is 62 tests, with fmt, clippy, `heisenberg.check` and `coverage-check` clean.
+- **Review-driven renames, applied:**
+  - "synthetic shard" is the single noun: `load_tiny_synthetic_shard`, `write_tiny_qwen3_5_synthetic_shard`, `TinySyntheticShardNotWritten`;
+  - `_count` suffixes: `held_token_count`, `value_head_count`, `key_value_head_count`, `embedding_row_count`;
+  - `query_or_key_width` and `checked_query_or_key_width`;
+  - `DenseMatrix::multiply_vector` and `DepthwiseCausalConvolution::convolve_next_input`;
+  - `ZeroKeyValueHeadCount` and `ZeroQueryKeyHeadCount`;
+  - the clearer test names.
+- **Done: `mist_sequence_memory_reservations`** (69 tests; every check clean; the crate is 100% covered).
+  - `SequenceMemoryReservations::new(&CapacityPlan, &BackendProfile)`; `reserve(worst_case_sequence_tokens) -> SequenceReservation { state_slot, kv_pages }`, taking the lowest unreserved indices so allocation is deterministic; `release`; `unreserved_kv_page_count` and `unreserved_state_slot_count`.
+  - Errors: `WorstCaseExceedsMaxKvPagesPerSequence` (permanent), `NotEnoughUnreservedKvPages` and `NoUnreservedStateSlot` (transient), `KvPageCountExceedsU32` and `StateSlotCountExceedsU32`.
+- **Done: the admission controller** (77 tests; fmt, clippy, `heisenberg.check` and `coverage-check` clean).
+  - **Ledger API.** It is now `kv_page_demand(tokens) -> Result<KvPageDemand, WorstCaseExceedsMaxKvPagesPerSequence>` plus `reserve(KvPageDemand) -> ReservationOutcome { Reserved, NotEnoughUnreservedKvPages, NoUnreservedStateSlot }`. "Doesn't fit yet" is an outcome, not an error.
+  - **Crate `mist_admission_controller`.** `AdmissionController<TRequest>` holds a device ledger and a queue ledger.
+    - `submit(request, worst_case_sequence_tokens) -> Submission::{Admitted(AdmittedRequest), Queued}`.
+    - `finish_sequence(reservation) -> Vec<AdmittedRequest>`, admitting in FIFO order.
+    - Errors: `QueueOverCapacityKvPages { required, queue_unreserved }`, `QueueOverCapacityStateSlots`, `RequestCanNeverStart`, `SequenceMemoryReservationsNotCreatable`.
+  - **Fixtures.** `mist_serving_capacity_plan_tests` provides `tiny_capacity_plan` and `tiny_backend_profile`, shared by both crates' tests.
+  - **Review-driven renames:**
+    - fields `device_reservations` and `queue_reservations`;
+    - `SubmissionOutcome`;
+    - clearer test names, such as `queue_drains_completely_once_the_running_sequences_finish`.
+  - **Spec.** The `mist_capacity.md` wording was approved in the plan, but the edit was blocked by permissions; you need to apply it.
+- **Done: samplers** (88 tests; every check clean).
+  - **`mist_philox`.** `Philox4x32_10::{new(key), block(counter)}`; it matches the Random123 known answers (`DEShawResearch/random123` `tests/kat_vectors`, lines 27–29).
+  - **`mist_token_sampler`.** The `TokenSampler::sample(&FiniteLogits, sequence_position) -> u32` interface.
+    - `FiniteLogits` is non-empty and finite by construction, so no sampler can fail.
+    - `NonFiniteLogit { token_id }`, `EmptyLogits` and `VocabularyExceedsU32` are its errors.
+    - `TokenLogit { token_id, logit }` and `highest()` are its accessors.
+  - **`mist_token_sampler_greedy`.** `GreedySampler`: argmax, with ties going to the lowest id.
+  - **`mist_token_sampler_top_k_top_p`.** `TopKTopPSampler::new(TopKTopPParameters { temperature, top_k, top_p, seed })`.
+    - Order: temperature, then top-k, then top-p.
+    - Draw: Philox with key `[seed low 32 bits, seed high 32 bits]` and counter `[sequence_position, 0, 0, 0]`, giving u ∈ [0, 1).
+    - Errors: `TemperatureOutOfRange` and `TopPOutOfRange` (top-p must be in (0, 1]).
+- **Questions for you: all answered on 2026-11-25** (see "Current task").
+  - Marker text is rejected.
+  - The token budget is a backend profile property.
+  - Prefill splits on the KV page size.
+  - The capacity wording is applied in step 1.
+- **The original questions:**
+  1. **Scheduler token budget.** Where does the per-step token budget come from? I'd make it a backend profile property that each backend states from its own limits.
+  2. **Prefill chunk alignment.** The spec says "multiples of 64". Should it be literal, or tie to the backend's KV page size (64 on CUDA)?
+  3. **Marker tokens in text.** `<think>`, `</think>`, `<tool_call>`, `</tool_call>`, `<tool_response>` and `</tool_response>` are non-special added tokens, so the tokenizer matches them inside user and tool text, as Hugging Face does. Strictness suggests rejecting content that contains them, or encoding them as plain text. Which?
+  4. **`mist_capacity.md` wording** for the admission queue, which permissions blocked.
+- **Admission queue bound: objective, no chosen number** (your instruction: no arbitrary slots).
+  - **Rule.** The FIFO queue holds at most one device's worth of work, measured in the units admission already uses:
+    - the sum of the waiting requests' worst-case KV pages stays within the plan's `kv_page_count`;
+    - the number of waiting sequences stays within its `state_slot_count`.
+  - **Why this bound and no other.** It is the largest queue in which every waiting request is guaranteed to start once the work ahead of it finishes (the sequences running when it arrived, plus the requests queued before it), without preemption: the whole queue fits the empty device at once. A larger queue loses the guarantee; a smaller one needs an invented number. The waiting time is bounded in tokens (the worst-case outputs ahead of the request), not in wall-clock time, so it stays deterministic.
+  - **Mechanism.** Reuse the existing ledger rather than adding a counter. `AdmissionQueue` (name to blind-test) holds two `SequenceMemoryReservations` built from the same plan, one waiting and one running.
+    - Arrival: reserve in the running ledger if the queue is empty and the request fits; otherwise reserve in the waiting ledger and push to the back.
+    - The waiting ledger cannot reserve: reject as over capacity, with a typed error naming the resource (pages or slots).
+    - A sequence finishes: release its running reservation, then move queued requests from the front for as long as they fit. Each move releases the request's waiting reservation and reserves it in the running ledger, in FIFO order.
+    - A request whose worst case exceeds one sequence's maximum KV pages is rejected at once (`WorstCaseExceedsMaxKvPagesPerSequence`). It could never start.
+  - **Exported.** `/capacity` reports the queue bound as the same plan (pages and slots); `/occupancy` reports both ledgers' unreserved counts.
+  - **Spec change (yours to approve).** In `mist_capacity.md`, "Requests that do not fit wait in a bounded first-in-first-out queue; when it is full, a request is rejected as over capacity." becomes "Requests that do not fit wait in a first-in-first-out queue that holds at most one device's worth of worst-case reservations, in KV pages and state slots; a request that does not fit in it is rejected as over capacity."
+  - **Tests** (real `CapacityPlan` and `BackendProfile` values, no mocks):
+    - a request that fits starts at once;
+    - one that doesn't fit waits;
+    - finishing a sequence starts queued requests in FIFO order;
+    - a full waiting ledger rejects with the resource named;
+    - an impossible request is rejected at once;
+    - once everything ahead of it finishes, every queued request has started (the guarantee).
+  - **Verify.** `make fmt clippy test heisenberg.check coverage` are all clean.
+- **Next (M3):** the remaining test models and heads (Kev with its converter, Decision-2.0 Kai and Eos), then the engine core on the reference backend: text feature crates, decision, validation, memory, scheduler, engine, HTTP surfaces. Blind-test every name first.
+- **Duplication audit, verified (record of the fixes):**
+  - **A. Hang (real bug):** `Qwen3_5LayerLayout.full_attention_interval` of 0 makes `layer_kinds()` loop forever. Make it `NonZeroUsize`.
+  - **B. Tiny fixture copies the 0.8B values.** It duplicates the dtypes, eps, interval, rotary base and conv kernel. Make `Qwen3_5_0_8b.architecture` public, and derive the fixture from it with struct-update syntax, overriding only the sizes.
+  - **C. Shard path text.** `SafetensorsCheckpointError` shard paths become `PathBuf`, shown with `.display()` in `#[error]`, so the text is never re-rendered.
+  - **D. Byte range.** `LocatedTensor { schema_entry, shard_path, byte_range: FileByteRange }`.
+  - **E. Length prefix.** Its width becomes `u64::from(u64::BITS / 8)`, and the prefix array type is inferred, so the literal 8 appears once.
+  - **F. Header limit.** `HeaderTooLarge` carries `maximum_header_bytes`, and its message uses that field.
+  - **G. Element widths.** Each width comes from the Rust element type (`u16`, `u32`), and one generic chunk decoder lives in `mist_dtype`.
+  - **H. Layer count.** One private `checked_layer_count(kind)` on `Qwen3_5Architecture`, replacing the duplicated `u64` conversion.
+  - **I. Entry format.** `SafetensorsTensorEntry` derives `Serialize`, and the synthetic writer serializes it instead of a hand-written `json!`.
+  - **J. Hub client errors.** One struct identifying the pinned file (owner, repository, commit, path), shared by both variants. Name to blind-test.
+  - **K. Shared test helpers.**
+    - A one-file 0.8B pin helper in a test library.
+    - A helper for the cached 0.8B paths of a role, used by tokenizer and safetensors tests.
+    - A validated published checkpoint helper.
+    - Validation of any shard paths against the tiny architecture.
+    - An overflowing tiny architecture.
+  - **L. Served model id.** The literal `qwen3.5-0.8b` in `mist`'s tests comes from `Qwen3_5_0_8b::default().served_model_id()`.
+  - **M. Redundant test.** The variant crate's count-and-bytes test is weaker than `published_shard_headers_validate_against_the_architecture` together with the footprint test. Remove it, per the test-style rule.
+  - **Kept, with reasons:**
+    - Each crate's own "required tensor schema overflow" variant stays: Heisenberg forbids returning another crate's error.
+    - Repeated expected values in assertions of different units stay; they are expectations, not behaviour.
+    - The tests' 64-token page parameter stays until the backend provides the real profile.
+
+  The planned steps, kept for reference:
+  1. **Remove the `SyntheticVariant` mock from the capacity-plan tests.**
+     - New production crate `mist_model_memory_footprint`: `ModelMemoryFootprint { weight_bytes, bytes_per_kv_page: NonZeroU64, bytes_per_state_slot }::new(&dyn ModelArchitecture, tokens_per_kv_page)`, with errors `ArithmeticOverflow` and `ZeroByteKvPage`, tested with real architectures.
+     - `CapacityPlanError::ModelMemoryFootprint(#[source])` replaces `FootprintArithmeticOverflow` and `ZeroByteKvPage`, mapped with the tuple constructor.
+     - Capacity tests use only the real Qwen3.5-0.8B and RTX 5090.
+  2. **One tiny Qwen3.5 architecture** in a test-only fixture crate, replacing the four literals. Its name is being blind-tested; the candidate is `mist_model_architecture_qwen3_5_fixture::tiny_qwen3_5_architecture()`.
+  3. **Move tests into test crates.**
+     - The Qwen3.5 architecture tests move to `mist_model_architecture_qwen3_5_tests` (Heisenberg pattern: `tests/main.rs` with one module per test), because the fixture depends on that crate.
+     - The file-based safetensors tests move to `mist_safetensors_checkpoint_tests`, which uses `tempfile` and the synthetic shard writer. Heisenberg `TestLibraryInProductionPackage` forbids external test libraries in production crates.
+  4. **One safetensors file encoder.** The synthetic writer exposes `SafetensorsShardContents { header, data }` with an encoder, and tests mutate the header and write it.
+  5. **Element count.** `TensorSchemaEntry::checked_element_count`, shared by the storage-byte calculation and the writer.
+  6. **Byte-range reads.** One shared reader of `length` bytes at an `offset`, used by the shard header and by `LocatedTensor`.
+  7. **HF pins.** Lookup and download tests derive the pin from `Qwen3_5_0_8b::default().checkpoint()`.
+  8. **Files by role.** `LocalCheckpointFiles` gets a method returning the local paths of one role, used by the tokenizer and safetensors tests (and later by the engine).
+- **Then:** the f64 oracle `mist_reference_model_qwen3_5`, partly written. Its names are reviewed: `Qwen3_5ReferenceModel`, `ZeroCenteredWeightRmsNorm`, `GatedRmsNorm`, `RotaryPositionEmbedding`, `DepthwiseCausalConvolution` (taps) plus `ConvolutionHistory`, `GatedDeltaRuleHeadState::step(…, decay_factor, beta)`, `GatedFullAttention`, `GatedDeltaNet`, `SwiGluMlp`, `DecoderLayer`, `TokenMixer`. Each layer processes the whole sequence, with its state local to the call.
+- **After that:** the `mist_backend` interface, then M3. Blind-test every new name first.
+
+### Crate naming (blind-tested before any rename)
+
+**Process, always followed before a crate is named or renamed:**
+1. Agents receive only the names and the project's domain (an LLM inference server). They state what each crate does and every way the name could mislead.
+2. Their guesses are compared with each crate's actual responsibility.
+3. Every mismatch or ambiguity leads to a new candidate, which is blind-tested again.
+4. A name is adopted only when blind readers describe the responsibility correctly.
+
+**Actual responsibilities (the ground truth):**
+
+| Current crate | What it actually does |
+|---|---|
+| `mist` | The `mist` binary and its subcommands (now `fetch`) |
+| `mist_architecture` | The trait an architecture implements: the tensors it consumes and ignores, KV bytes per token, recurrent-state bytes per sequence |
+| `mist_architecture_qwen3_5` | Qwen3.5 (hybrid Gated DeltaNet plus gated attention) implementing that trait |
+| `mist_capacity` | A pure computation: a deterministic memory plan (KV pages, state slots, maximum request pages) from model, device and execution footprint |
+| `mist_device` / `mist_device_rtx_5090` | The device trait (memory budget) / the RTX 5090 |
+| `mist_element_format` / `_bf16` / `_f32` | The numeric storage format trait (size, safetensors dtype, decode, encode) / BF16 / F32 |
+| `mist_huggingface_cache` | Resolves pinned checkpoint files from the shared HF cache without network access |
+| `mist_huggingface_download` | Downloads pinned checkpoint files into the shared HF cache |
+| `mist_huggingface_files` | The confined hf-hub call shared by the two above |
+| `mist_model` / `mist_model_qwen3_5_0_8b` / `mist_models` | The model trait plus checkpoint pins / one concrete model / the catalogue from model id to model |
+| `mist_tensor` | Tensor descriptors (name, dimensions, format) and their storage sizes |
+| `mist_tokenizer` | Text to and from token ids through a model's `tokenizer.json`, strictly |
+| `mist_weights` | Reads safetensors shard headers, validates the stored tensors against an architecture, reads tensor bytes |
+| `mist_reference` | The test-only f64 forward pass of Qwen3.5, used as the numerical oracle |
+
+**What round 3 found, and how each problem is answered in round 4:**
+
+| Problem the blind readers found | Round-4 answer |
+|---|---|
+| Showing `0_8b` and `0p8b` together made readers think there were two models | Test candidates in separate prompts. Keep `qwen3_5_0_8b`: transformers' module is `qwen3_5`, and torchtune names its builders `qwen2_5_0_5b` and `qwen2_5_1_5b_base` |
+| "numeric format" read as display formatting; `Bf16` read as a scalar number type | `mist_dtype`, trait `Dtype`, and `Bf16Dtype` / `F32Dtype`. "dtype" is the term numpy, PyTorch and safetensors use |
+| Unclear what `None` means (all, none, or unknown?) | Methods that return `None` on overflow get Rust's `checked_` prefix |
+| The same idea under different names: `format`/`dtype`, `dimensions`/`shape`, `kv`/`key_value`, `max_`/`Maximum`, `Missing`/`Tensor*` word order | `dtype`, `shape` and `kv_cache` everywhere; error variants start with their subject (`TensorMissing`, `TensorDuplicated`, `TensorUnexpected`) |
+| `Model`, `Device` and `Checkpoint` read as live, loaded objects | `ModelVariant`, `DeviceProfile` and `HuggingFaceCheckpoint` (a pin: owner, repository, commit, files) |
+| Five names for one Hugging Face idea (access, files, snapshot, cache, download, fetch); `pinned` read as CUDA pinned memory | `HuggingFaceFileResolver` with `HuggingFaceNetworkMode { Offline, Online }` (HF's own "offline mode"); `HuggingFaceCacheLookup::local_checkpoint` returns a `LocalCheckpoint`; `HuggingFaceDownloader::download_into_cache` |
+| `CheckpointWeights` read as weights loaded into memory; `LocatedTensor.bytes` read as the data; `StoredTensor` was vague | `SafetensorsCheckpoint`, `LocatedTensor.byte_length`, `TensorHeaderEntry`, `data_section_offset` |
+| `heads` and `output_width` were ambiguous; `layers_of_kind` read as returning indices | `query_heads`; widths named after the heads they span (`checked_query_heads_width`, `checked_key_value_heads_width`); `checked_layer_count_of_kind` |
+| `TensorFormats` mixed dtypes fixed by the checkpoint with dtypes the runtime chooses | Split into `Qwen3_5WeightDtypes { default, a_log, gated_norm }` and `Qwen3_5StateDtypes { kv_cache, recurrent_state }` |
+| One `head_dimension` hides that HF states separate key and value head dimensions | `key_head_dimension` and `value_head_dimension`. The `mist_models` spec says every dimension is stated |
+| `ExecutionFootprint` mixed memory sizes with settings; every one of its fields comes from the backend | `BackendProfile` |
+| `ModelFootprintUnrepresentable` covered two causes, overflow and an empty KV page | Two variants: `ModelFootprintOverflow` and `EmptyKvPage` |
+| `TokenNotInVocabulary` and `TokenOutOfVocabulary` are near-synonyms | `TokenStringNotInVocabulary` and `TokenIdNotInVocabulary` |
+| The HF crates depended on the whole model interface just for the checkpoint pin | Move the pin out into `mist_huggingface_checkpoint` |
+
+**Result of round 7:** blind readers describe every final crate and item correctly (confidence 3–5). The last word-order and suffix changes are ones the round-7 reader proposed after reading each item correctly:
+- `checked_bytes_per_state_slot`, to match `bytes_per_kv_page`;
+- `…ArithmeticOverflow`, to match `FootprintArithmeticOverflow`;
+- `read_headers_and_validate`, because "read" was misread as loading all the weights;
+- `Qwen3_5CheckpointWeightDtypes` and `Qwen3_5RuntimeCacheDtypes`;
+- `ignores_checkpoint_tensor`.
+
+**Final crate names** (rounds 4–7). Names in section 3 for crates that don't exist yet are placeholders; each one is blind-tested when its crate is created.
+
+| Current | Final |
+|---|---|
+| `mist` | `mist` (the binary is called `mist`) |
+| `mist_element_format` / `_bf16` / `_f32` | `mist_dtype` / `mist_dtype_bf16` / `mist_dtype_f32` |
+| `mist_tensor` | `mist_tensor_schema` |
+| `mist_architecture` / `mist_architecture_qwen3_5` | `mist_model_architecture` / `mist_model_architecture_qwen3_5` (`qwen3_5` is transformers' model type; MoE will be `_qwen3_5_moe`) |
+| (part of `mist_model`) | `mist_huggingface_checkpoint_pin` |
+| `mist_model` / `mist_model_qwen3_5_0_8b` | `mist_model_variant` / `mist_model_variant_qwen3_5_0_8b` |
+| `mist_models` | `mist_supported_models` |
+| `mist_huggingface_files` (confined) | `mist_huggingface_hub_client` (confined) |
+| `mist_huggingface_cache` | `mist_huggingface_cache_lookup` |
+| `mist_huggingface_download` | `mist_huggingface_download` |
+| `mist_weights` | `mist_safetensors_checkpoint` |
+| `mist_tokenizer` | `mist_tokenizer` |
+| `mist_device` / `mist_device_rtx_5090` | `mist_device_profile` / `mist_device_profile_rtx_5090` |
+| `mist_capacity` | `mist_serving_capacity_plan` |
+| `mist_reference` | `mist_reference_forward_pass` |
+
+**Final item names** (old → new; anything not listed keeps its name):
+- **dtype:**
+  - `ElementFormat` → `Dtype`;
+  - `storage_bytes(elements)` → `checked_storage_bytes(element_count)`;
+  - `decode` → `decode_to_f64`; `encode` → `encode_from_f32`;
+  - `Bf16` → `Bf16Dtype`; `F32` → `F32Dtype`.
+- **tensor schema:**
+  - `TensorSpec { name, dimensions, format }` → `TensorSchemaEntry { name, shape, dtype }`;
+  - `TensorSet { tensors }` → `TensorSchema { entries }`;
+  - `storage_bytes` → `checked_storage_bytes`, and `checked_total_storage_bytes` on the schema.
+- **architecture:**
+  - `Architecture` → `ModelArchitecture`;
+  - `consumed_tensors` → `checked_required_tensor_schema`;
+  - `kv_bytes_per_token` → `checked_kv_cache_bytes_per_token`;
+  - `ignores_tensor` → `ignores_checkpoint_tensor`;
+  - `recurrent_state_bytes_per_sequence` → `checked_bytes_per_state_slot`.
+- **Qwen3.5:**
+  - `vocabulary_size` → `embedding_rows`;
+  - `layout` → `layer_layout`;
+  - `formats: Qwen3_5TensorFormats` → `checkpoint_weight_dtypes: Qwen3_5CheckpointWeightDtypes { linear_attention_a_log, linear_attention_gated_norm, all_other_weights }` plus `runtime_cache_dtypes: Qwen3_5RuntimeCacheDtypes { kv_cache, convolution_state, delta_rule_state }`;
+  - `layers_of_kind` → `layer_count_of_kind` (returns `usize`);
+  - `heads` → `query_heads`;
+  - `query_and_gate_width` / `output_width` / `key_value_width` → `checked_query_and_gate_projection_width` / `checked_query_width` / `checked_key_or_value_width`;
+  - `key_heads` → `query_key_heads`;
+  - `head_dimension` (linear attention) → `query_key_head_dimension` plus `value_head_dimension`;
+  - `convolution_kernel` → `convolution_kernel_size`;
+  - `convolution_channels` / `value_width` → `checked_convolution_channels` / `checked_value_width`;
+  - `state_elements` → `checked_convolution_state_elements_per_sequence_per_layer` plus `checked_delta_rule_state_elements_per_sequence_per_layer`.
+- **checkpoint pin:**
+  - `Checkpoint { owner, name, revision, files }` → `HuggingFaceCheckpointPin { owner, repository_name, commit_sha, files }`;
+  - `CheckpointFile.path` → `path_in_repository`;
+  - `CheckpointFileRole::Weights` → `WeightsShard`.
+- **model variant:**
+  - `Model` → `ModelVariant`;
+  - `context_tokens` → `max_context_tokens`;
+  - `id` → `served_model_id`.
+- **supported models:**
+  - `ModelCatalogue` → `SupportedModels`;
+  - `model(id)` → `variant(served_model_id)`;
+  - `ModelCatalogueError::UnknownModel { model, served }` → `SupportedModelsError::UnsupportedModel { requested_served_model_id, supported_served_model_ids }`.
+- **device:** `Device` → `DeviceProfile` (`Rtx5090` and `memory_budget_bytes` stay).
+- **capacity:**
+  - `CapacityPlan { page_bytes, kv_pages, state_slots, max_request_pages }` → `{ bytes_per_kv_page, kv_page_count, state_slot_count, max_kv_pages_per_sequence }`;
+  - `ExecutionFootprint { page_tokens, …, max_batch_sequences }` → `BackendProfile { tokens_per_kv_page, workspace_bytes, graph_pool_bytes, max_concurrent_sequences }`;
+  - `CapacityError` → `CapacityPlanError` with these variants:
+    - `FixedCostsExceedBudget` (unchanged);
+    - `FootprintArithmeticOverflow`;
+    - `ZeroByteKvPage`;
+    - `MaxContextSequenceDoesNotFit`;
+    - `StateSlotsExceedRemainingBudget`.
+- **hub client:**
+  - `HuggingFaceAccess { CacheOnly, Network }` → `HuggingFaceCacheMissPolicy { Fail, Download }` (hf-hub returns a cached commit-pinned file without a network call in both modes);
+  - `HuggingFaceFiles::resolve` → `HuggingFaceHubClient::retrieve_checkpoint_files`, which returns `LocalCheckpointFiles { files: Vec<LocalCheckpointFile { checkpoint_file, local_path }> }`;
+  - the new `HuggingFaceHubClientError` has `ClientInitializationFailed`, `FileNotCached` and `FileRetrievalFailed`, each carrying the owner, repository, commit and path in the repository.
+- **cache lookup / download:**
+  - `HuggingFaceCache::checkpoint` → `HuggingFaceCacheLookup::find_cached_checkpoint_files`;
+  - `HuggingFaceDownload::fetch` → `HuggingFaceDownloader::download_into_cache`;
+  - they return `HuggingFaceCacheLookupError::CheckpointLookupFailed` and `HuggingFaceDownloadError::CheckpointDownloadFailed`, each wrapping the `HuggingFaceHubClientError` that names the file.
+- **safetensors:**
+  - `SafetensorsShard { path, data_start, tensors }::open` → `SafetensorsShardHeader { shard_path, data_section_offset, tensor_entries }::read`;
+  - `StoredTensor` → `SafetensorsTensorEntry`;
+  - `CheckpointWeights::open` → `ValidatedSafetensorsCheckpoint::read_headers_and_validate`;
+  - `LocatedTensor { spec, shard, file_offset, bytes }` → `{ schema_entry, shard_path, file_offset, byte_length }`;
+  - `WeightsError` → `SafetensorsCheckpointError` with these variants:
+    - `ArchitectureUnrepresentable` → `RequiredTensorSchemaArithmeticOverflow`;
+    - `DuplicateTensor` → `TensorInMultipleShards`;
+    - `MissingTensor` → `TensorMissing`;
+    - `UnexpectedTensor` → `TensorNeitherRequiredNorIgnored`;
+    - `TensorUnparsable` → `TensorEntryUnparsable`.
+- **tokenizer:**
+  - `decode(tokens)` → `decode(token_ids)`;
+  - `TokenOutOfVocabulary` → `TokenIdNotInVocabulary`;
+  - `TokenNotInVocabulary` → `TokenStringNotInVocabulary`.
+- **binary:**
+  - `Fetch { model }` → `Fetch { served_model_id }`;
+  - `MistCommandError::{Fetch, Model}` → `{ Download, ModelLookup }`.
+
+**How the renames are applied (after every name has passed a blind test):**
+1. **Crates.**
+   - Move each crate directory to its new name and update its `[package] name`.
+   - Update the workspace `members`, the workspace path dependencies, every crate's `[dependencies]` and `[dev-dependencies]`, and `confined_packages`. The confined crate becomes the Hugging Face hub-client crate, and its users list names the new crates.
+   - `mist_reference` (not in the workspace yet) is renamed the same way.
+2. **Extract the checkpoint pin.**
+   - Move `checkpoint.rs`, `checkpoint_file.rs` and `checkpoint_file_role.rs` out of `mist_model` into the new Hugging Face checkpoint-pin crate.
+   - The model-variant interface depends on that crate. The Hugging Face crates depend on it alone, no longer on the model interface.
+3. **Items.**
+   - Rename every type, trait, method, field, parameter and variant to the final table below.
+   - Rename each module file to the snake-cased item name (Heisenberg `ModuleNotNamedAfterItsItem`), and update the `use` paths.
+   - Method order is re-sorted by the new names (Heisenberg `MethodOutOfOrder`).
+4. **Structural changes the blind tests showed were needed (behaviour stays the same):**
+   - Split the Qwen3.5 dtype struct into checkpoint weight dtypes and runtime state dtypes.
+   - Split the one linear-attention head dimension into separate query/key and value head dimensions, set to Qwen3.5-0.8B's values (128 and 128).
+   - Split the recurrent-state element count into delta-rule state and convolution state. Their sum stays 20,201,472 B per sequence, which the existing capacity test pins.
+   - The layer count of a kind returns `usize` (no `Option`); the conversion to `u64` moves into the checked byte computations.
+   - Split the capacity error "unrepresentable" into arithmetic overflow and a zero-byte KV page.
+   - The Hugging Face hub client matches `HFError::LocalEntryNotFound` (hf-hub 1.0.0, `error.rs:175`) as a typed "file not cached" variant, separate from real failures. Both variants name the file's path in the repository.
+   - The hub client pairs each pinned file with its local path, so it returns `LocalCheckpointFiles` and callers keep each file's role. This moves the pairing out of the cache-lookup crate, without duplicating it.
+   - The cache-lookup and download crates keep one wrapper variant each: `CheckpointLookupFailed` and `CheckpointDownloadFailed`, each wrapping the client error as `#[source]`. Heisenberg's `ErrorIssuedOutsideItsCrate` forbids returning another crate's error.
+   - The runtime state dtype is split into convolution state and delta-rule state. Both stay F32 for Qwen3.5-0.8B, so the byte counts don't change.
+5. **Spec.** `mist_models.md` still says files are pinned "by repository, revision and sha256". It changes to "by repository, commit and file path; the Hugging Face client verifies them", which matches your decision not to double-check what hf-hub already verifies.
+6. **Verify.** Run `make fmt`, `make clippy`, `make test`, `make heisenberg.check` and `make coverage` (the last includes `heisenberg coverage-check`). The behaviour tests must pass unchanged, apart from renamed identifiers:
+   - the 0.8B checkpoint has 320 tensors and 1,504,791,232 B;
+   - the capacity plan is 27,691 pages, 256 slots and 4,096 pages per sequence;
+   - the tokenizer and safetensors cases pass;
+   - `mist fetch` succeeds into the shared cache, and fails against an unreachable hub.
+
+#### Status (2026-11-27, evening): closing backlog
+- Pushed after local gates 39–42 (each EXIT 0, Heisenberg clean in all three runs):
+  - goal 8: `CudaDevice` releases its primary context on drop (test `device_dropped_without_closing_releases_its_memory`); the harness runs `mist serve` under `setpriv --pdeathsig INT`, kills it on drop (tokio `kill_on_drop`) and interrupts it through rustix (no `kill` binary);
+  - goal 9: served trials in-process (`ServedModel`), one `MistServeProcess` trial for SIGINT; mist_cuda_build no longer spawns nvcc from tests;
+  - goal 10: the kernel build script compiles cubins only on Linux;
+  - `StartedCudaModelServer::serve_until` (serve then close, one place); `EngineDriver::until_ready` joins an engine that stopped while warming up and returns its failure (`EngineStoppedWhileWarmingUp`);
+  - H1 (`PlannedCudaBackend::with_most_fitting_batch_rows`: Clef-Flash 248 batch rows, Kai and Qwen 256), H2 memory check (`DeviceMemoryBelowBudget`; a compute-capability mismatch fails typed at cubin load), H3 (`CudaToolkit::Cuda13_2`, `pinned_cuda_toolkit.cuh` static_assert, `CudaKernels::cuda_version` from OUT_DIR), H7 (declared vocabulary), H8 (`ToolParameterType`), H9 (draft 2020-12 only);
+  - D3 (KV write slot on device via `mist::key_value_slot`), D5 (returned width from the program), D6 (`AttentionWidths`, `DeltaNetWidths` in the layout);
+  - blind naming rounds 24 and 25 applied.
+- Gate 43 running: D4 (`CudaKvPageFragments` resolved once at load).
+- Judged: D8 (each conversion turns a new per-step value); D5's plane lookup happens once, at launch-list build.
+- Remaining: D7 (fixed launch parameters rebuilt per round; to be removed by CUDA-graph replay, plan optimization 1); macOS build untested on this Linux host.
+
+#### Project-wide blind naming pass (2026-11-27, night)
+- Every public item and enum variant of all 115 crates (about 2,750 names) was extracted mechanically and grouped by crate; four blind reviewers read only those lists. Each finding was checked against the code.
+- Applied (`3cfcad1`): KV cell for a token's place in the KV cache (KvCells, WriteKvCells, write_kv_cells, mist::kv_cell, CapacityPlanKvCellsExceedU32; "slot" stays only for recurrent state slots; flagged independently three times); decoder stack (DecoderStackLayout, HybridStackLayout, CudaDecoderStackRegions, CudaHybridStackRegions; flagged twice); CudaKernels::cuda_toolkit_version; TokenizerJsonAddedTokens, TokenizerJsonModelVocabulary, TokenizerJsonModel and the model-vocabulary errors; SequenceMemoryReservationOutcome; SnapshotSaveAtOffset; KernelAbsentFromLoadedKernels; SupportedDevices::device_profile; tiny_status_and_generation_router; KevPointerHead* test fixtures.
+- Kept after checking the code: TokenBytes::Control and DecodedToken::Control (the wire API exposes `control_token_in_completion`; renaming is a breaking change); `TCompilerError`/`TConstraintError` (generic parameters the listing captured, not variants); readout program "step" and CUDA "round" (reviewed in rounds 12–20); Gated/DeltaNet/LinearAttention (HF's `linear_attention` layer type); logit readout switches; `decode_output`; state pages (the backend interface term); FixtureTrial; open_only_visible; device memory copy errors; DecisionQuestionKind::Score and "state" (spec terms); ChoiceOption and NativeChoiceOption (choice questions only); tiny_decision2_prompt_encoder (returns Decision2PromptEncoder); NativeOutputConstraint (includes Unconstrained); ReferenceReadoutProgram::read (reader convention); TensorSchema family; DecodePassTokens; EngineDriver; FinishReason (the wire type beside GenerationEnding's event payload); ToolCallStream (round 3); ResidentSequence; BackendProfile/DeviceProfile; LogitRows/LinearRows (rounds 10, 17); ClefOptionPayload yes/no (round 9); RequestOrderedLogit (round 7); OpenJev chunks (the authors' term); DeltaNetLayout (A4); byte-level fixtures (round 3); GrammarCompilerNotCreatable (the TokenConstraintCompiler trait).
+- D7 done (`19d26d7`): FixedLaunchShape stored per launch at push; each round derives only the grid columns; projection and convolution grid checks read the stored shape; the KV write launches one block per key-value head.
+
+#### M4 performance: row-tiled projections (2026-11-27, evening)
+- **Profile first (CUPTI activity injection, scratch tool, Qwen3.5-0.8B, 32 concurrent requests of 128 prompt + 128 generated tokens):**
+  - before: kernel time 13.45 s over a 26.6 s span; projections 59% (`linear_rows`), attention 15% (f64), delta rule 12%, LM head 11%;
+  - the GPU idles about half of every step: the host logit path (download and f64 conversion of 248,320 logits per row, sampling) is the other half.
+- **Kernel design, bit-identical by construction:** each output keeps the existing order (lane l sums k ≡ l mod 32 with `__fmaf_rn` in increasing k, then the same xor butterfly), so any tiling gives the same bits; all 400 measured configurations per shape compared bit for bit with the old kernel.
+- **Constants, measured (scratch sweep over the Qwen3.5-0.8B shapes 1024→3584, 3584→1024, 1024→6144, 2048→1024, 1024→512 and 1024→248,320, weights cycled through 32 copies so L2 cannot hold them):**
+  - tile of 8 rows × 32 columns, 4 warps of 8 columns each (`PROJECTION_TILE_*` in the kernel build script, passed to nvcc as macros and to Rust as `OUT_DIR/projection_tile.rs`): mean 3.1× faster than one row per block over the measured shapes and row counts; 16-row tiles win only from 512 rows;
+  - the one-row-per-block kernel stays faster up to one tile of rows (M ≤ 8), so a round with more rows than one tile uses the row-tile kernel; the switch point is the tile height itself;
+  - 256-column chunks staged with 16-byte vector loads (`uint4`); scalar staging measured 2–5× slower, so the row-tile kernel runs only when every input and weight row is whole 16-byte vectors at a 16-byte-aligned address (`ProjectionTile::admits_vector_loads`, decided once when the launch is validated: `RowTiling::{Available, Unavailable}`); otherwise the one-row-per-block kernel runs, with identical results;
+  - two CUDA entry points per projection, because `__launch_bounds__` binds the whole kernel: 1,024 threads allow 64 registers, the tile needs 128 (210 with the low-rank update); no spills.
+- **After:** projection kernel time at 32 concurrent requests 7.95 s → 1.24 s, LM head 1.42 s → 0.18 s, total kernel time 13.45 s → 5.67 s per two rounds. Wall-clock throughput not comparable: another session's Heisenberg test suite held the CPU at load 57.
+- **Next (by the profile):** the host logit path (GPU idles ~70% now), then f64 attention (36% of kernel time), then the f64 delta rule (29%).
+- **Round-26 blind naming review, verified and applied:** `ProjectionKernel.rows_kernel` (a bare `kernel` read as the one to launch and would silently never tile), `RowTiling::{Available, Unavailable}` (eligibility, not the per-round choice), `admits_vector_loads` and `vector_load_bytes` ("vector" read as an activation row), `projection_tile_chunk_input_columns` (columns elsewhere in the header are output columns), `each_row_alone` ("rows alone" read as "without the bias/update"), `CaseElementResidueExceedsU16`. Kept: `linear_dot_row_tiles.cuh` (mirrors `linear_dot.cuh`, which every projection kernel includes), `stage_projection_chunk` (it stages both input and weight chunks), `PlannedKernelLaunch`, the `*RowTiles` kernels.
+
+#### M4 performance: greedy tokens chosen on the device (design, 2026-11-27, evening)
+- **Why (measured with a release scratch binary over the real path):**
+  - one step of 32 greedy rows costs the host about 41 ms: 25 ms decoding 32 × 248,320 F32 logits to f64, 16.6 ms building `FiniteLogits`, the vocabulary filter and the greedy scan;
+  - plus the 32 MB download, while the GPU's own work for that step is about 20 ms.
+- **Semantics kept exactly:**
+  - a greedy row fails on the lowest token id whose logit is not finite, over the whole row (`FiniteLogits::new`);
+  - otherwise it takes the highest vocabulary logit, with ties going to the lowest id (`retaining(vocabulary)`, then `highest`).
+- **Backend interface (`mist_backend`):**
+  - `SequenceReadout::LastNewTokenHighestVocabularyLogit`;
+  - each sequence's output is `SequenceReadoutOutput::{Vectors { vectors }, HighestVocabularyLogit(HighestVocabularyLogit::{Finite { token_id, logit }, NonFinite { token_id }, NoVocabularyToken})}`;
+  - the engine's existing one-shot shape check compares requested and returned shapes, replacing the vector-count comparison;
+  - `Backend::vocabulary_token_ids()`: the backend owns the vocabulary, which is given at load and uploaded once as a bitmask; the engine reads it from the backend, so the set has one holder.
+- **Engine:**
+  - `TokenSampler::logit_readout() -> SamplerLogitReadout::{HighestLogit, EveryLogit}`;
+  - a generation reads the highest vocabulary logit only when its sampler needs only that, log probabilities are omitted and output is unconstrained; this is fixed at admission;
+  - both output kinds convert totally into the sampling input (a highest logit becomes a one-entry `FiniteLogits`), so no match arm is unreachable.
+- **Reference backend:** computes it through `FiniteLogits` itself (one semantics in Rust).
+- **CUDA:**
+  - kernel `highest_vocabulary_logit_rows`: one block per logit row; an exact max with lowest-id ties, and the lowest non-finite id; batch-invariant, because a max involves no rounding;
+  - each greedy row downloads 16 bytes instead of 993,280.
+- **Implemented (2026-11-27, evening; departures from the design above):**
+  - `mist_token_sampler::HighestLogit::{Finite(TokenLogit), NonFinite { lowest_non_finite_token_id }}`.
+    - `of_logits(logits, is_allowed)` is the one Rust statement of the semantics; the reference backend uses it.
+    - `into_finite_logits()` is used by the engine. Heisenberg forbids the engine constructing the sampler crate's error, so the conversion lives in the sampler crate.
+  - `SequenceReadoutOutput { vectors, highest_vocabulary_logits }`: one struct, not an enum, so no consumer has an unreachable arm.
+  - New crates:
+    - `mist_allowed_token_id_set`, split out of the grammar interface so the backend interface needs no serde_json;
+    - `mist_highest_vocabulary_logit_row`, the kernel's per-row wire format, shared by layout sizing, kernel validation and backend decoding.
+  - `TokenSampler::logit_readout() -> SamplerLogitReadout::{EveryLogit, HighestAllowedLogit}`.
+  - CUDA:
+    - `highest_vocabulary_logit_rows` kernel;
+    - `ChunkedLogitProjection::find_highest_vocabulary_logits`;
+    - `CudaLogitRegions::LaidOut.{vocabulary_token_bits, highest_logits}`, with the bitmask uploaded at load.
+    - A round orders full-logit rows before greedy rows, so each chunk downloads a contiguous prefix and searches its suffix on the device.
+  - A greedy row with no logits in the vocabulary fails the step (`RowHoldingNoVocabularyLogit`), because prompt validation makes that unreachable through the engine.
+  - Measured (release, 128 + 128 greedy tokens, CPU load about 15 from another session): 117 / 1,471 / 1,611 tok/s at concurrency 1 / 32 / 64, up from 75–107 / 314–392 / 320.
+  - Round-27 blind naming review, verified and applied:
+    - "highest logit" wording instead of "rank" (rank reads as top-k);
+    - `lowest_non_finite_token_id`;
+    - `NoVocabularyLogit` and `RowHoldingNoVocabularyLogit`;
+    - `logit_row_width`;
+    - `tiny_cuda_backend_with_empty_vocabulary`;
+    - `HighestAllowedLogit`, since the sampler knows no vocabulary; the review proposed `HighestVocabularyLogit`;
+    - `sampling_readout`.
+  - Kept: `linear_dot_row_tiles.cuh`-style names, and `vocabulary_token_ids`, which is existing and includes added tokens (H7).
+- **User request (2026-11-27, evening):** a CUDA linter. The user chose clang-tidy 22.1.8, pinned, with `--no-cuda-version-check`. clang 21 cannot parse the CUDA 13.2 headers; LLVM release/22.x carries the 13.2 fix.
+  - Check set: strict and CUDA-aware. Enabled families: bugprone, clang-analyzer, concurrency, performance, portability, misc, modernize, readability, cppcoreguidelines, hicpp.
+  - Excluded, because device code needs them: pro-bounds-pointer-arithmetic, pro-bounds-constant-array-index, the avoid-c-arrays variants, and use-trailing-return-type.
+  - Every other finding is fixed in code, with warnings as errors.
+- **CUDA linter, done (2026-11-27, evening):** `make lint.cuda` runs clang-tidy 22.1.8 over every kernel and reports 0 findings.
+  - **Compile database.** The kernel build script writes the clang compile database, using the same `NvccCubinCompilation` description nvcc compiles: same macros, architecture, `c++17` and pre-included header.
+    - `CudaKernel::clang_compilation_database()` exposes it, and the test-crate binary `cuda_kernel_compilation_database` prints it to `target/cuda_lint/compile_commands.json`.
+    - A test checks that it lists every kernel source once.
+  - **Toolchain pins.** `pinned_toolchain.cuh` is pre-included by both compilers.
+    - It asserts `CUDART_VERSION == MIST_CUDART_VERSION`, computed by `CudaToolkit::cudart_version()`.
+    - Under clang it also asserts version 22.1.8 (`ClangVersion::Clang22_1_8`).
+  - **Config.** `mist_cuda_kernels/kernels/.clang-tidy` sets the strict CUDA-aware set, `.cuh`/`.cu` as header and implementation extensions, and warnings as errors.
+  - **Findings fixed in code:**
+    - include guards, `<cmath>` and `<limits>`, parentheses and `auto`;
+    - signed shuffle lane masks, block-sum scratch passed by reference (`BlockSumScratch`);
+    - aligned `memcpy` staging (SASS still `LDG.E.128`/`STS.128`);
+    - a smaller staging chunk for the rank-sized low-rank update instead of a union;
+    - the projection chunk split out of the tile;
+    - single-field role types for every swappable kernel parameter (`kernel_arguments.cuh`). The kernel ABI is unchanged, so the Rust launch code is too.
+  - **Verification.** Results are identical (667 CUDA tests), and throughput is unchanged (113–115 / 1,480–1,485 / 1,581–1,613 tok/s).
+  - **Round-28 blind review, verified and applied:** `ConvolutionKernelSize`, `MacroDefinition`, `pinned_toolchain.cuh`, `LowRankUpdateRank`, `pre_include_header_path`, `BlockSumScratch`, `first_butterfly_lane_mask`, `clang_compilation_database`, `token_ids_per_bitmask_word`. `Scale` became `AttentionScale`, `NormalizedRowScale` and `LowRankUpdateScale`, one per kernel meaning.
+    - Kept, mirroring the reviewed Rust arguments: `QueryKeyHeadCount`, `SequenceTokenStarts`, `EmbeddingRowCount`, `KeyDimension`.
+  - **Not done:** a CI job. It needs clang-tidy 22.1.8 pinned by exact package version or checksum on the Ubuntu runner, and CI jobs currently fail account-wide before running, so it cannot be verified.
+
+#### M4 performance: f32 attention and delta rule (2026-11-27, night)
+- **Profile after greedy-on-device** (CUPTI, Qwen3.5-0.8B, 32 concurrent requests of 128 + 128 greedy tokens):
+  - f64 `attend_heads` took 1,226 µs per launch (35% of kernel time);
+  - f64 `gated_delta_rule_heads` took 342 µs (30%);
+  - throughput was 117 / 1,465 tok/s at concurrency 1 / 32.
+- **Error definition (verified in the CUDA Programming Guide 5.6.7):** "maximum observed absolute value of the difference in ULPs between the value returned by the function and a correctly rounded result". `expf` is 2 ULP; double `exp` and `log1p` are 1 ULP; double `sin` and `cos` are 2 ULP. NVIDIA states these bounds are "not guaranteed" (from extensive testing).
+  - A k-ULP function is therefore within (2k+1)u + O(u²) relative error, i.e. a θ of 2k+1 roundings: `expf` 5, double `exp` 3, `sin`/`cos` 5.
+  - **Fixed (`f44a1a8`):** the SwiGLU, sigmoid-gate and gated-RMSNorm bounds had counted `expf` as 2, and rotation had counted its trig error as 2. Corrected to 10, 9, n + 16 and 7.
+- **Attention (`2f7c897`), f32 and deterministic:**
+  - one block per token × query head, D threads;
+  - tiles of D keys: one warp per key computes the score with lane-strided `fma` and the fixed butterfly;
+  - block maximum, then `expf` weights in shared memory;
+  - online softmax across tiles (one correction per tile, applied to the numerator and denominator alike);
+  - one thread per output column accumulates P·V.
+  - KV arrays are only element-aligned (`placed_array`), so loads are coalesced scalars.
+  - **Bound:** n = a + 2b, where weights = (D/32 + 7)·A + 1 + T·(R + 5), a = weights + K + T and b = weights + 10 + T. Here A is the maximum |score| and R the score range bound.
+  - **Test:** adds a 251-key token over four tiles.
+  - **Result:** 1,226 → 38 µs per launch.
+- **Delta rule (`2c153b9`), f32 with the state in registers:**
+  - each column is split into ⌈dk/16⌉ parts of 16 rows on adjacent lanes, summed by a fixed butterfly;
+  - the state is loaded and stored once per launch;
+  - gates are computed in f64 in parallel per chunk of tokens, then rounded to f32;
+  - rows past dk are zero padding (guards cost 45%).
+  - **Why 16 rows:** it is the fewest rows per part that fit Qwen3.5's 128×128 heads in a 1,024-thread block, and it measured 58–65 µs against 120 µs for 32 rows.
+  - **Bound:** per step, γ32(dk + 5) + γ64(2dk + 16); output γ32(dk). The reference test uses a 128-wide key head (8 parts).
+  - **Result:** 342 → 65 µs per launch.
+- **Throughput:** 286 / 3,300 / 4,114 tok/s at concurrency 1 / 32 / 64 (from 117 / 1,465 / ~1,600).
+- **Next by profile:** `linear_row_tiles` (50%), `causal_convolve_channels` (16%, f64), then the LM head.
+- **Same night, continued (measured on the RTX 5090, Qwen3.5-0.8B, 128 + 128 greedy tokens):**
+  - `58f61d0` convolution in f32 (fmaf taps, shared f32 sigmoid; bound K + 10): 28 → 5.3 µs.
+  - `491b1c4` cp.async double-buffered projection staging. Two 128-column chunks fit every row-tile kernel in 48 KB of static shared memory. Two 256-column chunks measured the same, four 64-column chunks were slower, and three 128-column chunks gained 2% (not kept). Projections 20.5 → 15.9 µs.
+  - `7d9214d` reduce-scatter butterfly: bit-identical, 62 shuffles per tile instead of 320. Projections 13.3 µs, LM head 529 µs.
+  - `6647a8f` four-column lane groups (one vector shared load per staged row). Projections 11.75 µs, LM head 461 µs.
+  - `2edfc1f` attention cells looked up per lane and broadcast by shuffle; the highest-logit scan made branch-free. Attention at one request 32.5 → 28.7 µs; highest logit 153 → 87 µs. One block per row remains the limit there: a split across blocks needs a workspace and a combining pass, about 3% of a step.
+  - `1dd52ce` the one-row kernel runs 8 columns per block. Two columns cannot launch the LM head (grid y); 4 and 8 measured equal. Row tiles take over from 5 rows; 1–4 rows are faster on the one-row kernel, 5–8 on tiles. Tile shapes 16×16 and 16×32 measured worse at 12–16 requests.
+  - Nsight Compute 2026.4 from nixpkgs aborts at start (protobuf descriptor check), so profiling uses CUPTI timings.
+  - **Throughput now** 391 / 740 / 1,291 / 2,256 / 3,776 / 5,625 / 6,617 tok/s at 1 / 2 / 4 / 8 / 16 / 32 / 64 requests.
+  - **Decode floors at 32 requests:**
+    - weights about 1 GB per step (0.55 ms), measured about 2 ms;
+    - delta-rule f32 state about 1.15 GB per step (0.64 ms), measured about 1.2 ms;
+    - the GPU is about 93% busy within a round.
+  - `7766f44` delta rule in blocks of 32 state columns: 66 → 53 µs per launch. 16 and 64 columns measured worse; one 1,024-thread head block ran one block per SM.
+  - `de2bbb1` L2 normalization in f32 (n + 7 roundings): 5.3 → 1.5 µs.
+  - `b7ba0ec` goal 4 (my regression in `7766f44`, where each column block recomputed its head's gates): the gates kernel computes each (token, head) gate once into the step workspace. It uses one-warp blocks, so the f64 work spreads over SMs (4.0 µs; 1,024-thread blocks put a decode step on one SM, 12.6 µs). The layout is `DeltaRuleTokenGate` in the new `mist_delta_rule_token_gate` crate. About 1% slower than the duplicated version.
+  - **Round-29 blind naming review, verified and applied:**
+    - `ProjectionLanePartialSums` / `ProjectionLaneReducedSums`
+    - `projection_lane_input_columns`, `load_lane_input_columns`, `chunk_buffers`
+    - `Sum`, `QueryHeadElements`, `StagedTokenKeysAndQueries`
+    - `column_sum`, `advance_column_part_and_read_output`, `zero_padding_rows`
+    - kernel `derive_delta_rule_token_gates`, `…ColumnPartsNotDividingWarpSize`
+    - `step_error_gamma` / `output_error_gamma`
+  - **Kept after checking the code:**
+    - `PROJECTION_ROWS_KERNEL_*`: the established `rows_kernel` / `row_tiles_kernel` terms.
+    - `gate_parameters`: the existing `DeltaRuleGateParameters` type.
+    - `saturating_token_head_count`: called only after validation, in `const` launch planning, like the other saturating launch helpers.
+    - `block_maximum`: mirrors `block_sum`.
+    - "Past" for device limits vs "Exceeds" for integer range: the project convention.
+  - **Tile 8 rows × 16 columns (4 warps × 4 columns) measured, not kept.** It gave 2,457 / 4,170 / 5,617 / 6,287 tok/s against 8×32's 2,337 / 4,056 / 5,984 / 6,833 at 8 / 16 / 32 / 64 requests. Choosing a tile per row count would need a second instantiation.
+  - **State 2026-11-28:** `5f6328c` is gated (gate 57) and pushed.
+    - Throughput 414 / 2,337 / 4,056 / 5,984 / 6,833 tok/s at 1 / 8 / 16 / 32 / 64 requests.
+    - Remaining M4 levers by profile:
+      - projections, about 50% (decode about 2 ms per step vs a 0.55 ms weight floor; 1,024-column projections fill only 128 blocks);
+      - the delta rule, about 18% (f32 state traffic about 1.15 GB per step);
+      - the LM head, 9%;
+      - small element-wise kernels, about 0.4 ms per step (fusion candidates);
+      - CUDA graphs for the remaining launch gaps.
+    - No vLLM comparison is possible until the benchmark host returns.
+  - **Round-30 blind confirmation, verified and applied (`3817f55`):**
+    - `partial_sums` / `reduced_sums` / `level_sums`, xor `LaneMask`
+    - `projection_consecutive_input_columns_per_lane`
+    - `TokenKeyAndQuery { key, query }`
+    - `DeltaRuleDecayParameters` / `decay_parameters`
+    - `…TokenGateCountExceedsU32`, `saturating_token_gate_count`
+    - Everything else confirmed at confidence 4–5.
+  - **Goal-4 judgment recorded:**
+    - **Attention cell lookups.** Each query-head block of a key-value group computes the same KV cell indices from the resident page table. Grouping the query heads into one block (one block per token × key-value head) removes that, but measured 28.7 → 41.9 µs at 1 request and 33.6 → 47.6 µs at 32 (4× fewer blocks); throughput fell 4–8%. Reverted; the patch is kept at scratchpad `grouped_attention_attempt.patch`. The lookup reads keys through the page table, the access the D3 decision accepted.
+    - **Per-tile operand loads.** Tiles load and widen operands per block: weights per row tile, q/k per delta-rule column block. That is data movement, not derived data.
+
+### M5 (started 2026-11-28): 27B and 35B models, benchmarked against vLLM on 192.168.2.70
+**User instruction (2026-11-28):** "27B, 35B for sure work, you can use quantized versions; you can use both this host and 192.168.2.70; do not ask me whether to continue, just continue … leave doubts and questions until the last moment."
+
+**Benchmark host 192.168.2.70:**
+- RTX 5090, driver 620.73.04, Rust 1.100, nvcc, docker. The login shell is fish, so remote scripts go through `bash -s`.
+- The mist tree is sent with `git archive` to `~/workspace/intentee/bench/mist-<sha>`. The old rsync copy `~/workspace/intentee/mist` is untouched.
+- vLLM image pinned `vllm/vllm-openai@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1` (v0.34.0, 2026-11-16, the latest release). Models are downloaded with the image's `hf` into `~/hf_home` (→ `/var/cache/mcharytoniuk/hf_home`).
+
+**Checkpoint survey (HF API, sizes of safetensors):**
+- Official Qwen FP8 and GPTQ-Int4 27B (30.9 / 30.2 GB) do not fit the 30.07 GB budget. Qwen3.5-35B-A3B FP8 is 37.5 GB.
+- NVIDIA ModelOpt NVFP4 releases (`nvidia/Qwen3.8-27B-NVFP4`, `nvidia/Qwen3.6-35B-A3B-NVFP4`) are MIXED_PRECISION: per-tensor FP8 for the linear attention, NVFP4 for the MLPs.
+- `RedHatAI/Qwen3.8-27B-NVFP4@5dd2bd1f` (24.7 GB) is mixed: FP8 per output channel (W8A8, dynamic per-token activations) for attention, linear attention and layers 56–63 MLP; NVFP4 for the other MLPs.
+- `RedHatAI/Qwen3.6-35B-A3B-NVFP4@e94a930c` (25.0 GB, 682k downloads, 2026-04-17): `nvfp4-pack-quantized`. Every Linear is NVFP4 W4A4 except linear-attention projections, router (`mlp.gate`), `shared_expert_gate`, embeddings and `lm_head`, which are BF16. It fits the spec as written.
+- Pure NVFP4 + BF16 27B exist only as Qwen3.5-27B from individuals: `apolo13x` (19.7 GB) and `kaitchup` (27.7 GB, linear attention BF16).
+
+**Semantics, verified in sources:**
+- **Qwen3.5-MoE** (transformers v5.5.4 `modeling_qwen3_5_moe.py:698-800`):
+  - router: BF16 logits → softmax f32 → top-8 → divide by their sum;
+  - experts: `down(silu(gate x) * up x) * weight`, summed;
+  - shared expert: `* sigmoid(shared_expert_gate x)`, added.
+- **compressed-tensors 0.15.0 NVFP4:**
+  - packing (`compressors/nvfp4/helpers.py`): element 2i in the low nibble, bit 3 is the sign, magnitudes {0, 0.5, 1, 1.5, 2, 3, 4, 6};
+  - dequantization (`forward_helpers.py:191-200`): `q * (scale / global_scale)`;
+  - activation scale (`utils/helpers.py`): `round_e4m3(global_scale * amax / 6)` per 16-group, dynamic local.
+- **35B dimensions:**
+  - hidden 2048, 40 layers, full attention every 4th: 16 q / 2 kv heads × 256, output gate, partial rotary 0.25, θ 1e7;
+  - linear attention: 16 qk / 32 v heads × 128, conv 4;
+  - 256 experts, top 8, moe_intermediate 512, shared 512; vocab 248,320, untied lm_head; max positions 262,144.
+
+**Doubts for the user (asked at the end):**
+1. 27B checkpoint format. The published Qwen3.8-27B quantized releases use FP8 per tensor or per channel, which the spec does not list; pure NVFP4 exists only for Qwen3.5-27B from individuals. Options:
+   - extend the spec to FP8 per channel;
+   - use a third-party pure NVFP4 Qwen3.5-27B;
+   - quantize Qwen/Qwen3.8-27B ourselves to NVFP4 (plan section: own quantizer).
+2. Activations NVFP4 (W4A4, as the checkpoint declares and vLLM runs) vs BF16 (W4A16): mist follows the declaration.
+3. FP4 tensor cores (`mma.sync … kind::mxf4nvf4.block_scale`) have no documented accumulation error model. The CUDA-core path keeps derived bounds but cannot reach vLLM's FP4 prefill throughput.
+- **First mist vs vLLM comparison (benchmark host, 2026-11-28):**
+  - Setup:
+    - Qwen3.5-0.8B @2fc06364; identical seeded token-id prompts; 128 input + 128 output tokens.
+    - Closed loop: concurrency C, 4·C requests (16 at C = 1).
+    - mist: native `/v1/generate` with `stop_token_ids: []`. vLLM: `/v1/completions` with `ignore_eos`, temperature 0.
+    - Defaults for both engines.
+    - Client: scratch `closed_loop_bench.py`, run inside the pinned vLLM image (the host has no python). vLLM runs with `--device nvidia.com/gpu=all`, because docker on the host uses CDI.
+  - Output tok/s:
+
+    | C | mist | vLLM | mist / vLLM |
+    |---|---|---|---|
+    | 1 | 418 | 600 | 0.70 |
+    | 8 | 2,347 | 3,764 | 0.62 |
+    | 32 | 6,016 | 9,823 | 0.61 |
+    | 64 | 6,968 | 15,765 | 0.44 |
+
+    The spec (≥ 1.0) is not met.
+  - Structural gap:
+    - f32 CUDA-core projections, about 105 TFLOPS peak, against vLLM's BF16 and FP4 tensor cores;
+    - no CUDA graphs (single-request token 2.4 ms vs 1.66 ms).
+  - Tensor-core accumulation is undocumented by NVIDIA; only research models exist (arXiv 2512.07004, 2502.15999, 2206.02874). This is doubt 3.
+- The proper benchmark tool, Rust `mist_bench` (plan section 7), is still to build. Text prompts in mist completions are deliberately rejected (`completion_of_a_text_prompt_is_rejected`), so `vllm bench serve` cannot drive mist without that behaviour change; the comparison therefore uses token-id prompts on both engines.
+
+#### M5 design (2026-11-28)
+**Done first:**
+- M5.1 (uncommitted): `SafetensorsDtype::{Bf16, F32, F8E4m3, U8}`.
+- New crates:
+  - `mist_dtype_f8_e4m3` (exact decode, NaN codes, round-to-nearest-even encode);
+  - `mist_dtype_u8`;
+  - `mist_dense_float_dtype::DenseFloatDtype::{Bf16, F32}` with `dtype()`, now the type of embedding and LM-head dtypes, so the kernel matches stay two-armed.
+
+**Numerics:**
+- **Weights: W4A16 NVFP4.**
+  - Dequantized weight = `RN32(q × RN32(s_fp8 / g))`, computed in f32 exactly as compressed-tensors `_dequantize` does (`forward_helpers.py:191-200`). The reference does the same f32 operations, so the dot-product bound γ_K applies unchanged.
+  - Activations stay BF16. `input_global_scale` is explicitly ignored in the schema; W4A4 is doubt 2.
+- **MoE (transformers v5.5.4):**
+  - routing: f32 softmax of BF16 router logits, top-8 with ties to the lower expert index (mist's convention, as greedy), renormalized;
+  - experts and shared expert are SwiGLU MLPs;
+  - the token output is Σ over selected experts in ascending expert index of `weight · expert(x)` (the transformers `index_add` loop order), plus `sigmoid(shared_gate · x) · shared(x)`.
+
+**Layout (`mist_decoder_layout`):**
+- `ProjectionLayout.weights: ProjectionWeights::{Dense { tensor_name }, Nvfp4 { module_name }}`. The NVFP4 tensors are `{module}.weight_packed` (U8 [out, in/2]), `.weight_scale` (F8_E4M3 [out, in/16]), `.weight_global_scale` (F32 [1]) and `.input_global_scale` (F32 [1], ignored).
+- `DecoderLayerLayout.mlp: MlpLayout::{Dense(SwigluMlpLayout), MixtureOfExperts(MixtureOfExpertsLayout { router, experts, experts_per_token, shared_expert, shared_expert_gate })}`.
+
+**Architecture:** a new crate `mist_model_architecture_qwen3_5_moe` that reuses the dense crate's attention, linear-attention and layer-layout types.
+
+**CUDA kernels:**
+- NVFP4 rows / row tiles: the lane-group order with in-kernel dequantization; packed weights and FP8 scales are staged by cp.async.
+- Routing: one block per token, softmax, top-k.
+- Expert grouping: one block per expert scans the (token, rank) pairs in order, which gives a stable, deterministic list.
+- Grouped NVFP4 expert gate/up and down, a SwiGLU step, then the combine.
+
+**Checkpoint:** `RedHatAI/Qwen3.6-35B-A3B-NVFP4@e94a930c`, pinning only `model.safetensors` (text) plus the tokenizer. Vision and MTP live in their own files and are not pinned.
+
+#### M5 progress (2026-11-28)
+- **vLLM v0.34.0 baselines on 192.168.2.70** (128 + 128 tokens, closed loop, output tok/s at c = 1 / 8 / 32 / 64):
+  - `RedHatAI/Qwen3.6-35B-A3B-NVFP4@e94a930c`: vLLM refuses the default 262,144 context ("5.19 GiB KV cache is needed … 3.59 GiB available"). At `--max-model-len 32768`: 200 / 1,041 / 2,672 / 3,065.
+  - `RedHatAI/Qwen3.8-27B-NVFP4@5dd2bd1f` (mixed FP8/NVFP4): the default context fails (8.45 GiB KV needed, 6.58 available); 32k fails ("max_num_seqs (256) exceeds available Mamba cache blocks (135)"). At `--max-model-len 32768 --max-num-seqs 135`: 66 / 457 / 679 / 679.
+- **35B text weights:** 22,443,567,616 B (123,973 tensors in `model.safetensors`). In the 28 GiB budget that leaves about 7.6 GB: 5.37 GB for one full-context sequence (20,480 B of KV per token), then the workspace and about 66 MB per state slot (30 linear-attention layers). That puts batch rows at roughly 20–25.
+- **NVFP4 semantics (compressed-tensors 0.15.0 `decompress`):** unpack to BF16, `scale.to(bf16)`; `scale / global_scale` is promoted to f32 because the global scale is an F32 tensor of shape [1]; the product is in f32, then `.to(bf16)`. So each weight is `BF16(RN32(q × RN32(s / g)))`, and mist's NVFP4 kernels reproduce exactly those BF16 weights.
+- **M5.1 + M5.2 committed (`aec469f`, `eac78a4`), gate 60 running:**
+  - NVFP4 projections end to end. `nvfp4_linear_rows` / `nvfp4_linear_row_tiles` equal `linear_rows` on the decompressed weights bit for bit.
+  - The tiny NVFP4 model's logits equal its decompressed-BF16 twin's bit for bit. A negative control (one corrupted packed byte) makes that test fail.
+  - Gate 59 failed only on coverage of the new dtype tags; the NVFP4 schema tests now cover them.
+- **M5.3 mixture of experts (`59aae63`, gate 63 running; gate 62 caught a dense-model capacity regression from the MoE workspace, now fixed).**
+  - Implemented as designed:
+    - experts typed NVFP4 in the layout (`Nvfp4SwigluExpert`, one `expert_expansion` shape);
+    - router and shared-expert gate named unquantized tensors;
+    - `Qwen3_5Mlp` trait with `Qwen3_5SwigluMlp` and `Qwen3_5MixtureOfExperts`;
+    - kernels `route_tokens`, `group_expert_assignments`, `nvfp4_expert_linear_row_tiles` (bit-identical to per-expert `nvfp4_linear_rows`) and `combine_expert_outputs`.
+  - Tiny MoE versus the f64 reference: 4.2% worst relative logit error. The dense tiny NVFP4 model shows 8.8% on the same probe, so this is rounding in synthetic weights, not semantics.
+- **Qwen3.6-35B-A3B served by mist on the host:**
+  - loads in 18–29 s; capacity 26 state slots and 4,119 KV pages (one 262,144-token context);
+  - answers "Paris" and counts coherently.
+- **First benchmark** (128 + 128 tokens, closed loop, output tok/s), mist (`98d8564`) vs vLLM 32k:
+
+  | c | mist | vLLM |
+  |---|---|---|
+  | 1 | 107 | 200 |
+  | 8 | 528 | 1,041 |
+  | 32 | 989 | 2,672 |
+  | 64 | 429 (queue full) | 3,065 |
+
+  - At c = 64 mist rejects with 429: the queue bound is 26 running plus 26 queued.
+  - **Doubt 6 for the user:** the full-context reservation of the capacity spec limits the 35B to 26 concurrent sequences, while vLLM at a 32k context holds more.
+- **Next: CUDA graphs.** About 1,300 launches per decode token on the 35B. Implementation in progress: one explicit graph per decode batch size, built at load from the validated launch list; a round with tokens == sequences replays its graph.
+
+#### M5 performance, continued (2026-11-28, night)
+- `6c8c3d3` (gate 64, pushed): Qwen3.6-35B-A3B with the coverage fixes.
+- **CUDA graphs (branch `cuda-graphs-wip`, not merged):**
+  - Graphs are uploaded at instantiation (`cuGraphUpload`), destroyed explicitly on unload (`DecodeGraphsNotDestroyed`, `GraphNotDestroyed`, `GraphTemplateNotDestroyed`), and dropped before the context.
+  - Defect found by the host timeout and fixed: a backend dropped without `close` released the primary context before its graphs, so `cuGraphExecDestroy` deadlocked in the driver (`sequence_logits_are_identical_alone_and_batched_with_another` hung, gdb stack).
+  - Measured:
+    - 0.8B: +3% throughput and +538 MiB of device memory outside the arena for 256 graph sizes;
+    - 35B: +2% and +122 MiB.
+  - Not merged until the kernels are faster (launch overhead is not yet the bottleneck) and the graph memory is accounted inside the budget.
+- **Profiles (CUPTI, c = 1):**
+  - 0.8B: kernel time 2.25 ms/token (vLLM 1.66 ms/token total): projections 1.02, LM head 0.30 (at its 0.28 bandwidth floor), attention 0.17, convolutions 0.20, highest logit 0.09.
+  - 35B: 9.2 ms/token: experts 2.64 (257-tile grids at one token), BF16 linear-attention projections 1.72 (floor 1.12), NVFP4 one-row projections 1.42, routers + LM head 0.99.
+- **Local commits, gate 65 running (now also includes `lint.cuda`, which the earlier gates skipped):**
+  - `13b51f1`: clang-tidy findings in the MoE/NVFP4 kernels fixed. My mistake: gate 64 and earlier ran without `lint.cuda` (clang-tidy was not on PATH); the pinned clang-tools 22.1.8 is in the nix store and now runs in the gate.
+  - `c19e56b`: expert tile bound `⌊(A + 7·min(E, A)) / 8⌋` (8 tiles instead of 257 at one token), with a test that fills exactly that many tiles and fails one tile short.
+  - `ed030e1`: rows kernels project row groups of 4 per warp from one weight fetch, four chunks fetched before decoding, in the same per-output order. Bit-identical to the row-tile kernels; all 80 kernel/backend tests unchanged.
+  - `c4885e2`: `nvfp4_expert_linear_rows` for rounds of ≤ 16 assignments (measured crossover), bit-identical to the tile kernel.
+- **Throughput now (local RTX 5090, 128 + 128 greedy):**
+  - 35B: 142 / 243 / 403 / 611 / 1,197 tok/s at c = 1 / 2 / 4 / 8 / 26 (was 107 / 207 / 368 / 603 / —).
+  - 0.8B: 422 / 779 / 1,391 / 2,351 / 6,009 at c = 1 / 2 / 4 / 8 / 32.
+- **Tensor cores (doubt 3), researched:** Khattak and Mikaitis, "Accurate Models of NVIDIA Tensor Cores" (arXiv 2512.07004; ACM DOI 10.1145/3830409) model V100 through B200 (SM100). They test no consumer Blackwell (SM120) and give no forward error bound, only bit-accurate models and empirical errors. A derived bound for the RTX 5090 therefore has no published source.
+- **Round-31 blind naming review (M5 names), verified and applied in the worktree:**
+  - `expert_gate_and_up_shape`
+  - `assignment_grouped_row_indices`, `grouped_row_token_indices`
+  - `token_expert_routing_weights`
+  - `expert_{gate,up,down}_projections` (weights) vs `expert_{gate,up}_outputs` and `expert_activations` (workspace)
+  - `shared_expert_gate_logits`, `shared_expert_output_rows`
+  - `max_tile_count`
+  - `GlobalScaleNotSingleF32`
+  - `NAN_MAGNITUDE_CODE`
+  - CUDA `UnpackedWeightRow(s)`
+  - The f64 reference's top-k routing is extracted into `ReferenceExpertRouting`. It was duplicated in the kernel tests (`RoutedLogit` is gone).
+  - **Kept after checking the code:**
+    - the NVFP4 reference oracle's own format constants (an independent oracle must not share the production constants it verifies);
+    - `adaptation` and `pieces` (established, round 17);
+    - `Nvfp4ExpertLinearRows` as the argument type (mirrors `LinearRows`);
+    - "generate" for synthetic fixtures (established);
+    - `NotX-ed` error names (convention).
+- **Pushed after gates 65 and 66:** `c4885e2` and `54d377b`. The latter carries:
+  - rounds 31 and 32 of the naming review;
+  - `ReferenceTokenRouting`;
+  - the expert grouping block scan (7.75 → 4.3 µs);
+  - router logits kept in registers (6.6 → 4.1 µs);
+  - per-format chunk prefetch with a halving cascade (NVFP4 8, unpacked 4).
+- **Round 32 (blind confirmation), applied:**
+  - `CudaMlpOutputRegions { gate, up, swiglu }` in `workspace.mlp_outputs`, and `expert_swiglu_outputs` ("activations" read as activated experts);
+  - `ElementWeightRow(s)`;
+  - `ReferenceTokenRouting { experts, routing_weights }`;
+  - `ExpertGroupingCounts { grouped_row_count, tile_count }`;
+  - `accumulate_chunk_batch` and `accumulate_whole_chunks_in_batches`;
+  - `route_tokens_slots_per_lane`;
+  - `PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP`.
+  - **Kept:**
+    - the `*_rows` role suffix of kernel arguments;
+    - linear vs projection (rounds 10 and 17);
+    - `shared_expert_gate` (the checkpoint's own name);
+    - the `NotX-ed` and `of_*` conventions.
+- **`5d07a3f` (gate 67 running):** row tiles run only when rows × column blocks > 512. This is the measured crossover. The router (8 blocks) is fastest on the rows kernel up to 64 rows; the LM head (7,760 blocks) switches at 1 row; attention o and BF16 out (64 blocks) switch after 8–12 rows. Effect on the 35B: +11% at c = 8 and +9% at c = 16.
+- **Benchmark host, mist `54d377b` vs vLLM v0.34.0 (35B at a 32k context; vLLM refuses the default 262k context):**
+
+  | c | mist | vLLM |
+  |---|---|---|
+  | 1 | 149 | 200 |
+  | 8 | 547 | 1,041 |
+  | 32 | 994 | 2,672 |
+  | 2 | 254 | — |
+  | 4 | 384 | — |
+  | 16 | 837 | — |
+  | 26 | 1,000 | — |
+
+  With `5d07a3f`, local measurements are c = 8: 693 and c = 26: 1,242.
+- **Where the remaining gap is (CUPTI):**
+  - **c = 8:** the experts are at their memory floor (2.5 ms per step against 2.2). About 3 ms per step goes to tiny latency-bound kernels: the router and shared gate (≈ 5 µs each × 80), the b/a projections (× 60), convolutions, norms, grouping and attention. Fusions that share an input (router + shared gate, z + b + a) need consumer row strides.
+  - **c ≥ 16:** the row-tile kernel peaks at about 25–30 TFLOPS on CUDA cores (the LM head at 26 rows: 1.1 ms against 0.6 ms at 8 rows). The lane-strided canonical summation order requires a cross-lane reduction per output, which caps arithmetic intensity. Matching vLLM there needs tensor cores (doubt 3) or a different canonical order shared by all projection kernels.
+  - Expert rows kernel everywhere: slower from c = 4 (c = 26: 1,089 vs 1,242), so the threshold stays at 16.
+- **`5d07a3f` gated (gate 67) and pushed.** `c6337a4` (gate 68 running) splits the highest vocabulary logit scan into 64 block slices that the host merges in the kernel's total order: 88 → 3.25 µs per row (measured against 16, 32 and 128 slices).
+- **0.8B at c = 1 is now CPU launch-bound** (kernel time ≈ 2.17 ms per token, wall 2.39 ms; about 900 launches per token).
+- **CUDA graphs, rebased on `c6337a4` (branch `cuda-graphs-rebase`):**
+  - 0.8B: 418 → 455 / 783 → 835 / 1,390 → 1,473 / 2,508 → 2,645 tok/s at c = 1 / 2 / 4 / 8.
+  - 35B: 149 → 156 / 253 → 283 / 693 → 717 at c = 1 / 2 / 8.
+  - **Blocker (decision for the user):** graph executables take device memory owned by the driver, outside the arena: about 3.6 KB per kernel node (538 MiB for 256 decode sizes of the 0.8B, 122 MiB for 26 sizes of the 35B). The capacity spec counts a graph pool inside the budget, but the driver does not document that memory, so no deterministic number exists to plan with.
+  - **Options:**
+    1. Graphs outside the budget, as a stated deviation, failing at startup when upload fails.
+    2. Count a graph pool from a per-node constant measured on this driver.
+    3. No graphs.
+- **My mistake (gate 68):** `c6337a4` failed `test.cuda`. Three tests in `mist_cuda_kernels/tests` sized their highest-logit regions for one 20-byte record per row; I had run only the `_tests` packages before committing. My command then pushed without checking the gate's exit code. Fixed forward in `5fd6dad` (the full CUDA suite passes, 705 tests; gate 69 running). Gates now run through `tools/gate.sh`, which pushes only on EXIT 0 with three clean Heisenberg runs.
+- **Pushed after gates 69–72:**
+  - `9db462e`: highest-logit slices; its coverage fix derives the row bytes from `slice_count`.
+  - `07226c8`: fused residual add and RMS norm (`add_rms_norm_rows`, bit-identical; `add_elements` removed).
+  - `6d6e03e`: the round-33 renames (`AddRmsNormRows.sum_rows`, `ResidualStreamState`, `push_decoder_stack`, `push_layers_and_final_norm`, `…_MAX_ROWS_TIMES_TILE_COLUMN_BLOCKS`).
+- **Tried and dropped:** prefetching keys and values in `attend_heads`. Bit-identical, but 142 → 204–395 µs at prefetch depths 2–8.
+- **Benchmark host, mist `6d6e03e` vs vLLM v0.34.0 (output tok/s, 128 + 128):**
+
+  | Model | c | mist | vLLM | ratio |
+  |---|---|---|---|---|
+  | 35B (vLLM at 32k) | 1 | 151 | 200 | 0.76 |
+  | 35B | 2 | 257 | — | — |
+  | 35B | 4 | 388 | — | — |
+  | 35B | 8 | 605 | 1,041 | 0.58 |
+  | 35B | 16 | 887 | — | — |
+  | 35B | 26 | 1,033 | — | — |
+  | 35B | 32 | 1,025 | 2,672 | 0.38 |
+  | 0.8B | 1 | 447 | 600 | 0.75 |
+  | 0.8B | 8 | 2,603 | 3,764 | 0.69 |
+  | 0.8B | 32 | 6,116 | 9,823 | 0.62 |
+  | 0.8B | 64 | 6,930 | 15,765 | 0.44 |
+
+  At the start of the session mist did 107 / 528 / 989 (35B) and 418 / 2,347 / 6,016 / 6,968 (0.8B).
+- **Not yet met:** the performance spec (≥ vLLM at every concurrency).
+- **Remaining levers without a decision:** fuse projections that share an input (DeltaNet q/k/v/z/b/a, router + shared gate, gate + up); convolve q/k/v in one launch; L2-normalize q and k in one launch.
+- **Levers that need the user:** CUDA graphs (+5–12%, graph memory outside the budget); tensor cores (no published error model for SM120); the capacity reservation that limits the 35B to 26 sequences.
+- **Pushed after gate 73 (`b31fad0`):**
+  - the round-34 renames (`CudaMlpIntermediateRegions` / `mlp_intermediates`, `ResidualStreamState::NothingPending`, `push_decoder_stack_with_token_mixer`, `…_MAX_ROWS_TIMES_ROW_TILE_COLUMN_BLOCKS`);
+  - the column-major delta-rule state (111 → 106 µs per launch at 64 sequences; 0.8B at c = 64: 6,786 → 7,006 tok/s).
+- **Round 35 (blind confirmation of the round-34 names) is clean:** no rename necessary; the highest score was 2/5, an optional `_KERNEL` in the constant.
+- **Gate 73:** EXIT 0; Heisenberg clean three times, including `coverage-check` in both configurations; 588 default and 706 CUDA tests; `lint.cuda` clean.
+- **`cb3e95a` (fused DeltaNet input projection) and `da26335` (round-36 renames):**
+  - When q/k/v, z, b and a are all unadapted BF16, one launch (`split_output_linear_rows` / `…_row_tiles`) projects them all, writing each output segment to its own workspace region. Bit-identical to projecting each segment alone (two tests); LoRA-adapted layers keep separate launches.
+  - Measured, 0.8B: 447 → 469 / 823 → 887 / 2,609 → 2,915 / 7,006 → 7,214 tok/s at c = 1 / 2 / 8 / 64.
+  - Measured, 35B: 152 → 157 / 701 → 745 / 1,256 → 1,296 at c = 1 / 8 / 26.
+  - CPU `perf` (user-space only, paranoid level 2) shows launch-time CPU inside libcuda (locks, `clock_gettime`), not in mist's own Rust code, so reducing the launch count is the lever.
+- **Gate 74 failed** with `ArenaNotAllocated` in `coverage.cuda`, because I ran CUDA tests in the worktree while the gate held the 28 GiB budget. That was my mistake (GPU discipline), not a code defect. Nothing was pushed; gate 75 runs on both commits.
+- **27B is excluded by the models spec on this device:** its KV cache needs 64 KiB per token (16 full-attention layers × keys and values × 4 heads × 256 × 2 B), so one 262,144-token request is 16 GiB, and the weights are at least 19.7 GB, against a 28 GiB budget.
+- **Pushed after gate 76 (`b29b64f`):**
+  - the fused DeltaNet input projection;
+  - the round-36 renames (round 37 confirmed them clean);
+  - the shared `RowTiling::of_projection_operands`, which also fixed the coverage gap that failed gate 75.
+- **Benchmark host at `b29b64f` (output tok/s) vs vLLM v0.34.0:**
+
+  | Model | c | mist | vLLM | ratio |
+  |---|---|---|---|---|
+  | 35B | 1 | 157 | 200 | 0.79 |
+  | 35B | 8 | 638 | 1,041 | 0.61 |
+  | 35B | 26 | 1,072 | — | — |
+  | 35B | 32 | 1,065 | 2,672 | 0.40 |
+  | 0.8B | 1 | 473 | 600 | 0.79 |
+  | 0.8B | 8 | 2,910 | 3,764 | 0.77 |
+  | 0.8B | 32 | 6,512 | 9,823 | 0.66 |
+  | 0.8B | 64 | 7,256 | 15,765 | 0.46 |
+- **Fused DeltaNet convolution (`6b9d801`, `727c891`, `ef68d93`; gates 77–78 failed, 79 running):** q|k|v stay side by side in each token row as the checkpoint's `in_proj_qkv`/`conv1d` order them; one `causal_convolve_channels` launch per layer over all 2·qk + v channels (weights and state one region each); `l2_normalize_heads` and `gated_delta_rule_heads` read their heads by column (`TokenRowColumns { rows, row_column_count, first_column }`); split-output projections have four segments. Bit-identical. Qwen3.5-0.8B local: 470 → 503 tok/s at c = 1, 2,908 → 3,094 at c = 8, +2% at c = 32. Gate 77: clang-tidy (32-bit multiply widened); gate 78: default-configuration coverage (the LoRA DeltaNet input path lost its test when I moved the per-piece LoRA test to the gated query projection); both my mistakes, fixed. Round-38 blind review applied: "row" only means a token row (`L2NormalizeHeads`, `head_count`, `head_column_count`, `output_heads`, `whole_warp_heads`, `InputTokenRowColumnCount`, `ValueTokenRowColumnCount`, `DeltaNetWidths { query_or_key, value, queries_keys_values }`, `convolution_weights`, `token_value_heads`).
+- **Next lever under test: programmatic dependent launch** (`cuLaunchKernelEx` with `CU_LAUNCH_ATTRIBUTE_PROGRAMMATIC_STREAM_SERIALIZATION` = 6, cuda.h 13.2:2209; every kernel calls `cudaGridDependencySynchronize()` then `cudaTriggerProgrammaticLaunchCompletion()` first, cuda_device_runtime_api.h:448–467). Bit-identical by construction; no memory outside the budget.
+- **Pushed after gates 79–83:** `ef68d93` fused convolution; `facdeb4` programmatic dependent launch (all kernels `cudaGridDependencySynchronize()` first, `cuLaunchKernelEx` with the serialization attribute; implicit release at kernel end — an early release measured 3.7% slower at c = 32); `390b7ff` round-39 renames (`CuLaunchConfig`, `PROGRAMMATIC_STREAM_SERIALIZATION_ATTRIBUTE_ID`); `52c361e` attention with four key groups (`ATTENTION_KEY_GROUP_COUNT` = 4, measured against 2: blocks of up to 4·D threads, warps score a few keys each, groups sum contiguous key shares, added in fixed order; deterministic and batch-invariant; scores and weights bit-identical); `1df5eb6` router + shared-expert gate in one projection (fused logits row, `TokenRowColumns` sized by element). Gate 81 failed on coverage (an uncapped key-group branch, now a `min`), gate 84 on coverage (the unquantized shared-expert path lost its default test; restored).
+- **Benchmark host at `1df5eb6`:** 0.8B 561 / 3,339 / 6,894 / 7,454 tok/s at c = 1 / 8 / 32 / 64 (vLLM 600 / 3,764 / 9,823 / 15,765: 0.93 / 0.89 / 0.70 / 0.47); 35B 179.5 / 686 / 1,104 at c = 1 / 8 / 32 (vLLM 200 / 1,041 / 2,672: 0.90 / 0.66 / 0.41).
+- **`825c6d4` (gate 85 running): the shared expert computed among the NVFP4 experts** (appended after the routed experts; `route_tokens` assigns it last with its sigmoid gate; combine sums every assignment; four launches per layer fewer; bit-identical). Local 35B: 179 → 192 tok/s at c = 1, 811 → 862 at c = 8. Capacity 4,119 → 4,112 KV pages (one more expert row per token in the workspace). New typed errors `SharedExpertProjectionNotNvfp4`, `SharedExpertShapeDiffersFromExperts`; the tiny MoE fixture's shared expert is NVFP4 like the published one.
+- **Pushed after gate 86: `c5f0063`** (shared expert among the experts; round-40 renames: attention "key slices" — "key group" read as grouped-query attention's KV groups — `routing_with_shared_expert`, `router_and_shared_expert_gate_output_width`, `MixtureOfExpertsWidths { routed_and_shared_expert_count, expert_assignments_per_token, .. }` with one E+1 instead of two equal fields). Kept: `*TokenRowColumnCount` role types (match the round-38 confirmed `InputTokenRowColumnCount`/`ValueTokenRowColumnCount`).
+- **35B at c = 8, profiled without PDL overlap (`c5f0063`):** expert row tiles 37% (28 µs × 120 launches per step, ≈ 70% of memory bandwidth for the ~60 distinct experts each step touches), the BF16 DeltaNet input projection 15% (45 µs per layer for 50.6 MB, ≈ 66%), LM head 7%, delta-rule state 6.5% (20 µs, bandwidth-bound on the F32 state). Closing the c = 8 gap needs higher bandwidth efficiency in the small-M projection kernels (or tensor cores), not fewer launches.
+- **Pushed after gates 87–89:** `f91b1a7` (the shared-expert counts and the DeltaNet q|k width derived once in the layout: the backend had recomputed `with_shared_expert()` twice per MoE layer and doubled the query width per DeltaNet layer); `192a361` round-41 renames (`routed_expert_count`, `routed_experts_per_token`, `DeltaNetWidths { queries_or_keys, values, queries_and_keys, queries_keys_values }`, `expert_gate_or_up_shape`, `TileKeyScalars`); `3020788` round-42 (`routed_and_shared_experts_per_token`; round 42 found nothing else necessary).
+- **Verified at `3020788`:** item 9 — process spawns only in `mist/tests` (the binary), `mist_cuda_build` (nvcc, build library) and `MistServeProcess` (setpriv → `mist serve`, the SIGINT trial); item 6 — all six supported models (Qwen3.5-0.8B, Qwen3.6-35B-A3B, Kev-0.8B, Decision-2.0 Eos and Kai, Clef-Flash) run checkpoint and served trials in every gate, provisioning and serving timed separately from trials; items 2/5 — the session diff adds no fallbacks, string matching, comments or suppressions in production code (only test `unwrap`s).
+- **0.8B at c = 64, profiled without PDL overlap:** delta-rule state 21% (101 µs per layer moving 134 MB of F32 state, ≈ 74% of bandwidth), LM head 1 ms per step and the MLP/attention projections at 27–30 TFLOPS (CUDA-core bound). The c ≥ 32 gap needs tensor cores (decision 2).
+- **Pushed after gates 90–94:** `44a9b00` expert gate and up in one launch (per-expert gate|up rows with one global scale per half, `output_columns_per_global_scale`; `swiglu_rows` reads gate and up by column); `fbd5fd0` round 43; `51bc979` dense MLP gate and up in one launch when both are unadapted BF16 (shared `is_unadapted_unquantized` / `concatenated_projection_rows` with the DeltaNet inputs); `a1d215e` round 44 (the MLP workspace lays out the separate gate and up blocks back to back with `gate_and_up` the view over both, so no region holds data its name does not say); `bd9fa8a` round 45 (`separate_gate`, `separate_up`).
+- **Benchmark host at `bd9fa8a`:** 0.8B 571 / 3,410 / 6,870 / 7,587 tok/s at c = 1 / 8 / 32 / 64 (0.95 / 0.91 / 0.70 / 0.48 of vLLM); 35B 198 / 744 / 1,139 at c = 1 / 8 / 32 (0.99 / 0.71 / 0.43). Session start: 0.8B 473 / 2,910 / 6,512 / 7,256; 35B 157 / 638 / 1,065.
+- **Closing verification at `6cee79f` (gates 95–96):** item 5 — a sweep of all 93 production crates finds no string-inspecting heuristics (only iterator `find`, set/range `contains`, exact name equality); item 8 — the session diff adds no resources or `unsafe` beyond replacing the one launch FFI call; item 4 — an independent audit of the session diff found three repeated derivations, fixed in `bca9f3a` (fused widths from the uploaded rows via `ConcatenatedRowsRegion`, DeltaNet input segments from the uploaded projections' shapes, the MoE assignment-row count once per layer); judged not data: `RouteTokens` deriving its own k+1 output format, validation-time re-derivations outside the diff; item 7 — every name introduced this session went through blind rounds 38–46 (the last two found one rename each, both applied), on top of the earlier whole-project pass.
+- **Local benchmark fix (2026-11-28, afternoon):** the local scripts sent one identical prompt from every client, so concurrent 35B requests routed to the same few experts and the MoE profiles were unrepresentative. `scratchpad/profile_distinct.sh` drives the host's `closed_loop_bench.py` (distinct seeded prompts) locally; its numbers match the benchmark host (35B 199 / 738 / 1,115 at c = 1 / 8 / 26 at `6cee79f`).
+- **35B at c = 8 with distinct prompts (`6cee79f`, no PDL):** expert gate|up row tiles 18.8% (63 µs per launch, about 55% of bandwidth), expert down 10.7% (36 µs), BF16 DeltaNet input 7.8% (34 µs, about 82%), LM head 7% (at its floor), delta rule 4%. Making NVFP4 dequantization free (a wrong-output timing probe) cut the expert kernels to 33 / 16 µs, so dequantization was about 40% of them, and an 8-row tile held 1–2 real rows.
+- **`d65e1f1` (gate 97 running):** row tiles accumulate only the rows they hold (full tiles keep a constant row count, so the guard folds away), NVFP4 tiles derive the 256 block multipliers of their global scale once per tile in shared memory (was one division per lane per 4 weights), and a packed byte's two E2M1 values come from one `__byte_perm` of their half-precision encodings (documented selector semantics: low 3 bits per nibble). Outputs bit-identical (24 35B and 40 0.8B generations compared; kernel tests against the independent host decompression). 35B 199 → 205 / 738 → 859 / 1,115 → 1,352 at c = 1 / 8 / 26; 0.8B +1.7% at c = 32 and 64. Tried and dropped: the multiplier table in the one-row kernels (a block-wide sync per block; 205 → 202 at c = 1), loading every input row before the row guard (35B c = 8 859 → 839), packed bf16x2 rounding (same speed as two roundings; the analyzer flags the header's packed path).
+- **Goal 4 judgment:** each NVFP4 tile derives the multiplier table of its own global scale; tiles sharing a global scale derive it again. This is per-tile operand decoding (as weights are dequantized per tile), and it computes strictly less than before (one division per E4M3 code instead of one per lane per block). Deriving it once per global scale at load would put about 31 MB of tables in device memory for the 35B.
+- **Benchmark host at `d65e1f1`:** 0.8B 571 / 3,411 / 6,963 / 7,692 tok/s at c = 1 / 8 / 32 / 64 (0.95 / 0.91 / 0.71 / 0.49 of vLLM); 35B 204 / 860 / 1,379 at c = 1 / 8 / 32 (1.02 / 0.83 / 0.52; c = 64 is rejected by the 26-sequence queue bound, decision 5). The 35B at one request now passes vLLM.
+- **Round 47 (blind) applied in the worktree:** `Nvfp4BlockMultiplierTable` / `derive_nvfp4_block_multiplier_table` / `block_multiplier_table` (the table is indexed by E4M3 code, "multipliers" read as per-block values), `held_row_count` for the rows a tile holds (was `accumulated_row_count` and `tile_row_count`), `decode_e2m1_pair` / `dequantize_e2m1_pair` / `Nvfp4PairWeights` (one word for the 2-element unit; dequantize names the bf16 rounding), `e2m1_fp16_high_bytes_of_codes_{0_to_3,4_to_7}`, `{low,high}_nibble_selector_shift`, `{low,high}_nibble_sign_shift`, `fp16_bit_count`, `low_fp16_mask`, `packed_byte_index`. Round 48 confirming.
+- **Round 48 (blind confirmation) applied:** `Nvfp4BlockMultiplierByScaleCode`, `derive_nvfp4_block_multiplier_by_scale_code`, `block_multiplier_by_scale_code` ("table" still read as one entry per block), `byte_in_lane` (parallels `element_in_byte`). Kept: no collective marker on the derive function (the `stage_projection_chunk` convention). `9b019b6`; the release binary is byte-identical to `d65e1f1`.
+- **`f3c02c2`: kernels compiled for `sm_120a`.** `cuda_fp4.h`'s `__nv_cvt_fp4x2_to_halfraw2` emits the hardware `cvt.rn.f16x2.e2m1x2` only when `__CUDA_ARCH_FAMILY_SPECIFIC__` is defined (`cuda_fp8.h:73-91`), i.e. for `sm_120a` or `sm_120f`; the pinned clang 22.1.8 rejects `sm_120f` ("unsupported CUDA gpu architecture") and accepts `sm_120a`, which runs on compute capability 12.0 exactly, the RTX 5090 (the only supported device). The byte-permutation decode and its constants are gone. Outputs bit-identical (35B and 0.8B generations; kernel tests). 35B 205 → 208 / 860 → 885 / 1,352 → 1,427 at c = 1 / 8 / 26; 0.8B unchanged. Gate 98 running on `9b019b6` + `f3c02c2`; round 49 reviewing `CudaGpuArchitecture::Sm120a`.
+- **Gate 98 passed; `f3c02c2` pushed.** Round 49 (blind): `dequantize_e2m1_pair_to_bf16`, `DequantizedPairWeights` (two of three reviewers said the bf16 rounding was invisible), `decode_e2m1_pair(__nv_fp4x2_storage_t)` so callers narrow visibly; kept `nvcc_name` (nvcc compiles the kernels; clang only reads the same description to lint). `9aefd3d`, byte-identical binary.
+- **Three staged chunks per row tile** (was two): 35B 885 → 897 / 1,424 → 1,466 at c = 8 / 26; 0.8B 6,927 → 7,081 at c = 32, 7,589 → 7,541 at c = 64; four measured slower. Outputs bit-identical. Tried and dropped: eight-row groups in the one-row kernels (0.8B 581 → 548 at c = 1, 3,461 → 2,657 at c = 8).
+- **Gate 99 passed; `d1ebf01` pushed.** GPU idle at c = 8 (CUPTI kernel and copy intervals, `inject_idle.cpp`): about 2% of the run in gaps under 1 ms, so host turnaround is not the bottleneck; at c = 8 prefill launches take 11.5% of kernel time, decode projections 62%, the small kernels 27% (largely overlapped under PDL). Tried and dropped: staging token experts in shared memory in `group_expert_assignments` (+0.3% at c = 8, −0.4% at c = 1).
+- **Benchmark host at `d1ebf01`:** 0.8B 571 / 3,410 / 7,130 / 7,645 tok/s at c = 1 / 8 / 32 / 64 (0.95 / 0.91 / 0.73 / 0.48 of vLLM); 35B 207 / 896 / 1,485 at c = 1 / 8 / 32 (1.04 / 0.86 / 0.56). Session start: 0.8B 473 / 2,910 / 6,512 / 7,256; 35B 157 / 638 / 1,065.
+- **Goal 4 fixes found by scanning the kernels for per-step work on constants (gate 100 running on `736994f`, `445fd9a`):**
+  - the gate kernel computed `exp(A_log[h])` in f64 for every token and head at every step; it is now derived once at upload (`WeightUploadSource::DeltaRuleDecayRates`, `decay_rates`), outputs bit-identical, 0.8B +0.7% at c = 1 and 8;
+  - the convolution kernel converted its F64 tap weights to F32 for every channel, tap and token; the weights (BF16 or F32 in every checkpoint) are now uploaded as exact F32, outputs bit-identical, and the halved weights add KV pages (0.8B 29,140 → 29,142, 35B 4,112 → 4,115, Clef-Flash 276 → 278; test names follow).
+  - The rest of the scan finds only per-token data (norms, softmax, gates' softplus and sigmoid) and the per-tile NVFP4 multiplier table judged above.
+- Tried and dropped: `__launch_bounds__(128, 5|6)` on the NVFP4 expert tiles (96 / 80 registers spill; 896 → 850 / 460 tok/s at c = 8).
+- **Launch-count probe (0.8B, wrong-output timing probe without the gate launch):** 586 → 606 tok/s at c = 1, 3,475 → 3,577 at c = 8. Capturing it needs either one kernel that runs the convolution and the gate derivation side by side (they are independent; a new kernel, launch plumbing and reworked convolution and delta-rule tests) or CUDA graphs (decision 2), which remove most of the same launch latency. Overlapping them through PDL alone is unsound: a kernel's grid-dependency wait covers only the kernel launched just before it. Left for after decision 2; the same holds for normalizing queries and keys in one launch (different scales and output regions, about 1.2% at c = 1).
+- **Gate 101 passed; `44cf38d` pushed** (decay rates once, F32 convolution weights, method order). Round 50 (blind) on the decay-rate names: no necessary renames; kept `delta_rule_decay_rates` (the value belongs to the delta rule's decay parameters, `DeltaRuleDecayParameters`, while `delta_net_*` builds layer regions).
