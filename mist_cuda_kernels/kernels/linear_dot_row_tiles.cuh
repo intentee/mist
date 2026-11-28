@@ -258,9 +258,9 @@ struct Nvfp4WeightRows {
         for (std::uint32_t byte_in_lane = 0;
              byte_in_lane < projection_consecutive_input_columns_per_lane / nvfp4_elements_per_packed_byte;
              ++byte_in_lane) {
-            Nvfp4PairWeights pair_weights;
+            DequantizedPairWeights pair_weights;
 
-            dequantize_e2m1_pair(
+            dequantize_e2m1_pair_to_bf16(
                 decode_e2m1_pair(
                     staged.packed[tile_column][(chunk_column / nvfp4_elements_per_packed_byte) + byte_in_lane]),
                 block_multiplier,

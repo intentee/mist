@@ -14,7 +14,7 @@ constexpr std::uint32_t nvfp4_elements_per_packed_byte = 2;
 constexpr std::uint32_t nvfp4_elements_per_block = 16;
 constexpr std::uint32_t nvfp4_nibble_bits = 4;
 
-using Nvfp4PairWeights = float[nvfp4_elements_per_packed_byte];
+using DequantizedPairWeights = float[nvfp4_elements_per_packed_byte];
 
 __device__ inline float e4m3_value(const std::uint8_t code)
 {
@@ -43,17 +43,17 @@ __device__ inline void derive_nvfp4_block_multiplier_by_scale_code(
     }
 }
 
-__device__ inline float2 decode_e2m1_pair(const std::uint32_t packed_byte)
+__device__ inline float2 decode_e2m1_pair(const __nv_fp4x2_storage_t packed_byte)
 {
-    const __half2_raw halves = __nv_cvt_fp4x2_to_halfraw2(static_cast<__nv_fp4x2_storage_t>(packed_byte), __NV_E2M1);
+    const __half2_raw halves = __nv_cvt_fp4x2_to_halfraw2(packed_byte, __NV_E2M1);
 
     return float2 {__half2float(__ushort_as_half(halves.x)), __half2float(__ushort_as_half(halves.y))};
 }
 
-__device__ inline void dequantize_e2m1_pair(
+__device__ inline void dequantize_e2m1_pair_to_bf16(
     const float2 e2m1_values,
     const float block_multiplier,
-    Nvfp4PairWeights& weights)
+    DequantizedPairWeights& weights)
 {
     weights[0] = __bfloat162float(__float2bfloat16_rn(__fmul_rn(e2m1_values.x, block_multiplier)));
     weights[1] = __bfloat162float(__float2bfloat16_rn(__fmul_rn(e2m1_values.y, block_multiplier)));

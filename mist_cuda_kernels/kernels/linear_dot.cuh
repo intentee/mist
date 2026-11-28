@@ -167,12 +167,12 @@ __device__ inline void decode_lane_chunk(
     for (std::uint32_t byte_in_lane = 0;
          byte_in_lane < projection_consecutive_input_columns_per_lane / nvfp4_elements_per_packed_byte;
          ++byte_in_lane) {
-        Nvfp4PairWeights pair_weights;
+        DequantizedPairWeights pair_weights;
 
-        dequantize_e2m1_pair(
-            decode_e2m1_pair(
+        dequantize_e2m1_pair_to_bf16(
+            decode_e2m1_pair(static_cast<__nv_fp4x2_storage_t>(
                 static_cast<std::uint32_t>(lane_chunk.packed_columns)
-                >> (byte_in_lane * nvfp4_elements_per_packed_byte * nvfp4_nibble_bits)),
+                >> (byte_in_lane * nvfp4_elements_per_packed_byte * nvfp4_nibble_bits))),
             block_multiplier,
             pair_weights);
 
@@ -191,9 +191,9 @@ __device__ inline float weight_column(const ElementWeightRow<Element>& weight_ro
 
 __device__ inline float weight_column(const Nvfp4WeightRow& weight_row, const std::uint32_t input_column)
 {
-    Nvfp4PairWeights pair_weights;
+    DequantizedPairWeights pair_weights;
 
-    dequantize_e2m1_pair(
+    dequantize_e2m1_pair_to_bf16(
         decode_e2m1_pair(weight_row.packed[input_column / nvfp4_elements_per_packed_byte]),
         nvfp4_block_multiplier(weight_row.block_scales[input_column / nvfp4_elements_per_block], weight_row.global_scale),
         pair_weights);
