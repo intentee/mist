@@ -10,6 +10,7 @@
 #include "kv_cache_element.cuh"
 #include "kv_cell.cuh"
 #include "reductions.cuh"
+#include "widening.cuh"
 
 namespace mist {
 
@@ -17,17 +18,17 @@ constexpr unsigned int attend_heads_max_threads_per_block = 1024;
 
 using QueryHeadElements = float[attend_heads_max_threads_per_block];
 using TileKeyScalars = float[attend_heads_max_threads_per_block];
-using KeySliceValueSums = float[attend_heads_max_threads_per_block];
-using TileKeyHeadFirstElements = std::uint64_t[attend_heads_max_threads_per_block];
+using KeySliceWeightedValueSums = float[attend_heads_max_threads_per_block];
+using TileKvCellFirstElementIndices = std::uint64_t[attend_heads_max_threads_per_block];
 
 struct AttendHeadsSharedMemory {
     QueryHeadElements query;
     TileKeyScalars tile_scores;
     TileKeyScalars tile_weights;
-    TileKeyHeadFirstElements tile_key_head_first_elements;
-    KeySliceValueSums key_slice_value_sums;
-    BlockReductionScratch<float> warp_maxima;
-    BlockReductionScratch<float> warp_sums;
+    TileKvCellFirstElementIndices tile_kv_cell_first_element_indices;
+    KeySliceWeightedValueSums key_slice_weighted_value_sums;
+    BlockReductionScratch<float> score_maximum_scratch;
+    BlockReductionScratch<float> weight_sum_scratch;
 };
 
 template <typename CacheElement>
@@ -40,7 +41,7 @@ __device__ float query_key_dot(
     float lane_sum = 0.0F;
 
     for (std::uint32_t column = lane; column < head_dimension; column += threads_per_warp) {
-        lane_sum = __fmaf_rn(query[column], cached_element(key[column]), lane_sum);
+        lane_sum = __fmaf_rn(query[column], widened(key[column]), lane_sum);
     }
 
     return warp_sum(lane_sum);
@@ -68,10 +69,10 @@ __device__ void attend_heads_of(
     QueryHeadElements& query = shared_memory.query;
     TileKeyScalars& tile_scores = shared_memory.tile_scores;
     TileKeyScalars& tile_weights = shared_memory.tile_weights;
-    TileKeyHeadFirstElements& tile_key_head_first_elements = shared_memory.tile_key_head_first_elements;
-    KeySliceValueSums& key_slice_value_sums = shared_memory.key_slice_value_sums;
-    BlockReductionScratch<float>& warp_maxima = shared_memory.warp_maxima;
-    BlockReductionScratch<float>& warp_sums = shared_memory.warp_sums;
+    TileKvCellFirstElementIndices& tile_kv_cell_first_element_indices = shared_memory.tile_kv_cell_first_element_indices;
+    KeySliceWeightedValueSums& key_slice_weighted_value_sums = shared_memory.key_slice_weighted_value_sums;
+    BlockReductionScratch<float>& score_maximum_scratch = shared_memory.score_maximum_scratch;
+    BlockReductionScratch<float>& weight_sum_scratch = shared_memory.weight_sum_scratch;
 
     const std::uint32_t query_head_count = gridDim.y;
     const std::uint32_t head_dimension = head_column_count.value;
@@ -89,7 +90,7 @@ __device__ void attend_heads_of(
         ((static_cast<std::uint64_t>(blockIdx.x) * query_head_count) + blockIdx.y) * head_dimension;
     const std::uint32_t last_position = token_positions.elements[blockIdx.x];
     const PageTableOffset page_table_offset {token_page_table_offsets.elements[blockIdx.x]};
-    const float score_scale = key_score_scale(cache, scale.value);
+    const float score_scale = attention_score_scale(cache, scale.value);
     float running_maximum = 0.0F;
     float weight_sum = 0.0F;
     float accumulated = 0.0F;
@@ -103,7 +104,7 @@ __device__ void attend_heads_of(
             min(static_cast<std::uint64_t>(last_position) - first_position + 1, static_cast<std::uint64_t>(head_dimension)));
 
         if (threadIdx.x < tile_key_count) {
-            tile_key_head_first_elements[threadIdx.x] = kv_cell_first_element(
+            tile_kv_cell_first_element_indices[threadIdx.x] = kv_cell_first_element(
                 page_table,
                 page_table_entry_count,
                 page_table_offset,
@@ -124,7 +125,7 @@ __device__ void attend_heads_of(
             const float key_score = __fmul_rn(
                 query_key_dot(
                     query,
-                    key_cells.elements + tile_key_head_first_elements[tile_key],
+                    key_cells.elements + tile_kv_cell_first_element_indices[tile_key],
                     head_dimension),
                 score_scale);
 
@@ -136,7 +137,7 @@ __device__ void attend_heads_of(
         __syncthreads();
 
         const float score = threadIdx.x < tile_key_count ? tile_scores[threadIdx.x] : Maximum::identity<float>();
-        const float tile_maximum = block_maximum(score, warp_maxima);
+        const float tile_maximum = block_maximum(score, score_maximum_scratch);
         const float new_maximum = first_position == 0 ? tile_maximum : fmaxf(running_maximum, tile_maximum);
         const float weight = threadIdx.x < tile_key_count ? expf(__fsub_rn(score, new_maximum)) : 0.0F;
 
@@ -144,7 +145,7 @@ __device__ void attend_heads_of(
             tile_weights[threadIdx.x] = weight;
         }
 
-        const float tile_weight_sum = block_sum(weight, warp_sums);
+        const float tile_weight_sum = block_sum(weight, weight_sum_scratch);
 
         if (first_position == 0) {
             weight_sum = tile_weight_sum;
@@ -163,27 +164,27 @@ __device__ void attend_heads_of(
         for (std::uint32_t tile_key = group_first_key; tile_key < group_end_key; ++tile_key) {
             accumulated = __fmaf_rn(
                 tile_weights[tile_key],
-                cached_element(
-                    value_cells.elements[tile_key_head_first_elements[tile_key] + column]),
+                widened(
+                    value_cells.elements[tile_kv_cell_first_element_indices[tile_key] + column]),
                 accumulated);
         }
 
         __syncthreads();
     }
 
-    key_slice_value_sums[threadIdx.x] = accumulated;
+    key_slice_weighted_value_sums[threadIdx.x] = accumulated;
 
     __syncthreads();
 
     if (key_slice == 0) {
-        float head_sum = key_slice_value_sums[column];
+        float head_sum = key_slice_weighted_value_sums[column];
 
         for (std::uint32_t later_key_slice = 1; later_key_slice < key_slice_count; ++later_key_slice) {
-            head_sum = __fadd_rn(head_sum, key_slice_value_sums[(later_key_slice * head_dimension) + column]);
+            head_sum = __fadd_rn(head_sum, key_slice_weighted_value_sums[(later_key_slice * head_dimension) + column]);
         }
 
         output[query_head_offset + column] =
-            __float2bfloat16_rn(attended_value(cache, __fdiv_rn(head_sum, weight_sum)));
+            __float2bfloat16_rn(scaled_by_value_scale(cache, __fdiv_rn(head_sum, weight_sum)));
     }
 }
 

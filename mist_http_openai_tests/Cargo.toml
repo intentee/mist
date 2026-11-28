@@ -16,7 +16,7 @@ mist_backend_reference = { workspace = true }
 mist_chat_dialect_qwen = { workspace = true }
 mist_chat_output = { workspace = true }
 mist_chat_prompt = { workspace = true }
-mist_chat_prompt_qwen3_5 = { workspace = true }
+mist_chat_prompt_qwen = { workspace = true }
 mist_engine_thread = { workspace = true }
 mist_engine_thread_tests = { workspace = true }
 mist_generation_gateway = { workspace = true }

@@ -5,7 +5,7 @@ mod mist_fetch;
 #[cfg(feature = "cuda")]
 mod mist_serve;
 mod published_checkpoint_validation;
-mod qwen3_5_chat_prompt_renderer;
+mod qwen_chat_prompt_renderer;
 #[cfg(feature = "cuda")]
 mod served_models;
 mod token_byte_table;

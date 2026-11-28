@@ -3,9 +3,9 @@ use std::iter;
 use mist_decoder_layout::checked_layout_dimensions::checked_layout_dimensions;
 use mist_decoder_layout::mixture_of_experts_layout::MixtureOfExpertsLayout;
 use mist_decoder_layout::mlp_layout::MlpLayout;
-use mist_decoder_layout::nvfp4_global_scale_form::Nvfp4GlobalScaleForm;
 use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
 use mist_decoder_layout::nvfp4_swiglu_expert::Nvfp4SwigluExpert;
+use mist_decoder_layout::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
@@ -30,7 +30,7 @@ pub struct Qwen3_5MixtureOfExperts {
     pub experts_per_token: u64,
     pub expert_intermediate_size: u64,
     pub shared_expert_intermediate_size: u64,
-    pub expert_nvfp4_global_scale_form: Nvfp4GlobalScaleForm,
+    pub expert_nvfp4_weight_global_scale_form: Nvfp4WeightGlobalScaleForm,
     pub shared_expert_format: ProjectionFormat,
 }
 
@@ -126,7 +126,8 @@ impl Qwen3_5Mlp for Qwen3_5MixtureOfExperts {
                             )
                             .map(|path| Nvfp4ProjectionWeights {
                                 module_name: modules.module_name(&path),
-                                global_scale_form: self.expert_nvfp4_global_scale_form,
+                                weight_global_scale_form: self
+                                    .expert_nvfp4_weight_global_scale_form,
                             });
 
                             Nvfp4SwigluExpert { gate, up, down }
@@ -175,7 +176,7 @@ impl Qwen3_5Mlp for Qwen3_5MixtureOfExperts {
                 Self::swiglu_schema_entries(
                     modules,
                     &Self::expert_module_path(expert_index),
-                    ProjectionFormat::Nvfp4(self.expert_nvfp4_global_scale_form),
+                    ProjectionFormat::Nvfp4(self.expert_nvfp4_weight_global_scale_form),
                     hidden_size,
                     self.expert_intermediate_size,
                 )

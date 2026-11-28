@@ -4,7 +4,7 @@ use mist_chat_dialect_qwen::qwen_chat_dialect::QwenChatDialect;
 use mist_chat_prompt::reasoning_effort::ReasoningEffort;
 
 #[derive(Debug, Error)]
-pub enum Qwen3_5ChatPromptRendererError {
+pub enum QwenChatPromptRendererError {
     #[error("the conversation has no messages")]
     NoMessages,
     #[error("the conversation has no user message")]
@@ -12,7 +12,7 @@ pub enum Qwen3_5ChatPromptRendererError {
     #[error(
         "the {dialect:?} chat template declares no reasoning effort, so {reasoning_effort:?} cannot be requested"
     )]
-    ReasoningEffortUnsupportedByDialect {
+    ReasoningEffortForDialectWithoutEfforts {
         dialect: QwenChatDialect,
         reasoning_effort: ReasoningEffort,
     },

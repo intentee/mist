@@ -6,7 +6,7 @@ pub enum CudaKvCacheElement {
 
 impl CudaKvCacheElement {
     #[must_use]
-    pub const fn byte_count(self) -> usize {
+    pub const fn element_byte_count(self) -> usize {
         match self {
             Self::Bf16 => size_of::<u16>(),
             Self::Fp8E4m3 => size_of::<u8>(),

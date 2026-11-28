@@ -27,7 +27,7 @@ impl KvCells {
                     .and_then(|elements| elements.checked_add(page_element_count))
             })
             .and_then(|element_count| {
-                u64::try_from(self.element.byte_count())
+                u64::try_from(self.element.element_byte_count())
                     .ok()
                     .and_then(|element_byte_count| element_count.checked_mul(element_byte_count))
             })

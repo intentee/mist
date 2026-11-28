@@ -88,7 +88,7 @@ impl KvPagePoolPlacement {
         CudaKeyValueRegions {
             keys,
             values,
-            element,
+            scales,
         }: CudaKeyValueRegions<UnplacedLayerKeyOrValueSliceOfEveryKvPage>,
     ) -> Result<CudaKeyValueRegions, CudaMemoryLayoutError> {
         self.layer_key_or_value_slice_of_every_kv_page(keys)
@@ -97,7 +97,7 @@ impl KvPagePoolPlacement {
                     .map(|values| CudaKeyValueRegions {
                         keys,
                         values,
-                        element,
+                        scales,
                     })
             })
     }

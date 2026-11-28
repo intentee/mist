@@ -237,11 +237,11 @@ mod tests {
     }
 
     #[test]
-    fn synthetic_checkpoint_with_fp8_activation_quantization_is_not_emulated() {
+    fn synthetic_checkpoint_with_fp8_e4m3_activation_quantization_is_rejected() {
         assert!(matches!(
             Qwen3_5ReferenceModel::load_synthetic_shard(&tiny_fp8_qwen3_5_architecture()),
             Err(Qwen3_5ReferenceModelError::ReferenceTransformer(
-                ReferenceTransformerError::Fp8ActivationQuantizationNotEmulated { .. }
+                ReferenceTransformerError::Fp8E4m3ActivationQuantizationUnsupported { .. }
             ))
         ));
     }

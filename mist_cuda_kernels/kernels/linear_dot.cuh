@@ -10,6 +10,7 @@
 #include "kernel_arguments.cuh"
 #include "nvfp4.cuh"
 #include "reductions.cuh"
+#include "widening.cuh"
 
 namespace mist {
 
@@ -17,21 +18,6 @@ constexpr std::uint32_t projection_tile_chunk_input_columns = MIST_PROJECTION_TI
 constexpr std::uint32_t projection_consecutive_input_columns_per_lane = projection_tile_chunk_input_columns / threads_per_warp;
 
 static_assert(projection_tile_chunk_input_columns % threads_per_warp == 0);
-
-__device__ inline float widened(const __nv_bfloat16 value)
-{
-    return __bfloat162float(value);
-}
-
-__device__ inline float widened(const float value)
-{
-    return value;
-}
-
-__device__ inline float widened(const __nv_fp8_e4m3 value)
-{
-    return static_cast<float>(value);
-}
 
 __device__ inline std::uint32_t warp_output_column()
 {

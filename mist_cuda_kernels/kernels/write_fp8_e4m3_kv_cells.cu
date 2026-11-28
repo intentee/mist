@@ -18,8 +18,8 @@ extern "C" __global__ void write_fp8_e4m3_kv_cells(
     const mist::TokensPerPage tokens_per_page,
     const mist::KvPageCount kv_page_count,
     const mist::ElementsPerKvPage elements_per_kv_page,
-    const mist::KeyCells<__nv_fp8_storage_t> key_cells,
-    const mist::ValueCells<__nv_fp8_storage_t> value_cells,
+    const mist::KeyCells<__nv_fp8_e4m3> key_cells,
+    const mist::ValueCells<__nv_fp8_e4m3> value_cells,
     const mist::KeyScale<const float> key_scale,
     const mist::ValueScale<const float> value_scale)
 {

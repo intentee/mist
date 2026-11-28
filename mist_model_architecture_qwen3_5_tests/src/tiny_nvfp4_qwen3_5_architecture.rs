@@ -1,4 +1,4 @@
-use mist_decoder_layout::nvfp4_global_scale_form::Nvfp4GlobalScaleForm;
+use mist_decoder_layout::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
 use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_layout::Qwen3_5CheckpointLayout;
@@ -19,7 +19,7 @@ pub fn tiny_nvfp4_qwen3_5_architecture() -> Qwen3_5Architecture {
         mlp: &Qwen3_5SwigluMlp {
             intermediate_size: 64,
             formats: Qwen3_5MlpProjectionFormats::Uniform(ProjectionFormat::Nvfp4(
-                Nvfp4GlobalScaleForm::F32OneElement,
+                Nvfp4WeightGlobalScaleForm::F32OneElement,
             )),
         },
         full_attention: Qwen3_5FullAttention {
@@ -29,7 +29,7 @@ pub fn tiny_nvfp4_qwen3_5_architecture() -> Qwen3_5Architecture {
         checkpoint_layout: Qwen3_5CheckpointLayout::TextModel,
         checkpoint_weight_dtypes: Qwen3_5CheckpointWeightDtypes {
             projection_formats: Qwen3_5ProjectionFormats {
-                full_attention: ProjectionFormat::Nvfp4(Nvfp4GlobalScaleForm::F32OneElement),
+                full_attention: ProjectionFormat::Nvfp4(Nvfp4WeightGlobalScaleForm::F32OneElement),
                 linear_attention: ProjectionFormat::Unquantized,
                 linear_attention_decay_and_beta: ProjectionFormat::Unquantized,
             },

@@ -6,7 +6,7 @@ use mist_backend_reference::reference_backend::ReferenceBackend;
 use mist_chat_dialect_qwen::qwen_chat_dialect::QwenChatDialect;
 use mist_chat_output::chat_output_marker_token_ids::ChatOutputMarkerTokenIds;
 use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
-use mist_chat_prompt_qwen3_5::qwen3_5_chat_prompt_renderer::Qwen3_5ChatPromptRenderer;
+use mist_chat_prompt_qwen::qwen_chat_prompt_renderer::QwenChatPromptRenderer;
 use mist_generation_gateway::generation_gateway::GenerationGateway;
 use mist_http_openai::openai_api::OpenAiApi;
 use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
@@ -24,7 +24,7 @@ pub fn fixture_openai_api(
     tokenizer_path: &Path,
     end_of_generation_token_ids: BTreeSet<u32>,
 ) -> Result<
-    OpenAiApi<ReferenceBackend, LlguidanceTokenConstraintFactory, Qwen3_5ChatPromptRenderer>,
+    OpenAiApi<ReferenceBackend, LlguidanceTokenConstraintFactory, QwenChatPromptRenderer>,
     TinyOpenAiApiRouterError,
 > {
     TokenizerJson::read(tokenizer_path)
@@ -42,7 +42,7 @@ pub fn fixture_openai_api(
                     generation_gateway,
                     served_model_id: tiny_served_model_id().to_owned(),
                     end_of_generation_token_ids,
-                    chat_prompt_renderer: Qwen3_5ChatPromptRenderer {
+                    chat_prompt_renderer: QwenChatPromptRenderer {
                         dialect: QwenChatDialect::Qwen3_5,
                     },
                     model_tokenizer,

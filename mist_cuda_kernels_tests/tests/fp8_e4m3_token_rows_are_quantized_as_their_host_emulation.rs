@@ -29,13 +29,13 @@ fn fp8_e4m3_token_rows_are_quantized_as_their_host_emulation() {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
 
     assert_eq!(
-        case.kernel_quantized_rows(
+        case.downloaded_kernel_quantized_rows(
             KernelCaseDeviceMemory {
                 device: kernels.device(),
             },
             &kernels
         )
         .unwrap(),
-        case.host_quantized_rows().unwrap()
+        case.emulated_quantized_rows().unwrap()
     );
 }

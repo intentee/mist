@@ -1250,7 +1250,7 @@ where
 #[cfg(test)]
 mod tests {
     use mist_backend_reference::reference_backend::ReferenceBackend;
-    use mist_chat_prompt_qwen3_5::qwen3_5_chat_prompt_renderer::Qwen3_5ChatPromptRenderer;
+    use mist_chat_prompt_qwen::qwen_chat_prompt_renderer::QwenChatPromptRenderer;
     use mist_incremental_text_decoder::decoded_token::DecodedToken;
     use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
 
@@ -1263,7 +1263,7 @@ mod tests {
             OpenAiApi::<
                 ReferenceBackend,
                 LlguidanceTokenConstraintFactory,
-                Qwen3_5ChatPromptRenderer,
+                QwenChatPromptRenderer,
             >::completion_text_piece(DecodedToken::Control { token_id: 31 }),
             Err(OpenAiApiError::ControlTokenInCompletion { token_id: 31 })
         ));

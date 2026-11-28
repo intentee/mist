@@ -3,14 +3,13 @@
 #include <cuda_bf16.h>
 #include <cuda_device_runtime_api.h>
 
-#include "attend_heads.cuh"
 #include "kernel_arguments.cuh"
 #include "kv_cache_element.cuh"
+#include "write_kv_cells.cuh"
 
-extern "C" __global__ void __launch_bounds__(mist::attend_heads_max_threads_per_block) attend_heads(
-    const mist::Queries<const __nv_bfloat16> queries,
-    const mist::KeyCells<const __nv_bfloat16> key_cells,
-    const mist::ValueCells<const __nv_bfloat16> value_cells,
+extern "C" __global__ void write_bf16_kv_cells(
+    const mist::NewKeys<const __nv_bfloat16> new_keys,
+    const mist::NewValues<const __nv_bfloat16> new_values,
     const std::uint32_t* const page_table,
     const mist::PageTableEntryCount page_table_entry_count,
     const mist::TokenPageTableOffsets<const std::uint32_t> token_page_table_offsets,
@@ -18,21 +17,14 @@ extern "C" __global__ void __launch_bounds__(mist::attend_heads_max_threads_per_
     const mist::TokensPerPage tokens_per_page,
     const mist::KvPageCount kv_page_count,
     const mist::ElementsPerKvPage elements_per_kv_page,
-    const mist::KeyValueHeadCount key_value_head_count,
-    const mist::HeadColumnCount head_column_count,
-    const mist::AttentionScale scale,
-    __nv_bfloat16* const output)
+    const mist::KeyCells<__nv_bfloat16> key_cells,
+    const mist::ValueCells<__nv_bfloat16> value_cells)
 {
     cudaGridDependencySynchronize();
 
-    __shared__ mist::AttendHeadsSharedMemory shared_memory;
-
-    mist::attend_heads_of(
-        shared_memory,
-        queries,
-        key_cells,
-        value_cells,
-        mist::UnscaledBf16KvCache {},
+    mist::write_kv_cells_of(
+        new_keys,
+        new_values,
         page_table,
         page_table_entry_count,
         token_page_table_offsets,
@@ -40,8 +32,7 @@ extern "C" __global__ void __launch_bounds__(mist::attend_heads_max_threads_per_
         tokens_per_page,
         kv_page_count,
         elements_per_kv_page,
-        key_value_head_count,
-        head_column_count,
-        scale,
-        output);
+        key_cells,
+        value_cells,
+        mist::UnscaledBf16KvCache {});
 }

@@ -21,9 +21,9 @@ pub enum ReferenceTransformerError {
     #[error(
         "the projection {module_name} quantizes its activations to FP8 E4M3 per token, which the reference transformer does not emulate"
     )]
-    Fp8ActivationQuantizationNotEmulated { module_name: String },
+    Fp8E4m3ActivationQuantizationUnsupported { module_name: String },
     #[error("the NVFP4 global scale {name} holds {value_count} values instead of one")]
-    GlobalScaleNotOneValue { name: String, value_count: usize },
+    GlobalScaleTensorValueCountNotOne { name: String, value_count: usize },
     #[error("the NVFP4 weight of {module_name} cannot be decompressed")]
     Nvfp4WeightNotDecompressed { module_name: String },
     #[error("the bytes of the tensor {name} are not whole values of its dtype")]

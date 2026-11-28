@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::slice;
 
-use mist_decoder_layout::fp8_projection_weights::Fp8ProjectionWeights;
+use mist_decoder_layout::fp8_e4m3_projection_weights::Fp8E4m3ProjectionWeights;
 use mist_decoder_layout::low_rank_adaptation::LowRankAdaptation;
 use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
@@ -123,7 +123,7 @@ impl ReferenceTensorValues {
             })
             .and_then(|values| {
                 <[f32; 1]>::try_from(values).map_err(|values| {
-                    ReferenceTransformerError::GlobalScaleNotOneValue {
+                    ReferenceTransformerError::GlobalScaleTensorValueCountNotOne {
                         name: global_scale_name.clone(),
                         value_count: values.len(),
                     }
@@ -160,13 +160,13 @@ impl ReferenceTensorValues {
         }: &ProjectionLayout,
     ) -> Result<DenseMatrix, ReferenceTransformerError> {
         reference_dimension(*input_width).and_then(|column_count| match weights {
-            ProjectionWeights::Fp8E4m3PerOutputChannel(Fp8ProjectionWeights { module_name }) => {
-                Err(
-                    ReferenceTransformerError::Fp8ActivationQuantizationNotEmulated {
-                        module_name: module_name.clone(),
-                    },
-                )
-            }
+            ProjectionWeights::Fp8E4m3PerOutputChannel(Fp8E4m3ProjectionWeights {
+                module_name,
+            }) => Err(
+                ReferenceTransformerError::Fp8E4m3ActivationQuantizationUnsupported {
+                    module_name: module_name.clone(),
+                },
+            ),
             ProjectionWeights::Nvfp4(nvfp4_weights) => {
                 self.take_nvfp4_matrix(nvfp4_weights, column_count)
             }

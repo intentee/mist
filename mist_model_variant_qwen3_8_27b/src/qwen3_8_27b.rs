@@ -1,7 +1,7 @@
 use std::num::NonZeroUsize;
 
 use mist_chat_dialect_qwen::qwen_chat_dialect::QwenChatDialect;
-use mist_decoder_layout::nvfp4_global_scale_form::Nvfp4GlobalScaleForm;
+use mist_decoder_layout::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
 use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
@@ -39,7 +39,9 @@ impl Default for Qwen3_8_27b {
                 mlp: &Qwen3_5SwigluMlp {
                     intermediate_size: 17_408,
                     formats: Qwen3_5MlpProjectionFormats::ChangingAtLayer {
-                        first_format: ProjectionFormat::Nvfp4(Nvfp4GlobalScaleForm::Bf16Scalar),
+                        first_format: ProjectionFormat::Nvfp4(
+                            Nvfp4WeightGlobalScaleForm::Bf16Scalar,
+                        ),
                         first_layer_of_second_format: 56,
                         second_format: ProjectionFormat::Fp8E4m3PerOutputChannel,
                     },

@@ -1,4 +1,4 @@
-use crate::cuda_kv_cache_element_regions::CudaKvCacheElementRegions;
+use crate::cuda_kv_cache_scale_regions::CudaKvCacheScaleRegions;
 use crate::layer_key_or_value_slice_of_every_kv_page::LayerKeyOrValueSliceOfEveryKvPage;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -7,5 +7,5 @@ pub struct CudaKeyValueRegions<
 > {
     pub keys: TLayerKeyOrValueSliceOfEveryKvPage,
     pub values: TLayerKeyOrValueSliceOfEveryKvPage,
-    pub element: CudaKvCacheElementRegions,
+    pub scales: CudaKvCacheScaleRegions,
 }

@@ -2024,7 +2024,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "mist_chat_prompt_qwen3_5"
+name = "mist_chat_prompt_qwen"
 version = "0.1.0"
 dependencies = [
  "mist_chat_dialect_qwen",
@@ -2155,7 +2155,7 @@ dependencies = [
  "mist_backend_cuda",
  "mist_chat_output",
  "mist_chat_prompt",
- "mist_chat_prompt_qwen3_5",
+ "mist_chat_prompt_qwen",
  "mist_checkpoint_file_paths",
  "mist_cuda_kernels",
  "mist_cuda_memory_layout",
@@ -2414,7 +2414,7 @@ version = "0.1.0"
 dependencies = [
  "mist_chat_dialect_qwen",
  "mist_chat_prompt",
- "mist_chat_prompt_qwen3_5",
+ "mist_chat_prompt_qwen",
  "mist_decision",
  "mist_decision_rows",
  "mist_tokenizer",
@@ -2723,7 +2723,7 @@ dependencies = [
  "mist_backend_reference",
  "mist_chat_output",
  "mist_chat_prompt",
- "mist_chat_prompt_qwen3_5",
+ "mist_chat_prompt_qwen",
  "mist_error_chain_message",
  "mist_generation_gateway",
  "mist_incremental_text_decoder",
@@ -2751,7 +2751,7 @@ dependencies = [
  "mist_chat_dialect_qwen",
  "mist_chat_output",
  "mist_chat_prompt",
- "mist_chat_prompt_qwen3_5",
+ "mist_chat_prompt_qwen",
  "mist_engine_thread",
  "mist_engine_thread_tests",
  "mist_generation_gateway",
@@ -2972,7 +2972,7 @@ dependencies = [
  "mist",
  "mist_chat_dialect_qwen",
  "mist_chat_prompt",
- "mist_chat_prompt_qwen3_5",
+ "mist_chat_prompt_qwen",
  "mist_checkpoint_file_paths",
  "mist_cuda_model_server_tests",
  "mist_decision",

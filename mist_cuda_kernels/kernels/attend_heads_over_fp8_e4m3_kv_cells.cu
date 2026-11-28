@@ -8,10 +8,10 @@
 #include "kernel_arguments.cuh"
 #include "kv_cache_element.cuh"
 
-extern "C" __global__ void __launch_bounds__(mist::attend_heads_max_threads_per_block) attend_fp8_e4m3_kv_heads(
+extern "C" __global__ void __launch_bounds__(mist::attend_heads_max_threads_per_block) attend_heads_over_fp8_e4m3_kv_cells(
     const mist::Queries<const __nv_bfloat16> queries,
-    const mist::KeyCells<const __nv_fp8_storage_t> key_cells,
-    const mist::ValueCells<const __nv_fp8_storage_t> value_cells,
+    const mist::KeyCells<const __nv_fp8_e4m3> key_cells,
+    const mist::ValueCells<const __nv_fp8_e4m3> value_cells,
     const mist::KeyScale<const float> key_scale,
     const mist::ValueScale<const float> value_scale,
     const std::uint32_t* const page_table,

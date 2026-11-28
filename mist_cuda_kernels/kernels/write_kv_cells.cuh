@@ -43,8 +43,8 @@ __device__ inline void write_kv_cells_of(
     const std::uint64_t cell_element =
         cell_first_element + (static_cast<std::uint64_t>(blockIdx.y) * head_dimension) + threadIdx.x;
 
-    key_cells.elements[cell_element] = stored_key(cache, new_keys.elements[token_element]);
-    value_cells.elements[cell_element] = stored_value(cache, new_values.elements[token_element]);
+    key_cells.elements[cell_element] = encoded_key(cache, new_keys.elements[token_element]);
+    value_cells.elements[cell_element] = encoded_value(cache, new_values.elements[token_element]);
 }
 
 }

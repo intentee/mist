@@ -1,7 +1,7 @@
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
 
-use crate::constants::TOKEN_SCALE_FLOOR_DIVISOR;
+use crate::constants::LARGEST_DEQUANTIZED_MAGNITUDE_AT_MINIMUM_ALLOWED_SCALE;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fp8E4m3TokenRow {
@@ -15,7 +15,8 @@ impl Fp8E4m3TokenRow {
         let absmax = values
             .iter()
             .fold(0.0_f32, |absmax, value| absmax.max(value.abs()));
-        let scale = (absmax / F8E4m3Dtype::max_finite_magnitude()).max(Self::scale_floor());
+        let scale =
+            (absmax / F8E4m3Dtype::max_finite_magnitude()).max(Self::minimum_allowed_scale());
 
         Self {
             codes: values
@@ -37,8 +38,8 @@ impl Fp8E4m3TokenRow {
     }
 
     #[must_use]
-    pub fn scale_floor() -> f32 {
-        1.0 / (F8E4m3Dtype::max_finite_magnitude() * TOKEN_SCALE_FLOOR_DIVISOR)
+    pub fn minimum_allowed_scale() -> f32 {
+        LARGEST_DEQUANTIZED_MAGNITUDE_AT_MINIMUM_ALLOWED_SCALE / F8E4m3Dtype::max_finite_magnitude()
     }
 }
 
@@ -47,12 +48,12 @@ mod tests {
     use super::Fp8E4m3TokenRow;
 
     #[test]
-    fn row_of_zeros_takes_the_floor_scale() {
+    fn row_of_zeros_takes_the_minimum_allowed_scale() {
         assert_eq!(
             Fp8E4m3TokenRow::quantized(&[0.0, -0.0]),
             Fp8E4m3TokenRow {
                 codes: vec![0x00, 0x80],
-                scale: Fp8E4m3TokenRow::scale_floor(),
+                scale: Fp8E4m3TokenRow::minimum_allowed_scale(),
             }
         );
     }

@@ -10,7 +10,7 @@ use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
 use mist_decoder_layout::delta_rule_heads_layout::DeltaRuleHeadsLayout;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
-use mist_decoder_layout::fp8_projection_weights::Fp8ProjectionWeights;
+use mist_decoder_layout::fp8_e4m3_projection_weights::Fp8E4m3ProjectionWeights;
 use mist_decoder_layout::full_attention_layout::FullAttentionLayout;
 use mist_decoder_layout::gated_delta_net_layout::GatedDeltaNetLayout;
 use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
@@ -20,9 +20,9 @@ use mist_decoder_layout::lm_head_layout::LmHeadLayout;
 use mist_decoder_layout::low_rank_adaptation::LowRankAdaptation;
 use mist_decoder_layout::mixture_of_experts_layout::MixtureOfExpertsLayout;
 use mist_decoder_layout::mlp_layout::MlpLayout;
-use mist_decoder_layout::nvfp4_global_scale_form::Nvfp4GlobalScaleForm;
 use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
 use mist_decoder_layout::nvfp4_swiglu_expert::Nvfp4SwigluExpert;
+use mist_decoder_layout::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
@@ -61,7 +61,7 @@ use crate::cuda_delta_net_workspace_regions::CudaDeltaNetWorkspaceRegions;
 use crate::cuda_embedding_regions::CudaEmbeddingRegions;
 use crate::cuda_fp8_e4m3_input_regions::CudaFp8E4m3InputRegions;
 use crate::cuda_fp8_e4m3_projection_weights::CudaFp8E4m3ProjectionWeights;
-use crate::cuda_fp8_e4m3_rows::CudaFp8E4m3Rows;
+use crate::cuda_fp8_e4m3_weight_rows::CudaFp8E4m3WeightRows;
 use crate::cuda_full_attention_regions::CudaFullAttentionRegions;
 use crate::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use crate::cuda_hidden_state_readout_regions::CudaHiddenStateReadoutRegions;
@@ -69,7 +69,7 @@ use crate::cuda_hybrid_stack_regions::CudaHybridStackRegions;
 use crate::cuda_hybrid_token_mixer_regions::CudaHybridTokenMixerRegions;
 use crate::cuda_key_value_regions::CudaKeyValueRegions;
 use crate::cuda_kv_cache_element::CudaKvCacheElement;
-use crate::cuda_kv_cache_element_regions::CudaKvCacheElementRegions;
+use crate::cuda_kv_cache_scale_regions::CudaKvCacheScaleRegions;
 use crate::cuda_layer_regions::CudaLayerRegions;
 use crate::cuda_lm_head_weight::CudaLmHeadWeight;
 use crate::cuda_logit_readout::CudaLogitReadout;
@@ -85,7 +85,7 @@ use crate::cuda_mlp_separate_gate_and_up_weights::CudaMlpSeparateGateAndUpWeight
 use crate::cuda_mlp_weight_regions::CudaMlpWeightRegions;
 use crate::cuda_nvfp4_expert_weight_regions::CudaNvfp4ExpertWeightRegions;
 use crate::cuda_nvfp4_projection_weights::CudaNvfp4ProjectionWeights;
-use crate::cuda_nvfp4_rows::CudaNvfp4Rows;
+use crate::cuda_nvfp4_weight_rows::CudaNvfp4WeightRows;
 use crate::cuda_projection_adaptation::CudaProjectionAdaptation;
 use crate::cuda_projection_weights::CudaProjectionWeights;
 use crate::cuda_readout_instruction_regions::CudaReadoutInstructionRegions;
@@ -114,7 +114,7 @@ pub struct MemoryLayoutBuilder {
     tokens_per_kv_page: NonZeroU32,
     weight_uploads: Vec<WeightUpload>,
     widest_low_rank: u32,
-    widest_fp8_e4m3_input_width: u32,
+    widest_fp8_e4m3_input_column_count: u32,
     widest_intermediate_width: u32,
     widest_mixture_of_experts: MixtureOfExpertsWidths,
     bytes_per_kv_page: u64,
@@ -128,7 +128,7 @@ impl MemoryLayoutBuilder {
             tokens_per_kv_page,
             weight_uploads: Vec::new(),
             widest_low_rank: 0,
-            widest_fp8_e4m3_input_width: 0,
+            widest_fp8_e4m3_input_column_count: 0,
             widest_intermediate_width: 0,
             widest_mixture_of_experts: MixtureOfExpertsWidths {
                 routed_and_shared_expert_count: 0,
@@ -208,12 +208,12 @@ impl MemoryLayoutBuilder {
                                 query: builder.projection(&attention.query_projection),
                                 weights: builder.attention_weight_regions(attention, heads),
                                 cache: {
-                                    let element = builder
-                                        .kv_cache_element_regions(kv_cache_element, attention);
+                                    let scales =
+                                        builder.kv_cache_scale_regions(kv_cache_element, attention);
 
                                     builder.next_key_value_slices(
                                         key_or_value_slice_byte_count,
-                                        element,
+                                        scales,
                                     )
                                 },
                             }
@@ -441,12 +441,15 @@ impl MemoryLayoutBuilder {
             ),
             fp8_e4m3_inputs: CudaFp8E4m3InputRegions {
                 code_rows: self.fixed_cursor.region_of_elements(
-                    &[tokens, self.widest_fp8_e4m3_input_width],
+                    &[tokens, self.widest_fp8_e4m3_input_column_count],
                     size_of::<u8>(),
                     FIXED_REGION_ALIGNMENT,
                 ),
                 token_scales: self.fixed_cursor.region_of_elements(
-                    &[tokens, u32::from(self.widest_fp8_e4m3_input_width > 0)],
+                    &[
+                        tokens,
+                        u32::from(self.widest_fp8_e4m3_input_column_count > 0),
+                    ],
                     size_of::<f32>(),
                     FIXED_REGION_ALIGNMENT,
                 ),
@@ -826,17 +829,19 @@ impl MemoryLayoutBuilder {
 
     fn fp8_e4m3_projection_pieces<const PIECE_COUNT: usize>(
         &mut self,
-        fp8_weights: &Fp8ProjectionWeights,
+        fp8_e4m3_weights: &Fp8E4m3ProjectionWeights,
         input_width: NonZeroU32,
         piece_row_ranges: [Vec<RowRange>; PIECE_COUNT],
     ) -> CudaFp8E4m3ProjectionWeights<PIECE_COUNT> {
-        let weight_tensor_name = fp8_weights.weight_tensor_name();
-        let weight_scale_tensor_name = fp8_weights.weight_scale_tensor_name();
+        let weight_tensor_name = fp8_e4m3_weights.weight_tensor_name();
+        let weight_scale_tensor_name = fp8_e4m3_weights.weight_scale_tensor_name();
 
-        self.widest_fp8_e4m3_input_width = self.widest_fp8_e4m3_input_width.max(input_width.get());
+        self.widest_fp8_e4m3_input_column_count = self
+            .widest_fp8_e4m3_input_column_count
+            .max(input_width.get());
 
         CudaFp8E4m3ProjectionWeights {
-            pieces: piece_row_ranges.map(|row_ranges| CudaFp8E4m3Rows {
+            pieces: piece_row_ranges.map(|row_ranges| CudaFp8E4m3WeightRows {
                 code_rows: self.tensor_rows(
                     &weight_tensor_name,
                     input_width,
@@ -929,11 +934,10 @@ impl MemoryLayoutBuilder {
                                 .query_and_gate_weights(attention, attention_heads),
                             weights: builder.attention_weight_regions(attention, attention_heads),
                             cache: {
-                                let element =
-                                    builder.kv_cache_element_regions(kv_cache_element, attention);
+                                let scales =
+                                    builder.kv_cache_scale_regions(kv_cache_element, attention);
 
-                                builder
-                                    .next_key_value_slices(key_or_value_slice_byte_count, element)
+                                builder.next_key_value_slices(key_or_value_slice_byte_count, scales)
                             },
                         }
                     }
@@ -998,7 +1002,7 @@ impl MemoryLayoutBuilder {
                 key_value_head_count.get(),
                 head_dimension.get(),
             ],
-            kv_cache_element.byte_count(),
+            kv_cache_element.element_byte_count(),
         )
     }
 
@@ -1015,7 +1019,7 @@ impl MemoryLayoutBuilder {
         }
     }
 
-    fn kv_cache_element_regions(
+    fn kv_cache_scale_regions(
         &mut self,
         kv_cache_element: CudaKvCacheElement,
         FullAttentionLayout {
@@ -1023,10 +1027,10 @@ impl MemoryLayoutBuilder {
             kv_cache_scale_tensors,
             ..
         }: &FullAttentionLayout,
-    ) -> CudaKvCacheElementRegions {
+    ) -> CudaKvCacheScaleRegions {
         match kv_cache_scale_tensors {
             KvCacheScaleTensors::Absent => match kv_cache_element {
-                CudaKvCacheElement::Bf16 => CudaKvCacheElementRegions::Bf16,
+                CudaKvCacheElement::Bf16 => CudaKvCacheScaleRegions::UnscaledBf16,
                 CudaKvCacheElement::Fp8E4m3 => {
                     self.fixed_cursor.reject(
                         CudaMemoryLayoutError::Fp8E4m3KvCacheWithoutScaleTensors {
@@ -1037,7 +1041,7 @@ impl MemoryLayoutBuilder {
                         },
                     );
 
-                    CudaKvCacheElementRegions::Bf16
+                    CudaKvCacheScaleRegions::UnscaledBf16
                 }
             },
             KvCacheScaleTensors::Static {
@@ -1051,11 +1055,11 @@ impl MemoryLayoutBuilder {
                         },
                     );
 
-                    CudaKvCacheElementRegions::Bf16
+                    CudaKvCacheScaleRegions::UnscaledBf16
                 }
-                CudaKvCacheElement::Fp8E4m3 => CudaKvCacheElementRegions::Fp8E4m3 {
-                    key_scale: self.scalar_f32(key_scale_tensor_name),
-                    value_scale: self.scalar_f32(value_scale_tensor_name),
+                CudaKvCacheElement::Fp8E4m3 => CudaKvCacheScaleRegions::StaticallyScaledFp8E4m3 {
+                    key_scale: self.scalar_region_converted_to_f32(key_scale_tensor_name),
+                    value_scale: self.scalar_region_converted_to_f32(value_scale_tensor_name),
                 },
             },
         }
@@ -1259,7 +1263,7 @@ impl MemoryLayoutBuilder {
     fn next_key_value_slices(
         &mut self,
         slice_byte_count: usize,
-        element: CudaKvCacheElementRegions,
+        scales: CudaKvCacheScaleRegions,
     ) -> CudaKeyValueRegions<UnplacedLayerKeyOrValueSliceOfEveryKvPage> {
         let keys_offset_in_kv_page = self.bytes_per_kv_page;
         let unit_bytes = u64::try_from(slice_byte_count).ok();
@@ -1280,7 +1284,7 @@ impl MemoryLayoutBuilder {
                 slice_byte_count,
                 byte_offset_in_kv_page: values_offset_in_kv_page,
             },
-            element,
+            scales,
         }
     }
 
@@ -1442,7 +1446,7 @@ impl MemoryLayoutBuilder {
         let block_scale_tensor_name = nvfp4_weights.block_scale_tensor_name();
 
         CudaNvfp4ProjectionWeights {
-            pieces: piece_row_ranges.map(|row_ranges| CudaNvfp4Rows {
+            pieces: piece_row_ranges.map(|row_ranges| CudaNvfp4WeightRows {
                 packed_rows: self.tensor_rows(
                     &packed_tensor_name,
                     row_bytes.packed_byte_count,
@@ -1517,7 +1521,7 @@ impl MemoryLayoutBuilder {
 
                 Nvfp4ProjectionWeights {
                     module_name: projection_name,
-                    global_scale_form: Nvfp4GlobalScaleForm::F32OneElement,
+                    weight_global_scale_form: Nvfp4WeightGlobalScaleForm::F32OneElement,
                 }
             }
         }
@@ -1542,9 +1546,9 @@ impl MemoryLayoutBuilder {
         piece_row_ranges: [Vec<RowRange>; PIECE_COUNT],
     ) -> CudaProjectionWeights<PIECE_COUNT> {
         match weights {
-            ProjectionWeights::Fp8E4m3PerOutputChannel(fp8_weights) => {
+            ProjectionWeights::Fp8E4m3PerOutputChannel(fp8_e4m3_weights) => {
                 CudaProjectionWeights::Fp8E4m3(self.fp8_e4m3_projection_pieces(
-                    fp8_weights,
+                    fp8_e4m3_weights,
                     *input_width,
                     piece_row_ranges,
                 ))
@@ -1719,7 +1723,7 @@ impl MemoryLayoutBuilder {
         )
     }
 
-    fn scalar_f32(&mut self, tensor_name: &str) -> CudaDeviceRegion {
+    fn scalar_region_converted_to_f32(&mut self, tensor_name: &str) -> CudaDeviceRegion {
         self.tensor_rows(
             tensor_name,
             NonZeroU32::MIN,

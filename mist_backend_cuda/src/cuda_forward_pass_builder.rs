@@ -61,12 +61,12 @@ use mist_cuda_memory_layout::cuda_delta_net_weight_regions::CudaDeltaNetWeightRe
 use mist_cuda_memory_layout::cuda_embedding_regions::CudaEmbeddingRegions;
 use mist_cuda_memory_layout::cuda_fp8_e4m3_input_regions::CudaFp8E4m3InputRegions;
 use mist_cuda_memory_layout::cuda_fp8_e4m3_projection_weights::CudaFp8E4m3ProjectionWeights;
-use mist_cuda_memory_layout::cuda_fp8_e4m3_rows::CudaFp8E4m3Rows;
+use mist_cuda_memory_layout::cuda_fp8_e4m3_weight_rows::CudaFp8E4m3WeightRows;
 use mist_cuda_memory_layout::cuda_full_attention_regions::CudaFullAttentionRegions;
 use mist_cuda_memory_layout::cuda_hybrid_stack_regions::CudaHybridStackRegions;
 use mist_cuda_memory_layout::cuda_hybrid_token_mixer_regions::CudaHybridTokenMixerRegions;
 use mist_cuda_memory_layout::cuda_key_value_regions::CudaKeyValueRegions;
-use mist_cuda_memory_layout::cuda_kv_cache_element_regions::CudaKvCacheElementRegions;
+use mist_cuda_memory_layout::cuda_kv_cache_scale_regions::CudaKvCacheScaleRegions;
 use mist_cuda_memory_layout::cuda_layer_regions::CudaLayerRegions;
 use mist_cuda_memory_layout::cuda_low_rank_update::CudaLowRankUpdate;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
@@ -78,7 +78,7 @@ use mist_cuda_memory_layout::cuda_mlp_separate_gate_and_up_weights::CudaMlpSepar
 use mist_cuda_memory_layout::cuda_mlp_weight_regions::CudaMlpWeightRegions;
 use mist_cuda_memory_layout::cuda_nvfp4_expert_weight_regions::CudaNvfp4ExpertWeightRegions;
 use mist_cuda_memory_layout::cuda_nvfp4_projection_weights::CudaNvfp4ProjectionWeights;
-use mist_cuda_memory_layout::cuda_nvfp4_rows::CudaNvfp4Rows;
+use mist_cuda_memory_layout::cuda_nvfp4_weight_rows::CudaNvfp4WeightRows;
 use mist_cuda_memory_layout::cuda_projection_adaptation::CudaProjectionAdaptation;
 use mist_cuda_memory_layout::cuda_projection_weights::CudaProjectionWeights;
 use mist_cuda_memory_layout::cuda_recurrent_state_fragment_indices::CudaRecurrentStateFragmentIndices;
@@ -355,6 +355,32 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }
     }
 
+    fn fp8_e4m3_token_rows_quantized_from(
+        &self,
+        input_rows: &CudaDeviceRegion,
+        row_count: ForwardPassCountExpression,
+        column_count: NonZeroU32,
+    ) -> Result<Fp8E4m3TokenRows, CudaBackendError> {
+        let CudaFp8E4m3InputRegions {
+            code_rows,
+            token_scales,
+        } = self.memory.workspace.fp8_e4m3_inputs;
+        let quantized_rows = Fp8E4m3TokenRows {
+            code_rows,
+            token_scales,
+        };
+
+        self.push_launch(KernelLaunch::QuantizeFp8E4m3TokenRows(
+            QuantizeFp8E4m3TokenRows {
+                input_rows: *input_rows,
+                row_count,
+                column_count,
+                quantized_rows,
+            },
+        ))
+        .map(|()| quantized_rows)
+    }
+
     fn mix_full_attention(
         &self,
         CudaFullAttentionRegions {
@@ -369,13 +395,13 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         let workspace = &self.memory.workspace;
         let attention = &workspace.attention;
 
-        self.shared_projection_input(
+        self.projection_input_quantized_as_required(
             &workspace.normalized,
             ROUND_TOKENS,
             hidden_width,
-            query.quantizes_input_to_fp8_e4m3()
-                || weights.key.quantizes_input_to_fp8_e4m3()
-                || weights.value.quantizes_input_to_fp8_e4m3(),
+            query.requires_fp8_e4m3_input()
+                || weights.key.requires_fp8_e4m3_input()
+                || weights.value.requires_fp8_e4m3_input(),
         )
         .and_then(|input| {
             self.project(
@@ -444,13 +470,13 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 weights,
                 cache,
             } => self
-                .shared_projection_input(
+                .projection_input_quantized_as_required(
                     &workspace.normalized,
                     ROUND_TOKENS,
                     hidden_width,
-                    query_and_gate.quantizes_input_to_fp8_e4m3()
-                        || weights.key.quantizes_input_to_fp8_e4m3()
-                        || weights.value.quantizes_input_to_fp8_e4m3(),
+                    query_and_gate.requires_fp8_e4m3_input()
+                        || weights.key.requires_fp8_e4m3_input()
+                        || weights.value.requires_fp8_e4m3_input(),
                 )
                 .and_then(|input| {
                     self.project(
@@ -608,7 +634,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         match weights {
             CudaProjectionWeights::Bf16(CudaBf16ProjectionWeights { pieces, adaptation }) => self
                 .project_bf16(
-                    input.rows(),
+                    input.bf16_rows(),
                     pieces,
                     adaptation,
                     row_count,
@@ -618,16 +644,17 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             CudaProjectionWeights::Fp8E4m3(CudaFp8E4m3ProjectionWeights { pieces }) => {
                 match input {
                     ProjectionInput::Bf16Rows(rows) => {
-                        self.quantized_fp8_e4m3_rows(rows, row_count, input_column_count)
+                        self.fp8_e4m3_token_rows_quantized_from(rows, row_count, input_column_count)
                     }
-                    ProjectionInput::QuantizedToFp8E4m3 { quantized_rows, .. } => {
-                        Ok(quantized_rows)
-                    }
+                    ProjectionInput::Bf16RowsAndTheirFp8E4m3TokenRows {
+                        fp8_e4m3_token_rows,
+                        ..
+                    } => Ok(fp8_e4m3_token_rows),
                 }
-                .and_then(|quantized_rows| {
+                .and_then(|fp8_e4m3_token_rows| {
                     pieces.iter().zip(outputs).try_for_each(
                         |(
-                            &CudaFp8E4m3Rows {
+                            &CudaFp8E4m3WeightRows {
                                 code_rows,
                                 output_channel_scales,
                             },
@@ -637,7 +664,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                             },
                         )| {
                             self.push_launch(KernelLaunch::Fp8E4m3LinearRows(Fp8E4m3LinearRows {
-                                input_rows: quantized_rows,
+                                input_rows: fp8_e4m3_token_rows,
                                 weight: Fp8E4m3Weight {
                                     code_rows,
                                     output_channel_scales,
@@ -656,7 +683,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 global_scale,
             }) => pieces.iter().zip(outputs).try_for_each(
                 |(
-                    &CudaNvfp4Rows {
+                    &CudaNvfp4WeightRows {
                         packed_rows,
                         block_scale_rows,
                     },
@@ -666,7 +693,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     },
                 )| {
                     self.push_launch(KernelLaunch::Nvfp4LinearRows(Nvfp4LinearRows {
-                        input_rows: *input.rows(),
+                        input_rows: *input.bf16_rows(),
                         weight: Nvfp4Weight {
                             packed_rows,
                             block_scale_rows,
@@ -863,13 +890,13 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     beta,
                     decay,
                 } = separate_input_projections.as_ref();
-                self.shared_projection_input(
+                self.projection_input_quantized_as_required(
                     &workspace.normalized,
                     token_count,
                     hidden_width,
                     [query_key_value, output_gate, beta, decay]
                         .iter()
-                        .any(|weights| weights.quantizes_input_to_fp8_e4m3()),
+                        .any(|weights| weights.requires_fp8_e4m3_input()),
                 )
                 .and_then(|input| {
                     let project =
@@ -976,6 +1003,26 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 output_rows,
             }],
         )
+    }
+
+    fn projection_input_quantized_as_required<'region>(
+        &self,
+        input_rows: &'region CudaDeviceRegion,
+        row_count: ForwardPassCountExpression,
+        column_count: NonZeroU32,
+        requires_fp8_e4m3_rows: bool,
+    ) -> Result<ProjectionInput<'region>, CudaBackendError> {
+        if requires_fp8_e4m3_rows {
+            self.fp8_e4m3_token_rows_quantized_from(input_rows, row_count, column_count)
+                .map(
+                    |fp8_e4m3_token_rows| ProjectionInput::Bf16RowsAndTheirFp8E4m3TokenRows {
+                        bf16_rows: input_rows,
+                        fp8_e4m3_token_rows,
+                    },
+                )
+        } else {
+            Ok(ProjectionInput::Bf16Rows(input_rows))
+        }
     }
 
     fn push_decoder_stack(
@@ -1347,12 +1394,11 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     gate: gate_weight,
                     up: up_weight,
                 } = separate.as_ref();
-                self.shared_projection_input(
+                self.projection_input_quantized_as_required(
                     &workspace.normalized,
                     ROUND_TOKENS,
                     hidden_width,
-                    gate_weight.quantizes_input_to_fp8_e4m3()
-                        || up_weight.quantizes_input_to_fp8_e4m3(),
+                    gate_weight.requires_fp8_e4m3_input() || up_weight.requires_fp8_e4m3_input(),
                 )
                 .and_then(|input| {
                     let project =
@@ -1382,32 +1428,6 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         .and_then(|()| {
             self.project_layout(&swiglu_rows, down_weight, down, ROUND_TOKENS, output_rows)
         })
-    }
-
-    fn quantized_fp8_e4m3_rows(
-        &self,
-        input_rows: &CudaDeviceRegion,
-        row_count: ForwardPassCountExpression,
-        column_count: NonZeroU32,
-    ) -> Result<Fp8E4m3TokenRows, CudaBackendError> {
-        let CudaFp8E4m3InputRegions {
-            code_rows,
-            token_scales,
-        } = self.memory.workspace.fp8_e4m3_inputs;
-        let quantized_rows = Fp8E4m3TokenRows {
-            code_rows,
-            token_scales,
-        };
-
-        self.push_launch(KernelLaunch::QuantizeFp8E4m3TokenRows(
-            QuantizeFp8E4m3TokenRows {
-                input_rows: *input_rows,
-                row_count,
-                column_count,
-                quantized_rows,
-            },
-        ))
-        .map(|()| quantized_rows)
     }
 
     fn recurrent_state_fragments(
@@ -1546,24 +1566,6 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         })
     }
 
-    fn shared_projection_input<'region>(
-        &self,
-        input_rows: &'region CudaDeviceRegion,
-        row_count: ForwardPassCountExpression,
-        column_count: NonZeroU32,
-        quantizes_to_fp8_e4m3: bool,
-    ) -> Result<ProjectionInput<'region>, CudaBackendError> {
-        if quantizes_to_fp8_e4m3 {
-            self.quantized_fp8_e4m3_rows(input_rows, row_count, column_count)
-                .map(|quantized_rows| ProjectionInput::QuantizedToFp8E4m3 {
-                    rows: input_rows,
-                    quantized_rows,
-                })
-        } else {
-            Ok(ProjectionInput::Bf16Rows(input_rows))
-        }
-    }
-
     const fn slotted_sequences(&self) -> SlottedSequences<ForwardPassCountExpression> {
         let metadata = &self.memory.workspace.metadata;
 
@@ -1580,7 +1582,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         CudaKeyValueRegions {
             keys,
             values,
-            element,
+            scales,
         }: &CudaKeyValueRegions,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
@@ -1608,9 +1610,9 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             tokens_per_page: TOKENS_PER_KV_PAGE,
             key_value_head_count: *key_value_head_count,
             head_dimension: *head_dimension,
-            element: match *element {
-                CudaKvCacheElementRegions::Bf16 => KvCacheElement::Bf16,
-                CudaKvCacheElementRegions::Fp8E4m3 {
+            element: match *scales {
+                CudaKvCacheScaleRegions::UnscaledBf16 => KvCacheElement::Bf16,
+                CudaKvCacheScaleRegions::StaticallyScaledFp8E4m3 {
                     key_scale,
                     value_scale,
                 } => KvCacheElement::Fp8E4m3(StaticKvCacheScales {

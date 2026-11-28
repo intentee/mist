@@ -9,7 +9,7 @@ use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
 use mist_chat_prompt::reasoning_effort::ReasoningEffort;
 use mist_chat_prompt::reasoning_effort_request::ReasoningEffortRequest;
 use mist_chat_prompt::thinking_mode::ThinkingMode;
-use mist_chat_prompt_qwen3_5::qwen3_5_chat_prompt_renderer::Qwen3_5ChatPromptRenderer;
+use mist_chat_prompt_qwen::qwen_chat_prompt_renderer::QwenChatPromptRenderer;
 use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
 use mist_model_trials_macros::model_trial;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
@@ -26,7 +26,7 @@ fn assert_decoded_prompt(
     thinking_mode: ThinkingMode,
     expected_prompt: &str,
 ) {
-    let decoded_prompt = Qwen3_5ChatPromptRenderer { dialect }
+    let decoded_prompt = QwenChatPromptRenderer { dialect }
         .render_with_generation_prompt(messages, tool_declarations, thinking_mode)
         .map(|prompt| {
             prompt
@@ -234,7 +234,7 @@ fn tools_are_declared_before_the_system_message_content(
 }
 
 #[model_trial(models = [Qwen3_8_27b], fixture = Checkpoint)]
-fn qwen3_8_xhigh_reasoning_effort_opens_the_system_message(
+fn qwen3_8_xhigh_reasoning_effort_instruction_precedes_the_system_content_in_the_system_turn(
     ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
 ) {
     assert_decoded_prompt(

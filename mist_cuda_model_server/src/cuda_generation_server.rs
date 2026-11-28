@@ -6,7 +6,7 @@ use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_chat_output::chat_output_marker_token_ids::ChatOutputMarkerTokenIds;
 use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
-use mist_chat_prompt_qwen3_5::qwen3_5_chat_prompt_renderer::Qwen3_5ChatPromptRenderer;
+use mist_chat_prompt_qwen::qwen_chat_prompt_renderer::QwenChatPromptRenderer;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
@@ -98,7 +98,7 @@ impl CudaGenerationServer<'_> {
                                         generation_gateway,
                                         served_model_id: served_model_id.to_owned(),
                                         end_of_generation_token_ids,
-                                        chat_prompt_renderer: Qwen3_5ChatPromptRenderer {
+                                        chat_prompt_renderer: QwenChatPromptRenderer {
                                             dialect: chat_dialect,
                                         },
                                         model_tokenizer,

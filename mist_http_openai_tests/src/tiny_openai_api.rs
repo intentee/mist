@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use mist_backend_reference::reference_backend::ReferenceBackend;
-use mist_chat_prompt_qwen3_5::qwen3_5_chat_prompt_renderer::Qwen3_5ChatPromptRenderer;
+use mist_chat_prompt_qwen::qwen_chat_prompt_renderer::QwenChatPromptRenderer;
 use mist_generation_gateway::generation_gateway::GenerationGateway;
 use mist_http_openai::openai_api::OpenAiApi;
 use mist_token_byte_table_tests::tiny_end_of_generation_token_ids::tiny_end_of_generation_token_ids;
@@ -17,7 +17,7 @@ use crate::tiny_openai_api_router_error::TinyOpenAiApiRouterError;
 pub fn tiny_openai_api(
     generation_gateway: Arc<GenerationGateway<ReferenceBackend, LlguidanceTokenConstraintFactory>>,
 ) -> Result<
-    OpenAiApi<ReferenceBackend, LlguidanceTokenConstraintFactory, Qwen3_5ChatPromptRenderer>,
+    OpenAiApi<ReferenceBackend, LlguidanceTokenConstraintFactory, QwenChatPromptRenderer>,
     TinyOpenAiApiRouterError,
 > {
     fixture_openai_api(

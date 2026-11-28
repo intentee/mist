@@ -3,7 +3,7 @@ use std::num::TryFromIntError;
 use thiserror::Error;
 
 use mist_chat_prompt::chat_prompt_error::ChatPromptError;
-use mist_chat_prompt_qwen3_5::qwen3_5_chat_prompt_renderer_error::Qwen3_5ChatPromptRendererError;
+use mist_chat_prompt_qwen::qwen_chat_prompt_renderer_error::QwenChatPromptRendererError;
 use mist_decision::decision_error::DecisionError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
 
@@ -42,7 +42,7 @@ pub enum OpenJevError {
     #[error("the prompt of a question cannot be encoded")]
     PromptNotEncodable(#[source] ChatPromptError),
     #[error("the prompt of a question cannot be rendered")]
-    PromptNotRenderable(#[source] Qwen3_5ChatPromptRendererError),
+    PromptNotRenderable(#[source] QwenChatPromptRendererError),
     #[error("the question {question_index} is outside the decision request")]
     QuestionIndexOutsideRequest { question_index: usize },
     #[error("the scores of a question are invalid")]

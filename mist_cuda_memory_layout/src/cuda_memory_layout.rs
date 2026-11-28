@@ -135,7 +135,7 @@ impl CudaMemoryLayout<UnplacedLayerKeyOrValueSliceOfEveryKvPage, UnplacedKvPageP
             end_device_pointer,
         } = self;
         let mut cursor = ArenaCursor::starting_at(end_device_pointer);
-        let elements_per_kv_page = u64::try_from(attention.kv_cache_element.byte_count())
+        let elements_per_kv_page = u64::try_from(attention.kv_cache_element.element_byte_count())
             .ok()
             .and_then(|element_byte_count| bytes_per_kv_page.get().checked_div(element_byte_count))
             .and_then(NonZeroU64::new)

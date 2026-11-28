@@ -1,7 +1,7 @@
 use std::num::NonZeroUsize;
 
 use mist_chat_dialect_qwen::qwen_chat_dialect::QwenChatDialect;
-use mist_decoder_layout::nvfp4_global_scale_form::Nvfp4GlobalScaleForm;
+use mist_decoder_layout::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
 use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
@@ -39,9 +39,10 @@ impl Default for Qwen3_6_35bA3b {
                     experts_per_token: 8,
                     expert_intermediate_size: 512,
                     shared_expert_intermediate_size: 512,
-                    expert_nvfp4_global_scale_form: Nvfp4GlobalScaleForm::F32OneElement,
+                    expert_nvfp4_weight_global_scale_form:
+                        Nvfp4WeightGlobalScaleForm::F32OneElement,
                     shared_expert_format: ProjectionFormat::Nvfp4(
-                        Nvfp4GlobalScaleForm::F32OneElement,
+                        Nvfp4WeightGlobalScaleForm::F32OneElement,
                     ),
                 },
                 embedding_rows: 248_320,
@@ -73,7 +74,7 @@ impl Default for Qwen3_6_35bA3b {
                     projections: &Bf16Dtype,
                     projection_formats: Qwen3_5ProjectionFormats {
                         full_attention: ProjectionFormat::Nvfp4(
-                            Nvfp4GlobalScaleForm::F32OneElement,
+                            Nvfp4WeightGlobalScaleForm::F32OneElement,
                         ),
                         linear_attention: ProjectionFormat::Unquantized,
                         linear_attention_decay_and_beta: ProjectionFormat::Unquantized,

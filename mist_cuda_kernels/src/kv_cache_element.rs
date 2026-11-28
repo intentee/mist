@@ -13,12 +13,12 @@ pub enum KvCacheElement {
 impl KvCacheElement {
     pub(crate) const fn attention_kernel(self) -> CudaKernel {
         match self {
-            Self::Bf16 => CudaKernel::AttendHeads,
-            Self::Fp8E4m3(_) => CudaKernel::AttendFp8E4m3KvHeads,
+            Self::Bf16 => CudaKernel::AttendHeadsOverBf16KvCells,
+            Self::Fp8E4m3(_) => CudaKernel::AttendHeadsOverFp8E4m3KvCells,
         }
     }
 
-    pub(crate) const fn byte_count(self) -> usize {
+    pub(crate) const fn element_byte_count(self) -> usize {
         match self {
             Self::Bf16 => size_of::<u16>(),
             Self::Fp8E4m3(_) => size_of::<u8>(),
@@ -64,7 +64,7 @@ impl KvCacheElement {
 
     pub(crate) const fn write_kernel(self) -> CudaKernel {
         match self {
-            Self::Bf16 => CudaKernel::WriteKvCells,
+            Self::Bf16 => CudaKernel::WriteBf16KvCells,
             Self::Fp8E4m3(_) => CudaKernel::WriteFp8E4m3KvCells,
         }
     }

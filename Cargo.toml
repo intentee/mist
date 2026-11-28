@@ -12,7 +12,7 @@ members = [
   "mist_chat_output",
   "mist_chat_dialect_qwen",
   "mist_chat_prompt",
-  "mist_chat_prompt_qwen3_5",
+  "mist_chat_prompt_qwen",
   "mist_checkpoint_file_paths",
   "mist_cuda_build",
   "mist_cuda_device_region",
@@ -161,7 +161,7 @@ mist_backend_reference = { path = "mist_backend_reference" }
 mist_chat_output = { path = "mist_chat_output" }
 mist_chat_dialect_qwen = { path = "mist_chat_dialect_qwen" }
 mist_chat_prompt = { path = "mist_chat_prompt" }
-mist_chat_prompt_qwen3_5 = { path = "mist_chat_prompt_qwen3_5" }
+mist_chat_prompt_qwen = { path = "mist_chat_prompt_qwen" }
 mist_checkpoint_file_paths = { path = "mist_checkpoint_file_paths" }
 mist_cuda_build = { path = "mist_cuda_build" }
 mist_cuda_device_region = { path = "mist_cuda_device_region" }

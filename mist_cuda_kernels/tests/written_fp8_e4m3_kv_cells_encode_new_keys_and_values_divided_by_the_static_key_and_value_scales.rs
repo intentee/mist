@@ -9,7 +9,8 @@ use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
 use mist_cuda_kernels::write_kv_cells::WriteKvCells;
 
 #[test]
-fn written_fp8_e4m3_kv_cells_hold_the_scaled_codes_of_the_new_tokens() {
+fn written_fp8_e4m3_kv_cells_encode_new_keys_and_values_divided_by_the_static_key_and_value_scales()
+{
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let device = kernels.device();
     let bf16_bytes = |values: [f32; 8]| -> Vec<u8> {

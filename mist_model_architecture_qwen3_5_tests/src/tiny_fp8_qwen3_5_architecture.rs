@@ -1,4 +1,4 @@
-use mist_decoder_layout::nvfp4_global_scale_form::Nvfp4GlobalScaleForm;
+use mist_decoder_layout::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
 use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
@@ -20,7 +20,7 @@ pub fn tiny_fp8_qwen3_5_architecture() -> Qwen3_5Architecture {
         mlp: &Qwen3_5SwigluMlp {
             intermediate_size: 64,
             formats: Qwen3_5MlpProjectionFormats::ChangingAtLayer {
-                first_format: ProjectionFormat::Nvfp4(Nvfp4GlobalScaleForm::Bf16Scalar),
+                first_format: ProjectionFormat::Nvfp4(Nvfp4WeightGlobalScaleForm::Bf16Scalar),
                 first_layer_of_second_format: 2,
                 second_format: ProjectionFormat::Fp8E4m3PerOutputChannel,
             },

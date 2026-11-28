@@ -1,7 +1,7 @@
 use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
 use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
 use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
-use mist_decoder_layout::nvfp4_global_scale_form::Nvfp4GlobalScaleForm;
+use mist_decoder_layout::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
 use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_model_architecture::model_architecture::ModelArchitecture;
@@ -17,7 +17,7 @@ fn mixture_of_experts_lists_the_projections_of_its_shared_expert() {
             experts_per_token: 2,
             expert_intermediate_size: 128,
             shared_expert_intermediate_size: 128,
-            expert_nvfp4_global_scale_form: Nvfp4GlobalScaleForm::F32OneElement,
+            expert_nvfp4_weight_global_scale_form: Nvfp4WeightGlobalScaleForm::F32OneElement,
             shared_expert_format: ProjectionFormat::Unquantized,
         },
         ..tiny_qwen3_5_moe_architecture()

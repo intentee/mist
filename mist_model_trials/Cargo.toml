@@ -32,7 +32,7 @@ inventory = { workspace = true }
 mist = { workspace = true }
 mist_chat_dialect_qwen = { workspace = true }
 mist_chat_prompt = { workspace = true }
-mist_chat_prompt_qwen3_5 = { workspace = true }
+mist_chat_prompt_qwen = { workspace = true }
 mist_checkpoint_file_paths = { workspace = true }
 mist_cuda_model_server_tests = { workspace = true, optional = true }
 mist_decision = { workspace = true }

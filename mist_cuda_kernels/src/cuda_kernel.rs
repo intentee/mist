@@ -9,8 +9,8 @@ macro_rules! kernel_cubin {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CudaKernel {
     AddRmsNormRows,
-    AttendFp8E4m3KvHeads,
-    AttendHeads,
+    AttendHeadsOverBf16KvCells,
+    AttendHeadsOverFp8E4m3KvCells,
     CombineExpertOutputs,
     ConvolveChannelsAndDeriveTokenGates,
     F32AffineRowTiles,
@@ -45,8 +45,8 @@ pub enum CudaKernel {
     SplitOutputLinearRows,
     SigmoidGateElements,
     SwigluRows,
+    WriteBf16KvCells,
     WriteFp8E4m3KvCells,
-    WriteKvCells,
 }
 
 impl CudaKernel {
@@ -54,8 +54,8 @@ impl CudaKernel {
     pub const fn all() -> [Self; 39] {
         [
             Self::AddRmsNormRows,
-            Self::AttendFp8E4m3KvHeads,
-            Self::AttendHeads,
+            Self::AttendHeadsOverBf16KvCells,
+            Self::AttendHeadsOverFp8E4m3KvCells,
             Self::CombineExpertOutputs,
             Self::ConvolveChannelsAndDeriveTokenGates,
             Self::F32AffineRowTiles,
@@ -90,8 +90,8 @@ impl CudaKernel {
             Self::SplitOutputLinearRows,
             Self::SigmoidGateElements,
             Self::SwigluRows,
+            Self::WriteBf16KvCells,
             Self::WriteFp8E4m3KvCells,
-            Self::WriteKvCells,
         ]
     }
 
@@ -111,8 +111,10 @@ impl CudaKernel {
             Self::Nvfp4ExpertLinearRows => kernel_cubin!("nvfp4_expert_linear_rows"),
             Self::GroupExpertAssignments => kernel_cubin!("group_expert_assignments"),
             Self::CombineExpertOutputs => kernel_cubin!("combine_expert_outputs"),
-            Self::AttendFp8E4m3KvHeads => kernel_cubin!("attend_fp8_e4m3_kv_heads"),
-            Self::AttendHeads => kernel_cubin!("attend_heads"),
+            Self::AttendHeadsOverBf16KvCells => kernel_cubin!("attend_heads_over_bf16_kv_cells"),
+            Self::AttendHeadsOverFp8E4m3KvCells => {
+                kernel_cubin!("attend_heads_over_fp8_e4m3_kv_cells")
+            }
             Self::ConvolveChannelsAndDeriveTokenGates => {
                 kernel_cubin!("convolve_channels_and_derive_token_gates")
             }
@@ -144,8 +146,8 @@ impl CudaKernel {
             Self::RotateHeads => kernel_cubin!("rotate_heads"),
             Self::SigmoidGateElements => kernel_cubin!("sigmoid_gate_elements"),
             Self::SwigluRows => kernel_cubin!("swiglu_rows"),
+            Self::WriteBf16KvCells => kernel_cubin!("write_bf16_kv_cells"),
             Self::WriteFp8E4m3KvCells => kernel_cubin!("write_fp8_e4m3_kv_cells"),
-            Self::WriteKvCells => kernel_cubin!("write_kv_cells"),
         }
     }
 
@@ -160,8 +162,8 @@ impl CudaKernel {
             Self::Nvfp4ExpertLinearRows => c"nvfp4_expert_linear_rows",
             Self::GroupExpertAssignments => c"group_expert_assignments",
             Self::CombineExpertOutputs => c"combine_expert_outputs",
-            Self::AttendFp8E4m3KvHeads => c"attend_fp8_e4m3_kv_heads",
-            Self::AttendHeads => c"attend_heads",
+            Self::AttendHeadsOverBf16KvCells => c"attend_heads_over_bf16_kv_cells",
+            Self::AttendHeadsOverFp8E4m3KvCells => c"attend_heads_over_fp8_e4m3_kv_cells",
             Self::ConvolveChannelsAndDeriveTokenGates => {
                 c"convolve_channels_and_derive_token_gates"
             }
@@ -191,8 +193,8 @@ impl CudaKernel {
             Self::RotateHeads => c"rotate_heads",
             Self::SigmoidGateElements => c"sigmoid_gate_elements",
             Self::SwigluRows => c"swiglu_rows",
+            Self::WriteBf16KvCells => c"write_bf16_kv_cells",
             Self::WriteFp8E4m3KvCells => c"write_fp8_e4m3_kv_cells",
-            Self::WriteKvCells => c"write_kv_cells",
         }
     }
 
@@ -200,8 +202,8 @@ impl CudaKernel {
     pub const fn ordinal(self) -> usize {
         match self {
             Self::AddRmsNormRows => 0,
-            Self::AttendFp8E4m3KvHeads => 1,
-            Self::AttendHeads => 2,
+            Self::AttendHeadsOverBf16KvCells => 1,
+            Self::AttendHeadsOverFp8E4m3KvCells => 2,
             Self::CombineExpertOutputs => 3,
             Self::ConvolveChannelsAndDeriveTokenGates => 4,
             Self::F32AffineRowTiles => 5,
@@ -236,8 +238,8 @@ impl CudaKernel {
             Self::SplitOutputLinearRows => 34,
             Self::SigmoidGateElements => 35,
             Self::SwigluRows => 36,
-            Self::WriteFp8E4m3KvCells => 37,
-            Self::WriteKvCells => 38,
+            Self::WriteBf16KvCells => 37,
+            Self::WriteFp8E4m3KvCells => 38,
         }
     }
 }

@@ -1,5 +1,5 @@
 [package]
-name = "mist_chat_prompt_qwen3_5"
+name = "mist_chat_prompt_qwen"
 edition.workspace = true
 repository.workspace = true
 rust-version.workspace = true

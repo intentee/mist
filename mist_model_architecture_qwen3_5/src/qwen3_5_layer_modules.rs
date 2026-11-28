@@ -1,6 +1,6 @@
-use mist_decoder_layout::fp8_projection_weights::Fp8ProjectionWeights;
-use mist_decoder_layout::nvfp4_global_scale_form::Nvfp4GlobalScaleForm;
+use mist_decoder_layout::fp8_e4m3_projection_weights::Fp8E4m3ProjectionWeights;
 use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
+use mist_decoder_layout::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_decoder_layout::projection_weights::ProjectionWeights;
@@ -32,12 +32,12 @@ impl Qwen3_5LayerModules<'_> {
     ) -> Option<Qwen3_5SchemaEntries> {
         match format {
             ProjectionFormat::Fp8E4m3PerOutputChannel => Some(Qwen3_5SchemaEntries::consumed(
-                self.fp8_weights(module_path_in_layer)
+                self.fp8_e4m3_weights(module_path_in_layer)
                     .consumed_schema_entries(output_width, input_width)
                     .into(),
             )),
-            ProjectionFormat::Nvfp4(global_scale_form) => {
-                let weights = self.nvfp4_weights(module_path_in_layer, global_scale_form);
+            ProjectionFormat::Nvfp4(weight_global_scale_form) => {
+                let weights = self.nvfp4_weights(module_path_in_layer, weight_global_scale_form);
 
                 weights
                     .checked_consumed_schema_entries(output_width, input_width)
@@ -70,10 +70,12 @@ impl Qwen3_5LayerModules<'_> {
     ) -> ProjectionWeights {
         match format {
             ProjectionFormat::Fp8E4m3PerOutputChannel => {
-                ProjectionWeights::Fp8E4m3PerOutputChannel(self.fp8_weights(module_path_in_layer))
+                ProjectionWeights::Fp8E4m3PerOutputChannel(
+                    self.fp8_e4m3_weights(module_path_in_layer),
+                )
             }
-            ProjectionFormat::Nvfp4(global_scale_form) => ProjectionWeights::Nvfp4(
-                self.nvfp4_weights(module_path_in_layer, global_scale_form),
+            ProjectionFormat::Nvfp4(weight_global_scale_form) => ProjectionWeights::Nvfp4(
+                self.nvfp4_weights(module_path_in_layer, weight_global_scale_form),
             ),
             ProjectionFormat::Unquantized => {
                 ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
@@ -92,8 +94,8 @@ impl Qwen3_5LayerModules<'_> {
         )
     }
 
-    fn fp8_weights(&self, module_path_in_layer: &str) -> Fp8ProjectionWeights {
-        Fp8ProjectionWeights {
+    fn fp8_e4m3_weights(&self, module_path_in_layer: &str) -> Fp8E4m3ProjectionWeights {
+        Fp8E4m3ProjectionWeights {
             module_name: self.module_name(module_path_in_layer),
         }
     }
@@ -101,11 +103,11 @@ impl Qwen3_5LayerModules<'_> {
     fn nvfp4_weights(
         &self,
         module_path_in_layer: &str,
-        global_scale_form: Nvfp4GlobalScaleForm,
+        weight_global_scale_form: Nvfp4WeightGlobalScaleForm,
     ) -> Nvfp4ProjectionWeights {
         Nvfp4ProjectionWeights {
             module_name: self.module_name(module_path_in_layer),
-            global_scale_form,
+            weight_global_scale_form,
         }
     }
 }

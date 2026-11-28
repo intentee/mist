@@ -31,8 +31,8 @@ const MAX_EXPERTS_PER_TOKEN: u32 = 32;
 
 const KERNEL_NAMES: [&str; 39] = [
     "add_rms_norm_rows",
-    "attend_fp8_e4m3_kv_heads",
-    "attend_heads",
+    "attend_heads_over_bf16_kv_cells",
+    "attend_heads_over_fp8_e4m3_kv_cells",
     "combine_expert_outputs",
     "convolve_channels_and_derive_token_gates",
     "f32_affine_row_tiles",
@@ -67,8 +67,8 @@ const KERNEL_NAMES: [&str; 39] = [
     "split_output_linear_rows",
     "sigmoid_gate_elements",
     "swiglu_rows",
+    "write_bf16_kv_cells",
     "write_fp8_e4m3_kv_cells",
-    "write_kv_cells",
 ];
 
 pub struct KernelCubins {
@@ -186,12 +186,12 @@ impl KernelCubins {
     fn kernel_macro_definitions() -> Vec<MacroDefinition> {
         vec![
             MacroDefinition {
-                name: "MIST_FP8_E4M3_MAX_FINITE_MAGNITUDE_BITS".to_owned(),
+                name: "MIST_FP8_E4M3_MAX_FINITE_MAGNITUDE_F32_BITS".to_owned(),
                 value: i64::from(F8E4m3Dtype::max_finite_magnitude().to_bits()),
             },
             MacroDefinition {
-                name: "MIST_FP8_E4M3_TOKEN_SCALE_FLOOR_BITS".to_owned(),
-                value: i64::from(Fp8E4m3TokenRow::scale_floor().to_bits()),
+                name: "MIST_FP8_E4M3_MINIMUM_ALLOWED_TOKEN_SCALE_F32_BITS".to_owned(),
+                value: i64::from(Fp8E4m3TokenRow::minimum_allowed_scale().to_bits()),
             },
             MacroDefinition {
                 name: "MIST_DELTA_RULE_COLUMN_PART_ROWS".to_owned(),

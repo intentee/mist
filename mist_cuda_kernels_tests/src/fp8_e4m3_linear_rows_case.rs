@@ -14,7 +14,7 @@ use mist_reference_transformer::dense_matrix::DenseMatrix;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::device_fp8_e4m3_token_rows::DeviceFp8E4m3TokenRows;
-use crate::fp8_e4m3_quantized_rows::Fp8E4m3QuantizedRows;
+use crate::host_fp8_e4m3_token_rows::HostFp8E4m3TokenRows;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
 
 #[derive(Clone, Debug)]
@@ -72,8 +72,39 @@ impl Fp8E4m3LinearRowsCase {
 
     /// # Errors
     ///
+    /// Returns the [`CudaKernelsTestsError`] of device memory that cannot be allocated, written or read, of sizes that overflow, or of a kernel that does not run.
+    pub fn downloaded_kernel_quantized_rows(
+        &self,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+        kernels: &CudaKernels,
+    ) -> Result<HostFp8E4m3TokenRows, CudaKernelsTestsError> {
+        self.device_rows_quantized_by_kernel(case_device_memory, kernels)
+            .and_then(
+                |DeviceFp8E4m3TokenRows {
+                     code_rows,
+                     token_scales,
+                 }| {
+                    case_device_memory.downloaded_bytes(&code_rows).and_then(
+                        |downloaded_code_rows| {
+                            case_device_memory
+                                .downloaded_u32s(&token_scales)
+                                .map(|scale_bits| HostFp8E4m3TokenRows {
+                                    code_rows: downloaded_code_rows,
+                                    token_scales: scale_bits
+                                        .into_iter()
+                                        .map(f32::from_bits)
+                                        .collect(),
+                                })
+                        },
+                    )
+                },
+            )
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`CudaKernelsTestsError`] of inputs that do not round trip through BF16 or of an input width that does not fit `usize`.
-    pub fn host_quantized_rows(&self) -> Result<Fp8E4m3QuantizedRows, CudaKernelsTestsError> {
+    pub fn emulated_quantized_rows(&self) -> Result<HostFp8E4m3TokenRows, CudaKernelsTestsError> {
         self.bf16_input_rows().and_then(|input_rows| {
             self.input_width().map(|input_column_count| {
                 let rows = input_rows
@@ -81,8 +112,8 @@ impl Fp8E4m3LinearRowsCase {
                     .map(Fp8E4m3TokenRow::quantized)
                     .collect::<Vec<Fp8E4m3TokenRow>>();
 
-                Fp8E4m3QuantizedRows {
-                    codes: rows
+                HostFp8E4m3TokenRows {
+                    code_rows: rows
                         .iter()
                         .flat_map(|Fp8E4m3TokenRow { codes, .. }| codes.clone())
                         .collect(),
@@ -103,7 +134,7 @@ impl Fp8E4m3LinearRowsCase {
         case_device_memory: KernelCaseDeviceMemory<'_>,
         kernels: &CudaKernels,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
-        let quantized = self.quantized_on_device(case_device_memory, kernels)?;
+        let quantized = self.device_rows_quantized_by_kernel(case_device_memory, kernels)?;
         let weight_code_rows = case_device_memory.uploaded(&self.weight_codes)?;
         let output_channel_scales =
             case_device_memory.uploaded(&F32Dtype.encode_from_f32(&self.output_channel_scales))?;
@@ -128,37 +159,6 @@ impl Fp8E4m3LinearRowsCase {
             .map_err(CudaKernelsTestsError::KernelNotRun)?;
 
         case_device_memory.downloaded(&output_rows, &Bf16Dtype)
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsTestsError`] of device memory that cannot be allocated, written or read, of sizes that overflow, or of a kernel that does not run.
-    pub fn kernel_quantized_rows(
-        &self,
-        case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
-    ) -> Result<Fp8E4m3QuantizedRows, CudaKernelsTestsError> {
-        self.quantized_on_device(case_device_memory, kernels)
-            .and_then(
-                |DeviceFp8E4m3TokenRows {
-                     code_rows,
-                     token_scales,
-                 }| {
-                    case_device_memory
-                        .downloaded_bytes(&code_rows)
-                        .and_then(|codes| {
-                            case_device_memory
-                                .downloaded_u32s(&token_scales)
-                                .map(|scale_bits| Fp8E4m3QuantizedRows {
-                                    codes,
-                                    token_scales: scale_bits
-                                        .into_iter()
-                                        .map(f32::from_bits)
-                                        .collect(),
-                                })
-                        })
-                },
-            )
     }
 
     /// # Errors
@@ -192,14 +192,14 @@ impl Fp8E4m3LinearRowsCase {
     }
 
     fn dequantized_operands(&self) -> Result<[Vec<f64>; 2], CudaKernelsTestsError> {
-        let Fp8E4m3QuantizedRows {
-            codes,
+        let HostFp8E4m3TokenRows {
+            code_rows,
             token_scales,
-        } = self.host_quantized_rows()?;
+        } = self.emulated_quantized_rows()?;
         let input_column_count = self.input_width()?;
 
         F8E4m3Dtype
-            .decode_to_f64(&codes)
+            .decode_to_f64(&code_rows)
             .zip(F8E4m3Dtype.decode_to_f64(&self.weight_codes))
             .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotDtypeMultiple)
             .map(|(input_values, weight_values)| {
@@ -219,6 +219,39 @@ impl Fp8E4m3LinearRowsCase {
                         })
                         .collect(),
                 ]
+            })
+    }
+
+    fn device_rows_quantized_by_kernel(
+        &self,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+        kernels: &CudaKernels,
+    ) -> Result<DeviceFp8E4m3TokenRows, CudaKernelsTestsError> {
+        let input_rows =
+            case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.input_rows))?;
+        let code_rows = case_device_memory
+            .allocated(self.element_byte_count(self.input_column_count, size_of::<u8>())?)?;
+        let token_scales = case_device_memory.allocated(
+            usize::try_from(self.row_count.get())
+                .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?
+                .checked_mul(size_of::<f32>())
+                .ok_or(CudaKernelsTestsError::OutputByteCountOverflow)?,
+        )?;
+
+        kernels
+            .quantize_fp8_e4m3_token_rows(QuantizeFp8E4m3TokenRows {
+                input_rows: *input_rows,
+                row_count: self.row_count,
+                column_count: self.input_column_count,
+                quantized_rows: Fp8E4m3TokenRows {
+                    code_rows: *code_rows,
+                    token_scales: *token_scales,
+                },
+            })
+            .map_err(CudaKernelsTestsError::KernelNotRun)
+            .map(|()| DeviceFp8E4m3TokenRows {
+                code_rows,
+                token_scales,
             })
     }
 
@@ -258,38 +291,5 @@ impl Fp8E4m3LinearRowsCase {
                 .flat_map(|row| matrix.multiply_vector(row))
                 .collect()
         })
-    }
-
-    fn quantized_on_device(
-        &self,
-        case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
-    ) -> Result<DeviceFp8E4m3TokenRows, CudaKernelsTestsError> {
-        let input_rows =
-            case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.input_rows))?;
-        let code_rows = case_device_memory
-            .allocated(self.element_byte_count(self.input_column_count, size_of::<u8>())?)?;
-        let token_scales = case_device_memory.allocated(
-            usize::try_from(self.row_count.get())
-                .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?
-                .checked_mul(size_of::<f32>())
-                .ok_or(CudaKernelsTestsError::OutputByteCountOverflow)?,
-        )?;
-
-        kernels
-            .quantize_fp8_e4m3_token_rows(QuantizeFp8E4m3TokenRows {
-                input_rows: *input_rows,
-                row_count: self.row_count,
-                column_count: self.input_column_count,
-                quantized_rows: Fp8E4m3TokenRows {
-                    code_rows: *code_rows,
-                    token_scales: *token_scales,
-                },
-            })
-            .map_err(CudaKernelsTestsError::KernelNotRun)
-            .map(|()| DeviceFp8E4m3TokenRows {
-                code_rows,
-                token_scales,
-            })
     }
 }

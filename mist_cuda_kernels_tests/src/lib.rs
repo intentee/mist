@@ -34,13 +34,13 @@ pub mod fp8_e4m3_kv_scale_values;
 #[cfg(feature = "cuda")]
 pub mod fp8_e4m3_linear_rows_case;
 #[cfg(feature = "cuda")]
-pub mod fp8_e4m3_quantized_rows;
-#[cfg(feature = "cuda")]
 pub mod gated_delta_rule_case;
 #[cfg(feature = "cuda")]
 pub mod grouped_expert_assignments;
 #[cfg(feature = "cuda")]
 pub mod highest_vocabulary_logit_case;
+#[cfg(feature = "cuda")]
+pub mod host_fp8_e4m3_token_rows;
 #[cfg(feature = "cuda")]
 pub mod kernel_case_device_memory;
 #[cfg(feature = "cuda")]
