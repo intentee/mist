@@ -9,7 +9,7 @@ use mist_cuda_kernels_tests::expert_assignments_case::ExpertAssignmentsCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 
 #[test]
-fn nvfp4_expert_global_scales_shared_across_partial_tiles_are_rejected() {
+fn nvfp4_expert_tiles_straddling_two_global_scales_are_rejected() {
     let case = ExpertAssignmentsCase::cycling(
         NonZeroU32::new(4).unwrap(),
         ExpertRouting {
@@ -31,7 +31,7 @@ fn nvfp4_expert_global_scales_shared_across_partial_tiles_are_rejected() {
         ),
         Err(CudaKernelsTestsError::KernelNotRun(
             CudaKernelsError::Nvfp4ExpertGlobalScaleColumnsNotWholeTiles {
-                columns_per_global_scale: 80,
+                output_columns_per_global_scale: 80,
                 output_column_count: 160,
                 tile_column_count: 32,
             }

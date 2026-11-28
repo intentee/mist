@@ -51,10 +51,6 @@ struct ColumnCount {
     std::uint32_t value;
 };
 
-struct ColumnsPerGlobalScale {
-    std::uint32_t value;
-};
-
 struct ConvolutionKernelSize {
     std::uint32_t value;
 };
@@ -134,13 +130,13 @@ struct FirstValueColumn {
     std::uint32_t value;
 };
 
-struct GateRowColumnCount {
-    std::uint32_t value;
-};
-
 template <typename Element>
 struct GateRows {
     Element* elements;
+};
+
+struct GateTokenRowColumnCount {
+    std::uint32_t value;
 };
 
 template <typename Element>
@@ -206,6 +202,10 @@ struct NormalizedRows {
 };
 
 struct OutputColumnCount {
+    std::uint32_t value;
+};
+
+struct OutputColumnsPerGlobalScale {
     std::uint32_t value;
 };
 
@@ -318,13 +318,13 @@ struct TokensPerPage {
     std::uint32_t value;
 };
 
-struct UpRowColumnCount {
-    std::uint32_t value;
-};
-
 template <typename Element>
 struct UpRows {
     Element* elements;
+};
+
+struct UpTokenRowColumnCount {
+    std::uint32_t value;
 };
 
 template <typename Element>

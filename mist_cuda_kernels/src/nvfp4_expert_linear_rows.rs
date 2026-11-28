@@ -63,7 +63,7 @@ impl Nvfp4ExpertLinearRows {
                     packed_rows,
                     block_scale_rows,
                     global_scales,
-                    columns_per_global_scale,
+                    output_columns_per_global_scale,
                 },
             routing,
             expert_tiles,
@@ -118,7 +118,7 @@ impl Nvfp4ExpertLinearRows {
                             required_byte_count: checked_region_byte_count(
                                 &[
                                     routing.expert_count.get(),
-                                    output_column_count.get() / columns_per_global_scale,
+                                    output_column_count.get() / output_columns_per_global_scale,
                                 ],
                                 size_of::<f32>(),
                             ),
@@ -151,28 +151,28 @@ impl Nvfp4ExpertLinearRows {
         let &Self {
             weights:
                 Nvfp4ExpertWeights {
-                    columns_per_global_scale,
+                    output_columns_per_global_scale,
                     ..
                 },
             output_column_count,
             ..
         } = self;
         let [
-            columns_per_global_scale,
+            output_columns_per_global_scale,
             output_column_count,
             tile_column_count,
         ] = [
-            columns_per_global_scale.get(),
+            output_columns_per_global_scale.get(),
             output_column_count.get(),
             PROJECTION_TILE.columns(),
         ];
 
-        (output_column_count.is_multiple_of(columns_per_global_scale)
-            && columns_per_global_scale.is_multiple_of(tile_column_count))
+        (output_column_count.is_multiple_of(output_columns_per_global_scale)
+            && output_columns_per_global_scale.is_multiple_of(tile_column_count))
         .then_some(())
         .ok_or(
             CudaKernelsError::Nvfp4ExpertGlobalScaleColumnsNotWholeTiles {
-                columns_per_global_scale,
+                output_columns_per_global_scale,
                 output_column_count,
                 tile_column_count,
             },

@@ -56,7 +56,7 @@ impl ExpertAssignmentsCase {
         kernels: &CudaKernels,
         input_column_count: NonZeroU32,
         output_column_count: NonZeroU32,
-        columns_per_global_scale: NonZeroU32,
+        output_columns_per_global_scale: NonZeroU32,
     ) -> Result<[Vec<f64>; 2], CudaKernelsTestsError> {
         let assignment_count = NonZeroU32::new(
             u32::try_from(self.token_experts.len())
@@ -72,11 +72,11 @@ impl ExpertAssignmentsCase {
         let grouped_inputs: Vec<f32> = (0..self.token_experts.len().saturating_mul(input_columns))
             .map(|_| generator.next_uniform_f32_between_minus_one_and_one())
             .collect();
-        let global_scale_columns = usize::try_from(columns_per_global_scale.get())
+        let global_scale_columns = usize::try_from(output_columns_per_global_scale.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
         let experts: Vec<Vec<Nvfp4Rows>> = (0..self.routing.expert_count.get())
             .map(|expert| {
-                (0..output_column_count.get() / columns_per_global_scale)
+                (0..output_column_count.get() / output_columns_per_global_scale)
                     .map(|projection| {
                         Nvfp4Rows::seeded(
                             u64::from(expert)
@@ -136,7 +136,7 @@ impl ExpertAssignmentsCase {
                     packed_rows: *packed_rows,
                     block_scale_rows: *block_scale_rows,
                     global_scales: *global_scales,
-                    columns_per_global_scale,
+                    output_columns_per_global_scale,
                 },
                 routing: self.routing,
                 expert_tiles: grouped.expert_tiles(),
@@ -156,7 +156,7 @@ impl ExpertAssignmentsCase {
             [
                 input_column_count,
                 output_column_count,
-                columns_per_global_scale,
+                output_columns_per_global_scale,
             ],
         )?;
 
@@ -238,7 +238,7 @@ impl ExpertAssignmentsCase {
         [
             input_column_count,
             output_column_count,
-            columns_per_global_scale,
+            output_columns_per_global_scale,
         ]: [NonZeroU32; 3],
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         let [input_columns, output_columns] =
@@ -246,7 +246,7 @@ impl ExpertAssignmentsCase {
         let input_columns = input_columns.map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
         let output_columns =
             output_columns.map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
-        let global_scale_columns = usize::try_from(columns_per_global_scale.get())
+        let global_scale_columns = usize::try_from(output_columns_per_global_scale.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
         let grouped_experts = self.reference_grouped_experts();
         let mut expected_rows =
@@ -276,7 +276,7 @@ impl ExpertAssignmentsCase {
                         weight,
                         row_count,
                         input_column_count,
-                        output_column_count: columns_per_global_scale,
+                        output_column_count: output_columns_per_global_scale,
                     }
                     .nvfp4_output_rows(case_device_memory, kernels)?;
 

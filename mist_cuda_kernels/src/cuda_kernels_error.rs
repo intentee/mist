@@ -240,10 +240,10 @@ pub enum CudaKernelsError {
         max_grid_block_count_y: u32,
     },
     #[error(
-        "an NVFP4 expert projection shares each global scale among {columns_per_global_scale} of its {output_column_count} output columns, which is not a whole number of tiles of {tile_column_count} columns dividing them"
+        "an NVFP4 expert projection shares each global scale among {output_columns_per_global_scale} of its {output_column_count} output columns, which is not a whole number of tiles of {tile_column_count} columns dividing them"
     )]
     Nvfp4ExpertGlobalScaleColumnsNotWholeTiles {
-        columns_per_global_scale: u32,
+        output_columns_per_global_scale: u32,
         output_column_count: u32,
         tile_column_count: u32,
     },

@@ -1142,7 +1142,7 @@ impl CudaKernels {
                     packed_rows,
                     block_scale_rows,
                     global_scales,
-                    columns_per_global_scale,
+                    output_columns_per_global_scale,
                 },
             expert_tiles:
                 ExpertTiles {
@@ -1162,7 +1162,7 @@ impl CudaKernels {
         let mut packed_rows_pointer = packed_rows.device_pointer;
         let mut block_scale_rows_pointer = block_scale_rows.device_pointer;
         let mut global_scales_pointer = global_scales.device_pointer;
-        let mut columns_per_global_scale_argument = columns_per_global_scale.get();
+        let mut output_columns_per_global_scale_argument = output_columns_per_global_scale.get();
         let mut tile_experts_pointer = tile_experts.device_pointer;
         let mut tile_first_rows_pointer = tile_first_rows.device_pointer;
         let mut tile_row_counts_pointer = tile_row_counts.device_pointer;
@@ -1178,7 +1178,7 @@ impl CudaKernels {
                 (&raw mut packed_rows_pointer).cast(),
                 (&raw mut block_scale_rows_pointer).cast(),
                 (&raw mut global_scales_pointer).cast(),
-                (&raw mut columns_per_global_scale_argument).cast(),
+                (&raw mut output_columns_per_global_scale_argument).cast(),
                 (&raw mut tile_experts_pointer).cast(),
                 (&raw mut tile_first_rows_pointer).cast(),
                 (&raw mut tile_row_counts_pointer).cast(),
@@ -1468,9 +1468,9 @@ impl CudaKernels {
             column_count.get(),
         ];
         let [
-            gate_row_column_count_argument,
+            gate_token_row_column_count_argument,
             first_gate_column_argument,
-            up_row_column_count_argument,
+            up_token_row_column_count_argument,
             first_up_column_argument,
             column_count_argument,
         ] = &mut counts;
@@ -1479,10 +1479,10 @@ impl CudaKernels {
             planned,
             &mut [
                 (&raw mut gate_rows_pointer).cast(),
-                ptr::from_mut(gate_row_column_count_argument).cast(),
+                ptr::from_mut(gate_token_row_column_count_argument).cast(),
                 ptr::from_mut(first_gate_column_argument).cast(),
                 (&raw mut up_rows_pointer).cast(),
-                ptr::from_mut(up_row_column_count_argument).cast(),
+                ptr::from_mut(up_token_row_column_count_argument).cast(),
                 ptr::from_mut(first_up_column_argument).cast(),
                 ptr::from_mut(column_count_argument).cast(),
                 (&raw mut output_rows_pointer).cast(),

@@ -1148,7 +1148,7 @@ impl MemoryLayoutBuilder {
         &mut self,
         experts: &[Nvfp4SwigluExpert],
         projections_of_expert: fn(&Nvfp4SwigluExpert) -> Vec<&Nvfp4ProjectionWeights>,
-        columns_per_global_scale: NonZeroU32,
+        output_columns_per_global_scale: NonZeroU32,
         output_column_count: NonZeroU32,
         input_width: NonZeroU32,
     ) -> CudaNvfp4ExpertWeightRegions {
@@ -1169,7 +1169,7 @@ impl MemoryLayoutBuilder {
         });
         let rows = vec![RowRange {
             first_row: 0,
-            row_count: columns_per_global_scale.get(),
+            row_count: output_columns_per_global_scale.get(),
         }];
         let projections: Vec<&Nvfp4ProjectionWeights> =
             experts.iter().flat_map(projections_of_expert).collect();
@@ -1212,7 +1212,7 @@ impl MemoryLayoutBuilder {
                 DeviceWeightFormat::F32,
             ),
             output_column_count,
-            columns_per_global_scale,
+            output_columns_per_global_scale,
         }
     }
 

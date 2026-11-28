@@ -13,7 +13,7 @@ extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads) nvfp
     const mist::PackedWeightRows<const std::uint8_t> packed_weight_rows,
     const mist::BlockScaleRows<const std::uint8_t> block_scale_rows,
     const mist::GlobalScale<const float> global_scales,
-    const mist::ColumnsPerGlobalScale columns_per_global_scale,
+    const mist::OutputColumnsPerGlobalScale output_columns_per_global_scale,
     const mist::ExpertTileExperts<const std::uint32_t> tile_experts,
     const mist::ExpertTileFirstRows<const std::uint32_t> tile_first_rows,
     const mist::ExpertTileRowCounts<const std::uint32_t> tile_row_counts,
@@ -52,8 +52,8 @@ extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads) nvfp
             block_scale_rows.elements
                 + (expert_weight_rows * (input_column_count.value / mist::nvfp4_elements_per_block)),
             global_scales.elements
-                [(static_cast<std::uint64_t>(expert) * (output_column_count.value / columns_per_global_scale.value)) +
-                 (first_column / columns_per_global_scale.value)],
+                [(static_cast<std::uint64_t>(expert) * (output_column_count.value / output_columns_per_global_scale.value)) +
+                 (first_column / output_columns_per_global_scale.value)],
         },
         input_column_count.value,
         tile,

@@ -1057,7 +1057,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                  block_scale_rows,
                  global_scales,
                  output_column_count,
-                 columns_per_global_scale,
+                 output_columns_per_global_scale,
              }: &CudaNvfp4ExpertWeightRegions,
              input_column_count: NonZeroU32,
              output_rows: CudaDeviceRegion| {
@@ -1067,7 +1067,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         packed_rows,
                         block_scale_rows,
                         global_scales,
-                        columns_per_global_scale,
+                        output_columns_per_global_scale,
                     },
                     routing: routing_with_shared_expert,
                     expert_tiles: self.expert_tiles(),
