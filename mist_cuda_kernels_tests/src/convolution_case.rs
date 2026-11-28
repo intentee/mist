@@ -33,7 +33,7 @@ impl ConvolutionCase {
     /// # Errors
     ///
     /// Returns the [`CudaKernelsTestsError`] of a channel count that overflows `usize`.
-    pub fn zeroed(
+    pub fn zeroed_one_channel(
         token_count: NonZeroU32,
         sequences: Vec<DeltaRuleCaseSequence>,
         state_slot_count: NonZeroU32,
@@ -70,7 +70,7 @@ impl ConvolutionCase {
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         let convolution = self.uploaded_convolution(case_device_memory, states)?;
         let token_gates = TokenGateCase::zeroed(self.token_count, NonZeroU32::MIN)?
-            .uploaded_derivation(case_device_memory, self.token_count)?;
+            .uploaded_derivation(case_device_memory)?;
 
         kernels
             .convolve_channels_and_derive_token_gates(ConvolveChannelsAndDeriveTokenGates {

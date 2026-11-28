@@ -23,7 +23,7 @@ __device__ double widened(const __nv_bfloat16 value)
     return static_cast<double>(__bfloat162float(value));
 }
 
-__device__ void convolve_channel_of_block_sequence(
+__device__ void convolve_channel_of_sequence_of_block(
     const __nv_bfloat16* const inputs,
     const float* const channel_kernels,
     const mist::SequenceTokenStarts<const std::uint32_t> sequence_token_starts,
@@ -142,7 +142,7 @@ extern "C" __global__ void convolve_channels_and_derive_token_gates(
     cudaGridDependencySynchronize();
 
     if (blockIdx.x < sequence_count.value) {
-        convolve_channel_of_block_sequence(
+        convolve_channel_of_sequence_of_block(
             inputs,
             channel_kernels,
             sequence_token_starts,

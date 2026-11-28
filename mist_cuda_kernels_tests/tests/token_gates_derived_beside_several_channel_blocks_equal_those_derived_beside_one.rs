@@ -43,11 +43,12 @@ fn token_gates_derived_beside_several_channel_blocks_equal_those_derived_beside_
             channel_count,
             inputs: vec![0.0; usize::try_from(token_count.get() * channel_count.get()).unwrap()],
             channel_kernels: vec![0.0; usize::try_from(channel_count.get() * 2).unwrap()],
-            ..ConvolutionCase::zeroed(token_count, sequences.clone(), NonZeroU32::MIN).unwrap()
+            ..ConvolutionCase::zeroed_one_channel(token_count, sequences.clone(), NonZeroU32::MIN)
+                .unwrap()
         };
         let states = convolution_case.zeroed_states(case_device_memory).unwrap();
         let token_gates = token_gate_case
-            .uploaded_derivation(case_device_memory, token_count)
+            .uploaded_derivation(case_device_memory)
             .unwrap();
 
         kernels

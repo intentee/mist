@@ -10,16 +10,36 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 - **Section 1:** every instruction the user typed, verbatim.
 - **Sections 2–11:** goals, principles, workflow, results, research, the remaining gap, open decisions, the unfinished work, experiments not to repeat, and where the evidence for each goal is.
 - **Appendix A:** the complete original plan and working log, verbatim. It holds the architecture, milestones and fixed decisions, every measurement, design, decision and naming round since the project began.
+- **Weekend session (below, first):** the decisions and plan of the session that started 2026-11-28 on the benchmark host, and its progress log. It supersedes sections 0, 8 and 9 where they differ.
 
 ---
+
+## Weekend session (2026-11-28 →), on the benchmark host only
+
+**User decisions this session**
+- Decisions 1, 2, 4 and 5 of section 8 were delegated: "please figure the most declarative, unambiguous, scalable, reliable, quality way to achieve this, with good architecture, maintainability"; "you are free to pick the best solution, optimize for quality and best practices".
+- 27B: "it needs to work; i've been even using 35B q4_k_m quantization on this card, so both 27B and 35B must work (quantized, sure, but you need to test them); if necessary to do quantization, do offline quantization".
+- ComfyUI may be stopped while working (restart it at the end); gated commits go to origin `main`; use only this host.
+- "after you are done with everything, can you do a table with performance comparison between mist, llama.cpp, vllm?"
+- Purpose restated: "a maintainable easy to use, fast runner that can replace Paddler, or llama.cpp for me; it needs to be at least as fast as VLLM (or faster) with the specific hardware and models i mentioned".
+
+**Decisions made (the approved plan; approving it approved the spec edits listed in it)**
+1. 27B = `RedHatAI/Qwen3.8-27B-NVFP4@5dd2bd1f`: no own quantizer; vLLM runs the identical weights. Its `config.json` declares FP8 E4M3 weights with one scale per output channel and dynamic per-token FP8 activations (attention, linear-attention q|k|v / z / out, MLPs of layers 56–63), NVFP4 W4A4 for the other MLPs, an FP8 KV cache with static per-layer `k_scale` / `v_scale`, and F32 recurrent state (`mamba_ssm_dtype`).
+2. Activations are quantized exactly as each checkpoint declares (W4A4, W8A8); W4A16 goes away.
+3. Capacity: recurrent state lives in KV pages (a request reserves its KV pages plus `ceil(state bytes / page bytes)` state pages), batch rows are fixed at 256, and the served context is min(declared, the longest single request the pages hold). Spec edits in `mist_capacity.md` and `mist_models.md` as the plan words them.
+4. Tensor cores through a bit-exact arithmetic model verified on the device (MMA-Sim, arXiv 2511.10909: FDA with 25 fractional bits and round-toward-zero for BF16/FP8, groups of 16 with 35 fractional bits for NVFP4); the PTX comes from vendored CUTLASS/CuTe atoms (clang-tidy forbids our own inline assembly, CCCL has no `mma.sync`).
+5. CUDA graphs per decode sequence count up to a measured crossover, with a graph pool counted in the budget from a per-node constant measured for the pinned driver API version, verified at startup.
+
+**Milestones, in order:** A close the handoff; B capacity in pages and served context; C Qwen3.8-27B end to end; D tensor cores; E CUDA graphs; F `mist_bench` and the mist / llama.cpp / vLLM table; G closing sweeps. The full plan is `~/.claude-1/plans/read-todo-md-and-pick-radiant-wilkes.md` on the host.
+
+**Progress log**
+- A.1 done (`7beec92`): the fused convolution and gate-derivation launch. Defect found by `highest_vocabulary_logit_is_the_greedy_choice_of_the_same_logits` and fixed: a model with fewer than 32 convolution channels launched blocks of fewer than one warp, so some gates were never derived (`FixedLaunchShape::channel_blocks_of_at_least_one_warp`). Outputs bit-identical to `44cf38d` (40 Qwen3.5-0.8B and 24 Qwen3.6-35B-A3B generations). Host, output tok/s, `44cf38d` → `7beec92`: 0.8B 577 → 592 / 3,436 → 3,509 / 7,196 → 7,238 / 7,693 → 7,714 at c = 1 / 8 / 32 / 64; 35B +1.7% at c = 1, +1.1% at c = 8, flat at c = 32.
+- A.2 done (`57f33e8`): the low-rank update tiles kernel diverged from the rows kernel for ranks above 32 (32-column staging chunks gave lanes 0–7 columns the canonical order gives lanes 8 and up); reproduced at rank 48 first, fixed in `accumulate_projection_chunk`; Kev (rank 16) is unchanged.
 
 ## 0. Start here
 
 **State of the repository**
-- `main` is at `44cf38d`, gated (gate 101: fmt, clippy in both configurations, Heisenberg check and both coverage checks, clang-tidy, the model trials, 592 default and 716 CUDA tests) and pushed.
-- Branch `handoff-2026-11-28` sits on top of `main`:
-  - the commits that write `TODO.md`;
-  - one **unfinished WIP commit** (`05b5296`): the fused convolution and gate-derivation launch (section 9). It does not compile yet.
+- `main` was at `44cf38d` at the handoff, gated (gate 101) and pushed. The weekend session fast-forwards `main` to `handoff-2026-11-28` after a passing gate and continues on `main`.
 - `TODO.md` reaches `main` only through a passing gate, like every other commit.
 
 **Files copied to the host** (under `~/workspace/intentee/bench/handoff-2026-11-28/`):
@@ -657,7 +677,7 @@ It uses BF16 and FP4 tensor cores throughout, plus CUDA graphs.
 6. **Benchmark client:** token-id prompts, or let mist completions accept text so `vllm bench serve` can drive mist. The spec currently rejects text prompts, `completion_of_a_text_prompt_is_rejected`.
 7. **macOS (goal 10):** testable only on a Mac, never by cross-compiling.
 
-## 9. In-progress work: the fused convolution and gate-derivation launch (WIP commit on this branch)
+## 9. The fused convolution and gate-derivation launch (done in `7beec92`, see the weekend session)
 
 **Why:**
 - The gate derivation (f64, about 3 µs of mostly latency) is independent of the causal convolution, but each had its own launch.

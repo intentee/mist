@@ -66,16 +66,14 @@ impl GatedDeltaRuleCase {
                 .uploaded(&Bf16Dtype.encode_from_f32(
                     &self.query_key_value_rows(query_or_key_width, value_width)?,
                 ))?;
-        let companion_convolution = ConvolutionCase::zeroed(
+        let companion_convolution = ConvolutionCase::zeroed_one_channel(
             self.token_count,
             self.sequences.clone(),
             self.state_slot_count,
         )?;
         let companion_convolution_states =
             companion_convolution.zeroed_states(case_device_memory)?;
-        let token_gates = self
-            .token_gates
-            .uploaded_derivation(case_device_memory, self.token_count)?;
+        let token_gates = self.token_gates.uploaded_derivation(case_device_memory)?;
         let outputs = case_device_memory.allocated(value_bytes.len())?;
 
         kernels

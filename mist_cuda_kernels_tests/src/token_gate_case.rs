@@ -48,8 +48,8 @@ impl TokenGateCase {
     pub fn uploaded_derivation(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-        token_count: NonZeroU32,
     ) -> Result<DeriveDeltaRuleTokenGates, CudaKernelsTestsError> {
+        let token_count = self.token_count()?;
         let decay_inputs =
             case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.decay_inputs))?;
         let beta_inputs =
@@ -87,5 +87,28 @@ impl TokenGateCase {
             .iter()
             .flat_map(|value| value.to_le_bytes())
             .collect()
+    }
+
+    fn token_count(&self) -> Result<NonZeroU32, CudaKernelsTestsError> {
+        let not_whole_tokens = CudaKernelsTestsError::TokenGateInputsNotWholeTokens {
+            decay_input_count: self.decay_inputs.len(),
+            beta_input_count: self.beta_inputs.len(),
+            value_head_count: self.value_head_count.get(),
+        };
+        let head_count = usize::try_from(self.value_head_count.get())
+            .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
+
+        if self.beta_inputs.len() != self.decay_inputs.len()
+            || !self.decay_inputs.len().is_multiple_of(head_count)
+        {
+            return Err(not_whole_tokens);
+        }
+
+        self.decay_inputs
+            .len()
+            .checked_div(head_count)
+            .and_then(|token_count| u32::try_from(token_count).ok())
+            .and_then(NonZeroU32::new)
+            .ok_or(CudaKernelsTestsError::TokenCountNotNonZeroU32)
     }
 }
