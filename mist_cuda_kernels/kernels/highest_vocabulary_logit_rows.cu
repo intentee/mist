@@ -2,6 +2,8 @@
 #include <cstdint>
 #include <limits>
 
+#include <cuda_device_runtime_api.h>
+
 #include "reductions.cuh"
 
 namespace {
@@ -91,6 +93,8 @@ extern "C" __global__ void highest_vocabulary_logit_rows(
     const std::uint32_t logit_row_width,
     std::uint32_t* const highest_logits)
 {
+    cudaGridDependencySynchronize();
+
     __shared__ RowRanking warp_rankings[mist::threads_per_warp];
 
     const float* const logit_row = logit_rows + (static_cast<std::uint64_t>(blockIdx.x) * logit_row_width);

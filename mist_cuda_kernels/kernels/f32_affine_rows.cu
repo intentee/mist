@@ -1,6 +1,7 @@
 #include <cstdint>
 
 #include <cuda_bf16.h>
+#include <cuda_device_runtime_api.h>
 
 #include "kernel_arguments.cuh"
 #include "linear_dot.cuh"
@@ -14,6 +15,8 @@ extern "C" __global__ void f32_affine_rows(
     const mist::RowCount row_count,
     float* const output_rows)
 {
+    cudaGridDependencySynchronize();
+
     const std::uint32_t output_column = mist::warp_output_column();
 
     if (output_column >= output_column_count.value) {

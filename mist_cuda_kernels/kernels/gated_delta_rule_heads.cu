@@ -1,6 +1,7 @@
 #include <cstdint>
 
 #include <cuda_bf16.h>
+#include <cuda_device_runtime_api.h>
 
 #include "delta_rule_token_gate.cuh"
 #include "kernel_arguments.cuh"
@@ -139,6 +140,8 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
     float* const states,
     __nv_bfloat16* const outputs)
 {
+    cudaGridDependencySynchronize();
+
     __shared__ StagedTokenKeyAndQuery token_buffers;
 
     const std::uint32_t parts_per_column = (key_dimension.value + column_part_rows - 1) / column_part_rows;

@@ -1,6 +1,7 @@
 #include <cstdint>
 
 #include <cuda_bf16.h>
+#include <cuda_device_runtime_api.h>
 
 #include "kernel_arguments.cuh"
 #include "kv_cell.cuh"
@@ -17,6 +18,8 @@ extern "C" __global__ void write_kv_cells(
     const mist::KeyCells<__nv_bfloat16> key_cells,
     const mist::ValueCells<__nv_bfloat16> value_cells)
 {
+    cudaGridDependencySynchronize();
+
     const std::uint32_t key_value_head_count = gridDim.y;
     const std::uint32_t head_dimension = blockDim.x;
     const std::uint64_t cell = mist::kv_cell(

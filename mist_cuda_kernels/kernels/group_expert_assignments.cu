@@ -1,5 +1,7 @@
 #include <cstdint>
 
+#include <cuda_device_runtime_api.h>
+
 #include "kernel_arguments.cuh"
 #include "linear_dot_row_tiles.cuh"
 #include "mixture_of_experts.cuh"
@@ -101,6 +103,8 @@ extern "C" __global__ void __launch_bounds__(mist::group_expert_assignments_thre
     const mist::ExpertTileRowCounts<std::uint32_t> tile_row_counts,
     const mist::ExpertTileCount<std::uint32_t> tile_count)
 {
+    cudaGridDependencySynchronize();
+
     __shared__ std::uint32_t expert_row_counts[mist::max_expert_count];
     __shared__ std::uint32_t expert_first_rows[mist::max_expert_count];
     __shared__ std::uint32_t expert_first_tiles[mist::max_expert_count];

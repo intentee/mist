@@ -1,6 +1,8 @@
 #include <cmath>
 #include <cstdint>
 
+#include <cuda_device_runtime_api.h>
+
 #include "kernel_arguments.cuh"
 #include "mixture_of_experts.cuh"
 #include "reductions.cuh"
@@ -82,6 +84,8 @@ extern "C" __global__ void __launch_bounds__(mist::threads_per_warp) route_token
     const mist::TokenExperts<std::uint32_t> token_experts,
     const mist::TokenExpertRoutingWeights<float> token_expert_routing_weights)
 {
+    cudaGridDependencySynchronize();
+
     __shared__ ExpertCandidate selected[mist::max_experts_per_token];
     __shared__ ExpertCandidate ordered[mist::max_experts_per_token];
     const std::uint32_t lane = threadIdx.x;

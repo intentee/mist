@@ -1,6 +1,7 @@
 #include <cstdint>
 
 #include <cuda_bf16.h>
+#include <cuda_device_runtime_api.h>
 
 #include "activations.cuh"
 #include "kernel_arguments.cuh"
@@ -16,6 +17,8 @@ extern "C" __global__ void combine_expert_outputs(
     const mist::TokenCount token_count,
     __nv_bfloat16* const output_rows)
 {
+    cudaGridDependencySynchronize();
+
     const std::uint32_t token = blockIdx.x;
 
     if (token >= token_count.value) {

@@ -71,6 +71,8 @@ pub mod kv_cells;
 #[cfg(feature = "cuda")]
 pub mod l2_normalize_heads;
 #[cfg(feature = "cuda")]
+mod launch_config;
+#[cfg(feature = "cuda")]
 mod launch_shape;
 #[cfg(feature = "cuda")]
 mod layer_norm_kernel;
@@ -96,6 +98,8 @@ pub mod nvfp4_linear_rows;
 pub mod nvfp4_weight;
 #[cfg(feature = "cuda")]
 mod planned_kernel_launch;
+#[cfg(feature = "cuda")]
+mod programmatic_stream_serialization_attribute;
 #[cfg(feature = "cuda")]
 mod projection_kernel;
 #[cfg(feature = "cuda")]

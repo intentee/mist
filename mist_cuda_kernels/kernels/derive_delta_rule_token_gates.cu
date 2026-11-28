@@ -2,6 +2,7 @@
 #include <cstdint>
 
 #include <cuda_bf16.h>
+#include <cuda_device_runtime_api.h>
 
 #include "delta_rule_token_gate.cuh"
 #include "kernel_arguments.cuh"
@@ -31,6 +32,8 @@ extern "C" __global__ void derive_delta_rule_token_gates(
     const mist::ValueHeadCount value_head_count,
     mist::DeltaRuleTokenGate* const token_gates)
 {
+    cudaGridDependencySynchronize();
+
     const std::uint64_t token_head = (static_cast<std::uint64_t>(blockIdx.x) * blockDim.x) + threadIdx.x;
 
     if (token_head >= token_head_count.value) {

@@ -31,6 +31,7 @@ use crate::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
 use crate::kernel_launch::KernelLaunch;
 use crate::kv_cells::KvCells;
 use crate::l2_normalize_heads::L2NormalizeHeads;
+use crate::launch_config::LaunchConfig;
 use crate::launch_shape::LaunchShape;
 use crate::layer_norm_rows::LayerNormRows;
 use crate::linear_rows::LinearRows;
@@ -41,6 +42,7 @@ use crate::nvfp4_expert_weights::Nvfp4ExpertWeights;
 use crate::nvfp4_linear_rows::Nvfp4LinearRows;
 use crate::nvfp4_weight::Nvfp4Weight;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
+use crate::programmatic_stream_serialization_attribute::ProgrammaticStreamSerializationAttribute;
 use crate::projection_output_segment::ProjectionOutputSegment;
 use crate::projection_output_segments_parameter::ProjectionOutputSegmentsParameter;
 use crate::rms_norm_rows::RmsNormRows;
@@ -58,17 +60,10 @@ use crate::write_kv_cells::WriteKvCells;
 unsafe extern "C" {
     #[link_name = "cuCtxSynchronize"]
     fn cu_ctx_synchronize() -> c_uint;
-    #[link_name = "cuLaunchKernel"]
-    fn cu_launch_kernel(
+    #[link_name = "cuLaunchKernelEx"]
+    fn cu_launch_kernel_ex(
+        config: *const LaunchConfig,
         function: *mut c_void,
-        grid_dimension_x: c_uint,
-        grid_dimension_y: c_uint,
-        grid_dimension_z: c_uint,
-        block_dimension_x: c_uint,
-        block_dimension_y: c_uint,
-        block_dimension_z: c_uint,
-        shared_memory_bytes: c_uint,
-        stream: *mut c_void,
         kernel_parameters: *mut *mut c_void,
         extra: *mut *mut c_void,
     ) -> c_uint;
@@ -1512,18 +1507,25 @@ impl CudaKernels {
                     .make_current()
                     .map_err(CudaKernelsError::ContextNotMadeCurrent)
                     .and_then(|()| {
+                        let mut programmatic_stream_serialization =
+                            ProgrammaticStreamSerializationAttribute::allowed();
+                        let launch_config = LaunchConfig {
+                            grid_dimension_x: block_count_x,
+                            grid_dimension_y: block_count_y,
+                            grid_dimension_z: 1,
+                            block_dimension_x: threads_per_block,
+                            block_dimension_y: 1,
+                            block_dimension_z: 1,
+                            shared_memory_bytes: 0,
+                            stream: ptr::null_mut(),
+                            attributes: &raw mut programmatic_stream_serialization,
+                            attribute_count: 1,
+                        };
                         let status = CudaStatus {
                             code: unsafe {
-                                cu_launch_kernel(
+                                cu_launch_kernel_ex(
+                                    &raw const launch_config,
                                     function,
-                                    block_count_x,
-                                    block_count_y,
-                                    1,
-                                    threads_per_block,
-                                    1,
-                                    1,
-                                    0,
-                                    ptr::null_mut(),
                                     kernel_parameters.as_mut_ptr(),
                                     ptr::null_mut(),
                                 )

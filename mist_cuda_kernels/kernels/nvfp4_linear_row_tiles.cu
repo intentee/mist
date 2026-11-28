@@ -1,6 +1,7 @@
 #include <cstdint>
 
 #include <cuda_bf16.h>
+#include <cuda_device_runtime_api.h>
 
 #include "kernel_arguments.cuh"
 #include "linear_dot.cuh"
@@ -16,6 +17,8 @@ extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads) nvfp
     const mist::RowCount row_count,
     __nv_bfloat16* const output_rows)
 {
+    cudaGridDependencySynchronize();
+
     __shared__ __align__(16) mist::
         ProjectionTileStaging<__nv_bfloat16, mist::Nvfp4WeightRows, mist::projection_tile_chunk_input_columns>
             staging;

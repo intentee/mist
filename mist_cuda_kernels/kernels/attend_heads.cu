@@ -2,6 +2,7 @@
 #include <cstdint>
 
 #include <cuda_bf16.h>
+#include <cuda_device_runtime_api.h>
 
 #include "kernel_arguments.cuh"
 #include "kv_cell.cuh"
@@ -44,6 +45,8 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) attend_heads
     const mist::AttentionScale scale,
     __nv_bfloat16* const output)
 {
+    cudaGridDependencySynchronize();
+
     __shared__ QueryHeadElements query;
     __shared__ float tile_weights[max_threads_per_block];
     __shared__ std::uint64_t tile_cells[max_threads_per_block];

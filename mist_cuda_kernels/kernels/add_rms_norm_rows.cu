@@ -1,6 +1,7 @@
 #include <cstdint>
 
 #include <cuda_bf16.h>
+#include <cuda_device_runtime_api.h>
 
 #include "kernel_arguments.cuh"
 #include "reductions.cuh"
@@ -14,6 +15,8 @@ extern "C" __global__ void add_rms_norm_rows(
     const mist::SumRows<__nv_bfloat16> sum_rows,
     const mist::NormalizedRows<__nv_bfloat16> normalized_rows)
 {
+    cudaGridDependencySynchronize();
+
     __shared__ mist::BlockReductionScratch<float> warp_sums;
     const std::uint64_t row_offset = static_cast<std::uint64_t>(blockIdx.x) * column_count;
     float sum_of_squares = 0.0F;

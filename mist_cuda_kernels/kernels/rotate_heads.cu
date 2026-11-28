@@ -1,6 +1,7 @@
 #include <cstdint>
 
 #include <cuda_bf16.h>
+#include <cuda_device_runtime_api.h>
 
 #include "kernel_arguments.cuh"
 
@@ -11,6 +12,8 @@ extern "C" __global__ void rotate_heads(
     const mist::HeadColumnCount head_column_count,
     const mist::RotatedPairCount rotated_pair_count)
 {
+    cudaGridDependencySynchronize();
+
     const std::uint64_t head_offset =
         ((static_cast<std::uint64_t>(blockIdx.x) * gridDim.y) + blockIdx.y) * head_column_count.value;
     const std::uint64_t first_column = head_offset + threadIdx.x;

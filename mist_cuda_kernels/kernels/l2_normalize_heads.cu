@@ -1,6 +1,7 @@
 #include <cstdint>
 
 #include <cuda_bf16.h>
+#include <cuda_device_runtime_api.h>
 
 #include "kernel_arguments.cuh"
 #include "reductions.cuh"
@@ -14,6 +15,8 @@ extern "C" __global__ void l2_normalize_heads(
     const mist::HeadColumnCount head_column_count,
     __nv_bfloat16* const output_heads)
 {
+    cudaGridDependencySynchronize();
+
     __shared__ mist::BlockReductionScratch<float> warp_sums;
 
     const std::uint64_t input_offset = (static_cast<std::uint64_t>(blockIdx.x) * input_token_row_column_count.value) +

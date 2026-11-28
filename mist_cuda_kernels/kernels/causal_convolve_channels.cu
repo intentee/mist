@@ -1,6 +1,7 @@
 #include <cstdint>
 
 #include <cuda_bf16.h>
+#include <cuda_device_runtime_api.h>
 
 #include "activations.cuh"
 #include "kernel_arguments.cuh"
@@ -18,6 +19,8 @@ extern "C" __global__ void causal_convolve_channels(
     float* const states,
     __nv_bfloat16* const outputs)
 {
+    cudaGridDependencySynchronize();
+
     const std::uint32_t channel = (blockIdx.y * blockDim.x) + threadIdx.x;
 
     if (channel >= channel_count.value) {

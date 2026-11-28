@@ -1,5 +1,7 @@
 #include <cstdint>
 
+#include <cuda_device_runtime_api.h>
+
 #include "kernel_arguments.cuh"
 
 extern "C" __global__ void gather_embedding_rows(
@@ -9,6 +11,8 @@ extern "C" __global__ void gather_embedding_rows(
     const std::uint32_t* const token_ids,
     std::uint16_t* const gathered_rows)
 {
+    cudaGridDependencySynchronize();
+
     const std::uint32_t token_id = token_ids[blockIdx.x];
 
     if (token_id >= embedding_row_count.value) {

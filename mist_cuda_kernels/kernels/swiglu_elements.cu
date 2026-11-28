@@ -1,6 +1,7 @@
 #include <cstdint>
 
 #include <cuda_bf16.h>
+#include <cuda_device_runtime_api.h>
 
 #include "kernel_arguments.cuh"
 #include "activations.cuh"
@@ -11,6 +12,8 @@ extern "C" __global__ void swiglu_elements(
     const std::uint32_t element_count,
     __nv_bfloat16* const output)
 {
+    cudaGridDependencySynchronize();
+
     const std::uint64_t index = (static_cast<std::uint64_t>(blockIdx.x) * blockDim.x) + threadIdx.x;
 
     if (index >= element_count) {
