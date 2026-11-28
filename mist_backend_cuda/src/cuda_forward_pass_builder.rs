@@ -60,7 +60,10 @@ use mist_cuda_memory_layout::cuda_layer_regions::CudaLayerRegions;
 use mist_cuda_memory_layout::cuda_low_rank_update::CudaLowRankUpdate;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_mixture_of_experts_regions::CudaMixtureOfExpertsRegions;
+use mist_cuda_memory_layout::cuda_mlp_gate_and_up_weights::CudaMlpGateAndUpWeights;
+use mist_cuda_memory_layout::cuda_mlp_intermediate_regions::CudaMlpIntermediateRegions;
 use mist_cuda_memory_layout::cuda_mlp_regions::CudaMlpRegions;
+use mist_cuda_memory_layout::cuda_mlp_separate_gate_and_up_weights::CudaMlpSeparateGateAndUpWeights;
 use mist_cuda_memory_layout::cuda_mlp_weight_regions::CudaMlpWeightRegions;
 use mist_cuda_memory_layout::cuda_nvfp4_expert_weight_regions::CudaNvfp4ExpertWeightRegions;
 use mist_cuda_memory_layout::cuda_nvfp4_projection_weights::CudaNvfp4ProjectionWeights;
@@ -1191,8 +1194,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             layout: SwigluMlpLayout { gate, down, .. },
             weights:
                 CudaMlpWeightRegions {
-                    gate: gate_weight,
-                    up: up_weight,
+                    gate_and_up,
                     down: down_weight,
                 },
         }: &CudaSwigluMlpRegions,
@@ -1200,53 +1202,83 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         output_rows: &CudaDeviceRegion,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
+        let CudaMlpIntermediateRegions {
+            gate_and_up: gate_and_up_rows,
+            swiglu: swiglu_rows,
+        } = workspace.mlp_intermediates;
         let intermediate_width = gate.shape.output_width;
-
-        self.project(
-            &workspace.normalized,
-            gate_weight,
-            ROUND_TOKENS,
-            hidden_width,
-            [ProjectionOutput {
-                output_width: intermediate_width,
-                output_rows: &workspace.mlp_intermediates.gate,
-            }],
-        )
-        .and_then(|()| {
-            self.project(
-                &workspace.normalized,
-                up_weight,
-                ROUND_TOKENS,
-                hidden_width,
-                [ProjectionOutput {
-                    output_width: intermediate_width,
-                    output_rows: &workspace.mlp_intermediates.up,
-                }],
-            )
-        })
-        .and_then(|()| {
-            let intermediate_columns = |rows: CudaDeviceRegion| TokenRowColumns {
-                rows,
-                row_column_count: intermediate_width,
-                first_column: 0,
-            };
-
+        let swiglu = |gate: TokenRowColumns, up: TokenRowColumns| {
             self.push_launch(KernelLaunch::SwigluRows(SwigluRows {
-                gate: intermediate_columns(workspace.mlp_intermediates.gate),
-                up: intermediate_columns(workspace.mlp_intermediates.up),
+                gate,
+                up,
                 row_count: ROUND_TOKENS,
                 column_count: intermediate_width,
-                output_rows: workspace.mlp_intermediates.swiglu,
+                output_rows: swiglu_rows,
             }))
-        })
+        };
+        let intermediate_columns = |rows: CudaDeviceRegion| TokenRowColumns {
+            rows,
+            row_column_count: intermediate_width,
+            first_column: 0,
+        };
+
+        match gate_and_up {
+            CudaMlpGateAndUpWeights::Fused {
+                weight,
+                output_column_count,
+            } => {
+                let gate_and_up_columns = |first_column: u32| TokenRowColumns {
+                    rows: gate_and_up_rows,
+                    row_column_count: *output_column_count,
+                    first_column,
+                };
+
+                self.push_launch(KernelLaunch::LinearRows(LinearRows {
+                    input_rows: workspace.normalized,
+                    weight: *weight,
+                    row_count: ROUND_TOKENS,
+                    input_column_count: hidden_width,
+                    output_column_count: *output_column_count,
+                    output_rows: gate_and_up_rows,
+                }))
+                .and_then(|()| {
+                    swiglu(
+                        gate_and_up_columns(0),
+                        gate_and_up_columns(intermediate_width.get()),
+                    )
+                })
+            }
+            CudaMlpGateAndUpWeights::Separate(separate) => {
+                let CudaMlpSeparateGateAndUpWeights {
+                    gate: gate_weight,
+                    up: up_weight,
+                } = separate.as_ref();
+                let project = |weights: &CudaProjectionWeights<1>,
+                               output_rows: &CudaDeviceRegion| {
+                    self.project(
+                        &workspace.normalized,
+                        weights,
+                        ROUND_TOKENS,
+                        hidden_width,
+                        [ProjectionOutput {
+                            output_width: intermediate_width,
+                            output_rows,
+                        }],
+                    )
+                };
+
+                project(gate_weight, &gate_and_up_rows)
+                    .and_then(|()| project(up_weight, &swiglu_rows))
+                    .and_then(|()| {
+                        swiglu(
+                            intermediate_columns(gate_and_up_rows),
+                            intermediate_columns(swiglu_rows),
+                        )
+                    })
+            }
+        }
         .and_then(|()| {
-            self.project_layout(
-                &workspace.mlp_intermediates.swiglu,
-                down_weight,
-                down,
-                ROUND_TOKENS,
-                output_rows,
-            )
+            self.project_layout(&swiglu_rows, down_weight, down, ROUND_TOKENS, output_rows)
         })
     }
 

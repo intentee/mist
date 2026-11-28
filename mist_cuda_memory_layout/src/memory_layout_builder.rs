@@ -66,8 +66,10 @@ use crate::cuda_low_rank_update::CudaLowRankUpdate;
 use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
 use crate::cuda_mixture_of_experts_regions::CudaMixtureOfExpertsRegions;
 use crate::cuda_mixture_of_experts_workspace_regions::CudaMixtureOfExpertsWorkspaceRegions;
+use crate::cuda_mlp_gate_and_up_weights::CudaMlpGateAndUpWeights;
 use crate::cuda_mlp_intermediate_regions::CudaMlpIntermediateRegions;
 use crate::cuda_mlp_regions::CudaMlpRegions;
+use crate::cuda_mlp_separate_gate_and_up_weights::CudaMlpSeparateGateAndUpWeights;
 use crate::cuda_mlp_weight_regions::CudaMlpWeightRegions;
 use crate::cuda_nvfp4_expert_weight_regions::CudaNvfp4ExpertWeightRegions;
 use crate::cuda_nvfp4_projection_weights::CudaNvfp4ProjectionWeights;
@@ -103,6 +105,7 @@ pub struct MemoryLayoutBuilder {
     weight_uploads: Vec<WeightUpload>,
     widest_low_rank: u32,
     widest_intermediate_width: u32,
+    widest_gate_and_up_width: u32,
     widest_mixture_of_experts: MixtureOfExpertsWidths,
     bytes_per_kv_page: u64,
     bytes_per_state_slot: u64,
@@ -116,6 +119,7 @@ impl MemoryLayoutBuilder {
             weight_uploads: Vec::new(),
             widest_low_rank: 0,
             widest_intermediate_width: 0,
+            widest_gate_and_up_width: 0,
             widest_mixture_of_experts: MixtureOfExpertsWidths {
                 routed_and_shared_expert_count: 0,
                 routed_and_shared_experts_per_token: 0,
@@ -391,8 +395,7 @@ impl MemoryLayoutBuilder {
             final_hidden: self.bf16_activations(tokens, width.get()),
             attention: self.attention_workspace_regions(attention_widths, tokens),
             mlp_intermediates: CudaMlpIntermediateRegions {
-                gate: self.bf16_activations(tokens, intermediate_width),
-                up: self.bf16_activations(tokens, intermediate_width),
+                gate_and_up: self.bf16_activations(tokens, self.widest_gate_and_up_width),
                 swiglu: self.bf16_activations(tokens, intermediate_width),
             },
             mixture_of_experts: self.mixture_of_experts_workspace_regions(tokens, width.get()),
@@ -553,6 +556,32 @@ impl MemoryLayoutBuilder {
         self.tensor_rows(tensor_name, row_width, row_ranges, DeviceWeightFormat::Bf16)
     }
 
+    fn concatenated_projection_rows(
+        &mut self,
+        projections: &[&ProjectionLayout],
+        input_width: NonZeroU32,
+    ) -> CudaDeviceRegion {
+        self.concatenated_tensor_rows(
+            projections
+                .iter()
+                .map(
+                    |ProjectionLayout {
+                         weights,
+                         shape: ProjectionShape { output_width, .. },
+                     }| TensorRowRanges {
+                        tensor_name: weights.checkpoint_name().to_owned(),
+                        row_ranges: vec![RowRange {
+                            first_row: 0,
+                            row_count: output_width.get(),
+                        }],
+                    },
+                )
+                .collect(),
+            input_width,
+            DeviceWeightFormat::Bf16,
+        )
+    }
+
     fn concatenated_tensor_rows(
         &mut self,
         tensor_row_ranges: Vec<TensorRowRanges>,
@@ -592,72 +621,27 @@ impl MemoryLayoutBuilder {
 
     fn delta_net_input_projections(
         &mut self,
-        [
+        projections @ [
             query_key_value_projection,
             output_gate_projection,
             beta_projection,
             decay_projection,
         ]: [&ProjectionLayout; 4],
     ) -> CudaDeltaNetInputProjections {
-        let input_width = query_key_value_projection.shape.input_width;
-
-        match [
-            &query_key_value_projection.weights,
-            &output_gate_projection.weights,
-            &beta_projection.weights,
-            &decay_projection.weights,
-        ] {
-            [
-                ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
-                    adaptation: ProjectionAdaptation::Unadapted,
-                    ..
-                }),
-                ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
-                    adaptation: ProjectionAdaptation::Unadapted,
-                    ..
-                }),
-                ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
-                    adaptation: ProjectionAdaptation::Unadapted,
-                    ..
-                }),
-                ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
-                    adaptation: ProjectionAdaptation::Unadapted,
-                    ..
-                }),
-            ] => CudaDeltaNetInputProjections::Fused {
-                weight: self.concatenated_tensor_rows(
-                    [
-                        query_key_value_projection,
-                        output_gate_projection,
-                        beta_projection,
-                        decay_projection,
-                    ]
-                    .into_iter()
-                    .map(
-                        |ProjectionLayout {
-                             weights,
-                             shape: ProjectionShape { output_width, .. },
-                         }| TensorRowRanges {
-                            tensor_name: weights.checkpoint_name().to_owned(),
-                            row_ranges: vec![RowRange {
-                                first_row: 0,
-                                row_count: output_width.get(),
-                            }],
-                        },
-                    )
-                    .collect(),
-                    input_width,
-                    DeviceWeightFormat::Bf16,
+        if projections.into_iter().all(Self::fusable_projection) {
+            CudaDeltaNetInputProjections::Fused {
+                weight: self.concatenated_projection_rows(
+                    &projections,
+                    query_key_value_projection.shape.input_width,
                 ),
-            },
-            _ => CudaDeltaNetInputProjections::Separate(Box::new(
-                CudaDeltaNetSeparateInputProjections {
-                    query_key_value: self.projection(query_key_value_projection),
-                    output_gate: self.projection(output_gate_projection),
-                    beta: self.projection(beta_projection),
-                    decay: self.projection(decay_projection),
-                },
-            )),
+            }
+        } else {
+            CudaDeltaNetInputProjections::Separate(Box::new(CudaDeltaNetSeparateInputProjections {
+                query_key_value: self.projection(query_key_value_projection),
+                output_gate: self.projection(output_gate_projection),
+                beta: self.projection(beta_projection),
+                decay: self.projection(decay_projection),
+            }))
         }
     }
 
@@ -803,6 +787,16 @@ impl MemoryLayoutBuilder {
             delta_outputs: self.bf16_activations(tokens, value_width),
             normalized_outputs: self.bf16_activations(tokens, value_width),
         }
+    }
+
+    const fn fusable_projection(ProjectionLayout { weights, .. }: &ProjectionLayout) -> bool {
+        matches!(
+            weights,
+            ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
+                adaptation: ProjectionAdaptation::Unadapted,
+                ..
+            })
+        )
     }
 
     fn hybrid_stack_regions(
@@ -1493,15 +1487,42 @@ impl MemoryLayoutBuilder {
     }
 
     fn swiglu_mlp_regions(&mut self, swiglu: &SwigluMlpLayout) -> CudaSwigluMlpRegions {
+        let gate_and_up_width = self.fixed_cursor.checked_nonzero(
+            swiglu
+                .gate
+                .shape
+                .output_width
+                .checked_add(swiglu.up.shape.output_width.get()),
+            CudaMemoryLayoutError::WidthOverflow,
+        );
+
         self.widest_intermediate_width = self
             .widest_intermediate_width
             .max(swiglu.gate.shape.output_width.get());
+        self.widest_gate_and_up_width = self.widest_gate_and_up_width.max(gate_and_up_width.get());
+
+        let gate_and_up = if [&swiglu.gate, &swiglu.up]
+            .into_iter()
+            .all(Self::fusable_projection)
+        {
+            CudaMlpGateAndUpWeights::Fused {
+                weight: self.concatenated_projection_rows(
+                    &[&swiglu.gate, &swiglu.up],
+                    swiglu.gate.shape.input_width,
+                ),
+                output_column_count: gate_and_up_width,
+            }
+        } else {
+            CudaMlpGateAndUpWeights::Separate(Box::new(CudaMlpSeparateGateAndUpWeights {
+                gate: self.projection(&swiglu.gate),
+                up: self.projection(&swiglu.up),
+            }))
+        };
 
         CudaSwigluMlpRegions {
             layout: swiglu.clone(),
             weights: CudaMlpWeightRegions {
-                gate: self.projection(&swiglu.gate),
-                up: self.projection(&swiglu.up),
+                gate_and_up,
                 down: self.projection(&swiglu.down),
             },
         }

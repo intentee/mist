@@ -1,8 +1,8 @@
+use crate::cuda_mlp_gate_and_up_weights::CudaMlpGateAndUpWeights;
 use crate::cuda_projection_weights::CudaProjectionWeights;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CudaMlpWeightRegions {
-    pub gate: CudaProjectionWeights<1>,
-    pub up: CudaProjectionWeights<1>,
+    pub gate_and_up: CudaMlpGateAndUpWeights,
     pub down: CudaProjectionWeights<1>,
 }
