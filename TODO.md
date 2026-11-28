@@ -37,11 +37,11 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 - clang-tools 22.1.8 was copied into the host's nix store at the same path the gate uses: `/nix/store/wihmgavypnygcifpnpwayxwry6knx8rb-clang-tools-22.1.8/bin`.
 - The host has no `python3`. Run the Python tools inside the pinned vLLM image (as `tools/host_mist_*_bench.sh` do), or through `nix shell nixpkgs#python3`.
 - `mist serve` on the host needs `HF_HOME=$(readlink -f ~/hf_home)`. The model cache is at `/var/cache/mcharytoniuk/hf_home`.
-- `~/workspace/intentee/mist` on the host is a stale rsync copy with an unrelated `.git`; do not use it. Clone fresh, for example to `~/workspace/intentee/mist-main`.
+- The repository on the host is `~/workspace/intentee/mist`, a clone of the same origin as the desktop (`git@github.com:intentee/mist.git`), on branch `handoff-2026-11-28`. Keep both machines in sync through that origin. The old stale rsync copy was moved to `~/workspace/intentee/bench/mist-stale-rsync-copy`; it has no repository of its own and can be deleted.
 - Benchmarks use exclusive copies: `git archive` into `~/workspace/intentee/bench/mist-<sha>`, then build there.
 
 **Adapting `tools/gate.sh`**
-- Set `S` to the handoff directory or another log directory, and `cd` to the fresh clone.
+- Set `S` to the handoff directory or another log directory, and `cd` to `~/workspace/intentee/mist`.
 - Keep the same target list:
   `make fmt.check clippy clippy.cuda heisenberg.check lint.cuda test.models test.models.cuda test test.cuda coverage coverage.cuda`.
 - Keep the clang-tools `PATH` prefix and the `HEISENBERG=` override.
