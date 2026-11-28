@@ -20,7 +20,7 @@ constexpr std::uint32_t projection_tile_columns_per_warp = MIST_PROJECTION_TILE_
 constexpr std::uint32_t projection_tile_threads = projection_tile_warps * threads_per_warp;
 constexpr std::uint32_t projection_tile_columns =
     projection_tile_warps * projection_tile_columns_per_warp;
-constexpr std::uint32_t projection_tile_staged_chunks = 2;
+constexpr std::uint32_t projection_tile_staged_chunks = 3;
 constexpr std::uint32_t projection_tile_warp_outputs = projection_tile_rows * projection_tile_columns_per_warp;
 constexpr std::uint32_t projection_tile_lane_outputs = projection_tile_warp_outputs / threads_per_warp;
 
