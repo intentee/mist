@@ -100,7 +100,7 @@ impl HighestVocabularyLogitRow {
 
     #[must_use]
     pub const fn row_byte_count() -> usize {
-        HIGHEST_VOCABULARY_LOGIT_ROW_SLICES
+        (Self::slice_count().get() as usize)
             .saturating_mul(HIGHEST_VOCABULARY_LOGIT_ROW_WORD_COUNT)
             .saturating_mul(size_of::<u32>())
     }
