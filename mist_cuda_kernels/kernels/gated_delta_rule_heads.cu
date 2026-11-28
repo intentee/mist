@@ -61,7 +61,6 @@ __device__ void load_column_part(
     ColumnPartState& column_state,
     const float* const state,
     const mist::KeyDimension key_dimension,
-    const std::uint32_t value_dimension,
     const ColumnPart column_part)
 {
 #pragma unroll
@@ -69,7 +68,7 @@ __device__ void load_column_part(
         const std::uint32_t row = part_row_index(column_part, part_row);
 
         column_state[part_row] = row < key_dimension.value
-                                     ? state[(static_cast<std::uint64_t>(row) * value_dimension) + column_part.column]
+                                     ? state[(static_cast<std::uint64_t>(column_part.column) * key_dimension.value) + row]
                                      : 0.0F;
     }
 }
@@ -78,7 +77,6 @@ __device__ void store_column_part(
     const ColumnPartState& column_state,
     float* const state,
     const mist::KeyDimension key_dimension,
-    const std::uint32_t value_dimension,
     const ColumnPart column_part)
 {
 #pragma unroll
@@ -86,7 +84,7 @@ __device__ void store_column_part(
         const std::uint32_t row = part_row_index(column_part, part_row);
 
         if (row < key_dimension.value) {
-            state[(static_cast<std::uint64_t>(row) * value_dimension) + column_part.column] = column_state[part_row];
+            state[(static_cast<std::uint64_t>(column_part.column) * key_dimension.value) + row] = column_state[part_row];
         }
     }
 }
@@ -165,7 +163,7 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
     ColumnPartState column_state;
 
     zero_padding_rows(token_buffers, key_dimension, column_part);
-    load_column_part(column_state, state, key_dimension, value_dimension.value, column_part);
+    load_column_part(column_state, state, key_dimension, column_part);
 
     for (std::uint32_t sequence_token = 0; sequence_token < sequence_token_count; ++sequence_token) {
         const std::uint32_t buffer = sequence_token % 2;
@@ -193,5 +191,5 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
         }
     }
 
-    store_column_part(column_state, state, key_dimension, value_dimension.value, column_part);
+    store_column_part(column_state, state, key_dimension, column_part);
 }
