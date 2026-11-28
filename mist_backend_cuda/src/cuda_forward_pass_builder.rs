@@ -1044,11 +1044,11 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             expert_down_projections,
             ..
         }: &CudaMixtureOfExpertsRegions,
-        assignment_routing: ExpertRouting,
+        routing_with_shared_expert: ExpertRouting,
         hidden_width: NonZeroU32,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace.mixture_of_experts;
-        let assignments_per_token = assignment_routing.experts_per_token;
+        let assignments_per_token = routing_with_shared_expert.experts_per_token;
         let expert_projection =
             |input_rows: CudaDeviceRegion,
              &CudaNvfp4ExpertWeightRegions {
@@ -1066,7 +1066,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         block_scale_rows,
                         global_scales,
                     },
-                    routing: assignment_routing,
+                    routing: routing_with_shared_expert,
                     expert_tiles: self.expert_tiles(),
                     assignment_count: ForwardPassCountExpression::TokensMultipliedBy(
                         assignments_per_token,
@@ -1168,14 +1168,18 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             expert_count: mixture_of_experts.expert_count,
             experts_per_token: mixture_of_experts.experts_per_token,
         };
-        let assignment_routing = routing.with_shared_expert();
+        let routing_with_shared_expert = routing.with_shared_expert();
 
         self.route_expert_assignments(mixture_of_experts, routing, hidden_width)
             .and_then(|()| {
-                self.push_expert_projections(mixture_of_experts, assignment_routing, hidden_width)
+                self.push_expert_projections(
+                    mixture_of_experts,
+                    routing_with_shared_expert,
+                    hidden_width,
+                )
             })
             .and_then(|()| {
-                self.combine_expert_outputs(assignment_routing, hidden_width, output_rows)
+                self.combine_expert_outputs(routing_with_shared_expert, hidden_width, output_rows)
             })
     }
 
@@ -1298,7 +1302,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         &self,
         CudaMixtureOfExpertsRegions {
             router_and_shared_expert_gate,
-            router_and_shared_expert_gate_width,
+            router_and_shared_expert_gate_output_width,
             ..
         }: &CudaMixtureOfExpertsRegions,
         routing: ExpertRouting,
@@ -1306,10 +1310,10 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
     ) -> Result<(), CudaBackendError> {
         let normalized = self.memory.workspace.normalized;
         let workspace = &self.memory.workspace.mixture_of_experts;
-        let assignment_routing = routing.with_shared_expert();
+        let routing_with_shared_expert = routing.with_shared_expert();
         let logit_columns = |first_column: u32| TokenRowColumns {
             rows: workspace.router_and_shared_expert_gate_logits,
-            row_column_count: *router_and_shared_expert_gate_width,
+            row_column_count: *router_and_shared_expert_gate_output_width,
             first_column,
         };
 
@@ -1318,7 +1322,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             weight: *router_and_shared_expert_gate,
             row_count: ROUND_TOKENS,
             input_column_count: hidden_width,
-            output_column_count: *router_and_shared_expert_gate_width,
+            output_column_count: *router_and_shared_expert_gate_output_width,
             output_rows: workspace.router_and_shared_expert_gate_logits,
         }))
         .and_then(|()| {
@@ -1335,7 +1339,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             self.push_launch(KernelLaunch::GroupExpertAssignments(
                 GroupExpertAssignments {
                     token_experts: workspace.token_experts,
-                    routing: assignment_routing,
+                    routing: routing_with_shared_expert,
                     token_count: ROUND_TOKENS,
                     grouped_row_token_indices: workspace.grouped_row_token_indices,
                     assignment_grouped_row_indices: workspace.assignment_grouped_row_indices,
@@ -1350,7 +1354,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 column_count: hidden_width,
                 token_ids: workspace.grouped_row_token_indices,
                 token_count: ForwardPassCountExpression::TokensMultipliedBy(
-                    assignment_routing.experts_per_token,
+                    routing_with_shared_expert.experts_per_token,
                 ),
                 gathered_rows: workspace.expert_inputs,
             }))

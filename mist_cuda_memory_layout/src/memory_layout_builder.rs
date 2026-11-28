@@ -117,10 +117,9 @@ impl MemoryLayoutBuilder {
             widest_low_rank: 0,
             widest_intermediate_width: 0,
             widest_mixture_of_experts: MixtureOfExpertsWidths {
-                expert_count: 0,
-                experts_per_token: 0,
+                routed_and_shared_expert_count: 0,
+                expert_assignments_per_token: 0,
                 expert_intermediate_width: 0,
-                router_and_shared_expert_gate_width: 0,
             },
             bytes_per_kv_page: 0,
             bytes_per_state_slot: 0,
@@ -1005,7 +1004,7 @@ impl MemoryLayoutBuilder {
             .cloned()
             .chain([self.nvfp4_shared_expert(shared_expert, *expert_gate_and_up_shape)])
             .collect();
-        let router_and_shared_expert_gate_width = self.fixed_cursor.checked_nonzero(
+        let router_and_shared_expert_gate_output_width = self.fixed_cursor.checked_nonzero(
             expert_count.checked_add(1),
             CudaMemoryLayoutError::WidthOverflow,
         );
@@ -1013,10 +1012,10 @@ impl MemoryLayoutBuilder {
         self.widest_mixture_of_experts =
             self.widest_mixture_of_experts
                 .widest(MixtureOfExpertsWidths {
-                    expert_count: router_and_shared_expert_gate_width.get(),
-                    experts_per_token: experts_per_token.get().saturating_add(1),
+                    routed_and_shared_expert_count: router_and_shared_expert_gate_output_width
+                        .get(),
+                    expert_assignments_per_token: experts_per_token.get().saturating_add(1),
                     expert_intermediate_width: expert_intermediate_width.get(),
-                    router_and_shared_expert_gate_width: router_and_shared_expert_gate_width.get(),
                 });
 
         CudaMixtureOfExpertsRegions {
@@ -1034,7 +1033,7 @@ impl MemoryLayoutBuilder {
                 hidden_width,
                 DeviceWeightFormat::Bf16,
             ),
-            router_and_shared_expert_gate_width,
+            router_and_shared_expert_gate_output_width,
             expert_count,
             experts_per_token: *experts_per_token,
             expert_gate_and_up_shape: *expert_gate_and_up_shape,
@@ -1065,19 +1064,18 @@ impl MemoryLayoutBuilder {
         hidden_width: u32,
     ) -> CudaMixtureOfExpertsWorkspaceRegions {
         let MixtureOfExpertsWidths {
-            expert_count,
-            experts_per_token,
+            routed_and_shared_expert_count,
+            expert_assignments_per_token,
             expert_intermediate_width,
-            router_and_shared_expert_gate_width,
         } = self.widest_mixture_of_experts;
-        let routes_experts = experts_per_token != 0;
+        let routes_experts = expert_assignments_per_token != 0;
         let routed_tokens = if routes_experts { tokens } else { 0 };
         let assignments = self
             .fixed_cursor
-            .checked_width(tokens.checked_mul(experts_per_token));
+            .checked_width(tokens.checked_mul(expert_assignments_per_token));
         let max_tile_count = self
             .fixed_cursor
-            .checked_width(assignments.checked_add(expert_count));
+            .checked_width(assignments.checked_add(routed_and_shared_expert_count));
         let f32_elements = |Self { fixed_cursor, .. }: &mut Self, element_counts: &[u32]| {
             fixed_cursor.region_of_elements(
                 element_counts,
@@ -1089,7 +1087,7 @@ impl MemoryLayoutBuilder {
         CudaMixtureOfExpertsWorkspaceRegions {
             router_and_shared_expert_gate_logits: f32_elements(
                 self,
-                &[routed_tokens, router_and_shared_expert_gate_width],
+                &[routed_tokens, routed_and_shared_expert_count],
             ),
             token_experts: self.u32_elements(assignments),
             token_expert_routing_weights: f32_elements(self, &[assignments]),

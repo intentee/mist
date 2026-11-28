@@ -165,7 +165,7 @@ impl KernelLaunch {
                 query_head_count,
                 kv_cells: KvCells { head_dimension, .. },
                 ..
-            }) => FixedLaunchShape::attention_key_groups(*query_head_count, *head_dimension),
+            }) => FixedLaunchShape::attention_key_slices(*query_head_count, *head_dimension),
             Self::CausalConvolveChannels(CausalConvolveChannels {
                 states: ConvolutionStates { channel_count, .. },
                 ..

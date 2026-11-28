@@ -13,7 +13,8 @@ namespace {
 constexpr unsigned int max_threads_per_block = 1024;
 
 using QueryHeadElements = float[max_threads_per_block];
-using TileKeyValues = float[max_threads_per_block];
+using TileKeyFloats = float[max_threads_per_block];
+using KeySliceValueSums = float[max_threads_per_block];
 
 __device__ float query_key_dot(
     const QueryHeadElements& query,
@@ -50,21 +51,21 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) attend_heads
     cudaGridDependencySynchronize();
 
     __shared__ QueryHeadElements query;
-    __shared__ TileKeyValues tile_scores;
-    __shared__ TileKeyValues tile_weights;
+    __shared__ TileKeyFloats tile_scores;
+    __shared__ TileKeyFloats tile_weights;
     __shared__ std::uint64_t tile_cells[max_threads_per_block];
-    __shared__ TileKeyValues key_group_sums;
+    __shared__ KeySliceValueSums key_slice_value_sums;
     __shared__ mist::BlockReductionScratch<float> warp_maxima;
     __shared__ mist::BlockReductionScratch<float> warp_sums;
 
     const std::uint32_t query_head_count = gridDim.y;
     const std::uint32_t head_dimension = head_column_count.value;
-    const std::uint32_t key_group_count = blockDim.x / head_dimension;
-    const std::uint32_t key_group = threadIdx.x / head_dimension;
+    const std::uint32_t key_slice_count = blockDim.x / head_dimension;
+    const std::uint32_t key_slice = threadIdx.x / head_dimension;
     const std::uint32_t column = threadIdx.x % head_dimension;
     const std::uint32_t warp_count = blockDim.x / mist::threads_per_warp;
     const std::uint32_t keys_per_warp = (head_dimension + warp_count - 1) / warp_count;
-    const std::uint32_t keys_per_key_group = (head_dimension + key_group_count - 1) / key_group_count;
+    const std::uint32_t keys_per_key_slice = (head_dimension + key_slice_count - 1) / key_slice_count;
     const unsigned int lane = threadIdx.x % mist::threads_per_warp;
     const unsigned int warp = threadIdx.x / mist::threads_per_warp;
     const std::uint32_t key_value_head =
@@ -139,8 +140,8 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) attend_heads
 
         running_maximum = new_maximum;
 
-        const std::uint32_t group_first_key = key_group * keys_per_key_group;
-        const std::uint32_t group_end_key = min(group_first_key + keys_per_key_group, tile_key_count);
+        const std::uint32_t group_first_key = key_slice * keys_per_key_slice;
+        const std::uint32_t group_end_key = min(group_first_key + keys_per_key_slice, tile_key_count);
 
         for (std::uint32_t tile_key = group_first_key; tile_key < group_end_key; ++tile_key) {
             accumulated = __fmaf_rn(
@@ -155,15 +156,15 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) attend_heads
         __syncthreads();
     }
 
-    key_group_sums[threadIdx.x] = accumulated;
+    key_slice_value_sums[threadIdx.x] = accumulated;
 
     __syncthreads();
 
-    if (key_group == 0) {
-        float head_sum = key_group_sums[column];
+    if (key_slice == 0) {
+        float head_sum = key_slice_value_sums[column];
 
-        for (std::uint32_t later_key_group = 1; later_key_group < key_group_count; ++later_key_group) {
-            head_sum = __fadd_rn(head_sum, key_group_sums[(later_key_group * head_dimension) + column]);
+        for (std::uint32_t later_key_slice = 1; later_key_slice < key_slice_count; ++later_key_slice) {
+            head_sum = __fadd_rn(head_sum, key_slice_value_sums[(later_key_slice * head_dimension) + column]);
         }
 
         output[query_head_offset + column] = __float2bfloat16_rn(__fdiv_rn(head_sum, weight_sum));

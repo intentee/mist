@@ -1,7 +1,7 @@
 use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
-use crate::constants::ATTENTION_KEY_GROUP_COUNT;
+use crate::constants::ATTENTION_KEY_SLICE_COUNT;
 use crate::constants::DELTA_RULE_BLOCK_COLUMNS;
 use crate::constants::DELTA_RULE_COLUMN_PART_ROWS;
 use crate::constants::EXPERT_ROWS_KERNEL_MAX_ASSIGNMENT_COUNT;
@@ -26,15 +26,15 @@ pub struct FixedLaunchShape {
 }
 
 impl FixedLaunchShape {
-    pub(crate) fn attention_key_groups(
+    pub(crate) fn attention_key_slices(
         query_head_count: NonZeroU32,
         head_dimension: NonZeroU32,
     ) -> Self {
-        let key_group_count = ATTENTION_KEY_GROUP_COUNT.min(MAX_THREADS_PER_BLOCK / head_dimension);
+        let key_slice_count = ATTENTION_KEY_SLICE_COUNT.min(MAX_THREADS_PER_BLOCK / head_dimension);
 
         Self {
             block_count_y: query_head_count.get(),
-            threads_per_block: head_dimension.get().saturating_mul(key_group_count),
+            threads_per_block: head_dimension.get().saturating_mul(key_slice_count),
             row_tiling: RowTiling::Unavailable,
         }
     }

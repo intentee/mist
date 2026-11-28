@@ -53,18 +53,18 @@ impl RouteTokens {
             token_experts,
             token_expert_routing_weights,
         } = self;
-        let assignment_routing = routing.with_shared_expert();
+        let routing_with_shared_expert = routing.with_shared_expert();
         let assignment_count = checked_region_byte_count(
             &[
                 token_count.get(),
-                assignment_routing.experts_per_token.get(),
+                routing_with_shared_expert.experts_per_token.get(),
             ],
             1,
         );
 
         routing
             .validate()
-            .and_then(|()| assignment_routing.validate())
+            .and_then(|()| routing_with_shared_expert.validate())
             .and_then(|()| {
                 router_logits.ensure_holds(
                     KernelBufferArgument::RouteTokensRouterLogits,

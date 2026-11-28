@@ -1,15 +1,27 @@
 use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
 use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
 use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
+use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_model_architecture::model_architecture::ModelArchitecture;
+use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
+use mist_model_architecture_qwen3_5_moe::qwen3_5_mixture_of_experts::Qwen3_5MixtureOfExperts;
 use mist_model_architecture_qwen3_5_moe_tests::tiny_qwen3_5_moe_architecture::tiny_qwen3_5_moe_architecture;
 
 #[test]
 fn mixture_of_experts_lists_the_projections_of_its_shared_expert() {
-    let decoder_layout = tiny_qwen3_5_moe_architecture()
-        .checked_decoder_layout()
-        .unwrap();
+    let decoder_layout = Qwen3_5Architecture {
+        mlp: &Qwen3_5MixtureOfExperts {
+            expert_count: 4,
+            experts_per_token: 2,
+            expert_intermediate_size: 128,
+            shared_expert_intermediate_size: 128,
+            shared_expert_format: ProjectionFormat::Unquantized,
+        },
+        ..tiny_qwen3_5_moe_architecture()
+    }
+    .checked_decoder_layout()
+    .unwrap();
 
     assert!(matches!(
         &decoder_layout.layers,
@@ -20,9 +32,9 @@ fn mixture_of_experts_lists_the_projections_of_its_shared_expert() {
                     .map(|ProjectionLayout { weights, .. }| weights.checkpoint_name().to_owned())
                     .collect::<Vec<String>>()
             }) == Some(vec![
-                "layers.0.mlp.shared_expert.gate_proj".to_owned(),
-                "layers.0.mlp.shared_expert.up_proj".to_owned(),
-                "layers.0.mlp.shared_expert.down_proj".to_owned(),
+                "layers.0.mlp.shared_expert.gate_proj.weight".to_owned(),
+                "layers.0.mlp.shared_expert.up_proj.weight".to_owned(),
+                "layers.0.mlp.shared_expert.down_proj.weight".to_owned(),
             ])
     ));
 }
