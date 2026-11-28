@@ -11,72 +11,72 @@ use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::token_row_columns::TokenRowColumns;
 
 #[derive(Clone, Copy, Debug)]
-pub struct L2NormalizeRows<TCount = NonZeroU32> {
+pub struct L2NormalizeHeads<TCount = NonZeroU32> {
     pub input_columns: TokenRowColumns,
     pub token_count: TCount,
-    pub rows_per_token: NonZeroU32,
-    pub column_count: NonZeroU32,
+    pub head_count: NonZeroU32,
+    pub head_column_count: NonZeroU32,
     pub epsilon: f64,
     pub scale: f64,
-    pub output_rows: CudaDeviceRegion,
+    pub output_heads: CudaDeviceRegion,
 }
 
-impl<TCount: CountExpression> L2NormalizeRows<TCount> {
+impl<TCount: CountExpression> L2NormalizeHeads<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> L2NormalizeRows {
+    pub fn resolve(self, counts: TCount::Counts) -> L2NormalizeHeads {
         let Self {
             input_columns,
             token_count,
-            rows_per_token,
-            column_count,
+            head_count,
+            head_column_count,
             epsilon,
             scale,
-            output_rows,
+            output_heads,
         } = self;
 
-        L2NormalizeRows {
+        L2NormalizeHeads {
             input_columns,
             token_count: token_count.resolve(counts),
-            rows_per_token,
-            column_count,
+            head_count,
+            head_column_count,
             epsilon,
             scale,
-            output_rows,
+            output_heads,
         }
     }
 }
 
-impl L2NormalizeRows {
+impl L2NormalizeHeads {
     pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
         let &Self {
             input_columns,
             token_count,
-            rows_per_token,
-            column_count,
-            output_rows,
+            head_count,
+            head_column_count,
+            output_heads,
             ..
         } = self;
-        let [rows_per_token, column_count] = [rows_per_token.get(), column_count.get()];
+        let [head_count, head_column_count] = [head_count.get(), head_column_count.get()];
 
-        (rows_per_token <= MAX_GRID_BLOCK_COUNT_Y)
+        (head_count <= MAX_GRID_BLOCK_COUNT_Y)
             .then_some(())
-            .ok_or(CudaKernelsError::L2NormalizeRowsRowsPerTokenPastGridLimit {
-                rows_per_token,
+            .ok_or(CudaKernelsError::L2NormalizeHeadsHeadCountPastGridLimit {
+                head_count,
                 max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
             })
             .and_then(|()| {
                 input_columns.ensure_holds(
-                    KernelBufferArgument::L2NormalizeRowsInputRows,
+                    KernelBufferArgument::L2NormalizeHeadsInputRows,
                     token_count,
-                    u64::from(rows_per_token).saturating_mul(u64::from(column_count)),
+                    u64::from(head_count).saturating_mul(u64::from(head_column_count)),
                 )
             })
             .and_then(|()| {
                 BufferRequirement {
-                    argument: KernelBufferArgument::L2NormalizeRowsOutputRows,
-                    allocation: output_rows,
+                    argument: KernelBufferArgument::L2NormalizeHeadsOutputHeads,
+                    allocation: output_heads,
                     required_byte_count: checked_region_byte_count(
-                        &[token_count.get(), rows_per_token, column_count],
+                        &[token_count.get(), head_count, head_column_count],
                         size_of::<u16>(),
                     ),
                 }

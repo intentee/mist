@@ -242,10 +242,10 @@ pub enum CudaKernelsError {
         row_column_count: NonZeroU32,
     },
     #[error(
-        "l2_normalize_rows normalizes {rows_per_token} rows of each token, past the grid's y-dimension limit of {max_grid_block_count_y}"
+        "l2_normalize_heads normalizes {head_count} heads of each token, past the grid's y-dimension limit of {max_grid_block_count_y}"
     )]
-    L2NormalizeRowsRowsPerTokenPastGridLimit {
-        rows_per_token: u32,
+    L2NormalizeHeadsHeadCountPastGridLimit {
+        head_count: u32,
         max_grid_block_count_y: u32,
     },
     #[error(

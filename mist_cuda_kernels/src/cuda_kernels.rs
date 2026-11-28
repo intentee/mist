@@ -30,7 +30,7 @@ use crate::group_expert_assignments::GroupExpertAssignments;
 use crate::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
 use crate::kernel_launch::KernelLaunch;
 use crate::kv_cells::KvCells;
-use crate::l2_normalize_rows::L2NormalizeRows;
+use crate::l2_normalize_heads::L2NormalizeHeads;
 use crate::launch_shape::LaunchShape;
 use crate::layer_norm_rows::LayerNormRows;
 use crate::linear_rows::LinearRows;
@@ -275,11 +275,11 @@ impl CudaKernels {
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
-    pub fn l2_normalize_rows(
+    pub fn l2_normalize_heads(
         &self,
-        l2_normalize_rows: L2NormalizeRows,
+        l2_normalize_heads: L2NormalizeHeads,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::L2NormalizeRows(l2_normalize_rows))
+        self.validated_launch(KernelLaunch::L2NormalizeHeads(l2_normalize_heads))
     }
 
     /// # Errors
@@ -1015,8 +1015,8 @@ impl CudaKernels {
             KernelLaunch::GroupExpertAssignments(arguments) => {
                 self.launch_group_expert_assignments(arguments, planned)
             }
-            KernelLaunch::L2NormalizeRows(arguments) => {
-                self.launch_l2_normalize_rows(arguments, planned)
+            KernelLaunch::L2NormalizeHeads(arguments) => {
+                self.launch_l2_normalize_heads(arguments, planned)
             }
             KernelLaunch::LayerNormRows(arguments) => {
                 self.launch_layer_norm_rows(arguments, planned)
@@ -1049,42 +1049,41 @@ impl CudaKernels {
         }
     }
 
-    pub(crate) fn launch_l2_normalize_rows(
+    pub(crate) fn launch_l2_normalize_heads(
         &self,
-        L2NormalizeRows {
+        L2NormalizeHeads {
             input_columns:
                 TokenRowColumns {
                     rows: input_rows,
                     row_column_count,
                     first_column,
                 },
-            column_count,
+            head_column_count,
             epsilon,
             scale,
-            output_rows,
+            output_heads,
             ..
-        }: L2NormalizeRows,
+        }: L2NormalizeHeads,
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
-        let column_count = column_count.get();
         let mut input_rows_pointer = input_rows.device_pointer;
-        let mut input_column_count_argument = row_column_count.get();
+        let mut input_token_row_column_count_argument = row_column_count.get();
         let mut first_input_column_argument = first_column;
         let mut epsilon_argument = epsilon;
         let mut scale_argument = scale;
-        let mut column_count_argument = column_count;
-        let mut output_rows_pointer = output_rows.device_pointer;
+        let mut head_column_count_argument = head_column_count.get();
+        let mut output_heads_pointer = output_heads.device_pointer;
 
         self.launch(
             planned,
             &mut [
                 (&raw mut input_rows_pointer).cast(),
-                (&raw mut input_column_count_argument).cast(),
+                (&raw mut input_token_row_column_count_argument).cast(),
                 (&raw mut first_input_column_argument).cast(),
                 (&raw mut epsilon_argument).cast(),
                 (&raw mut scale_argument).cast(),
-                (&raw mut column_count_argument).cast(),
-                (&raw mut output_rows_pointer).cast(),
+                (&raw mut head_column_count_argument).cast(),
+                (&raw mut output_heads_pointer).cast(),
             ],
         )
     }

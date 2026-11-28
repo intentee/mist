@@ -125,7 +125,7 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
     const mist::Queries<const __nv_bfloat16> queries,
     const mist::Keys<const __nv_bfloat16> keys,
     const mist::Values<const __nv_bfloat16> values,
-    const mist::ValueRowColumnCount value_row_column_count,
+    const mist::ValueTokenRowColumnCount value_token_row_column_count,
     const mist::FirstValueColumn first_value_column,
     const mist::DeltaRuleTokenGate* const token_gates,
     const mist::SequenceTokenStarts<const std::uint32_t> sequence_token_starts,
@@ -172,7 +172,7 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
         const std::uint64_t token = first_token + sequence_token;
         const std::uint64_t head_index = (token * value_head_count) + head;
         const std::uint64_t value_offset =
-            (token * value_row_column_count.value) + first_value_column.value + (head * value_dimension.value);
+            (token * value_token_row_column_count.value) + first_value_column.value + (static_cast<std::uint64_t>(head) * value_dimension.value);
         const std::uint64_t query_key_offset =
             ((token * query_key_head_count.value) + query_key_head) * key_dimension.value;
 

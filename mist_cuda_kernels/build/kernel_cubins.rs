@@ -44,7 +44,7 @@ const KERNEL_NAMES: [&str; 36] = [
     "gather_f32_embedding_rows",
     "group_expert_assignments",
     "highest_vocabulary_logit_rows",
-    "l2_normalize_rows",
+    "l2_normalize_heads",
     "layer_norm_rows",
     "linear_row_tiles",
     "linear_rows",

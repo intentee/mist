@@ -21,7 +21,7 @@ use crate::gated_rms_norm_rows::GatedRmsNormRows;
 use crate::gather_embedding_rows::GatherEmbeddingRows;
 use crate::group_expert_assignments::GroupExpertAssignments;
 use crate::kv_cells::KvCells;
-use crate::l2_normalize_rows::L2NormalizeRows;
+use crate::l2_normalize_heads::L2NormalizeHeads;
 use crate::layer_norm_rows::LayerNormRows;
 use crate::linear_rows::LinearRows;
 use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
@@ -52,7 +52,7 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
     GatherEmbeddingRows(GatherEmbeddingRows<TCount>),
     GatherF32EmbeddingRows(GatherEmbeddingRows<TCount>),
     GroupExpertAssignments(GroupExpertAssignments<TCount>),
-    L2NormalizeRows(L2NormalizeRows<TCount>),
+    L2NormalizeHeads(L2NormalizeHeads<TCount>),
     LayerNormRows(LayerNormRows<TCount>),
     LinearRows(LinearRows<TCount>),
     LogitRows(LinearRows<TCount>),
@@ -109,8 +109,8 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             Self::GroupExpertAssignments(arguments) => {
                 KernelLaunch::GroupExpertAssignments(arguments.resolve(counts))
             }
-            Self::L2NormalizeRows(arguments) => {
-                KernelLaunch::L2NormalizeRows(arguments.resolve(counts))
+            Self::L2NormalizeHeads(arguments) => {
+                KernelLaunch::L2NormalizeHeads(arguments.resolve(counts))
             }
             Self::LayerNormRows(arguments) => {
                 KernelLaunch::LayerNormRows(arguments.resolve(counts))
@@ -196,11 +196,11 @@ impl KernelLaunch {
             | Self::RmsNormRows(RmsNormRows { column_count, .. }) => {
                 FixedLaunchShape::whole_warp_row(*column_count)
             }
-            Self::L2NormalizeRows(L2NormalizeRows {
-                rows_per_token,
-                column_count,
+            Self::L2NormalizeHeads(L2NormalizeHeads {
+                head_count,
+                head_column_count,
                 ..
-            }) => FixedLaunchShape::whole_warp_rows_per_token(*column_count, *rows_per_token),
+            }) => FixedLaunchShape::whole_warp_heads(*head_column_count, *head_count),
             Self::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
                 states:
                     DeltaRuleStates {
@@ -303,8 +303,8 @@ impl KernelLaunch {
             Self::GatherF32EmbeddingRows(GatherEmbeddingRows { token_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::GatherF32EmbeddingRows, token_count.get())
             }
-            Self::L2NormalizeRows(L2NormalizeRows { token_count, .. }) => {
-                fixed_shape.planned_launch(CudaKernel::L2NormalizeRows, token_count.get())
+            Self::L2NormalizeHeads(L2NormalizeHeads { token_count, .. }) => {
+                fixed_shape.planned_launch(CudaKernel::L2NormalizeHeads, token_count.get())
             }
             Self::LayerNormRows(LayerNormRows { row_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::LayerNormRows, row_count.get())
@@ -368,7 +368,7 @@ impl KernelLaunch {
             Self::GatherF32EmbeddingRows(arguments) => {
                 arguments.validate_gather_f32_embedding_rows()
             }
-            Self::L2NormalizeRows(arguments) => arguments.validate(),
+            Self::L2NormalizeHeads(arguments) => arguments.validate(),
             Self::LayerNormRows(arguments) => arguments.validate_layer_norm_rows(),
             Self::LinearRows(arguments) => arguments.validate_linear_rows(fixed_shape),
             Self::LowRankUpdatedLinearRows(arguments) => arguments.validate(fixed_shape),

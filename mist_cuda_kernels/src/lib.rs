@@ -69,7 +69,7 @@ pub mod kernel_launch_list_builder;
 #[cfg(feature = "cuda")]
 pub mod kv_cells;
 #[cfg(feature = "cuda")]
-pub mod l2_normalize_rows;
+pub mod l2_normalize_heads;
 #[cfg(feature = "cuda")]
 mod launch_shape;
 #[cfg(feature = "cuda")]

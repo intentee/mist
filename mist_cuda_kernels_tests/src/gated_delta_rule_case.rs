@@ -65,7 +65,7 @@ impl GatedDeltaRuleCase {
             .ok_or(CudaKernelsTestsError::ElementCountNotNonZeroU32)?;
         let queries = case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.queries))?;
         let keys = case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.keys))?;
-        let query_key_width = self
+        let query_or_key_width = self
             .query_key_head_count
             .checked_mul(self.key_dimension)
             .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?;
@@ -73,12 +73,14 @@ impl GatedDeltaRuleCase {
             .value_head_count
             .checked_mul(self.value_dimension)
             .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?;
-        let first_value_column = query_key_width
-            .checked_add(query_key_width.get())
+        let first_value_column = query_or_key_width
+            .checked_add(query_or_key_width.get())
             .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?;
-        let query_key_value_rows = case_device_memory.uploaded(
-            &Bf16Dtype.encode_from_f32(&self.query_key_value_rows(query_key_width, value_width)?),
-        )?;
+        let query_key_value_rows =
+            case_device_memory
+                .uploaded(&Bf16Dtype.encode_from_f32(
+                    &self.query_key_value_rows(query_or_key_width, value_width)?,
+                ))?;
         let decay_inputs =
             case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.decay_inputs))?;
         let beta_inputs =
@@ -235,27 +237,27 @@ impl GatedDeltaRuleCase {
 
     fn query_key_value_rows(
         &self,
-        query_key_width: NonZeroU32,
+        query_or_key_width: NonZeroU32,
         value_width: NonZeroU32,
     ) -> Result<Vec<f32>, CudaKernelsTestsError> {
         let width = |width: NonZeroU32| {
             usize::try_from(width.get()).map_err(CudaKernelsTestsError::DimensionExceedsUsize)
         };
-        let query_key_width = width(query_key_width)?;
+        let query_or_key_width = width(query_or_key_width)?;
         let value_width = width(value_width)?;
-        let token_part = |elements: &[f32], width: usize, token: usize| {
-            token
+        let token_part = |elements: &[f32], width: usize, token_index: usize| {
+            token_index
                 .checked_mul(width)
                 .and_then(|start| elements.get(start..start.checked_add(width)?))
                 .map(<[f32]>::to_vec)
-                .ok_or(CudaKernelsTestsError::TokenOperandMissing { token })
+                .ok_or(CudaKernelsTestsError::TokenOperandMissing { token_index })
         };
 
         (0..width(self.token_count)?)
             .map(|token| {
                 Ok([
-                    token_part(&self.queries, query_key_width, token)?,
-                    token_part(&self.keys, query_key_width, token)?,
+                    token_part(&self.queries, query_or_key_width, token)?,
+                    token_part(&self.keys, query_or_key_width, token)?,
                     token_part(&self.values, value_width, token)?,
                 ]
                 .concat())

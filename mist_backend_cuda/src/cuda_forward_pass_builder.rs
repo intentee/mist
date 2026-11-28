@@ -23,7 +23,7 @@ use mist_cuda_kernels::kernel_launch::KernelLaunch;
 use mist_cuda_kernels::kernel_launch_list::KernelLaunchList;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
 use mist_cuda_kernels::kv_cells::KvCells;
-use mist_cuda_kernels::l2_normalize_rows::L2NormalizeRows;
+use mist_cuda_kernels::l2_normalize_heads::L2NormalizeHeads;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_kernels::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
 use mist_cuda_kernels::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
@@ -294,14 +294,16 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     convolution_kernel_size,
                     ..
                 },
-            widths: DeltaNetWidths {
-                query_key_value, ..
-            },
+            widths:
+                DeltaNetWidths {
+                    queries_keys_values,
+                    ..
+                },
             workspace: delta_net,
             ..
         }: &CudaDeltaNetRegions,
         CudaDeltaNetWeightRegions {
-            convolution_kernels,
+            convolution_weights,
             ..
         }: &CudaDeltaNetWeightRegions,
         CudaRecurrentStateRegions { convolution, .. }: &CudaRecurrentStateRegions,
@@ -309,13 +311,13 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         self.push_launch(KernelLaunch::CausalConvolveChannels(
             CausalConvolveChannels {
                 inputs: delta_net.queries_keys_values,
-                channel_kernels: *convolution_kernels,
+                channel_kernels: *convolution_weights,
                 token_count: ROUND_TOKENS,
                 sequences: self.state_slot_sequences(),
                 states: ConvolutionStates {
                     states: convolution.region,
                     state_slot_count: self.cache_capacity.state_slots,
-                    channel_count: *query_key_value,
+                    channel_count: *queries_keys_values,
                     kernel_size: *convolution_kernel_size,
                 },
                 outputs: delta_net.convolved_queries_keys_values,
@@ -337,7 +339,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }: &CudaDeltaNetRegions,
     ) -> DeltaNetShape {
         DeltaNetShape {
-            value_rows: ForwardPassCountExpression::TokensMultipliedBy(*value_head_count),
+            token_value_heads: ForwardPassCountExpression::TokensMultipliedBy(*value_head_count),
         }
     }
 
@@ -740,7 +742,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             widths:
                 DeltaNetWidths {
                     value,
-                    query_key_value: query_key_value_width,
+                    queries_keys_values: queries_keys_values_width,
                     ..
                 },
             workspace: delta_net,
@@ -763,7 +765,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     input_column_count: hidden_width,
                     output_segments: [
                         ProjectionOutputSegment {
-                            output_column_count: *query_key_value_width,
+                            output_column_count: *queries_keys_values_width,
                             output_rows: delta_net.queries_keys_values,
                         },
                         ProjectionOutputSegment {
@@ -805,7 +807,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
                 project(
                     query_key_value,
-                    *query_key_value_width,
+                    *queries_keys_values_width,
                     &delta_net.queries_keys_values,
                 )
                 .and_then(|()| project(output_gate, *value, &delta_net.output_gates))
@@ -839,7 +841,9 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             norm_scale, output, ..
         }: &CudaDeltaNetWeightRegions,
         token_count: ForwardPassCountExpression,
-        DeltaNetShape { value_rows, .. }: DeltaNetShape,
+        DeltaNetShape {
+            token_value_heads, ..
+        }: DeltaNetShape,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
 
@@ -848,7 +852,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             gate_rows: delta_net.output_gates,
             scale: *norm_scale,
             epsilon: output_norm.epsilon,
-            row_count: value_rows,
+            row_count: token_value_heads,
             column_count: *value_head_dimension,
             output_rows: delta_net.normalized_outputs,
         }))
@@ -979,8 +983,8 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 },
             widths:
                 DeltaNetWidths {
-                    query_key,
-                    query_key_value,
+                    query_or_key,
+                    queries_keys_values,
                     ..
                 },
             query_scale,
@@ -994,23 +998,23 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
     ) -> Result<(), CudaBackendError> {
         let convolved_columns = |first_column: u32| TokenRowColumns {
             rows: delta_net.convolved_queries_keys_values,
-            row_column_count: *query_key_value,
+            row_column_count: *queries_keys_values,
             first_column,
         };
-        let normalize = |first_column: u32, scale: f64, output_rows: &CudaDeviceRegion| {
-            self.push_launch(KernelLaunch::L2NormalizeRows(L2NormalizeRows {
+        let normalize = |first_column: u32, scale: f64, output_heads: &CudaDeviceRegion| {
+            self.push_launch(KernelLaunch::L2NormalizeHeads(L2NormalizeHeads {
                 input_columns: convolved_columns(first_column),
                 token_count: ROUND_TOKENS,
-                rows_per_token: *query_key_head_count,
-                column_count: *query_key_head_dimension,
+                head_count: *query_key_head_count,
+                head_column_count: *query_key_head_dimension,
                 epsilon: *l2_norm_epsilon,
                 scale,
-                output_rows: *output_rows,
+                output_heads: *output_heads,
             }))
         };
 
         normalize(0, *query_scale, &delta_net.normalized_queries)
-            .and_then(|()| normalize(query_key.get(), 1.0, &delta_net.normalized_keys))
+            .and_then(|()| normalize(query_or_key.get(), 1.0, &delta_net.normalized_keys))
             .and_then(|()| {
                 self.push_launch(KernelLaunch::DeriveDeltaRuleTokenGates(
                     DeriveDeltaRuleTokenGates {
@@ -1031,7 +1035,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     token_inputs: DeltaRuleTokenInputs {
                         queries: delta_net.normalized_queries,
                         keys: delta_net.normalized_keys,
-                        values: convolved_columns(query_key.get().saturating_mul(2)),
+                        values: convolved_columns(query_or_key.get().saturating_mul(2)),
                         token_gates: delta_net.token_gates,
                         token_count: ROUND_TOKENS,
                     },

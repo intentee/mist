@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::l2_normalize_rows::L2NormalizeRows;
+use mist_cuda_kernels::l2_normalize_heads::L2NormalizeHeads;
 use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 use mist_cuda_kernels_tests::bf16_rounding::Bf16Rounding;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
@@ -12,7 +12,7 @@ use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_reference_transformer::l2_normalize::l2_normalize;
 
 #[test]
-fn l2_normalize_rows_match_the_reference_within_their_rounding_bound() {
+fn l2_normalize_heads_match_the_reference_within_their_rounding_bound() {
     let column_count: u32 = 128;
     let row_column_count: u32 = 448;
     let first_column: u32 = 64;
@@ -32,18 +32,18 @@ fn l2_normalize_rows_match_the_reference_within_their_rounding_bound() {
     let output_rows = case_device_memory.allocated(3 * 2 * 128 * 2).unwrap();
 
     kernels
-        .l2_normalize_rows(L2NormalizeRows {
+        .l2_normalize_heads(L2NormalizeHeads {
             input_columns: TokenRowColumns {
                 rows: *input_rows,
                 row_column_count: NonZeroU32::new(row_column_count).unwrap(),
                 first_column,
             },
             token_count: NonZeroU32::new(3).unwrap(),
-            rows_per_token: NonZeroU32::new(2).unwrap(),
-            column_count: NonZeroU32::new(column_count).unwrap(),
+            head_count: NonZeroU32::new(2).unwrap(),
+            head_column_count: NonZeroU32::new(column_count).unwrap(),
             epsilon,
             scale,
-            output_rows: *output_rows,
+            output_heads: *output_rows,
         })
         .unwrap();
 

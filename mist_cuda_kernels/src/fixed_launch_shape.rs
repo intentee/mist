@@ -116,6 +116,16 @@ impl FixedLaunchShape {
         }
     }
 
+    pub(crate) const fn whole_warp_heads(
+        head_column_count: NonZeroU32,
+        head_count: NonZeroU32,
+    ) -> Self {
+        Self {
+            block_count_y: head_count.get(),
+            ..Self::whole_warp_row(head_column_count)
+        }
+    }
+
     pub(crate) const fn whole_warp_row(column_count: NonZeroU32) -> Self {
         Self {
             block_count_y: 1,
@@ -134,16 +144,6 @@ impl FixedLaunchShape {
             threads_per_block: Self::capped_threads(column_count.get().div_ceil(slice_count.get()))
                 .next_multiple_of(THREADS_PER_WARP),
             row_tiling: RowTiling::Unavailable,
-        }
-    }
-
-    pub(crate) const fn whole_warp_rows_per_token(
-        column_count: NonZeroU32,
-        rows_per_token: NonZeroU32,
-    ) -> Self {
-        Self {
-            block_count_y: rows_per_token.get(),
-            ..Self::whole_warp_row(column_count)
         }
     }
 

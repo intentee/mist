@@ -136,6 +136,10 @@ struct InputColumnCount {
     std::uint32_t value;
 };
 
+struct InputTokenRowColumnCount {
+    std::uint32_t value;
+};
+
 template <typename Element>
 struct KeyCells {
     Element* elements;
@@ -305,7 +309,7 @@ struct ValueHeadCount {
     std::uint32_t value;
 };
 
-struct ValueRowColumnCount {
+struct ValueTokenRowColumnCount {
     std::uint32_t value;
 };
 
