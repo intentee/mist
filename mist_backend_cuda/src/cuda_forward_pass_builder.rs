@@ -1204,6 +1204,8 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         let workspace = &self.memory.workspace;
         let CudaMlpIntermediateRegions {
             gate_and_up: gate_and_up_rows,
+            gate: gate_rows,
+            up: up_rows,
             swiglu: swiglu_rows,
         } = workspace.mlp_intermediates;
         let intermediate_width = gate.shape.output_width;
@@ -1267,12 +1269,12 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     )
                 };
 
-                project(gate_weight, &gate_and_up_rows)
-                    .and_then(|()| project(up_weight, &swiglu_rows))
+                project(gate_weight, &gate_rows)
+                    .and_then(|()| project(up_weight, &up_rows))
                     .and_then(|()| {
                         swiglu(
-                            intermediate_columns(gate_and_up_rows),
-                            intermediate_columns(swiglu_rows),
+                            intermediate_columns(gate_rows),
+                            intermediate_columns(up_rows),
                         )
                     })
             }

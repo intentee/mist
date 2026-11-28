@@ -105,7 +105,6 @@ pub struct MemoryLayoutBuilder {
     weight_uploads: Vec<WeightUpload>,
     widest_low_rank: u32,
     widest_intermediate_width: u32,
-    widest_gate_and_up_width: u32,
     widest_mixture_of_experts: MixtureOfExpertsWidths,
     bytes_per_kv_page: u64,
     bytes_per_state_slot: u64,
@@ -119,7 +118,6 @@ impl MemoryLayoutBuilder {
             weight_uploads: Vec::new(),
             widest_low_rank: 0,
             widest_intermediate_width: 0,
-            widest_gate_and_up_width: 0,
             widest_mixture_of_experts: MixtureOfExpertsWidths {
                 routed_and_shared_expert_count: 0,
                 routed_and_shared_experts_per_token: 0,
@@ -394,10 +392,7 @@ impl MemoryLayoutBuilder {
             mixed: self.bf16_activations(tokens, width.get()),
             final_hidden: self.bf16_activations(tokens, width.get()),
             attention: self.attention_workspace_regions(attention_widths, tokens),
-            mlp_intermediates: CudaMlpIntermediateRegions {
-                gate_and_up: self.bf16_activations(tokens, self.widest_gate_and_up_width),
-                swiglu: self.bf16_activations(tokens, intermediate_width),
-            },
+            mlp_intermediates: self.mlp_intermediate_regions(tokens, intermediate_width),
             mixture_of_experts: self.mixture_of_experts_workspace_regions(tokens, width.get()),
             low_rank_rows: self.fixed_cursor.region_of_elements(
                 &[tokens, self.widest_low_rank],
@@ -628,7 +623,7 @@ impl MemoryLayoutBuilder {
             decay_projection,
         ]: [&ProjectionLayout; 4],
     ) -> CudaDeltaNetInputProjections {
-        if projections.into_iter().all(Self::fusable_projection) {
+        if projections.into_iter().all(Self::is_unadapted_unquantized) {
             CudaDeltaNetInputProjections::Fused {
                 weight: self.concatenated_projection_rows(
                     &projections,
@@ -789,16 +784,6 @@ impl MemoryLayoutBuilder {
         }
     }
 
-    const fn fusable_projection(ProjectionLayout { weights, .. }: &ProjectionLayout) -> bool {
-        matches!(
-            weights,
-            ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
-                adaptation: ProjectionAdaptation::Unadapted,
-                ..
-            })
-        )
-    }
-
     fn hybrid_stack_regions(
         &mut self,
         HybridStackLayout { delta_net, layers }: &HybridStackLayout,
@@ -895,6 +880,16 @@ impl MemoryLayoutBuilder {
             }),
             layers,
         }
+    }
+
+    const fn is_unadapted_unquantized(ProjectionLayout { weights, .. }: &ProjectionLayout) -> bool {
+        matches!(
+            weights,
+            ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
+                adaptation: ProjectionAdaptation::Unadapted,
+                ..
+            })
+        )
     }
 
     fn kernel_cache_element_byte_count(
@@ -1109,6 +1104,29 @@ impl MemoryLayoutBuilder {
                 .bf16_activations(assignments, expert_gate_and_up_width),
             expert_swiglu_outputs: self.bf16_activations(assignments, expert_intermediate_width),
             expert_outputs: self.bf16_activations(assignments, hidden_width),
+        }
+    }
+
+    fn mlp_intermediate_regions(
+        &mut self,
+        tokens: u32,
+        intermediate_width: u32,
+    ) -> CudaMlpIntermediateRegions {
+        let gate = self.bf16_activations(tokens, intermediate_width);
+        let up = self.fixed_cursor.region_of_elements(
+            &[tokens, intermediate_width],
+            size_of::<u16>(),
+            size_of::<u16>(),
+        );
+
+        CudaMlpIntermediateRegions {
+            gate_and_up: CudaDeviceRegion {
+                device_pointer: gate.device_pointer,
+                byte_count: gate.byte_count.saturating_add(up.byte_count),
+            },
+            gate,
+            up,
+            swiglu: self.bf16_activations(tokens, intermediate_width),
         }
     }
 
@@ -1499,11 +1517,10 @@ impl MemoryLayoutBuilder {
         self.widest_intermediate_width = self
             .widest_intermediate_width
             .max(swiglu.gate.shape.output_width.get());
-        self.widest_gate_and_up_width = self.widest_gate_and_up_width.max(gate_and_up_width.get());
 
         let gate_and_up = if [&swiglu.gate, &swiglu.up]
             .into_iter()
-            .all(Self::fusable_projection)
+            .all(Self::is_unadapted_unquantized)
         {
             CudaMlpGateAndUpWeights::Fused {
                 weight: self.concatenated_projection_rows(
