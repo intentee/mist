@@ -1204,8 +1204,8 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         let workspace = &self.memory.workspace;
         let CudaMlpIntermediateRegions {
             gate_and_up: gate_and_up_rows,
-            gate: gate_rows,
-            up: up_rows,
+            separate_gate: gate_rows,
+            separate_up: up_rows,
             swiglu: swiglu_rows,
         } = workspace.mlp_intermediates;
         let intermediate_width = gate.shape.output_width;

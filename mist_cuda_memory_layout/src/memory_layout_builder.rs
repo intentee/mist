@@ -1112,8 +1112,8 @@ impl MemoryLayoutBuilder {
         tokens: u32,
         intermediate_width: u32,
     ) -> CudaMlpIntermediateRegions {
-        let gate = self.bf16_activations(tokens, intermediate_width);
-        let up = self.fixed_cursor.region_of_elements(
+        let separate_gate = self.bf16_activations(tokens, intermediate_width);
+        let separate_up = self.fixed_cursor.region_of_elements(
             &[tokens, intermediate_width],
             size_of::<u16>(),
             size_of::<u16>(),
@@ -1121,11 +1121,13 @@ impl MemoryLayoutBuilder {
 
         CudaMlpIntermediateRegions {
             gate_and_up: CudaDeviceRegion {
-                device_pointer: gate.device_pointer,
-                byte_count: gate.byte_count.saturating_add(up.byte_count),
+                device_pointer: separate_gate.device_pointer,
+                byte_count: separate_gate
+                    .byte_count
+                    .saturating_add(separate_up.byte_count),
             },
-            gate,
-            up,
+            separate_gate,
+            separate_up,
             swiglu: self.bf16_activations(tokens, intermediate_width),
         }
     }
