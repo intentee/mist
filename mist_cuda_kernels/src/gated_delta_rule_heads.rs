@@ -235,37 +235,40 @@ impl GatedDeltaRuleHeads {
             size_of::<u16>(),
         );
 
-        [
-            BufferRequirement {
-                argument: KernelBufferArgument::GatedDeltaRuleHeadsQueries,
-                allocation: queries,
-                required_byte_count: query_key_byte_count,
-            },
-            BufferRequirement {
-                argument: KernelBufferArgument::GatedDeltaRuleHeadsKeys,
-                allocation: keys,
-                required_byte_count: query_key_byte_count,
-            },
-            BufferRequirement {
-                argument: KernelBufferArgument::GatedDeltaRuleHeadsValues,
-                allocation: values,
-                required_byte_count: value_byte_count,
-            },
-            BufferRequirement {
-                argument: KernelBufferArgument::GatedDeltaRuleHeadsOutputs,
-                allocation: outputs,
-                required_byte_count: value_byte_count,
-            },
-            BufferRequirement {
-                argument: KernelBufferArgument::GatedDeltaRuleHeadsTokenGates,
-                allocation: token_gates,
-                required_byte_count: checked_region_byte_count(
-                    &[token_count, value_head_count],
-                    size_of::<DeltaRuleTokenGate>(),
-                ),
-            },
-        ]
-        .into_iter()
-        .try_for_each(BufferRequirement::ensure_satisfied)
+        values
+            .ensure_holds(
+                KernelBufferArgument::GatedDeltaRuleHeadsValues,
+                self.token_inputs.token_count,
+                u64::from(value_head_count).saturating_mul(u64::from(value_dimension)),
+            )
+            .and_then(|()| {
+                [
+                    BufferRequirement {
+                        argument: KernelBufferArgument::GatedDeltaRuleHeadsQueries,
+                        allocation: queries,
+                        required_byte_count: query_key_byte_count,
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::GatedDeltaRuleHeadsKeys,
+                        allocation: keys,
+                        required_byte_count: query_key_byte_count,
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::GatedDeltaRuleHeadsOutputs,
+                        allocation: outputs,
+                        required_byte_count: value_byte_count,
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::GatedDeltaRuleHeadsTokenGates,
+                        allocation: token_gates,
+                        required_byte_count: checked_region_byte_count(
+                            &[token_count, value_head_count],
+                            size_of::<DeltaRuleTokenGate>(),
+                        ),
+                    },
+                ]
+                .into_iter()
+                .try_for_each(BufferRequirement::ensure_satisfied)
+            })
     }
 }

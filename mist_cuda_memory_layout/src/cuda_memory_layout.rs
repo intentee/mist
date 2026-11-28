@@ -198,20 +198,13 @@ impl CudaMemoryLayout {
                     CudaHybridTokenMixerRegions::GatedDeltaNet {
                         cache:
                             CudaRecurrentStateRegions {
-                                query_convolution,
-                                key_convolution,
-                                value_convolution,
+                                convolution,
                                 delta_rule,
                             },
                         ..
-                    } => [
-                        query_convolution,
-                        key_convolution,
-                        value_convolution,
-                        delta_rule,
-                    ]
-                    .map(|array| array.checked_unit(state_slot))
-                    .to_vec(),
+                    } => [convolution, delta_rule]
+                        .map(|array| array.checked_unit(state_slot))
+                        .to_vec(),
                     CudaHybridTokenMixerRegions::GatedFullAttention { .. } => Vec::new(),
                 })
                 .collect(),

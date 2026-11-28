@@ -59,7 +59,7 @@ pub enum CudaMemoryLayoutError {
     QueryKeyValueWidthMismatch {
         projection_name: String,
         output_width: u32,
-        query_key_value_width: u64,
+        query_key_value_width: u32,
     },
     #[error(
         "the query projection {projection_name} has {output_width} output rows, not the {query_and_gate_width} its query and gate heads need"

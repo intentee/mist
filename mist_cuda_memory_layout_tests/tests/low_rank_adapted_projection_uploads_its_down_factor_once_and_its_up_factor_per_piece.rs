@@ -22,10 +22,9 @@ fn low_rank_adapted_projection_uploads_its_down_factor_once_and_its_up_factor_pe
         LoraAdapterLayout::new(NonZeroU32::MIN.saturating_add(1), 4.0, &F32Dtype);
     let adapted_layout = tiny_qwen3_5_architecture()
         .checked_adapted_decoder_layout(&|layer_index, tensor| {
-            if layer_index == 0 && tensor == Qwen3_5LayerTensor::LinearAttnInProjQkv {
+            if layer_index == 3 && tensor == Qwen3_5LayerTensor::SelfAttnQProj {
                 ProjectionAdaptation::LowRank(Box::new(
-                    lora_adapter_layout
-                        .low_rank_adaptation_of_module("layers.0.linear_attn.in_proj_qkv"),
+                    lora_adapter_layout.low_rank_adaptation_of_module("layers.3.self_attn.q_proj"),
                 ))
             } else {
                 ProjectionAdaptation::Unadapted
@@ -42,7 +41,7 @@ fn low_rank_adapted_projection_uploads_its_down_factor_once_and_its_up_factor_pe
         0,
     )
     .unwrap();
-    let rows = |tensor_name: &str, row_width: u32, row_ranges: [[u32; 2]; 1]| {
+    let rows = |tensor_name: &str, row_width: u32, row_ranges: &[[u32; 2]]| {
         WeightUploadSource::TensorRows {
             tensor_name: tensor_name.to_owned(),
             row_width: NonZeroU32::new(row_width).unwrap(),
@@ -56,8 +55,8 @@ fn low_rank_adapted_projection_uploads_its_down_factor_once_and_its_up_factor_pe
             device_format: DeviceWeightFormat::F32,
         }
     };
-    let down = "layers.0.linear_attn.in_proj_qkv.lora_A.weight";
-    let up = "layers.0.linear_attn.in_proj_qkv.lora_B.weight";
+    let down = "layers.3.self_attn.q_proj.lora_A.weight";
+    let up = "layers.3.self_attn.q_proj.lora_B.weight";
 
     assert_eq!(
         [
@@ -65,10 +64,11 @@ fn low_rank_adapted_projection_uploads_its_down_factor_once_and_its_up_factor_pe
             tensor_row_sources(&layout, up)
         ],
         [
-            vec![rows(down, 8, [[0, 2]])],
-            [[0, 4], [4, 4], [8, 8]]
-                .map(|range| rows(up, 2, [range]))
-                .to_vec(),
+            vec![rows(down, 8, &[[0, 2]])],
+            vec![
+                rows(up, 2, &[[0, 4], [8, 4]]),
+                rows(up, 2, &[[4, 4], [12, 4]]),
+            ],
         ]
     );
 }

@@ -137,16 +137,12 @@ impl CacheLayoutBuilder {
     fn recurrent_state_regions(
         &mut self,
         CudaRecurrentStateRegions {
-            query_convolution,
-            key_convolution,
-            value_convolution,
+            convolution,
             delta_rule,
         }: CudaRecurrentStateRegions<UnplacedArenaArray>,
     ) -> CudaRecurrentStateRegions {
         CudaRecurrentStateRegions {
-            query_convolution: self.state_slot_array(query_convolution),
-            key_convolution: self.state_slot_array(key_convolution),
-            value_convolution: self.state_slot_array(value_convolution),
+            convolution: self.state_slot_array(convolution),
             delta_rule: self.state_slot_array(delta_rule),
         }
     }

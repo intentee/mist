@@ -40,6 +40,8 @@ pub enum CudaKernelsTestsError {
     RotatedDimensionCountOverflow,
     #[error("the token count of a kernel case is zero or does not fit u32")]
     TokenCountNotNonZeroU32,
+    #[error("an operand of a kernel case has no elements for token {token}")]
+    TokenOperandMissing { token: usize },
     #[error("the page table of a kernel case has no entry {entry}")]
     PageTableEntryMissing { entry: usize },
     #[error("the slots of a kernel case have no head {slot_head}")]

@@ -415,21 +415,12 @@ impl MemoryLayoutBuilder {
     fn add_state_slot_units(
         &mut self,
         CudaRecurrentStateRegions {
-            query_convolution,
-            key_convolution,
-            value_convolution,
+            convolution,
             delta_rule,
         }: CudaRecurrentStateRegions<UnplacedArenaArray>,
     ) {
-        self.bytes_per_state_slot = self.added_unit_byte_count(
-            self.bytes_per_state_slot,
-            &[
-                query_convolution,
-                key_convolution,
-                value_convolution,
-                delta_rule,
-            ],
-        );
+        self.bytes_per_state_slot =
+            self.added_unit_byte_count(self.bytes_per_state_slot, &[convolution, delta_rule]);
     }
 
     fn added_unit_byte_count(&mut self, byte_count: u64, units: &[UnplacedArenaArray]) -> u64 {
@@ -606,7 +597,6 @@ impl MemoryLayoutBuilder {
             beta_projection,
             decay_projection,
         ]: [&ProjectionLayout; 4],
-        query_key_value_ranges: [RowRange; 3],
     ) -> CudaDeltaNetInputProjections {
         let input_width = query_key_value_projection.shape.input_width;
 
@@ -661,10 +651,7 @@ impl MemoryLayoutBuilder {
             },
             _ => CudaDeltaNetInputProjections::Separate(Box::new(
                 CudaDeltaNetSeparateInputProjections {
-                    query_key_value: self.projection_pieces(
-                        query_key_value_projection,
-                        query_key_value_ranges.map(|range| vec![range]),
-                    ),
+                    query_key_value: self.projection(query_key_value_projection),
                     output_gate: self.projection(output_gate_projection),
                     beta: self.projection(beta_projection),
                     decay: self.projection(decay_projection),
@@ -692,64 +679,39 @@ impl MemoryLayoutBuilder {
             ..
         }: &SharedDeltaNetLayout,
         DeltaNetWidths {
-            query_key_width,
-            value_width,
+            query_key_value: query_key_value_width,
+            ..
         }: DeltaNetWidths,
     ) -> CudaDeltaNetWeightRegions {
-        let query_key_width = query_key_width.get();
-        let value_width = value_width.get();
         let ProjectionLayout {
             weights,
             shape: ProjectionShape { output_width, .. },
         } = query_key_value_projection;
-        let query_key_value_width = u64::from(query_key_width)
-            .saturating_mul(2)
-            .saturating_add(u64::from(value_width));
 
-        if query_key_value_width != u64::from(output_width.get()) {
+        if query_key_value_width != *output_width {
             self.fixed_cursor
                 .reject(CudaMemoryLayoutError::QueryKeyValueWidthMismatch {
                     projection_name: weights.checkpoint_name().to_owned(),
                     output_width: output_width.get(),
-                    query_key_value_width,
+                    query_key_value_width: query_key_value_width.get(),
                 });
         }
 
-        let ranges = [
-            RowRange {
+        let input_projections = self.delta_net_input_projections([
+            query_key_value_projection,
+            output_gate_projection,
+            beta_projection,
+            decay_projection,
+        ]);
+        let convolution_kernels = self.tensor_rows(
+            convolution_kernel_tensor_name,
+            *convolution_kernel_size,
+            vec![RowRange {
                 first_row: 0,
-                row_count: query_key_width,
-            },
-            RowRange {
-                first_row: query_key_width,
-                row_count: query_key_width,
-            },
-            RowRange {
-                first_row: query_key_width.saturating_mul(2),
-                row_count: value_width,
-            },
-        ];
-        let input_projections = self.delta_net_input_projections(
-            [
-                query_key_value_projection,
-                output_gate_projection,
-                beta_projection,
-                decay_projection,
-            ],
-            ranges,
+                row_count: query_key_value_width.get(),
+            }],
+            DeviceWeightFormat::F64,
         );
-        let [
-            query_convolution_kernels,
-            key_convolution_kernels,
-            value_convolution_kernels,
-        ] = ranges.map(|range| {
-            self.tensor_rows(
-                convolution_kernel_tensor_name,
-                *convolution_kernel_size,
-                vec![range],
-                DeviceWeightFormat::F64,
-            )
-        });
         let per_value_head = |builder: &mut Self, tensor_name: &str| {
             builder.tensor_rows(
                 tensor_name,
@@ -764,13 +726,41 @@ impl MemoryLayoutBuilder {
 
         CudaDeltaNetWeightRegions {
             input_projections,
-            query_convolution_kernels,
-            key_convolution_kernels,
-            value_convolution_kernels,
+            convolution_kernels,
             a_logs: per_value_head(self, a_log_tensor_name),
             dt_biases: per_value_head(self, dt_bias_tensor_name),
             norm_scale: self.norm_scales(output_norm, heads.value_head_dimension),
             output: self.projection(output_projection),
+        }
+    }
+
+    fn delta_net_widths(
+        &mut self,
+        DeltaRuleHeadsLayout {
+            query_key_head_count,
+            query_key_head_dimension,
+            value_head_count,
+            value_head_dimension,
+        }: &DeltaRuleHeadsLayout,
+    ) -> DeltaNetWidths {
+        let query_key = self.fixed_cursor.checked_nonzero(
+            query_key_head_count.checked_mul(*query_key_head_dimension),
+            CudaMemoryLayoutError::WidthOverflow,
+        );
+        let value = self.fixed_cursor.checked_nonzero(
+            value_head_count.checked_mul(*value_head_dimension),
+            CudaMemoryLayoutError::WidthOverflow,
+        );
+
+        DeltaNetWidths {
+            query_key,
+            value,
+            query_key_value: self.fixed_cursor.checked_nonzero(
+                query_key
+                    .checked_add(query_key.get())
+                    .and_then(|query_and_key| query_and_key.checked_add(value.get())),
+                CudaMemoryLayoutError::WidthOverflow,
+            ),
         }
     }
 
@@ -780,22 +770,20 @@ impl MemoryLayoutBuilder {
             value_head_count, ..
         }: &DeltaRuleHeadsLayout,
         DeltaNetWidths {
-            query_key_width,
-            value_width,
+            query_key: query_key_width,
+            value: value_width,
+            query_key_value: query_key_value_width,
         }: DeltaNetWidths,
         tokens: u32,
     ) -> CudaDeltaNetWorkspaceRegions {
         let value_heads = value_head_count.get();
         let query_key_width = query_key_width.get();
         let value_width = value_width.get();
+        let query_key_value_width = query_key_value_width.get();
 
         CudaDeltaNetWorkspaceRegions {
-            queries: self.bf16_activations(tokens, query_key_width),
-            keys: self.bf16_activations(tokens, query_key_width),
-            values: self.bf16_activations(tokens, value_width),
-            convolved_queries: self.bf16_activations(tokens, query_key_width),
-            convolved_keys: self.bf16_activations(tokens, query_key_width),
-            convolved_values: self.bf16_activations(tokens, value_width),
+            queries_keys_values: self.bf16_activations(tokens, query_key_value_width),
+            convolved_queries_keys_values: self.bf16_activations(tokens, query_key_value_width),
             normalized_queries: self.bf16_activations(tokens, query_key_width),
             normalized_keys: self.bf16_activations(tokens, query_key_width),
             output_gates: self.bf16_activations(tokens, value_width),
@@ -822,10 +810,10 @@ impl MemoryLayoutBuilder {
         let SharedDeltaNetLayout {
             heads:
                 delta_rule_heads @ DeltaRuleHeadsLayout {
-                    query_key_head_count,
                     query_key_head_dimension,
                     value_head_count,
                     value_head_dimension,
+                    ..
                 },
             convolution_kernel_size,
             convolution_state_dtype,
@@ -848,26 +836,13 @@ impl MemoryLayoutBuilder {
                 kernel_dtype: KERNEL_RECURRENT_STATE_DTYPE.safetensors_dtype(),
             },
         );
-        let widths = DeltaNetWidths {
-            query_key_width: self.fixed_cursor.checked_nonzero(
-                query_key_head_count.checked_mul(*query_key_head_dimension),
-                CudaMemoryLayoutError::WidthOverflow,
-            ),
-            value_width: self.fixed_cursor.checked_nonzero(
-                value_head_count.checked_mul(*value_head_dimension),
-                CudaMemoryLayoutError::WidthOverflow,
-            ),
-        };
-        let history = convolution_kernel_size.get().saturating_sub(1);
-        let query_key_convolution = self.fixed_cursor.unplaced_array(
-            &[history, widths.query_key_width.get()],
-            convolution_state_element_byte_count,
-        );
+        let widths = self.delta_net_widths(delta_rule_heads);
         let recurrent_state_units = CudaRecurrentStateRegions {
-            query_convolution: query_key_convolution,
-            key_convolution: query_key_convolution,
-            value_convolution: self.fixed_cursor.unplaced_array(
-                &[history, widths.value_width.get()],
+            convolution: self.fixed_cursor.unplaced_array(
+                &[
+                    convolution_kernel_size.get().saturating_sub(1),
+                    widths.query_key_value.get(),
+                ],
                 convolution_state_element_byte_count,
             ),
             delta_rule: self.fixed_cursor.unplaced_array(

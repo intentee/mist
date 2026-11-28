@@ -13,7 +13,7 @@ use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_memory_layout_tests::tiny_tokens_per_kv_page::tiny_tokens_per_kv_page;
 
 #[test]
-fn delta_net_convolution_weight_rows_split_into_query_key_value_ranges() {
+fn delta_net_convolution_weights_upload_every_channel_in_checkpoint_order() {
     let layout = CudaMemoryLayout::new(
         &tiny_qwen3_5_decoder_layout().unwrap(),
         tiny_step_capacity(),
@@ -24,21 +24,18 @@ fn delta_net_convolution_weight_rows_split_into_query_key_value_ranges() {
         0,
     )
     .unwrap();
-    let split = |tensor_name: &str, row_width: u32, device_format| {
-        [[0, 4], [4, 4], [8, 8]].map(|[first_row, row_count]| WeightUploadSource::TensorRows {
-            tensor_name: tensor_name.to_owned(),
-            row_width: NonZeroU32::new(row_width).unwrap(),
-            row_ranges: vec![RowRange {
-                first_row,
-                row_count,
-            }],
-            device_format,
-        })
-    };
     let convolution = "model.language_model.layers.0.linear_attn.conv1d.weight";
 
     assert_eq!(
         tensor_row_sources(&layout, convolution),
-        split(convolution, 4, DeviceWeightFormat::F64).to_vec()
+        vec![WeightUploadSource::TensorRows {
+            tensor_name: convolution.to_owned(),
+            row_width: NonZeroU32::new(4).unwrap(),
+            row_ranges: vec![RowRange {
+                first_row: 0,
+                row_count: 16,
+            }],
+            device_format: DeviceWeightFormat::F64,
+        }]
     );
 }

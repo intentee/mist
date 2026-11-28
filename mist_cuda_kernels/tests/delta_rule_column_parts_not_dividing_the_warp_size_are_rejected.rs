@@ -7,6 +7,7 @@ use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
 use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use mist_cuda_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use mist_cuda_kernels::state_slot_sequences::StateSlotSequences;
+use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 
 #[test]
 fn delta_rule_column_parts_not_dividing_the_warp_size_are_rejected() {
@@ -19,7 +20,11 @@ fn delta_rule_column_parts_not_dividing_the_warp_size_are_rejected() {
             token_inputs: DeltaRuleTokenInputs {
                 queries: *allocation,
                 keys: *allocation,
-                values: *allocation,
+                values: TokenRowColumns {
+                    rows: *allocation,
+                    row_column_count: NonZeroU32::MIN,
+                    first_column: 0,
+                },
                 token_gates: *allocation,
                 token_count: NonZeroU32::MIN,
             },

@@ -9,7 +9,7 @@ use mist_cuda_kernels_tests::split_output_linear_rows_case::SplitOutputLinearRow
 fn split_output_linear_row_tiles_project_each_segment_as_linear_rows_does() {
     let case = SplitOutputLinearRowsCase::seeded(
         NonZeroU32::new(40).unwrap(),
-        [96, 96, 160, 160, 16, 16]
+        [336, 176, 16, 16]
             .map(|width| NonZeroU32::new(width).unwrap())
             .to_vec(),
     )

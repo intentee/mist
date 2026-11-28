@@ -192,11 +192,15 @@ impl KernelLaunch {
             Self::AddRmsNormRows(AddRmsNormRows { column_count, .. })
             | Self::F32LayerNormRows(LayerNormRows { column_count, .. })
             | Self::GatedRmsNormRows(GatedRmsNormRows { column_count, .. })
-            | Self::L2NormalizeRows(L2NormalizeRows { column_count, .. })
             | Self::LayerNormRows(LayerNormRows { column_count, .. })
             | Self::RmsNormRows(RmsNormRows { column_count, .. }) => {
                 FixedLaunchShape::whole_warp_row(*column_count)
             }
+            Self::L2NormalizeRows(L2NormalizeRows {
+                rows_per_token,
+                column_count,
+                ..
+            }) => FixedLaunchShape::whole_warp_rows_per_token(*column_count, *rows_per_token),
             Self::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
                 states:
                     DeltaRuleStates {
@@ -299,8 +303,8 @@ impl KernelLaunch {
             Self::GatherF32EmbeddingRows(GatherEmbeddingRows { token_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::GatherF32EmbeddingRows, token_count.get())
             }
-            Self::L2NormalizeRows(L2NormalizeRows { row_count, .. }) => {
-                fixed_shape.planned_launch(CudaKernel::L2NormalizeRows, row_count.get())
+            Self::L2NormalizeRows(L2NormalizeRows { token_count, .. }) => {
+                fixed_shape.planned_launch(CudaKernel::L2NormalizeRows, token_count.get())
             }
             Self::LayerNormRows(LayerNormRows { row_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::LayerNormRows, row_count.get())

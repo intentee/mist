@@ -137,6 +137,16 @@ impl FixedLaunchShape {
         }
     }
 
+    pub(crate) const fn whole_warp_rows_per_token(
+        column_count: NonZeroU32,
+        rows_per_token: NonZeroU32,
+    ) -> Self {
+        Self {
+            block_count_y: rows_per_token.get(),
+            ..Self::whole_warp_row(column_count)
+        }
+    }
+
     pub(crate) const fn ensure_projection_grid(
         self,
         kernel: CudaKernel,

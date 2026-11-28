@@ -133,4 +133,6 @@ pub mod swiglu_elements;
 #[cfg(feature = "cuda")]
 pub mod token_key_ranges;
 #[cfg(feature = "cuda")]
+pub mod token_row_columns;
+#[cfg(feature = "cuda")]
 pub mod write_kv_cells;

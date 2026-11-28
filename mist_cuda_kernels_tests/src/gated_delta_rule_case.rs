@@ -8,6 +8,7 @@ use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use mist_cuda_kernels::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
 use mist_cuda_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use mist_cuda_kernels::state_slot_sequences::StateSlotSequences;
+use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
@@ -64,7 +65,20 @@ impl GatedDeltaRuleCase {
             .ok_or(CudaKernelsTestsError::ElementCountNotNonZeroU32)?;
         let queries = case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.queries))?;
         let keys = case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.keys))?;
-        let values = case_device_memory.uploaded(&value_bytes)?;
+        let query_key_width = self
+            .query_key_head_count
+            .checked_mul(self.key_dimension)
+            .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?;
+        let value_width = self
+            .value_head_count
+            .checked_mul(self.value_dimension)
+            .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?;
+        let first_value_column = query_key_width
+            .checked_add(query_key_width.get())
+            .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?;
+        let query_key_value_rows = case_device_memory.uploaded(
+            &Bf16Dtype.encode_from_f32(&self.query_key_value_rows(query_key_width, value_width)?),
+        )?;
         let decay_inputs =
             case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.decay_inputs))?;
         let beta_inputs =
@@ -106,7 +120,13 @@ impl GatedDeltaRuleCase {
                 token_inputs: DeltaRuleTokenInputs {
                     queries: *queries,
                     keys: *keys,
-                    values: *values,
+                    values: TokenRowColumns {
+                        rows: *query_key_value_rows,
+                        row_column_count: first_value_column
+                            .checked_add(value_width.get())
+                            .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?,
+                        first_column: first_value_column.get(),
+                    },
                     token_gates: *token_gates,
                     token_count: self.token_count,
                 },
@@ -211,6 +231,37 @@ impl GatedDeltaRuleCase {
             .iter()
             .flat_map(|value| value.to_le_bytes())
             .collect()
+    }
+
+    fn query_key_value_rows(
+        &self,
+        query_key_width: NonZeroU32,
+        value_width: NonZeroU32,
+    ) -> Result<Vec<f32>, CudaKernelsTestsError> {
+        let width = |width: NonZeroU32| {
+            usize::try_from(width.get()).map_err(CudaKernelsTestsError::DimensionExceedsUsize)
+        };
+        let query_key_width = width(query_key_width)?;
+        let value_width = width(value_width)?;
+        let token_part = |elements: &[f32], width: usize, token: usize| {
+            token
+                .checked_mul(width)
+                .and_then(|start| elements.get(start..start.checked_add(width)?))
+                .map(<[f32]>::to_vec)
+                .ok_or(CudaKernelsTestsError::TokenOperandMissing { token })
+        };
+
+        (0..width(self.token_count)?)
+            .map(|token| {
+                Ok([
+                    token_part(&self.queries, query_key_width, token)?,
+                    token_part(&self.keys, query_key_width, token)?,
+                    token_part(&self.values, value_width, token)?,
+                ]
+                .concat())
+            })
+            .collect::<Result<Vec<Vec<f32>>, CudaKernelsTestsError>>()
+            .map(|token_rows| token_rows.concat())
     }
 
     fn replay_head(

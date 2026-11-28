@@ -233,6 +233,22 @@ pub enum CudaKernelsError {
         max_grid_block_count_y: u32,
     },
     #[error(
+        "{argument:?} reads {column_count} columns from column {first_column}, past the {row_column_count} columns of each token row"
+    )]
+    TokenRowColumnsPastRowEnd {
+        argument: KernelBufferArgument,
+        first_column: u32,
+        column_count: u64,
+        row_column_count: NonZeroU32,
+    },
+    #[error(
+        "l2_normalize_rows normalizes {rows_per_token} rows of each token, past the grid's y-dimension limit of {max_grid_block_count_y}"
+    )]
+    L2NormalizeRowsRowsPerTokenPastGridLimit {
+        rows_per_token: u32,
+        max_grid_block_count_y: u32,
+    },
+    #[error(
         "{kernel:?} needs {output_column_block_count} blocks of output columns, past the grid's y-dimension limit of {max_grid_block_count_y}"
     )]
     ProjectionOutputColumnBlocksPastGridLimit {

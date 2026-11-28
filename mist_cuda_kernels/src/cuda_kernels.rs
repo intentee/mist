@@ -51,6 +51,7 @@ use crate::split_output_linear_rows::SplitOutputLinearRows;
 use crate::state_slot_sequences::StateSlotSequences;
 use crate::swiglu_elements::SwigluElements;
 use crate::token_key_ranges::TokenKeyRanges;
+use crate::token_row_columns::TokenRowColumns;
 use crate::write_kv_cells::WriteKvCells;
 
 #[link(name = "cuda")]
@@ -751,7 +752,12 @@ impl CudaKernels {
                 DeltaRuleTokenInputs {
                     queries,
                     keys,
-                    values,
+                    values:
+                        TokenRowColumns {
+                            rows: values,
+                            row_column_count: value_row_column_count,
+                            first_column: first_value_column,
+                        },
                     token_gates,
                     token_count,
                 },
@@ -784,6 +790,7 @@ impl CudaKernels {
             token_counts.device_pointer,
             state_slots.device_pointer,
         ];
+        let mut value_columns = [value_row_column_count.get(), first_value_column];
         let mut counts = [
             token_count.get(),
             state_slot_count.get(),
@@ -801,6 +808,7 @@ impl CudaKernels {
             token_counts_pointer,
             state_slots_pointer,
         ] = &mut pointers;
+        let [value_row_column_count_argument, first_value_column_argument] = &mut value_columns;
         let [
             token_count_argument,
             state_slot_count_argument,
@@ -816,6 +824,8 @@ impl CudaKernels {
                 ptr::from_mut(queries_pointer).cast(),
                 ptr::from_mut(keys_pointer).cast(),
                 ptr::from_mut(values_pointer).cast(),
+                ptr::from_mut(value_row_column_count_argument).cast(),
+                ptr::from_mut(first_value_column_argument).cast(),
                 ptr::from_mut(token_gates_pointer).cast(),
                 ptr::from_mut(token_starts_pointer).cast(),
                 ptr::from_mut(token_counts_pointer).cast(),
@@ -1042,7 +1052,12 @@ impl CudaKernels {
     pub(crate) fn launch_l2_normalize_rows(
         &self,
         L2NormalizeRows {
-            input_rows,
+            input_columns:
+                TokenRowColumns {
+                    rows: input_rows,
+                    row_column_count,
+                    first_column,
+                },
             column_count,
             epsilon,
             scale,
@@ -1053,6 +1068,8 @@ impl CudaKernels {
     ) -> Result<(), CudaKernelsError> {
         let column_count = column_count.get();
         let mut input_rows_pointer = input_rows.device_pointer;
+        let mut input_column_count_argument = row_column_count.get();
+        let mut first_input_column_argument = first_column;
         let mut epsilon_argument = epsilon;
         let mut scale_argument = scale;
         let mut column_count_argument = column_count;
@@ -1062,6 +1079,8 @@ impl CudaKernels {
             planned,
             &mut [
                 (&raw mut input_rows_pointer).cast(),
+                (&raw mut input_column_count_argument).cast(),
+                (&raw mut first_input_column_argument).cast(),
                 (&raw mut epsilon_argument).cast(),
                 (&raw mut scale_argument).cast(),
                 (&raw mut column_count_argument).cast(),

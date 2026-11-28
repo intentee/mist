@@ -3,12 +3,13 @@ use std::num::NonZeroU32;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::count_expression::CountExpression;
+use crate::token_row_columns::TokenRowColumns;
 
 #[derive(Clone, Copy, Debug)]
 pub struct DeltaRuleTokenInputs<TCount = NonZeroU32> {
     pub queries: CudaDeviceRegion,
     pub keys: CudaDeviceRegion,
-    pub values: CudaDeviceRegion,
+    pub values: TokenRowColumns,
     pub token_gates: CudaDeviceRegion,
     pub token_count: TCount,
 }

@@ -110,6 +110,14 @@ struct ExpertsPerToken {
     std::uint32_t value;
 };
 
+struct FirstInputColumn {
+    std::uint32_t value;
+};
+
+struct FirstValueColumn {
+    std::uint32_t value;
+};
+
 template <typename Element>
 struct GateRows {
     Element* elements;
@@ -294,6 +302,10 @@ struct ValueDimension {
 };
 
 struct ValueHeadCount {
+    std::uint32_t value;
+};
+
+struct ValueRowColumnCount {
     std::uint32_t value;
 };
 
