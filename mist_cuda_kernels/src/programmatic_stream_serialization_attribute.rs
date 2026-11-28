@@ -1,7 +1,7 @@
 use std::ffi::c_int;
 use std::ffi::c_uint;
 
-use crate::constants::PROGRAMMATIC_STREAM_SERIALIZATION_LAUNCH_ATTRIBUTE;
+use crate::constants::PROGRAMMATIC_STREAM_SERIALIZATION_ATTRIBUTE_ID;
 
 #[repr(C, align(8))]
 pub struct ProgrammaticStreamSerializationAttribute {
@@ -14,7 +14,7 @@ pub struct ProgrammaticStreamSerializationAttribute {
 impl ProgrammaticStreamSerializationAttribute {
     pub(crate) const fn allowed() -> Self {
         Self {
-            id: PROGRAMMATIC_STREAM_SERIALIZATION_LAUNCH_ATTRIBUTE,
+            id: PROGRAMMATIC_STREAM_SERIALIZATION_ATTRIBUTE_ID,
             id_padding: [0; 4],
             allowed: 1,
             value_padding: [0; 60],

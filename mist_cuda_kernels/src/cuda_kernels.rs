@@ -15,6 +15,7 @@ use crate::attend_heads::AttendHeads;
 use crate::causal_convolve_channels::CausalConvolveChannels;
 use crate::combine_expert_outputs::CombineExpertOutputs;
 use crate::convolution_states::ConvolutionStates;
+use crate::cu_launch_config::CuLaunchConfig;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_decay_parameters::DeltaRuleDecayParameters;
@@ -31,7 +32,6 @@ use crate::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
 use crate::kernel_launch::KernelLaunch;
 use crate::kv_cells::KvCells;
 use crate::l2_normalize_heads::L2NormalizeHeads;
-use crate::launch_config::LaunchConfig;
 use crate::launch_shape::LaunchShape;
 use crate::layer_norm_rows::LayerNormRows;
 use crate::linear_rows::LinearRows;
@@ -62,7 +62,7 @@ unsafe extern "C" {
     fn cu_ctx_synchronize() -> c_uint;
     #[link_name = "cuLaunchKernelEx"]
     fn cu_launch_kernel_ex(
-        config: *const LaunchConfig,
+        config: *const CuLaunchConfig,
         function: *mut c_void,
         kernel_parameters: *mut *mut c_void,
         extra: *mut *mut c_void,
@@ -1509,7 +1509,7 @@ impl CudaKernels {
                     .and_then(|()| {
                         let mut programmatic_stream_serialization =
                             ProgrammaticStreamSerializationAttribute::allowed();
-                        let launch_config = LaunchConfig {
+                        let launch_config = CuLaunchConfig {
                             grid_dimension_x: block_count_x,
                             grid_dimension_y: block_count_y,
                             grid_dimension_z: 1,

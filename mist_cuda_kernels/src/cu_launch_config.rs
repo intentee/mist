@@ -4,7 +4,7 @@ use std::ffi::c_void;
 use crate::programmatic_stream_serialization_attribute::ProgrammaticStreamSerializationAttribute;
 
 #[repr(C)]
-pub struct LaunchConfig {
+pub struct CuLaunchConfig {
     pub grid_dimension_x: c_uint,
     pub grid_dimension_y: c_uint,
     pub grid_dimension_z: c_uint,

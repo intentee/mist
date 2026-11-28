@@ -17,7 +17,7 @@ use mist_model_architecture_qwen3_5::qwen3_5_layer_tensor::Qwen3_5LayerTensor;
 use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
 
 #[test]
-fn low_rank_adapted_delta_net_input_projections_upload_separately() {
+fn delta_net_input_projections_upload_unfused_when_one_is_low_rank_adapted() {
     let lora_adapter_layout =
         LoraAdapterLayout::new(NonZeroU32::MIN.saturating_add(1), 4.0, &F32Dtype);
     let adapted_layout = tiny_qwen3_5_architecture()

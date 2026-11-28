@@ -23,6 +23,8 @@ pub mod count_expression;
 #[cfg(feature = "cuda")]
 pub mod counts;
 #[cfg(feature = "cuda")]
+mod cu_launch_config;
+#[cfg(feature = "cuda")]
 pub mod cuda_kernel;
 #[cfg(feature = "cuda")]
 pub mod cuda_kernels;
@@ -70,8 +72,6 @@ pub mod kernel_launch_list_builder;
 pub mod kv_cells;
 #[cfg(feature = "cuda")]
 pub mod l2_normalize_heads;
-#[cfg(feature = "cuda")]
-mod launch_config;
 #[cfg(feature = "cuda")]
 mod launch_shape;
 #[cfg(feature = "cuda")]
