@@ -119,6 +119,12 @@ impl AttendHeads {
                 KernelBufferArgument::AttendHeadsTokenPositions,
             )
         })
+        .and_then(|()| {
+            kv_cells.element.ensure_scale_buffers(
+                KernelBufferArgument::AttendHeadsKeyScale,
+                KernelBufferArgument::AttendHeadsValueScale,
+            )
+        })
     }
 
     fn ensure_shape(&self) -> Result<(), CudaKernelsError> {

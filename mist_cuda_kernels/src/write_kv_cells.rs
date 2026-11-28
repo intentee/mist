@@ -122,5 +122,11 @@ impl WriteKvCells {
                 }
                 .ensure_satisfied()
             })
+            .and_then(|()| {
+                kv_cells.element.ensure_scale_buffers(
+                    KernelBufferArgument::WriteKvCellsKeyScale,
+                    KernelBufferArgument::WriteKvCellsValueScale,
+                )
+            })
     }
 }

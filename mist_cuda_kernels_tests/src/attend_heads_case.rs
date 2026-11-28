@@ -3,15 +3,19 @@ use std::num::NonZeroU32;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::attend_heads::AttendHeads;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels::kv_cache_element::KvCacheElement;
 use mist_cuda_kernels::kv_cells::KvCells;
+use mist_cuda_kernels::static_kv_cache_scales::StaticKvCacheScales;
 use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
+use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
 use mist_reference_transformer::scaled_dot_product_attention::ScaledDotProductAttention;
 
 use crate::attend_heads_case_dimensions::AttendHeadsCaseDimensions;
 use crate::bf16_rounding::Bf16Rounding;
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
+use crate::fp8_e4m3_kv_scale_values::Fp8E4m3KvScaleValues;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -41,12 +45,85 @@ impl AttendHeadsCase {
         case_device_memory: KernelCaseDeviceMemory<'_>,
         kernels: &CudaKernels,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
+        self.kernel_output_heads_over_cells(
+            case_device_memory,
+            kernels,
+            [
+                Bf16Dtype.encode_from_f32(&self.key_cells),
+                Bf16Dtype.encode_from_f32(&self.value_cells),
+            ],
+            KvCacheElement::Bf16,
+        )
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of device memory that cannot be allocated, written or read, or of a kernel that does not run.
+    pub fn kernel_output_heads_over_fp8_e4m3_cells(
+        &self,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+        kernels: &CudaKernels,
+        scales: Fp8E4m3KvScaleValues,
+    ) -> Result<Vec<f64>, CudaKernelsTestsError> {
+        let Fp8E4m3KvScaleValues {
+            key_scale,
+            value_scale,
+        } = scales;
+        let key_scale_allocation = case_device_memory.uploaded(&key_scale.to_le_bytes())?;
+        let value_scale_allocation = case_device_memory.uploaded(&value_scale.to_le_bytes())?;
+
+        self.kernel_output_heads_over_cells(
+            case_device_memory,
+            kernels,
+            [
+                Self::fp8_e4m3_codes(&self.key_cells, key_scale),
+                Self::fp8_e4m3_codes(&self.value_cells, value_scale),
+            ],
+            KvCacheElement::Fp8E4m3(StaticKvCacheScales {
+                key_scale: *key_scale_allocation,
+                value_scale: *value_scale_allocation,
+            }),
+        )
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of codes that do not decode.
+    pub fn with_cells_dequantized_from_fp8_e4m3(
+        &self,
+        scales: Fp8E4m3KvScaleValues,
+    ) -> Result<Self, CudaKernelsTestsError> {
+        let Fp8E4m3KvScaleValues {
+            key_scale,
+            value_scale,
+        } = scales;
+        let dequantized = |cells: &[f32], scale: f32| {
+            F8E4m3Dtype
+                .decode_to_f32(&Self::fp8_e4m3_codes(cells, scale))
+                .map(|values| values.into_iter().map(|value| value * scale).collect())
+                .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotDtypeMultiple)
+        };
+
+        Ok(Self {
+            key_cells: dequantized(&self.key_cells, key_scale)?,
+            value_cells: dequantized(&self.value_cells, value_scale)?,
+            ..self.clone()
+        })
+    }
+
+    fn kernel_output_heads_over_cells(
+        &self,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+        kernels: &CudaKernels,
+        [key_cell_bytes, value_cell_bytes]: [Vec<u8>; 2],
+        element: KvCacheElement,
+    ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         let query_bytes = Bf16Dtype.encode_from_f32(&self.queries);
         let uploaded = |bytes: &[u8]| case_device_memory.uploaded(bytes);
 
         uploaded(&query_bytes).and_then(|queries| {
-            uploaded(&Bf16Dtype.encode_from_f32(&self.key_cells)).and_then(|key_cells| {
-                uploaded(&Bf16Dtype.encode_from_f32(&self.value_cells)).and_then(|value_cells| {
+            uploaded(&key_cell_bytes).and_then(|key_cells| {
+                uploaded(&value_cell_bytes).and_then(|value_cells| {
                     uploaded(&Self::u32_bytes(&self.page_table)).and_then(|page_table| {
                         uploaded(&Self::u32_bytes(&self.token_page_table_offsets)).and_then(
                             |token_page_table_offsets| {
@@ -56,6 +133,7 @@ impl AttendHeadsCase {
                                             |output| {
                                                 self.attend(
                                                     kernels,
+                                                    element,
                                                     [
                                                         &queries,
                                                         &key_cells,
@@ -106,6 +184,7 @@ impl AttendHeadsCase {
     fn attend(
         &self,
         kernels: &CudaKernels,
+        element: KvCacheElement,
         [
             queries,
             key_cells,
@@ -136,6 +215,7 @@ impl AttendHeadsCase {
                     tokens_per_page: self.tokens_per_page,
                     key_value_head_count: self.key_value_head_count,
                     head_dimension: self.head_dimension,
+                    element,
                 },
                 token_key_ranges: TokenKeyRanges {
                     page_table: **page_table,
@@ -147,6 +227,13 @@ impl AttendHeadsCase {
                 output: **output,
             })
             .map_err(CudaKernelsTestsError::KernelNotRun)
+    }
+
+    fn fp8_e4m3_codes(cells: &[f32], scale: f32) -> Vec<u8> {
+        cells
+            .iter()
+            .map(|&cell| F8E4m3Dtype::saturating_code_of(cell / scale))
+            .collect()
     }
 
     fn kv_cell(

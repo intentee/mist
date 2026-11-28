@@ -165,6 +165,11 @@ struct KeyCells {
     Element* elements;
 };
 
+template <typename Element>
+struct KeyScale {
+    Element* elements;
+};
+
 struct KeyDimension {
     std::uint32_t value;
 };
@@ -369,6 +374,11 @@ struct UpTokenRowColumnCount {
 
 template <typename Element>
 struct ValueCells {
+    Element* elements;
+};
+
+template <typename Element>
+struct ValueScale {
     Element* elements;
 };
 

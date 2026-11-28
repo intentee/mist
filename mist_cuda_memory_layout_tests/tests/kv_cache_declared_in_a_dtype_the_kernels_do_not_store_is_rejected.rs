@@ -27,7 +27,6 @@ fn kv_cache_declared_in_a_dtype_the_kernels_do_not_store_is_rejected() {
         ),
         Err(CudaMemoryLayoutError::KvCacheDtypeUnsupported {
             declared_dtype: SafetensorsDtype::F32,
-            kernel_dtype: SafetensorsDtype::Bf16,
         })
     );
 }

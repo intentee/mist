@@ -4,7 +4,8 @@
 #include <cuda_device_runtime_api.h>
 
 #include "kernel_arguments.cuh"
-#include "kv_cell.cuh"
+#include "kv_cache_element.cuh"
+#include "write_kv_cells.cuh"
 
 extern "C" __global__ void write_kv_cells(
     const mist::NewKeys<const __nv_bfloat16> new_keys,
@@ -21,23 +22,17 @@ extern "C" __global__ void write_kv_cells(
 {
     cudaGridDependencySynchronize();
 
-    const std::uint32_t key_value_head_count = gridDim.y;
-    const std::uint32_t head_dimension = blockDim.x;
-    const std::uint64_t cell_first_element = mist::kv_cell_first_element(
+    mist::write_kv_cells_of(
+        new_keys,
+        new_values,
         page_table,
         page_table_entry_count,
-        mist::PageTableOffset {token_page_table_offsets.elements[blockIdx.x]},
-        token_positions.elements[blockIdx.x],
+        token_page_table_offsets,
+        token_positions,
         tokens_per_page,
         kv_page_count,
         elements_per_kv_page,
-        mist::CellElementCount {key_value_head_count * head_dimension});
-    const std::uint64_t token_element =
-        (((static_cast<std::uint64_t>(blockIdx.x) * key_value_head_count) + blockIdx.y) * head_dimension) +
-        threadIdx.x;
-    const std::uint64_t cell_element =
-        cell_first_element + (static_cast<std::uint64_t>(blockIdx.y) * head_dimension) + threadIdx.x;
-
-    key_cells.elements[cell_element] = new_keys.elements[token_element];
-    value_cells.elements[cell_element] = new_values.elements[token_element];
+        key_cells,
+        value_cells,
+        mist::UnscaledBf16KvCache {});
 }

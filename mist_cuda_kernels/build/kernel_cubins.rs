@@ -29,8 +29,9 @@ const MAX_THREADS_PER_BLOCK: u32 = 1_024;
 const MAX_EXPERT_COUNT: u32 = 1_024;
 const MAX_EXPERTS_PER_TOKEN: u32 = 32;
 
-const KERNEL_NAMES: [&str; 37] = [
+const KERNEL_NAMES: [&str; 39] = [
     "add_rms_norm_rows",
+    "attend_fp8_e4m3_kv_heads",
     "attend_heads",
     "combine_expert_outputs",
     "convolve_channels_and_derive_token_gates",
@@ -66,6 +67,7 @@ const KERNEL_NAMES: [&str; 37] = [
     "split_output_linear_rows",
     "sigmoid_gate_elements",
     "swiglu_rows",
+    "write_fp8_e4m3_kv_cells",
     "write_kv_cells",
 ];
 

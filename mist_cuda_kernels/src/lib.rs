@@ -77,6 +77,8 @@ pub mod kernel_launch_list;
 #[cfg(feature = "cuda")]
 pub mod kernel_launch_list_builder;
 #[cfg(feature = "cuda")]
+pub mod kv_cache_element;
+#[cfg(feature = "cuda")]
 pub mod kv_cells;
 #[cfg(feature = "cuda")]
 pub mod l2_normalize_heads;
@@ -144,6 +146,8 @@ pub mod sigmoid_gate_elements;
 pub mod slotted_sequences;
 #[cfg(feature = "cuda")]
 pub mod split_output_linear_rows;
+#[cfg(feature = "cuda")]
+pub mod static_kv_cache_scales;
 #[cfg(feature = "cuda")]
 pub mod swiglu_rows;
 #[cfg(feature = "cuda")]

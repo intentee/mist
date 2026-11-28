@@ -5,6 +5,7 @@ use serde_json::json;
 use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
 use mist_chat_prompt::chat_message::ChatMessage;
 use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
+use mist_chat_prompt::reasoning_effort::ReasoningEffort;
 use mist_chat_prompt::reasoning_effort_request::ReasoningEffortRequest;
 use mist_chat_prompt::thinking_mode::ThinkingMode;
 use mist_chat_prompt_qwen3_5::qwen_chat_dialect::QwenChatDialect;
@@ -12,26 +13,26 @@ use mist_chat_prompt_qwen3_5::qwen3_5_chat_prompt_renderer::Qwen3_5ChatPromptRen
 use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
 use mist_model_trials_macros::model_trial;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
+use mist_model_variant_qwen3_8_27b::qwen3_8_27b::Qwen3_8_27b;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 use mist_tool_call::tool_call::ToolCall;
 use mist_tool_call::tool_declaration::ToolDeclaration;
 
 fn assert_decoded_prompt(
+    dialect: QwenChatDialect,
     tokenizer: &ModelTokenizer,
     messages: &[ChatMessage],
     tool_declarations: &[ToolDeclaration],
     thinking_mode: ThinkingMode,
     expected_prompt: &str,
 ) {
-    let decoded_prompt = Qwen3_5ChatPromptRenderer {
-        dialect: QwenChatDialect::Qwen3_5,
-    }
-    .render_with_generation_prompt(messages, tool_declarations, thinking_mode)
-    .map(|prompt| {
-        prompt
-            .encode(tokenizer, &ChatMarkerTokenIds::new(tokenizer))
-            .map(|token_ids| tokenizer.decode(&token_ids))
-    });
+    let decoded_prompt = Qwen3_5ChatPromptRenderer { dialect }
+        .render_with_generation_prompt(messages, tool_declarations, thinking_mode)
+        .map(|prompt| {
+            prompt
+                .encode(tokenizer, &ChatMarkerTokenIds::new(tokenizer))
+                .map(|token_ids| tokenizer.decode(&token_ids))
+        });
 
     assert!(
         matches!(&decoded_prompt, Ok(Ok(Ok(decoded))) if decoded == expected_prompt),
@@ -93,6 +94,7 @@ fn consecutive_tool_calls_are_separated_by_a_newline(
     ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
 ) {
     assert_decoded_prompt(
+        QwenChatDialect::Qwen3_5,
         tokenizer,
         &[
             user("Weather?"),
@@ -116,6 +118,7 @@ fn consecutive_tool_responses_share_one_user_turn(
     ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
 ) {
     assert_decoded_prompt(
+        QwenChatDialect::Qwen3_5,
         tokenizer,
         &[
             user("Weather?"),
@@ -136,6 +139,7 @@ fn enabled_thinking_leaves_the_think_block_open(
     ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
 ) {
     assert_decoded_prompt(
+        QwenChatDialect::Qwen3_5,
         tokenizer,
         &[user("Hello")],
         &[],
@@ -149,6 +153,7 @@ fn message_text_is_rendered_verbatim(
     ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
 ) {
     assert_decoded_prompt(
+        QwenChatDialect::Qwen3_5,
         tokenizer,
         &[user(" Hello \n")],
         &[],
@@ -162,6 +167,7 @@ fn reasoning_before_the_last_user_message_is_dropped(
     ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
 ) {
     assert_decoded_prompt(
+        QwenChatDialect::Qwen3_5,
         tokenizer,
         &[user("2+2?"), assistant("4", "Add."), user("3+3?")],
         &[],
@@ -175,6 +181,7 @@ fn system_message_opens_the_prompt(
     ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
 ) {
     assert_decoded_prompt(
+        QwenChatDialect::Qwen3_5,
         tokenizer,
         &[system("Be brief."), user("Hello")],
         &[],
@@ -192,6 +199,7 @@ fn tool_calls_follow_the_assistant_content(
     paris_for_three_days.insert("days".to_owned(), Value::from(3));
 
     assert_decoded_prompt(
+        QwenChatDialect::Qwen3_5,
         tokenizer,
         &[
             user("Weather?"),
@@ -212,6 +220,7 @@ fn tools_are_declared_before_the_system_message_content(
     ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
 ) {
     assert_decoded_prompt(
+        QwenChatDialect::Qwen3_5,
         tokenizer,
         &[system("Be brief."), user("Hello")],
         &[weather_tool_declaration()],
@@ -221,5 +230,89 @@ fn tools_are_declared_before_the_system_message_content(
             r#"{"type":"function","function":{"name":"get_weather","description":"Weather of a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}}"#,
             "\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>\n\nBe brief.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>\n"
         ),
+    );
+}
+
+#[model_trial(models = [Qwen3_8_27b], fixture = Checkpoint)]
+fn qwen3_8_xhigh_reasoning_effort_opens_the_system_message(
+    ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
+) {
+    assert_decoded_prompt(
+        QwenChatDialect::Qwen3_8,
+        tokenizer,
+        &[system("Be brief."), user("Hello")],
+        &[],
+        ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Xhigh)),
+        "<|im_start|>system\nReasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.\n\nBe brief.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>\n",
+    );
+}
+
+#[model_trial(models = [Qwen3_8_27b], fixture = Checkpoint)]
+fn qwen3_8_low_reasoning_effort_without_a_system_message_is_its_own_system_message(
+    ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
+) {
+    assert_decoded_prompt(
+        QwenChatDialect::Qwen3_8,
+        tokenizer,
+        &[user("Hello")],
+        &[],
+        ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Low)),
+        "<|im_start|>system\nReasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>\n",
+    );
+}
+
+#[model_trial(models = [Qwen3_8_27b], fixture = Checkpoint)]
+fn qwen3_8_medium_reasoning_effort_adds_no_instruction(
+    ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
+) {
+    assert_decoded_prompt(
+        QwenChatDialect::Qwen3_8,
+        tokenizer,
+        &[user("Hello")],
+        &[],
+        ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Medium)),
+        "<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>\n",
+    );
+}
+
+#[model_trial(models = [Qwen3_8_27b], fixture = Checkpoint)]
+fn qwen3_8_keeps_the_reasoning_of_earlier_assistant_messages(
+    ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
+) {
+    assert_decoded_prompt(
+        QwenChatDialect::Qwen3_8,
+        tokenizer,
+        &[user("2+2?"), assistant("4", "Add."), user("3+3?")],
+        &[],
+        ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Low)),
+        "<|im_start|>system\nReasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration.<|im_end|>\n<|im_start|>user\n2+2?<|im_end|>\n<|im_start|>assistant\n<think>\nAdd.\n</think>\n\n4<|im_end|>\n<|im_start|>user\n3+3?<|im_end|>\n<|im_start|>assistant\n<think>\n",
+    );
+}
+
+#[model_trial(models = [Qwen3_8_27b], fixture = Checkpoint)]
+fn qwen3_8_empty_system_message_leaves_only_the_reasoning_effort_instruction(
+    ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
+) {
+    assert_decoded_prompt(
+        QwenChatDialect::Qwen3_8,
+        tokenizer,
+        &[system(""), user("Hello")],
+        &[],
+        ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Low)),
+        "<|im_start|>system\nReasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>\n",
+    );
+}
+
+#[model_trial(models = [Qwen3_8_27b], fixture = Checkpoint)]
+fn qwen3_8_disabled_thinking_closes_the_think_block_without_instructions(
+    ProvisionedCheckpoint { tokenizer, .. }: &ProvisionedCheckpoint,
+) {
+    assert_decoded_prompt(
+        QwenChatDialect::Qwen3_8,
+        tokenizer,
+        &[system("Be brief."), user("Hello")],
+        &[],
+        ThinkingMode::Disabled,
+        "<|im_start|>system\nBe brief.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
     );
 }

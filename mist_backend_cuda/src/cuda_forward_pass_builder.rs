@@ -26,6 +26,7 @@ use mist_cuda_kernels::group_expert_assignments::GroupExpertAssignments;
 use mist_cuda_kernels::kernel_launch::KernelLaunch;
 use mist_cuda_kernels::kernel_launch_list::KernelLaunchList;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
+use mist_cuda_kernels::kv_cache_element::KvCacheElement;
 use mist_cuda_kernels::kv_cells::KvCells;
 use mist_cuda_kernels::l2_normalize_heads::L2NormalizeHeads;
 use mist_cuda_kernels::linear_rows::LinearRows;
@@ -43,6 +44,7 @@ use mist_cuda_kernels::route_tokens::RouteTokens;
 use mist_cuda_kernels::sigmoid_gate_elements::SigmoidGateElements;
 use mist_cuda_kernels::slotted_sequences::SlottedSequences;
 use mist_cuda_kernels::split_output_linear_rows::SplitOutputLinearRows;
+use mist_cuda_kernels::static_kv_cache_scales::StaticKvCacheScales;
 use mist_cuda_kernels::swiglu_rows::SwigluRows;
 use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
 use mist_cuda_kernels::token_row_columns::TokenRowColumns;
@@ -64,6 +66,7 @@ use mist_cuda_memory_layout::cuda_full_attention_regions::CudaFullAttentionRegio
 use mist_cuda_memory_layout::cuda_hybrid_stack_regions::CudaHybridStackRegions;
 use mist_cuda_memory_layout::cuda_hybrid_token_mixer_regions::CudaHybridTokenMixerRegions;
 use mist_cuda_memory_layout::cuda_key_value_regions::CudaKeyValueRegions;
+use mist_cuda_memory_layout::cuda_kv_cache_element_regions::CudaKvCacheElementRegions;
 use mist_cuda_memory_layout::cuda_layer_regions::CudaLayerRegions;
 use mist_cuda_memory_layout::cuda_low_rank_update::CudaLowRankUpdate;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
@@ -1574,7 +1577,11 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
     fn write_and_attend(
         &self,
-        CudaKeyValueRegions { keys, values }: &CudaKeyValueRegions,
+        CudaKeyValueRegions {
+            keys,
+            values,
+            element,
+        }: &CudaKeyValueRegions,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
         let attention = &workspace.attention;
@@ -1601,6 +1608,16 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             tokens_per_page: TOKENS_PER_KV_PAGE,
             key_value_head_count: *key_value_head_count,
             head_dimension: *head_dimension,
+            element: match *element {
+                CudaKvCacheElementRegions::Bf16 => KvCacheElement::Bf16,
+                CudaKvCacheElementRegions::Fp8E4m3 {
+                    key_scale,
+                    value_scale,
+                } => KvCacheElement::Fp8E4m3(StaticKvCacheScales {
+                    key_scale,
+                    value_scale,
+                }),
+            },
         };
 
         let token_key_ranges = TokenKeyRanges {

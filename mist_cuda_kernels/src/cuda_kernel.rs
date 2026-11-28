@@ -9,6 +9,7 @@ macro_rules! kernel_cubin {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CudaKernel {
     AddRmsNormRows,
+    AttendFp8E4m3KvHeads,
     AttendHeads,
     CombineExpertOutputs,
     ConvolveChannelsAndDeriveTokenGates,
@@ -44,14 +45,16 @@ pub enum CudaKernel {
     SplitOutputLinearRows,
     SigmoidGateElements,
     SwigluRows,
+    WriteFp8E4m3KvCells,
     WriteKvCells,
 }
 
 impl CudaKernel {
     #[must_use]
-    pub const fn all() -> [Self; 37] {
+    pub const fn all() -> [Self; 39] {
         [
             Self::AddRmsNormRows,
+            Self::AttendFp8E4m3KvHeads,
             Self::AttendHeads,
             Self::CombineExpertOutputs,
             Self::ConvolveChannelsAndDeriveTokenGates,
@@ -87,6 +90,7 @@ impl CudaKernel {
             Self::SplitOutputLinearRows,
             Self::SigmoidGateElements,
             Self::SwigluRows,
+            Self::WriteFp8E4m3KvCells,
             Self::WriteKvCells,
         ]
     }
@@ -107,6 +111,7 @@ impl CudaKernel {
             Self::Nvfp4ExpertLinearRows => kernel_cubin!("nvfp4_expert_linear_rows"),
             Self::GroupExpertAssignments => kernel_cubin!("group_expert_assignments"),
             Self::CombineExpertOutputs => kernel_cubin!("combine_expert_outputs"),
+            Self::AttendFp8E4m3KvHeads => kernel_cubin!("attend_fp8_e4m3_kv_heads"),
             Self::AttendHeads => kernel_cubin!("attend_heads"),
             Self::ConvolveChannelsAndDeriveTokenGates => {
                 kernel_cubin!("convolve_channels_and_derive_token_gates")
@@ -139,6 +144,7 @@ impl CudaKernel {
             Self::RotateHeads => kernel_cubin!("rotate_heads"),
             Self::SigmoidGateElements => kernel_cubin!("sigmoid_gate_elements"),
             Self::SwigluRows => kernel_cubin!("swiglu_rows"),
+            Self::WriteFp8E4m3KvCells => kernel_cubin!("write_fp8_e4m3_kv_cells"),
             Self::WriteKvCells => kernel_cubin!("write_kv_cells"),
         }
     }
@@ -154,6 +160,7 @@ impl CudaKernel {
             Self::Nvfp4ExpertLinearRows => c"nvfp4_expert_linear_rows",
             Self::GroupExpertAssignments => c"group_expert_assignments",
             Self::CombineExpertOutputs => c"combine_expert_outputs",
+            Self::AttendFp8E4m3KvHeads => c"attend_fp8_e4m3_kv_heads",
             Self::AttendHeads => c"attend_heads",
             Self::ConvolveChannelsAndDeriveTokenGates => {
                 c"convolve_channels_and_derive_token_gates"
@@ -184,6 +191,7 @@ impl CudaKernel {
             Self::RotateHeads => c"rotate_heads",
             Self::SigmoidGateElements => c"sigmoid_gate_elements",
             Self::SwigluRows => c"swiglu_rows",
+            Self::WriteFp8E4m3KvCells => c"write_fp8_e4m3_kv_cells",
             Self::WriteKvCells => c"write_kv_cells",
         }
     }
@@ -192,42 +200,44 @@ impl CudaKernel {
     pub const fn ordinal(self) -> usize {
         match self {
             Self::AddRmsNormRows => 0,
-            Self::AttendHeads => 1,
-            Self::CombineExpertOutputs => 2,
-            Self::ConvolveChannelsAndDeriveTokenGates => 3,
-            Self::F32AffineRowTiles => 4,
-            Self::F32AffineRows => 5,
-            Self::F32LayerNormRows => 6,
-            Self::F32WeightLogitRowTiles => 7,
-            Self::F32WeightLogitRows => 8,
-            Self::Fp8E4m3LinearRows => 9,
-            Self::GatedDeltaRuleHeads => 10,
-            Self::GatedRmsNormRows => 11,
-            Self::GatherEmbeddingRows => 12,
-            Self::GatherF32EmbeddingRows => 13,
-            Self::GroupExpertAssignments => 14,
-            Self::HighestVocabularyLogitRows => 15,
-            Self::L2NormalizeHeads => 16,
-            Self::LayerNormRows => 17,
-            Self::LinearRowTiles => 18,
-            Self::LinearRows => 19,
-            Self::LogitRowTiles => 20,
-            Self::LogitRows => 21,
-            Self::LowRankUpdatedLinearRowTiles => 22,
-            Self::LowRankUpdatedLinearRows => 23,
-            Self::Nvfp4ExpertLinearRowTiles => 24,
-            Self::Nvfp4ExpertLinearRows => 25,
-            Self::Nvfp4LinearRowTiles => 26,
-            Self::Nvfp4LinearRows => 27,
-            Self::QuantizeFp8E4m3TokenRows => 28,
-            Self::RmsNormRows => 29,
-            Self::RotateHeads => 30,
-            Self::RouteTokens => 31,
-            Self::SplitOutputLinearRowTiles => 32,
-            Self::SplitOutputLinearRows => 33,
-            Self::SigmoidGateElements => 34,
-            Self::SwigluRows => 35,
-            Self::WriteKvCells => 36,
+            Self::AttendFp8E4m3KvHeads => 1,
+            Self::AttendHeads => 2,
+            Self::CombineExpertOutputs => 3,
+            Self::ConvolveChannelsAndDeriveTokenGates => 4,
+            Self::F32AffineRowTiles => 5,
+            Self::F32AffineRows => 6,
+            Self::F32LayerNormRows => 7,
+            Self::F32WeightLogitRowTiles => 8,
+            Self::F32WeightLogitRows => 9,
+            Self::Fp8E4m3LinearRows => 10,
+            Self::GatedDeltaRuleHeads => 11,
+            Self::GatedRmsNormRows => 12,
+            Self::GatherEmbeddingRows => 13,
+            Self::GatherF32EmbeddingRows => 14,
+            Self::GroupExpertAssignments => 15,
+            Self::HighestVocabularyLogitRows => 16,
+            Self::L2NormalizeHeads => 17,
+            Self::LayerNormRows => 18,
+            Self::LinearRowTiles => 19,
+            Self::LinearRows => 20,
+            Self::LogitRowTiles => 21,
+            Self::LogitRows => 22,
+            Self::LowRankUpdatedLinearRowTiles => 23,
+            Self::LowRankUpdatedLinearRows => 24,
+            Self::Nvfp4ExpertLinearRowTiles => 25,
+            Self::Nvfp4ExpertLinearRows => 26,
+            Self::Nvfp4LinearRowTiles => 27,
+            Self::Nvfp4LinearRows => 28,
+            Self::QuantizeFp8E4m3TokenRows => 29,
+            Self::RmsNormRows => 30,
+            Self::RotateHeads => 31,
+            Self::RouteTokens => 32,
+            Self::SplitOutputLinearRowTiles => 33,
+            Self::SplitOutputLinearRows => 34,
+            Self::SigmoidGateElements => 35,
+            Self::SwigluRows => 36,
+            Self::WriteFp8E4m3KvCells => 37,
+            Self::WriteKvCells => 38,
         }
     }
 }

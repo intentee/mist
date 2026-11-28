@@ -30,6 +30,8 @@ pub mod expert_assignments_case;
 #[cfg(feature = "cuda")]
 pub mod expert_routing_case;
 #[cfg(feature = "cuda")]
+pub mod fp8_e4m3_kv_scale_values;
+#[cfg(feature = "cuda")]
 pub mod fp8_e4m3_linear_rows_case;
 #[cfg(feature = "cuda")]
 pub mod fp8_e4m3_quantized_rows;

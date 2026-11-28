@@ -23,6 +23,8 @@ pub mod cuda_hidden_state_readout_regions;
 pub mod cuda_hybrid_stack_regions;
 pub mod cuda_hybrid_token_mixer_regions;
 pub mod cuda_key_value_regions;
+pub mod cuda_kv_cache_element;
+pub mod cuda_kv_cache_element_regions;
 pub mod cuda_kv_page_pool;
 pub mod cuda_layer_regions;
 pub mod cuda_lm_head_weight;

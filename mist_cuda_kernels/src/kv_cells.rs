@@ -2,6 +2,8 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
+use crate::kv_cache_element::KvCacheElement;
+
 #[derive(Clone, Copy, Debug)]
 pub struct KvCells {
     pub key_cells: CudaDeviceRegion,
@@ -11,6 +13,7 @@ pub struct KvCells {
     pub tokens_per_page: NonZeroU32,
     pub key_value_head_count: NonZeroU32,
     pub head_dimension: NonZeroU32,
+    pub element: KvCacheElement,
 }
 
 impl KvCells {
@@ -24,7 +27,7 @@ impl KvCells {
                     .and_then(|elements| elements.checked_add(page_element_count))
             })
             .and_then(|element_count| {
-                u64::try_from(size_of::<u16>())
+                u64::try_from(self.element.byte_count())
                     .ok()
                     .and_then(|element_byte_count| element_count.checked_mul(element_byte_count))
             })

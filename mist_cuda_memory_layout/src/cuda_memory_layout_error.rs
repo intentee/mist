@@ -34,14 +34,18 @@ pub enum CudaMemoryLayoutError {
         kernel_dtype: SafetensorsDtype,
     },
     #[error(
-        "the architecture declares a {} KV cache, but the CUDA kernels store keys and values as {}",
-        declared_dtype.tag(),
-        kernel_dtype.tag()
+        "the architecture declares a {} KV cache, but the CUDA kernels store keys and values only as BF16 or F8_E4M3",
+        declared_dtype.tag()
     )]
-    KvCacheDtypeUnsupported {
-        declared_dtype: SafetensorsDtype,
-        kernel_dtype: SafetensorsDtype,
-    },
+    KvCacheDtypeUnsupported { declared_dtype: SafetensorsDtype },
+    #[error(
+        "the KV cache is F8_E4M3, but the attention layer of {key_projection_name} declares no key and value scale tensors"
+    )]
+    Fp8E4m3KvCacheWithoutScaleTensors { key_projection_name: String },
+    #[error(
+        "the KV cache is BF16, but an attention layer declares the KV cache scale tensor {key_scale_tensor_name}"
+    )]
+    KvCacheScaleTensorsForBf16KvCache { key_scale_tensor_name: String },
     #[error("a mixture of experts holds no expert, or more experts than fit in 32 bits")]
     ExpertCountNotNonZeroU32,
     #[error(

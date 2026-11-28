@@ -260,9 +260,11 @@ impl KernelLaunch {
             Self::AddRmsNormRows(AddRmsNormRows { row_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::AddRmsNormRows, row_count.get())
             }
-            Self::AttendHeads(AttendHeads { token_count, .. }) => {
-                fixed_shape.planned_launch(CudaKernel::AttendHeads, token_count.get())
-            }
+            Self::AttendHeads(AttendHeads {
+                token_count,
+                kv_cells: KvCells { element, .. },
+                ..
+            }) => fixed_shape.planned_launch(element.attention_kernel(), token_count.get()),
             Self::ConvolveChannelsAndDeriveTokenGates(arguments) => fixed_shape.planned_launch(
                 CudaKernel::ConvolveChannelsAndDeriveTokenGates,
                 arguments.saturating_block_count_x(fixed_shape),
@@ -346,9 +348,11 @@ impl KernelLaunch {
             Self::SwigluRows(SwigluRows { row_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::SwigluRows, row_count.get())
             }
-            Self::WriteKvCells(WriteKvCells { token_count, .. }) => {
-                fixed_shape.planned_launch(CudaKernel::WriteKvCells, token_count.get())
-            }
+            Self::WriteKvCells(WriteKvCells {
+                token_count,
+                kv_cells: KvCells { element, .. },
+                ..
+            }) => fixed_shape.planned_launch(element.write_kernel(), token_count.get()),
         }
     }
 

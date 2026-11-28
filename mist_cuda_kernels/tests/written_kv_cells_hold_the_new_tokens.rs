@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels::kv_cache_element::KvCacheElement;
 use mist_cuda_kernels::kv_cells::KvCells;
 use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
 use mist_cuda_kernels::write_kv_cells::WriteKvCells;
@@ -65,6 +66,7 @@ fn written_kv_cells_hold_the_new_tokens() {
                 tokens_per_page: NonZeroU32::new(2).unwrap(),
                 key_value_head_count: NonZeroU32::new(2).unwrap(),
                 head_dimension: NonZeroU32::new(2).unwrap(),
+                element: KvCacheElement::Bf16,
             },
             token_key_ranges: TokenKeyRanges {
                 page_table: *page_table_allocation,

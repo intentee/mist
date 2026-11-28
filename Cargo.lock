@@ -2986,6 +2986,7 @@ dependencies = [
  "mist_model_variant_kev_0_8b",
  "mist_model_variant_qwen3_5_0_8b",
  "mist_model_variant_qwen3_6_35b_a3b",
+ "mist_model_variant_qwen3_8_27b",
  "mist_safetensors_checkpoint",
  "mist_supported_models",
  "mist_tensor_schema",
@@ -3354,6 +3355,7 @@ dependencies = [
  "mist_model_variant_kev_0_8b",
  "mist_model_variant_qwen3_5_0_8b",
  "mist_model_variant_qwen3_6_35b_a3b",
+ "mist_model_variant_qwen3_8_27b",
  "thiserror",
 ]
 

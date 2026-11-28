@@ -11,6 +11,7 @@ use mist_model_variant_decision2_kai_0_6b::decision2_kai0_6b::Decision2Kai0_6b;
 use mist_model_variant_kev_0_8b::kev0_8b::Kev0_8b;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 use mist_model_variant_qwen3_6_35b_a3b::qwen3_6_35b_a3b::Qwen3_6_35bA3b;
+use mist_model_variant_qwen3_8_27b::qwen3_8_27b::Qwen3_8_27b;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
 
@@ -158,5 +159,17 @@ fn published_qwen3_6_35b_a3b_shard_validates_against_the_architecture(
         provisioned_checkpoint,
         CheckpointFileRole::WeightsShard,
         93_093,
+    );
+}
+
+#[model_trial(models = [Qwen3_8_27b], fixture = Checkpoint)]
+fn published_qwen3_8_27b_shards_validate_against_the_architecture(
+    provisioned_checkpoint: &ProvisionedCheckpoint,
+) {
+    assert_validated_tensor_count(
+        Qwen3_8_27b::default().architecture(),
+        provisioned_checkpoint,
+        CheckpointFileRole::WeightsShard,
+        1_451,
     );
 }

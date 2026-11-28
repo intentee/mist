@@ -5,6 +5,7 @@ use mist_model_variant_decision2_kai_0_6b::decision2_kai0_6b::Decision2Kai0_6b;
 use mist_model_variant_kev_0_8b::kev0_8b::Kev0_8b;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 use mist_model_variant_qwen3_6_35b_a3b::qwen3_6_35b_a3b::Qwen3_6_35bA3b;
+use mist_model_variant_qwen3_8_27b::qwen3_8_27b::Qwen3_8_27b;
 
 use crate::supported_model::SupportedModel;
 use crate::supported_models_error::SupportedModelsError;
@@ -20,6 +21,7 @@ impl Default for SupportedModels {
             models: vec![
                 SupportedModel::Generation(Box::new(Qwen3_5_0_8b::default())),
                 SupportedModel::Generation(Box::new(Qwen3_6_35bA3b::default())),
+                SupportedModel::Generation(Box::new(Qwen3_8_27b::default())),
                 SupportedModel::Kev(Box::new(Kev0_8b::default())),
                 SupportedModel::Decision2(Box::new(Decision2Eos0_8b::default())),
                 SupportedModel::Decision2(Box::new(Decision2Kai0_6b::default())),
@@ -72,6 +74,7 @@ mod tests {
             [
                 "qwen3.5-0.8b",
                 "qwen3.6-35b-a3b",
+                "qwen3.8-27b",
                 "kev-0.8b",
                 "decision-2.0-eos-0.8b",
                 "decision-2.0-kai-0.6b",
@@ -79,6 +82,7 @@ mod tests {
             ]
             .map(|served_model_id| supported_models.model(served_model_id)),
             [
+                Ok(SupportedModel::Generation(_)),
                 Ok(SupportedModel::Generation(_)),
                 Ok(SupportedModel::Generation(_)),
                 Ok(SupportedModel::Kev(_)),

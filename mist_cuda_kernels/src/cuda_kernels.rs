@@ -497,6 +497,7 @@ impl CudaKernels {
                     tokens_per_page,
                     key_value_head_count,
                     head_dimension,
+                    element,
                 },
             token_key_ranges:
                 TokenKeyRanges {
@@ -525,26 +526,33 @@ impl CudaKernels {
         let mut head_column_count_argument = head_dimension.get();
         let mut scale_argument = scale;
         let mut output_pointer = output.device_pointer;
+        let mut cache_scale_pointers = element.scale_device_pointers();
+        let mut kernel_parameters: Vec<*mut c_void> = vec![
+            (&raw mut queries_pointer).cast(),
+            (&raw mut key_cells_pointer).cast(),
+            (&raw mut value_cells_pointer).cast(),
+        ];
 
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut queries_pointer).cast(),
-                (&raw mut key_cells_pointer).cast(),
-                (&raw mut value_cells_pointer).cast(),
-                (&raw mut page_table_pointer).cast(),
-                (&raw mut page_table_entry_count_argument).cast(),
-                (&raw mut token_page_table_offsets_pointer).cast(),
-                (&raw mut token_positions_pointer).cast(),
-                (&raw mut tokens_per_page_argument).cast(),
-                (&raw mut kv_page_count_argument).cast(),
-                (&raw mut elements_per_kv_page_argument).cast(),
-                (&raw mut key_value_head_count_argument).cast(),
-                (&raw mut head_column_count_argument).cast(),
-                (&raw mut scale_argument).cast(),
-                (&raw mut output_pointer).cast(),
-            ],
-        )
+        kernel_parameters.extend(
+            cache_scale_pointers
+                .iter_mut()
+                .map(|pointer| ptr::from_mut(pointer).cast::<c_void>()),
+        );
+        kernel_parameters.extend([
+            (&raw mut page_table_pointer).cast(),
+            (&raw mut page_table_entry_count_argument).cast(),
+            (&raw mut token_page_table_offsets_pointer).cast(),
+            (&raw mut token_positions_pointer).cast(),
+            (&raw mut tokens_per_page_argument).cast(),
+            (&raw mut kv_page_count_argument).cast(),
+            (&raw mut elements_per_kv_page_argument).cast(),
+            (&raw mut key_value_head_count_argument).cast(),
+            (&raw mut head_column_count_argument).cast(),
+            (&raw mut scale_argument).cast(),
+            (&raw mut output_pointer).cast(),
+        ]);
+
+        self.launch(planned, &mut kernel_parameters)
     }
 
     pub(crate) fn launch_combine_expert_outputs(
@@ -1618,6 +1626,7 @@ impl CudaKernels {
                     kv_page_count,
                     elements_per_kv_page,
                     tokens_per_page,
+                    element,
                     ..
                 },
             token_key_ranges:
@@ -1642,23 +1651,28 @@ impl CudaKernels {
         let mut elements_per_kv_page_argument = elements_per_kv_page.get();
         let mut key_cells_pointer = key_cells.device_pointer;
         let mut value_cells_pointer = value_cells.device_pointer;
+        let mut cache_scale_pointers = element.scale_device_pointers();
+        let mut kernel_parameters: Vec<*mut c_void> = vec![
+            (&raw mut new_keys_pointer).cast(),
+            (&raw mut new_values_pointer).cast(),
+            (&raw mut page_table_pointer).cast(),
+            (&raw mut page_table_entry_count_argument).cast(),
+            (&raw mut token_page_table_offsets_pointer).cast(),
+            (&raw mut token_positions_pointer).cast(),
+            (&raw mut tokens_per_page_argument).cast(),
+            (&raw mut kv_page_count_argument).cast(),
+            (&raw mut elements_per_kv_page_argument).cast(),
+            (&raw mut key_cells_pointer).cast(),
+            (&raw mut value_cells_pointer).cast(),
+        ];
 
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut new_keys_pointer).cast(),
-                (&raw mut new_values_pointer).cast(),
-                (&raw mut page_table_pointer).cast(),
-                (&raw mut page_table_entry_count_argument).cast(),
-                (&raw mut token_page_table_offsets_pointer).cast(),
-                (&raw mut token_positions_pointer).cast(),
-                (&raw mut tokens_per_page_argument).cast(),
-                (&raw mut kv_page_count_argument).cast(),
-                (&raw mut elements_per_kv_page_argument).cast(),
-                (&raw mut key_cells_pointer).cast(),
-                (&raw mut value_cells_pointer).cast(),
-            ],
-        )
+        kernel_parameters.extend(
+            cache_scale_pointers
+                .iter_mut()
+                .map(|pointer| ptr::from_mut(pointer).cast::<c_void>()),
+        );
+
+        self.launch(planned, &mut kernel_parameters)
     }
 
     fn launch(

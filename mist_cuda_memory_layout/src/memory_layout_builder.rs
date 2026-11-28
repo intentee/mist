@@ -15,6 +15,7 @@ use mist_decoder_layout::full_attention_layout::FullAttentionLayout;
 use mist_decoder_layout::gated_delta_net_layout::GatedDeltaNetLayout;
 use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
 use mist_decoder_layout::hybrid_token_mixer_layout::HybridTokenMixerLayout;
+use mist_decoder_layout::kv_cache_scale_tensors::KvCacheScaleTensors;
 use mist_decoder_layout::lm_head_layout::LmHeadLayout;
 use mist_decoder_layout::low_rank_adaptation::LowRankAdaptation;
 use mist_decoder_layout::mixture_of_experts_layout::MixtureOfExpertsLayout;
@@ -46,7 +47,6 @@ use crate::arena_cursor::ArenaCursor;
 use crate::attention_widths::AttentionWidths;
 use crate::concatenated_rows_region::ConcatenatedRowsRegion;
 use crate::constants::FIXED_REGION_ALIGNMENT;
-use crate::constants::KERNEL_KV_CACHE_DTYPE;
 use crate::constants::KERNEL_RECURRENT_STATE_DTYPE;
 use crate::cuda_attention_regions::CudaAttentionRegions;
 use crate::cuda_attention_weight_regions::CudaAttentionWeightRegions;
@@ -68,6 +68,8 @@ use crate::cuda_hidden_state_readout_regions::CudaHiddenStateReadoutRegions;
 use crate::cuda_hybrid_stack_regions::CudaHybridStackRegions;
 use crate::cuda_hybrid_token_mixer_regions::CudaHybridTokenMixerRegions;
 use crate::cuda_key_value_regions::CudaKeyValueRegions;
+use crate::cuda_kv_cache_element::CudaKvCacheElement;
+use crate::cuda_kv_cache_element_regions::CudaKvCacheElementRegions;
 use crate::cuda_layer_regions::CudaLayerRegions;
 use crate::cuda_lm_head_weight::CudaLmHeadWeight;
 use crate::cuda_logit_readout::CudaLogitReadout;
@@ -180,18 +182,20 @@ impl MemoryLayoutBuilder {
             widths,
             rotary_inverse_frequencies,
             score_scale: heads.score_scale(),
+            kv_cache_element: self.kv_cache_element(attention.kv_cache_dtype),
         }
     }
 
     pub fn decoder_stack_regions(
         &mut self,
         layers: &DecoderStackLayout,
-        attention: &AttentionLayout,
+        attention_regions: &CudaAttentionRegions,
         width: NonZeroU32,
         token_budget: u32,
     ) -> CudaDecoderStackRegions<UnplacedLayerKeyOrValueSliceOfEveryKvPage> {
-        let heads = &attention.heads;
-        let key_or_value_slice_byte_count = self.key_or_value_slice_byte_count(attention);
+        let heads = &attention_regions.layout.heads;
+        let kv_cache_element = attention_regions.kv_cache_element;
+        let key_or_value_slice_byte_count = self.key_or_value_slice_byte_count(attention_regions);
 
         match layers {
             DecoderStackLayout::FullAttention(layers) => CudaDecoderStackRegions::FullAttention(
@@ -203,7 +207,15 @@ impl MemoryLayoutBuilder {
                                 layout: Box::new(attention.clone()),
                                 query: builder.projection(&attention.query_projection),
                                 weights: builder.attention_weight_regions(attention, heads),
-                                cache: builder.next_key_value_slices(key_or_value_slice_byte_count),
+                                cache: {
+                                    let element = builder
+                                        .kv_cache_element_regions(kv_cache_element, attention);
+
+                                    builder.next_key_value_slices(
+                                        key_or_value_slice_byte_count,
+                                        element,
+                                    )
+                                },
                             }
                         })
                     })
@@ -213,6 +225,7 @@ impl MemoryLayoutBuilder {
                 CudaDecoderStackRegions::Hybrid(self.hybrid_stack_regions(
                     hybrid_layers,
                     heads,
+                    kv_cache_element,
                     key_or_value_slice_byte_count,
                     width,
                     token_budget,
@@ -815,6 +828,7 @@ impl MemoryLayoutBuilder {
         &mut self,
         HybridStackLayout { delta_net, layers }: &HybridStackLayout,
         attention_heads: &AttentionHeadsLayout,
+        kv_cache_element: CudaKvCacheElement,
         key_or_value_slice_byte_count: usize,
         width: NonZeroU32,
         token_budget: u32,
@@ -885,7 +899,13 @@ impl MemoryLayoutBuilder {
                             query_and_gate: builder
                                 .query_and_gate_weights(attention, attention_heads),
                             weights: builder.attention_weight_regions(attention, attention_heads),
-                            cache: builder.next_key_value_slices(key_or_value_slice_byte_count),
+                            cache: {
+                                let element =
+                                    builder.kv_cache_element_regions(kv_cache_element, attention);
+
+                                builder
+                                    .next_key_value_slices(key_or_value_slice_byte_count, element)
+                            },
                         }
                     }
                 })
@@ -928,33 +948,88 @@ impl MemoryLayoutBuilder {
 
     fn key_or_value_slice_byte_count(
         &mut self,
-        &AttentionLayout {
-            heads:
-                AttentionHeadsLayout {
-                    key_value_head_count,
-                    head_dimension,
+        CudaAttentionRegions {
+            layout:
+                AttentionLayout {
+                    heads:
+                        AttentionHeadsLayout {
+                            key_value_head_count,
+                            head_dimension,
+                            ..
+                        },
                     ..
                 },
-            kv_cache_dtype,
+            kv_cache_element,
             ..
-        }: &AttentionLayout,
+        }: &CudaAttentionRegions,
     ) -> usize {
-        let element_byte_count = self.kernel_cache_element_byte_count(
-            kv_cache_dtype,
-            KERNEL_KV_CACHE_DTYPE,
-            CudaMemoryLayoutError::KvCacheDtypeUnsupported {
-                declared_dtype: kv_cache_dtype,
-                kernel_dtype: KERNEL_KV_CACHE_DTYPE.safetensors_dtype(),
-            },
-        );
         self.fixed_cursor.checked_byte_count_of_elements(
             &[
                 self.tokens_per_kv_page.get(),
                 key_value_head_count.get(),
                 head_dimension.get(),
             ],
-            element_byte_count,
+            kv_cache_element.byte_count(),
         )
+    }
+
+    fn kv_cache_element(&mut self, declared_dtype: SafetensorsDtype) -> CudaKvCacheElement {
+        match declared_dtype {
+            SafetensorsDtype::Bf16 => CudaKvCacheElement::Bf16,
+            SafetensorsDtype::F8E4m3 => CudaKvCacheElement::Fp8E4m3,
+            SafetensorsDtype::F32 | SafetensorsDtype::U8 => {
+                self.fixed_cursor
+                    .reject(CudaMemoryLayoutError::KvCacheDtypeUnsupported { declared_dtype });
+
+                CudaKvCacheElement::Bf16
+            }
+        }
+    }
+
+    fn kv_cache_element_regions(
+        &mut self,
+        kv_cache_element: CudaKvCacheElement,
+        FullAttentionLayout {
+            key_projection,
+            kv_cache_scale_tensors,
+            ..
+        }: &FullAttentionLayout,
+    ) -> CudaKvCacheElementRegions {
+        match kv_cache_scale_tensors {
+            KvCacheScaleTensors::Absent => match kv_cache_element {
+                CudaKvCacheElement::Bf16 => CudaKvCacheElementRegions::Bf16,
+                CudaKvCacheElement::Fp8E4m3 => {
+                    self.fixed_cursor.reject(
+                        CudaMemoryLayoutError::Fp8E4m3KvCacheWithoutScaleTensors {
+                            key_projection_name: key_projection
+                                .weights
+                                .checkpoint_name()
+                                .to_owned(),
+                        },
+                    );
+
+                    CudaKvCacheElementRegions::Bf16
+                }
+            },
+            KvCacheScaleTensors::Static {
+                key_scale_tensor_name,
+                value_scale_tensor_name,
+            } => match kv_cache_element {
+                CudaKvCacheElement::Bf16 => {
+                    self.fixed_cursor.reject(
+                        CudaMemoryLayoutError::KvCacheScaleTensorsForBf16KvCache {
+                            key_scale_tensor_name: key_scale_tensor_name.clone(),
+                        },
+                    );
+
+                    CudaKvCacheElementRegions::Bf16
+                }
+                CudaKvCacheElement::Fp8E4m3 => CudaKvCacheElementRegions::Fp8E4m3 {
+                    key_scale: self.scalar_f32(key_scale_tensor_name),
+                    value_scale: self.scalar_f32(value_scale_tensor_name),
+                },
+            },
+        }
     }
 
     fn layer_regions<TTokenMixerLayout, TTokenMixerRegions>(
@@ -1155,6 +1230,7 @@ impl MemoryLayoutBuilder {
     fn next_key_value_slices(
         &mut self,
         slice_byte_count: usize,
+        element: CudaKvCacheElementRegions,
     ) -> CudaKeyValueRegions<UnplacedLayerKeyOrValueSliceOfEveryKvPage> {
         let keys_offset_in_kv_page = self.bytes_per_kv_page;
         let unit_bytes = u64::try_from(slice_byte_count).ok();
@@ -1175,6 +1251,7 @@ impl MemoryLayoutBuilder {
                 slice_byte_count,
                 byte_offset_in_kv_page: values_offset_in_kv_page,
             },
+            element,
         }
     }
 
@@ -1639,6 +1716,18 @@ impl MemoryLayoutBuilder {
             &[batch_row_capacity.get(), fragment_count],
             size_of::<u64>(),
             FIXED_REGION_ALIGNMENT,
+        )
+    }
+
+    fn scalar_f32(&mut self, tensor_name: &str) -> CudaDeviceRegion {
+        self.tensor_rows(
+            tensor_name,
+            NonZeroU32::MIN,
+            vec![RowRange {
+                first_row: 0,
+                row_count: 1,
+            }],
+            DeviceWeightFormat::F32,
         )
     }
 

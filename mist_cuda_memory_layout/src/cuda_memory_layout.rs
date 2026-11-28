@@ -5,7 +5,6 @@ use mist_decoder_layout::decoder_layout::DecoderLayout;
 
 use crate::arena_cursor::ArenaCursor;
 use crate::constants::FIXED_REGION_ALIGNMENT;
-use crate::constants::KERNEL_KV_CACHE_DTYPE;
 use crate::cuda_attention_regions::CudaAttentionRegions;
 use crate::cuda_cache_capacity::CudaCacheCapacity;
 use crate::cuda_decoder_stack_regions::CudaDecoderStackRegions;
@@ -71,7 +70,7 @@ impl CudaMemoryLayout<UnplacedLayerKeyOrValueSliceOfEveryKvPage, UnplacedKvPageP
         let attention_regions = builder.attention_regions(attention);
         let decoder_stack_regions = builder.decoder_stack_regions(
             layers,
-            attention,
+            &attention_regions,
             embedding.width,
             step_capacity.token_budget.get(),
         );
@@ -136,7 +135,7 @@ impl CudaMemoryLayout<UnplacedLayerKeyOrValueSliceOfEveryKvPage, UnplacedKvPageP
             end_device_pointer,
         } = self;
         let mut cursor = ArenaCursor::starting_at(end_device_pointer);
-        let elements_per_kv_page = u64::try_from(KERNEL_KV_CACHE_DTYPE.element_byte_count())
+        let elements_per_kv_page = u64::try_from(attention.kv_cache_element.byte_count())
             .ok()
             .and_then(|element_byte_count| bytes_per_kv_page.get().checked_div(element_byte_count))
             .and_then(NonZeroU64::new)
