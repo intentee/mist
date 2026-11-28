@@ -1,3 +1,4 @@
+#include <cmath>
 #include <cstdint>
 
 #include <cuda_bf16.h>

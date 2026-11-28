@@ -2,13 +2,13 @@ use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
 
+use mist_chat_dialect_qwen::qwen_chat_dialect::QwenChatDialect;
 use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
 use mist_chat_prompt::chat_message::ChatMessage;
 use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
 use mist_chat_prompt::reasoning_effort::ReasoningEffort;
 use mist_chat_prompt::reasoning_effort_request::ReasoningEffortRequest;
 use mist_chat_prompt::thinking_mode::ThinkingMode;
-use mist_chat_prompt_qwen3_5::qwen_chat_dialect::QwenChatDialect;
 use mist_chat_prompt_qwen3_5::qwen3_5_chat_prompt_renderer::Qwen3_5ChatPromptRenderer;
 use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
 use mist_model_trials_macros::model_trial;

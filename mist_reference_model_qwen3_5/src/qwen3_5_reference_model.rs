@@ -147,6 +147,7 @@ mod tests {
     use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
     use mist_lora_adapter::lora_adapter_tensor_schemas::LoraAdapterTensorSchemas;
     use mist_model_architecture_qwen3_5::qwen3_5_layer_tensor::Qwen3_5LayerTensor;
+    use mist_model_architecture_qwen3_5_tests::tiny_fp8_qwen3_5_architecture::tiny_fp8_qwen3_5_architecture;
     use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
     use mist_reference_transformer::reference_transformer_error::ReferenceTransformerError;
     use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
@@ -233,6 +234,16 @@ mod tests {
         let extended = model.transformer.logits_per_position(&[3, 7, 11]).unwrap();
 
         assert_eq!(prefix.as_slice(), extended.get(..2).unwrap());
+    }
+
+    #[test]
+    fn synthetic_checkpoint_with_fp8_activation_quantization_is_not_emulated() {
+        assert!(matches!(
+            Qwen3_5ReferenceModel::load_synthetic_shard(&tiny_fp8_qwen3_5_architecture()),
+            Err(Qwen3_5ReferenceModelError::ReferenceTransformer(
+                ReferenceTransformerError::Fp8ActivationQuantizationNotEmulated { .. }
+            ))
+        ));
     }
 
     #[test]

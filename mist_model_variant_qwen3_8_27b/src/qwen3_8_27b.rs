@@ -1,6 +1,6 @@
 use std::num::NonZeroUsize;
 
-use mist_chat_prompt_qwen3_5::qwen_chat_dialect::QwenChatDialect;
+use mist_chat_dialect_qwen::qwen_chat_dialect::QwenChatDialect;
 use mist_decoder_layout::nvfp4_global_scale_form::Nvfp4GlobalScaleForm;
 use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;

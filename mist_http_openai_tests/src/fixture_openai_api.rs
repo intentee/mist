@@ -3,9 +3,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use mist_backend_reference::reference_backend::ReferenceBackend;
+use mist_chat_dialect_qwen::qwen_chat_dialect::QwenChatDialect;
 use mist_chat_output::chat_output_marker_token_ids::ChatOutputMarkerTokenIds;
 use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
-use mist_chat_prompt_qwen3_5::qwen_chat_dialect::QwenChatDialect;
 use mist_chat_prompt_qwen3_5::qwen3_5_chat_prompt_renderer::Qwen3_5ChatPromptRenderer;
 use mist_generation_gateway::generation_gateway::GenerationGateway;
 use mist_http_openai::openai_api::OpenAiApi;

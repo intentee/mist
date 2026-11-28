@@ -88,6 +88,27 @@ impl AttendHeadsCase {
 
     /// # Errors
     ///
+    /// Returns the [`CudaKernelsTestsError`] of operands that are not whole BF16 values, of dimensions that do not fit `usize`, or of a page table or slot lookup past its data.
+    pub fn reference_output_heads(&self) -> Result<Vec<f64>, CudaKernelsTestsError> {
+        self.map_query_heads(ScaledDotProductAttention::attend)
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of operands that are not whole BF16 values, of dimensions that do not fit `usize`, or of a page table or slot lookup past its data.
+    pub fn sums_of_absolute_weighted_values(&self) -> Result<Vec<f64>, CudaKernelsTestsError> {
+        self.map_query_heads(|attention, query, keys, values| {
+            let absolute_values: Vec<Vec<f64>> = values
+                .iter()
+                .map(|value| value.iter().map(|element| element.abs()).collect())
+                .collect();
+
+            attention.attend(query, keys, &absolute_values)
+        })
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`CudaKernelsTestsError`] of codes that do not decode.
     pub fn with_cells_dequantized_from_fp8_e4m3(
         &self,
@@ -108,76 +129,6 @@ impl AttendHeadsCase {
             key_cells: dequantized(&self.key_cells, key_scale)?,
             value_cells: dequantized(&self.value_cells, value_scale)?,
             ..self.clone()
-        })
-    }
-
-    fn kernel_output_heads_over_cells(
-        &self,
-        case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
-        [key_cell_bytes, value_cell_bytes]: [Vec<u8>; 2],
-        element: KvCacheElement,
-    ) -> Result<Vec<f64>, CudaKernelsTestsError> {
-        let query_bytes = Bf16Dtype.encode_from_f32(&self.queries);
-        let uploaded = |bytes: &[u8]| case_device_memory.uploaded(bytes);
-
-        uploaded(&query_bytes).and_then(|queries| {
-            uploaded(&key_cell_bytes).and_then(|key_cells| {
-                uploaded(&value_cell_bytes).and_then(|value_cells| {
-                    uploaded(&Self::u32_bytes(&self.page_table)).and_then(|page_table| {
-                        uploaded(&Self::u32_bytes(&self.token_page_table_offsets)).and_then(
-                            |token_page_table_offsets| {
-                                uploaded(&Self::u32_bytes(&self.token_positions)).and_then(
-                                    |token_positions| {
-                                        case_device_memory.allocated(query_bytes.len()).and_then(
-                                            |output| {
-                                                self.attend(
-                                                    kernels,
-                                                    element,
-                                                    [
-                                                        &queries,
-                                                        &key_cells,
-                                                        &value_cells,
-                                                        &page_table,
-                                                        &token_page_table_offsets,
-                                                        &token_positions,
-                                                        &output,
-                                                    ],
-                                                )
-                                                .and_then(|()| {
-                                                    case_device_memory
-                                                        .downloaded(&output, &Bf16Dtype)
-                                                })
-                                            },
-                                        )
-                                    },
-                                )
-                            },
-                        )
-                    })
-                })
-            })
-        })
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsTestsError`] of operands that are not whole BF16 values, of dimensions that do not fit `usize`, or of a page table or slot lookup past its data.
-    pub fn reference_output_heads(&self) -> Result<Vec<f64>, CudaKernelsTestsError> {
-        self.map_query_heads(ScaledDotProductAttention::attend)
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsTestsError`] of operands that are not whole BF16 values, of dimensions that do not fit `usize`, or of a page table or slot lookup past its data.
-    pub fn sums_of_absolute_weighted_values(&self) -> Result<Vec<f64>, CudaKernelsTestsError> {
-        self.map_query_heads(|attention, query, keys, values| {
-            let absolute_values: Vec<Vec<f64>> = values
-                .iter()
-                .map(|value| value.iter().map(|element| element.abs()).collect())
-                .collect();
-
-            attention.attend(query, keys, &absolute_values)
         })
     }
 
@@ -234,6 +185,55 @@ impl AttendHeadsCase {
             .iter()
             .map(|&cell| F8E4m3Dtype::saturating_code_of(cell / scale))
             .collect()
+    }
+
+    fn kernel_output_heads_over_cells(
+        &self,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+        kernels: &CudaKernels,
+        [key_cell_bytes, value_cell_bytes]: [Vec<u8>; 2],
+        element: KvCacheElement,
+    ) -> Result<Vec<f64>, CudaKernelsTestsError> {
+        let query_bytes = Bf16Dtype.encode_from_f32(&self.queries);
+        let uploaded = |bytes: &[u8]| case_device_memory.uploaded(bytes);
+
+        uploaded(&query_bytes).and_then(|queries| {
+            uploaded(&key_cell_bytes).and_then(|key_cells| {
+                uploaded(&value_cell_bytes).and_then(|value_cells| {
+                    uploaded(&Self::u32_bytes(&self.page_table)).and_then(|page_table| {
+                        uploaded(&Self::u32_bytes(&self.token_page_table_offsets)).and_then(
+                            |token_page_table_offsets| {
+                                uploaded(&Self::u32_bytes(&self.token_positions)).and_then(
+                                    |token_positions| {
+                                        case_device_memory.allocated(query_bytes.len()).and_then(
+                                            |output| {
+                                                self.attend(
+                                                    kernels,
+                                                    element,
+                                                    [
+                                                        &queries,
+                                                        &key_cells,
+                                                        &value_cells,
+                                                        &page_table,
+                                                        &token_page_table_offsets,
+                                                        &token_positions,
+                                                        &output,
+                                                    ],
+                                                )
+                                                .and_then(|()| {
+                                                    case_device_memory
+                                                        .downloaded(&output, &Bf16Dtype)
+                                                })
+                                            },
+                                        )
+                                    },
+                                )
+                            },
+                        )
+                    })
+                })
+            })
+        })
     }
 
     fn kv_cell(

@@ -2000,6 +2000,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_chat_dialect_qwen"
+version = "0.1.0"
+
+[[package]]
 name = "mist_chat_output"
 version = "0.1.0"
 dependencies = [
@@ -2023,6 +2027,7 @@ dependencies = [
 name = "mist_chat_prompt_qwen3_5"
 version = "0.1.0"
 dependencies = [
+ "mist_chat_dialect_qwen",
  "mist_chat_prompt",
  "mist_tool_call",
  "serde_json",
@@ -2407,6 +2412,7 @@ dependencies = [
 name = "mist_decision_openjev"
 version = "0.1.0"
 dependencies = [
+ "mist_chat_dialect_qwen",
  "mist_chat_prompt",
  "mist_chat_prompt_qwen3_5",
  "mist_decision",
@@ -2742,6 +2748,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "mist_backend_reference",
+ "mist_chat_dialect_qwen",
  "mist_chat_output",
  "mist_chat_prompt",
  "mist_chat_prompt_qwen3_5",
@@ -2927,6 +2934,7 @@ name = "mist_model_architecture_qwen3_5_tests"
 version = "0.1.0"
 dependencies = [
  "mist_decoder_layout",
+ "mist_dtype_bf16",
  "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
  "mist_model_variant_qwen3_5_0_8b",
@@ -2962,6 +2970,7 @@ dependencies = [
  "futures-util",
  "inventory",
  "mist",
+ "mist_chat_dialect_qwen",
  "mist_chat_prompt",
  "mist_chat_prompt_qwen3_5",
  "mist_checkpoint_file_paths",
@@ -3016,7 +3025,7 @@ dependencies = [
 name = "mist_model_variant"
 version = "0.1.0"
 dependencies = [
- "mist_chat_prompt_qwen3_5",
+ "mist_chat_dialect_qwen",
  "mist_huggingface_checkpoint_pin",
  "mist_model_architecture",
 ]
@@ -3084,7 +3093,7 @@ dependencies = [
 name = "mist_model_variant_qwen3_5_0_8b"
 version = "0.1.0"
 dependencies = [
- "mist_chat_prompt_qwen3_5",
+ "mist_chat_dialect_qwen",
  "mist_decoder_layout",
  "mist_dense_float_dtype",
  "mist_dtype_bf16",
@@ -3107,7 +3116,7 @@ dependencies = [
 name = "mist_model_variant_qwen3_6_35b_a3b"
 version = "0.1.0"
 dependencies = [
- "mist_chat_prompt_qwen3_5",
+ "mist_chat_dialect_qwen",
  "mist_decoder_layout",
  "mist_dense_float_dtype",
  "mist_dtype_bf16",
@@ -3123,7 +3132,7 @@ dependencies = [
 name = "mist_model_variant_qwen3_8_27b"
 version = "0.1.0"
 dependencies = [
- "mist_chat_prompt_qwen3_5",
+ "mist_chat_dialect_qwen",
  "mist_decoder_layout",
  "mist_dense_float_dtype",
  "mist_dtype_bf16",

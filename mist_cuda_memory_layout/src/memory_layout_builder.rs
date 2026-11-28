@@ -824,6 +824,35 @@ impl MemoryLayoutBuilder {
         region
     }
 
+    fn fp8_e4m3_projection_pieces<const PIECE_COUNT: usize>(
+        &mut self,
+        fp8_weights: &Fp8ProjectionWeights,
+        input_width: NonZeroU32,
+        piece_row_ranges: [Vec<RowRange>; PIECE_COUNT],
+    ) -> CudaFp8E4m3ProjectionWeights<PIECE_COUNT> {
+        let weight_tensor_name = fp8_weights.weight_tensor_name();
+        let weight_scale_tensor_name = fp8_weights.weight_scale_tensor_name();
+
+        self.widest_fp8_e4m3_input_width = self.widest_fp8_e4m3_input_width.max(input_width.get());
+
+        CudaFp8E4m3ProjectionWeights {
+            pieces: piece_row_ranges.map(|row_ranges| CudaFp8E4m3Rows {
+                code_rows: self.tensor_rows(
+                    &weight_tensor_name,
+                    input_width,
+                    row_ranges.clone(),
+                    DeviceWeightFormat::StoredBytes,
+                ),
+                output_channel_scales: self.tensor_rows(
+                    &weight_scale_tensor_name,
+                    NonZeroU32::MIN,
+                    row_ranges,
+                    DeviceWeightFormat::F32,
+                ),
+            }),
+        }
+    }
+
     fn hybrid_stack_regions(
         &mut self,
         HybridStackLayout { delta_net, layers }: &HybridStackLayout,
@@ -1387,35 +1416,6 @@ impl MemoryLayoutBuilder {
                 .region,
             output_column_count,
             output_columns_per_global_scale,
-        }
-    }
-
-    fn fp8_e4m3_projection_pieces<const PIECE_COUNT: usize>(
-        &mut self,
-        fp8_weights: &Fp8ProjectionWeights,
-        input_width: NonZeroU32,
-        piece_row_ranges: [Vec<RowRange>; PIECE_COUNT],
-    ) -> CudaFp8E4m3ProjectionWeights<PIECE_COUNT> {
-        let weight_tensor_name = fp8_weights.weight_tensor_name();
-        let weight_scale_tensor_name = fp8_weights.weight_scale_tensor_name();
-
-        self.widest_fp8_e4m3_input_width = self.widest_fp8_e4m3_input_width.max(input_width.get());
-
-        CudaFp8E4m3ProjectionWeights {
-            pieces: piece_row_ranges.map(|row_ranges| CudaFp8E4m3Rows {
-                code_rows: self.tensor_rows(
-                    &weight_tensor_name,
-                    input_width,
-                    row_ranges.clone(),
-                    DeviceWeightFormat::StoredBytes,
-                ),
-                output_channel_scales: self.tensor_rows(
-                    &weight_scale_tensor_name,
-                    NonZeroU32::MIN,
-                    row_ranges,
-                    DeviceWeightFormat::F32,
-                ),
-            }),
         }
     }
 

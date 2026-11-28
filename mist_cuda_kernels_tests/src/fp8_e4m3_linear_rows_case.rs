@@ -139,30 +139,26 @@ impl Fp8E4m3LinearRowsCase {
         kernels: &CudaKernels,
     ) -> Result<Fp8E4m3QuantizedRows, CudaKernelsTestsError> {
         self.quantized_on_device(case_device_memory, kernels)
-            .and_then(|quantized| {
-                case_device_memory
-                    .downloaded_bytes(&quantized.code_rows)
-                    .and_then(|codes| {
-                        case_device_memory
-                            .downloaded_bytes(&quantized.token_scales)
-                            .and_then(|scale_bytes| {
-                                let (scale_words, remainder) = scale_bytes.as_chunks::<4>();
-
-                                remainder
-                                    .is_empty()
-                                    .then(|| Fp8E4m3QuantizedRows {
-                                        codes,
-                                        token_scales: scale_words
-                                            .iter()
-                                            .map(|&word| f32::from_le_bytes(word))
-                                            .collect(),
-                                    })
-                                    .ok_or(
-                                        CudaKernelsTestsError::DownloadedByteCountNotDtypeMultiple,
-                                    )
-                            })
-                    })
-            })
+            .and_then(
+                |DeviceFp8E4m3TokenRows {
+                     code_rows,
+                     token_scales,
+                 }| {
+                    case_device_memory
+                        .downloaded_bytes(&code_rows)
+                        .and_then(|codes| {
+                            case_device_memory
+                                .downloaded_u32s(&token_scales)
+                                .map(|scale_bits| Fp8E4m3QuantizedRows {
+                                    codes,
+                                    token_scales: scale_bits
+                                        .into_iter()
+                                        .map(f32::from_bits)
+                                        .collect(),
+                                })
+                        })
+                },
+            )
     }
 
     /// # Errors

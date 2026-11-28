@@ -1,4 +1,4 @@
-use mist_chat_prompt_qwen3_5::qwen_chat_dialect::QwenChatDialect;
+use mist_chat_dialect_qwen::qwen_chat_dialect::QwenChatDialect;
 
 use crate::model_variant::ModelVariant;
 

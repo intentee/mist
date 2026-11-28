@@ -18,6 +18,17 @@ constexpr unsigned int attend_heads_max_threads_per_block = 1024;
 using QueryHeadElements = float[attend_heads_max_threads_per_block];
 using TileKeyScalars = float[attend_heads_max_threads_per_block];
 using KeySliceValueSums = float[attend_heads_max_threads_per_block];
+using TileKeyHeadFirstElements = std::uint64_t[attend_heads_max_threads_per_block];
+
+struct AttendHeadsSharedMemory {
+    QueryHeadElements query;
+    TileKeyScalars tile_scores;
+    TileKeyScalars tile_weights;
+    TileKeyHeadFirstElements tile_key_head_first_elements;
+    KeySliceValueSums key_slice_value_sums;
+    BlockReductionScratch<float> warp_maxima;
+    BlockReductionScratch<float> warp_sums;
+};
 
 template <typename CacheElement>
 __device__ float query_key_dot(
@@ -37,6 +48,7 @@ __device__ float query_key_dot(
 
 template <typename KvCache>
 __device__ void attend_heads_of(
+    AttendHeadsSharedMemory& shared_memory,
     const Queries<const __nv_bfloat16> queries,
     const KeyCells<const typename KvCache::Element> key_cells,
     const ValueCells<const typename KvCache::Element> value_cells,
@@ -53,13 +65,13 @@ __device__ void attend_heads_of(
     const AttentionScale scale,
     __nv_bfloat16* const output)
 {
-    __shared__ QueryHeadElements query;
-    __shared__ TileKeyScalars tile_scores;
-    __shared__ TileKeyScalars tile_weights;
-    __shared__ std::uint64_t tile_key_head_first_elements[attend_heads_max_threads_per_block];
-    __shared__ KeySliceValueSums key_slice_value_sums;
-    __shared__ BlockReductionScratch<float> warp_maxima;
-    __shared__ BlockReductionScratch<float> warp_sums;
+    QueryHeadElements& query = shared_memory.query;
+    TileKeyScalars& tile_scores = shared_memory.tile_scores;
+    TileKeyScalars& tile_weights = shared_memory.tile_weights;
+    TileKeyHeadFirstElements& tile_key_head_first_elements = shared_memory.tile_key_head_first_elements;
+    KeySliceValueSums& key_slice_value_sums = shared_memory.key_slice_value_sums;
+    BlockReductionScratch<float>& warp_maxima = shared_memory.warp_maxima;
+    BlockReductionScratch<float>& warp_sums = shared_memory.warp_sums;
 
     const std::uint32_t query_head_count = gridDim.y;
     const std::uint32_t head_dimension = head_column_count.value;

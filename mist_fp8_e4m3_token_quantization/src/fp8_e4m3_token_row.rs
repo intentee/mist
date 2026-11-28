@@ -27,11 +27,6 @@ impl Fp8E4m3TokenRow {
     }
 
     #[must_use]
-    pub fn scale_floor() -> f32 {
-        1.0 / (F8E4m3Dtype::max_finite_magnitude() * TOKEN_SCALE_FLOOR_DIVISOR)
-    }
-
-    #[must_use]
     pub fn dequantized_values(&self) -> Option<Vec<f64>> {
         F8E4m3Dtype.decode_to_f64(&self.codes).map(|values| {
             values
@@ -39,6 +34,11 @@ impl Fp8E4m3TokenRow {
                 .map(|value| value * f64::from(self.scale))
                 .collect()
         })
+    }
+
+    #[must_use]
+    pub fn scale_floor() -> f32 {
+        1.0 / (F8E4m3Dtype::max_finite_magnitude() * TOKEN_SCALE_FLOOR_DIVISOR)
     }
 }
 

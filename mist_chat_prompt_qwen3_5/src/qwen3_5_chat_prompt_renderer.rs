@@ -1,16 +1,20 @@
 use serde_json::Map;
 use serde_json::Value;
 
+use mist_chat_dialect_qwen::qwen_chat_dialect::QwenChatDialect;
+use mist_chat_dialect_qwen::qwen_retained_history_reasoning::QwenRetainedHistoryReasoning;
 use mist_chat_prompt::chat_marker::ChatMarker;
 use mist_chat_prompt::chat_message::ChatMessage;
 use mist_chat_prompt::chat_prompt::ChatPrompt;
 use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
+use mist_chat_prompt::reasoning_effort::ReasoningEffort;
+use mist_chat_prompt::reasoning_effort_request::ReasoningEffortRequest;
 use mist_chat_prompt::thinking_mode::ThinkingMode;
 use mist_tool_call::tool_call::ToolCall;
 use mist_tool_call::tool_declaration::ToolDeclaration;
 
-use crate::qwen_chat_dialect::QwenChatDialect;
-use crate::qwen_retained_history_reasoning::QwenRetainedHistoryReasoning;
+use crate::constants::QWEN3_8_LOW_REASONING_INSTRUCTIONS;
+use crate::constants::QWEN3_8_XHIGH_REASONING_INSTRUCTIONS;
 use crate::qwen3_5_chat_prompt_renderer_error::Qwen3_5ChatPromptRendererError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -27,8 +31,7 @@ impl ChatPromptRenderer for Qwen3_5ChatPromptRenderer {
         tool_declarations: &[ToolDeclaration],
         thinking_mode: ThinkingMode,
     ) -> Result<ChatPrompt, Qwen3_5ChatPromptRendererError> {
-        let reasoning_effort_instruction =
-            self.dialect.reasoning_effort_instruction(thinking_mode)?;
+        let reasoning_effort_instruction = self.reasoning_effort_instruction(thinking_mode)?;
         let mut prompt = ChatPrompt::default();
         let system_content = match messages.first() {
             None => return Err(Qwen3_5ChatPromptRendererError::NoMessages),
@@ -281,17 +284,52 @@ impl Qwen3_5ChatPromptRenderer {
         prompt.push_marker(ChatMarker::MessageEnd);
         prompt.push_text("\n");
     }
+
+    const fn reasoning_effort_instruction(
+        self,
+        thinking_mode: ThinkingMode,
+    ) -> Result<Option<&'static str>, Qwen3_5ChatPromptRendererError> {
+        match self.dialect {
+            QwenChatDialect::Qwen3_5 => match thinking_mode {
+                ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested)
+                | ThinkingMode::Disabled => Ok(None),
+                ThinkingMode::Enabled(ReasoningEffortRequest::Requested(reasoning_effort)) => Err(
+                    Qwen3_5ChatPromptRendererError::ReasoningEffortUnsupportedByDialect {
+                        dialect: self.dialect,
+                        reasoning_effort,
+                    },
+                ),
+            },
+            QwenChatDialect::Qwen3_8 => match thinking_mode {
+                ThinkingMode::Disabled
+                | ThinkingMode::Enabled(ReasoningEffortRequest::Requested(
+                    ReasoningEffort::Medium,
+                )) => Ok(None),
+                ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Low)) => {
+                    Ok(Some(QWEN3_8_LOW_REASONING_INSTRUCTIONS))
+                }
+                ThinkingMode::Enabled(ReasoningEffortRequest::Requested(
+                    ReasoningEffort::Xhigh,
+                )) => Ok(Some(QWEN3_8_XHIGH_REASONING_INSTRUCTIONS)),
+                ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested) => Err(
+                    Qwen3_5ChatPromptRendererError::ThinkingWithoutReasoningEffort {
+                        dialect: self.dialect,
+                    },
+                ),
+            },
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use mist_chat_dialect_qwen::qwen_chat_dialect::QwenChatDialect;
     use mist_chat_prompt::chat_message::ChatMessage;
     use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
     use mist_chat_prompt::reasoning_effort_request::ReasoningEffortRequest;
     use mist_chat_prompt::thinking_mode::ThinkingMode;
 
     use super::Qwen3_5ChatPromptRenderer;
-    use crate::qwen_chat_dialect::QwenChatDialect;
     use crate::qwen3_5_chat_prompt_renderer_error::Qwen3_5ChatPromptRendererError;
 
     #[test]
@@ -323,6 +361,27 @@ mod tests {
                 ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested)
             ),
             Err(Qwen3_5ChatPromptRendererError::NoUserMessage)
+        ));
+    }
+
+    #[test]
+    fn qwen3_8_thinking_without_a_reasoning_effort_is_rejected() {
+        assert!(matches!(
+            Qwen3_5ChatPromptRenderer {
+                dialect: QwenChatDialect::Qwen3_8,
+            }
+            .render_with_generation_prompt(
+                &[ChatMessage::User {
+                    content: "Hello".to_owned(),
+                }],
+                &[],
+                ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested)
+            ),
+            Err(
+                Qwen3_5ChatPromptRendererError::ThinkingWithoutReasoningEffort {
+                    dialect: QwenChatDialect::Qwen3_8
+                }
+            )
         ));
     }
 

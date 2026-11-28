@@ -13,6 +13,7 @@ doctest = false
 [dependencies]
 axum = { workspace = true }
 mist_backend_reference = { workspace = true }
+mist_chat_dialect_qwen = { workspace = true }
 mist_chat_output = { workspace = true }
 mist_chat_prompt = { workspace = true }
 mist_chat_prompt_qwen3_5 = { workspace = true }

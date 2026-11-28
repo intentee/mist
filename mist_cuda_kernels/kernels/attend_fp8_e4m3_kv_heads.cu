@@ -28,7 +28,10 @@ extern "C" __global__ void __launch_bounds__(mist::attend_heads_max_threads_per_
 {
     cudaGridDependencySynchronize();
 
+    __shared__ mist::AttendHeadsSharedMemory shared_memory;
+
     mist::attend_heads_of(
+        shared_memory,
         queries,
         key_cells,
         value_cells,

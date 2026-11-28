@@ -9,6 +9,7 @@ version.workspace = true
 doctest = false
 
 [dependencies]
+mist_chat_dialect_qwen = { workspace = true }
 mist_chat_prompt = { workspace = true }
 mist_chat_prompt_qwen3_5 = { workspace = true }
 mist_decision = { workspace = true }
