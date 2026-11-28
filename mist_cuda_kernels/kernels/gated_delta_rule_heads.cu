@@ -19,12 +19,12 @@ struct ColumnPart {
 using ColumnPartState = float[column_part_rows];
 using TokenRows = float[max_threads_per_block];
 
-struct TokenKeysAndQueries {
-    TokenRows keys;
-    TokenRows queries;
+struct TokenKeyAndQuery {
+    TokenRows key;
+    TokenRows query;
 };
 
-using StagedTokenKeysAndQueries = TokenKeysAndQueries[2];
+using StagedTokenKeyAndQuery = TokenKeyAndQuery[2];
 
 __device__ float column_sum(float part_sum, const ColumnPart column_part)
 {
@@ -43,16 +43,16 @@ __device__ std::uint32_t part_row_index(const ColumnPart column_part, const unsi
 }
 
 __device__ void zero_padding_rows(
-    StagedTokenKeysAndQueries& buffers,
+    StagedTokenKeyAndQuery& buffers,
     const mist::KeyDimension key_dimension,
     const ColumnPart column_part)
 {
     const std::uint32_t padded_row_count = column_part.parts_per_column * column_part_rows;
 
     for (std::uint32_t row = key_dimension.value + threadIdx.x; row < padded_row_count; row += blockDim.x) {
-        for (TokenKeysAndQueries& buffer : buffers) {
-            buffer.keys[row] = 0.0F;
-            buffer.queries[row] = 0.0F;
+        for (TokenKeyAndQuery& buffer : buffers) {
+            buffer.key[row] = 0.0F;
+            buffer.query[row] = 0.0F;
         }
     }
 }
@@ -95,7 +95,7 @@ __device__ float advance_column_part_and_read_output(
     ColumnPartState& column_state,
     const mist::DeltaRuleTokenGate gates,
     const float value,
-    const TokenKeysAndQueries& token_keys_and_queries,
+    const TokenKeyAndQuery& token_key_and_query,
     const ColumnPart column_part)
 {
     float remembered_part = 0.0F;
@@ -104,7 +104,7 @@ __device__ float advance_column_part_and_read_output(
     for (unsigned int part_row = 0; part_row < column_part_rows; ++part_row) {
         column_state[part_row] = __fmul_rn(column_state[part_row], gates.decay);
         remembered_part =
-            __fmaf_rn(column_state[part_row], token_keys_and_queries.keys[part_row_index(column_part, part_row)], remembered_part);
+            __fmaf_rn(column_state[part_row], token_key_and_query.key[part_row_index(column_part, part_row)], remembered_part);
     }
 
     const float delta = __fmul_rn(__fsub_rn(value, column_sum(remembered_part, column_part)), gates.beta);
@@ -114,8 +114,8 @@ __device__ float advance_column_part_and_read_output(
     for (unsigned int part_row = 0; part_row < column_part_rows; ++part_row) {
         const std::uint32_t row = part_row_index(column_part, part_row);
 
-        column_state[part_row] = __fmaf_rn(token_keys_and_queries.keys[row], delta, column_state[part_row]);
-        output_part = __fmaf_rn(column_state[part_row], token_keys_and_queries.queries[row], output_part);
+        column_state[part_row] = __fmaf_rn(token_key_and_query.key[row], delta, column_state[part_row]);
+        output_part = __fmaf_rn(column_state[part_row], token_key_and_query.query[row], output_part);
     }
 
     return column_sum(output_part, column_part);
@@ -139,7 +139,7 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
     float* const states,
     __nv_bfloat16* const outputs)
 {
-    __shared__ StagedTokenKeysAndQueries token_buffers;
+    __shared__ StagedTokenKeyAndQuery token_buffers;
 
     const std::uint32_t parts_per_column = (key_dimension.value + column_part_rows - 1) / column_part_rows;
     const std::uint32_t block_column_count = blockDim.x / parts_per_column;
@@ -175,8 +175,8 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
             ((token * query_key_head_count.value) + query_key_head) * key_dimension.value;
 
         for (std::uint32_t row = threadIdx.x; row < key_dimension.value; row += blockDim.x) {
-            token_buffers[buffer].keys[row] = __bfloat162float(keys.elements[query_key_offset + row]);
-            token_buffers[buffer].queries[row] = __bfloat162float(queries.elements[query_key_offset + row]);
+            token_buffers[buffer].key[row] = __bfloat162float(keys.elements[query_key_offset + row]);
+            token_buffers[buffer].query[row] = __bfloat162float(queries.elements[query_key_offset + row]);
         }
 
         __syncthreads();

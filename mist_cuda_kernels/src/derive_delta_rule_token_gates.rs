@@ -7,14 +7,14 @@ use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 use crate::buffer_requirement::BufferRequirement;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::delta_rule_gate_parameters::DeltaRuleGateParameters;
+use crate::delta_rule_decay_parameters::DeltaRuleDecayParameters;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
 #[derive(Clone, Copy, Debug)]
 pub struct DeriveDeltaRuleTokenGates<TCount = NonZeroU32> {
     pub decay_inputs: CudaDeviceRegion,
     pub beta_inputs: CudaDeviceRegion,
-    pub gate_parameters: DeltaRuleGateParameters,
+    pub decay_parameters: DeltaRuleDecayParameters,
     pub token_count: TCount,
     pub value_head_count: NonZeroU32,
     pub token_gates: CudaDeviceRegion,
@@ -26,7 +26,7 @@ impl<TCount: CountExpression> DeriveDeltaRuleTokenGates<TCount> {
         let Self {
             decay_inputs,
             beta_inputs,
-            gate_parameters,
+            decay_parameters,
             token_count,
             value_head_count,
             token_gates,
@@ -35,7 +35,7 @@ impl<TCount: CountExpression> DeriveDeltaRuleTokenGates<TCount> {
         DeriveDeltaRuleTokenGates {
             decay_inputs,
             beta_inputs,
-            gate_parameters,
+            decay_parameters,
             token_count: token_count.resolve(counts),
             value_head_count,
             token_gates,
@@ -44,7 +44,7 @@ impl<TCount: CountExpression> DeriveDeltaRuleTokenGates<TCount> {
 }
 
 impl DeriveDeltaRuleTokenGates {
-    pub(crate) const fn saturating_token_head_count(&self) -> u32 {
+    pub(crate) const fn saturating_token_gate_count(&self) -> u32 {
         self.token_count
             .get()
             .saturating_mul(self.value_head_count.get())
@@ -54,7 +54,7 @@ impl DeriveDeltaRuleTokenGates {
         let &Self {
             decay_inputs,
             beta_inputs,
-            gate_parameters: DeltaRuleGateParameters { a_logs, dt_biases },
+            decay_parameters: DeltaRuleDecayParameters { a_logs, dt_biases },
             token_count,
             value_head_count,
             token_gates,
@@ -69,7 +69,7 @@ impl DeriveDeltaRuleTokenGates {
             .checked_mul(value_head_count)
             .map(|_| ())
             .ok_or(
-                CudaKernelsError::DeriveDeltaRuleTokenGatesTokenHeadCountExceedsU32 {
+                CudaKernelsError::DeriveDeltaRuleTokenGatesTokenGateCountExceedsU32 {
                     token_count,
                     value_head_count,
                 },

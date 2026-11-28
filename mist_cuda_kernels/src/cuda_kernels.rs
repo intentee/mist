@@ -17,7 +17,7 @@ use crate::constants::LOGIT_ROWS_KERNEL;
 use crate::convolution_states::ConvolutionStates;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::delta_rule_gate_parameters::DeltaRuleGateParameters;
+use crate::delta_rule_decay_parameters::DeltaRuleDecayParameters;
 use crate::delta_rule_states::DeltaRuleStates;
 use crate::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use crate::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
@@ -526,7 +526,7 @@ impl CudaKernels {
         let DeriveDeltaRuleTokenGates {
             decay_inputs,
             beta_inputs,
-            gate_parameters: DeltaRuleGateParameters { a_logs, dt_biases },
+            decay_parameters: DeltaRuleDecayParameters { a_logs, dt_biases },
             value_head_count,
             token_gates,
             ..
@@ -538,7 +538,7 @@ impl CudaKernels {
             dt_biases.device_pointer,
         ];
         let mut counts = [
-            arguments.saturating_token_head_count(),
+            arguments.saturating_token_gate_count(),
             value_head_count.get(),
         ];
         let mut token_gates_pointer = token_gates.device_pointer;

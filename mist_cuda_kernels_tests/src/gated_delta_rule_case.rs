@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::delta_rule_gate_parameters::DeltaRuleGateParameters;
+use mist_cuda_kernels::delta_rule_decay_parameters::DeltaRuleDecayParameters;
 use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
 use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use mist_cuda_kernels::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
@@ -92,7 +92,7 @@ impl GatedDeltaRuleCase {
             .derive_delta_rule_token_gates(DeriveDeltaRuleTokenGates {
                 decay_inputs: *decay_inputs,
                 beta_inputs: *beta_inputs,
-                gate_parameters: DeltaRuleGateParameters {
+                decay_parameters: DeltaRuleDecayParameters {
                     a_logs: *a_logs,
                     dt_biases: *dt_biases,
                 },

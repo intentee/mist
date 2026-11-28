@@ -6,7 +6,7 @@ use mist_cuda_kernels::add_elements::AddElements;
 use mist_cuda_kernels::attend_heads::AttendHeads;
 use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
 use mist_cuda_kernels::convolution_states::ConvolutionStates;
-use mist_cuda_kernels::delta_rule_gate_parameters::DeltaRuleGateParameters;
+use mist_cuda_kernels::delta_rule_decay_parameters::DeltaRuleDecayParameters;
 use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
 use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use mist_cuda_kernels::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
@@ -818,7 +818,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 DeriveDeltaRuleTokenGates {
                     decay_inputs: delta_net.decay_inputs,
                     beta_inputs: delta_net.beta_inputs,
-                    gate_parameters: DeltaRuleGateParameters {
+                    decay_parameters: DeltaRuleDecayParameters {
                         a_logs: *a_logs,
                         dt_biases: *dt_biases,
                     },

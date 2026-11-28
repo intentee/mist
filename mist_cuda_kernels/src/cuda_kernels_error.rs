@@ -139,7 +139,7 @@ pub enum CudaKernelsError {
     #[error(
         "derive_delta_rule_token_gates runs one thread per token and value head, but {token_count} tokens of {value_head_count} heads exceed u32"
     )]
-    DeriveDeltaRuleTokenGatesTokenHeadCountExceedsU32 {
+    DeriveDeltaRuleTokenGatesTokenGateCountExceedsU32 {
         token_count: u32,
         value_head_count: u32,
     },

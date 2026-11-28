@@ -222,7 +222,7 @@ impl KernelLaunch {
             Self::DeriveDeltaRuleTokenGates(arguments) => fixed_shape.planned_launch(
                 CudaKernel::DeriveDeltaRuleTokenGates,
                 arguments
-                    .saturating_token_head_count()
+                    .saturating_token_gate_count()
                     .div_ceil(fixed_shape.threads_per_block),
             ),
             Self::GatedDeltaRuleHeads(GatedDeltaRuleHeads {

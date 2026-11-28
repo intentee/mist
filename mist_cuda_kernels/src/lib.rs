@@ -27,7 +27,7 @@ pub mod cuda_kernels;
 #[cfg(feature = "cuda")]
 pub mod cuda_kernels_error;
 #[cfg(feature = "cuda")]
-pub mod delta_rule_gate_parameters;
+pub mod delta_rule_decay_parameters;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_states;
 #[cfg(feature = "cuda")]

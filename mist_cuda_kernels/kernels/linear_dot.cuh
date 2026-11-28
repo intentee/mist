@@ -10,7 +10,7 @@
 namespace mist {
 
 constexpr std::uint32_t projection_tile_chunk_input_columns = MIST_PROJECTION_TILE_CHUNK_INPUT_COLUMNS;
-constexpr std::uint32_t projection_lane_input_columns = projection_tile_chunk_input_columns / threads_per_warp;
+constexpr std::uint32_t projection_consecutive_input_columns_per_lane = projection_tile_chunk_input_columns / threads_per_warp;
 
 static_assert(projection_tile_chunk_input_columns % threads_per_warp == 0);
 
@@ -42,11 +42,11 @@ __device__ inline float linear_dot(
 {
     float lane_sum = 0.0F;
 
-    for (std::uint32_t first_input_column = (threadIdx.x % threads_per_warp) * projection_lane_input_columns;
+    for (std::uint32_t first_input_column = (threadIdx.x % threads_per_warp) * projection_consecutive_input_columns_per_lane;
          first_input_column < input_column_count;
          first_input_column += projection_tile_chunk_input_columns) {
 #pragma unroll
-        for (std::uint32_t lane_column = 0; lane_column < projection_lane_input_columns; ++lane_column) {
+        for (std::uint32_t lane_column = 0; lane_column < projection_consecutive_input_columns_per_lane; ++lane_column) {
             const std::uint32_t input_column = first_input_column + lane_column;
 
             if (input_column < input_column_count) {
