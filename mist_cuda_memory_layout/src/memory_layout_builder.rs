@@ -1004,7 +1004,7 @@ impl MemoryLayoutBuilder {
             .collect();
         let ConcatenatedRowsRegion {
             region: router_and_shared_expert_gate,
-            row_count: router_and_shared_expert_gate_row_count,
+            row_count: routed_and_shared_expert_row_count,
         } = self.concatenated_tensor_rows(
             vec![
                 TensorRowRanges {
@@ -1020,7 +1020,7 @@ impl MemoryLayoutBuilder {
             DeviceWeightFormat::Bf16,
         );
         let routed_and_shared_expert_count = self.fixed_cursor.checked_nonzero(
-            NonZeroU32::new(router_and_shared_expert_gate_row_count),
+            NonZeroU32::new(routed_and_shared_expert_row_count),
             CudaMemoryLayoutError::WidthOverflow,
         );
         let routed_and_shared_experts_per_token = self.fixed_cursor.checked_nonzero(
