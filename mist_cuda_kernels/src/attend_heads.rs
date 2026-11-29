@@ -1,9 +1,11 @@
 use std::num::NonZeroU32;
 
+use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
+use crate::constants::ATTENTION_KEY_SLICE_COUNT;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::MAX_THREADS_PER_BLOCK;
 use crate::constants::THREADS_PER_WARP;
@@ -18,6 +20,8 @@ pub struct AttendHeads<TCount = NonZeroU32> {
     pub queries: CudaDeviceRegion,
     pub query_head_count: NonZeroU32,
     pub token_count: TCount,
+    pub query_tiles: CudaDeviceRegion,
+    pub query_tile_count: TCount,
     pub kv_cells: KvCells,
     pub token_key_ranges: TokenKeyRanges<TCount>,
     pub scale: f64,
@@ -31,6 +35,8 @@ impl<TCount: CountExpression> AttendHeads<TCount> {
             queries,
             query_head_count,
             token_count,
+            query_tiles,
+            query_tile_count,
             kv_cells,
             token_key_ranges,
             scale,
@@ -41,6 +47,8 @@ impl<TCount: CountExpression> AttendHeads<TCount> {
             queries,
             query_head_count,
             token_count: token_count.resolve(counts),
+            query_tiles,
+            query_tile_count: query_tile_count.resolve(counts),
             kv_cells,
             token_key_ranges: token_key_ranges.resolve(counts),
             scale,
@@ -50,6 +58,22 @@ impl<TCount: CountExpression> AttendHeads<TCount> {
 }
 
 impl AttendHeads {
+    pub fn query_tiles_of_segment(
+        first_token: u32,
+        token_count: u32,
+    ) -> impl Iterator<Item = AttentionQueryTile> {
+        (0..token_count.div_ceil(ATTENTION_KEY_SLICE_COUNT)).map(move |tile_index| {
+            let token_offset = tile_index.saturating_mul(ATTENTION_KEY_SLICE_COUNT);
+
+            AttentionQueryTile {
+                first_token: first_token.saturating_add(token_offset),
+                token_count: token_count
+                    .saturating_sub(token_offset)
+                    .min(ATTENTION_KEY_SLICE_COUNT),
+            }
+        })
+    }
+
     pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
         self.ensure_shape().and_then(|()| self.ensure_buffers())
     }
@@ -59,6 +83,8 @@ impl AttendHeads {
             queries,
             query_head_count,
             token_count,
+            query_tiles,
+            query_tile_count,
             kv_cells:
                 kv_cells @ KvCells {
                     key_cells,
@@ -87,6 +113,17 @@ impl AttendHeads {
             required_byte_count: query_byte_count,
         }
         .ensure_satisfied()
+        .and_then(|()| {
+            BufferRequirement {
+                argument: KernelBufferArgument::AttendHeadsQueryTiles,
+                allocation: query_tiles,
+                required_byte_count: checked_region_byte_count(
+                    &[query_tile_count.get()],
+                    size_of::<AttentionQueryTile>(),
+                ),
+            }
+            .ensure_satisfied()
+        })
         .and_then(|()| {
             BufferRequirement {
                 argument: KernelBufferArgument::AttendHeadsOutput,
@@ -143,10 +180,13 @@ impl AttendHeads {
         let key_value_head_count = key_value_head_count.get();
         let head_dimension = head_dimension.get();
 
-        (head_dimension <= MAX_THREADS_PER_BLOCK)
+        head_dimension
+            .checked_mul(ATTENTION_KEY_SLICE_COUNT)
+            .is_some_and(|thread_count| thread_count <= MAX_THREADS_PER_BLOCK)
             .then_some(())
-            .ok_or(CudaKernelsError::AttendHeadsHeadDimensionPastBlockLimit {
+            .ok_or(CudaKernelsError::AttendHeadsKeySliceThreadsPastBlockLimit {
                 head_dimension,
+                key_slice_count: ATTENTION_KEY_SLICE_COUNT,
                 max_threads_per_block: MAX_THREADS_PER_BLOCK,
             })
             .and_then(|()| {
@@ -177,5 +217,33 @@ impl AttendHeads {
                         },
                     )
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
+
+    use super::AttendHeads;
+
+    #[test]
+    fn segment_splits_into_full_tiles_with_the_shorter_remainder_last() {
+        assert_eq!(
+            AttendHeads::query_tiles_of_segment(3, 10).collect::<Vec<AttentionQueryTile>>(),
+            vec![
+                AttentionQueryTile {
+                    first_token: 3,
+                    token_count: 4,
+                },
+                AttentionQueryTile {
+                    first_token: 7,
+                    token_count: 4,
+                },
+                AttentionQueryTile {
+                    first_token: 11,
+                    token_count: 2,
+                },
+            ]
+        );
     }
 }

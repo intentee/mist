@@ -43,6 +43,7 @@ impl CudaRoundLaunches {
             ForwardPassCounts {
                 tokens: token_budget,
                 sequences: batch_row_capacity,
+                attention_query_tiles: token_budget,
             },
             kv_page_table_entry_count,
         )

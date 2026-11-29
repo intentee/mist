@@ -5,6 +5,7 @@ members = [
   "mist_admission_controller",
   "mist_affine_map",
   "mist_allowed_token_id_set",
+  "mist_attention_query_tile",
   "mist_backend",
   "mist_backend_cuda",
   "mist_backend_cuda_tests",
@@ -159,6 +160,7 @@ mist = { path = "mist" }
 mist_admission_controller = { path = "mist_admission_controller" }
 mist_affine_map = { path = "mist_affine_map" }
 mist_allowed_token_id_set = { path = "mist_allowed_token_id_set" }
+mist_attention_query_tile = { path = "mist_attention_query_tile" }
 mist_backend = { path = "mist_backend" }
 mist_backend_cuda = { path = "mist_backend_cuda" }
 mist_backend_cuda_tests = { path = "mist_backend_cuda_tests" }

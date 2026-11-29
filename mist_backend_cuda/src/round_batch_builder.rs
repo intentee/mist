@@ -1,3 +1,5 @@
+use mist_cuda_kernels::attend_heads::AttendHeads;
+
 use crate::cuda_sequence_slot_tables::CudaSequenceSlotTables;
 use crate::planned_sequence::PlannedSequence;
 use crate::readout_key::ReadoutKey;
@@ -30,6 +32,7 @@ impl RoundBatchBuilder {
                 sequence_token_starts: Vec::new(),
                 sequence_token_counts: Vec::new(),
                 sequence_slots: Vec::new(),
+                attention_query_tiles: Vec::new(),
             },
             logit_readouts: Vec::new(),
             highest_logit_readouts: Vec::new(),
@@ -119,6 +122,12 @@ impl RoundBatchBuilder {
             .sequence_token_counts
             .push(*segment_token_count);
         self.metadata.sequence_slots.push(scheduled.sequence_slot);
+        self.metadata
+            .attention_query_tiles
+            .extend(AttendHeads::query_tiles_of_segment(
+                self.token_count,
+                *segment_token_count,
+            ));
         self.token_count = self.token_count.saturating_add(*segment_token_count);
     }
 }

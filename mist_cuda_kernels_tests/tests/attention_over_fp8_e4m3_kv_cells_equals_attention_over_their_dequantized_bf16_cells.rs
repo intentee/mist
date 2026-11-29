@@ -1,5 +1,6 @@
 use std::num::NonZeroU32;
 
+use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels_tests::attend_heads_case::AttendHeadsCase;
@@ -29,6 +30,10 @@ fn attention_over_fp8_e4m3_kv_cells_equals_attention_over_their_dequantized_bf16
         page_table: (0..20).collect(),
         token_page_table_offsets: vec![0, 0, 0],
         token_positions: vec![17, 150, 299],
+        query_tiles: vec![AttentionQueryTile {
+            first_token: 0,
+            token_count: 3,
+        }],
         token_count: NonZeroU32::new(3).unwrap(),
         cell_count: NonZeroU32::new(cell_count).unwrap(),
         page_table_entry_count: NonZeroU32::new(20).unwrap(),

@@ -1908,6 +1908,10 @@ name = "mist_allowed_token_id_set"
 version = "0.1.0"
 
 [[package]]
+name = "mist_attention_query_tile"
+version = "0.1.0"
+
+[[package]]
 name = "mist_backend"
 version = "0.1.0"
 dependencies = [
@@ -1920,6 +1924,7 @@ name = "mist_backend_cuda"
 version = "0.1.0"
 dependencies = [
  "mist_allowed_token_id_set",
+ "mist_attention_query_tile",
  "mist_backend",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
@@ -2103,6 +2108,7 @@ dependencies = [
 name = "mist_cuda_kernels"
 version = "0.1.0"
 dependencies = [
+ "mist_attention_query_tile",
  "mist_cuda_build",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
@@ -2121,6 +2127,7 @@ name = "mist_cuda_kernels_tests"
 version = "0.1.0"
 dependencies = [
  "mist_allowed_token_id_set",
+ "mist_attention_query_tile",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_cuda_kernels",
@@ -2149,6 +2156,7 @@ dependencies = [
 name = "mist_cuda_memory_layout"
 version = "0.1.0"
 dependencies = [
+ "mist_attention_query_tile",
  "mist_cuda_device_region",
  "mist_decoder_layout",
  "mist_delta_rule_token_gate",

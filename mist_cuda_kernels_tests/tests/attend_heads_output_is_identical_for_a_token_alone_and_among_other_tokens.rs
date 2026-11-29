@@ -1,5 +1,6 @@
 use std::num::NonZeroU32;
 
+use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels_tests::attend_heads_case::AttendHeadsCase;
@@ -28,6 +29,12 @@ fn attend_heads_output_is_identical_for_a_token_alone_and_among_other_tokens() {
         page_table: vec![5, 1, 3, 0, 4],
         token_page_table_offsets,
         token_positions,
+        query_tiles: (0..token_count)
+            .map(|token| AttentionQueryTile {
+                first_token: token,
+                token_count: 1,
+            })
+            .collect(),
         token_count: NonZeroU32::new(token_count).unwrap(),
         cell_count: NonZeroU32::new(24).unwrap(),
         page_table_entry_count: NonZeroU32::new(5).unwrap(),

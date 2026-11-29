@@ -339,6 +339,27 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
     - Output tok/s at c = 1 / 8 / 32 / 64: 0.8B 588 / 3,919 / 8,396 / 11,397 → 593 / 3,991 / 8,605 / 11,705; 35B 222 / 1,021 / 1,970 / 2,677 → 223 / 1,028 / 1,999 / 2,749 (`logs/delta-prefetch.txt`).
     - Generations of all three models are byte-identical.
     - Blind naming rounds 80–82: `ThreadTokenInputs` (a thread's elements, not the token's vectors), `load_thread_token_inputs` (it loads; `…_of` read as an accessor), `following_token_inputs` / `current_token_inputs` ("next token" read as the predicted token), `thread_row_is_within_key_dimension` (a predicate, not an index), `launch_bounds_max_threads_per_block` (not the device limit), `…BlockThreadsFewerThanKeyDimension` ("key rows" read as tokens).
+  - `attend_heads` runs one block per query head and query tile: up to 4 consecutive tokens of one segment (`AttentionQueryTile`, `AttendHeads::query_tiles_of_segment`). Keys and values loaded once serve every token of the tile. Until now each (token, head) block re-read all of its keys and values through L2, about 16 GB per layer for a 2,048-token prefill.
+    - Every token keeps its own arithmetic. Key tiles stay aligned to absolute positions, and the per-lane products, butterfly trees, key slices and online-softmax updates are the same. The 4 key slices hold one tile query each in the reductions. The new test checks that 4 tokens in one tile and the same tokens in 4 one-token tiles are bit-identical.
+    - Each step's round metadata carries the tile table, uploaded with the other per-round arrays, and the forward pass counts it (`ForwardPassCountExpression::AttentionQueryTiles`). The grid has one block per tile.
+    - The kernel traps on an empty tile, a tile larger than the key-slice count, a tile past the step's tokens, or tile tokens with different page tables.
+    - The launch now always runs 4 key slices, so the host rejects a head dimension whose 4 slices pass the 1,024-thread block (`AttendHeadsKeySliceThreadsPastBlockLimit`). That means head dimensions up to 256, the catalogue's largest. Before, larger head dimensions ran fewer slices.
+    - Scores load each key element once for every tile query. Values are accumulated 4 keys at a time from 16-byte loads of their weights and cell indices.
+    - The tile body is a template on the tile's maximum query count, instantiated for 1 and for 4. One-token tiles (decode) run the 1-instance.
+      - A single 4-slot body made decode attention 11.3 → 20.1 µs per launch (c = 1 decode −3%). The templated form is at 13.5 µs; the rest is the tile-table read in front of the position loads.
+    - Prefill (2,048 + 16 tokens), against `9458d29`: 0.8B p50 99.0 → 90.1 ms, c = 8 run 2.13 → 1.85 s; 35B p50 270.3 → 237.0 ms, c = 8 run 7.02 → 5.85 s.
+    - Output tok/s at c = 1 / 8 / 32 / 64: 0.8B 593 / 3,991 / 8,605 / 11,705 → 586 / 3,947 / 8,629 / 11,768; 35B 223 / 1,028 / 1,999 / 2,749 → 222 / 1,024 / 2,007 / 2,767 (`logs/attention-tiles.txt`).
+    - Generations of all three models are byte-identical.
+    - Blind naming rounds 83–86:
+      - KeyGroup, not KeyVector: a "key vector" reads as a key's K row.
+      - `TileQueryScalars` and `WarpPartialScalars`: "values" reads as V.
+      - `query_positions`: "last positions" read as progress.
+      - `MaxTileQueryCount`: 2- and 3-token tiles run the 4-instance.
+      - `AttendedKeysAndValues`: "tile keys" read as a key tile, then "query tile keys" as the tile's own fresh keys.
+      - `write_generated_rust_constants_of_sequence_mixers`: "generated sequence" read as the output tokens, and dropping "rust" from the sibling's prefix read as kernel-side output.
+      - `TileQueriesAndOutputs { block_query_head }`: "heads" is plural for one head.
+      - The split test name: it now says what it checks.
+    - Heisenberg placed the key-slice count in the kernel crate, its only domain: a build constant like the delta-rule ones. The split is therefore `AttendHeads::query_tiles_of_segment`. The tile struct lives in `mist_attention_query_tile`, because the memory layout sizes its region.
   - Rules audit of every line added since `44cf38d`: no comments, suppressions, TODO notes, regular expressions, tuple signatures, `unsafe` outside the two FFI crates, sleeps or mocks; every `unwrap`/`expect` sits in a test module; no new external dependency.
   - macOS: the default configuration compiles no Linux-only code (the kernel build script and the SIGINT trial are gated to Linux and CUDA) and includes no build-script output. `cargo tree --target aarch64-apple-darwin` resolves 341 third-party crates, none Linux- or CUDA-specific. Running it needs a Mac.
 - 2026-11-28 22:55: the host powered off again under sustained 600 W GPU draw (telemetry). The PSU trips; a 540 W board power cap is persisted in `/etc/nixos/configuration.nix` (`systemd.services.nvidia-power-limit`, after `nvidia-persistenced`; backup `configuration.nix.bak-gpu-power-limit`). Validated by full-load benchmarks since: the draw holds at 540 W (brief 552 W transients), 74–76 °C. Measured cost: 0.8B c=64 7,687 at 600 W, 7,294 at 500 W, 6,986 at 450 W; c=1 unchanged.
@@ -1089,6 +1110,7 @@ If the user approves CUDA graphs first, measure again: graphs remove most of the
 | CUDA graphs per decode count (stream capture, PDL edges kept; 2026-11-29) | −1% to −3% at c = 1–16 on the 0.8B and 35B; the in-step gaps are device-side |
 | Prefetching the next token's key, query, value and gate in `gated_delta_rule_heads` under the stale 1,024-thread launch bound (2026-11-29) | Prefill −1–2%, but decode −19% / −23% at c = 32 / 64 on the 0.8B: the 64-register cap spilled. Kept later under the real 256-thread bound (weekend log) |
 | 16 or 8 state columns per delta-rule block instead of 32 (2026-11-29) | 16: prefill −3%, decode c = 32 −1.8%; 8: worse everywhere (`logs/sweep-delta-block-columns.txt`) |
+| Attention query tiles with value loads batched 8 keys at a time (2026-11-30) | No gain over unbatched (0.8B prefill p50 105.5 → 105.8 ms): the value phase was bound by load instructions, not latency |
 | 32-row tall tiles with row-grid tiles from 33 rows for every family (2026-11-29) | 0.8B −4% at c = 64; logit and split-output families alone keep it |
 | Attention by GQA group (one block per token and KV head; keys and values loaded once per warp or thread for every head of the group, reductions per head; 2026-11-29) | Byte-identical outputs, but prefill p50 0.8B 108 → 144 ms and 35B 291 → 343 ms (35B c = 8 run 7.60 → 7.15 s): per-head block reductions serialize and per-head state sits in 96 B of local memory at the 64-register cap of 1,024-thread blocks |
 | Attention by GQA group, second version (warp-parallel reductions of every head with the same trees, running maxima and weight sums kept once per head in shared memory, no local memory; 2026-11-29) | Byte-identical; 35B c = 8 prefill run 7.60 → 6.55 s, but c = 1 prefill p50 0.8B 108 → 133 ms and 35B 291 → 306 ms, 0.8B c = 8 run 2.23 → 2.30 s: with 8× fewer, longer blocks the causal imbalance outweighs the L2 savings, and decode rounds would get 8× fewer blocks |

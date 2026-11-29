@@ -54,6 +54,8 @@ pub enum CudaKernelsTestsError {
     DeviceMemoryNotWritten(#[source] CudaDriverError),
     #[error("a kernel case cannot be run")]
     KernelNotRun(#[source] CudaKernelsError),
+    #[error("the query tile count of an attention case is zero or does not fit u32")]
+    QueryTileCountNotNonZeroU32,
     #[error("the rotated pairs of a kernel case double past u32")]
     RotatedDimensionCountOverflow,
     #[error("the token count of a kernel case is zero or does not fit u32")]

@@ -70,6 +70,13 @@ pub enum CudaKernelsError {
         sequence_capacity: NonZeroU32,
     },
     #[error(
+        "the forward pass's {attention_query_tile_count} attention query tiles exceed the step capacity of {attention_query_tile_capacity} the launch list was validated at"
+    )]
+    ForwardPassAttentionQueryTilesExceedStepCapacity {
+        attention_query_tile_count: NonZeroU32,
+        attention_query_tile_capacity: NonZeroU32,
+    },
+    #[error(
         "the forward pass's {token_count} tokens exceed the step capacity of {token_capacity} the launch list was validated at"
     )]
     ForwardPassTokensExceedStepCapacity {
@@ -91,10 +98,11 @@ pub enum CudaKernelsError {
         max_grid_block_count_y: u32,
     },
     #[error(
-        "attend_heads needs one thread per head dimension, but {head_dimension} dimensions pass the block limit of {max_threads_per_block} threads"
+        "attend_heads runs one thread per head dimension in each of its {key_slice_count} key slices, but {head_dimension} dimensions pass the block limit of {max_threads_per_block} threads"
     )]
-    AttendHeadsHeadDimensionPastBlockLimit {
+    AttendHeadsKeySliceThreadsPastBlockLimit {
         head_dimension: u32,
+        key_slice_count: u32,
         max_threads_per_block: u32,
     },
     #[error(

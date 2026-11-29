@@ -5,6 +5,7 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
+
 use mist_backend::backend::Backend;
 use mist_backend::backend_profile::BackendProfile;
 use mist_backend::backend_step::BackendStep;
@@ -267,6 +268,7 @@ impl CudaBackend {
                                         ForwardPassCounts {
                                             tokens: round.token_count,
                                             sequences: round.sequence_count,
+                                            attention_query_tiles: round.attention_query_tile_count,
                                         },
                                     )
                                     .map_err(CudaBackendError::ForwardPassFailed)
@@ -857,6 +859,16 @@ impl CudaBackend {
                 )
             })
             .and_then(|()| write(&regions.sequence_slots, &metadata.sequence_slots))
+            .and_then(|()| {
+                write(
+                    &regions.attention_query_tiles,
+                    &metadata
+                        .attention_query_tiles
+                        .iter()
+                        .flat_map(|tile| tile.to_device_words())
+                        .collect::<Vec<u32>>(),
+                )
+            })
     }
 
     fn upload_vocabulary_token_bits(

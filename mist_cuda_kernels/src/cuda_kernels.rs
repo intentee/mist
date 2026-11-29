@@ -516,6 +516,8 @@ impl CudaKernels {
         &self,
         AttendHeads {
             queries,
+            token_count,
+            query_tiles,
             kv_cells:
                 KvCells {
                     key_cells,
@@ -547,6 +549,8 @@ impl CudaKernels {
         let mut page_table_entry_count_argument = page_table_entry_count.get();
         let mut token_page_table_offsets_pointer = token_page_table_offsets.device_pointer;
         let mut token_positions_pointer = token_positions.device_pointer;
+        let mut query_tiles_pointer = query_tiles.device_pointer;
+        let mut token_count_argument = token_count.get();
         let mut tokens_per_page_argument = tokens_per_page.get();
         let mut kv_page_count_argument = kv_page_count.get();
         let mut elements_per_kv_page_argument = elements_per_kv_page.get();
@@ -571,6 +575,8 @@ impl CudaKernels {
             (&raw mut page_table_entry_count_argument).cast(),
             (&raw mut token_page_table_offsets_pointer).cast(),
             (&raw mut token_positions_pointer).cast(),
+            (&raw mut query_tiles_pointer).cast(),
+            (&raw mut token_count_argument).cast(),
             (&raw mut tokens_per_page_argument).cast(),
             (&raw mut kv_page_count_argument).cast(),
             (&raw mut elements_per_kv_page_argument).cast(),

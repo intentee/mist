@@ -69,6 +69,8 @@ pub enum CudaBackendError {
     KernelLaunchInvalidAtStepCapacity(#[source] CudaKernelsError),
     #[error("the sequences of a round do not fit 32 bits")]
     RoundSequenceCountExceedsU32(#[source] TryFromIntError),
+    #[error("the attention query tiles of a round do not fit 32 bits")]
+    RoundAttentionQueryTileCountExceedsU32(#[source] TryFromIntError),
     #[error("the kernels of the backend cannot be unloaded")]
     KernelsNotUnloaded(#[source] CudaKernelsError),
     #[error(

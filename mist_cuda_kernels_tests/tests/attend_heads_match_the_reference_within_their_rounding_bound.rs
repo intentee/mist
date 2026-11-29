@@ -1,5 +1,6 @@
 use std::num::NonZeroU32;
 
+use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels_tests::attend_heads_case::AttendHeadsCase;
@@ -39,6 +40,20 @@ fn attend_heads_match_the_reference_within_their_rounding_bound() {
             .collect(),
         token_page_table_offsets: vec![0, 0, 3, 5],
         token_positions,
+        query_tiles: vec![
+            AttentionQueryTile {
+                first_token: 0,
+                token_count: 2,
+            },
+            AttentionQueryTile {
+                first_token: 2,
+                token_count: 1,
+            },
+            AttentionQueryTile {
+                first_token: 3,
+                token_count: 1,
+            },
+        ],
         token_count: NonZeroU32::new(4).unwrap(),
         cell_count: NonZeroU32::new(page_count * tokens_per_page).unwrap(),
         page_table_entry_count: NonZeroU32::new(5 + long_token_page_count).unwrap(),

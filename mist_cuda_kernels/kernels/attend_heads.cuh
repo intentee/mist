@@ -2,9 +2,12 @@
 #define MIST_ATTEND_HEADS_CUH
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 #include <cuda_bf16.h>
+#include <vector_types.h>
 
 #include "kernel_arguments.cuh"
 #include "kv_cache_element.cuh"
@@ -15,36 +18,506 @@
 namespace mist {
 
 constexpr unsigned int attend_heads_max_threads_per_block = 1024;
+constexpr unsigned int attention_key_slice_count = MIST_ATTENTION_KEY_SLICE_COUNT;
+constexpr std::size_t attention_vector_load_bytes = sizeof(float4);
+constexpr unsigned int keys_per_key_group = attention_vector_load_bytes / sizeof(float);
 
-using QueryHeadElements = float[attend_heads_max_threads_per_block];
-using TileKeyScalars = float[attend_heads_max_threads_per_block];
+using TileQueryElements = float[attend_heads_max_threads_per_block];
+using TileQueryKeyScalars = float[attend_heads_max_threads_per_block];
 using KeySliceWeightedValueSums = float[attend_heads_max_threads_per_block];
 using TileKvCellFirstElementIndices = std::uint64_t[attend_heads_max_threads_per_block];
+using WarpPartialScalars = float[attend_heads_max_threads_per_block / threads_per_warp];
+template <unsigned int MaxTileQueryCount>
+using TileQueryScalars = float[MaxTileQueryCount];
+template <unsigned int MaxTileQueryCount>
+using TileQueryCounts = std::uint32_t[MaxTileQueryCount];
+using KeyGroupScalars = float[keys_per_key_group];
+using KeyGroupKvCellIndices = std::uint64_t[keys_per_key_group];
 
-struct AttendHeadsSharedMemory {
-    QueryHeadElements query;
-    TileKeyScalars tile_scores;
-    TileKeyScalars tile_weights;
+struct alignas(attention_vector_load_bytes) AttendHeadsSharedMemory {
+    TileQueryElements queries;
+    TileQueryKeyScalars tile_scores;
+    TileQueryKeyScalars tile_weights;
     TileKvCellFirstElementIndices tile_kv_cell_first_element_indices;
     KeySliceWeightedValueSums key_slice_weighted_value_sums;
-    BlockReductionScratch<float> score_maximum_scratch;
-    BlockReductionScratch<float> weight_sum_scratch;
+    WarpPartialScalars warp_values;
+    TileQueryScalars<attention_key_slice_count> tile_maxima;
+    TileQueryScalars<attention_key_slice_count> tile_weight_sums;
 };
 
-template <typename CacheElement>
-__device__ float query_key_dot(
-    const QueryHeadElements& query,
-    const CacheElement* const key,
-    const std::uint32_t head_dimension)
-{
-    const unsigned int lane = threadIdx.x % threads_per_warp;
-    float lane_sum = 0.0F;
+template <unsigned int MaxTileQueryCount>
+struct TileQueryStates {
+    TileQueryCounts<MaxTileQueryCount> query_positions;
+    TileQueryScalars<MaxTileQueryCount> running_maxima;
+    TileQueryScalars<MaxTileQueryCount> weight_sums;
+    TileQueryScalars<MaxTileQueryCount> accumulated;
+};
 
-    for (std::uint32_t column = lane; column < head_dimension; column += threads_per_warp) {
-        lane_sum = __fmaf_rn(query[column], widened(key[column]), lane_sum);
+template <unsigned int MaxTileQueryCount>
+struct KeyTile {
+    std::uint64_t first_position;
+    std::uint32_t key_count;
+    TileQueryCounts<MaxTileQueryCount> query_key_counts;
+};
+
+struct KeyCellAddressing {
+    const std::uint32_t* page_table;
+    PageTableEntryCount page_table_entry_count;
+    PageTableOffset page_table_offset;
+    TokensPerPage tokens_per_page;
+    KvPageCount kv_page_count;
+    ElementsPerKvPage elements_per_kv_page;
+    CellElementCount cell_element_count;
+    std::uint64_t head_first_element;
+};
+
+struct KeySliceColumn {
+    std::uint32_t first_key;
+    std::uint32_t end_key;
+    std::uint32_t column;
+};
+
+struct QueryHeadOfBlock {
+    std::uint32_t query_head_count;
+    std::uint32_t query_head;
+};
+
+template <unsigned int MaxTileQueryCount, typename Value>
+__device__ Value selected_tile_query_scalar(const Value (&values)[MaxTileQueryCount], const std::uint32_t selected_query)
+{
+    Value selected {};
+
+#pragma unroll
+    for (unsigned int query = 0; query < MaxTileQueryCount; ++query) {
+        if (query == selected_query) {
+            selected = values[query];
+        }
     }
 
-    return warp_sum(lane_sum);
+    return selected;
+}
+
+template <unsigned int MaxTileQueryCount, typename Combination>
+__device__ void reduce_tile_query_keys(
+    const float value,
+    const HeadColumnCount head_column_count,
+    WarpPartialScalars& warp_values,
+    TileQueryScalars<attention_key_slice_count>& reductions,
+    const Combination combination)
+{
+    const unsigned int lane = threadIdx.x % threads_per_warp;
+    const unsigned int warp = threadIdx.x / threads_per_warp;
+    const std::uint32_t warps_per_query = head_column_count.value / threads_per_warp;
+    const float warp_value = warp_reduction(value, combination);
+
+    if (lane == 0) {
+        warp_values[warp] = warp_value;
+    }
+
+    __syncthreads();
+
+    if (warp < MaxTileQueryCount) {
+        const float query_value = warp_reduction(
+            lane < warps_per_query ? warp_values[(warp * warps_per_query) + lane] : Combination::template identity<float>(),
+            combination);
+
+        if (lane == 0) {
+            reductions[warp] = query_value;
+        }
+    }
+
+    __syncthreads();
+}
+
+__device__ inline AttentionQueryTile validated_query_tile(
+    const AttentionQueryTile* const query_tiles,
+    const TokenCount token_count)
+{
+    const AttentionQueryTile tile = query_tiles[blockIdx.x];
+
+    if (tile.token_count == 0 || tile.token_count > attention_key_slice_count || tile.first_token > token_count.value ||
+        tile.token_count > token_count.value - tile.first_token) {
+        __trap();
+    }
+
+    return tile;
+}
+
+template <unsigned int MaxTileQueryCount>
+__device__ TileQueryStates<MaxTileQueryCount> initial_tile_query_states(
+    const AttentionQueryTile tile,
+    const TokenPageTableOffsets<const std::uint32_t> token_page_table_offsets,
+    const TokenPositions<const std::uint32_t> token_positions)
+{
+    TileQueryStates<MaxTileQueryCount> states {};
+
+#pragma unroll
+    for (unsigned int query = 0; query < MaxTileQueryCount; ++query) {
+        if (query < tile.token_count) {
+            if (token_page_table_offsets.elements[tile.first_token + query] !=
+                token_page_table_offsets.elements[tile.first_token]) {
+                __trap();
+            }
+
+            states.query_positions[query] = token_positions.elements[tile.first_token + query];
+        }
+    }
+
+    return states;
+}
+
+__device__ inline void stage_tile_queries(
+    TileQueryElements& staged_queries,
+    const Queries<const __nv_bfloat16> queries,
+    const AttentionQueryTile tile,
+    const QueryHeadOfBlock query_head,
+    const HeadColumnCount head_column_count)
+{
+    const std::uint32_t thread_query = threadIdx.x / head_column_count.value;
+
+    if (thread_query < tile.token_count) {
+        const std::uint64_t query_head_row =
+            (static_cast<std::uint64_t>(tile.first_token + thread_query) * query_head.query_head_count) + query_head.query_head;
+
+        staged_queries[threadIdx.x] = __bfloat162float(
+            queries.elements[(query_head_row * head_column_count.value) + (threadIdx.x % head_column_count.value)]);
+    }
+}
+
+template <unsigned int MaxTileQueryCount>
+__device__ KeyTile<MaxTileQueryCount> key_tile_of(
+    const TileQueryStates<MaxTileQueryCount>& states,
+    const AttentionQueryTile tile,
+    const std::uint64_t first_position,
+    const HeadColumnCount head_column_count)
+{
+    KeyTile<MaxTileQueryCount> key_tile {first_position, 0, {}};
+
+#pragma unroll
+    for (unsigned int query = 0; query < MaxTileQueryCount; ++query) {
+        if (query < tile.token_count && states.query_positions[query] >= first_position) {
+            key_tile.query_key_counts[query] = static_cast<std::uint32_t>(min(
+                static_cast<std::uint64_t>(states.query_positions[query]) - first_position + 1,
+                static_cast<std::uint64_t>(head_column_count.value)));
+        }
+
+        key_tile.key_count = max(key_tile.key_count, key_tile.query_key_counts[query]);
+    }
+
+    return key_tile;
+}
+
+template <unsigned int MaxTileQueryCount>
+__device__ void stage_key_cell_indices(
+    TileKvCellFirstElementIndices& indices,
+    const KeyCellAddressing addressing,
+    const KeyTile<MaxTileQueryCount>& key_tile)
+{
+    if (threadIdx.x < key_tile.key_count) {
+        indices[threadIdx.x] = kv_cell_first_element(
+                                   addressing.page_table,
+                                   addressing.page_table_entry_count,
+                                   addressing.page_table_offset,
+                                   static_cast<std::uint32_t>(key_tile.first_position + threadIdx.x),
+                                   addressing.tokens_per_page,
+                                   addressing.kv_page_count,
+                                   addressing.elements_per_kv_page,
+                                   addressing.cell_element_count) +
+                               addressing.head_first_element;
+    }
+}
+
+template <unsigned int MaxTileQueryCount, typename CacheElement>
+__device__ void accumulate_lane_query_key_products(
+    TileQueryScalars<MaxTileQueryCount>& lane_sums,
+    const TileQueryElements& staged_queries,
+    const CacheElement* const key,
+    const std::uint32_t tile_key,
+    const KeyTile<MaxTileQueryCount>& key_tile,
+    const HeadColumnCount head_column_count)
+{
+    for (std::uint32_t column = threadIdx.x % threads_per_warp; column < head_column_count.value; column += threads_per_warp) {
+        const float key_element = widened(key[column]);
+
+#pragma unroll
+        for (unsigned int query = 0; query < MaxTileQueryCount; ++query) {
+            if (tile_key < key_tile.query_key_counts[query]) {
+                lane_sums[query] =
+                    __fmaf_rn(staged_queries[(query * head_column_count.value) + column], key_element, lane_sums[query]);
+            }
+        }
+    }
+}
+
+template <unsigned int MaxTileQueryCount, typename CacheElement>
+__device__ void score_tile_keys(
+    AttendHeadsSharedMemory& shared_memory,
+    const CacheElement* const key_cells,
+    const KeyTile<MaxTileQueryCount>& key_tile,
+    const HeadColumnCount head_column_count,
+    const float score_scale)
+{
+    const std::uint32_t warp_count = blockDim.x / threads_per_warp;
+    const std::uint32_t keys_per_warp = (head_column_count.value + warp_count - 1) / warp_count;
+    const std::uint32_t warp_first_key = (threadIdx.x / threads_per_warp) * keys_per_warp;
+    const std::uint32_t warp_end_key = min(warp_first_key + keys_per_warp, key_tile.key_count);
+
+    for (std::uint32_t tile_key = warp_first_key; tile_key < warp_end_key; ++tile_key) {
+        TileQueryScalars<MaxTileQueryCount> lane_sums {};
+
+        accumulate_lane_query_key_products(
+            lane_sums,
+            shared_memory.queries,
+            key_cells + shared_memory.tile_kv_cell_first_element_indices[tile_key],
+            tile_key,
+            key_tile,
+            head_column_count);
+
+#pragma unroll
+        for (unsigned int query = 0; query < MaxTileQueryCount; ++query) {
+            if (tile_key < key_tile.query_key_counts[query]) {
+                const float key_score = __fmul_rn(warp_sum(lane_sums[query]), score_scale);
+
+                if (threadIdx.x % threads_per_warp == 0) {
+                    shared_memory.tile_scores[(query * head_column_count.value) + tile_key] = key_score;
+                }
+            }
+        }
+    }
+}
+
+template <unsigned int MaxTileQueryCount>
+__device__ void advance_tile_query_states(
+    TileQueryStates<MaxTileQueryCount>& states,
+    const TileQueryScalars<MaxTileQueryCount>& new_maxima,
+    const AttendHeadsSharedMemory& shared_memory,
+    const KeyTile<MaxTileQueryCount>& key_tile)
+{
+#pragma unroll
+    for (unsigned int query = 0; query < MaxTileQueryCount; ++query) {
+        if (key_tile.query_key_counts[query] > 0) {
+            if (key_tile.first_position == 0) {
+                states.weight_sums[query] = shared_memory.tile_weight_sums[query];
+            } else {
+                const float correction = expf(__fsub_rn(states.running_maxima[query], new_maxima[query]));
+
+                states.weight_sums[query] = __fmaf_rn(states.weight_sums[query], correction, shared_memory.tile_weight_sums[query]);
+                states.accumulated[query] = __fmul_rn(states.accumulated[query], correction);
+            }
+
+            states.running_maxima[query] = new_maxima[query];
+        }
+    }
+}
+
+template <unsigned int MaxTileQueryCount>
+__device__ void weigh_tile_keys(
+    AttendHeadsSharedMemory& shared_memory,
+    TileQueryStates<MaxTileQueryCount>& states,
+    const KeyTile<MaxTileQueryCount>& key_tile,
+    const HeadColumnCount head_column_count)
+{
+    const std::uint32_t thread_query = threadIdx.x / head_column_count.value;
+    const std::uint32_t thread_key = threadIdx.x % head_column_count.value;
+    const std::uint32_t thread_key_count = selected_tile_query_scalar(key_tile.query_key_counts, thread_query);
+    const float score = thread_key < thread_key_count ? shared_memory.tile_scores[threadIdx.x] : Maximum::identity<float>();
+
+    reduce_tile_query_keys<MaxTileQueryCount>(score, head_column_count, shared_memory.warp_values, shared_memory.tile_maxima, Maximum {});
+
+    TileQueryScalars<MaxTileQueryCount> new_maxima;
+
+#pragma unroll
+    for (unsigned int query = 0; query < MaxTileQueryCount; ++query) {
+        new_maxima[query] = key_tile.first_position == 0
+            ? shared_memory.tile_maxima[query]
+            : fmaxf(states.running_maxima[query], shared_memory.tile_maxima[query]);
+    }
+
+    const float weight = thread_key < thread_key_count
+        ? expf(__fsub_rn(score, selected_tile_query_scalar(new_maxima, thread_query)))
+        : 0.0F;
+
+    shared_memory.tile_weights[threadIdx.x] = weight;
+
+    reduce_tile_query_keys<MaxTileQueryCount>(weight, head_column_count, shared_memory.warp_values, shared_memory.tile_weight_sums, Sum {});
+    advance_tile_query_states(states, new_maxima, shared_memory, key_tile);
+}
+
+template <typename CacheElement>
+__device__ void load_key_group_values(
+    KeyGroupScalars& values,
+    const TileKvCellFirstElementIndices& indices,
+    const CacheElement* const value_cells,
+    const KeySliceColumn slice_column,
+    const std::uint32_t group_first_key)
+{
+    KeyGroupKvCellIndices group_indices;
+
+    std::memcpy(
+        &group_indices,
+        __builtin_assume_aligned(&indices[group_first_key], attention_vector_load_bytes),
+        sizeof(group_indices));
+
+#pragma unroll
+    for (unsigned int group_key = 0; group_key < keys_per_key_group; ++group_key) {
+        values[group_key] = group_first_key + group_key < slice_column.end_key
+            ? widened(value_cells[group_indices[group_key] + slice_column.column])
+            : 0.0F;
+    }
+}
+
+template <unsigned int MaxTileQueryCount>
+__device__ void accumulate_key_group_values(
+    TileQueryScalars<MaxTileQueryCount>& accumulated,
+    const KeyGroupScalars& values,
+    const TileQueryKeyScalars& tile_weights,
+    const KeyTile<MaxTileQueryCount>& key_tile,
+    const KeySliceColumn slice_column,
+    const std::uint32_t group_first_key)
+{
+    const std::uint32_t head_dimension = blockDim.x / attention_key_slice_count;
+
+#pragma unroll
+    for (unsigned int query = 0; query < MaxTileQueryCount; ++query) {
+        KeyGroupScalars weights;
+
+        std::memcpy(
+            &weights,
+            __builtin_assume_aligned(&tile_weights[(query * head_dimension) + group_first_key], attention_vector_load_bytes),
+            sizeof(weights));
+
+#pragma unroll
+        for (unsigned int group_key = 0; group_key < keys_per_key_group; ++group_key) {
+            const std::uint32_t tile_key = group_first_key + group_key;
+
+            if (tile_key < slice_column.end_key && tile_key < key_tile.query_key_counts[query]) {
+                accumulated[query] = __fmaf_rn(weights[group_key], values[group_key], accumulated[query]);
+            }
+        }
+    }
+}
+
+template <unsigned int MaxTileQueryCount, typename CacheElement>
+__device__ void accumulate_tile_values(
+    TileQueryScalars<MaxTileQueryCount>& accumulated,
+    const AttendHeadsSharedMemory& shared_memory,
+    const CacheElement* const value_cells,
+    const KeyTile<MaxTileQueryCount>& key_tile,
+    const HeadColumnCount head_column_count)
+{
+    const std::uint32_t keys_per_key_slice = (head_column_count.value + attention_key_slice_count - 1) / attention_key_slice_count;
+    const std::uint32_t first_key = (threadIdx.x / head_column_count.value) * keys_per_key_slice;
+    const KeySliceColumn slice_column {
+        first_key,
+        min(first_key + keys_per_key_slice, key_tile.key_count),
+        threadIdx.x % head_column_count.value,
+    };
+
+    for (std::uint32_t group_first_key = slice_column.first_key; group_first_key < slice_column.end_key;
+         group_first_key += keys_per_key_group) {
+        KeyGroupScalars values;
+
+        load_key_group_values(
+            values, shared_memory.tile_kv_cell_first_element_indices, value_cells, slice_column, group_first_key);
+        accumulate_key_group_values(accumulated, values, shared_memory.tile_weights, key_tile, slice_column, group_first_key);
+    }
+}
+
+template <unsigned int MaxTileQueryCount, typename KvCache>
+__device__ void store_tile_outputs(
+    KeySliceWeightedValueSums& key_slice_sums,
+    const TileQueryStates<MaxTileQueryCount>& states,
+    const AttentionQueryTile tile,
+    const KvCache cache,
+    const QueryHeadOfBlock query_head,
+    __nv_bfloat16* const outputs,
+    const HeadColumnCount head_column_count)
+{
+    const std::uint32_t column = threadIdx.x % head_column_count.value;
+
+#pragma unroll
+    for (unsigned int query = 0; query < MaxTileQueryCount; ++query) {
+        if (query < tile.token_count) {
+            key_slice_sums[threadIdx.x] = states.accumulated[query];
+
+            __syncthreads();
+
+            if (threadIdx.x < head_column_count.value) {
+                float head_sum = key_slice_sums[column];
+
+                for (std::uint32_t later_key_slice = 1; later_key_slice < attention_key_slice_count; ++later_key_slice) {
+                    head_sum = __fadd_rn(head_sum, key_slice_sums[(later_key_slice * head_column_count.value) + column]);
+                }
+
+                const std::uint64_t query_head_row =
+                    (static_cast<std::uint64_t>(tile.first_token + query) * query_head.query_head_count) + query_head.query_head;
+
+                outputs[(query_head_row * head_column_count.value) + column] =
+                    __float2bfloat16_rn(scaled_by_value_scale(cache, __fdiv_rn(head_sum, states.weight_sums[query])));
+            }
+
+            __syncthreads();
+        }
+    }
+}
+
+template <typename KvCache>
+struct AttendedKeysAndValues {
+    KeyCells<const typename KvCache::Element> key_cells;
+    ValueCells<const typename KvCache::Element> value_cells;
+    KvCache cache;
+    KeyCellAddressing addressing;
+};
+
+struct TileQueriesAndOutputs {
+    Queries<const __nv_bfloat16> queries;
+    QueryHeadOfBlock block_query_head;
+    __nv_bfloat16* outputs;
+};
+
+template <unsigned int MaxTileQueryCount, typename KvCache>
+__device__ void attend_query_tile(
+    AttendHeadsSharedMemory& shared_memory,
+    const AttentionQueryTile tile,
+    const TokenPageTableOffsets<const std::uint32_t> token_page_table_offsets,
+    const TokenPositions<const std::uint32_t> token_positions,
+    const AttendedKeysAndValues<KvCache> keys_and_values,
+    const TileQueriesAndOutputs queries_and_outputs,
+    const HeadColumnCount head_column_count,
+    const float score_scale)
+{
+    TileQueryStates<MaxTileQueryCount> states =
+        initial_tile_query_states<MaxTileQueryCount>(tile, token_page_table_offsets, token_positions);
+    std::uint32_t tile_last_position = 0;
+
+#pragma unroll
+    for (const std::uint32_t last_position : states.query_positions) {
+        tile_last_position = max(tile_last_position, last_position);
+    }
+
+    stage_tile_queries(shared_memory.queries, queries_and_outputs.queries, tile, queries_and_outputs.block_query_head, head_column_count);
+
+    for (std::uint64_t first_position = 0; first_position <= tile_last_position; first_position += head_column_count.value) {
+        const KeyTile<MaxTileQueryCount> key_tile = key_tile_of(states, tile, first_position, head_column_count);
+
+        stage_key_cell_indices(shared_memory.tile_kv_cell_first_element_indices, keys_and_values.addressing, key_tile);
+        __syncthreads();
+        score_tile_keys(shared_memory, keys_and_values.key_cells.elements, key_tile, head_column_count, score_scale);
+        __syncthreads();
+        weigh_tile_keys(shared_memory, states, key_tile, head_column_count);
+        accumulate_tile_values(
+            states.accumulated, shared_memory, keys_and_values.value_cells.elements, key_tile, head_column_count);
+        __syncthreads();
+    }
+
+    store_tile_outputs(
+        shared_memory.key_slice_weighted_value_sums,
+        states,
+        tile,
+        keys_and_values.cache,
+        queries_and_outputs.block_query_head,
+        queries_and_outputs.outputs,
+        head_column_count);
 }
 
 template <typename KvCache>
@@ -58,6 +531,8 @@ __device__ void attend_heads_of(
     const PageTableEntryCount page_table_entry_count,
     const TokenPageTableOffsets<const std::uint32_t> token_page_table_offsets,
     const TokenPositions<const std::uint32_t> token_positions,
+    const AttentionQueryTile* const query_tiles,
+    const TokenCount token_count,
     const TokensPerPage tokens_per_page,
     const KvPageCount kv_page_count,
     const ElementsPerKvPage elements_per_kv_page,
@@ -66,125 +541,30 @@ __device__ void attend_heads_of(
     const AttentionScale scale,
     __nv_bfloat16* const output)
 {
-    QueryHeadElements& query = shared_memory.query;
-    TileKeyScalars& tile_scores = shared_memory.tile_scores;
-    TileKeyScalars& tile_weights = shared_memory.tile_weights;
-    TileKvCellFirstElementIndices& tile_kv_cell_first_element_indices = shared_memory.tile_kv_cell_first_element_indices;
-    KeySliceWeightedValueSums& key_slice_weighted_value_sums = shared_memory.key_slice_weighted_value_sums;
-    BlockReductionScratch<float>& score_maximum_scratch = shared_memory.score_maximum_scratch;
-    BlockReductionScratch<float>& weight_sum_scratch = shared_memory.weight_sum_scratch;
-
+    const AttentionQueryTile tile = validated_query_tile(query_tiles, token_count);
     const std::uint32_t query_head_count = gridDim.y;
-    const std::uint32_t head_dimension = head_column_count.value;
-    const std::uint32_t key_slice_count = blockDim.x / head_dimension;
-    const std::uint32_t key_slice = threadIdx.x / head_dimension;
-    const std::uint32_t column = threadIdx.x % head_dimension;
-    const std::uint32_t warp_count = blockDim.x / threads_per_warp;
-    const std::uint32_t keys_per_warp = (head_dimension + warp_count - 1) / warp_count;
-    const std::uint32_t keys_per_key_slice = (head_dimension + key_slice_count - 1) / key_slice_count;
-    const unsigned int lane = threadIdx.x % threads_per_warp;
-    const unsigned int warp = threadIdx.x / threads_per_warp;
-    const std::uint32_t key_value_head =
-        blockIdx.y / (query_head_count / key_value_head_count.value);
-    const std::uint64_t query_head_offset =
-        ((static_cast<std::uint64_t>(blockIdx.x) * query_head_count) + blockIdx.y) * head_dimension;
-    const std::uint32_t last_position = token_positions.elements[blockIdx.x];
-    const PageTableOffset page_table_offset {token_page_table_offsets.elements[blockIdx.x]};
+    const std::uint32_t key_value_head = blockIdx.y / (query_head_count / key_value_head_count.value);
+    const QueryHeadOfBlock query_head {query_head_count, blockIdx.y};
+    const KeyCellAddressing addressing {
+        page_table,
+        page_table_entry_count,
+        PageTableOffset {token_page_table_offsets.elements[tile.first_token]},
+        tokens_per_page,
+        kv_page_count,
+        elements_per_kv_page,
+        CellElementCount {key_value_head_count.value * head_column_count.value},
+        static_cast<std::uint64_t>(key_value_head) * head_column_count.value,
+    };
+    const AttendedKeysAndValues<KvCache> keys_and_values {key_cells, value_cells, cache, addressing};
+    const TileQueriesAndOutputs queries_and_outputs {queries, query_head, output};
     const float score_scale = attention_score_scale(cache, scale.value);
-    float running_maximum = 0.0F;
-    float weight_sum = 0.0F;
-    float accumulated = 0.0F;
 
-    if (threadIdx.x < head_dimension) {
-        query[threadIdx.x] = __bfloat162float(queries.elements[query_head_offset + threadIdx.x]);
-    }
-
-    for (std::uint64_t first_position = 0; first_position <= last_position; first_position += head_dimension) {
-        const auto tile_key_count = static_cast<std::uint32_t>(
-            min(static_cast<std::uint64_t>(last_position) - first_position + 1, static_cast<std::uint64_t>(head_dimension)));
-
-        if (threadIdx.x < tile_key_count) {
-            tile_kv_cell_first_element_indices[threadIdx.x] = kv_cell_first_element(
-                page_table,
-                page_table_entry_count,
-                page_table_offset,
-                static_cast<std::uint32_t>(first_position + threadIdx.x),
-                tokens_per_page,
-                kv_page_count,
-                elements_per_kv_page,
-                CellElementCount {key_value_head_count.value * head_dimension}) +
-                (static_cast<std::uint64_t>(key_value_head) * head_dimension);
-        }
-
-        __syncthreads();
-
-        const std::uint32_t warp_first_key = warp * keys_per_warp;
-        const std::uint32_t warp_end_key = min(warp_first_key + keys_per_warp, tile_key_count);
-
-        for (std::uint32_t tile_key = warp_first_key; tile_key < warp_end_key; ++tile_key) {
-            const float key_score = __fmul_rn(
-                query_key_dot(
-                    query,
-                    key_cells.elements + tile_kv_cell_first_element_indices[tile_key],
-                    head_dimension),
-                score_scale);
-
-            if (lane == 0) {
-                tile_scores[tile_key] = key_score;
-            }
-        }
-
-        __syncthreads();
-
-        const float score = threadIdx.x < tile_key_count ? tile_scores[threadIdx.x] : Maximum::identity<float>();
-        const float tile_maximum = block_maximum(score, score_maximum_scratch);
-        const float new_maximum = first_position == 0 ? tile_maximum : fmaxf(running_maximum, tile_maximum);
-        const float weight = threadIdx.x < tile_key_count ? expf(__fsub_rn(score, new_maximum)) : 0.0F;
-
-        if (threadIdx.x < head_dimension) {
-            tile_weights[threadIdx.x] = weight;
-        }
-
-        const float tile_weight_sum = block_sum(weight, weight_sum_scratch);
-
-        if (first_position == 0) {
-            weight_sum = tile_weight_sum;
-        } else {
-            const float correction = expf(__fsub_rn(running_maximum, new_maximum));
-
-            weight_sum = __fmaf_rn(weight_sum, correction, tile_weight_sum);
-            accumulated = __fmul_rn(accumulated, correction);
-        }
-
-        running_maximum = new_maximum;
-
-        const std::uint32_t group_first_key = key_slice * keys_per_key_slice;
-        const std::uint32_t group_end_key = min(group_first_key + keys_per_key_slice, tile_key_count);
-
-        for (std::uint32_t tile_key = group_first_key; tile_key < group_end_key; ++tile_key) {
-            accumulated = __fmaf_rn(
-                tile_weights[tile_key],
-                widened(
-                    value_cells.elements[tile_kv_cell_first_element_indices[tile_key] + column]),
-                accumulated);
-        }
-
-        __syncthreads();
-    }
-
-    key_slice_weighted_value_sums[threadIdx.x] = accumulated;
-
-    __syncthreads();
-
-    if (key_slice == 0) {
-        float head_sum = key_slice_weighted_value_sums[column];
-
-        for (std::uint32_t later_key_slice = 1; later_key_slice < key_slice_count; ++later_key_slice) {
-            head_sum = __fadd_rn(head_sum, key_slice_weighted_value_sums[(later_key_slice * head_dimension) + column]);
-        }
-
-        output[query_head_offset + column] =
-            __float2bfloat16_rn(scaled_by_value_scale(cache, __fdiv_rn(head_sum, weight_sum)));
+    if (tile.token_count == 1) {
+        attend_query_tile<1>(
+            shared_memory, tile, token_page_table_offsets, token_positions, keys_and_values, queries_and_outputs, head_column_count, score_scale);
+    } else {
+        attend_query_tile<attention_key_slice_count>(
+            shared_memory, tile, token_page_table_offsets, token_positions, keys_and_values, queries_and_outputs, head_column_count, score_scale);
     }
 }
 

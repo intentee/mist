@@ -10,6 +10,7 @@ pub enum KernelBufferArgument {
     AttendHeadsOutput,
     AttendHeadsPageTable,
     AttendHeadsQueries,
+    AttendHeadsQueryTiles,
     AttendHeadsTokenPageTableOffsets,
     AttendHeadsTokenPositions,
     AttendHeadsValueCells,

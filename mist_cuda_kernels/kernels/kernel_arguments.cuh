@@ -363,6 +363,11 @@ struct TokenCount {
     std::uint32_t value;
 };
 
+struct AttentionQueryTile {
+    std::uint32_t first_token;
+    std::uint32_t token_count;
+};
+
 template <typename Element>
 struct TokenExpertRoutingWeights {
     Element* elements;

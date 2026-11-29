@@ -1,3 +1,5 @@
+use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RoundMetadata {
     pub token_ids: Vec<u32>,
@@ -7,4 +9,5 @@ pub struct RoundMetadata {
     pub sequence_token_starts: Vec<u32>,
     pub sequence_token_counts: Vec<u32>,
     pub sequence_slots: Vec<u32>,
+    pub attention_query_tiles: Vec<AttentionQueryTile>,
 }

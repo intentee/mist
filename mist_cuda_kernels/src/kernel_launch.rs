@@ -252,10 +252,10 @@ impl KernelLaunch {
                 fixed_shape.planned_launch(CudaKernel::AddRmsNormRows, row_count.get())
             }
             Self::AttendHeads(AttendHeads {
-                token_count,
+                query_tile_count,
                 kv_cells: KvCells { element, .. },
                 ..
-            }) => fixed_shape.planned_launch(element.attention_kernel(), token_count.get()),
+            }) => fixed_shape.planned_launch(element.attention_kernel(), query_tile_count.get()),
             Self::ConvolveChannelsAndDeriveTokenGates(arguments) => fixed_shape.planned_launch(
                 CudaKernel::ConvolveChannelsAndDeriveTokenGates,
                 arguments.saturating_block_count_x(fixed_shape),

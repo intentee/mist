@@ -1,5 +1,6 @@
 use std::num::NonZeroU32;
 
+use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::attend_heads::AttendHeads;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
@@ -26,6 +27,7 @@ pub struct AttendHeadsCase {
     pub page_table: Vec<u32>,
     pub token_page_table_offsets: Vec<u32>,
     pub token_positions: Vec<u32>,
+    pub query_tiles: Vec<AttentionQueryTile>,
     pub token_count: NonZeroU32,
     pub cell_count: NonZeroU32,
     pub page_table_entry_count: NonZeroU32,
@@ -143,14 +145,20 @@ impl AttendHeadsCase {
             page_table,
             token_page_table_offsets,
             token_positions,
+            query_tiles,
             output,
-        ]: [&CudaDeviceAllocation; 7],
+        ]: [&CudaDeviceAllocation; 8],
     ) -> Result<(), CudaKernelsTestsError> {
         kernels
             .attend_heads(AttendHeads {
                 queries: **queries,
                 query_head_count: self.query_head_count,
                 token_count: self.token_count,
+                query_tiles: **query_tiles,
+                query_tile_count: u32::try_from(self.query_tiles.len())
+                    .ok()
+                    .and_then(NonZeroU32::new)
+                    .ok_or(CudaKernelsTestsError::QueryTileCountNotNonZeroU32)?,
                 kv_cells: KvCells {
                     key_cells: **key_cells,
                     value_cells: **value_cells,
@@ -205,25 +213,37 @@ impl AttendHeadsCase {
                             |token_page_table_offsets| {
                                 uploaded(&Self::u32_bytes(&self.token_positions)).and_then(
                                     |token_positions| {
-                                        case_device_memory.allocated(query_bytes.len()).and_then(
-                                            |output| {
-                                                self.attend(
-                                                    kernels,
-                                                    element,
-                                                    [
-                                                        &queries,
-                                                        &key_cells,
-                                                        &value_cells,
-                                                        &page_table,
-                                                        &token_page_table_offsets,
-                                                        &token_positions,
-                                                        &output,
-                                                    ],
-                                                )
-                                                .and_then(|()| {
-                                                    case_device_memory
-                                                        .downloaded(&output, &Bf16Dtype)
-                                                })
+                                        uploaded(&Self::u32_bytes(
+                                            &self
+                                                .query_tiles
+                                                .iter()
+                                                .flat_map(|tile| tile.to_device_words())
+                                                .collect::<Vec<u32>>(),
+                                        ))
+                                        .and_then(
+                                            |query_tiles| {
+                                                case_device_memory
+                                                    .allocated(query_bytes.len())
+                                                    .and_then(|output| {
+                                                        self.attend(
+                                                            kernels,
+                                                            element,
+                                                            [
+                                                                &queries,
+                                                                &key_cells,
+                                                                &value_cells,
+                                                                &page_table,
+                                                                &token_page_table_offsets,
+                                                                &token_positions,
+                                                                &query_tiles,
+                                                                &output,
+                                                            ],
+                                                        )
+                                                        .and_then(|()| {
+                                                            case_device_memory
+                                                                .downloaded(&output, &Bf16Dtype)
+                                                        })
+                                                    })
                                             },
                                         )
                                     },

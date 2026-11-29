@@ -30,15 +30,15 @@ pub struct FixedLaunchShape {
 }
 
 impl FixedLaunchShape {
-    pub(crate) fn attention_key_slices(
+    pub(crate) const fn attention_key_slices(
         query_head_count: NonZeroU32,
         head_dimension: NonZeroU32,
     ) -> Self {
-        let key_slice_count = ATTENTION_KEY_SLICE_COUNT.min(MAX_THREADS_PER_BLOCK / head_dimension);
-
         Self {
             block_count_y: query_head_count.get(),
-            threads_per_block: head_dimension.get().saturating_mul(key_slice_count),
+            threads_per_block: head_dimension
+                .get()
+                .saturating_mul(ATTENTION_KEY_SLICE_COUNT),
             row_tiling: RowTiling::Unavailable,
         }
     }

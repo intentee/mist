@@ -15,7 +15,8 @@ pub(crate) const MAX_GRID_BLOCK_COUNT_Y: c_uint = 65_535;
 pub(crate) const MAX_THREADS_PER_BLOCK: c_uint =
     include!(concat!(env!("OUT_DIR"), "/max_threads_per_block.rs"));
 pub(crate) const THREADS_PER_WARP: c_uint = 32;
-pub(crate) const ATTENTION_KEY_SLICE_COUNT: c_uint = 4;
+pub(crate) const ATTENTION_KEY_SLICE_COUNT: c_uint =
+    include!(concat!(env!("OUT_DIR"), "/attention_key_slice_count.rs"));
 pub(crate) const PROGRAMMATIC_STREAM_SERIALIZATION_ATTRIBUTE_ID: c_uint = 6;
 pub(crate) const PROJECTION_ROWS_KERNEL_WARPS: c_uint = 8;
 pub(crate) const PROJECTION_ROWS_KERNEL_MAX_ROWS_TIMES_ROW_TILE_COLUMN_BLOCKS: c_uint = 512;

@@ -1730,6 +1730,8 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 queries: attention.normalized_queries,
                 query_head_count: *query_head_count,
                 token_count: ROUND_TOKENS,
+                query_tiles: metadata.attention_query_tiles,
+                query_tile_count: ForwardPassCountExpression::AttentionQueryTiles,
                 kv_cells,
                 token_key_ranges,
                 scale: *score_scale,

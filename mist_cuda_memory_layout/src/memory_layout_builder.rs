@@ -3,6 +3,7 @@ use std::iter;
 use std::num::NonZeroU32;
 use std::num::NonZeroU64;
 
+use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_decoder_layout::attention_heads_layout::AttentionHeadsLayout;
 use mist_decoder_layout::attention_layout::AttentionLayout;
@@ -441,6 +442,11 @@ impl MemoryLayoutBuilder {
                 sequence_token_starts: self.u32_elements(batch_row_capacity.get()),
                 sequence_token_counts: self.u32_elements(batch_row_capacity.get()),
                 sequence_slots: self.u32_elements(batch_row_capacity.get()),
+                attention_query_tiles: self.fixed_cursor.region_of_elements(
+                    &[tokens],
+                    size_of::<AttentionQueryTile>(),
+                    FIXED_REGION_ALIGNMENT,
+                ),
             },
             kv_page_tables: self.u32_elements(kv_page_table_entry_count.get()),
             recurrent_state_fragment_addresses: self
