@@ -74,6 +74,21 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   | Prefill row-grid tiles | 0.65 ms | 1.2 ms | |
 
 - All three checkpoints declare `mamba_ssm_dtype: float32`, so vLLM moves the same recurrent state.
+- **Prefill is the largest gap.** Workload: 2,048 prompt tokens and 16 output tokens, 4 requests per unit of concurrency (`tools/bench_prefill.sh`, `logs/prefill/`). Latency p50 at c = 1, and the whole run at c = 8:
+
+  | Model | mist `bac2d23` | mist now | vLLM |
+  |---|---|---|---|
+  | 0.8B, c = 1 | 131 ms | 108 ms | 46 ms |
+  | 0.8B, c = 8 run | 2.81 s | 2.23 s | 0.86 s |
+  | 35B, c = 1 | 352 ms | 311 ms | 131 ms |
+  | 35B, c = 8 run | 9.43 s | 8.28 s | 3.07 s |
+
+- Profile of one 2,048-token prefill at `bac2d23` (`logs/prof-prefill-<model>.txt`):
+  - 0.8B, 99 ms in total: the convolution 26 ms (now about 3 ms), the delta rule 25 ms, attention 25 ms, projections 19 ms.
+  - 35B, 275 ms in total: attention 81 ms, the convolution 45 ms (now about 5 ms), the delta rule 42 ms, experts 51 ms, split-output projections 25 ms.
+- The two remaining prefill items are plan D.6:
+  - the delta rule walks a sequence's tokens one by one, so it needs the chunked (WY / UT-transform) form on tensor cores, as FLA computes it;
+  - attention prefill runs on CUDA cores.
 - The next levers, by size:
   - The LM head still reaches only 36–45% of bandwidth at 64 rows. Each block re-reads every input row through L2, about 2 GB per step on the 0.8B and 4 GB on the 35B against 0.5 / 1 GB of weights, so it needs more output columns per block.
   - Prefill on tensor cores (plan D.6).
@@ -123,7 +138,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 | 4 | Holds. This session's duplicates were fixed: NVFP4 input global scales are decoded once per load and shared with their accumulator scales (`62c1cbe`); expert inputs are quantized once per token for every expert. |
 | 5 | Holds: a heuristics scan of every production line added since `44cf38d` found only deterministic algorithms and the layout's first-rejection pattern |
 | 6 | Holds: all seven served models (Qwen3.5-0.8B, Qwen3.6-35B-A3B, Qwen3.8-27B, Kev, Decision-2.0-Kai, Decision-2.0-EOS, Clef-Flash) have checkpoint and served trials, with load time excluded |
-| 7 | Holds: blind naming rounds 53–75 cover the names of this session (69–70 the expert tiles, 71–72 `mist_bench` and the load-time scale table, 73 the expert grouping, 74–75 the tall-tile crossover) |
+| 7 | Holds: blind naming rounds 53–76 cover the names of this session (69–70 the expert tiles, 71–72 `mist_bench` and the load-time scale table, 73 the expert grouping, 74–75 the tall-tile crossover, 76 the token-chunked convolution) |
 | 8 | Holds. The benchmark's HTTP connections and the fixture engine's server are no longer detached tasks: each connection is joined with its request, and the fixture engine is shut down and joined, with every result checked. No new device resources: all kernels and workspaces live in the startup reservation. |
 | 9 | Holds: only the `mist` and `mist_bench` binary tests spawn their own binaries; the SIGINT trial runs `setpriv` → `mist serve` (CUDA only); `nvcc` runs in the build script |
 | 10 | **Open:** macOS can only be tested on a Mac. Statically, the default configuration has no Linux-only code: the kernel build script and the SIGINT trial are gated to Linux and CUDA, and `mist_bench` uses portable tokio and hyper. |
@@ -265,6 +280,14 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 
     - 27B: 58 / 354 / 500 / 642 / 641 → 58 / 359 / 510 / 652 / 655 at c = 1 / 8 / 16 / 32 / 64.
     - 80 generations of each model are byte-identical.
+  - The causal convolution is computed in chunks of 64 tokens per thread block (`CONVOLUTION_TOKEN_CHUNK_TOKENS`). Until now each thread walked all of its channel's tokens serially: one sequence launched 6 blocks on the 0.8B, and a 2,048-token prefill spent 26 ms there.
+    - Every sequence of a launch gets `max_token_chunks_per_sequence` = ⌈(tokens − sequences + 1) / 64⌉ chunks. Chunks past a sequence's end exit at once. Decode rounds keep one chunk per sequence, exactly the old shape.
+    - Only a sequence's first chunk reads the carried state and rewrites it, in the same thread per channel, so a kernel whose history (kernel_size − 1) is longer than a chunk is rejected (`CausalConvolveChannelsHistoryLongerThanTokenChunk`).
+    - Prefill p50: 0.8B 131 → 108 ms, 35B 352 → 311 ms.
+    - Chunk sweep: 32 / 64 / 128 tokens give 107.5 / 108.0 / 109.3 ms on the 0.8B and the same within 0.6% on the 35B. The standard workload is equal within noise for 32 and 64; 64 launches fewer empty blocks in mixed rounds.
+    - 80 generations of each model are byte-identical.
+    - New tests: outputs across several chunks match the reference; a multi-chunk sequence split across launches is byte-identical; a history longer than a chunk is rejected.
+    - Blind naming round 76: `MaxTokenChunksPerSequence` (it is a bound, and short sequences leave chunks empty) and `…HistoryLongerThanTokenChunk` ("past" read as "previous chunk").
 - 2026-11-28 22:55: the host powered off again under sustained 600 W GPU draw (telemetry). The PSU trips; a 540 W board power cap is persisted in `/etc/nixos/configuration.nix` (`systemd.services.nvidia-power-limit`, after `nvidia-persistenced`; backup `configuration.nix.bak-gpu-power-limit`). Validated by full-load benchmarks since: the draw holds at 540 W (brief 552 W transients), 74–76 °C. Measured cost: 0.8B c=64 7,687 at 600 W, 7,294 at 500 W, 6,986 at 450 W; c=1 unchanged.
 - 2026-11-28 ~22:15: the host powered off abruptly while mist `ac92979` was benchmarking Qwen3.6-35B-A3B. The journal ends with no OOM, MCE, thermal or GPU error, which points at power rather than memory. OOM guards were added to `/etc/nixos/configuration.nix` at the user's request (backup `configuration.nix.bak-oom-guards`): systemd-oomd on the root, system (Docker) and user slices at 60% memory pressure for 10 s and 25% swap used, earlyoom at 5% available RAM regardless of swap, `vm.swappiness = 10`. `/tmp` is cleaned at boot, so session tooling, worktrees and build directories now live in `~/workspace/intentee/bench/claude-session/`; benchmarks log GPU power, temperature and memory to `logs/gpu-telemetry.csv` there.
 - vLLM reference numbers (same image, client and host, 2026-11-28): Qwen3.6-35B-A3B `--max-model-len 32768`: 200.5 / 1,041 / 2,672 / 3,065 tok/s at c = 1 / 8 / 32 / 64; Qwen3.8-27B `--max-model-len 32768 --max-num-seqs 135`: 66.1 / 456.5 / 679.1 / 678.8. llama.cpp `b1b770d` builds as `~/workspace/intentee/bench/llama.cpp-b1b770d/build/bin/llama-server` (UI assets disabled); GGUFs with verified hashes in `~/workspace/intentee/bench/gguf/` (unsloth Qwen3.5-0.8B BF16, Qwen3.6-35B-A3B UD-Q4_K_M, Qwen3.8-27B UD-Q4_K_M).

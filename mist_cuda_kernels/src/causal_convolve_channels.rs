@@ -1,9 +1,11 @@
+use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
+use crate::constants::CONVOLUTION_TOKEN_CHUNK_TOKENS;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::convolution_states::ConvolutionStates;
 use crate::count_expression::CountExpression;
@@ -46,6 +48,14 @@ impl<TCount: CountExpression> CausalConvolveChannels<TCount> {
 }
 
 impl CausalConvolveChannels {
+    pub(crate) const fn max_token_chunks_per_sequence(&self) -> c_uint {
+        self.token_count
+            .get()
+            .saturating_sub(self.sequences.sequence_count.get())
+            .saturating_add(1)
+            .div_ceil(CONVOLUTION_TOKEN_CHUNK_TOKENS)
+    }
+
     pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
         let &Self {
             inputs,
@@ -81,6 +91,8 @@ impl CausalConvolveChannels {
             checked_region_byte_count(&[token_count, channel_count], size_of::<u16>());
         let sequence_byte_count = checked_region_byte_count(&[sequence_count], size_of::<u32>());
 
+        let history_token_count = kernel_size.saturating_sub(1);
+
         (channel_block_count <= MAX_GRID_BLOCK_COUNT_Y)
             .then_some(())
             .ok_or(
@@ -89,6 +101,17 @@ impl CausalConvolveChannels {
                     max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
                 },
             )
+            .and_then(|()| {
+                (history_token_count <= CONVOLUTION_TOKEN_CHUNK_TOKENS)
+                    .then_some(())
+                    .ok_or(
+                        CudaKernelsError::CausalConvolveChannelsHistoryLongerThanTokenChunk {
+                            kernel_size,
+                            history_token_count,
+                            token_chunk_tokens: CONVOLUTION_TOKEN_CHUNK_TOKENS,
+                        },
+                    )
+            })
             .and_then(|()| {
                 [
                     BufferRequirement {

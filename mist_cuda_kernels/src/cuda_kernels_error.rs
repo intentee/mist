@@ -242,6 +242,14 @@ pub enum CudaKernelsError {
         max_grid_block_count_y: u32,
     },
     #[error(
+        "convolve_channels_and_derive_token_gates reads {history_token_count} earlier tokens of a convolution kernel of size {kernel_size}, more than its token chunk of {token_chunk_tokens} holds"
+    )]
+    CausalConvolveChannelsHistoryLongerThanTokenChunk {
+        kernel_size: u32,
+        history_token_count: u32,
+        token_chunk_tokens: u32,
+    },
+    #[error(
         "an NVFP4 expert projection shares each accumulator scale among {output_columns_per_accumulator_scale} of its {output_column_count} output columns, which is not a whole number of tiles of {tile_column_count} columns dividing them"
     )]
     Nvfp4ExpertAccumulatorScaleColumnsNotWholeColumnTiles {

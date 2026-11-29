@@ -37,6 +37,7 @@ const MMA_ROW_GRID_TILE_CHUNK_BUFFERS: u32 = 2;
 const NVFP4_EXPERT_TILE_WARPS_PER_BLOCK: u32 = 8;
 const NVFP4_EXPERT_TILE_K_GROUPS_PER_REGISTER_BATCH: u32 = 4;
 const DELTA_RULE_COLUMN_PART_ROWS: u32 = 16;
+const CONVOLUTION_TOKEN_CHUNK_TOKENS: u32 = 64;
 const SPLIT_OUTPUT_SEGMENT_COUNT: u32 = 4;
 const PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP: u32 = 4;
 const PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS: u32 = 4;
@@ -243,6 +244,10 @@ impl KernelCubins {
                 value: i64::from(DELTA_RULE_COLUMN_PART_ROWS),
             },
             MacroDefinition {
+                name: "MIST_CONVOLUTION_TOKEN_CHUNK_TOKENS".to_owned(),
+                value: i64::from(CONVOLUTION_TOKEN_CHUNK_TOKENS),
+            },
+            MacroDefinition {
                 name: "MIST_MAX_EXPERT_COUNT".to_owned(),
                 value: i64::from(MAX_EXPERT_COUNT),
             },
@@ -338,6 +343,13 @@ impl KernelCubins {
                     format!("{DELTA_RULE_COLUMN_PART_ROWS}"),
                 )
                 .map_err(KernelBuildScriptError::DeltaRuleColumnPartRowsNotWritten)
+            })
+            .and_then(|()| {
+                fs::write(
+                    self.out_dir.join("convolution_token_chunk_tokens.rs"),
+                    format!("{CONVOLUTION_TOKEN_CHUNK_TOKENS}"),
+                )
+                .map_err(KernelBuildScriptError::ConvolutionTokenChunkTokensNotWritten)
             })
             .and_then(|()| {
                 fs::write(

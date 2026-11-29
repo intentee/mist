@@ -318,6 +318,10 @@ struct SequenceCount {
     std::uint32_t value;
 };
 
+struct MaxTokenChunksPerSequence {
+    std::uint32_t value;
+};
+
 struct SequenceSlotCount {
     std::uint32_t value;
 };

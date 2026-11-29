@@ -623,7 +623,7 @@ impl CudaKernels {
         &self,
         ConvolveChannelsAndDeriveTokenGates {
             convolution:
-                CausalConvolveChannels {
+                convolution @ CausalConvolveChannels {
                     inputs,
                     channel_kernels,
                     token_count,
@@ -671,8 +671,10 @@ impl CudaKernels {
             token_counts.device_pointer,
             sequence_slots.device_pointer,
         ];
+        let max_token_chunks_per_sequence = convolution.max_token_chunks_per_sequence();
         let mut convolution_counts = [
             sequence_count.get(),
+            max_token_chunks_per_sequence,
             token_count.get(),
             sequence_slot_count.get(),
             channel_count.get(),
@@ -701,6 +703,7 @@ impl CudaKernels {
         ] = &mut convolution_pointers;
         let [
             sequence_count_argument,
+            max_token_chunks_per_sequence_argument,
             token_count_argument,
             sequence_slot_count_argument,
             channel_count_argument,
@@ -727,6 +730,7 @@ impl CudaKernels {
                 ptr::from_mut(token_counts_pointer).cast(),
                 ptr::from_mut(sequence_slots_pointer).cast(),
                 ptr::from_mut(sequence_count_argument).cast(),
+                ptr::from_mut(max_token_chunks_per_sequence_argument).cast(),
                 ptr::from_mut(token_count_argument).cast(),
                 ptr::from_mut(sequence_slot_count_argument).cast(),
                 ptr::from_mut(channel_count_argument).cast(),

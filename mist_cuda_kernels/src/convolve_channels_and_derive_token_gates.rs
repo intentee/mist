@@ -40,12 +40,15 @@ impl ConvolveChannelsAndDeriveTokenGates {
             ..
         } = self.convolution;
 
-        sequence_count.get().saturating_add(
-            self.token_gates
-                .saturating_token_gate_count()
-                .div_ceil(THREADS_PER_WARP)
-                .div_ceil(block_count_y),
-        )
+        sequence_count
+            .get()
+            .saturating_mul(self.convolution.max_token_chunks_per_sequence())
+            .saturating_add(
+                self.token_gates
+                    .saturating_token_gate_count()
+                    .div_ceil(THREADS_PER_WARP)
+                    .div_ceil(block_count_y),
+            )
     }
 
     pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {

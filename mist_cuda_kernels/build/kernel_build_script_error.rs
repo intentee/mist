@@ -17,6 +17,9 @@ pub enum KernelBuildScriptError {
     )]
     DeltaRuleColumnPartRowsNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
+    #[error("the tokens per chunk of the convolution kernel cannot be written for the library")]
+    ConvolutionTokenChunkTokensNotWritten(#[source] std::io::Error),
+    #[cfg(target_os = "linux")]
     #[error("the block thread limit of the kernels cannot be written for the library")]
     MaxThreadsPerBlockNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
