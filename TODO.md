@@ -91,6 +91,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   - attention prefill runs on CUDA cores.
 - Constraints on the two prefill rewrites, from the code at `25841ba`:
   - **Attention:** `attend_heads` runs one block per (token, query head). It folds keys in tiles of head-dimension keys (256) with an online softmax, so the tile size is part of the arithmetic.
+    - A bit-exact GQA-grouped prototype (keys and values read once per group, reductions and state kept per head; see section 10) was slower: the per-head reductions serialize and the per-head state spills at the 64-register cap of 1,024-thread blocks. A faster variant needs warp-parallel group reductions (each warp reduces every head of its 32 keys, then warp g finishes head g: the same trees) and register-resident per-head state templated on the group size, or smaller blocks, which change the key slices and so the numerics.
     - Staging key and value tiles in shared memory, shared by the 8 query heads of a KV head or by neighbouring tokens, would cut the L2 re-reads (each 2,048-token prefill re-reads its keys about 16 GB per layer from L2) without changing any query's arithmetic. But one 256-key × 256-dimension BF16 key tile is 128 KB, beyond the 48 KB of static shared memory, so it needs dynamic shared memory or a column-split key tile that keeps the same reduction trees.
     - A tensor-core flash-attention kernel changes the numerics. It keeps the determinism specs only if every query's arithmetic depends only on its absolute key positions (tiles aligned to absolute positions), and if the decode path uses the same arithmetic. Otherwise `prefill_split_across_steps_gives_identical_logits` and the snapshot-resume tests would see a 1-token prefill chunk computed differently from the same token inside a longer chunk.
   - **Delta rule:** `gated_delta_rule_heads` applies the recurrence token by token. The chunked WY / UT-transform form (as FLA computes it) reassociates the state update, so its rounding depends on chunk boundaries. To keep split prefills and snapshot resumes bit-identical, chunks must be aligned to absolute positions; snapshots and prefill splits must fall on chunk boundaries, or a partial chunk must use the same arithmetic as the full one; and decode must reproduce the same per-token result. This is a numerics change to analyse and bound (section 3), and it may need a user decision on whether decode and prefill may differ.
@@ -1048,6 +1049,10 @@ If the user approves CUDA graphs first, measure again: graphs remove most of the
 | Packed bf16x2 rounding | Same speed; the analyzer flags the header |
 | `sm_120f` | Unsupported by the pinned clang 22.1.8 |
 | Staging expert assignments in shared memory | +0.3% only |
+| CUDA graphs per decode count (stream capture, PDL edges kept; 2026-11-29) | −1% to −3% at c = 1–16 on the 0.8B and 35B; the in-step gaps are device-side |
+| Prefetching the next token's key, query, value and gate in `gated_delta_rule_heads` (2026-11-29) | Prefill −1–2%, but decode −19% / −23% at c = 32 / 64 on the 0.8B |
+| 32-row tall tiles with row-grid tiles from 33 rows for every family (2026-11-29) | 0.8B −4% at c = 64; logit and split-output families alone keep it |
+| Attention by GQA group (one block per token and KV head; keys and values loaded once per warp or thread for every head of the group, reductions per head; 2026-11-29) | Byte-identical outputs, but prefill p50 0.8B 108 → 144 ms and 35B 291 → 343 ms (35B c = 8 run 7.60 → 7.15 s): per-head block reductions serialize and per-head state sits in 96 B of local memory at the 64-register cap of 1,024-thread blocks |
 
 **Verified non-issues:**
 - llguidance allows every end token and never reaches its approximate tokenizer;
