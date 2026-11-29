@@ -5,6 +5,7 @@ pub struct AttentionQueryTile {
     pub token_count: u32,
 }
 
+#[cfg(feature = "cuda")]
 impl AttentionQueryTile {
     #[must_use]
     pub const fn to_device_words(self) -> [u32; 2] {

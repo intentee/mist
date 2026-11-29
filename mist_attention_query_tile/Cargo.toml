@@ -8,5 +8,8 @@ version.workspace = true
 [lib]
 doctest = false
 
+[features]
+cuda = []
+
 [lints]
 workspace = true

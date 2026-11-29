@@ -33,6 +33,7 @@ cuda = [
   "dep:mist_serving_capacity_plan",
   "dep:mist_token_sampler",
   "dep:thiserror",
+  "mist_attention_query_tile/cuda",
   "mist_cuda_driver_api/cuda",
   "mist_cuda_kernels/cuda",
 ]
