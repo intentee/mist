@@ -910,28 +910,34 @@ impl CudaBackend {
             .then_some(located_tensors)
             .ok_or(repeated_across_checkpoints)
             .and_then(|located_tensors| {
+                let mut input_global_scales = BTreeMap::new();
+
                 weight_uploads
                     .iter()
                     .try_for_each(|WeightUpload { region, source }| {
-                        encoded_weight_upload(source, region.byte_count, &located_tensors).and_then(
-                            |bytes| {
-                                let size_mismatch = CudaBackendError::WeightUploadSizeMismatch {
-                                    upload_source: source.clone(),
-                                    upload_byte_count: bytes.len(),
-                                    region_byte_count: region.byte_count,
-                                };
-
-                                (bytes.len() == region.byte_count)
-                                    .then_some(bytes)
-                                    .ok_or(size_mismatch)
-                                    .and_then(|bytes| {
-                                        kernels
-                                            .device()
-                                            .copy_to_device(region, 0, &bytes)
-                                            .map_err(CudaBackendError::WeightNotWritten)
-                                    })
-                            },
+                        encoded_weight_upload(
+                            source,
+                            region.byte_count,
+                            &located_tensors,
+                            &mut input_global_scales,
                         )
+                        .and_then(|bytes| {
+                            let size_mismatch = CudaBackendError::WeightUploadSizeMismatch {
+                                upload_source: source.clone(),
+                                upload_byte_count: bytes.len(),
+                                region_byte_count: region.byte_count,
+                            };
+
+                            (bytes.len() == region.byte_count)
+                                .then_some(bytes)
+                                .ok_or(size_mismatch)
+                                .and_then(|bytes| {
+                                    kernels
+                                        .device()
+                                        .copy_to_device(region, 0, &bytes)
+                                        .map_err(CudaBackendError::WeightNotWritten)
+                                })
+                        })
                     })
             })
     }

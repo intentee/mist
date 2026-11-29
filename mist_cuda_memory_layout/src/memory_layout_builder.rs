@@ -1213,6 +1213,21 @@ impl MemoryLayoutBuilder {
                     expert_gate_and_up_width: expert_gate_and_up_width.get(),
                 });
 
+        let expert_input_global_scales = CudaNvfp4ExpertInputGlobalScaleRegions {
+            gate_and_up: self.nvfp4_input_global_scales(vec![
+                routed_and_shared_experts
+                    .iter()
+                    .flat_map(|Nvfp4SwigluExpert { gate, up, .. }| [gate.clone(), up.clone()])
+                    .collect(),
+            ]),
+            down_per_expert: self.nvfp4_input_global_scales(
+                routed_and_shared_experts
+                    .iter()
+                    .map(|Nvfp4SwigluExpert { down, .. }| vec![down.clone()])
+                    .collect(),
+            ),
+        };
+
         CudaMixtureOfExpertsRegions {
             router_and_shared_expert_gate,
             routed_expert_count: expert_count,
@@ -1234,20 +1249,7 @@ impl MemoryLayoutBuilder {
                 hidden_width,
                 intermediate_row_bytes,
             ),
-            expert_input_global_scales: CudaNvfp4ExpertInputGlobalScaleRegions {
-                gate_and_up: self.nvfp4_input_global_scales(vec![
-                    routed_and_shared_experts
-                        .iter()
-                        .flat_map(|Nvfp4SwigluExpert { gate, up, .. }| [gate.clone(), up.clone()])
-                        .collect(),
-                ]),
-                down_per_expert: self.nvfp4_input_global_scales(
-                    routed_and_shared_experts
-                        .iter()
-                        .map(|Nvfp4SwigluExpert { down, .. }| vec![down.clone()])
-                        .collect(),
-                ),
-            },
+            expert_input_global_scales,
         }
     }
 

@@ -298,6 +298,12 @@ pub enum CudaBackendError {
     #[error("the bytes of the weight tensor {tensor_name} are not values of its dtype")]
     WeightBytesNotDecodable { tensor_name: String },
     #[error(
+        "an NVFP4 accumulator scale is uploaded before the input global scale {input_global_scale_tensor_name} it divides by"
+    )]
+    Nvfp4AccumulatorScaleUploadedBeforeItsInputGlobalScale {
+        input_global_scale_tensor_name: String,
+    },
+    #[error(
         "the NVFP4 input global scale in {tensor_names:?} gives the input scales {input_global_scale:?}, which are not both positive and finite"
     )]
     Nvfp4InputGlobalScaleOrReciprocalNotPositiveFinite {

@@ -104,46 +104,66 @@ fn nvfp4_shared_input_global_scale(
 fn nvfp4_input_global_scale_bytes(
     projections_by_shared_input: &[Vec<Nvfp4ProjectionWeights>],
     located_tensors: &BTreeMap<&str, &LocatedTensor>,
+    input_global_scales: &mut BTreeMap<String, Nvfp4InputGlobalScale>,
 ) -> Result<Vec<u8>, CudaBackendError> {
     projections_by_shared_input
         .iter()
         .map(|projections_sharing_the_input| {
             nvfp4_shared_input_global_scale(projections_sharing_the_input, located_tensors).map(
-                |Nvfp4InputGlobalScale {
-                     global_scale,
-                     reciprocal_global_scale,
-                 }| [global_scale, reciprocal_global_scale],
+                |input_global_scale| {
+                    input_global_scales.extend(projections_sharing_the_input.iter().map(
+                        |projection| {
+                            (
+                                projection.input_global_scale_tensor_name(),
+                                input_global_scale,
+                            )
+                        },
+                    ));
+
+                    let Nvfp4InputGlobalScale {
+                        global_scale,
+                        reciprocal_global_scale,
+                    } = input_global_scale;
+
+                    [global_scale, reciprocal_global_scale]
+                },
             )
         })
         .collect::<Result<Vec<[f32; 2]>, CudaBackendError>>()
-        .map(|input_global_scales| F32Dtype.encode_from_f32(&input_global_scales.concat()))
+        .map(|encoded_scales| F32Dtype.encode_from_f32(&encoded_scales.concat()))
 }
 
 fn nvfp4_accumulator_scale_bytes(
     projections: &[Nvfp4ProjectionWeights],
     located_tensors: &BTreeMap<&str, &LocatedTensor>,
+    input_global_scales: &BTreeMap<String, Nvfp4InputGlobalScale>,
 ) -> Result<Vec<u8>, CudaBackendError> {
     projections
         .iter()
         .map(|projection| {
-            decoded_tensor_values(
-                &projection.input_global_scale_tensor_name(),
-                located_tensors,
-            )
-            .and_then(|input_global_scales| {
-                decoded_tensor_values(&projection.global_scale_tensor_name(), located_tensors).map(
-                    |weight_global_scales| {
-                        input_global_scales
-                            .iter()
-                            .zip(&weight_global_scales)
-                            .map(|(&input_global_scale, &weight_global_scale)| {
-                                Nvfp4InputGlobalScale::of_global_scale(input_global_scale)
-                                    .accumulator_scale_with_weight_global_scale(weight_global_scale)
-                            })
-                            .collect::<Vec<f32>>()
+            let input_global_scale_tensor_name = projection.input_global_scale_tensor_name();
+
+            input_global_scales
+                .get(&input_global_scale_tensor_name)
+                .copied()
+                .ok_or(
+                    CudaBackendError::Nvfp4AccumulatorScaleUploadedBeforeItsInputGlobalScale {
+                        input_global_scale_tensor_name,
                     },
                 )
-            })
+                .and_then(|input_global_scale| {
+                    decoded_tensor_values(&projection.global_scale_tensor_name(), located_tensors)
+                        .map(|weight_global_scales| {
+                            weight_global_scales
+                                .iter()
+                                .map(|&weight_global_scale| {
+                                    input_global_scale.accumulator_scale_with_weight_global_scale(
+                                        weight_global_scale,
+                                    )
+                                })
+                                .collect::<Vec<f32>>()
+                        })
+                })
         })
         .collect::<Result<Vec<Vec<f32>>, CudaBackendError>>()
         .map(|accumulator_scales| F32Dtype.encode_from_f32(&accumulator_scales.concat()))
@@ -241,6 +261,7 @@ pub fn encoded_weight_upload(
     source: &WeightUploadSource,
     region_byte_count: usize,
     located_tensors: &BTreeMap<&str, &LocatedTensor>,
+    input_global_scales: &mut BTreeMap<String, Nvfp4InputGlobalScale>,
 ) -> Result<Vec<u8>, CudaBackendError> {
     match source {
         WeightUploadSource::DeltaRuleDecayRates { a_log_tensor_name } => {
@@ -253,9 +274,13 @@ pub fn encoded_weight_upload(
         }
         WeightUploadSource::Nvfp4InputGlobalScales {
             projections_by_shared_input,
-        } => nvfp4_input_global_scale_bytes(projections_by_shared_input, located_tensors),
+        } => nvfp4_input_global_scale_bytes(
+            projections_by_shared_input,
+            located_tensors,
+            input_global_scales,
+        ),
         WeightUploadSource::Nvfp4AccumulatorScales { projections } => {
-            nvfp4_accumulator_scale_bytes(projections, located_tensors)
+            nvfp4_accumulator_scale_bytes(projections, located_tensors, input_global_scales)
         }
         WeightUploadSource::NormScales {
             tensor_name,
