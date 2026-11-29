@@ -159,7 +159,7 @@ impl FixedLaunchShape {
             block_count_y: 1,
             threads_per_block: Self::capped_threads(
                 PROJECTION_TILE
-                    .rows
+                    .nvfp4_expert_tile_rows
                     .saturating_mul(column_count.get() / Nvfp4RowBytes::block_element_count()),
             )
             .next_multiple_of(THREADS_PER_WARP),

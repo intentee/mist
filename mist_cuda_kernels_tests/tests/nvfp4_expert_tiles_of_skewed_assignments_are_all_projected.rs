@@ -16,12 +16,12 @@ fn nvfp4_expert_tiles_of_skewed_assignments_are_all_projected() {
         emulated_output_bytes,
     } = Nvfp4ExpertProjectionCase {
         assignments: ExpertAssignmentsCase {
-            token_count: NonZeroU32::new(20).unwrap(),
+            token_count: NonZeroU32::new(43).unwrap(),
             routing: ExpertRouting {
                 expert_count: NonZeroU32::new(4).unwrap(),
                 experts_per_token: NonZeroU32::MIN,
             },
-            token_experts: vec![0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3],
+            token_experts: [vec![0; 40], vec![1, 2, 3]].concat(),
         },
         input_column_count: NonZeroU32::new(256).unwrap(),
         output_column_count: NonZeroU32::new(160).unwrap(),

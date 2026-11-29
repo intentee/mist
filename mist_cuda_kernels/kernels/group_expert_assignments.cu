@@ -75,7 +75,7 @@ __device__ ExpertGroupingCounts block_inclusive_scan(
 
 __device__ std::uint32_t expert_tile_count(const std::uint32_t expert_row_count)
 {
-    return (expert_row_count + mist::projection_tile_rows - 1U) / mist::projection_tile_rows;
+    return (expert_row_count + mist::nvfp4_expert_tile_rows - 1U) / mist::nvfp4_expert_tile_rows;
 }
 
 constexpr std::uint32_t unassigned_lane_expert = mist::max_expert_count;
@@ -137,14 +137,14 @@ struct ExpertRows {
 __device__ void write_expert_tiles(const ExpertRows rows, const ExpertTileOutputs outputs)
 {
     for (std::uint32_t expert_tile = threadIdx.x % mist::threads_per_warp;
-         expert_tile * mist::projection_tile_rows < rows.row_count;
+         expert_tile * mist::nvfp4_expert_tile_rows < rows.row_count;
          expert_tile += mist::threads_per_warp) {
         const std::uint32_t tile = rows.first_tile + expert_tile;
-        const std::uint32_t tile_first_row = expert_tile * mist::projection_tile_rows;
+        const std::uint32_t tile_first_row = expert_tile * mist::nvfp4_expert_tile_rows;
 
         outputs.tile_experts[tile] = rows.expert;
         outputs.tile_first_rows[tile] = rows.first_row + tile_first_row;
-        outputs.tile_row_counts[tile] = mist::lesser(mist::projection_tile_rows, rows.row_count - tile_first_row);
+        outputs.tile_row_counts[tile] = mist::lesser(mist::nvfp4_expert_tile_rows, rows.row_count - tile_first_row);
     }
 }
 

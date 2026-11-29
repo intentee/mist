@@ -24,6 +24,7 @@ pub struct ProjectionTile {
     pub mma_row_grid_tile_warps_along_output_columns: c_uint,
     pub mma_row_grid_tile_warps_along_rows: c_uint,
     pub nvfp4_expert_tile_warps_per_block: c_uint,
+    pub nvfp4_expert_tile_rows: c_uint,
 }
 
 impl ProjectionTile {

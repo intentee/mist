@@ -32,11 +32,11 @@ impl ExpertRouting {
         assignment_count
             .saturating_add(
                 PROJECTION_TILE
-                    .rows
+                    .nvfp4_expert_tile_rows
                     .saturating_sub(1)
                     .saturating_mul(occupied_expert_count),
             )
-            .div_euclid(PROJECTION_TILE.rows)
+            .div_euclid(PROJECTION_TILE.nvfp4_expert_tile_rows)
     }
 
     pub(crate) const fn validate(self) -> Result<(), CudaKernelsError> {

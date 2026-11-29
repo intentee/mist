@@ -80,8 +80,8 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   |---|---|---|---|
   | 0.8B, c = 1 | 131 ms | 108 ms | 46 ms |
   | 0.8B, c = 8 run | 2.81 s | 2.23 s | 0.86 s |
-  | 35B, c = 1 | 352 ms | 311 ms | 131 ms |
-  | 35B, c = 8 run | 9.43 s | 8.28 s | 3.07 s |
+  | 35B, c = 1 | 352 ms | 291 ms | 131 ms |
+  | 35B, c = 8 run | 9.43 s | 7.60 s | 3.07 s |
 
 - Profile of one 2,048-token prefill at `bac2d23` (`logs/prof-prefill-<model>.txt`):
   - 0.8B, 99 ms in total: the convolution 26 ms (now about 3 ms), the delta rule 25 ms, attention 25 ms, projections 19 ms.
@@ -89,6 +89,12 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 - The two remaining prefill items are plan D.6:
   - the delta rule walks a sequence's tokens one by one, so it needs the chunked (WY / UT-transform) form on tensor cores, as FLA computes it;
   - attention prefill runs on CUDA cores.
+- Constraints on the two prefill rewrites, from the code at `25841ba`:
+  - **Attention:** `attend_heads` runs one block per (token, query head). It folds keys in tiles of head-dimension keys (256) with an online softmax, so the tile size is part of the arithmetic.
+    - Staging key and value tiles in shared memory, shared by the 8 query heads of a KV head or by neighbouring tokens, would cut the L2 re-reads (each 2,048-token prefill re-reads its keys about 16 GB per layer from L2) without changing any query's arithmetic. But one 256-key × 256-dimension BF16 key tile is 128 KB, beyond the 48 KB of static shared memory, so it needs dynamic shared memory or a column-split key tile that keeps the same reduction trees.
+    - A tensor-core flash-attention kernel changes the numerics. It keeps the determinism specs only if every query's arithmetic depends only on its absolute key positions (tiles aligned to absolute positions), and if the decode path uses the same arithmetic. Otherwise `prefill_split_across_steps_gives_identical_logits` and the snapshot-resume tests would see a 1-token prefill chunk computed differently from the same token inside a longer chunk.
+  - **Delta rule:** `gated_delta_rule_heads` applies the recurrence token by token. The chunked WY / UT-transform form (as FLA computes it) reassociates the state update, so its rounding depends on chunk boundaries. To keep split prefills and snapshot resumes bit-identical, chunks must be aligned to absolute positions; snapshots and prefill splits must fall on chunk boundaries, or a partial chunk must use the same arithmetic as the full one; and decode must reproduce the same per-token result. This is a numerics change to analyse and bound (section 3), and it may need a user decision on whether decode and prefill may differ.
+  - **Experts in prefill:** about 64 tokens per expert at a 2,048-token prefill, cut into 8-row expert tiles (one MMA fragment), so each expert's weights are re-read 8 times per projection. Taller expert tiles (R fragments, the grouping kernel cutting tiles at 8R rows, `quantize_nvfp4_grouped_rows` following) would cut that. Decode, with about 2 tokens per expert, skips empty fragments.
 - The next levers, by size:
   - The LM head still reaches only 36–45% of bandwidth at 64 rows. Each block re-reads every input row through L2, about 2 GB per step on the 0.8B and 4 GB on the 35B against 0.5 / 1 GB of weights, so it needs more output columns per block.
   - Prefill on tensor cores (plan D.6).
@@ -138,7 +144,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 | 4 | Holds. This session's duplicates were fixed: NVFP4 input global scales are decoded once per load and shared with their accumulator scales (`62c1cbe`); expert inputs are quantized once per token for every expert. |
 | 5 | Holds: a heuristics scan of every production line added since `44cf38d` found only deterministic algorithms and the layout's first-rejection pattern |
 | 6 | Holds: all seven served models (Qwen3.5-0.8B, Qwen3.6-35B-A3B, Qwen3.8-27B, Kev, Decision-2.0-Kai, Decision-2.0-EOS, Clef-Flash) have checkpoint and served trials, with load time excluded |
-| 7 | Holds: blind naming rounds 53–76 cover the names of this session (69–70 the expert tiles, 71–72 `mist_bench` and the load-time scale table, 73 the expert grouping, 74–75 the tall-tile crossover, 76 the token-chunked convolution) |
+| 7 | Holds: blind naming rounds 53–77 cover the names of this session (69–70 the expert tiles, 71–72 `mist_bench` and the load-time scale table, 73 the expert grouping, 74–75 the tall-tile crossover, 76 the token-chunked convolution, 77 the expert tile rows) |
 | 8 | Holds. The benchmark's HTTP connections and the fixture engine's server are no longer detached tasks: each connection is joined with its request, and the fixture engine is shut down and joined, with every result checked. No new device resources: all kernels and workspaces live in the startup reservation. |
 | 9 | Holds: only the `mist` and `mist_bench` binary tests spawn their own binaries; the SIGINT trial runs `setpriv` → `mist serve` (CUDA only); `nvcc` runs in the build script |
 | 10 | **Open:** macOS can only be tested on a Mac. Statically, the default configuration has no Linux-only code: the kernel build script and the SIGINT trial are gated to Linux and CUDA, and `mist_bench` uses portable tokio and hyper. |
@@ -288,6 +294,15 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
     - 80 generations of each model are byte-identical.
     - New tests: outputs across several chunks match the reference; a multi-chunk sequence split across launches is byte-identical; a history longer than a chunk is rejected.
     - Blind naming round 76: `MaxTokenChunksPerSequence` (it is a bound, and short sequences leave chunks empty) and `…HistoryLongerThanTokenChunk` ("past" read as "previous chunk").
+  - NVFP4 expert tiles hold up to 32 rows: 4 MMA row fragments (`NVFP4_EXPERT_TILE_ROW_FRAGMENTS`). The grouping kernel cuts tiles at `nvfp4_expert_tile_rows`. Until now tiles were one 8-row fragment, so a 2,048-token prefill (about 64 tokens per expert) re-read each expert's weights 8 times per projection.
+    - Empty fragments are skipped. The fragment count is now a runtime bound, which slows the one-fragment shape by 8% at c = 8, so the gain needs the taller tile.
+    - 35B, by fragments 1 / 2 / 4 (`logs/sweep-expert-tile-rows.log`):
+      - prefill p50 313 / 301 / 291 ms;
+      - c = 8 prefill run 8.39 / 7.93 / 7.62 s;
+      - standard output tok/s 226 / 940 / 1,790 / 2,384, then 226 / 1,036 / 1,943 / 2,564, then 223 / 1,022 / 1,921 / 2,558 at c = 1 / 8 / 32 / 64.
+    - Against the old kernel (227 / 1,021 / 1,927 / 2,515): prefill −6.4% (c = 8 run −9%), c = 1 decode −1.8%, c = 64 +1.7%. The skewed-assignment test now puts 40 rows on one expert, two tiles.
+    - Generations are byte-identical.
+    - Blind naming round 77: no renames.
 - 2026-11-28 22:55: the host powered off again under sustained 600 W GPU draw (telemetry). The PSU trips; a 540 W board power cap is persisted in `/etc/nixos/configuration.nix` (`systemd.services.nvidia-power-limit`, after `nvidia-persistenced`; backup `configuration.nix.bak-gpu-power-limit`). Validated by full-load benchmarks since: the draw holds at 540 W (brief 552 W transients), 74–76 °C. Measured cost: 0.8B c=64 7,687 at 600 W, 7,294 at 500 W, 6,986 at 450 W; c=1 unchanged.
 - 2026-11-28 ~22:15: the host powered off abruptly while mist `ac92979` was benchmarking Qwen3.6-35B-A3B. The journal ends with no OOM, MCE, thermal or GPU error, which points at power rather than memory. OOM guards were added to `/etc/nixos/configuration.nix` at the user's request (backup `configuration.nix.bak-oom-guards`): systemd-oomd on the root, system (Docker) and user slices at 60% memory pressure for 10 s and 25% swap used, earlyoom at 5% available RAM regardless of swap, `vm.swappiness = 10`. `/tmp` is cleaned at boot, so session tooling, worktrees and build directories now live in `~/workspace/intentee/bench/claude-session/`; benchmarks log GPU power, temperature and memory to `logs/gpu-telemetry.csv` there.
 - vLLM reference numbers (same image, client and host, 2026-11-28): Qwen3.6-35B-A3B `--max-model-len 32768`: 200.5 / 1,041 / 2,672 / 3,065 tok/s at c = 1 / 8 / 32 / 64; Qwen3.8-27B `--max-model-len 32768 --max-num-seqs 135`: 66.1 / 456.5 / 679.1 / 678.8. llama.cpp `b1b770d` builds as `~/workspace/intentee/bench/llama.cpp-b1b770d/build/bin/llama-server` (UI assets disabled); GGUFs with verified hashes in `~/workspace/intentee/bench/gguf/` (unsloth Qwen3.5-0.8B BF16, Qwen3.6-35B-A3B UD-Q4_K_M, Qwen3.8-27B UD-Q4_K_M).
