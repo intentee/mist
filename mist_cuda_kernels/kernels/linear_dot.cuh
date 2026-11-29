@@ -96,15 +96,6 @@ __device__ inline void fetch_lane_chunk(
 }
 
 template <typename Element>
-__device__ inline void decode_lane_chunk(
-    const ElementWeightRow<Element>& /*weight_row*/,
-    const LaneElements<Element>& lane_chunk,
-    LaneColumns& columns)
-{
-    widen_lane_elements(lane_chunk, columns);
-}
-
-template <typename Element>
 __device__ inline float weight_column(const ElementWeightRow<Element>& weight_row, const std::uint32_t input_column)
 {
     return widened(weight_row.elements[input_column]);
@@ -148,7 +139,7 @@ __device__ inline void accumulate_chunk_batch(
 
 #pragma unroll
     for (std::uint32_t unrolled = 0; unrolled < ChunkCount; ++unrolled) {
-        decode_lane_chunk(weight_row, weight_chunks[unrolled], weights[unrolled]);
+        widen_lane_elements(weight_chunks[unrolled], weights[unrolled]);
     }
 
 #pragma unroll

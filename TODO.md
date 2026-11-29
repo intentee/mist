@@ -143,7 +143,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 | Goal | Status |
 |---|---|
 | 1 | **Open:** performance (above) |
-| 2, 3, 11 | Hold: the gate is clean (Heisenberg, both coverage checks, clippy in both configurations, clang-tidy, every test and model trial) |
+| 2, 3, 11 | Hold: the gate is clean (Heisenberg, both coverage checks, clippy in both configurations, clang-tidy, every test and model trial). A project-wide rules audit (all 1,728 Rust and CUDA files) found no code comments other than the `# Errors` doc sections that clippy requires, no suppressions, TODO notes, regular expressions, `unsafe` outside the two FFI crates, panicking calls outside test modules, sleeps, mocks or tuple returns; its one finding, parameter-name comments in two kernel headers, was removed by restructuring (`25841ba`+). The remaining `unwrap_or` calls encode defined semantics: the E4M3 NaN code, and the OpenAI protocol's optional fields. |
 | 4 | Holds. This session's duplicates were fixed: NVFP4 input global scales are decoded once per load and shared with their accumulator scales (`62c1cbe`); expert inputs are quantized once per token for every expert. Later changes compute each launch quantity once on the host (convolution chunks per sequence, tile row counts) and pass it to the kernel. |
 | 5 | Holds: a heuristics scan of every production line added since `44cf38d` found only deterministic algorithms and the layout's first-rejection pattern; tile kinds are chosen from the declared row counts by measured crossovers |
 | 6 | Holds: all seven served models (Qwen3.5-0.8B, Qwen3.6-35B-A3B, Qwen3.8-27B, Kev, Decision-2.0-Kai, Decision-2.0-EOS, Clef-Flash) have checkpoint and served trials, with load time excluded |

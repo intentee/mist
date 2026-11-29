@@ -1,6 +1,8 @@
 #ifndef MIST_KV_CACHE_ELEMENT_CUH
 #define MIST_KV_CACHE_ELEMENT_CUH
 
+#include <type_traits>
+
 #include <cuda_bf16.h>
 #include <cuda_fp8.h>
 
@@ -19,44 +21,47 @@ struct StaticallyScaledFp8E4m3KvCache {
     float value_scale;
 };
 
-__device__ inline __nv_bfloat16 encoded_key(const UnscaledBf16KvCache /*cache*/, const __nv_bfloat16 key)
+template <typename KvCache>
+inline constexpr bool is_statically_scaled_kv_cache = std::is_same_v<KvCache, StaticallyScaledFp8E4m3KvCache>;
+
+template <typename KvCache>
+__device__ inline typename KvCache::Element encoded_key(const KvCache cache, const __nv_bfloat16 key)
 {
-    return key;
+    if constexpr (is_statically_scaled_kv_cache<KvCache>) {
+        return __nv_fp8_e4m3(__fdiv_rn(widened(key), cache.key_scale));
+    } else {
+        return key;
+    }
 }
 
-__device__ inline __nv_bfloat16 encoded_value(const UnscaledBf16KvCache /*cache*/, const __nv_bfloat16 value)
+template <typename KvCache>
+__device__ inline typename KvCache::Element encoded_value(const KvCache cache, const __nv_bfloat16 value)
 {
-    return value;
+    if constexpr (is_statically_scaled_kv_cache<KvCache>) {
+        return __nv_fp8_e4m3(__fdiv_rn(widened(value), cache.value_scale));
+    } else {
+        return value;
+    }
 }
 
-__device__ inline __nv_fp8_e4m3 encoded_key(const StaticallyScaledFp8E4m3KvCache cache, const __nv_bfloat16 key)
+template <typename KvCache>
+__device__ inline float attention_score_scale(const KvCache cache, const double attention_scale)
 {
-    return __nv_fp8_e4m3(__fdiv_rn(widened(key), cache.key_scale));
+    if constexpr (is_statically_scaled_kv_cache<KvCache>) {
+        return __double2float_rn(__dmul_rn(attention_scale, static_cast<double>(cache.key_scale)));
+    } else {
+        return __double2float_rn(attention_scale);
+    }
 }
 
-__device__ inline __nv_fp8_e4m3 encoded_value(const StaticallyScaledFp8E4m3KvCache cache, const __nv_bfloat16 value)
+template <typename KvCache>
+__device__ inline float scaled_by_value_scale(const KvCache cache, const float value)
 {
-    return __nv_fp8_e4m3(__fdiv_rn(widened(value), cache.value_scale));
-}
-
-__device__ inline float attention_score_scale(const UnscaledBf16KvCache /*cache*/, const double attention_scale)
-{
-    return __double2float_rn(attention_scale);
-}
-
-__device__ inline float attention_score_scale(const StaticallyScaledFp8E4m3KvCache cache, const double attention_scale)
-{
-    return __double2float_rn(__dmul_rn(attention_scale, static_cast<double>(cache.key_scale)));
-}
-
-__device__ inline float scaled_by_value_scale(const UnscaledBf16KvCache /*cache*/, const float value)
-{
-    return value;
-}
-
-__device__ inline float scaled_by_value_scale(const StaticallyScaledFp8E4m3KvCache cache, const float value)
-{
-    return __fmul_rn(value, cache.value_scale);
+    if constexpr (is_statically_scaled_kv_cache<KvCache>) {
+        return __fmul_rn(value, cache.value_scale);
+    } else {
+        return value;
+    }
 }
 
 }
