@@ -7,8 +7,8 @@ use clap::Parser;
 use tokio::runtime::Builder;
 
 use crate::bench_api::BenchApi;
-use crate::bench_report::BenchReport;
 use crate::closed_loop::ClosedLoop;
+use crate::closed_loop_report::ClosedLoopReport;
 use crate::mist_bench_command_error::MistBenchCommandError;
 use crate::seeded_prompts::SeededPrompts;
 
@@ -18,18 +18,16 @@ pub struct BenchCommand {
     api: BenchApi,
     #[arg(long)]
     address: SocketAddr,
-    #[arg(long)]
-    model: String,
     #[arg(long, value_delimiter = ',', required = true)]
     concurrencies: Vec<NonZeroU32>,
     #[arg(long)]
-    rounds: NonZeroU32,
+    measured_requests_per_unit_of_concurrency: NonZeroU32,
     #[arg(long)]
     input_tokens: NonZeroU32,
     #[arg(long)]
     output_tokens: NonZeroU32,
     #[arg(long)]
-    token_id_limit: NonZeroU32,
+    token_id_exclusive_upper_bound: NonZeroU32,
     #[arg(long)]
     seed: u64,
 }
@@ -42,33 +40,33 @@ impl BenchCommand {
         Builder::new_multi_thread()
             .enable_io()
             .build()
-            .map_err(MistBenchCommandError::RuntimeNotBuilt)
-            .and_then(|runtime| runtime.block_on(self.write_reports(&mut io::stdout())))
+            .map_err(MistBenchCommandError::AsyncRuntimeNotBuilt)
+            .and_then(|runtime| runtime.block_on(self.run_writing_reports_to(&mut io::stdout())))
     }
 
     /// # Errors
     ///
     /// Returns the [`MistBenchCommandError`] of a closed loop that fails or of a report that cannot be written.
-    pub async fn write_reports(
+    pub async fn run_writing_reports_to(
         &self,
         output: &mut (dyn Write + Send),
     ) -> Result<(), MistBenchCommandError> {
         for &concurrency in &self.concurrencies {
             let closed_loop = ClosedLoop {
-                api: self.api,
+                api: self.api.clone(),
                 address: self.address,
-                model: self.model.clone(),
                 prompts: SeededPrompts {
                     seed: self.seed,
-                    token_id_limit: self.token_id_limit,
-                    input_token_count: self.input_tokens,
+                    token_id_exclusive_upper_bound: self.token_id_exclusive_upper_bound,
+                    prompt_token_count: self.input_tokens,
                 },
-                output_token_count: self.output_tokens,
+                requested_output_token_count: self.output_tokens,
                 concurrency,
-                request_count: concurrency.saturating_mul(self.rounds),
+                measured_request_count: concurrency
+                    .saturating_mul(self.measured_requests_per_unit_of_concurrency),
             };
             let timings = closed_loop.run().await?;
-            let report = BenchReport {
+            let report = ClosedLoopReport {
                 closed_loop,
                 timings,
             };

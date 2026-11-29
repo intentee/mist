@@ -1,1 +1,1 @@
-mod main_fails_when_the_server_address_is_unreachable;
+mod main_fails_when_nothing_listens_at_the_server_address;

@@ -5,20 +5,21 @@ use mist_split_mix64::split_mix64::SplitMix64;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SeededPrompts {
     pub seed: u64,
-    pub token_id_limit: NonZeroU32,
-    pub input_token_count: NonZeroU32,
+    pub token_id_exclusive_upper_bound: NonZeroU32,
+    pub prompt_token_count: NonZeroU32,
 }
 
 impl SeededPrompts {
     #[must_use]
-    pub(crate) fn prompt_token_ids(self, prompt_index: u64) -> Vec<u32> {
-        let mut generator = SplitMix64::new(self.seed.wrapping_add(prompt_index));
+    pub(crate) fn prompt_token_ids(self, prompt_index: u32) -> Vec<u32> {
+        let mut generator = SplitMix64::new(self.seed.wrapping_add(u64::from(prompt_index)));
 
-        (0..self.input_token_count.get())
+        (0..self.prompt_token_count.get())
             .map(|_| {
                 let [first, second, third, fourth, ..] = generator.next_u64().to_le_bytes();
 
-                u32::from_le_bytes([first, second, third, fourth]) % self.token_id_limit
+                u32::from_le_bytes([first, second, third, fourth])
+                    % self.token_id_exclusive_upper_bound
             })
             .collect()
     }
@@ -33,8 +34,8 @@ mod tests {
     fn prompts() -> SeededPrompts {
         SeededPrompts {
             seed: 3,
-            token_id_limit: NonZeroU32::new(1_000).unwrap(),
-            input_token_count: NonZeroU32::new(64).unwrap(),
+            token_id_exclusive_upper_bound: NonZeroU32::new(1_000).unwrap(),
+            prompt_token_count: NonZeroU32::new(64).unwrap(),
         }
     }
 

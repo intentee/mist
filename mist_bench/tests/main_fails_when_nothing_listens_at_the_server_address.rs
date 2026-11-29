@@ -3,7 +3,7 @@ use std::net::TcpListener;
 use std::process::Command;
 
 #[test]
-fn main_fails_when_the_server_address_is_unreachable() {
+fn main_fails_when_nothing_listens_at_the_server_address() {
     let closed_address = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .unwrap()
         .local_addr()
@@ -12,21 +12,21 @@ fn main_fails_when_the_server_address_is_unreachable() {
         .args([
             "--address",
             &closed_address.to_string(),
-            "--model",
-            "unreachable-model",
             "--concurrencies",
             "1",
-            "--rounds",
+            "--measured-requests-per-unit-of-concurrency",
             "1",
             "--input-tokens",
             "4",
             "--output-tokens",
             "2",
-            "--token-id-limit",
+            "--token-id-exclusive-upper-bound",
             "100",
             "--seed",
             "1",
-            "open-ai-completions",
+            "openai-completions",
+            "--model",
+            "unserved-model",
         ])
         .output()
         .unwrap();

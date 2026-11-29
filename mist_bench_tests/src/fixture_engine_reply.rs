@@ -1,3 +1,4 @@
+use std::future::IntoFuture;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
@@ -8,9 +9,11 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::post;
+use futures_util::FutureExt;
 use serde_json::Value;
 use serde_json::json;
 use tokio::net::TcpListener;
+use tokio::sync::oneshot;
 
 use crate::fixture_engine::FixtureEngine;
 use crate::mist_bench_tests_error::MistBenchTestsError;
@@ -21,13 +24,15 @@ pub enum FixtureEngineReply {
     OneTokenFewer,
     ServerError,
     ServerErrorAfterTheFirstRequest,
+    TextInsteadOfJson,
+    EmptyJsonObject,
 }
 
 impl FixtureEngineReply {
     /// # Errors
     ///
     /// Returns the [`MistBenchTestsError`] of a local listener that cannot be bound or whose address cannot be read.
-    pub async fn serve(self) -> Result<FixtureEngine, MistBenchTestsError> {
+    pub async fn spawn_engine(self) -> Result<FixtureEngine, MistBenchTestsError> {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .map_err(MistBenchTestsError::ListenerNotBound)?;
@@ -60,11 +65,18 @@ impl FixtureEngineReply {
                 }),
             );
 
-        tokio::spawn(async move { axum::serve(listener, router).await });
+        let (shutdown, shutdown_received) = oneshot::channel();
+        let serving = tokio::spawn(
+            axum::serve(listener, router)
+                .with_graceful_shutdown(shutdown_received.map(Result::unwrap_or_default))
+                .into_future(),
+        );
 
         Ok(FixtureEngine {
             address,
             served_request_count,
+            shutdown,
+            serving,
         })
     }
 
@@ -85,6 +97,10 @@ impl FixtureEngineReply {
             (Self::OneTokenFewer, Some(count)) => {
                 (StatusCode::OK, Json(body_of_count(count.saturating_sub(1)))).into_response()
             }
+            (Self::TextInsteadOfJson, Some(_)) => {
+                (StatusCode::OK, "the fixture engine answers with text").into_response()
+            }
+            (Self::EmptyJsonObject, Some(_)) => (StatusCode::OK, Json(json!({}))).into_response(),
             (Self::ServerError | Self::ServerErrorAfterTheFirstRequest, _) | (_, None) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({"error": "the fixture engine answers with an error"})),

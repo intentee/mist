@@ -11,7 +11,7 @@ use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
 use crate::safetensors_shard_contents::SafetensorsShardContents;
 use crate::synthetic_safetensors_shard_error::SyntheticSafetensorsShardError;
-use crate::synthetic_values::SyntheticValues;
+use crate::synthetic_value_source::SyntheticValueSource;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SyntheticSafetensorsShard {
@@ -63,10 +63,11 @@ impl SyntheticSafetensorsShard {
             .map_err(SyntheticSafetensorsShardError::ElementCountExceedsUsize)?;
         let bytes = match schema_entry.dtype.safetensors_dtype() {
             SafetensorsDtype::Bf16 | SafetensorsDtype::F32 | SafetensorsDtype::F8E4m3 => {
-                let values: Vec<f32> =
-                    iter::repeat_with(|| generator.next_uniform_f32_between_minus_one_and_one())
-                        .take(element_count)
-                        .collect();
+                let values: Vec<f32> = iter::repeat_with(|| {
+                    generator.next_uniform_f32_from_minus_one_inclusive_to_one_exclusive()
+                })
+                .take(element_count)
+                .collect();
 
                 schema_entry.dtype.encode_from_f32(&values)
             }

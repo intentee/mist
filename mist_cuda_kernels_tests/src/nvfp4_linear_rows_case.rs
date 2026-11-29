@@ -13,7 +13,7 @@ use mist_nvfp4_reference::nvfp4_rows::Nvfp4Rows;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use mist_split_mix64::split_mix64::SplitMix64;
-use mist_synthetic_safetensors_shard::synthetic_values::SyntheticValues;
+use mist_synthetic_safetensors_shard::synthetic_value_source::SyntheticValueSource;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::host_nvfp4_quantized_rows::HostNvfp4QuantizedRows;
@@ -50,7 +50,7 @@ impl Nvfp4LinearRowsCase {
         Ok(Self {
             token_rows: Nvfp4TokenRowsCase {
                 input_rows: (0..input_element_count)
-                    .map(|_| generator.next_uniform_f32_between_minus_one_and_one())
+                    .map(|_| generator.next_uniform_f32_from_minus_one_inclusive_to_one_exclusive())
                     .collect(),
                 row_count,
                 column_count: input_column_count,

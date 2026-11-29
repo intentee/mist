@@ -4,15 +4,15 @@ use mist_bench_tests::fixture_engine_reply::FixtureEngineReply;
 #[tokio::test]
 async fn failure_after_the_warm_up_fails_the_bench() {
     let engine = FixtureEngineReply::ServerErrorAfterTheFirstRequest
-        .serve()
+        .spawn_engine()
         .await
         .unwrap();
 
     assert!(matches!(
         engine
-            .bench_command("mist-generate", "2")
+            .bench_command(&["mist-generate"], "2")
             .unwrap()
-            .write_reports(&mut Vec::new())
+            .run_writing_reports_to(&mut Vec::new())
             .await,
         Err(MistBenchCommandError::ResponseStatusNotOk { status: 500, .. })
     ));

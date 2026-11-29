@@ -3,17 +3,20 @@ use mist_bench_tests::fixture_engine_reply::FixtureEngineReply;
 
 #[tokio::test]
 async fn response_with_another_token_count_fails_the_bench() {
-    let engine = FixtureEngineReply::OneTokenFewer.serve().await.unwrap();
+    let engine = FixtureEngineReply::OneTokenFewer
+        .spawn_engine()
+        .await
+        .unwrap();
 
     assert!(matches!(
         engine
-            .bench_command("mist-generate", "1")
+            .bench_command(&["mist-generate"], "1")
             .unwrap()
-            .write_reports(&mut Vec::new())
+            .run_writing_reports_to(&mut Vec::new())
             .await,
         Err(MistBenchCommandError::GeneratedTokenCountMismatch {
             generated_token_count: 3,
-            output_token_count: 4,
+            requested_output_token_count: 4,
         })
     ));
 }

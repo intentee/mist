@@ -6,7 +6,7 @@ use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_split_mix64::split_mix64::SplitMix64;
-use mist_synthetic_safetensors_shard::synthetic_values::SyntheticValues;
+use mist_synthetic_safetensors_shard::synthetic_value_source::SyntheticValueSource;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::expert_assignments_case::ExpertAssignmentsCase;
@@ -34,7 +34,7 @@ impl CombineExpertOutputsCase {
         let mut generator = SplitMix64::new(71);
         let mut values = |count: usize| -> Vec<f32> {
             (0..count)
-                .map(|_| generator.next_uniform_f32_between_minus_one_and_one())
+                .map(|_| generator.next_uniform_f32_from_minus_one_inclusive_to_one_exclusive())
                 .collect()
         };
 

@@ -11,6 +11,94 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 - **Sections 2–11:** goals, principles, workflow, results, research, the remaining gap, open decisions, the unfinished work, experiments not to repeat, and where the evidence for each goal is.
 - **Appendix A:** the complete original plan and working log, verbatim. It holds the architecture, milestones and fixed decisions, every measurement, design, decision and naming round since the project began.
 - **Weekend session (below, first):** the decisions and plan of the session that started 2026-11-28 on the benchmark host, and its progress log. It supersedes sections 0, 8 and 9 where they differ.
+- **Handoff 2026-11-29 (first):** where the weekend session stopped. Read it before anything else; it supersedes sections 0, 5, 7 and 8 where they differ.
+
+---
+
+## Handoff 2026-11-29: start here
+
+**State**
+- `main` on origin holds milestones A–D and F of the weekend plan and this file, gated (`tools/gate.sh`, gates 115–116) and pushed. E (CUDA graphs) is open: its crossover measurement is below.
+- The host checkout is `~/workspace/intentee/mist` (the gate runs there, on `main`). Parallel work happens in the worktree `~/workspace/intentee/bench/claude-session/worktrees/tensor-cores` (branch `tensor-cores`), fast-forwarded into `main` only between gates.
+- Session tools are in `~/workspace/intentee/bench/claude-session/tools/`:
+  - `gate.sh N`: the full gate in the main checkout, logged to `logs/gateN.log`; pushes `main` only on exit 0 with three "No errors found".
+  - `bench_table.sh` (mist and vLLM rows) and `bench_table_llama.sh` (llama.cpp rows): drive each server with `mist_bench`.
+  - `profile_mist.sh`: CUPTI per-kernel totals of a mist run.
+  - `sweep_constant.sh`: sweeps one kernel constant over benchmark runs.
+  - `move_fn.sh` / `move_fn_after.sh`: move a function, for Heisenberg's method order.
+- Logs, including every benchmark report and profile cited below, are in `logs/` beside the tools.
+- The host has a 540 W GPU board power cap and OOM guards, both persisted in `/etc/nixos/configuration.nix` (weekend log, 2026-11-28 entries). ComfyUI is stopped while the session works and is restarted when it ends (`sudo systemctl start comfyui`).
+
+**Comparison table** (2026-11-29, `mist_bench` from `7348a8a`):
+- Workload: closed loop, 128 distinct seeded token-id prompt tokens and 128 output tokens per request (EOS ignored), 8 measured requests per unit of concurrency after one warm-up, seed 1, 540 W cap, one engine at a time on the RTX 5090.
+- Cells are output tok/s at c = 1 / 8 / 32 / 64; the slowest-1% per-request output rate at c = 64 is in parentheses.
+
+| Model | mist `3aef011` | vLLM 0.34.0 | llama.cpp `b1b770d` |
+|---|---|---|---|
+| Qwen3.5-0.8B | 593 / 3,957 / 7,385 / 9,090 (128) | 605 / 3,784 / 11,442 / 15,880 (221) | 482 / 1,082 / 1,265 / 1,765 (25) |
+| Qwen3.6-35B-A3B | 224 / 986 / 1,759 / 2,195 (30) | 200 / 1,030 / 2,624 / 3,254 (34) | 222 / 485 / 541 / 730 (9) |
+| Qwen3.8-27B | 58 / 333 / 458 / 482 (6.1) | 63 / 474 / 744 / 766 (10.4) | 73 / 60 / 36 / 219 (0.8) |
+
+- mist / vLLM: 0.8B 0.98 / 1.05 / 0.65 / 0.57; 35B 1.12 / 0.96 / 0.67 / 0.67; 27B 0.92 / 0.70 / 0.62 / 0.63.
+- Weights:
+  - mist and vLLM run the same checkpoints: Qwen3.5-0.8B BF16, `RedHatAI/Qwen3.6-35B-A3B-NVFP4@e94a930c` and `RedHatAI/Qwen3.8-27B-NVFP4@5dd2bd1f`.
+  - llama.cpp runs unsloth GGUFs with verified hashes: 0.8B BF16, and UD-Q4_K_M for the 35B and 27B. Those are different weights, so its numbers are not a like-for-like comparison.
+- Non-default flags:
+  - vLLM image `vllm/vllm-openai@sha256:20fdb089…`; `--max-model-len 32768` for the 35B and 27B (it refuses their declared contexts on this GPU); `--max-num-seqs 135` for the 27B (it requires it).
+  - llama.cpp `-ngl 99 -np 64 -c 32768`.
+  - mist has no flags.
+- llama.cpp's 27B rows at c = 8 and 32 are anomalous (slowest-1% rates 3.3 and 0.6 tok/s) and were not investigated.
+- Reports: `logs/table/{mist,vllm,llama}-<model>.jsonl`, with each server's log beside them. They predate the renaming of the report keys: `requests`, `input_tokens`, `output_tokens`, `duration_s`, `request_rate_p50_tok_s` and `request_rate_p01_tok_s` are now `measured_request_count`, `input_tokens_per_request`, `output_tokens_per_request`, `measured_duration_s`, `per_request_output_tokens_per_s_p50` and `per_request_output_tokens_per_s_p1`. The OpenAI subcommand is now `openai-completions --model <name>`, and `mist-generate` takes no model.
+
+**Goal 1 is still open: the performance spec fails.**
+- mist matches or beats vLLM at c = 1 on the 0.8B and the 35B, and at c = 8 on the 0.8B. It reaches 0.57–0.70 of vLLM from c = 32 up on all three models, and 0.70 at c = 8 on the 27B.
+- The concurrency at which the slowest 1% decode at half their single-request speed was not measured as a sweep.
+- No profile has been taken at c = 32 / 64 since the tensor-core work. That is the first step: `tools/profile_mist.sh` on each model.
+- Candidates, unmeasured:
+  - attention and DeltaNet prefill on tensor cores (plan D.6);
+  - the delta-rule state bandwidth;
+  - overlapping the host's scheduling of step n + 1 with the GPU running step n (vLLM schedules asynchronously);
+  - the 27B's FP8 short tiles (35% of its c = 1 kernel time) and NVFP4 short tiles (32%).
+
+**E, CUDA graphs: open.** The measured crossover says graphs pay at low concurrency on the small model.
+- c = 1 CUPTI per-kernel profiles of `3aef011`:
+  - 0.8B: kernels cover 3,586 ms of a 3,925 ms span (91.4%);
+  - 27B: 38,337 of 38,578 ms (99.4%).
+- Idle-gap histogram, 0.8B at c = 1, 17 requests of 128 + 128 tokens (`logs/idle-c1-qwen3.5-0.8b.txt`, CUPTI `inject_idle.cpp`), counted over kernels and copies:
+
+  | Gap | Count | Total |
+  |---|---|---|
+  | < 2 µs | 663,870 | 37 ms |
+  | 2–5 µs | 13,409 | 57 ms |
+  | 5–20 µs | 12,386 | 132 ms |
+  | 20–100 µs | 174 | 6 ms |
+  | 0.1–1 ms | 130 | 54 ms |
+  | > 1 ms | 51 | 548 ms (load and waiting for the client) |
+
+- The 2–20 µs gaps are about 12 per step over about 2,200 steps and total 188 ms, 5% of the 3.64 s run. They are inside steps: a step launches about 330 kernels averaging about 5 µs, and stretches of 1–2 µs kernels (`l2_normalize_heads`, `sigmoid_gate_elements`, `gated_rms_norm_rows`) run faster than the host can launch them. A graph launch removes exactly this. Gaps between requests are only 54 ms.
+- I first wrote that the idle time sat between steps, without this measurement; the histogram refutes that.
+- Next steps for E, as the plan describes:
+  1. Measure the same histogram at c = 2 / 4 / 8 / 16 on the 0.8B and the 35B to find N_graph.
+  2. Build the graph pool for decode counts up to N_graph: driver bindings, launch builder, per-node memory in the RTX 5090 profile, startup verification, close order.
+- Profiles: `logs/prof-c1-qwen3.5-0.8b.txt` and `logs/prof-c1-qwen3.8-27b.txt`.
+
+**Goals, at this handoff**
+
+| Goal | Status |
+|---|---|
+| 1 | **Open:** performance, and milestone E (both above) |
+| 2, 3, 11 | Hold: the gate is clean (Heisenberg, both coverage checks, clippy in both configurations, clang-tidy, every test and model trial) |
+| 4 | Holds. This session's duplicates were fixed: NVFP4 input global scales are decoded once per load and shared with their accumulator scales (`62c1cbe`); expert inputs are quantized once per token for every expert. |
+| 5 | Holds: a heuristics scan of every production line added since `44cf38d` found only deterministic algorithms and the layout's first-rejection pattern |
+| 6 | Holds: all seven served models (Qwen3.5-0.8B, Qwen3.6-35B-A3B, Qwen3.8-27B, Kev, Decision-2.0-Kai, Decision-2.0-EOS, Clef-Flash) have checkpoint and served trials, with load time excluded |
+| 7 | Holds: blind naming rounds 53–72 cover the names of this session (69–70 the expert tiles, 71–72 `mist_bench` and the load-time scale table) |
+| 8 | Holds. The benchmark's HTTP connections and the fixture engine's server are no longer detached tasks: each connection is joined with its request, and the fixture engine is shut down and joined, with every result checked. No new device resources: all kernels and workspaces live in the startup reservation. |
+| 9 | Holds: only the `mist` and `mist_bench` binary tests spawn their own binaries; the SIGINT trial runs `setpriv` → `mist serve` (CUDA only); `nvcc` runs in the build script |
+| 10 | **Open:** macOS can only be tested on a Mac. Statically, the default configuration has no Linux-only code: the kernel build script and the SIGINT trial are gated to Linux and CUDA, and `mist_bench` uses portable tokio and hyper. |
+
+**Decisions for the user**
+1. "make sure that mist will never cause hardware issues" is met at the host level today: the persisted 540 W cap, the OOM guards, and mist's startup reservation of all device memory. Should mist also read the board power limit through NVML and refuse to start above a limit declared in the RTX 5090 profile? That would be a new spec statement under stability.
+2. The performance levers above are engineering work with no user decision needed, except asynchronous scheduling: it changes the scheduler's structure, though not its spec.
 
 ---
 
@@ -85,7 +173,28 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   - Output tok/s at c = 1 / 8 / 32 / 64, Qwen3.6-35B-A3B, W4A16 experts → W4A4 experts: 217 / 970 / 1,635 / 1,917 → 218 / 952 / 1,550 / 1,843 (2-5% slower at c ≥ 8). Likely cause, to profile next: the expert MMA tile is the 16-column short tile with eight chain segments, so the down projection (K = 512, 8 k groups) gives each warp one MMA plus a cross-warp reduction, and gate/up (K = 2,048) four. Levers: more output columns per block for expert tiles, and a segment count that depends on K alone (results stay batch-invariant).
   - Expert tiles made column-parallel: each warp owns 16 output columns of one expert tile and runs every chain segment itself (the same segmented numerics, bit for bit), prefetching k groups into registers in batches of 4; 8 warps per block side by side, no shared staging. Profile before (c = 16): the down projection (K = 512, one k group per segment warp) took 444 ms and gate/up 371 ms of 2,278 ms kernel time. A first version without register prefetch was slower (202 / 798 / 1,379 / 1,761). Sweeps (c = 1 / 8 / 32 / 64): warps per block 2 / 4 / 8 / 16 gave c = 64 2,084 / 2,064 / 2,182 / 2,176; batch 2 / 4 / 8 at 8 warps gave 2,121 / 2,182 / 2,168. Result 224 / 992 / 1,770 / 2,182 tok/s, above the W4A16 experts at every concurrency (+3% / +2% / +8% / +14%).
   - Blind naming rounds 69-70: "grouped rows" for the expert-ordered rows (not "expert rows", read as weight rows), `Nvfp4QuantizedRows` (grouped rows are not token rows), `nvfp4_element_quantization_factor`, `thread_per_nvfp4_block_of_expert_tile`, `reserve_nvfp4_input_row_bytes` ("widen" read as type widening), `nvfp4_shared_input_global_scale`, `projections_by_shared_input`, `...NotWholeColumnTiles`, `KernelAndEmulatedOutputs`. Kept, with reasons: `*LinearRows` launch types, `routing`, `staging`, `tile` (one block's `ProjectionTile`), `_bytes` for data (counts are `_byte_count`).
-  - Next in D: profile and speed up the expert MMA tiles (levers above); FP8 W8A8 is done; attention and DeltaNet prefill on tensor cores only if profiles show them material. Then E (CUDA graphs), F (benchmarks table), G (close).
+  - Expert tiles done (above). Attention and DeltaNet prefill on tensor cores remain, to do only if the c = 32 / 64 profiles show them material.
+- F done (`7348a8a`): `mist_bench` replaces the Python client.
+  - Closed loop per concurrency level, seeded distinct token-id prompts, one unmeasured warm-up per loop.
+  - mist's `/v1/generate`, or OpenAI completions with `ignore_eos` (vLLM and llama-server).
+  - Every response must generate exactly the requested tokens.
+  - One JSON line per loop.
+  - Tested against an in-process fixture engine. Its `main` is tested by running the binary against an address where nothing listens.
+- G, closing sweeps:
+  - Goal 4 (`62c1cbe`): the weight-upload encoder decoded each NVFP4 input global scale and took its reciprocal once for the shared-input group check and again for every accumulator scale. It now keeps a per-load table from the input-global-scale tensor name to its scale. The layout emits the expert input global scales before the expert weights.
+  - Goal 8: the benchmark detached every HTTP connection and the fixture engine detached its server, both dropping their results. Each connection is now joined with its request (`HttpConnectionFailedAfterHandshake`). The fixture engine owns its serving task and is shut down and joined with every result checked (`shut_down_and_count_served_requests`).
+  - A server reply that is not JSON now fails as `ResponseBodyNotJson` with the body, and an error status keeps its status whatever its body. The errors carry the response bodies; each such path has a test.
+  - Blind naming rounds 71–72 (`mist_bench`, the scale table, `SyntheticValueSource`). Renames include:
+    - `measured_requests_per_unit_of_concurrency`: "rounds" read as lockstep waves.
+    - `token_id_exclusive_upper_bound`, `requested_output_token_count`, `measured_request_count` and `measured_duration`: whether the warm-up counts.
+    - `run_writing_reports_to`, `run_client`, `ClosedLoopReport`, `of_unsorted_latencies`, `check_response` (it returns nothing) and `ensure_generated_token_count_matches_requested`.
+    - `TcpConnectionNotEstablished`: "unreachable" names one errno, and the tested case is a refused connection.
+    - `MistResponseWithoutGeneratedTokensArray` and `OpenAiResponseWithoutCompletionTokensCount`: these cover a missing field and a field of the wrong type.
+    - The report keys `*_per_request`, `measured_*` and `per_request_output_tokens_per_s_{p50,p1}`: "request rate" read as requests per second, "p01" as the 0.1th percentile, and `_s` as seconds.
+    - The subcommand `openai-completions`, which now carries `--model` (the mist API takes none).
+    - `UnwritableOutput` and `spawn_engine`.
+    - `next_uniform_f32_from_minus_one_inclusive_to_one_exclusive`.
+    - `Nvfp4InputGlobalScaleNotEncodedBeforeItsAccumulatorScale`, which also covers a scale that is never emitted, and `input_global_scale_by_its_tensor_name`.
 - 2026-11-28 22:55: the host powered off again under sustained 600 W GPU draw (telemetry). The PSU trips; a 540 W board power cap is persisted in `/etc/nixos/configuration.nix` (`systemd.services.nvidia-power-limit`, after `nvidia-persistenced`; backup `configuration.nix.bak-gpu-power-limit`). Validated by full-load benchmarks since: the draw holds at 540 W (brief 552 W transients), 74–76 °C. Measured cost: 0.8B c=64 7,687 at 600 W, 7,294 at 500 W, 6,986 at 450 W; c=1 unchanged.
 - 2026-11-28 ~22:15: the host powered off abruptly while mist `ac92979` was benchmarking Qwen3.6-35B-A3B. The journal ends with no OOM, MCE, thermal or GPU error, which points at power rather than memory. OOM guards were added to `/etc/nixos/configuration.nix` at the user's request (backup `configuration.nix.bak-oom-guards`): systemd-oomd on the root, system (Docker) and user slices at 60% memory pressure for 10 s and 25% swap used, earlyoom at 5% available RAM regardless of swap, `vm.swappiness = 10`. `/tmp` is cleaned at boot, so session tooling, worktrees and build directories now live in `~/workspace/intentee/bench/claude-session/`; benchmarks log GPU power, temperature and memory to `logs/gpu-telemetry.csv` there.
 - vLLM reference numbers (same image, client and host, 2026-11-28): Qwen3.6-35B-A3B `--max-model-len 32768`: 200.5 / 1,041 / 2,672 / 3,065 tok/s at c = 1 / 8 / 32 / 64; Qwen3.8-27B `--max-model-len 32768 --max-num-seqs 135`: 66.1 / 456.5 / 679.1 / 678.8. llama.cpp `b1b770d` builds as `~/workspace/intentee/bench/llama.cpp-b1b770d/build/bin/llama-server` (UI assets disabled); GGUFs with verified hashes in `~/workspace/intentee/bench/gguf/` (unsloth Qwen3.5-0.8B BF16, Qwen3.6-35B-A3B UD-Q4_K_M, Qwen3.8-27B UD-Q4_K_M).
@@ -526,6 +635,22 @@ Extracted from the session transcript: slash-command arguments (`/discuss`, `/pl
 > yeah thats fine, rust cuda, config, docs data etc is fine
 
 > ok i am going afk, be back in a few days, please work autonomously on the project
+
+> i think PC turned off; please add oom guards to /etc/nixos to prevent such sitautions; ok i am out be back in several days; you can use sudo to update the system through /etc/nixos ; remember about GPU contention and VRAM
+
+> work autonomously i will be afk now
+
+> again, something made the entire PC crash, can you prevent that?
+
+> again, something made the entire PC crash, can you prevent that? or maybe it went to sleep idk, can you investigate and prevent that firsT?
+
+> good thing its shutting off; can you limit it to something safe that wont affect the performance too much?
+
+> make sure that mist will never cause hardware issues
+
+> and you likely can set the limit to 540W, and make sure that setting persists between reboots also
+
+After these, the only messages were the stop hook's goal check-ins, which repeat the eleven goals of section 2.
 
 ## 2. Standing goals, verbatim (the stop hook checks all eleven)
 

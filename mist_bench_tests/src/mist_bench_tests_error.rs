@@ -8,4 +8,10 @@ pub enum MistBenchTestsError {
     ListeningAddressNotRead(#[source] std::io::Error),
     #[error("the benchmark command arguments do not parse")]
     BenchCommandNotParsed(#[source] clap::Error),
+    #[error("the fixture engine stopped serving before it was told to shut down")]
+    FixtureEngineStoppedBeforeItsShutdown,
+    #[error("the task serving the fixture engine cannot be joined")]
+    FixtureEngineTaskNotJoined(#[source] tokio::task::JoinError),
+    #[error("the fixture engine failed while serving")]
+    FixtureEngineServingFailed(#[source] std::io::Error),
 }

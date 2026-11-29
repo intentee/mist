@@ -16,7 +16,7 @@ use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use mist_nvfp4_token_quantization::nvfp4_token_row::Nvfp4TokenRow;
 use mist_split_mix64::split_mix64::SplitMix64;
-use mist_synthetic_safetensors_shard::synthetic_values::SyntheticValues;
+use mist_synthetic_safetensors_shard::synthetic_value_source::SyntheticValueSource;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::expert_assignments_case::ExpertAssignmentsCase;
@@ -436,7 +436,7 @@ impl Nvfp4ExpertProjectionCase {
             );
 
         Ok((0..element_count)
-            .map(|_| generator.next_uniform_f32_between_minus_one_and_one())
+            .map(|_| generator.next_uniform_f32_from_minus_one_inclusive_to_one_exclusive())
             .collect())
     }
 }

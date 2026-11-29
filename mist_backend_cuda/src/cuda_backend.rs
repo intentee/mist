@@ -910,7 +910,7 @@ impl CudaBackend {
             .then_some(located_tensors)
             .ok_or(repeated_across_checkpoints)
             .and_then(|located_tensors| {
-                let mut input_global_scales = BTreeMap::new();
+                let mut input_global_scale_by_its_tensor_name = BTreeMap::new();
 
                 weight_uploads
                     .iter()
@@ -919,7 +919,7 @@ impl CudaBackend {
                             source,
                             region.byte_count,
                             &located_tensors,
-                            &mut input_global_scales,
+                            &mut input_global_scale_by_its_tensor_name,
                         )
                         .and_then(|bytes| {
                             let size_mismatch = CudaBackendError::WeightUploadSizeMismatch {
