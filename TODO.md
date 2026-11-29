@@ -58,7 +58,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   |---|---|---|
   | Qwen3.5-0.8B | 593 / 3,982 / 8,203 / 10,672 (153) | 0.98 / 1.05 / 0.72 / 0.67 |
   | Qwen3.6-35B-A3B | 227 / 1,021 / 1,927 / 2,515 (36) | 1.14 / 0.99 / 0.73 / 0.77 |
-  | Qwen3.8-27B | 59 / 382 / 742 / 744 | 0.94 / 0.81 / 1.00 / 0.97 |
+  | Qwen3.8-27B | 59 / 382 / 742 / 744 (9.7) | 0.94 / 0.81 / 1.00 / 0.97 |
 
 - The 27B flattens from c = 32 to 64 because of capacity. Its recurrent state takes 75 pages per sequence (about 144 MiB of F32 delta-rule state over its linear-attention layers), so its 2,948 pages hold about 38 concurrent 256-token requests. vLLM flattens there too (744 → 766).
 - The concurrency at which the slowest 1% decode at half their single-request speed was not measured as a sweep.
@@ -144,8 +144,8 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 |---|---|
 | 1 | **Open:** performance (above) |
 | 2, 3, 11 | Hold: the gate is clean (Heisenberg, both coverage checks, clippy in both configurations, clang-tidy, every test and model trial) |
-| 4 | Holds. This session's duplicates were fixed: NVFP4 input global scales are decoded once per load and shared with their accumulator scales (`62c1cbe`); expert inputs are quantized once per token for every expert. |
-| 5 | Holds: a heuristics scan of every production line added since `44cf38d` found only deterministic algorithms and the layout's first-rejection pattern |
+| 4 | Holds. This session's duplicates were fixed: NVFP4 input global scales are decoded once per load and shared with their accumulator scales (`62c1cbe`); expert inputs are quantized once per token for every expert. Later changes compute each launch quantity once on the host (convolution chunks per sequence, tile row counts) and pass it to the kernel. |
+| 5 | Holds: a heuristics scan of every production line added since `44cf38d` found only deterministic algorithms and the layout's first-rejection pattern; tile kinds are chosen from the declared row counts by measured crossovers |
 | 6 | Holds: all seven served models (Qwen3.5-0.8B, Qwen3.6-35B-A3B, Qwen3.8-27B, Kev, Decision-2.0-Kai, Decision-2.0-EOS, Clef-Flash) have checkpoint and served trials, with load time excluded |
 | 7 | Holds: blind naming rounds 53–78 cover the names of this session (69–70 the expert tiles, 71–72 `mist_bench` and the load-time scale table, 73 the expert grouping, 74–75 the tall-tile crossover, 76 the token-chunked convolution, 77 the expert tile rows, 78 the NVFP4 row-grid tiles) |
 | 8 | Holds. The benchmark's HTTP connections and the fixture engine's server are no longer detached tasks: each connection is joined with its request, and the fixture engine is shut down and joined, with every result checked. No new device resources: all kernels and workspaces live in the startup reservation. |
@@ -153,8 +153,17 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 | 10 | **Open:** macOS can only be tested on a Mac. Statically, the default configuration has no Linux-only code: the kernel build script and the SIGINT trial are gated to Linux and CUDA, and `mist_bench` uses portable tokio and hyper. |
 
 **Decisions for the user**
-1. "make sure that mist will never cause hardware issues" is met at the host level today: the persisted 540 W cap, the OOM guards, and mist's startup reservation of all device memory. Should mist also read the board power limit through NVML and refuse to start above a limit declared in the RTX 5090 profile? That would be a new spec statement under stability.
-2. The performance levers above are engineering work with no user decision needed, except asynchronous scheduling: it changes the scheduler's structure, though not its spec.
+1. **Hardware safety.** "make sure that mist will never cause hardware issues" is met at the host level today: the persisted 540 W cap, the OOM guards, and mist's startup reservation of all device memory. Should mist also read the board power limit through NVML and refuse to start above a limit declared in the RTX 5090 profile? That would be a new spec statement under stability.
+2. **Prefill numerics, the largest remaining gap (about 2.2× vLLM on all three models).** Tensor-core attention and the chunked delta rule both change rounding relative to today's per-token arithmetic. Options:
+   - **a.** Keep decode and prefill bit-identical. Then decode must use the same chunked or tensor-core arithmetic, and chunk boundaries must sit at absolute positions, with snapshots and prefill splits on those boundaries.
+   - **b.** Let prefill and decode differ. Each request stays deterministic and batch-invariant, since a token is prefilled or decoded by the request itself. But `prefill_split_across_steps_gives_identical_logits` and the snapshot tests would have to hold under the chunk-alignment rule of (a) for prefill splits.
+   - **c.** Keep today's arithmetic and accept the prefill gap.
+3. **Asynchronous scheduling** (preparing step n + 1 while step n runs) changes the scheduler's structure but not its spec; no decision is needed unless you object.
+
+**Next steps that need no decision, by expected size:**
+- Dynamic shared memory for the tile kernels: today's 48 KB static limit caps row-grid tiles at two buffers and NVFP4 short tiles at 128-byte chunks; the NVFP4 short tiles run at about 77% of bandwidth.
+- The 0.8B at c = 64: 64-row linear calls run on two 32-row tall blocks at about 55% of bandwidth (1.11 ms per step).
+- A bit-exact GQA-grouped attention with warp-parallel group reductions only for rounds of many sequences (section 10 has both prototypes); it pays only at c ≥ 8.
 
 ---
 
