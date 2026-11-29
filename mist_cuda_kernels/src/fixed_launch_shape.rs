@@ -17,6 +17,7 @@ use crate::constants::THREADS_PER_WARP;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::launch_shape::LaunchShape;
+use crate::mma_tall_tiles_call_rows::MmaTallTilesCallRows;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::projection_kernels::ProjectionKernels;
 use crate::row_tiling::RowTiling;
@@ -304,10 +305,20 @@ impl FixedLaunchShape {
                 short_tiles_kernel,
                 tall_tiles_kernel,
                 row_grid_tiles_kernel,
+                tall_tiles_call_rows,
             } => {
                 if row_count.get() <= PROJECTION_TILE.mma_short_tile_rows {
                     self.planned_launch(short_tiles_kernel, 1)
-                } else if row_count.get() <= PROJECTION_TILE.mma_tall_tiles_max_call_rows {
+                } else if row_count.get()
+                    <= match tall_tiles_call_rows {
+                        MmaTallTilesCallRows::UpToTallTileRows => {
+                            PROJECTION_TILE.mma_tall_tile_rows
+                        }
+                        MmaTallTilesCallRows::UpToMaxCallRows => {
+                            PROJECTION_TILE.mma_tall_tiles_max_call_rows
+                        }
+                    }
+                {
                     self.planned_launch(
                         tall_tiles_kernel,
                         row_count.get().div_ceil(PROJECTION_TILE.mma_tall_tile_rows),

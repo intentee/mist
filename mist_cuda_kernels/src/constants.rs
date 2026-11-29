@@ -6,6 +6,7 @@ use crate::gather_kernel::GatherKernel;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::layer_norm_kernel::LayerNormKernel;
 use crate::mixture_of_experts_limits::MixtureOfExpertsLimits;
+use crate::mma_tall_tiles_call_rows::MmaTallTilesCallRows;
 use crate::projection_kernel::ProjectionKernel;
 use crate::projection_kernels::ProjectionKernels;
 use crate::projection_tile::ProjectionTile;
@@ -60,6 +61,7 @@ pub(crate) const FP8_E4M3_LINEAR_ROWS_KERNEL: ProjectionKernel = ProjectionKerne
         short_tiles_kernel: CudaKernel::Fp8E4m3LinearMmaShortTiles,
         tall_tiles_kernel: CudaKernel::Fp8E4m3LinearMmaTallTiles,
         row_grid_tiles_kernel: CudaKernel::Fp8E4m3LinearMmaRowGridTiles,
+        tall_tiles_call_rows: MmaTallTilesCallRows::UpToMaxCallRows,
     },
     input_element_bytes: size_of::<u8>(),
     weight_element_bytes: size_of::<u8>(),
@@ -99,6 +101,7 @@ pub(crate) const LINEAR_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
         short_tiles_kernel: CudaKernel::LinearMmaShortTiles,
         tall_tiles_kernel: CudaKernel::LinearMmaTallTiles,
         row_grid_tiles_kernel: CudaKernel::LinearMmaRowGridTiles,
+        tall_tiles_call_rows: MmaTallTilesCallRows::UpToMaxCallRows,
     },
     input_element_bytes: size_of::<u16>(),
     weight_element_bytes: size_of::<u16>(),
@@ -112,12 +115,14 @@ pub(crate) const SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS: ProjectionKernels =
         short_tiles_kernel: CudaKernel::SplitOutputLinearMmaShortTiles,
         tall_tiles_kernel: CudaKernel::SplitOutputLinearMmaTallTiles,
         row_grid_tiles_kernel: CudaKernel::SplitOutputLinearMmaRowGridTiles,
+        tall_tiles_call_rows: MmaTallTilesCallRows::UpToTallTileRows,
     };
 pub(crate) const LOGIT_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
     kernels: ProjectionKernels::MmaTiles {
         short_tiles_kernel: CudaKernel::LogitMmaShortTiles,
         tall_tiles_kernel: CudaKernel::LogitMmaTallTiles,
         row_grid_tiles_kernel: CudaKernel::LogitMmaRowGridTiles,
+        tall_tiles_call_rows: MmaTallTilesCallRows::UpToTallTileRows,
     },
     input_element_bytes: size_of::<u16>(),
     weight_element_bytes: size_of::<u16>(),

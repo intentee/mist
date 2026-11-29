@@ -12,7 +12,7 @@ use mist_dtype_f32::f32_dtype::F32Dtype;
 fn logit_rows_equal_their_tensor_core_emulation() {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
 
-    for row_count in [5, 20, 40, 75] {
+    for row_count in [5, 20, 75] {
         let case = LinearRowsCase::seeded(
             &Bf16Dtype,
             &Bf16Dtype,

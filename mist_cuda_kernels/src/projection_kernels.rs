@@ -1,4 +1,5 @@
 use crate::cuda_kernel::CudaKernel;
+use crate::mma_tall_tiles_call_rows::MmaTallTilesCallRows;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProjectionKernels {
@@ -10,6 +11,7 @@ pub enum ProjectionKernels {
         short_tiles_kernel: CudaKernel,
         tall_tiles_kernel: CudaKernel,
         row_grid_tiles_kernel: CudaKernel,
+        tall_tiles_call_rows: MmaTallTilesCallRows,
     },
 }
 
