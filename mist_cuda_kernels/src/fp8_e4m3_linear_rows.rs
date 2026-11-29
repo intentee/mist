@@ -4,13 +4,16 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
+use crate::constants::FP8_E4M3_LINEAR_ROWS_KERNEL;
 use crate::count_expression::CountExpression;
-use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use crate::fp8_e4m3_weight::Fp8E4m3Weight;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::planned_kernel_launch::PlannedKernelLaunch;
+use crate::projection_kernel::ProjectionKernel;
+use crate::row_tiling::RowTiling;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Fp8E4m3LinearRows<TCount = NonZeroU32> {
@@ -46,6 +49,31 @@ impl<TCount: CountExpression> Fp8E4m3LinearRows<TCount> {
 }
 
 impl Fp8E4m3LinearRows {
+    pub(crate) fn fixed_launch_shape(&self) -> FixedLaunchShape {
+        FixedLaunchShape::of_projection(
+            FP8_E4M3_LINEAR_ROWS_KERNEL.kernels,
+            self.output_column_count,
+            RowTiling::of_projection_operands(
+                self.input_rows.code_rows,
+                self.weight.code_rows,
+                self.input_column_count,
+                self.output_column_count,
+                FP8_E4M3_LINEAR_ROWS_KERNEL,
+            ),
+        )
+    }
+
+    pub(crate) const fn planned_launch(
+        &self,
+        fixed_shape: FixedLaunchShape,
+    ) -> PlannedKernelLaunch {
+        fixed_shape.planned_projection_launch(
+            FP8_E4M3_LINEAR_ROWS_KERNEL.kernels,
+            self.row_count,
+            self.output_column_count,
+        )
+    }
+
     pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
         let &Self {
             input_rows:
@@ -63,17 +91,27 @@ impl Fp8E4m3LinearRows {
             output_column_count,
             output_rows,
         } = self;
+        let ProjectionKernel {
+            kernels,
+            input_element_bytes,
+            weight_element_bytes,
+            output_element_bytes,
+            input_rows_argument,
+            weight_argument,
+            output_rows_argument,
+        } = FP8_E4M3_LINEAR_ROWS_KERNEL;
 
         fixed_shape
-            .ensure_projection_grid(CudaKernel::Fp8E4m3LinearRows)
+            .ensure_projection_grid(kernels.kernel_with_most_output_column_blocks())
+            .and_then(|()| fixed_shape.ensure_projection_staging(kernels))
             .and_then(|()| {
                 [
                     BufferRequirement {
-                        argument: KernelBufferArgument::Fp8E4m3LinearRowsInputCodeRows,
+                        argument: input_rows_argument,
                         allocation: input_code_rows,
                         required_byte_count: checked_region_byte_count(
                             &[row_count.get(), input_column_count.get()],
-                            size_of::<u8>(),
+                            input_element_bytes,
                         ),
                     },
                     BufferRequirement {
@@ -85,11 +123,11 @@ impl Fp8E4m3LinearRows {
                         ),
                     },
                     BufferRequirement {
-                        argument: KernelBufferArgument::Fp8E4m3LinearRowsWeightCodeRows,
+                        argument: weight_argument,
                         allocation: weight_code_rows,
                         required_byte_count: checked_region_byte_count(
                             &[output_column_count.get(), input_column_count.get()],
-                            size_of::<u8>(),
+                            weight_element_bytes,
                         ),
                     },
                     BufferRequirement {
@@ -101,11 +139,11 @@ impl Fp8E4m3LinearRows {
                         ),
                     },
                     BufferRequirement {
-                        argument: KernelBufferArgument::Fp8E4m3LinearRowsOutputRows,
+                        argument: output_rows_argument,
                         allocation: output_rows,
                         required_byte_count: checked_region_byte_count(
                             &[row_count.get(), output_column_count.get()],
-                            size_of::<u16>(),
+                            output_element_bytes,
                         ),
                     },
                 ]

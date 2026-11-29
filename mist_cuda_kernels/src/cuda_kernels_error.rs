@@ -279,6 +279,23 @@ pub enum CudaKernelsError {
         output_column_block_count: u32,
         max_grid_block_count_y: u32,
     },
+    #[error(
+        "the operands of {kernel:?} are not 16-byte aligned rows, which its tensor-core tiles stage"
+    )]
+    MmaOperandsNotVectorAligned { kernel: CudaKernel },
+    #[error(
+        "{column_count} token row columns are not whole NVFP4 blocks of {block_element_count} elements"
+    )]
+    Nvfp4QuantizationColumnsNotWholeBlocks {
+        column_count: u32,
+        block_element_count: u32,
+    },
+    #[error(
+        "{row_count} token rows of {column_count} columns hold more NVFP4 blocks than u32 counts"
+    )]
+    Nvfp4QuantizationBlockCountExceedsU32 { row_count: u32, column_count: u32 },
+    #[error("the token rows NVFP4 quantization reads or writes are not 16-byte aligned")]
+    Nvfp4QuantizationRowsNotVectorAligned,
     #[error("the {kernel:?} function is not in its module: CUDA status {}", .status.code)]
     KernelFunctionNotFound {
         kernel: CudaKernel,

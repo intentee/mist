@@ -36,6 +36,7 @@ thiserror = { workspace = true }
 mist_cuda_build = { workspace = true }
 mist_dtype_f8_e4m3 = { workspace = true }
 mist_fp8_e4m3_token_quantization = { workspace = true }
+mist_nvfp4_token_quantization = { workspace = true }
 serde_json = { workspace = true }
 
 [[test]]

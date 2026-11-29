@@ -50,8 +50,8 @@ extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads)
     mist::store_projection_tile(
         tile,
         output_column_count.value,
-        [&](const std::uint64_t output_index, const std::uint32_t lane_output, const std::uint32_t) {
-            output_rows[output_index] = __float2bfloat16_rn(
+        [&](const std::uint64_t projection_output_offset, const std::uint32_t lane_output, const std::uint32_t) {
+            output_rows[projection_output_offset] = __float2bfloat16_rn(
                 __fmaf_rn(__double2float_rn(scale.value), lane_updates[lane_output], lane_bases[lane_output]));
         });
 }

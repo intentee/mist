@@ -5,6 +5,7 @@ use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_layout::Qwen3_5CheckpointLayout;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_weight_dtypes::Qwen3_5CheckpointWeightDtypes;
 use mist_model_architecture_qwen3_5::qwen3_5_kv_cache_format::Qwen3_5KvCacheFormat;
+use mist_model_architecture_qwen3_5::qwen3_5_linear_attention::Qwen3_5LinearAttention;
 use mist_model_architecture_qwen3_5::qwen3_5_mlp_projection_formats::Qwen3_5MlpProjectionFormats;
 use mist_model_architecture_qwen3_5::qwen3_5_projection_formats::Qwen3_5ProjectionFormats;
 use mist_model_architecture_qwen3_5::qwen3_5_runtime_cache_dtypes::Qwen3_5RuntimeCacheDtypes;
@@ -33,6 +34,10 @@ pub fn tiny_fp8_qwen3_5_architecture() -> Qwen3_5Architecture {
                 linear_attention_decay_and_beta: ProjectionFormat::Unquantized,
             },
             ..tiny_nvfp4.checkpoint_weight_dtypes
+        },
+        linear_attention: Qwen3_5LinearAttention {
+            value_head_dimension: 8,
+            ..tiny_nvfp4.linear_attention
         },
         runtime_cache_dtypes: Qwen3_5RuntimeCacheDtypes {
             kv_cache: Qwen3_5KvCacheFormat::Fp8E4m3WithStaticScales {

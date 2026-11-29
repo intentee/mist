@@ -1,10 +1,9 @@
-use crate::cuda_kernel::CudaKernel;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::projection_kernels::ProjectionKernels;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ProjectionKernel {
-    pub rows_kernel: CudaKernel,
-    pub row_tiles_kernel: CudaKernel,
+    pub kernels: ProjectionKernels,
     pub input_element_bytes: usize,
     pub weight_element_bytes: usize,
     pub output_element_bytes: usize,

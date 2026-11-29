@@ -12,6 +12,7 @@ use mist_cuda_build::macro_definition::MacroDefinition;
 use mist_cuda_build::nvcc_cubin_compilation::NvccCubinCompilation;
 use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
 use mist_fp8_e4m3_token_quantization::fp8_e4m3_token_row::Fp8E4m3TokenRow;
+use mist_nvfp4_token_quantization::reciprocal_of_largest_e2m1_magnitude::reciprocal_of_largest_e2m1_magnitude;
 
 use crate::kernel_build_script_error::KernelBuildScriptError;
 
@@ -20,6 +21,18 @@ const PROJECTION_TILE_WARPS: u32 = 4;
 const PROJECTION_TILE_COLUMNS_PER_WARP: u32 = 8;
 const PROJECTION_TILE_CHUNK_INPUT_COLUMNS: u32 = 128;
 const PROJECTION_TILE_VECTOR_LOAD_BYTES: u32 = 16;
+const MMA_OUTPUT_COLUMNS_PER_WARP: u32 = 16;
+const MMA_ACTIVATION_ROWS_PER_FRAGMENT: u32 = 8;
+const MMA_K_GROUP_ROW_BYTES: u32 = 32;
+const MMA_CHAIN_SEGMENT_COUNT: u32 = 8;
+const MMA_TALL_TILE_K_GROUPS_PER_REGISTER_BATCH: u32 = 4;
+const MMA_SHORT_TILE_CHUNK_INPUT_COLUMN_BYTES: u32 = 128;
+const MMA_TALL_TILE_ROW_FRAGMENTS: u32 = 8;
+const MMA_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP: u32 = 4;
+const MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS: u32 = 2;
+const MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS: u32 = 2;
+const MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES: u32 = 128;
+const MMA_ROW_GRID_TILE_CHUNK_BUFFERS: u32 = 3;
 const DELTA_RULE_COLUMN_PART_ROWS: u32 = 16;
 const SPLIT_OUTPUT_SEGMENT_COUNT: u32 = 4;
 const PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP: u32 = 4;
@@ -29,7 +42,7 @@ const MAX_THREADS_PER_BLOCK: u32 = 1_024;
 const MAX_EXPERT_COUNT: u32 = 1_024;
 const MAX_EXPERTS_PER_TOKEN: u32 = 32;
 
-const KERNEL_NAMES: [&str; 39] = [
+const KERNEL_NAMES: [&str; 45] = [
     "add_rms_norm_rows",
     "attend_heads_over_bf16_kv_cells",
     "attend_heads_over_fp8_e4m3_kv_cells",
@@ -40,7 +53,9 @@ const KERNEL_NAMES: [&str; 39] = [
     "f32_layer_norm_rows",
     "f32_weight_logit_row_tiles",
     "f32_weight_logit_rows",
-    "fp8_e4m3_linear_rows",
+    "fp8_e4m3_linear_mma_short_tiles",
+    "fp8_e4m3_linear_mma_row_grid_tiles",
+    "fp8_e4m3_linear_mma_tall_tiles",
     "gated_delta_rule_heads",
     "gated_rms_norm_rows",
     "gather_embedding_rows",
@@ -49,10 +64,12 @@ const KERNEL_NAMES: [&str; 39] = [
     "highest_vocabulary_logit_rows",
     "l2_normalize_heads",
     "layer_norm_rows",
-    "linear_row_tiles",
-    "linear_rows",
-    "logit_row_tiles",
-    "logit_rows",
+    "linear_mma_short_tiles",
+    "linear_mma_row_grid_tiles",
+    "linear_mma_tall_tiles",
+    "logit_mma_short_tiles",
+    "logit_mma_row_grid_tiles",
+    "logit_mma_tall_tiles",
     "low_rank_updated_linear_row_tiles",
     "low_rank_updated_linear_rows",
     "nvfp4_expert_linear_row_tiles",
@@ -60,11 +77,13 @@ const KERNEL_NAMES: [&str; 39] = [
     "nvfp4_linear_row_tiles",
     "nvfp4_linear_rows",
     "quantize_fp8_e4m3_token_rows",
+    "quantize_nvfp4_token_rows",
     "rms_norm_rows",
     "rotate_heads",
     "route_tokens",
-    "split_output_linear_row_tiles",
-    "split_output_linear_rows",
+    "split_output_linear_mma_short_tiles",
+    "split_output_linear_mma_row_grid_tiles",
+    "split_output_linear_mma_tall_tiles",
     "sigmoid_gate_elements",
     "swiglu_rows",
     "write_bf16_kv_cells",
@@ -95,7 +114,13 @@ impl KernelCubins {
                 cuda_toolkit,
                 cpp_standard: CudaCppStandard::Cpp17,
                 pre_include_header_path: PathBuf::from("kernels").join("pinned_toolchain.cuh"),
-                macro_definitions: Self::kernel_macro_definitions(),
+                system_include_directories: vec![
+                    PathBuf::from("..")
+                        .join("vendor")
+                        .join("cutlass")
+                        .join("include"),
+                ],
+                macro_definitions: Self::all_kernel_macro_definitions(),
             })
             .collect();
 
@@ -124,66 +149,71 @@ impl KernelCubins {
                 fs::write(self.out_dir.join("compile_commands.json"), compile_commands)
                     .map_err(KernelBuildScriptError::CompileCommandsNotWritten)
             })
-            .and_then(|()| {
-                fs::write(
-                    self.out_dir.join("kernels_cuda_toolkit_version.rs"),
-                    format!(
-                        "CudaVersion {{ major: {}, minor: {} }}",
-                        cuda_toolkit.major_version(),
-                        cuda_toolkit.minor_version()
-                    ),
-                )
-                .map_err(KernelBuildScriptError::KernelsCudaToolkitVersionNotWritten)
-            })
-            .and_then(|()| {
-                fs::write(
-                    self.out_dir.join("projection_tile.rs"),
-                    format!(
-                        "ProjectionTile {{ rows: {PROJECTION_TILE_ROWS}, warps: {PROJECTION_TILE_WARPS}, columns_per_warp: {PROJECTION_TILE_COLUMNS_PER_WARP}, chunk_input_columns: {PROJECTION_TILE_CHUNK_INPUT_COLUMNS}, vector_load_bytes: {PROJECTION_TILE_VECTOR_LOAD_BYTES} }}"
-                    ),
-                )
-                .map_err(KernelBuildScriptError::ProjectionTileNotWritten)
-            })
-            .and_then(|()| {
-                fs::write(
-                    self.out_dir.join("mixture_of_experts_limits.rs"),
-                    format!(
-                        "MixtureOfExpertsLimits {{ max_expert_count: {MAX_EXPERT_COUNT}, max_experts_per_token: {MAX_EXPERTS_PER_TOKEN} }}"
-                    ),
-                )
-                .map_err(KernelBuildScriptError::MixtureOfExpertsLimitsNotWritten)
-            })
-            .and_then(|()| {
-                fs::write(
-                    self.out_dir.join("max_threads_per_block.rs"),
-                    format!("{MAX_THREADS_PER_BLOCK}"),
-                )
-                .map_err(KernelBuildScriptError::MaxThreadsPerBlockNotWritten)
-            })
-            .and_then(|()| {
-                fs::write(
-                    self.out_dir.join("delta_rule_column_part_rows.rs"),
-                    format!("{DELTA_RULE_COLUMN_PART_ROWS}"),
-                )
-                .map_err(KernelBuildScriptError::DeltaRuleColumnPartRowsNotWritten)
-            })
-            .and_then(|()| {
-                fs::write(
-                    self.out_dir.join("projection_rows_kernel_rows_per_group.rs"),
-                    format!("{PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP}"),
-                )
-                .map_err(KernelBuildScriptError::ProjectionRowsKernelRowsPerGroupNotWritten)
-            })
-            .and_then(|()| {
-                fs::write(
-                    self.out_dir.join("split_output_segment_count.rs"),
-                    format!("{SPLIT_OUTPUT_SEGMENT_COUNT}"),
-                )
-                .map_err(KernelBuildScriptError::SplitOutputSegmentCountNotWritten)
-            })
+            .and_then(|()| self.write_generated_rust_constants(cuda_toolkit))
     }
 
-    fn kernel_macro_definitions() -> Vec<MacroDefinition> {
+    fn all_kernel_macro_definitions() -> Vec<MacroDefinition> {
+        [
+            Self::projection_macro_definitions(),
+            Self::mma_tile_macro_definitions(),
+        ]
+        .concat()
+    }
+
+    fn mma_tile_macro_definitions() -> Vec<MacroDefinition> {
+        vec![
+            MacroDefinition {
+                name: "MIST_MMA_OUTPUT_COLUMNS_PER_WARP".to_owned(),
+                value: i64::from(MMA_OUTPUT_COLUMNS_PER_WARP),
+            },
+            MacroDefinition {
+                name: "MIST_MMA_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP".to_owned(),
+                value: i64::from(MMA_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP),
+            },
+            MacroDefinition {
+                name: "MIST_MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS".to_owned(),
+                value: i64::from(MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS),
+            },
+            MacroDefinition {
+                name: "MIST_MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES".to_owned(),
+                value: i64::from(MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES),
+            },
+            MacroDefinition {
+                name: "MIST_MMA_ROW_GRID_TILE_CHUNK_BUFFERS".to_owned(),
+                value: i64::from(MMA_ROW_GRID_TILE_CHUNK_BUFFERS),
+            },
+            MacroDefinition {
+                name: "MIST_MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS".to_owned(),
+                value: i64::from(MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
+            },
+            MacroDefinition {
+                name: "MIST_MMA_ACTIVATION_ROWS_PER_FRAGMENT".to_owned(),
+                value: i64::from(MMA_ACTIVATION_ROWS_PER_FRAGMENT),
+            },
+            MacroDefinition {
+                name: "MIST_MMA_K_GROUP_ROW_BYTES".to_owned(),
+                value: i64::from(MMA_K_GROUP_ROW_BYTES),
+            },
+            MacroDefinition {
+                name: "MIST_MMA_CHAIN_SEGMENT_COUNT".to_owned(),
+                value: i64::from(MMA_CHAIN_SEGMENT_COUNT),
+            },
+            MacroDefinition {
+                name: "MIST_MMA_SHORT_TILE_CHUNK_INPUT_COLUMN_BYTES".to_owned(),
+                value: i64::from(MMA_SHORT_TILE_CHUNK_INPUT_COLUMN_BYTES),
+            },
+            MacroDefinition {
+                name: "MIST_MMA_TALL_TILE_ROW_FRAGMENTS".to_owned(),
+                value: i64::from(MMA_TALL_TILE_ROW_FRAGMENTS),
+            },
+            MacroDefinition {
+                name: "MIST_MMA_TALL_TILE_K_GROUPS_PER_REGISTER_BATCH".to_owned(),
+                value: i64::from(MMA_TALL_TILE_K_GROUPS_PER_REGISTER_BATCH),
+            },
+        ]
+    }
+
+    fn projection_macro_definitions() -> Vec<MacroDefinition> {
         vec![
             MacroDefinition {
                 name: "MIST_FP8_E4M3_MAX_FINITE_MAGNITUDE_F32_BITS".to_owned(),
@@ -192,6 +222,10 @@ impl KernelCubins {
             MacroDefinition {
                 name: "MIST_FP8_E4M3_MINIMUM_ALLOWED_TOKEN_SCALE_F32_BITS".to_owned(),
                 value: i64::from(Fp8E4m3TokenRow::minimum_allowed_scale().to_bits()),
+            },
+            MacroDefinition {
+                name: "MIST_NVFP4_RECIPROCAL_OF_LARGEST_E2M1_MAGNITUDE_F32_BITS".to_owned(),
+                value: i64::from(reciprocal_of_largest_e2m1_magnitude().to_bits()),
             },
             MacroDefinition {
                 name: "MIST_DELTA_RULE_COLUMN_PART_ROWS".to_owned(),
@@ -246,5 +280,81 @@ impl KernelCubins {
                 value: i64::from(PROJECTION_TILE_VECTOR_LOAD_BYTES),
             },
         ]
+    }
+
+    fn write_generated_rust_constants(
+        &self,
+        cuda_toolkit: CudaToolkit,
+    ) -> Result<(), KernelBuildScriptError> {
+        fs::write(
+                    self.out_dir.join("kernels_cuda_toolkit_version.rs"),
+                    format!(
+                        "CudaVersion {{ major: {}, minor: {} }}",
+                        cuda_toolkit.major_version(),
+                        cuda_toolkit.minor_version()
+                    ),
+                )
+                .map_err(KernelBuildScriptError::KernelsCudaToolkitVersionNotWritten)
+            .and_then(|()| {
+                fs::write(
+                    self.out_dir.join("projection_tile.rs"),
+                    format!(
+                        "ProjectionTile {{ rows: {PROJECTION_TILE_ROWS}, warps: {PROJECTION_TILE_WARPS}, columns_per_warp: {PROJECTION_TILE_COLUMNS_PER_WARP}, chunk_input_columns: {PROJECTION_TILE_CHUNK_INPUT_COLUMNS}, vector_load_bytes: {PROJECTION_TILE_VECTOR_LOAD_BYTES}, mma_output_columns_per_warp: {MMA_OUTPUT_COLUMNS_PER_WARP}, mma_k_group_row_bytes: {MMA_K_GROUP_ROW_BYTES}, mma_short_tile_rows: {}, mma_tall_tile_rows: {}, mma_row_grid_tile_rows: {}, mma_row_grid_tile_warps_along_output_columns: {MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS}, mma_row_grid_tile_warps_along_rows: {MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS} }}",
+                        MMA_ACTIVATION_ROWS_PER_FRAGMENT,
+                        MMA_ACTIVATION_ROWS_PER_FRAGMENT.saturating_mul(MMA_TALL_TILE_ROW_FRAGMENTS),
+                        MMA_ACTIVATION_ROWS_PER_FRAGMENT
+                            .saturating_mul(MMA_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP)
+                            .saturating_mul(MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS)
+                    ),
+                )
+                .map_err(KernelBuildScriptError::ProjectionTileNotWritten)
+            })
+            .and_then(|()| {
+                fs::write(
+                    self.out_dir.join("mixture_of_experts_limits.rs"),
+                    format!(
+                        "MixtureOfExpertsLimits {{ max_expert_count: {MAX_EXPERT_COUNT}, max_experts_per_token: {MAX_EXPERTS_PER_TOKEN} }}"
+                    ),
+                )
+                .map_err(KernelBuildScriptError::MixtureOfExpertsLimitsNotWritten)
+            })
+            .and_then(|()| {
+                fs::write(
+                    self.out_dir.join("max_threads_per_block.rs"),
+                    format!("{MAX_THREADS_PER_BLOCK}"),
+                )
+                .map_err(KernelBuildScriptError::MaxThreadsPerBlockNotWritten)
+            })
+            .and_then(|()| {
+                fs::write(
+                    self.out_dir.join("delta_rule_column_part_rows.rs"),
+                    format!("{DELTA_RULE_COLUMN_PART_ROWS}"),
+                )
+                .map_err(KernelBuildScriptError::DeltaRuleColumnPartRowsNotWritten)
+            })
+            .and_then(|()| {
+                fs::write(
+                    self.out_dir.join("projection_rows_kernel_rows_per_group.rs"),
+                    format!("{PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP}"),
+                )
+                .map_err(KernelBuildScriptError::ProjectionRowsKernelRowsPerGroupNotWritten)
+            })
+            .and_then(|()| {
+                fs::write(
+                    self.out_dir.join("split_output_segment_count.rs"),
+                    format!("{SPLIT_OUTPUT_SEGMENT_COUNT}"),
+                )
+                .map_err(KernelBuildScriptError::SplitOutputSegmentCountNotWritten)
+            })
+            .and_then(|()| {
+                fs::write(
+                    self.out_dir.join("mma_chain_segment_count.rs"),
+                    format!(
+                        "NonZeroU32::MIN.saturating_add({})",
+                        MMA_CHAIN_SEGMENT_COUNT.saturating_sub(1)
+                    ),
+                )
+                .map_err(KernelBuildScriptError::MmaChainSegmentCountNotWritten)
+            })
     }
 }

@@ -1,8 +1,12 @@
 use std::num::NonZeroU32;
+use std::num::NonZeroUsize;
 
+use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
+use mist_cuda_kernels::constants::MMA_CHAIN_SEGMENT_COUNT;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_dtype::dtype::Dtype;
+use mist_mma_reference::bf16_mma_dot_product::bf16_mma_dot_product;
 use mist_reference_transformer::dense_matrix::DenseMatrix;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
@@ -101,36 +105,27 @@ impl LinearRowsCase {
     /// # Errors
     ///
     /// Returns the [`CudaKernelsTestsError`] of an output size that overflows or does not fit `usize`, of device memory that cannot be allocated, written or read, or of a kernel that does not run.
+    pub fn kernel_output_bytes(
+        &self,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+        output_dtype: &dyn Dtype,
+        launch: impl FnOnce(LinearRows) -> Result<(), CudaKernelsError>,
+    ) -> Result<Vec<u8>, CudaKernelsTestsError> {
+        self.launched_output_rows(case_device_memory, output_dtype, launch)
+            .and_then(|output_rows| case_device_memory.downloaded_bytes(&output_rows))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of an output size that overflows or does not fit `usize`, of device memory that cannot be allocated, written or read, of a kernel that does not run, or of output bytes that are not whole values of the output dtype.
     pub fn kernel_output_rows(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
         output_dtype: &dyn Dtype,
         launch: impl FnOnce(LinearRows) -> Result<(), CudaKernelsError>,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
-        let input_rows =
-            case_device_memory.uploaded(&self.input_dtype.encode_from_f32(&self.input_rows))?;
-        let weight =
-            case_device_memory.uploaded(&self.weight_dtype.encode_from_f32(&self.weight))?;
-        let output_byte_count = u64::from(self.row_count.get())
-            .checked_mul(u64::from(self.output_column_count.get()))
-            .and_then(|output_count| output_dtype.checked_storage_bytes(output_count))
-            .ok_or(CudaKernelsTestsError::OutputByteCountOverflow)?;
-        let output_rows = case_device_memory.allocated(
-            usize::try_from(output_byte_count)
-                .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?,
-        )?;
-
-        launch(LinearRows {
-            input_rows: *input_rows,
-            weight: *weight,
-            row_count: self.row_count,
-            input_column_count: self.input_column_count,
-            output_column_count: self.output_column_count,
-            output_rows: *output_rows,
-        })
-        .map_err(CudaKernelsTestsError::KernelNotRun)?;
-
-        case_device_memory.downloaded(&output_rows, output_dtype)
+        self.launched_output_rows(case_device_memory, output_dtype, launch)
+            .and_then(|output_rows| case_device_memory.downloaded(&output_rows, output_dtype))
     }
 
     /// # Errors
@@ -154,6 +149,64 @@ impl LinearRowsCase {
                 &weight.iter().map(|value| value.abs()).collect::<Vec<f64>>(),
             )
         })
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of an input width that does not fit `usize` or of operands the tensor-core emulation rejects.
+    pub fn tensor_core_dot_products(&self) -> Result<Vec<f32>, CudaKernelsTestsError> {
+        let input_bytes = self.input_dtype.encode_from_f32(&self.input_rows);
+        let weight_bytes = self.weight_dtype.encode_from_f32(&self.weight);
+        let segment_count = NonZeroUsize::try_from(MMA_CHAIN_SEGMENT_COUNT)
+            .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
+
+        usize::try_from(self.input_column_count.get())
+            .map_err(CudaKernelsTestsError::DimensionExceedsUsize)
+            .and_then(|input_column_count| {
+                let row_byte_count = input_column_count.saturating_mul(size_of::<u16>());
+
+                input_bytes
+                    .chunks(row_byte_count)
+                    .flat_map(|input_row| {
+                        weight_bytes.chunks(row_byte_count).map(move |weight_row| {
+                            bf16_mma_dot_product(input_row, weight_row, segment_count)
+                                .map_err(CudaKernelsTestsError::TensorCoreEmulationRejected)
+                        })
+                    })
+                    .collect()
+            })
+    }
+
+    fn launched_output_rows(
+        &self,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+        output_dtype: &dyn Dtype,
+        launch: impl FnOnce(LinearRows) -> Result<(), CudaKernelsError>,
+    ) -> Result<CudaDeviceAllocation, CudaKernelsTestsError> {
+        let input_rows =
+            case_device_memory.uploaded(&self.input_dtype.encode_from_f32(&self.input_rows))?;
+        let weight =
+            case_device_memory.uploaded(&self.weight_dtype.encode_from_f32(&self.weight))?;
+        let output_byte_count = u64::from(self.row_count.get())
+            .checked_mul(u64::from(self.output_column_count.get()))
+            .and_then(|output_count| output_dtype.checked_storage_bytes(output_count))
+            .ok_or(CudaKernelsTestsError::OutputByteCountOverflow)?;
+        let output_rows = case_device_memory.allocated(
+            usize::try_from(output_byte_count)
+                .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?,
+        )?;
+
+        launch(LinearRows {
+            input_rows: *input_rows,
+            weight: *weight,
+            row_count: self.row_count,
+            input_column_count: self.input_column_count,
+            output_column_count: self.output_column_count,
+            output_rows: *output_rows,
+        })
+        .map_err(CudaKernelsTestsError::KernelNotRun)?;
+
+        Ok(output_rows)
     }
 
     fn output_rows_of(

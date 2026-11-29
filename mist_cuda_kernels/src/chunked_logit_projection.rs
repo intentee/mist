@@ -39,10 +39,7 @@ impl ChunkedLogitProjection {
             LogitProjectionWeightDtype::Bf16 => LOGIT_ROWS_KERNEL,
             LogitProjectionWeightDtype::F32 => F32_WEIGHT_LOGIT_ROWS_KERNEL,
         };
-        let fixed_shape = FixedLaunchShape::projection(
-            projection.output_column_count,
-            projection.row_tiling(projection_kernel),
-        );
+        let fixed_shape = projection.fixed_launch_shape(projection_kernel);
 
         let highest_logit_rows = HighestVocabularyLogitRows {
             logit_rows: projection.output_rows,
@@ -183,9 +180,9 @@ impl ChunkedLogitProjection {
                 };
 
                 let planned = self.fixed_shape.planned_projection_launch(
+                    self.projection_kernel.kernels,
                     row_count,
-                    self.projection_kernel.rows_kernel,
-                    self.projection_kernel.row_tiles_kernel,
+                    self.projection.output_column_count,
                 );
 
                 kernels

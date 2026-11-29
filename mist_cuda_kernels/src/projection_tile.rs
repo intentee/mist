@@ -11,6 +11,13 @@ pub struct ProjectionTile {
     pub columns_per_warp: c_uint,
     pub chunk_input_columns: c_uint,
     pub vector_load_bytes: u16,
+    pub mma_output_columns_per_warp: c_uint,
+    pub mma_k_group_row_bytes: c_uint,
+    pub mma_short_tile_rows: c_uint,
+    pub mma_tall_tile_rows: c_uint,
+    pub mma_row_grid_tile_rows: c_uint,
+    pub mma_row_grid_tile_warps_along_output_columns: c_uint,
+    pub mma_row_grid_tile_warps_along_rows: c_uint,
 }
 
 impl ProjectionTile {

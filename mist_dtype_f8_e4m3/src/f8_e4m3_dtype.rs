@@ -32,7 +32,8 @@ impl F8E4m3Dtype {
         }
     }
 
-    fn decoded(byte: u8) -> f32 {
+    #[must_use]
+    pub fn value_of_code(byte: u8) -> f32 {
         let magnitude_bits = byte & NAN_MAGNITUDE_CODE;
         let magnitude = if magnitude_bits == NAN_MAGNITUDE_CODE {
             f32::NAN
@@ -97,7 +98,7 @@ impl Dtype for F8E4m3Dtype {
     }
 
     fn decode_to_f32(&self, bytes: &[u8]) -> Option<Vec<f32>> {
-        decode_fixed_width_elements(bytes, |[byte]: [u8; 1]| Self::decoded(byte))
+        decode_fixed_width_elements(bytes, |[byte]: [u8; 1]| Self::value_of_code(byte))
     }
 
     fn encode_from_f32(&self, values: &[f32]) -> Vec<u8> {
@@ -109,7 +110,7 @@ impl Dtype for F8E4m3Dtype {
             bytes
                 .into_iter()
                 .flat_map(|byte| {
-                    let [_, _, low, high] = Self::decoded(byte).to_bits().to_le_bytes();
+                    let [_, _, low, high] = Self::value_of_code(byte).to_bits().to_le_bytes();
 
                     [low, high]
                 })
@@ -121,7 +122,7 @@ impl Dtype for F8E4m3Dtype {
         Some(
             bytes
                 .into_iter()
-                .flat_map(|byte| Self::decoded(byte).to_le_bytes())
+                .flat_map(|byte| Self::value_of_code(byte).to_le_bytes())
                 .collect(),
         )
     }

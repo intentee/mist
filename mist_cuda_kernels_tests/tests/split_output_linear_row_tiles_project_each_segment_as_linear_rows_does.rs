@@ -7,28 +7,31 @@ use mist_cuda_kernels_tests::split_output_linear_rows_case::SplitOutputLinearRow
 
 #[test]
 fn split_output_linear_row_tiles_project_each_segment_as_linear_rows_does() {
-    let case = SplitOutputLinearRowsCase::seeded(
-        NonZeroU32::new(40).unwrap(),
-        [336, 176, 16, 16]
-            .map(|width| NonZeroU32::new(width).unwrap())
-            .to_vec(),
-    )
-    .unwrap();
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let case_device_memory = KernelCaseDeviceMemory {
         device: kernels.device(),
     };
 
-    assert_eq!(
-        case.split_output_rows(case_device_memory, &kernels)
-            .unwrap()
-            .iter()
-            .map(|segment| segment.iter().map(|value| value.to_bits()).collect())
-            .collect::<Vec<Vec<u64>>>(),
-        case.each_segment_alone_output_rows(case_device_memory, &kernels)
-            .unwrap()
-            .iter()
-            .map(|segment| segment.iter().map(|value| value.to_bits()).collect())
-            .collect::<Vec<Vec<u64>>>()
-    );
+    for row_count in [20, 70] {
+        let case = SplitOutputLinearRowsCase::seeded(
+            NonZeroU32::new(row_count).unwrap(),
+            [336, 176, 16, 16]
+                .map(|width| NonZeroU32::new(width).unwrap())
+                .to_vec(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            case.split_output_rows(case_device_memory, &kernels)
+                .unwrap()
+                .iter()
+                .map(|segment| segment.iter().map(|value| value.to_bits()).collect())
+                .collect::<Vec<Vec<u64>>>(),
+            case.each_segment_alone_output_rows(case_device_memory, &kernels)
+                .unwrap()
+                .iter()
+                .map(|segment| segment.iter().map(|value| value.to_bits()).collect())
+                .collect::<Vec<Vec<u64>>>()
+        );
+    }
 }

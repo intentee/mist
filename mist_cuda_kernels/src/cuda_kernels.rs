@@ -44,12 +44,14 @@ use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
 use crate::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use crate::nvfp4_expert_weights::Nvfp4ExpertWeights;
 use crate::nvfp4_linear_rows::Nvfp4LinearRows;
+use crate::nvfp4_token_rows::Nvfp4TokenRows;
 use crate::nvfp4_weight::Nvfp4Weight;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::programmatic_stream_serialization_attribute::ProgrammaticStreamSerializationAttribute;
 use crate::projection_output_segment::ProjectionOutputSegment;
 use crate::projection_output_segments_parameter::ProjectionOutputSegmentsParameter;
 use crate::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
+use crate::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use crate::recurrent_state_fragments::RecurrentStateFragments;
 use crate::rms_norm_rows::RmsNormRows;
 use crate::rotate_heads::RotateHeads;
@@ -345,6 +347,18 @@ impl CudaKernels {
     ) -> Result<(), CudaKernelsError> {
         self.validated_launch(KernelLaunch::QuantizeFp8E4m3TokenRows(
             quantize_fp8_e4m3_token_rows,
+        ))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of columns that are not whole NVFP4 blocks, of rows that are not 16-byte aligned, of a buffer too small for its operands, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn quantize_nvfp4_token_rows(
+        &self,
+        quantize_nvfp4_token_rows: QuantizeNvfp4TokenRows,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(KernelLaunch::QuantizeNvfp4TokenRows(
+            quantize_nvfp4_token_rows,
         ))
     }
 
@@ -1119,6 +1133,9 @@ impl CudaKernels {
             KernelLaunch::QuantizeFp8E4m3TokenRows(arguments) => {
                 self.launch_quantize_fp8_e4m3_token_rows(arguments, planned)
             }
+            KernelLaunch::QuantizeNvfp4TokenRows(arguments) => {
+                self.launch_quantize_nvfp4_token_rows(arguments, planned)
+            }
             KernelLaunch::RmsNormRows(arguments) => self.launch_rms_norm_rows(arguments, planned),
             KernelLaunch::RotateHeads(arguments) => self.launch_rotate_heads(arguments, planned),
             KernelLaunch::SplitOutputLinearRows(arguments) => {
@@ -1383,6 +1400,41 @@ impl CudaKernels {
                 (&raw mut column_count_argument).cast(),
                 (&raw mut code_rows_pointer).cast(),
                 (&raw mut token_scales_pointer).cast(),
+            ],
+        )
+    }
+
+    pub(crate) fn launch_quantize_nvfp4_token_rows(
+        &self,
+        QuantizeNvfp4TokenRows {
+            input_rows,
+            row_count,
+            column_count,
+            input_scales,
+            quantized_rows:
+                Nvfp4TokenRows {
+                    packed_code_rows,
+                    block_scale_rows,
+                },
+        }: QuantizeNvfp4TokenRows,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let mut input_rows_pointer = input_rows.device_pointer;
+        let mut row_count_argument = row_count.get();
+        let mut column_count_argument = column_count.get();
+        let mut input_scales_pointer = input_scales.device_pointer;
+        let mut packed_code_rows_pointer = packed_code_rows.device_pointer;
+        let mut block_scale_rows_pointer = block_scale_rows.device_pointer;
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut input_rows_pointer).cast(),
+                (&raw mut row_count_argument).cast(),
+                (&raw mut column_count_argument).cast(),
+                (&raw mut input_scales_pointer).cast(),
+                (&raw mut packed_code_rows_pointer).cast(),
+                (&raw mut block_scale_rows_pointer).cast(),
             ],
         )
     }

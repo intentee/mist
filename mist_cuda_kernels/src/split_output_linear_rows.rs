@@ -5,9 +5,9 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::LINEAR_ROWS_KERNEL;
+use crate::constants::SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS;
 use crate::constants::SPLIT_OUTPUT_SEGMENT_COUNT;
 use crate::count_expression::CountExpression;
-use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
@@ -63,7 +63,8 @@ impl<TCount> SplitOutputLinearRows<TCount> {
     pub(crate) fn fixed_launch_shape(&self) -> FixedLaunchShape {
         let output_column_count = self.output_column_count();
 
-        FixedLaunchShape::projection(
+        FixedLaunchShape::of_projection(
+            SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS,
             output_column_count,
             RowTiling::of_projection_operands(
                 self.input_rows,
@@ -77,14 +78,11 @@ impl<TCount> SplitOutputLinearRows<TCount> {
 }
 
 impl SplitOutputLinearRows {
-    pub(crate) const fn planned_launch(
-        &self,
-        fixed_shape: FixedLaunchShape,
-    ) -> PlannedKernelLaunch {
+    pub(crate) fn planned_launch(&self, fixed_shape: FixedLaunchShape) -> PlannedKernelLaunch {
         fixed_shape.planned_projection_launch(
+            SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS,
             self.row_count,
-            CudaKernel::SplitOutputLinearRows,
-            CudaKernel::SplitOutputLinearRowTiles,
+            self.output_column_count(),
         )
     }
 
@@ -100,7 +98,12 @@ impl SplitOutputLinearRows {
         let output_column_count = self.output_column_count();
 
         fixed_shape
-            .ensure_projection_grid(CudaKernel::SplitOutputLinearRows)
+            .ensure_projection_grid(
+                SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS.kernel_with_most_output_column_blocks(),
+            )
+            .and_then(|()| {
+                fixed_shape.ensure_projection_staging(SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS)
+            })
             .and_then(|()| {
                 [
                     BufferRequirement {

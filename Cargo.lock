@@ -2083,6 +2083,7 @@ dependencies = [
  "mist_fp8_e4m3_token_quantization",
  "mist_highest_vocabulary_logit_row",
  "mist_nvfp4_row_bytes",
+ "mist_nvfp4_token_quantization",
  "serde_json",
  "thiserror",
 ]
@@ -2102,7 +2103,9 @@ dependencies = [
  "mist_dtype_f8_e4m3",
  "mist_fp8_e4m3_token_quantization",
  "mist_highest_vocabulary_logit_row",
+ "mist_mma_reference",
  "mist_nvfp4_reference",
+ "mist_nvfp4_token_quantization",
  "mist_reference_transformer",
  "mist_rotary_inverse_frequencies",
  "mist_synthetic_safetensors_shard",
@@ -3166,6 +3169,15 @@ dependencies = [
 [[package]]
 name = "mist_nvfp4_row_bytes"
 version = "0.1.0"
+
+[[package]]
+name = "mist_nvfp4_token_quantization"
+version = "0.1.0"
+dependencies = [
+ "mist_dtype_f8_e4m3",
+ "mist_nvfp4_row_bytes",
+ "thiserror",
+]
 
 [[package]]
 name = "mist_output_validator_json_schema"

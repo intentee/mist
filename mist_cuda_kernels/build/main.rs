@@ -11,6 +11,7 @@ use crate::kernel_cubins::KernelCubins;
 fn main() -> Result<(), KernelBuildScriptError> {
     println!("cargo::rerun-if-changed=build");
     println!("cargo::rerun-if-changed=kernels");
+    println!("cargo::rerun-if-changed=../vendor/cutlass/include");
 
     let kernel_compilations = iter::empty::<Result<(), KernelBuildScriptError>>();
     #[cfg(target_os = "linux")]

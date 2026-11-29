@@ -15,7 +15,7 @@ pub mod chunked_logit_projection;
 #[cfg(feature = "cuda")]
 pub mod combine_expert_outputs;
 #[cfg(feature = "cuda")]
-mod constants;
+pub mod constants;
 #[cfg(feature = "cuda")]
 pub mod convolution_states;
 #[cfg(feature = "cuda")]
@@ -105,6 +105,8 @@ pub mod nvfp4_expert_weights;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_linear_rows;
 #[cfg(feature = "cuda")]
+pub mod nvfp4_token_rows;
+#[cfg(feature = "cuda")]
 pub mod nvfp4_weight;
 #[cfg(feature = "cuda")]
 mod planned_kernel_launch;
@@ -113,6 +115,8 @@ mod programmatic_stream_serialization_attribute;
 #[cfg(feature = "cuda")]
 mod projection_kernel;
 #[cfg(feature = "cuda")]
+mod projection_kernels;
+#[cfg(feature = "cuda")]
 pub mod projection_output_segment;
 #[cfg(feature = "cuda")]
 pub(crate) mod projection_output_segments_parameter;
@@ -120,6 +124,8 @@ pub(crate) mod projection_output_segments_parameter;
 mod projection_tile;
 #[cfg(feature = "cuda")]
 pub mod quantize_fp8_e4m3_token_rows;
+#[cfg(feature = "cuda")]
+pub mod quantize_nvfp4_token_rows;
 #[cfg(feature = "cuda")]
 pub mod readout_gather_count_expression;
 #[cfg(feature = "cuda")]

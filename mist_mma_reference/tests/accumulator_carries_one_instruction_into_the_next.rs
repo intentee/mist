@@ -1,3 +1,5 @@
+use std::num::NonZeroUsize;
+
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_mma_reference::bf16_mma_dot_product::bf16_mma_dot_product;
@@ -9,7 +11,8 @@ fn accumulator_carries_one_instruction_into_the_next() {
     assert_eq!(
         bf16_mma_dot_product(
             &Bf16Dtype.encode_from_f32(&inputs),
-            &Bf16Dtype.encode_from_f32(&[1.0; 17])
+            &Bf16Dtype.encode_from_f32(&[1.0; 17]),
+            NonZeroUsize::MIN
         ),
         Ok(16.0)
     );

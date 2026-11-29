@@ -42,6 +42,8 @@ pub mod highest_vocabulary_logit_case;
 #[cfg(feature = "cuda")]
 pub mod host_fp8_e4m3_token_rows;
 #[cfg(feature = "cuda")]
+pub mod host_nvfp4_token_rows;
+#[cfg(feature = "cuda")]
 pub mod kernel_case_device_memory;
 #[cfg(feature = "cuda")]
 pub mod layer_norm_rows_case;
@@ -51,6 +53,8 @@ pub mod linear_rows_case;
 pub mod low_rank_update_case;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_linear_rows_case;
+#[cfg(feature = "cuda")]
+pub mod nvfp4_token_rows_case;
 #[cfg(feature = "cuda")]
 pub mod rms_norm_rows_case;
 #[cfg(feature = "cuda")]

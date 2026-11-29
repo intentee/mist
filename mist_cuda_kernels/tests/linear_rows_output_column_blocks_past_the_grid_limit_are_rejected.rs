@@ -18,12 +18,12 @@ fn linear_rows_output_column_blocks_past_the_grid_limit_are_rejected() {
             weight: *allocation,
             row_count: NonZeroU32::MIN,
             input_column_count: NonZeroU32::MIN,
-            output_column_count: NonZeroU32::new(65_535 * 8 + 1).unwrap(),
+            output_column_count: NonZeroU32::new(65_535 * 16 + 1).unwrap(),
             output_rows: *allocation,
         }),
         Err(
             CudaKernelsError::ProjectionOutputColumnBlocksPastGridLimit {
-                kernel: CudaKernel::LinearRows,
+                kernel: CudaKernel::LinearMmaShortTiles,
                 output_column_block_count: 65_536,
                 max_grid_block_count_y: 65_535
             }

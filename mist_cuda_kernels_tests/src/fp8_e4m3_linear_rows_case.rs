@@ -1,5 +1,7 @@
 use std::num::NonZeroU32;
+use std::num::NonZeroUsize;
 
+use mist_cuda_kernels::constants::MMA_CHAIN_SEGMENT_COUNT;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
 use mist_cuda_kernels::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
@@ -7,10 +9,9 @@ use mist_cuda_kernels::fp8_e4m3_weight::Fp8E4m3Weight;
 use mist_cuda_kernels::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
-use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_fp8_e4m3_token_quantization::fp8_e4m3_token_row::Fp8E4m3TokenRow;
-use mist_reference_transformer::dense_matrix::DenseMatrix;
+use mist_mma_reference::fp8_e4m3_mma_dot_product::fp8_e4m3_mma_dot_product;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::device_fp8_e4m3_token_rows::DeviceFp8E4m3TokenRows;
@@ -163,25 +164,34 @@ impl Fp8E4m3LinearRowsCase {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsTestsError`] of inputs that do not round trip through BF16, of codes that do not decode, or of an input width that does not fit `usize`.
-    pub fn reference_output_rows(&self) -> Result<Vec<f64>, CudaKernelsTestsError> {
-        self.dequantized_operands()
-            .and_then(|[input_rows, weight]| self.output_rows_of(&input_rows, &weight))
-    }
+    /// Returns the [`CudaKernelsTestsError`] of inputs that do not round trip through BF16, of an input width that does not fit `usize`, or of operands the tensor-core emulation rejects.
+    pub fn tensor_core_output_rows(&self) -> Result<Vec<f64>, CudaKernelsTestsError> {
+        let HostFp8E4m3TokenRows {
+            code_rows,
+            token_scales,
+        } = self.emulated_quantized_rows()?;
+        let input_column_count = self.input_width()?;
+        let segment_count = NonZeroUsize::try_from(MMA_CHAIN_SEGMENT_COUNT)
+            .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
 
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsTestsError`] of inputs that do not round trip through BF16, of codes that do not decode, or of an input width that does not fit `usize`.
-    pub fn sums_of_absolute_products(&self) -> Result<Vec<f64>, CudaKernelsTestsError> {
-        self.dequantized_operands()
-            .and_then(|[input_rows, weight]| {
-                self.output_rows_of(
-                    &input_rows
-                        .iter()
-                        .map(|value| value.abs())
-                        .collect::<Vec<f64>>(),
-                    &weight.iter().map(|value| value.abs()).collect::<Vec<f64>>(),
-                )
+        code_rows
+            .chunks(input_column_count)
+            .zip(&token_scales)
+            .flat_map(|(input_codes, &token_scale)| {
+                self.weight_codes
+                    .chunks(input_column_count)
+                    .zip(&self.output_channel_scales)
+                    .map(move |(weight_codes, &output_channel_scale)| {
+                        fp8_e4m3_mma_dot_product(input_codes, weight_codes, segment_count)
+                            .map(|sum| token_scale * (output_channel_scale * sum))
+                            .map_err(CudaKernelsTestsError::TensorCoreEmulationRejected)
+                    })
+            })
+            .collect::<Result<Vec<f32>, CudaKernelsTestsError>>()
+            .and_then(|output_rows| {
+                Bf16Dtype
+                    .decode_to_f64(&Bf16Dtype.encode_from_f32(&output_rows))
+                    .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotDtypeMultiple)
             })
     }
 
@@ -189,37 +199,6 @@ impl Fp8E4m3LinearRowsCase {
         Bf16Dtype
             .decode_to_f32(&Bf16Dtype.encode_from_f32(&self.input_rows))
             .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotDtypeMultiple)
-    }
-
-    fn dequantized_operands(&self) -> Result<[Vec<f64>; 2], CudaKernelsTestsError> {
-        let HostFp8E4m3TokenRows {
-            code_rows,
-            token_scales,
-        } = self.emulated_quantized_rows()?;
-        let input_column_count = self.input_width()?;
-
-        F8E4m3Dtype
-            .decode_to_f64(&code_rows)
-            .zip(F8E4m3Dtype.decode_to_f64(&self.weight_codes))
-            .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotDtypeMultiple)
-            .map(|(input_values, weight_values)| {
-                [
-                    input_values
-                        .chunks(input_column_count)
-                        .zip(&token_scales)
-                        .flat_map(|(row, &scale)| {
-                            row.iter().map(move |&value| value * f64::from(scale))
-                        })
-                        .collect(),
-                    weight_values
-                        .chunks(input_column_count)
-                        .zip(&self.output_channel_scales)
-                        .flat_map(|(row, &scale)| {
-                            row.iter().map(move |&value| value * f64::from(scale))
-                        })
-                        .collect(),
-                ]
-            })
     }
 
     fn device_rows_quantized_by_kernel(
@@ -276,20 +255,5 @@ impl Fp8E4m3LinearRowsCase {
     fn input_width(&self) -> Result<usize, CudaKernelsTestsError> {
         usize::try_from(self.input_column_count.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)
-    }
-
-    fn output_rows_of(
-        &self,
-        input_rows: &[f64],
-        weight: &[f64],
-    ) -> Result<Vec<f64>, CudaKernelsTestsError> {
-        self.input_width().map(|input_column_count| {
-            let matrix = DenseMatrix::from_row_major(weight, input_column_count);
-
-            input_rows
-                .chunks(input_column_count)
-                .flat_map(|row| matrix.multiply_vector(row))
-                .collect()
-        })
     }
 }

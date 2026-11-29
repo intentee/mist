@@ -232,8 +232,18 @@ struct TokenScales {
     Element* elements;
 };
 
+struct Nvfp4InputScales {
+    float global_scale;
+    float reciprocal_global_scale;
+};
+
 template <typename Element>
 struct WeightCodeRows {
+    Element* elements;
+};
+
+template <typename Element>
+struct WeightRows {
     Element* elements;
 };
 

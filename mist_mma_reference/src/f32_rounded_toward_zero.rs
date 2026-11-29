@@ -2,9 +2,9 @@ use crate::constants::F32_EXPONENT_BIAS;
 use crate::constants::F32_FRACTION_BITS;
 use crate::constants::F32_FRACTION_MASK;
 use crate::constants::F32_MAX_EXPONENT;
+use crate::constants::F32_MINIMUM_NORMAL_EXPONENT;
 use crate::constants::F32_POSITIVE_INFINITY_BITS;
 use crate::constants::F32_SIGN_BIT;
-use crate::constants::F32_SUBNORMAL_EXPONENT;
 
 fn truncated_shift(magnitude: u128, left_shift: i32) -> u128 {
     if left_shift >= 0 {
@@ -34,7 +34,7 @@ pub fn f32_rounded_toward_zero(significand: i128, exponent: i32) -> f32 {
         0.0
     } else if value_exponent > F32_MAX_EXPONENT {
         f32::from_bits(sign_bit | F32_POSITIVE_INFINITY_BITS)
-    } else if value_exponent >= F32_SUBNORMAL_EXPONENT {
+    } else if value_exponent >= F32_MINIMUM_NORMAL_EXPONENT {
         let biased_exponent = value_exponent
             .saturating_add(F32_EXPONENT_BIAS)
             .unsigned_abs()
@@ -49,7 +49,7 @@ pub fn f32_rounded_toward_zero(significand: i128, exponent: i32) -> f32 {
         let fraction = low_u32(truncated_shift(
             magnitude,
             exponent
-                .saturating_sub(F32_SUBNORMAL_EXPONENT)
+                .saturating_sub(F32_MINIMUM_NORMAL_EXPONENT)
                 .saturating_add(fraction_bits),
         ));
 

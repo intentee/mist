@@ -9,7 +9,7 @@ use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 #[test]
 fn linear_rows_output_is_identical_for_a_row_alone_and_among_other_rows() {
     let row = |offset: u32| -> Vec<f32> {
-        (0_u32..1500)
+        (0_u32..1496)
             .map(|index| {
                 f32::from(
                     u16::try_from(index.wrapping_add(offset).wrapping_mul(7919) % 2001).unwrap(),
@@ -22,13 +22,13 @@ fn linear_rows_output_is_identical_for_a_row_alone_and_among_other_rows() {
         input_dtype: &Bf16Dtype,
         input_rows,
         weight_dtype: &Bf16Dtype,
-        weight: (0_u32..1_650_000)
+        weight: (0_u32..1_645_600)
             .map(|index| {
                 f32::from(u16::try_from(index.wrapping_mul(104_729) % 2003).unwrap()) / 2000.0 - 0.5
             })
             .collect(),
         row_count: NonZeroU32::new(row_count).unwrap(),
-        input_column_count: NonZeroU32::new(1500).unwrap(),
+        input_column_count: NonZeroU32::new(1496).unwrap(),
         output_column_count: NonZeroU32::new(1100).unwrap(),
     };
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
@@ -39,11 +39,18 @@ fn linear_rows_output_is_identical_for_a_row_alone_and_among_other_rows() {
             kernels.linear_rows(linear_rows)
         })
         .unwrap();
-    let among_others = case_of([row(11), row(0), row(23)].concat(), 3)
-        .kernel_output_rows(case_device_memory, &Bf16Dtype, |linear_rows| {
-            kernels.linear_rows(linear_rows)
-        })
-        .unwrap();
+    let among_others = case_of(
+        [11, 0]
+            .into_iter()
+            .chain((1_u32..69).map(|other_row| other_row * 13 + 100))
+            .flat_map(row)
+            .collect(),
+        70,
+    )
+    .kernel_output_rows(case_device_memory, &Bf16Dtype, |linear_rows| {
+        kernels.linear_rows(linear_rows)
+    })
+    .unwrap();
 
     assert_eq!(
         among_others

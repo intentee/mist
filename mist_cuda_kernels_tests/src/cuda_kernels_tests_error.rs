@@ -3,6 +3,8 @@ use std::num::TryFromIntError;
 use thiserror::Error;
 
 use mist_highest_vocabulary_logit_row::highest_vocabulary_logit_row_error::HighestVocabularyLogitRowError;
+use mist_mma_reference::mma_reference_error::MmaReferenceError;
+use mist_nvfp4_token_quantization::nvfp4_token_quantization_error::Nvfp4TokenQuantizationError;
 use mist_token_sampler::finite_logits_error::FiniteLogitsError;
 
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
@@ -10,6 +12,10 @@ use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 
 #[derive(Debug, Error)]
 pub enum CudaKernelsTestsError {
+    #[error("the tensor-core emulation rejects the case operands")]
+    TensorCoreEmulationRejected(#[source] MmaReferenceError),
+    #[error("the NVFP4 token quantization emulation rejects the case rows")]
+    Nvfp4TokenQuantizationRejected(#[source] Nvfp4TokenQuantizationError),
     #[error("the highest vocabulary logits downloaded from the kernel cannot be decoded")]
     HighestLogitsNotDecodable(#[source] HighestVocabularyLogitRowError),
     #[error("the greedy sampler finds no highest logit in a row")]

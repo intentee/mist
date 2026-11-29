@@ -5,6 +5,7 @@ use mist_cuda_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
 use mist_cuda_kernels::nvfp4_weight::Nvfp4Weight;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
+use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_nvfp4_reference::nvfp4_rows::Nvfp4Rows;
 use mist_synthetic_safetensors_shard::split_mix64::SplitMix64;
 
@@ -75,16 +76,20 @@ impl Nvfp4LinearRowsCase {
                     input_rows: self.input_rows.clone(),
                     input_dtype: &Bf16Dtype,
                     weight,
-                    weight_dtype: &Bf16Dtype,
+                    weight_dtype: &F32Dtype,
                     row_count: self.row_count,
                     input_column_count: self.input_column_count,
                     output_column_count: self.output_column_count,
                 }
-                .kernel_output_rows(
-                    case_device_memory,
-                    &Bf16Dtype,
-                    |linear_rows| kernels.linear_rows(linear_rows),
-                )
+                .kernel_output_bytes(case_device_memory, &F32Dtype, |logit_rows| {
+                    kernels.f32_weight_logit_rows(logit_rows)
+                })
+            })
+            .and_then(|logit_bytes| {
+                F32Dtype
+                    .decode_to_f32(&logit_bytes)
+                    .and_then(|logits| Bf16Dtype.decode_to_f64(&Bf16Dtype.encode_from_f32(&logits)))
+                    .ok_or(CudaKernelsTestsError::DownloadedByteCountNotDtypeMultiple)
             })
     }
 

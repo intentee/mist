@@ -30,7 +30,7 @@ extern "C" __global__ void __launch_bounds__(mist::projection_tile_threads) f32_
     mist::store_projection_tile(
         tile,
         output_column_count.value,
-        [&](const std::uint64_t output_index, const std::uint32_t lane_output, const std::uint32_t output_column) {
-            output_rows[output_index] = __fadd_rn(reduced_sums[lane_output], bias[output_column]);
+        [&](const std::uint64_t projection_output_offset, const std::uint32_t lane_output, const std::uint32_t output_column) {
+            output_rows[projection_output_offset] = __fadd_rn(reduced_sums[lane_output], bias[output_column]);
         });
 }

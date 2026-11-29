@@ -7,6 +7,7 @@ use crate::constants::DELTA_RULE_COLUMN_PART_ROWS;
 use crate::constants::EXPERT_ROWS_KERNEL_MAX_ASSIGNMENT_COUNT;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::MAX_THREADS_PER_BLOCK;
+use crate::constants::MMA_CHAIN_SEGMENT_COUNT;
 use crate::constants::PROJECTION_ROWS_KERNEL_MAX_ROWS_TIMES_ROW_TILE_COLUMN_BLOCKS;
 use crate::constants::PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP;
 use crate::constants::PROJECTION_ROWS_KERNEL_WARPS;
@@ -16,6 +17,7 @@ use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::launch_shape::LaunchShape;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
+use crate::projection_kernels::ProjectionKernels;
 use crate::row_tiling::RowTiling;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -121,6 +123,27 @@ impl FixedLaunchShape {
         }
     }
 
+    pub(crate) const fn of_projection(
+        kernels: ProjectionKernels,
+        output_column_count: NonZeroU32,
+        row_tiling: RowTiling,
+    ) -> Self {
+        match kernels {
+            ProjectionKernels::RowsAndRowTiles { .. } => {
+                Self::projection(output_column_count, row_tiling)
+            }
+            ProjectionKernels::MmaTiles { .. } => Self {
+                block_count_y: output_column_count
+                    .get()
+                    .div_ceil(PROJECTION_TILE.mma_output_columns_per_warp),
+                threads_per_block: MMA_CHAIN_SEGMENT_COUNT
+                    .get()
+                    .saturating_mul(THREADS_PER_WARP),
+                row_tiling,
+            },
+        }
+    }
+
     pub(crate) const fn projection(output_column_count: NonZeroU32, row_tiling: RowTiling) -> Self {
         let max_output_columns_per_block = PROJECTION_ROWS_KERNEL_WARPS;
         let output_column_count = output_column_count.get();
@@ -193,6 +216,24 @@ impl FixedLaunchShape {
         }
     }
 
+    pub(crate) const fn ensure_projection_staging(
+        self,
+        kernels: ProjectionKernels,
+    ) -> Result<(), CudaKernelsError> {
+        match (kernels, self.row_tiling) {
+            (
+                ProjectionKernels::MmaTiles {
+                    short_tiles_kernel, ..
+                },
+                RowTiling::Unavailable,
+            ) => Err(CudaKernelsError::MmaOperandsNotVectorAligned {
+                kernel: short_tiles_kernel,
+            }),
+            (ProjectionKernels::MmaTiles { .. }, RowTiling::Available { .. })
+            | (ProjectionKernels::RowsAndRowTiles { .. }, _) => Ok(()),
+        }
+    }
+
     pub(crate) const fn planned_elementwise_launch(
         self,
         kernel: CudaKernel,
@@ -250,7 +291,7 @@ impl FixedLaunchShape {
         self,
         row_count: NonZeroU32,
     ) -> PlannedKernelLaunch {
-        self.planned_projection_launch(
+        self.planned_rows_or_row_tiles_launch(
             row_count,
             CudaKernel::Nvfp4LinearRows,
             CudaKernel::Nvfp4LinearRowTiles,
@@ -258,6 +299,62 @@ impl FixedLaunchShape {
     }
 
     pub(crate) const fn planned_projection_launch(
+        self,
+        kernels: ProjectionKernels,
+        row_count: NonZeroU32,
+        output_column_count: NonZeroU32,
+    ) -> PlannedKernelLaunch {
+        match kernels {
+            ProjectionKernels::RowsAndRowTiles {
+                rows_kernel,
+                row_tiles_kernel,
+            } => self.planned_rows_or_row_tiles_launch(row_count, rows_kernel, row_tiles_kernel),
+            ProjectionKernels::MmaTiles {
+                short_tiles_kernel,
+                tall_tiles_kernel,
+                row_grid_tiles_kernel,
+            } => {
+                if row_count.get() <= PROJECTION_TILE.mma_short_tile_rows {
+                    self.planned_launch(short_tiles_kernel, 1)
+                } else if row_count.get() <= PROJECTION_TILE.mma_tall_tile_rows {
+                    self.planned_launch(tall_tiles_kernel, 1)
+                } else {
+                    PlannedKernelLaunch {
+                        kernel: row_grid_tiles_kernel,
+                        shape: LaunchShape {
+                            block_count_x: row_count
+                                .get()
+                                .div_ceil(PROJECTION_TILE.mma_row_grid_tile_rows),
+                            block_count_y: output_column_count.get().div_ceil(
+                                PROJECTION_TILE.mma_output_columns_per_warp.saturating_mul(
+                                    PROJECTION_TILE.mma_row_grid_tile_warps_along_output_columns,
+                                ),
+                            ),
+                            threads_per_block: PROJECTION_TILE
+                                .mma_row_grid_tile_warps_along_output_columns
+                                .saturating_mul(PROJECTION_TILE.mma_row_grid_tile_warps_along_rows)
+                                .saturating_mul(THREADS_PER_WARP),
+                        },
+                    }
+                }
+            }
+        }
+    }
+
+    pub(crate) const fn planned_projection_rows_launch(
+        self,
+        row_count: NonZeroU32,
+        rows_kernel: CudaKernel,
+    ) -> PlannedKernelLaunch {
+        self.planned_launch(
+            rows_kernel,
+            row_count
+                .get()
+                .div_ceil(PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP),
+        )
+    }
+
+    pub(crate) const fn planned_rows_or_row_tiles_launch(
         self,
         row_count: NonZeroU32,
         rows_kernel: CudaKernel,
@@ -281,19 +378,6 @@ impl FixedLaunchShape {
                 self.planned_projection_rows_launch(row_count, rows_kernel)
             }
         }
-    }
-
-    pub(crate) const fn planned_projection_rows_launch(
-        self,
-        row_count: NonZeroU32,
-        rows_kernel: CudaKernel,
-    ) -> PlannedKernelLaunch {
-        self.planned_launch(
-            rows_kernel,
-            row_count
-                .get()
-                .div_ceil(PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP),
-        )
     }
 
     const fn capped_threads(count: c_uint) -> c_uint {

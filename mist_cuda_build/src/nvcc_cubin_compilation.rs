@@ -18,6 +18,7 @@ pub struct NvccCubinCompilation {
     pub cuda_toolkit: CudaToolkit,
     pub cpp_standard: CudaCppStandard,
     pub pre_include_header_path: PathBuf,
+    pub system_include_directories: Vec<PathBuf>,
     pub macro_definitions: Vec<MacroDefinition>,
 }
 
@@ -46,6 +47,19 @@ impl NvccCubinCompilation {
                     .to_string(),
             ]
             .into_iter()
+            .chain(
+                self.system_include_directories
+                    .iter()
+                    .flat_map(|system_include_directory| {
+                        [
+                            "-isystem".to_owned(),
+                            directory
+                                .join(system_include_directory)
+                                .display()
+                                .to_string(),
+                        ]
+                    }),
+            )
             .chain(self.macro_arguments())
             .chain(
                 [
@@ -87,6 +101,13 @@ impl NvccCubinCompilation {
             .arg(format!("--std={}", self.cpp_standard.name()))
             .arg("--pre-include")
             .arg(&self.pre_include_header_path)
+            .args(
+                self.system_include_directories
+                    .iter()
+                    .flat_map(|system_include_directory| {
+                        ["-isystem".as_ref(), system_include_directory.as_os_str()]
+                    }),
+            )
             .args(self.macro_arguments())
             .args(["--Werror", "all-warnings", "--output-file"])
             .arg(&self.cubin_path)

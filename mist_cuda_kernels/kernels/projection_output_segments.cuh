@@ -5,6 +5,9 @@
 
 #include <cuda_bf16.h>
 
+#include "kernel_arguments.cuh"
+#include "linear_dot_row_tiles.cuh"
+
 namespace mist {
 
 constexpr std::uint32_t split_output_segment_count = MIST_SPLIT_OUTPUT_SEGMENT_COUNT;
@@ -42,6 +45,17 @@ __device__ inline ProjectionOutputPlacement projection_output_placement(
         output_column - first_column};
 }
 
+__device__ inline void store_into_output_segment(
+    const ProjectionOutputSegments& output_segments,
+    const OutputColumnCount output_column_count,
+    const ProjectionOutputElement element,
+    const float value)
+{
+    const ProjectionOutputPlacement placement = projection_output_placement(output_segments, element.output_column);
+
+    placement.output_rows[((element.projection_output_offset / output_column_count.value) * placement.segment_column_count) + placement.segment_column] =
+        __float2bfloat16_rn(value);
+}
 }
 
 #endif

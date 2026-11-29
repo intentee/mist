@@ -48,16 +48,23 @@ impl<TCount: CountExpression> LinearRows<TCount> {
 }
 
 impl LinearRows {
+    pub(crate) fn fixed_launch_shape(
+        &self,
+        projection_kernel: ProjectionKernel,
+    ) -> FixedLaunchShape {
+        FixedLaunchShape::of_projection(
+            projection_kernel.kernels,
+            self.output_column_count,
+            self.row_tiling(projection_kernel),
+        )
+    }
+
     pub(crate) const fn planned_launch(
         &self,
-        ProjectionKernel {
-            rows_kernel,
-            row_tiles_kernel,
-            ..
-        }: ProjectionKernel,
+        ProjectionKernel { kernels, .. }: ProjectionKernel,
         fixed_shape: FixedLaunchShape,
     ) -> PlannedKernelLaunch {
-        fixed_shape.planned_projection_launch(self.row_count, rows_kernel, row_tiles_kernel)
+        fixed_shape.planned_projection_launch(kernels, self.row_count, self.output_column_count)
     }
 
     pub(crate) fn row_tiling(&self, projection_kernel: ProjectionKernel) -> RowTiling {
@@ -94,7 +101,7 @@ impl LinearRows {
     pub(crate) fn validate_projection(
         &self,
         ProjectionKernel {
-            rows_kernel,
+            kernels,
             input_element_bytes,
             weight_element_bytes,
             output_element_bytes,
@@ -120,7 +127,8 @@ impl LinearRows {
         ];
 
         fixed_shape
-            .ensure_projection_grid(rows_kernel)
+            .ensure_projection_grid(kernels.kernel_with_most_output_column_blocks())
+            .and_then(|()| fixed_shape.ensure_projection_staging(kernels))
             .and_then(|()| {
                 [
                     BufferRequirement {

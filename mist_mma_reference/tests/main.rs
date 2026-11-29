@@ -8,6 +8,7 @@ mod nan_operand_is_rejected;
 mod nvfp4_blocks_sum_with_their_scales;
 mod operand_bytes_must_be_whole_bf16_values;
 mod operands_must_have_equal_lengths;
+mod segments_chain_from_zero_and_add_in_segment_order;
 mod subnormal_bf16_operands_align_at_the_smallest_normal_exponent;
 mod sum_below_the_smallest_subnormal_is_positive_zero;
 mod sum_beyond_the_largest_finite_value_is_infinite;

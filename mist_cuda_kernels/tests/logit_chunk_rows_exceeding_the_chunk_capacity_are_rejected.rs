@@ -16,14 +16,14 @@ fn logit_chunk_rows_exceeding_the_chunk_capacity_are_rejected() {
         LinearRows {
             input_rows: CudaDeviceRegion {
                 device_pointer: 0,
-                byte_count: 48,
+                byte_count: 96,
             },
             weight: CudaDeviceRegion {
                 device_pointer: 0,
-                byte_count: 40,
+                byte_count: 80,
             },
             row_count: NonZeroU32::new(2).unwrap(),
-            input_column_count: NonZeroU32::new(4).unwrap(),
+            input_column_count: NonZeroU32::new(8).unwrap(),
             output_column_count: NonZeroU32::new(5).unwrap(),
             output_rows: CudaDeviceRegion {
                 device_pointer: 0,

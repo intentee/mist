@@ -29,6 +29,11 @@ pub enum KernelBuildScriptError {
     SplitOutputSegmentCountNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
     #[error(
+        "the chain segment count of the tensor-core projection kernels cannot be written for the library"
+    )]
+    MmaChainSegmentCountNotWritten(#[source] std::io::Error),
+    #[cfg(target_os = "linux")]
+    #[error(
         "the row-group height of the projection rows kernels cannot be written for the library"
     )]
     ProjectionRowsKernelRowsPerGroupNotWritten(#[source] std::io::Error),

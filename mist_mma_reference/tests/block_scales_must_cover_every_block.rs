@@ -1,5 +1,6 @@
+use std::num::NonZeroUsize;
+
 use mist_mma_reference::mma_reference_error::MmaReferenceError;
-use mist_mma_reference::nvfp4_mma_dot_product::nvfp4_mma_dot_product;
 use mist_mma_reference::nvfp4_operand::Nvfp4Operand;
 
 #[test]
@@ -10,7 +11,7 @@ fn block_scales_must_cover_every_block() {
     };
 
     assert_eq!(
-        nvfp4_mma_dot_product(operand, operand),
+        operand.mma_dot_product(operand, NonZeroUsize::MIN),
         Err(MmaReferenceError::BlockScaleCountNotOnePerBlock {
             element_count: 32,
             block_scale_count: 1,
