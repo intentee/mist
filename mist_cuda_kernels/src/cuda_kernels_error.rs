@@ -184,6 +184,20 @@ pub enum CudaKernelsError {
         threads_per_warp: u32,
     },
     #[error(
+        "gated_delta_rule_heads stages state of at most {max_key_dimension} key rows per column, fewer than the key dimension {key_dimension}"
+    )]
+    GatedDeltaRuleHeadsKeyDimensionAboveStagedStateMax {
+        key_dimension: u32,
+        max_key_dimension: u32,
+    },
+    #[error(
+        "gated_delta_rule_heads stages state columns in vectors of {floats_per_vector} F32 values, which do not divide a column of {key_dimension} key rows"
+    )]
+    GatedDeltaRuleHeadsKeyDimensionNotWholeVectors {
+        key_dimension: u32,
+        floats_per_vector: usize,
+    },
+    #[error(
         "gated_delta_rule_heads shares each query-key head with a whole group of value heads, but {value_head_count} value heads do not divide among {query_key_head_count} query-key heads"
     )]
     GatedDeltaRuleHeadsValueHeadsNotGroupedByQueryKeyHeads {

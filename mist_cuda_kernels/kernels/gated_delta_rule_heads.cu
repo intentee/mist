@@ -1,7 +1,11 @@
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 #include <cuda_bf16.h>
 #include <cuda_device_runtime_api.h>
+#include <vector_functions.h>
+#include <vector_types.h>
 
 #include "delta_rule_token_gate.cuh"
 #include "kernel_arguments.cuh"
@@ -11,6 +15,16 @@ namespace {
 
 constexpr unsigned int max_threads_per_block = 1024;
 constexpr unsigned int column_part_rows = MIST_DELTA_RULE_COLUMN_PART_ROWS;
+constexpr std::uint32_t block_columns = MIST_DELTA_RULE_BLOCK_COLUMNS;
+constexpr std::uint32_t staged_state_max_key_dimension = MIST_DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION;
+constexpr std::uint32_t shared_memory_banks = 32;
+constexpr std::uint32_t columns_per_warp_at_staged_state_max_key_dimension =
+    mist::threads_per_warp / (staged_state_max_key_dimension / column_part_rows);
+constexpr std::uint32_t staged_column_padding = shared_memory_banks / columns_per_warp_at_staged_state_max_key_dimension;
+constexpr std::uint32_t staged_state_floats = block_columns * (staged_state_max_key_dimension + staged_column_padding);
+constexpr std::uint32_t floats_per_vector = sizeof(float4) / sizeof(float);
+
+using StagedBlockState = float[staged_state_floats];
 struct ColumnPart {
     std::uint32_t column;
     std::uint32_t part;
@@ -58,9 +72,47 @@ __device__ void zero_padding_rows(
     }
 }
 
+struct BlockStateStaging {
+    float* block_state;
+    std::uint32_t block_state_floats;
+    std::uint32_t key_dimension;
+    std::uint32_t staged_column_stride;
+};
+
+__device__ void stage_block_state(const BlockStateStaging staging, StagedBlockState& staged_state)
+{
+    for (std::uint32_t element = threadIdx.x * floats_per_vector; element < staging.block_state_floats;
+         element += blockDim.x * floats_per_vector) {
+        float4 values;
+
+        std::memcpy(&values, __builtin_assume_aligned(staging.block_state + element, sizeof(float4)), sizeof(float4));
+
+        float* const staged =
+            &staged_state[((element / staging.key_dimension) * staging.staged_column_stride) + (element % staging.key_dimension)];
+
+        staged[0] = values.x;
+        staged[1] = values.y;
+        staged[2] = values.z;
+        staged[3] = values.w;
+    }
+}
+
+__device__ void write_back_block_state(const BlockStateStaging staging, const StagedBlockState& staged_state)
+{
+    for (std::uint32_t element = threadIdx.x * floats_per_vector; element < staging.block_state_floats;
+         element += blockDim.x * floats_per_vector) {
+        const float* const staged =
+            &staged_state[((element / staging.key_dimension) * staging.staged_column_stride) + (element % staging.key_dimension)];
+
+        const float4 values = make_float4(staged[0], staged[1], staged[2], staged[3]);
+
+        std::memcpy(__builtin_assume_aligned(staging.block_state + element, sizeof(float4)), &values, sizeof(float4));
+    }
+}
+
 __device__ void load_column_part(
     ColumnPartState& column_state,
-    const float* const state,
+    const float* const staged_column,
     const mist::KeyDimension key_dimension,
     const ColumnPart column_part)
 {
@@ -68,15 +120,13 @@ __device__ void load_column_part(
     for (unsigned int part_row = 0; part_row < column_part_rows; ++part_row) {
         const std::uint32_t row = part_row_index(column_part, part_row);
 
-        column_state[part_row] = row < key_dimension.value
-                                     ? state[(static_cast<std::uint64_t>(column_part.column) * key_dimension.value) + row]
-                                     : 0.0F;
+        column_state[part_row] = row < key_dimension.value ? staged_column[row] : 0.0F;
     }
 }
 
 __device__ void store_column_part(
     const ColumnPartState& column_state,
-    float* const state,
+    float* const staged_column,
     const mist::KeyDimension key_dimension,
     const ColumnPart column_part)
 {
@@ -85,7 +135,7 @@ __device__ void store_column_part(
         const std::uint32_t row = part_row_index(column_part, part_row);
 
         if (row < key_dimension.value) {
-            state[(static_cast<std::uint64_t>(column_part.column) * key_dimension.value) + row] = column_state[part_row];
+            staged_column[row] = column_state[part_row];
         }
     }
 }
@@ -169,9 +219,20 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
         [(static_cast<std::uint64_t>(sequence_slot) * fragments_per_sequence_slot.value) + first_head_fragment.value +
          head];
     ColumnPartState column_state;
+    __shared__ __align__(16) StagedBlockState staged_state;
+    const std::uint32_t block_column = threadIdx.x / parts_per_column;
+    const BlockStateStaging block_state_staging {
+        state + (static_cast<std::uint64_t>(column_part.column - block_column) * key_dimension.value),
+        block_column_count * key_dimension.value,
+        key_dimension.value,
+        key_dimension.value + staged_column_padding,
+    };
+    float* const staged_column = &staged_state[static_cast<std::size_t>(block_column) * block_state_staging.staged_column_stride];
 
+    stage_block_state(block_state_staging, staged_state);
     zero_padding_rows(token_buffers, key_dimension, column_part);
-    load_column_part(column_state, state, key_dimension, column_part);
+    __syncthreads();
+    load_column_part(column_state, staged_column, key_dimension, column_part);
 
     for (std::uint32_t sequence_token = 0; sequence_token < sequence_token_count; ++sequence_token) {
         const std::uint32_t buffer = sequence_token % 2;
@@ -201,5 +262,7 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
         }
     }
 
-    store_column_part(column_state, state, key_dimension, column_part);
+    store_column_part(column_state, staged_column, key_dimension, column_part);
+    __syncthreads();
+    write_back_block_state(block_state_staging, staged_state);
 }

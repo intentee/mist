@@ -52,13 +52,13 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 
 **Goal 1 is still open: the performance spec fails.**
 - At the table above, mist matches or beats vLLM at c = 1 on the 0.8B and the 35B, and at c = 8 on the 0.8B. It reaches 0.57–0.70 of vLLM from c = 32 up on all three models, and 0.70 at c = 8 on the 27B.
-- Since the table, four kernel changes landed (weekend log, G): the counting-sort `group_expert_assignments`; 32-row tall tiles that cover calls of up to 64 rows; logit and split-output projections on row-grid tiles above 32 rows; and 64 × 64 row-grid tiles with two stage buffers. mist now runs (`logs/table-4/mist-<model>.jsonl`, same workload; output tok/s at c = 1 / 8 / 32 / 64, slowest-1% at c = 64 in parentheses):
+- Since the table, four kernel changes landed (weekend log, G): the counting-sort `group_expert_assignments`; 32-row tall tiles that cover calls of up to 64 rows; logit and split-output projections on row-grid tiles above 32 rows; and 64 × 64 row-grid tiles with two stage buffers. mist now runs (`logs/table-5/mist-<model>.jsonl`, same workload; output tok/s at c = 1 / 8 / 32 / 64, slowest-1% at c = 64 in parentheses):
 
   | Model | mist now | mist / vLLM |
   |---|---|---|
-  | Qwen3.5-0.8B | 593 / 3,982 / 8,203 / 10,672 (153) | 0.98 / 1.05 / 0.72 / 0.67 |
-  | Qwen3.6-35B-A3B | 227 / 1,021 / 1,927 / 2,515 (36) | 1.14 / 0.99 / 0.73 / 0.77 |
-  | Qwen3.8-27B | 59 / 382 / 742 / 744 (9.7) | 0.94 / 0.81 / 1.00 / 0.97 |
+  | Qwen3.5-0.8B | 588 / 3,908 / 8,356 / 11,261 (160) | 0.97 / 1.03 / 0.73 / 0.71 |
+  | Qwen3.6-35B-A3B | 222 / 1,021 / 1,969 / 2,683 (38) | 1.11 / 0.99 / 0.75 / 0.82 |
+  | Qwen3.8-27B | 59 / 378 / 757 / 757 (9.8) | 0.94 / 0.80 / 1.02 / 0.99 |
 
 - The 27B flattens from c = 32 to 64 because of capacity. Its recurrent state takes 75 pages per sequence (about 144 MiB of F32 delta-rule state over its linear-attention layers), so its 2,948 pages hold about 38 concurrent 256-token requests. vLLM flattens there too (744 → 766).
 - The concurrency at which the slowest 1% decode at half their single-request speed was not measured as a sweep.
@@ -147,7 +147,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 | 4 | Holds. This session's duplicates were fixed: NVFP4 input global scales are decoded once per load and shared with their accumulator scales (`62c1cbe`); expert inputs are quantized once per token for every expert. Later changes compute each launch quantity once on the host (convolution chunks per sequence, tile row counts) and pass it to the kernel. |
 | 5 | Holds: a heuristics scan of every production line added since `44cf38d` found only deterministic algorithms and the layout's first-rejection pattern; tile kinds are chosen from the declared row counts by measured crossovers |
 | 6 | Holds: all seven served models (Qwen3.5-0.8B, Qwen3.6-35B-A3B, Qwen3.8-27B, Kev, Decision-2.0-Kai, Decision-2.0-EOS, Clef-Flash) have checkpoint and served trials, with load time excluded |
-| 7 | Holds: blind naming rounds 53–78 cover the names of this session (69–70 the expert tiles, 71–72 `mist_bench` and the load-time scale table, 73 the expert grouping, 74–75 the tall-tile crossover, 76 the token-chunked convolution, 77 the expert tile rows, 78 the NVFP4 row-grid tiles) |
+| 7 | Holds: blind naming rounds 53–79 cover the names of this session (69–70 the expert tiles, 71–72 `mist_bench` and the load-time scale table, 73 the expert grouping, 74–75 the tall-tile crossover, 76 the token-chunked convolution, 77 the expert tile rows, 78 the NVFP4 row-grid tiles, 79 the staged delta-rule state) |
 | 8 | Holds. The benchmark's HTTP connections and the fixture engine's server are no longer detached tasks: each connection is joined with its request, and the fixture engine is shut down and joined, with every result checked. No new device resources: all kernels and workspaces live in the startup reservation. |
 | 9 | Holds: only the `mist` and `mist_bench` binary tests spawn their own binaries; the SIGINT trial runs `setpriv` → `mist serve` (CUDA only); `nvcc` runs in the build script |
 | 10 | **Open:** macOS can only be tested on a Mac. Statically, the default configuration has no Linux-only code: the kernel build script and the SIGINT trial are gated to Linux and CUDA, and `mist_bench` uses portable tokio and hyper. |
@@ -324,6 +324,15 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
     - 35B prefill −1.5%, standard unchanged.
     - The row-grid launch shape became `PlannedKernelLaunch::of_row_grid_tiles`, shared by BF16, FP8 and NVFP4.
     - Blind naming round 78: `ChunkRowPackedBytes` and `chunk_row_block_scale_bytes` (per staged row, not per chunk), and the same in the short tile.
+  - `gated_delta_rule_heads` stages its block's 32 state columns in shared memory with 16-byte loads and writes them back the same way. The columns are contiguous in the column-major state.
+    - Each thread reads and writes exactly the rows it did before, so the arithmetic is unchanged.
+    - The staged column stride is padded by 32 banks ÷ 4 columns per warp = 8 floats, which puts a warp's reads on distinct banks.
+    - The host rejects a key dimension above the staged maximum of 128, the catalogue's largest (`GatedDeltaRuleHeadsKeyDimensionAboveStagedStateMax`), or one that is not whole vectors (`GatedDeltaRuleHeadsKeyDimensionNotWholeVectors`).
+    - Output tok/s: 0.8B 593 / 3,982 / 8,203 / 10,672 → 588 / 3,908 / 8,356 / 11,261; 35B 222 / 1,023 / 1,936 / 2,578 → 222 / 1,021 / 1,969 / 2,683; 27B 59 / 382 / 742 / 744 → 59 / 378 / 757 / 757. That is +3–6% at c = 32–64, −1–2% at c = 1–8.
+    - Generations of all three models are byte-identical.
+    - Blind naming round 79: `write_back_block_state` ("unstage" read as discarding), `BlockStateStaging` (it carries the block's pointer; a layout would not), `…KeyDimensionAboveStagedStateMax` ("past state" read as the previous step's state), `floats_per_vector` in the error (it counts floats, not bytes), `columns_per_warp_at_staged_state_max_key_dimension`.
+  - Rules audit of every line added since `44cf38d`: no comments, suppressions, TODO notes, regular expressions, tuple signatures, `unsafe` outside the two FFI crates, sleeps or mocks; every `unwrap`/`expect` sits in a test module; no new external dependency.
+  - macOS: the default configuration compiles no Linux-only code (the kernel build script and the SIGINT trial are gated to Linux and CUDA) and includes no build-script output. `cargo tree --target aarch64-apple-darwin` resolves 341 third-party crates, none Linux- or CUDA-specific. Running it needs a Mac.
 - 2026-11-28 22:55: the host powered off again under sustained 600 W GPU draw (telemetry). The PSU trips; a 540 W board power cap is persisted in `/etc/nixos/configuration.nix` (`systemd.services.nvidia-power-limit`, after `nvidia-persistenced`; backup `configuration.nix.bak-gpu-power-limit`). Validated by full-load benchmarks since: the draw holds at 540 W (brief 552 W transients), 74–76 °C. Measured cost: 0.8B c=64 7,687 at 600 W, 7,294 at 500 W, 6,986 at 450 W; c=1 unchanged.
 - 2026-11-28 ~22:15: the host powered off abruptly while mist `ac92979` was benchmarking Qwen3.6-35B-A3B. The journal ends with no OOM, MCE, thermal or GPU error, which points at power rather than memory. OOM guards were added to `/etc/nixos/configuration.nix` at the user's request (backup `configuration.nix.bak-oom-guards`): systemd-oomd on the root, system (Docker) and user slices at 60% memory pressure for 10 s and 25% swap used, earlyoom at 5% available RAM regardless of swap, `vm.swappiness = 10`. `/tmp` is cleaned at boot, so session tooling, worktrees and build directories now live in `~/workspace/intentee/bench/claude-session/`; benchmarks log GPU power, temperature and memory to `logs/gpu-telemetry.csv` there.
 - vLLM reference numbers (same image, client and host, 2026-11-28): Qwen3.6-35B-A3B `--max-model-len 32768`: 200.5 / 1,041 / 2,672 / 3,065 tok/s at c = 1 / 8 / 32 / 64; Qwen3.8-27B `--max-model-len 32768 --max-num-seqs 135`: 66.1 / 456.5 / 679.1 / 678.8. llama.cpp `b1b770d` builds as `~/workspace/intentee/bench/llama.cpp-b1b770d/build/bin/llama-server` (UI assets disabled); GGUFs with verified hashes in `~/workspace/intentee/bench/gguf/` (unsloth Qwen3.5-0.8B BF16, Qwen3.6-35B-A3B UD-Q4_K_M, Qwen3.8-27B UD-Q4_K_M).

@@ -7,8 +7,10 @@ use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::DELTA_RULE_BLOCK_COLUMNS;
 use crate::constants::DELTA_RULE_COLUMN_PART_ROWS;
+use crate::constants::DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::MAX_THREADS_PER_BLOCK;
+use crate::constants::PROJECTION_TILE;
 use crate::constants::THREADS_PER_WARP;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -46,7 +48,9 @@ impl<TCount: CountExpression> GatedDeltaRuleHeads<TCount> {
 
 impl GatedDeltaRuleHeads {
     pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
-        self.ensure_shape().and_then(|()| self.ensure_buffers())
+        self.ensure_shape()
+            .and_then(|()| self.ensure_staged_state_shape())
+            .and_then(|()| self.ensure_buffers())
     }
 
     fn ensure_buffers(&self) -> Result<(), CudaKernelsError> {
@@ -138,6 +142,35 @@ impl GatedDeltaRuleHeads {
                         CudaKernelsError::GatedDeltaRuleHeadsValueHeadsNotGroupedByQueryKeyHeads {
                             value_head_count,
                             query_key_head_count,
+                        },
+                    )
+            })
+    }
+
+    fn ensure_staged_state_shape(&self) -> Result<(), CudaKernelsError> {
+        let key_dimension = self.states.key_dimension.get();
+        let floats_per_vector =
+            usize::from(PROJECTION_TILE.vector_load_bytes).div_euclid(size_of::<f32>());
+
+        (key_dimension <= DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION)
+            .then_some(())
+            .ok_or(
+                CudaKernelsError::GatedDeltaRuleHeadsKeyDimensionAboveStagedStateMax {
+                    key_dimension,
+                    max_key_dimension: DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION,
+                },
+            )
+            .and_then(|()| {
+                checked_region_byte_count(&[key_dimension], size_of::<f32>())
+                    .is_some_and(|row_byte_count| {
+                        row_byte_count
+                            .is_multiple_of(usize::from(PROJECTION_TILE.vector_load_bytes))
+                    })
+                    .then_some(())
+                    .ok_or(
+                        CudaKernelsError::GatedDeltaRuleHeadsKeyDimensionNotWholeVectors {
+                            key_dimension,
+                            floats_per_vector,
                         },
                     )
             })

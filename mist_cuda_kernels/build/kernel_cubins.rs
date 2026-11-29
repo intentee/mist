@@ -38,6 +38,8 @@ const NVFP4_EXPERT_TILE_WARPS_PER_BLOCK: u32 = 8;
 const NVFP4_EXPERT_TILE_K_GROUPS_PER_REGISTER_BATCH: u32 = 4;
 const NVFP4_EXPERT_TILE_ROW_FRAGMENTS: u32 = 4;
 const DELTA_RULE_COLUMN_PART_ROWS: u32 = 16;
+const DELTA_RULE_BLOCK_COLUMNS: u32 = 32;
+const DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION: u32 = 128;
 const CONVOLUTION_TOKEN_CHUNK_TOKENS: u32 = 64;
 const SPLIT_OUTPUT_SEGMENT_COUNT: u32 = 4;
 const PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP: u32 = 4;
@@ -250,6 +252,14 @@ impl KernelCubins {
                 value: i64::from(DELTA_RULE_COLUMN_PART_ROWS),
             },
             MacroDefinition {
+                name: "MIST_DELTA_RULE_BLOCK_COLUMNS".to_owned(),
+                value: i64::from(DELTA_RULE_BLOCK_COLUMNS),
+            },
+            MacroDefinition {
+                name: "MIST_DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION".to_owned(),
+                value: i64::from(DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION),
+            },
+            MacroDefinition {
                 name: "MIST_CONVOLUTION_TOKEN_CHUNK_TOKENS".to_owned(),
                 value: i64::from(CONVOLUTION_TOKEN_CHUNK_TOKENS),
             },
@@ -350,6 +360,23 @@ impl KernelCubins {
                     format!("{DELTA_RULE_COLUMN_PART_ROWS}"),
                 )
                 .map_err(KernelBuildScriptError::DeltaRuleColumnPartRowsNotWritten)
+            })
+            .and_then(|()| {
+                fs::write(
+                    self.out_dir.join("delta_rule_block_columns.rs"),
+                    format!(
+                        "NonZeroU32::MIN.saturating_add({})",
+                        DELTA_RULE_BLOCK_COLUMNS.saturating_sub(1)
+                    ),
+                )
+                .map_err(KernelBuildScriptError::DeltaRuleBlockColumnsNotWritten)
+            })
+            .and_then(|()| {
+                fs::write(
+                    self.out_dir.join("delta_rule_staged_state_max_key_dimension.rs"),
+                    format!("{DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION}"),
+                )
+                .map_err(KernelBuildScriptError::DeltaRuleStagedStateMaxKeyDimensionNotWritten)
             })
             .and_then(|()| {
                 fs::write(

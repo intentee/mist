@@ -25,7 +25,12 @@ pub(crate) const PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP: c_uint = include!(concat
     env!("OUT_DIR"),
     "/projection_rows_kernel_rows_per_group.rs"
 ));
-pub(crate) const DELTA_RULE_BLOCK_COLUMNS: NonZeroU32 = NonZeroU32::MIN.saturating_add(31);
+pub(crate) const DELTA_RULE_BLOCK_COLUMNS: NonZeroU32 =
+    include!(concat!(env!("OUT_DIR"), "/delta_rule_block_columns.rs"));
+pub(crate) const DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION: c_uint = include!(concat!(
+    env!("OUT_DIR"),
+    "/delta_rule_staged_state_max_key_dimension.rs"
+));
 pub(crate) const CONVOLUTION_TOKEN_CHUNK_TOKENS: c_uint = include!(concat!(
     env!("OUT_DIR"),
     "/convolution_token_chunk_tokens.rs"
