@@ -58,7 +58,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   |---|---|---|
   | Qwen3.5-0.8B | 593 / 3,982 / 8,203 / 10,672 (153) | 0.98 / 1.05 / 0.72 / 0.67 |
   | Qwen3.6-35B-A3B | 227 / 1,021 / 1,927 / 2,515 (36) | 1.14 / 0.99 / 0.73 / 0.77 |
-  | Qwen3.8-27B | 58 / 359 / 652 / 655 (8.3) | 0.92 / 0.76 / 0.88 / 0.86 |
+  | Qwen3.8-27B | 59 / 382 / 742 / 744 | 0.94 / 0.81 / 1.00 / 0.97 |
 
 - The 27B flattens from c = 32 to 64 because of capacity. Its recurrent state takes 75 pages per sequence (about 144 MiB of F32 delta-rule state over its linear-attention layers), so its 2,948 pages hold about 38 concurrent 256-token requests. vLLM flattens there too (744 → 766).
 - The concurrency at which the slowest 1% decode at half their single-request speed was not measured as a sweep.
@@ -82,6 +82,8 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   | 0.8B, c = 8 run | 2.81 s | 2.23 s | 0.86 s |
   | 35B, c = 1 | 352 ms | 291 ms | 131 ms |
   | 35B, c = 8 run | 9.43 s | 7.60 s | 3.07 s |
+  | 27B, c = 1 | 1.29 s | 0.92 s | 0.41 s |
+  | 27B, c = 8 run | 34.6 s | 22.9 s | 6.31 s |
 
 - Profile of one 2,048-token prefill at `bac2d23` (`logs/prof-prefill-<model>.txt`):
   - 0.8B, 99 ms in total: the convolution 26 ms (now about 3 ms), the delta rule 25 ms, attention 25 ms, projections 19 ms.
@@ -145,7 +147,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 | 4 | Holds. This session's duplicates were fixed: NVFP4 input global scales are decoded once per load and shared with their accumulator scales (`62c1cbe`); expert inputs are quantized once per token for every expert. |
 | 5 | Holds: a heuristics scan of every production line added since `44cf38d` found only deterministic algorithms and the layout's first-rejection pattern |
 | 6 | Holds: all seven served models (Qwen3.5-0.8B, Qwen3.6-35B-A3B, Qwen3.8-27B, Kev, Decision-2.0-Kai, Decision-2.0-EOS, Clef-Flash) have checkpoint and served trials, with load time excluded |
-| 7 | Holds: blind naming rounds 53–77 cover the names of this session (69–70 the expert tiles, 71–72 `mist_bench` and the load-time scale table, 73 the expert grouping, 74–75 the tall-tile crossover, 76 the token-chunked convolution, 77 the expert tile rows) |
+| 7 | Holds: blind naming rounds 53–78 cover the names of this session (69–70 the expert tiles, 71–72 `mist_bench` and the load-time scale table, 73 the expert grouping, 74–75 the tall-tile crossover, 76 the token-chunked convolution, 77 the expert tile rows, 78 the NVFP4 row-grid tiles) |
 | 8 | Holds. The benchmark's HTTP connections and the fixture engine's server are no longer detached tasks: each connection is joined with its request, and the fixture engine is shut down and joined, with every result checked. No new device resources: all kernels and workspaces live in the startup reservation. |
 | 9 | Holds: only the `mist` and `mist_bench` binary tests spawn their own binaries; the SIGINT trial runs `setpriv` → `mist serve` (CUDA only); `nvcc` runs in the build script |
 | 10 | **Open:** macOS can only be tested on a Mac. Statically, the default configuration has no Linux-only code: the kernel build script and the SIGINT trial are gated to Linux and CUDA, and `mist_bench` uses portable tokio and hyper. |
@@ -304,6 +306,15 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
     - Against the old kernel (227 / 1,021 / 1,927 / 2,515): prefill −6.4% (c = 8 run −9%), c = 1 decode −1.8%, c = 64 +1.7%. The skewed-assignment test now puts 40 rows on one expert, two tiles.
     - Generations are byte-identical.
     - Blind naming round 77: no renames.
+  - NVFP4 projections of more than 64 rows run on row-grid tiles (`nvfp4_linear_mma_row_grid_tiles`): 64 × 64 output blocks of 2 × 4 warps, with packed codes and block scales of inputs and weights staged per 4-k-group chunk in shared memory.
+    - Until now NVFP4 had no row-grid kernel, so a 2,048-token prefill ran its MLPs as 64 tall row blocks re-reading their inputs (about 11 GB per projection through L2). The 27B's prefill spent 517 of about 1,026 ms there (`logs/prof-prefill-qwen3.8-27b.txt`).
+    - The tiles equal the block-scaled emulation bit for bit; the emulation test adds 40 rows (two tall blocks), and its 75 rows now take the row-grid path.
+    - Generations of the 27B and 35B are byte-identical.
+    - 27B prefill p50 1.29 → 0.92 s; c = 8 prefill run 34.6 → 22.9 s.
+    - 27B standard output tok/s 58 / 359 / 652 / 655 → 59 / 382 / 742 / 744 at c = 1 / 8 / 32 / 64. That is 0.94 / 0.81 / 1.00 / 0.97 of vLLM.
+    - 35B prefill −1.5%, standard unchanged.
+    - The row-grid launch shape became `PlannedKernelLaunch::of_row_grid_tiles`, shared by BF16, FP8 and NVFP4.
+    - Blind naming round 78: `ChunkRowPackedBytes` and `chunk_row_block_scale_bytes` (per staged row, not per chunk), and the same in the short tile.
 - 2026-11-28 22:55: the host powered off again under sustained 600 W GPU draw (telemetry). The PSU trips; a 540 W board power cap is persisted in `/etc/nixos/configuration.nix` (`systemd.services.nvidia-power-limit`, after `nvidia-persistenced`; backup `configuration.nix.bak-gpu-power-limit`). Validated by full-load benchmarks since: the draw holds at 540 W (brief 552 W transients), 74–76 °C. Measured cost: 0.8B c=64 7,687 at 600 W, 7,294 at 500 W, 6,986 at 450 W; c=1 unchanged.
 - 2026-11-28 ~22:15: the host powered off abruptly while mist `ac92979` was benchmarking Qwen3.6-35B-A3B. The journal ends with no OOM, MCE, thermal or GPU error, which points at power rather than memory. OOM guards were added to `/etc/nixos/configuration.nix` at the user's request (backup `configuration.nix.bak-oom-guards`): systemd-oomd on the root, system (Docker) and user slices at 60% memory pressure for 10 s and 25% swap used, earlyoom at 5% available RAM regardless of swap, `vm.swappiness = 10`. `/tmp` is cleaned at boot, so session tooling, worktrees and build directories now live in `~/workspace/intentee/bench/claude-session/`; benchmarks log GPU power, temperature and memory to `logs/gpu-telemetry.csv` there.
 - vLLM reference numbers (same image, client and host, 2026-11-28): Qwen3.6-35B-A3B `--max-model-len 32768`: 200.5 / 1,041 / 2,672 / 3,065 tok/s at c = 1 / 8 / 32 / 64; Qwen3.8-27B `--max-model-len 32768 --max-num-seqs 135`: 66.1 / 456.5 / 679.1 / 678.8. llama.cpp `b1b770d` builds as `~/workspace/intentee/bench/llama.cpp-b1b770d/build/bin/llama-server` (UI assets disabled); GGUFs with verified hashes in `~/workspace/intentee/bench/gguf/` (unsloth Qwen3.5-0.8B BF16, Qwen3.6-35B-A3B UD-Q4_K_M, Qwen3.8-27B UD-Q4_K_M).
@@ -1053,6 +1064,7 @@ If the user approves CUDA graphs first, measure again: graphs remove most of the
 | Prefetching the next token's key, query, value and gate in `gated_delta_rule_heads` (2026-11-29) | Prefill −1–2%, but decode −19% / −23% at c = 32 / 64 on the 0.8B |
 | 32-row tall tiles with row-grid tiles from 33 rows for every family (2026-11-29) | 0.8B −4% at c = 64; logit and split-output families alone keep it |
 | Attention by GQA group (one block per token and KV head; keys and values loaded once per warp or thread for every head of the group, reductions per head; 2026-11-29) | Byte-identical outputs, but prefill p50 0.8B 108 → 144 ms and 35B 291 → 343 ms (35B c = 8 run 7.60 → 7.15 s): per-head block reductions serialize and per-head state sits in 96 B of local memory at the 64-register cap of 1,024-thread blocks |
+| Attention by GQA group, second version (warp-parallel reductions of every head with the same trees, running maxima and weight sums kept once per head in shared memory, no local memory; 2026-11-29) | Byte-identical; 35B c = 8 prefill run 7.60 → 6.55 s, but c = 1 prefill p50 0.8B 108 → 133 ms and 35B 291 → 306 ms, 0.8B c = 8 run 2.23 → 2.30 s: with 8× fewer, longer blocks the causal imbalance outweighs the L2 savings, and decode rounds would get 8× fewer blocks |
 
 **Verified non-issues:**
 - llguidance allows every end token and never reaches its approximate tokenizer;

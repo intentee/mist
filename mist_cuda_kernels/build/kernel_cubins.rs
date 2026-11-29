@@ -46,7 +46,7 @@ const MAX_THREADS_PER_BLOCK: u32 = 1_024;
 const MAX_EXPERT_COUNT: u32 = 1_024;
 const MAX_EXPERTS_PER_TOKEN: u32 = 32;
 
-const KERNEL_NAMES: [&str; 46] = [
+const KERNEL_NAMES: [&str; 47] = [
     "add_rms_norm_rows",
     "attend_heads_over_bf16_kv_cells",
     "attend_heads_over_fp8_e4m3_kv_cells",
@@ -79,6 +79,7 @@ const KERNEL_NAMES: [&str; 46] = [
     "nvfp4_expert_linear_mma_tiles",
     "nvfp4_expert_linear_mma_tiles_gathering_token_rows",
     "nvfp4_linear_mma_short_tiles",
+    "nvfp4_linear_mma_row_grid_tiles",
     "nvfp4_linear_mma_tall_tiles",
     "quantize_fp8_e4m3_token_rows",
     "quantize_nvfp4_grouped_rows",

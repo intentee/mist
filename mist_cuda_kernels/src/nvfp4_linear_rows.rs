@@ -62,12 +62,18 @@ impl Nvfp4LinearRows {
     ) -> PlannedKernelLaunch {
         if self.row_count.get() <= PROJECTION_TILE.mma_short_tile_rows {
             fixed_shape.planned_launch(CudaKernel::Nvfp4LinearMmaShortTiles, 1)
-        } else {
+        } else if self.row_count.get() <= PROJECTION_TILE.mma_tall_tiles_max_call_rows {
             fixed_shape.planned_launch(
                 CudaKernel::Nvfp4LinearMmaTallTiles,
                 self.row_count
                     .get()
                     .div_ceil(PROJECTION_TILE.mma_tall_tile_rows),
+            )
+        } else {
+            PlannedKernelLaunch::of_row_grid_tiles(
+                CudaKernel::Nvfp4LinearMmaRowGridTiles,
+                self.row_count,
+                self.output_column_count,
             )
         }
     }

@@ -324,23 +324,11 @@ impl FixedLaunchShape {
                         row_count.get().div_ceil(PROJECTION_TILE.mma_tall_tile_rows),
                     )
                 } else {
-                    PlannedKernelLaunch {
-                        kernel: row_grid_tiles_kernel,
-                        shape: LaunchShape {
-                            block_count_x: row_count
-                                .get()
-                                .div_ceil(PROJECTION_TILE.mma_row_grid_tile_rows),
-                            block_count_y: output_column_count.get().div_ceil(
-                                PROJECTION_TILE.mma_output_columns_per_warp.saturating_mul(
-                                    PROJECTION_TILE.mma_row_grid_tile_warps_along_output_columns,
-                                ),
-                            ),
-                            threads_per_block: PROJECTION_TILE
-                                .mma_row_grid_tile_warps_along_output_columns
-                                .saturating_mul(PROJECTION_TILE.mma_row_grid_tile_warps_along_rows)
-                                .saturating_mul(THREADS_PER_WARP),
-                        },
-                    }
+                    PlannedKernelLaunch::of_row_grid_tiles(
+                        row_grid_tiles_kernel,
+                        row_count,
+                        output_column_count,
+                    )
                 }
             }
         }

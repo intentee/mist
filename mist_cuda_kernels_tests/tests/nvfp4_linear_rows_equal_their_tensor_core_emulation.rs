@@ -9,7 +9,7 @@ use mist_cuda_kernels_tests::nvfp4_linear_rows_case::Nvfp4LinearRowsCase;
 fn nvfp4_linear_rows_equal_their_tensor_core_emulation() {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
 
-    for row_count in [5, 20, 75] {
+    for row_count in [5, 20, 40, 75] {
         let case = Nvfp4LinearRowsCase::seeded(
             NonZeroU32::new(row_count).unwrap(),
             NonZeroU32::new(1280).unwrap(),
