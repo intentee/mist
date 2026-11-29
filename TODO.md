@@ -52,13 +52,13 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 
 **Goal 1 is still open: the performance spec fails.**
 - At the table above, mist matches or beats vLLM at c = 1 on the 0.8B and the 35B, and at c = 8 on the 0.8B. It reaches 0.57–0.70 of vLLM from c = 32 up on all three models, and 0.70 at c = 8 on the 27B.
-- Since the table, three kernel changes landed (weekend log, G): the counting-sort `group_expert_assignments`; 32-row tall tiles that cover calls of up to 64 rows; and logit and split-output projections on row-grid tiles above 32 rows. mist now runs (`logs/table-3/mist-<model>.jsonl`, same workload; output tok/s at c = 1 / 8 / 32 / 64, slowest-1% at c = 64 in parentheses):
+- Since the table, four kernel changes landed (weekend log, G): the counting-sort `group_expert_assignments`; 32-row tall tiles that cover calls of up to 64 rows; logit and split-output projections on row-grid tiles above 32 rows; and 64 × 64 row-grid tiles with two stage buffers. mist now runs (`logs/table-4/mist-<model>.jsonl`, same workload; output tok/s at c = 1 / 8 / 32 / 64, slowest-1% at c = 64 in parentheses):
 
   | Model | mist now | mist / vLLM |
   |---|---|---|
-  | Qwen3.5-0.8B | 592 / 3,927 / 8,076 / 10,137 (143) | 0.98 / 1.04 / 0.71 / 0.64 |
-  | Qwen3.6-35B-A3B | 227 / 1,017 / 1,902 / 2,410 (34) | 1.14 / 0.99 / 0.72 / 0.74 |
-  | Qwen3.8-27B | 58 / 354 / 642 / 641 (8.2) | 0.93 / 0.75 / 0.86 / 0.84 |
+  | Qwen3.5-0.8B | 593 / 3,982 / 8,203 / 10,672 (153) | 0.98 / 1.05 / 0.72 / 0.67 |
+  | Qwen3.6-35B-A3B | 227 / 1,021 / 1,927 / 2,515 (36) | 1.14 / 0.99 / 0.73 / 0.77 |
+  | Qwen3.8-27B | 58 / 359 / 652 / 655 (8.3) | 0.92 / 0.76 / 0.88 / 0.86 |
 
 - The 27B flattens from c = 32 to 64 because of capacity. Its recurrent state takes 75 pages per sequence (about 144 MiB of F32 delta-rule state over its linear-attention layers), so its 2,948 pages hold about 38 concurrent 256-token requests. vLLM flattens there too (744 → 766).
 - The concurrency at which the slowest 1% decode at half their single-request speed was not measured as a sweep.
@@ -251,6 +251,20 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
     - The family declares it as `ProjectionKernels::MmaTiles::tall_tiles_call_rows: MmaTallTilesCallRows::{UpToTallTileRows, UpToMaxCallRows}`. A one-byte enum, because a `c_uint` pushed `ChunkedLogitProjection` past clippy's large-variant bound.
     - Output tok/s at c = 64: 0.8B 9,233 → 10,137, 35B 2,318 → 2,410, 27B 628 → 641; c = 1–32 unchanged. 80 generations of each model are byte-identical.
     - Blind naming round 75: `MmaTallTilesCallRows` ("reach" read as tile shape, "several" as unbounded).
+  - Row-grid tiles of 64 rows × 64 output columns, as 2 × 4 warps with two stage buffers. Until now they were 64 × 32 tiles, 2 × 2 warps with three buffers.
+    - Static shared memory (48 KB) bounds the choice: 4 column warps fit only with two buffers.
+    - Sweeps (`logs/sweep-row-grid.log`), output tok/s at c = 16 / 32 / 64:
+
+      | Shape | 0.8B | 35B |
+      |---|---|---|
+      | 2 × 2 warps, 3 buffers (before) | 6,022 / 8,076 / 10,137 | 1,437 / 1,902 / 2,410 |
+      | 2 × 2 warps, 2 buffers | 6,067 / 8,145 / 10,240 | 1,438 / 1,906 / 2,456 |
+      | 2 × 4 warps, 2 buffers | 6,142 / 8,213 / 10,704 | 1,451 / 1,926 / 2,516 |
+      | 1 × 4 warps of 8 row fragments | 6,130 / 8,198 / 10,599 | 1,448 / 1,916 / 2,509 |
+      | 1 × 8 warps of 32 rows | 6,098 / 8,189 / 10,415 | 1,445 / 1,916 / 2,490 |
+
+    - 27B: 58 / 354 / 500 / 642 / 641 → 58 / 359 / 510 / 652 / 655 at c = 1 / 8 / 16 / 32 / 64.
+    - 80 generations of each model are byte-identical.
 - 2026-11-28 22:55: the host powered off again under sustained 600 W GPU draw (telemetry). The PSU trips; a 540 W board power cap is persisted in `/etc/nixos/configuration.nix` (`systemd.services.nvidia-power-limit`, after `nvidia-persistenced`; backup `configuration.nix.bak-gpu-power-limit`). Validated by full-load benchmarks since: the draw holds at 540 W (brief 552 W transients), 74–76 °C. Measured cost: 0.8B c=64 7,687 at 600 W, 7,294 at 500 W, 6,986 at 450 W; c=1 unchanged.
 - 2026-11-28 ~22:15: the host powered off abruptly while mist `ac92979` was benchmarking Qwen3.6-35B-A3B. The journal ends with no OOM, MCE, thermal or GPU error, which points at power rather than memory. OOM guards were added to `/etc/nixos/configuration.nix` at the user's request (backup `configuration.nix.bak-oom-guards`): systemd-oomd on the root, system (Docker) and user slices at 60% memory pressure for 10 s and 25% swap used, earlyoom at 5% available RAM regardless of swap, `vm.swappiness = 10`. `/tmp` is cleaned at boot, so session tooling, worktrees and build directories now live in `~/workspace/intentee/bench/claude-session/`; benchmarks log GPU power, temperature and memory to `logs/gpu-telemetry.csv` there.
 - vLLM reference numbers (same image, client and host, 2026-11-28): Qwen3.6-35B-A3B `--max-model-len 32768`: 200.5 / 1,041 / 2,672 / 3,065 tok/s at c = 1 / 8 / 32 / 64; Qwen3.8-27B `--max-model-len 32768 --max-num-seqs 135`: 66.1 / 456.5 / 679.1 / 678.8. llama.cpp `b1b770d` builds as `~/workspace/intentee/bench/llama.cpp-b1b770d/build/bin/llama-server` (UI assets disabled); GGUFs with verified hashes in `~/workspace/intentee/bench/gguf/` (unsloth Qwen3.5-0.8B BF16, Qwen3.6-35B-A3B UD-Q4_K_M, Qwen3.8-27B UD-Q4_K_M).
