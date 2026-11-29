@@ -12,7 +12,7 @@ doctest = false
 [dependencies]
 mist_nvfp4_row_bytes = { workspace = true }
 mist_nvfp4_token_quantization = { workspace = true }
-mist_synthetic_safetensors_shard = { workspace = true }
+mist_split_mix64 = { workspace = true }
 
 [lints]
 workspace = true

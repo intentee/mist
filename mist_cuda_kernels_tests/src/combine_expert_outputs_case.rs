@@ -5,7 +5,8 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
-use mist_synthetic_safetensors_shard::split_mix64::SplitMix64;
+use mist_split_mix64::split_mix64::SplitMix64;
+use mist_synthetic_safetensors_shard::synthetic_values::SyntheticValues;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::expert_assignments_case::ExpertAssignmentsCase;

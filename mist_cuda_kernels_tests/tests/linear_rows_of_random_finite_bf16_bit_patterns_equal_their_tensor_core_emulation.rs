@@ -6,7 +6,7 @@ use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::linear_rows_case::LinearRowsCase;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
-use mist_synthetic_safetensors_shard::split_mix64::SplitMix64;
+use mist_split_mix64::split_mix64::SplitMix64;
 
 fn random_finite_bf16_values(seed: u64, count: u32) -> Vec<f32> {
     let mut generator = SplitMix64::new(seed);

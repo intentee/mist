@@ -2000,6 +2000,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_bench"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "mist_split_mix64",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "mist_bench_tests"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "clap",
+ "mist_bench",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "mist_chat_dialect_qwen"
 version = "0.1.0"
 
@@ -2109,6 +2136,7 @@ dependencies = [
  "mist_nvfp4_token_quantization",
  "mist_reference_transformer",
  "mist_rotary_inverse_frequencies",
+ "mist_split_mix64",
  "mist_synthetic_safetensors_shard",
  "mist_token_sampler",
  "mist_vector_operations",
@@ -3164,7 +3192,7 @@ version = "0.1.0"
 dependencies = [
  "mist_nvfp4_row_bytes",
  "mist_nvfp4_token_quantization",
- "mist_synthetic_safetensors_shard",
+ "mist_split_mix64",
 ]
 
 [[package]]
@@ -3358,6 +3386,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_split_mix64"
+version = "0.1.0"
+
+[[package]]
 name = "mist_step_scheduler"
 version = "0.1.0"
 dependencies = [
@@ -3398,6 +3430,7 @@ dependencies = [
  "mist_dtype",
  "mist_model_architecture_qwen3_5_tests",
  "mist_safetensors_checkpoint",
+ "mist_split_mix64",
  "mist_tensor_schema",
  "serde_json",
  "thiserror",

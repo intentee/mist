@@ -29,6 +29,7 @@ cuda = [
   "dep:mist_nvfp4_token_quantization",
   "dep:mist_reference_transformer",
   "dep:mist_rotary_inverse_frequencies",
+  "dep:mist_split_mix64",
   "dep:mist_synthetic_safetensors_shard",
   "dep:mist_token_sampler",
   "dep:mist_vector_operations",
@@ -55,6 +56,7 @@ mist_nvfp4_row_bytes = { workspace = true, optional = true }
 mist_nvfp4_token_quantization = { workspace = true, optional = true }
 mist_reference_transformer = { workspace = true, optional = true }
 mist_rotary_inverse_frequencies = { workspace = true, optional = true }
+mist_split_mix64 = { workspace = true, optional = true }
 mist_synthetic_safetensors_shard = { workspace = true, optional = true }
 mist_token_sampler = { workspace = true, optional = true }
 mist_vector_operations = { workspace = true, optional = true }

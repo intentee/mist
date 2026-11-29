@@ -5,12 +5,13 @@ use serde_json::Value;
 
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
 use mist_safetensors_checkpoint::safetensors_tensor_entry::SafetensorsTensorEntry;
+use mist_split_mix64::split_mix64::SplitMix64;
 use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
 use crate::safetensors_shard_contents::SafetensorsShardContents;
-use crate::split_mix64::SplitMix64;
 use crate::synthetic_safetensors_shard_error::SyntheticSafetensorsShardError;
+use crate::synthetic_values::SyntheticValues;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SyntheticSafetensorsShard {

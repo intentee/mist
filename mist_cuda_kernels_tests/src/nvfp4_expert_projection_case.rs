@@ -15,7 +15,8 @@ use mist_nvfp4_reference::nvfp4_rows::Nvfp4Rows;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use mist_nvfp4_token_quantization::nvfp4_token_row::Nvfp4TokenRow;
-use mist_synthetic_safetensors_shard::split_mix64::SplitMix64;
+use mist_split_mix64::split_mix64::SplitMix64;
+use mist_synthetic_safetensors_shard::synthetic_values::SyntheticValues;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::expert_assignments_case::ExpertAssignmentsCase;

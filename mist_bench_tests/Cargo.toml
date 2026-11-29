@@ -1,0 +1,29 @@
+[package]
+name = "mist_bench_tests"
+autotests = false
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+axum = { workspace = true, features = ["http1", "json", "tokio"] }
+clap = { workspace = true }
+mist_bench = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["net", "rt"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[[test]]
+name = "mist_bench_tests"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

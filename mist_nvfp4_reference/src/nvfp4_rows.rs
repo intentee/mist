@@ -1,5 +1,5 @@
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
-use mist_synthetic_safetensors_shard::split_mix64::SplitMix64;
+use mist_split_mix64::split_mix64::SplitMix64;
 
 use crate::constants::FIRST_SEEDED_BLOCK_SCALE_CODE;
 use crate::constants::SEEDED_BLOCK_SCALE_CODE_COUNT;

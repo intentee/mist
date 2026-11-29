@@ -9,6 +9,8 @@ members = [
   "mist_backend_cuda",
   "mist_backend_cuda_tests",
   "mist_backend_reference",
+  "mist_bench",
+  "mist_bench_tests",
   "mist_chat_output",
   "mist_chat_dialect_qwen",
   "mist_chat_prompt",
@@ -110,6 +112,7 @@ members = [
   "mist_server_tests",
   "mist_serving_capacity_plan",
   "mist_serving_capacity_plan_tests",
+  "mist_split_mix64",
   "mist_step_scheduler",
   "mist_supported_devices",
   "mist_supported_models",
@@ -160,6 +163,7 @@ mist_backend = { path = "mist_backend" }
 mist_backend_cuda = { path = "mist_backend_cuda" }
 mist_backend_cuda_tests = { path = "mist_backend_cuda_tests" }
 mist_backend_reference = { path = "mist_backend_reference" }
+mist_bench = { path = "mist_bench" }
 mist_chat_output = { path = "mist_chat_output" }
 mist_chat_dialect_qwen = { path = "mist_chat_dialect_qwen" }
 mist_chat_prompt = { path = "mist_chat_prompt" }
@@ -256,6 +260,7 @@ mist_sequence_memory_reservations = { path = "mist_sequence_memory_reservations"
 mist_server = { path = "mist_server" }
 mist_serving_capacity_plan = { path = "mist_serving_capacity_plan" }
 mist_serving_capacity_plan_tests = { path = "mist_serving_capacity_plan_tests" }
+mist_split_mix64 = { path = "mist_split_mix64" }
 mist_step_scheduler = { path = "mist_step_scheduler" }
 mist_supported_devices = { path = "mist_supported_devices" }
 mist_supported_models = { path = "mist_supported_models" }
@@ -326,6 +331,7 @@ unwrap_used = "deny"
 test_crates = [
   "mist_backend_cuda_tests",
   "mist_backend_reference",
+  "mist_bench_tests",
   "mist_cuda_kernels_tests",
   "mist_cuda_memory_layout_tests",
   "mist_cuda_model_server_tests",
