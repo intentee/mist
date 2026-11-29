@@ -18,3 +18,18 @@ impl Nvfp4InputGlobalScale {
         self.reciprocal_global_scale * (1.0 / weight_global_scale)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Nvfp4InputGlobalScale;
+
+    #[test]
+    fn accumulator_scale_multiplies_the_rounded_reciprocals_of_both_global_scales() {
+        assert_eq!(
+            Nvfp4InputGlobalScale::of_global_scale(3.0)
+                .accumulator_scale_with_weight_global_scale(7.0)
+                .to_bits(),
+            0x3d43_0c32
+        );
+    }
+}

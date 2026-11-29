@@ -14,11 +14,11 @@ impl Nvfp4RowBytes {
     pub fn of_input_columns(input_column_count: NonZeroU32) -> Option<Self> {
         input_column_count
             .get()
-            .is_multiple_of(NVFP4_ELEMENTS_PER_BLOCK.get())
+            .is_multiple_of(Self::block_element_count().get())
             .then(|| {
-                NonZeroU32::new(input_column_count.get() / NVFP4_ELEMENTS_PER_PACKED_BYTE)
+                NonZeroU32::new(input_column_count.get() / Self::elements_per_packed_byte())
                     .zip(NonZeroU32::new(
-                        input_column_count.get() / NVFP4_ELEMENTS_PER_BLOCK,
+                        input_column_count.get() / Self::block_element_count(),
                     ))
                     .map(|(packed_byte_count, block_scale_byte_count)| Self {
                         packed_byte_count,
