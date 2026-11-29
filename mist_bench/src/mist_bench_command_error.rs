@@ -10,6 +10,8 @@ pub enum MistBenchCommandError {
     ServerAddressUnreachable(#[source] std::io::Error),
     #[error("an HTTP connection to the server cannot be established")]
     HttpConnectionNotEstablished(#[source] hyper::Error),
+    #[error("the HTTP connection carrying a benchmark request failed")]
+    HttpConnectionFailed(#[source] hyper::Error),
     #[error("a benchmark request cannot be built")]
     RequestNotBuildable(#[source] hyper::http::Error),
     #[error("a benchmark request cannot be exchanged with the server")]

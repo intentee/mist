@@ -18,6 +18,7 @@ use hyper::StatusCode;
 use hyper::body::Bytes;
 use hyper::body::Incoming;
 use hyper::client::conn::http1;
+use hyper::client::conn::http1::SendRequest;
 use hyper::header::CONNECTION;
 use hyper::header::CONTENT_TYPE;
 use hyper::header::HOST;
@@ -135,14 +136,26 @@ impl ClosedLoop {
                 http1::handshake(TokioIo::new(tcp_stream))
                     .map_err(MistBenchCommandError::HttpConnectionNotEstablished)
             })
-            .and_then(|(mut request_sender, connection)| {
-                tokio::spawn(connection);
+            .and_then(|(request_sender, connection)| {
+                future::try_join(
+                    connection.map_err(MistBenchCommandError::HttpConnectionFailed),
+                    self.send_over_connection(request_sender, prompt_index),
+                )
+            })
+            .map_ok(|((), ())| ())
+            .await
+    }
 
-                future::ready(self.request(prompt_index)).and_then(move |request| {
-                    request_sender
-                        .send_request(request)
-                        .map_err(MistBenchCommandError::RequestNotExchanged)
-                })
+    async fn send_over_connection(
+        &self,
+        mut request_sender: SendRequest<Full<Bytes>>,
+        prompt_index: u64,
+    ) -> Result<(), MistBenchCommandError> {
+        future::ready(self.request(prompt_index))
+            .and_then(move |request| {
+                request_sender
+                    .send_request(request)
+                    .map_err(MistBenchCommandError::RequestNotExchanged)
             })
             .and_then(|response: Response<Incoming>| {
                 let status = response.status();
