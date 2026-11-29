@@ -23,6 +23,35 @@ pub struct Qwen3_5LayerModules<'layout> {
 
 impl Qwen3_5LayerModules<'_> {
     #[must_use]
+    pub fn checked_expert_projection_schema_entries(
+        &self,
+        module_path_in_layer: &str,
+        format: ProjectionFormat,
+        output_width: u64,
+        input_width: u64,
+    ) -> Option<Qwen3_5SchemaEntries> {
+        match format {
+            ProjectionFormat::Nvfp4(weight_global_scale_form) => {
+                let weights = self.nvfp4_weights(module_path_in_layer, weight_global_scale_form);
+
+                weights
+                    .checked_weight_schema_entries(output_width, input_width)
+                    .map(|weight_entries| Qwen3_5SchemaEntries {
+                        consumed: weight_entries.into(),
+                        ignored: vec![weights.input_global_scale_schema_entry()],
+                    })
+            }
+            ProjectionFormat::Fp8E4m3PerOutputChannel | ProjectionFormat::Unquantized => self
+                .checked_projection_schema_entries(
+                    module_path_in_layer,
+                    format,
+                    output_width,
+                    input_width,
+                ),
+        }
+    }
+
+    #[must_use]
     pub fn checked_projection_schema_entries(
         &self,
         module_path_in_layer: &str,
@@ -40,10 +69,14 @@ impl Qwen3_5LayerModules<'_> {
                 let weights = self.nvfp4_weights(module_path_in_layer, weight_global_scale_form);
 
                 weights
-                    .checked_consumed_schema_entries(output_width, input_width)
-                    .map(|consumed| Qwen3_5SchemaEntries {
-                        consumed: consumed.into(),
-                        ignored: vec![weights.ignored_schema_entry()],
+                    .checked_weight_schema_entries(output_width, input_width)
+                    .map(|weight_entries| {
+                        Qwen3_5SchemaEntries::consumed(
+                            weight_entries
+                                .into_iter()
+                                .chain([weights.input_global_scale_schema_entry()])
+                                .collect(),
+                        )
                     })
             }
             ProjectionFormat::Unquantized => Some(Qwen3_5SchemaEntries::consumed(vec![

@@ -20,7 +20,7 @@ pub enum CudaHybridTokenMixerRegions<
     GatedFullAttention {
         layout: Box<FullAttentionLayout>,
         query_and_gate: CudaProjectionWeights<2>,
-        weights: CudaAttentionWeightRegions,
+        weights: Box<CudaAttentionWeightRegions>,
         cache: CudaKeyValueRegions<TLayerKeyOrValueSliceOfEveryKvPage>,
     },
 }

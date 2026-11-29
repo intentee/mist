@@ -13,6 +13,8 @@ pub fn tensor_row_sources(
             WeightUploadSource::TensorRows { tensor_name, .. } => tensor_name == wanted_tensor_name,
             WeightUploadSource::ConcatenatedTensorRows { .. }
             | WeightUploadSource::DeltaRuleDecayRates { .. }
+            | WeightUploadSource::Nvfp4InputGlobalScale { .. }
+            | WeightUploadSource::Nvfp4AccumulatorScale { .. }
             | WeightUploadSource::NormScales { .. }
             | WeightUploadSource::RotaryInverseFrequencies(_)
             | WeightUploadSource::Zeros => false,

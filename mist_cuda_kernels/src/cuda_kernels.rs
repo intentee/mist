@@ -1304,13 +1304,17 @@ impl CudaKernels {
     pub(crate) fn launch_nvfp4_linear_rows(
         &self,
         Nvfp4LinearRows {
-            input_rows,
+            input_rows:
+                Nvfp4TokenRows {
+                    packed_code_rows,
+                    block_scale_rows: input_block_scale_rows,
+                },
             weight:
                 Nvfp4Weight {
                     packed_rows,
                     block_scale_rows,
-                    global_scale,
                 },
+            accumulator_scale,
             row_count,
             input_column_count,
             output_column_count,
@@ -1318,10 +1322,11 @@ impl CudaKernels {
         }: Nvfp4LinearRows,
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
-        let mut input_rows_pointer = input_rows.device_pointer;
+        let mut packed_input_rows_pointer = packed_code_rows.device_pointer;
+        let mut input_block_scale_rows_pointer = input_block_scale_rows.device_pointer;
         let mut packed_rows_pointer = packed_rows.device_pointer;
         let mut block_scale_rows_pointer = block_scale_rows.device_pointer;
-        let mut global_scale_pointer = global_scale.device_pointer;
+        let mut accumulator_scale_pointer = accumulator_scale.device_pointer;
         let mut input_column_count_argument = input_column_count.get();
         let mut output_column_count_argument = output_column_count.get();
         let mut row_count_argument = row_count.get();
@@ -1330,10 +1335,11 @@ impl CudaKernels {
         self.launch(
             planned,
             &mut [
-                (&raw mut input_rows_pointer).cast(),
+                (&raw mut packed_input_rows_pointer).cast(),
+                (&raw mut input_block_scale_rows_pointer).cast(),
                 (&raw mut packed_rows_pointer).cast(),
                 (&raw mut block_scale_rows_pointer).cast(),
-                (&raw mut global_scale_pointer).cast(),
+                (&raw mut accumulator_scale_pointer).cast(),
                 (&raw mut input_column_count_argument).cast(),
                 (&raw mut output_column_count_argument).cast(),
                 (&raw mut row_count_argument).cast(),
@@ -1410,7 +1416,7 @@ impl CudaKernels {
             input_rows,
             row_count,
             column_count,
-            input_scales,
+            input_global_scale,
             quantized_rows:
                 Nvfp4TokenRows {
                     packed_code_rows,
@@ -1422,7 +1428,7 @@ impl CudaKernels {
         let mut input_rows_pointer = input_rows.device_pointer;
         let mut row_count_argument = row_count.get();
         let mut column_count_argument = column_count.get();
-        let mut input_scales_pointer = input_scales.device_pointer;
+        let mut input_global_scale_pointer = input_global_scale.device_pointer;
         let mut packed_code_rows_pointer = packed_code_rows.device_pointer;
         let mut block_scale_rows_pointer = block_scale_rows.device_pointer;
 
@@ -1432,7 +1438,7 @@ impl CudaKernels {
                 (&raw mut input_rows_pointer).cast(),
                 (&raw mut row_count_argument).cast(),
                 (&raw mut column_count_argument).cast(),
-                (&raw mut input_scales_pointer).cast(),
+                (&raw mut input_global_scale_pointer).cast(),
                 (&raw mut packed_code_rows_pointer).cast(),
                 (&raw mut block_scale_rows_pointer).cast(),
             ],

@@ -31,13 +31,13 @@ __device__ float block_absolute_maximum(const BlockInputs& inputs)
     return absolute_maximum;
 }
 
-__device__ float element_scale_of(const __nv_fp8_e4m3 block_scale, const mist::Nvfp4InputScales input_scales)
+__device__ float element_scale_of(const __nv_fp8_e4m3 block_scale, const mist::Nvfp4InputGlobalScale input_global_scale)
 {
     const auto block_scale_value = static_cast<float>(block_scale);
 
     return block_scale_value == 0.0F
         ? 0.0F
-        : __frcp_rn(__fmul_rn(block_scale_value, input_scales.reciprocal_global_scale));
+        : __frcp_rn(__fmul_rn(block_scale_value, input_global_scale.reciprocal_global_scale));
 }
 
 }
@@ -46,7 +46,7 @@ extern "C" __global__ void quantize_nvfp4_token_rows(
     const __nv_bfloat16* const input_rows,
     const mist::RowCount row_count,
     const mist::ColumnCount column_count,
-    const mist::Nvfp4InputScales* const input_scales,
+    const mist::Nvfp4InputGlobalScale* const input_global_scale,
     std::uint8_t* const packed_code_rows,
     __nv_fp8_e4m3* const block_scale_rows)
 {
@@ -60,7 +60,7 @@ extern "C" __global__ void quantize_nvfp4_token_rows(
         return;
     }
 
-    const mist::Nvfp4InputScales scales = *input_scales;
+    const mist::Nvfp4InputGlobalScale scales = *input_global_scale;
     BlockInputs inputs;
 
     std::memcpy(

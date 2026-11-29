@@ -17,6 +17,13 @@ pub enum WeightUploadSource {
     DeltaRuleDecayRates {
         a_log_tensor_name: String,
     },
+    Nvfp4InputGlobalScale {
+        input_global_scale_tensor_names: Vec<String>,
+    },
+    Nvfp4AccumulatorScale {
+        input_global_scale_tensor_name: String,
+        weight_global_scale_tensor_name: String,
+    },
     NormScales {
         tensor_name: String,
         weight_form: RmsNormWeightForm,

@@ -32,6 +32,11 @@ impl Nvfp4RowBytes {
     pub const fn block_element_count() -> NonZeroU32 {
         NVFP4_ELEMENTS_PER_BLOCK
     }
+
+    #[must_use]
+    pub const fn elements_per_packed_byte() -> NonZeroU32 {
+        NVFP4_ELEMENTS_PER_PACKED_BYTE
+    }
 }
 
 #[cfg(test)]

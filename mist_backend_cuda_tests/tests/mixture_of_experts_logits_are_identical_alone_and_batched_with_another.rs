@@ -3,14 +3,14 @@ use mist_backend_cuda_tests::prefill_sequence::prefill_sequence;
 use mist_backend_cuda_tests::step_vectors::step_vectors;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend_of_contents;
 use mist_backend_cuda_tests::tiny_recurrent_state_pages::tiny_recurrent_state_pages;
+use mist_backend_cuda_tests::tiny_synthetic_shard::TinySyntheticShard;
 use mist_model_architecture_qwen3_5_moe_tests::tiny_qwen3_5_moe_architecture::tiny_qwen3_5_moe_architecture;
-use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
 
 #[test]
 fn mixture_of_experts_logits_are_identical_alone_and_batched_with_another() {
     let architecture = tiny_qwen3_5_moe_architecture();
-    let contents = SyntheticSafetensorsShard { seed: 1 }
-        .generate_contents(&architecture)
+    let contents = TinySyntheticShard::calibrated_to_unit_activation_absmax()
+        .contents(&architecture)
         .unwrap();
     let mut alone_backend = tiny_cuda_backend_of_contents(&architecture, &contents).unwrap();
     let profile = alone_backend.profile();

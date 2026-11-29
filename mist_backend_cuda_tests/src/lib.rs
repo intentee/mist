@@ -21,8 +21,6 @@ pub mod tiny_kv_page_count;
 #[cfg(feature = "cuda")]
 pub mod tiny_kv_pages_past_the_pool;
 #[cfg(feature = "cuda")]
-pub mod tiny_nvfp4_twin;
-#[cfg(feature = "cuda")]
 pub mod tiny_recurrent_state_pages;
 #[cfg(feature = "cuda")]
-pub mod two_sequence_prefill_logits;
+pub mod tiny_synthetic_shard;

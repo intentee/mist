@@ -34,9 +34,11 @@ use mist_cuda_kernels::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
 use mist_cuda_kernels::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use mist_cuda_kernels::nvfp4_expert_weights::Nvfp4ExpertWeights;
 use mist_cuda_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
+use mist_cuda_kernels::nvfp4_token_rows::Nvfp4TokenRows;
 use mist_cuda_kernels::nvfp4_weight::Nvfp4Weight;
 use mist_cuda_kernels::projection_output_segment::ProjectionOutputSegment;
 use mist_cuda_kernels::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
+use mist_cuda_kernels::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_cuda_kernels::rms_norm_rows::RmsNormRows;
 use mist_cuda_kernels::rotate_heads::RotateHeads;
@@ -77,6 +79,7 @@ use mist_cuda_memory_layout::cuda_mlp_regions::CudaMlpRegions;
 use mist_cuda_memory_layout::cuda_mlp_separate_gate_and_up_weights::CudaMlpSeparateGateAndUpWeights;
 use mist_cuda_memory_layout::cuda_mlp_weight_regions::CudaMlpWeightRegions;
 use mist_cuda_memory_layout::cuda_nvfp4_expert_weight_regions::CudaNvfp4ExpertWeightRegions;
+use mist_cuda_memory_layout::cuda_nvfp4_input_regions::CudaNvfp4InputRegions;
 use mist_cuda_memory_layout::cuda_nvfp4_projection_weights::CudaNvfp4ProjectionWeights;
 use mist_cuda_memory_layout::cuda_nvfp4_weight_rows::CudaNvfp4WeightRows;
 use mist_cuda_memory_layout::cuda_projection_adaptation::CudaProjectionAdaptation;
@@ -85,6 +88,7 @@ use mist_cuda_memory_layout::cuda_recurrent_state_fragment_indices::CudaRecurren
 use mist_cuda_memory_layout::cuda_rms_norm_regions::CudaRmsNormRegions;
 use mist_cuda_memory_layout::cuda_swiglu_mlp_regions::CudaSwigluMlpRegions;
 use mist_cuda_memory_layout::delta_net_widths::DeltaNetWidths;
+use mist_cuda_memory_layout::projection_input_quantization::ProjectionInputQuantization;
 use mist_decoder_layout::attention_heads_layout::AttentionHeadsLayout;
 use mist_decoder_layout::attention_layout::AttentionLayout;
 use mist_decoder_layout::delta_rule_heads_layout::DeltaRuleHeadsLayout;
@@ -395,13 +399,11 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         let workspace = &self.memory.workspace;
         let attention = &workspace.attention;
 
-        self.projection_input_quantized_as_required(
+        self.projection_input_quantized_as(
             &workspace.normalized,
             ROUND_TOKENS,
             hidden_width,
-            query.requires_fp8_e4m3_input()
-                || weights.key.requires_fp8_e4m3_input()
-                || weights.value.requires_fp8_e4m3_input(),
+            weights.query_key_value_projection_input_quantization,
         )
         .and_then(|input| {
             self.project(
@@ -470,13 +472,11 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 weights,
                 cache,
             } => self
-                .projection_input_quantized_as_required(
+                .projection_input_quantized_as(
                     &workspace.normalized,
                     ROUND_TOKENS,
                     hidden_width,
-                    query_and_gate.requires_fp8_e4m3_input()
-                        || weights.key.requires_fp8_e4m3_input()
-                        || weights.value.requires_fp8_e4m3_input(),
+                    weights.query_key_value_projection_input_quantization,
                 )
                 .and_then(|input| {
                     self.project(
@@ -623,6 +623,34 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }
     }
 
+    fn nvfp4_token_rows_quantized_from(
+        &self,
+        input_rows: &CudaDeviceRegion,
+        row_count: ForwardPassCountExpression,
+        column_count: NonZeroU32,
+        input_global_scale: CudaDeviceRegion,
+    ) -> Result<Nvfp4TokenRows, CudaBackendError> {
+        let CudaNvfp4InputRegions {
+            packed_code_rows,
+            block_scale_rows,
+        } = self.memory.workspace.nvfp4_inputs;
+        let quantized_rows = Nvfp4TokenRows {
+            packed_code_rows,
+            block_scale_rows,
+        };
+
+        self.push_launch(KernelLaunch::QuantizeNvfp4TokenRows(
+            QuantizeNvfp4TokenRows {
+                input_rows: *input_rows,
+                row_count,
+                column_count,
+                input_global_scale,
+                quantized_rows,
+            },
+        ))
+        .map(|()| quantized_rows)
+    }
+
     fn project<const PIECE_COUNT: usize>(
         &self,
         input: ProjectionInput<'_>,
@@ -643,10 +671,13 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 ),
             CudaProjectionWeights::Fp8E4m3(CudaFp8E4m3ProjectionWeights { pieces }) => {
                 match input {
-                    ProjectionInput::Bf16Rows(rows) => {
+                    ProjectionInput::Bf16(rows)
+                    | ProjectionInput::Nvfp4 {
+                        bf16_rows: rows, ..
+                    } => {
                         self.fp8_e4m3_token_rows_quantized_from(rows, row_count, input_column_count)
                     }
-                    ProjectionInput::Bf16RowsAndTheirFp8E4m3TokenRows {
+                    ProjectionInput::Fp8E4m3 {
                         fp8_e4m3_token_rows,
                         ..
                     } => Ok(fp8_e4m3_token_rows),
@@ -680,32 +711,49 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             }
             CudaProjectionWeights::Nvfp4(CudaNvfp4ProjectionWeights {
                 pieces,
-                global_scale,
-            }) => pieces.iter().zip(outputs).try_for_each(
-                |(
-                    &CudaNvfp4WeightRows {
-                        packed_rows,
-                        block_scale_rows,
-                    },
-                    ProjectionOutput {
-                        output_width,
-                        output_rows,
-                    },
-                )| {
-                    self.push_launch(KernelLaunch::Nvfp4LinearRows(Nvfp4LinearRows {
-                        input_rows: *input.bf16_rows(),
-                        weight: Nvfp4Weight {
+                input_global_scale,
+                accumulator_scale,
+            }) => match input {
+                ProjectionInput::Nvfp4 {
+                    nvfp4_token_rows, ..
+                } => Ok(nvfp4_token_rows),
+                ProjectionInput::Bf16(rows)
+                | ProjectionInput::Fp8E4m3 {
+                    bf16_rows: rows, ..
+                } => self.nvfp4_token_rows_quantized_from(
+                    rows,
+                    row_count,
+                    input_column_count,
+                    *input_global_scale,
+                ),
+            }
+            .and_then(|nvfp4_token_rows| {
+                pieces.iter().zip(outputs).try_for_each(
+                    |(
+                        &CudaNvfp4WeightRows {
                             packed_rows,
                             block_scale_rows,
-                            global_scale: *global_scale,
                         },
-                        row_count,
-                        input_column_count,
-                        output_column_count: output_width,
-                        output_rows: *output_rows,
-                    }))
-                },
-            ),
+                        ProjectionOutput {
+                            output_width,
+                            output_rows,
+                        },
+                    )| {
+                        self.push_launch(KernelLaunch::Nvfp4LinearRows(Nvfp4LinearRows {
+                            input_rows: nvfp4_token_rows,
+                            weight: Nvfp4Weight {
+                                packed_rows,
+                                block_scale_rows,
+                            },
+                            accumulator_scale: *accumulator_scale,
+                            row_count,
+                            input_column_count,
+                            output_column_count: output_width,
+                            output_rows: *output_rows,
+                        }))
+                    },
+                )
+            }),
         }
     }
 
@@ -885,18 +933,17 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             }
             CudaDeltaNetInputProjections::Separate(separate_input_projections) => {
                 let CudaDeltaNetSeparateInputProjections {
+                    projection_input_quantization,
                     query_key_value,
                     output_gate,
                     beta,
                     decay,
                 } = separate_input_projections.as_ref();
-                self.projection_input_quantized_as_required(
+                self.projection_input_quantized_as(
                     &workspace.normalized,
                     token_count,
                     hidden_width,
-                    [query_key_value, output_gate, beta, decay]
-                        .iter()
-                        .any(|weights| weights.requires_fp8_e4m3_input()),
+                    *projection_input_quantization,
                 )
                 .and_then(|input| {
                     let project =
@@ -994,7 +1041,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         output_rows: &CudaDeviceRegion,
     ) -> Result<(), CudaBackendError> {
         self.project(
-            ProjectionInput::Bf16Rows(input_rows),
+            ProjectionInput::Bf16(input_rows),
             weights,
             row_count,
             *input_width,
@@ -1005,23 +1052,32 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         )
     }
 
-    fn projection_input_quantized_as_required<'region>(
+    fn projection_input_quantized_as<'region>(
         &self,
         input_rows: &'region CudaDeviceRegion,
         row_count: ForwardPassCountExpression,
         column_count: NonZeroU32,
-        requires_fp8_e4m3_rows: bool,
+        input_quantization: ProjectionInputQuantization,
     ) -> Result<ProjectionInput<'region>, CudaBackendError> {
-        if requires_fp8_e4m3_rows {
-            self.fp8_e4m3_token_rows_quantized_from(input_rows, row_count, column_count)
-                .map(
-                    |fp8_e4m3_token_rows| ProjectionInput::Bf16RowsAndTheirFp8E4m3TokenRows {
-                        bf16_rows: input_rows,
-                        fp8_e4m3_token_rows,
-                    },
+        match input_quantization {
+            ProjectionInputQuantization::Bf16 => Ok(ProjectionInput::Bf16(input_rows)),
+            ProjectionInputQuantization::Fp8E4m3 => self
+                .fp8_e4m3_token_rows_quantized_from(input_rows, row_count, column_count)
+                .map(|fp8_e4m3_token_rows| ProjectionInput::Fp8E4m3 {
+                    bf16_rows: input_rows,
+                    fp8_e4m3_token_rows,
+                }),
+            ProjectionInputQuantization::Nvfp4 { input_global_scale } => self
+                .nvfp4_token_rows_quantized_from(
+                    input_rows,
+                    row_count,
+                    column_count,
+                    input_global_scale,
                 )
-        } else {
-            Ok(ProjectionInput::Bf16Rows(input_rows))
+                .map(|nvfp4_token_rows| ProjectionInput::Nvfp4 {
+                    bf16_rows: input_rows,
+                    nvfp4_token_rows,
+                }),
         }
     }
 
@@ -1391,14 +1447,15 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             }
             CudaMlpGateAndUpWeights::Separate(separate) => {
                 let CudaMlpSeparateGateAndUpWeights {
+                    projection_input_quantization,
                     gate: gate_weight,
                     up: up_weight,
                 } = separate.as_ref();
-                self.projection_input_quantized_as_required(
+                self.projection_input_quantized_as(
                     &workspace.normalized,
                     ROUND_TOKENS,
                     hidden_width,
-                    gate_weight.requires_fp8_e4m3_input() || up_weight.requires_fp8_e4m3_input(),
+                    *projection_input_quantization,
                 )
                 .and_then(|input| {
                     let project =

@@ -167,9 +167,11 @@ impl ReferenceTensorValues {
                     module_name: module_name.clone(),
                 },
             ),
-            ProjectionWeights::Nvfp4(nvfp4_weights) => {
-                self.take_nvfp4_matrix(nvfp4_weights, column_count)
-            }
+            ProjectionWeights::Nvfp4(Nvfp4ProjectionWeights { module_name, .. }) => Err(
+                ReferenceTransformerError::Nvfp4ActivationQuantizationUnsupported {
+                    module_name: module_name.clone(),
+                },
+            ),
             ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
                 tensor_name,
                 adaptation,

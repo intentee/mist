@@ -25,6 +25,7 @@ cuda = [
   "dep:mist_highest_vocabulary_logit_row",
   "dep:mist_mma_reference",
   "dep:mist_nvfp4_reference",
+  "dep:mist_nvfp4_row_bytes",
   "dep:mist_nvfp4_token_quantization",
   "dep:mist_reference_transformer",
   "dep:mist_rotary_inverse_frequencies",
@@ -50,6 +51,7 @@ mist_fp8_e4m3_token_quantization = { workspace = true, optional = true }
 mist_highest_vocabulary_logit_row = { workspace = true, optional = true }
 mist_mma_reference = { workspace = true, optional = true }
 mist_nvfp4_reference = { workspace = true, optional = true }
+mist_nvfp4_row_bytes = { workspace = true, optional = true }
 mist_nvfp4_token_quantization = { workspace = true, optional = true }
 mist_reference_transformer = { workspace = true, optional = true }
 mist_rotary_inverse_frequencies = { workspace = true, optional = true }

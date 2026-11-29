@@ -8,6 +8,7 @@ use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
 use mist_decoder_layout::rotary_position_embedding_layout::RotaryPositionEmbeddingLayout;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
+use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use mist_rotary_inverse_frequencies::rotary_inverse_frequencies::RotaryInverseFrequencies;
 use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
 use mist_safetensors_checkpoint::tensor_byte_range::TensorByteRange;
@@ -38,6 +39,83 @@ fn decoded_values(
     };
 
     dtype.decode_to_f32(bytes).ok_or(bytes_not_decodable)
+}
+
+fn decoded_tensor_values(
+    tensor_name: &str,
+    located_tensors: &BTreeMap<&str, &LocatedTensor>,
+) -> Result<Vec<f32>, CudaBackendError> {
+    located_tensor(tensor_name, located_tensors).and_then(|located_tensor| {
+        located_tensor
+            .read_bytes()
+            .map_err(CudaBackendError::WeightTensorNotReadable)
+            .and_then(|bytes| {
+                decoded_values(tensor_name, located_tensor.schema_entry.dtype, &bytes)
+            })
+    })
+}
+
+fn nvfp4_input_global_scale_bytes(
+    input_global_scale_tensor_names: &[String],
+    located_tensors: &BTreeMap<&str, &LocatedTensor>,
+) -> Result<Vec<u8>, CudaBackendError> {
+    input_global_scale_tensor_names
+        .iter()
+        .map(|tensor_name| decoded_tensor_values(tensor_name, located_tensors))
+        .collect::<Result<Vec<Vec<f32>>, CudaBackendError>>()
+        .map(|values_per_tensor| values_per_tensor.concat())
+        .and_then(|values| match values.as_slice() {
+            [first, rest @ ..] if rest.iter().all(|value| value.to_bits() == first.to_bits()) => {
+                Ok(Nvfp4InputGlobalScale::of_global_scale(*first))
+            }
+            _ => Err(CudaBackendError::Nvfp4InputGlobalScalesDiffer {
+                tensor_names: input_global_scale_tensor_names.to_vec(),
+                values,
+            }),
+        })
+        .and_then(|input_global_scale| {
+            let Nvfp4InputGlobalScale {
+                global_scale,
+                reciprocal_global_scale,
+            } = input_global_scale;
+            let scales = [global_scale, reciprocal_global_scale];
+
+            if scales.iter().all(|scale| scale.is_finite() && *scale > 0.0) {
+                Ok(F32Dtype.encode_from_f32(&scales))
+            } else {
+                Err(
+                    CudaBackendError::Nvfp4InputGlobalScaleOrReciprocalNotPositiveFinite {
+                        tensor_names: input_global_scale_tensor_names.to_vec(),
+                        input_global_scale,
+                    },
+                )
+            }
+        })
+}
+
+fn nvfp4_accumulator_scale_bytes(
+    input_global_scale_tensor_name: &str,
+    weight_global_scale_tensor_name: &str,
+    located_tensors: &BTreeMap<&str, &LocatedTensor>,
+) -> Result<Vec<u8>, CudaBackendError> {
+    decoded_tensor_values(input_global_scale_tensor_name, located_tensors).and_then(
+        |input_global_scales| {
+            decoded_tensor_values(weight_global_scale_tensor_name, located_tensors).map(
+                |weight_global_scales| {
+                    F32Dtype.encode_from_f32(
+                        &input_global_scales
+                            .iter()
+                            .zip(&weight_global_scales)
+                            .map(|(&input_global_scale, &weight_global_scale)| {
+                                Nvfp4InputGlobalScale::of_global_scale(input_global_scale)
+                                    .accumulator_scale_with_weight_global_scale(weight_global_scale)
+                            })
+                            .collect::<Vec<f32>>(),
+                    )
+                },
+            )
+        },
+    )
 }
 
 fn selected_row_bytes(
@@ -135,21 +213,24 @@ pub fn encoded_weight_upload(
 ) -> Result<Vec<u8>, CudaBackendError> {
     match source {
         WeightUploadSource::DeltaRuleDecayRates { a_log_tensor_name } => {
-            located_tensor(a_log_tensor_name, located_tensors).and_then(|located_tensor| {
-                located_tensor
-                    .read_bytes()
-                    .map_err(CudaBackendError::WeightTensorNotReadable)
-                    .and_then(|bytes| {
-                        decoded_values(a_log_tensor_name, located_tensor.schema_entry.dtype, &bytes)
-                    })
-                    .map(|a_logs| {
-                        a_logs
-                            .iter()
-                            .flat_map(|&a_log| f64::from(a_log).exp().to_le_bytes())
-                            .collect()
-                    })
+            decoded_tensor_values(a_log_tensor_name, located_tensors).map(|a_logs| {
+                a_logs
+                    .iter()
+                    .flat_map(|&a_log| f64::from(a_log).exp().to_le_bytes())
+                    .collect()
             })
         }
+        WeightUploadSource::Nvfp4InputGlobalScale {
+            input_global_scale_tensor_names,
+        } => nvfp4_input_global_scale_bytes(input_global_scale_tensor_names, located_tensors),
+        WeightUploadSource::Nvfp4AccumulatorScale {
+            input_global_scale_tensor_name,
+            weight_global_scale_tensor_name,
+        } => nvfp4_accumulator_scale_bytes(
+            input_global_scale_tensor_name,
+            weight_global_scale_tensor_name,
+            located_tensors,
+        ),
         WeightUploadSource::NormScales {
             tensor_name,
             weight_form,

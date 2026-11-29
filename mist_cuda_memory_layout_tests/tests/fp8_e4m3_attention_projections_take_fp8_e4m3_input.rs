@@ -4,6 +4,7 @@ use mist_cuda_memory_layout::cuda_hybrid_token_mixer_regions::CudaHybridTokenMix
 use mist_cuda_memory_layout::cuda_layer_regions::CudaLayerRegions;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
+use mist_cuda_memory_layout::projection_input_quantization::ProjectionInputQuantization;
 use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_memory_layout_tests::tiny_qwen3_5_decoder_layout::tiny_qwen3_5_decoder_layout;
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
@@ -29,9 +30,10 @@ fn attention_projections_taking_fp8_e4m3_input(decoder_layout: &DecoderLayout) -
             .layers
             .into_iter()
             .filter_map(|CudaLayerRegions { token_mixer, .. }| match token_mixer {
-                CudaHybridTokenMixerRegions::GatedFullAttention { query_and_gate, .. } => {
-                    Some(query_and_gate.requires_fp8_e4m3_input())
-                }
+                CudaHybridTokenMixerRegions::GatedFullAttention { weights, .. } => Some(
+                    weights.query_key_value_projection_input_quantization
+                        == ProjectionInputQuantization::Fp8E4m3,
+                ),
                 CudaHybridTokenMixerRegions::GatedDeltaNet { .. } => None,
             })
             .collect(),

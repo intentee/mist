@@ -14,6 +14,8 @@ use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 pub enum CudaKernelsTestsError {
     #[error("the tensor-core emulation rejects the case operands")]
     TensorCoreEmulationRejected(#[source] MmaReferenceError),
+    #[error("the input columns of an NVFP4 case are not whole NVFP4 blocks")]
+    Nvfp4InputColumnsNotWholeBlocks,
     #[error("the NVFP4 token quantization emulation rejects the case rows")]
     Nvfp4TokenQuantizationRejected(#[source] Nvfp4TokenQuantizationError),
     #[error("the highest vocabulary logits downloaded from the kernel cannot be decoded")]

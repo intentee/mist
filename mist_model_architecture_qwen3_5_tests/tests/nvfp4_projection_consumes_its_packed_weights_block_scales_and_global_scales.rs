@@ -3,7 +3,7 @@ use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
 #[test]
-fn nvfp4_projection_consumes_its_packed_weights_block_scales_and_global_scale() {
+fn nvfp4_projection_consumes_its_packed_weights_block_scales_and_global_scales() {
     let schema = tiny_nvfp4_qwen3_5_architecture()
         .checked_consumed_tensor_schema()
         .unwrap();
@@ -13,6 +13,7 @@ fn nvfp4_projection_consumes_its_packed_weights_block_scales_and_global_scale() 
             "layers.3.self_attn.q_proj.weight_packed",
             "layers.3.self_attn.q_proj.weight_scale",
             "layers.3.self_attn.q_proj.weight_global_scale",
+            "layers.3.self_attn.q_proj.input_global_scale",
         ]
         .map(|expected_name| {
             schema
@@ -24,8 +25,9 @@ fn nvfp4_projection_consumes_its_packed_weights_block_scales_and_global_scale() 
                 })
         }),
         [
-            Some("[128, 16] U8".to_owned()),
-            Some("[128, 2] F8_E4M3".to_owned()),
+            Some("[128, 32] U8".to_owned()),
+            Some("[128, 4] F8_E4M3".to_owned()),
+            Some("[1] F32".to_owned()),
             Some("[1] F32".to_owned()),
         ]
     );

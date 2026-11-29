@@ -1,24 +1,29 @@
 use std::num::NonZeroU32;
+use std::num::NonZeroUsize;
 
+use mist_cuda_kernels::constants::MMA_CHAIN_SEGMENT_COUNT;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
 use mist_cuda_kernels::nvfp4_weight::Nvfp4Weight;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
+use mist_mma_reference::nvfp4_operand::Nvfp4Operand;
 use mist_nvfp4_reference::nvfp4_rows::Nvfp4Rows;
+use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
+use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use mist_synthetic_safetensors_shard::split_mix64::SplitMix64;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
+use crate::host_nvfp4_token_rows::HostNvfp4TokenRows;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
-use crate::linear_rows_case::LinearRowsCase;
+use crate::nvfp4_token_rows_case::Nvfp4TokenRowsCase;
 
 #[derive(Clone, Debug)]
 pub struct Nvfp4LinearRowsCase {
-    pub input_rows: Vec<f32>,
+    pub token_rows: Nvfp4TokenRowsCase,
     pub weight: Nvfp4Rows,
-    pub row_count: NonZeroU32,
-    pub input_column_count: NonZeroU32,
+    pub accumulator_scale: f32,
     pub output_column_count: NonZeroU32,
 }
 
@@ -31,105 +36,130 @@ impl Nvfp4LinearRowsCase {
         input_column_count: NonZeroU32,
         output_column_count: NonZeroU32,
     ) -> Result<Self, CudaKernelsTestsError> {
-        let [
-            row_count_value,
-            input_column_count_value,
-            output_column_count_value,
-        ] = [
-            row_count.get(),
-            input_column_count.get(),
-            output_column_count.get(),
-        ]
-        .map(usize::try_from);
-        let row_count_value =
-            row_count_value.map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
-        let input_column_count_value =
-            input_column_count_value.map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
-        let output_column_count_value =
-            output_column_count_value.map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
+        let input_global_scale = Nvfp4InputGlobalScale::of_global_scale(131.0);
+        let weight_global_scale = 3.7_f32;
         let mut generator = SplitMix64::new(17);
+        let input_element_count = usize::try_from(row_count.get())
+            .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?
+            .saturating_mul(
+                usize::try_from(input_column_count.get())
+                    .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?,
+            );
 
         Ok(Self {
-            input_rows: (0..row_count_value.saturating_mul(input_column_count_value))
-                .map(|_| generator.next_uniform_f32_between_minus_one_and_one())
-                .collect(),
-            weight: Nvfp4Rows::seeded(29, output_column_count_value, input_column_count_value, 3.7),
-            row_count,
-            input_column_count,
+            token_rows: Nvfp4TokenRowsCase {
+                input_rows: (0..input_element_count)
+                    .map(|_| generator.next_uniform_f32_between_minus_one_and_one())
+                    .collect(),
+                row_count,
+                column_count: input_column_count,
+                input_global_scale,
+            },
+            weight: Nvfp4Rows::seeded(
+                29,
+                usize::try_from(output_column_count.get())
+                    .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?,
+                usize::try_from(input_column_count.get())
+                    .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?,
+                weight_global_scale,
+            ),
+            accumulator_scale: input_global_scale
+                .accumulator_scale_with_weight_global_scale(weight_global_scale),
             output_column_count,
         })
     }
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsTestsError`] of weights that cannot be decompressed, or of the BF16 projection that does not run.
-    pub fn decompressed_weight_output_rows(
+    /// Returns the [`CudaKernelsTestsError`] of device memory that cannot be allocated, written or read, of sizes that overflow, or of a kernel that does not run.
+    pub fn kernel_output_bytes(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
         kernels: &CudaKernels,
-    ) -> Result<Vec<f64>, CudaKernelsTestsError> {
-        self.weight
-            .decompressed_values()
-            .ok_or(CudaKernelsTestsError::Nvfp4WeightNotDecompressed)
-            .and_then(|weight| {
-                LinearRowsCase {
-                    input_rows: self.input_rows.clone(),
-                    input_dtype: &Bf16Dtype,
-                    weight,
-                    weight_dtype: &F32Dtype,
-                    row_count: self.row_count,
-                    input_column_count: self.input_column_count,
-                    output_column_count: self.output_column_count,
-                }
-                .kernel_output_bytes(case_device_memory, &F32Dtype, |logit_rows| {
-                    kernels.f32_weight_logit_rows(logit_rows)
-                })
-            })
-            .and_then(|logit_bytes| {
-                F32Dtype
-                    .decode_to_f32(&logit_bytes)
-                    .and_then(|logits| Bf16Dtype.decode_to_f64(&Bf16Dtype.encode_from_f32(&logits)))
-                    .ok_or(CudaKernelsTestsError::DownloadedByteCountNotDtypeMultiple)
-            })
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsTestsError`] of device memory that cannot be allocated, written or read, of an output size that overflows, or of the NVFP4 projection that does not run.
-    pub fn nvfp4_output_rows(
-        &self,
-        case_device_memory: KernelCaseDeviceMemory<'_>,
-        kernels: &CudaKernels,
-    ) -> Result<Vec<f64>, CudaKernelsTestsError> {
-        let input_rows =
-            case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.input_rows))?;
+    ) -> Result<Vec<u8>, CudaKernelsTestsError> {
+        let token_rows = self
+            .token_rows
+            .kernel_quantized_rows(case_device_memory, kernels)?;
         let packed_rows = case_device_memory.uploaded(&self.weight.packed_rows)?;
         let block_scale_rows = case_device_memory.uploaded(&self.weight.block_scale_rows)?;
-        let global_scale = case_device_memory.uploaded(&self.weight.global_scale.to_le_bytes())?;
-        let output_byte_count = u64::from(self.row_count.get())
-            .checked_mul(u64::from(self.output_column_count.get()))
-            .and_then(|output_count| Bf16Dtype.checked_storage_bytes(output_count))
-            .ok_or(CudaKernelsTestsError::OutputByteCountOverflow)?;
+        let accumulator_scale =
+            case_device_memory.uploaded(&F32Dtype.encode_from_f32(&[self.accumulator_scale]))?;
         let output_rows = case_device_memory.allocated(
-            usize::try_from(output_byte_count)
-                .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?,
+            usize::try_from(self.token_rows.row_count.get())
+                .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?
+                .saturating_mul(
+                    usize::try_from(self.output_column_count.get())
+                        .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?,
+                )
+                .saturating_mul(size_of::<u16>()),
         )?;
 
         kernels
             .nvfp4_linear_rows(Nvfp4LinearRows {
-                input_rows: *input_rows,
+                input_rows: token_rows.regions(),
                 weight: Nvfp4Weight {
                     packed_rows: *packed_rows,
                     block_scale_rows: *block_scale_rows,
-                    global_scale: *global_scale,
                 },
-                row_count: self.row_count,
-                input_column_count: self.input_column_count,
+                accumulator_scale: *accumulator_scale,
+                row_count: self.token_rows.row_count,
+                input_column_count: self.token_rows.column_count,
                 output_column_count: self.output_column_count,
                 output_rows: *output_rows,
             })
             .map_err(CudaKernelsTestsError::KernelNotRun)?;
 
-        case_device_memory.downloaded(&output_rows, &Bf16Dtype)
+        case_device_memory.downloaded_bytes(&output_rows)
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of rows the quantization or tensor-core emulation rejects or of dimensions that do not fit `usize`.
+    pub fn tensor_core_output_bytes(&self) -> Result<Vec<u8>, CudaKernelsTestsError> {
+        let HostNvfp4TokenRows {
+            packed_code_rows,
+            block_scale_rows,
+        } = self.token_rows.emulated_quantized_rows()?;
+        let segment_count = NonZeroUsize::try_from(MMA_CHAIN_SEGMENT_COUNT)
+            .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
+        let output_column_count = usize::try_from(self.output_column_count.get())
+            .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
+        let Nvfp4RowBytes {
+            packed_byte_count,
+            block_scale_byte_count,
+        } = Nvfp4RowBytes::of_input_columns(self.token_rows.column_count)
+            .ok_or(CudaKernelsTestsError::Nvfp4InputColumnsNotWholeBlocks)?;
+        let packed_row_bytes = usize::try_from(packed_byte_count.get())
+            .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
+        let block_scale_row_bytes = usize::try_from(block_scale_byte_count.get())
+            .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
+
+        packed_code_rows
+            .chunks(packed_row_bytes)
+            .zip(block_scale_rows.chunks(block_scale_row_bytes))
+            .flat_map(|(input_codes, input_block_scales)| {
+                self.weight
+                    .packed_rows
+                    .chunks(packed_row_bytes)
+                    .zip(self.weight.block_scale_rows.chunks(block_scale_row_bytes))
+                    .take(output_column_count)
+                    .map(move |(weight_codes, weight_block_scales)| {
+                        Nvfp4Operand {
+                            packed_codes: input_codes,
+                            block_scale_codes: input_block_scales,
+                        }
+                        .mma_dot_product(
+                            Nvfp4Operand {
+                                packed_codes: weight_codes,
+                                block_scale_codes: weight_block_scales,
+                            },
+                            segment_count,
+                        )
+                        .map(|sum| self.accumulator_scale * sum)
+                        .map_err(CudaKernelsTestsError::TensorCoreEmulationRejected)
+                    })
+            })
+            .collect::<Result<Vec<f32>, CudaKernelsTestsError>>()
+            .map(|output_rows| Bf16Dtype.encode_from_f32(&output_rows))
     }
 }

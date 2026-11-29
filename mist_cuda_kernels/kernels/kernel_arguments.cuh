@@ -232,9 +232,24 @@ struct TokenScales {
     Element* elements;
 };
 
-struct Nvfp4InputScales {
+struct Nvfp4InputGlobalScale {
     float global_scale;
     float reciprocal_global_scale;
+};
+
+template <typename Element>
+struct AccumulatorScale {
+    Element* elements;
+};
+
+template <typename Element>
+struct PackedInputRows {
+    Element* elements;
+};
+
+template <typename Element>
+struct InputBlockScaleRows {
+    Element* elements;
 };
 
 template <typename Element>

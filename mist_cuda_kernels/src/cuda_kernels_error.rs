@@ -119,11 +119,11 @@ pub enum CudaKernelsError {
         key_value_head_count: u32,
     },
     #[error(
-        "nvfp4_linear_rows reads whole NVFP4 blocks of {block_element_count} input columns, which do not divide {input_column_count} input columns"
+        "the NVFP4 tensor-core tiles read whole k groups of {k_group_input_columns} input columns, which do not divide {input_column_count} input columns"
     )]
-    Nvfp4LinearRowsInputColumnsNotWholeBlocks {
+    Nvfp4LinearRowsInputColumnsNotWholeKGroups {
         input_column_count: u32,
-        block_element_count: u32,
+        k_group_input_columns: u32,
     },
     #[error(
         "the expert kernels route {experts_per_token} of {expert_count} experts per token, but hold at most {max_experts_per_token} of {max_expert_count}"

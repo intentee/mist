@@ -7,6 +7,8 @@ use thiserror::Error;
 use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
 
+use crate::projection_input_quantization::ProjectionInputQuantization;
+
 #[derive(Clone, Debug, Error, Eq, PartialEq)]
 pub enum CudaMemoryLayoutError {
     #[error("the byte count of the device arena overflows usize")]
@@ -68,6 +70,13 @@ pub enum CudaMemoryLayoutError {
     Nvfp4ExpertInputNotWholeBlocks {
         input_width: u32,
         block_element_count: u32,
+    },
+    #[error(
+        "the projections {projection_names:?} read one input but quantize it as {input_quantizations:?}"
+    )]
+    SharedInputFormatsDiffer {
+        projection_names: Vec<String>,
+        input_quantizations: Vec<ProjectionInputQuantization>,
     },
     #[error(
         "the NVFP4 projection {module_name} has {input_width} input columns, which are not whole blocks of {block_element_count}"

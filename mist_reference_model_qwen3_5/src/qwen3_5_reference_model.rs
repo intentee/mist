@@ -148,6 +148,7 @@ mod tests {
     use mist_lora_adapter::lora_adapter_tensor_schemas::LoraAdapterTensorSchemas;
     use mist_model_architecture_qwen3_5::qwen3_5_layer_tensor::Qwen3_5LayerTensor;
     use mist_model_architecture_qwen3_5_tests::tiny_fp8_qwen3_5_architecture::tiny_fp8_qwen3_5_architecture;
+    use mist_model_architecture_qwen3_5_tests::tiny_nvfp4_qwen3_5_architecture::tiny_nvfp4_qwen3_5_architecture;
     use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
     use mist_reference_transformer::reference_transformer_error::ReferenceTransformerError;
     use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
@@ -242,6 +243,16 @@ mod tests {
             Qwen3_5ReferenceModel::load_synthetic_shard(&tiny_fp8_qwen3_5_architecture()),
             Err(Qwen3_5ReferenceModelError::ReferenceTransformer(
                 ReferenceTransformerError::Fp8E4m3ActivationQuantizationUnsupported { .. }
+            ))
+        ));
+    }
+
+    #[test]
+    fn synthetic_checkpoint_with_nvfp4_activation_quantization_is_rejected() {
+        assert!(matches!(
+            Qwen3_5ReferenceModel::load_synthetic_shard(&tiny_nvfp4_qwen3_5_architecture()),
+            Err(Qwen3_5ReferenceModelError::ReferenceTransformer(
+                ReferenceTransformerError::Nvfp4ActivationQuantizationUnsupported { .. }
             ))
         ));
     }

@@ -133,13 +133,8 @@ impl FixedLaunchShape {
                 Self::projection(output_column_count, row_tiling)
             }
             ProjectionKernels::MmaTiles { .. } => Self {
-                block_count_y: output_column_count
-                    .get()
-                    .div_ceil(PROJECTION_TILE.mma_output_columns_per_warp),
-                threads_per_block: MMA_CHAIN_SEGMENT_COUNT
-                    .get()
-                    .saturating_mul(THREADS_PER_WARP),
                 row_tiling,
+                ..Self::warp_per_chain_segment_projection(output_column_count)
             },
         }
     }
@@ -164,6 +159,18 @@ impl FixedLaunchShape {
         Self {
             block_count_y: 1,
             threads_per_block: THREADS_PER_WARP,
+            row_tiling: RowTiling::Unavailable,
+        }
+    }
+
+    pub(crate) const fn warp_per_chain_segment_projection(output_column_count: NonZeroU32) -> Self {
+        Self {
+            block_count_y: output_column_count
+                .get()
+                .div_ceil(PROJECTION_TILE.mma_output_columns_per_warp),
+            threads_per_block: MMA_CHAIN_SEGMENT_COUNT
+                .get()
+                .saturating_mul(THREADS_PER_WARP),
             row_tiling: RowTiling::Unavailable,
         }
     }
@@ -285,17 +292,6 @@ impl FixedLaunchShape {
                 threads_per_block,
             },
         }
-    }
-
-    pub(crate) const fn planned_nvfp4_projection_launch(
-        self,
-        row_count: NonZeroU32,
-    ) -> PlannedKernelLaunch {
-        self.planned_rows_or_row_tiles_launch(
-            row_count,
-            CudaKernel::Nvfp4LinearRows,
-            CudaKernel::Nvfp4LinearRowTiles,
-        )
     }
 
     pub(crate) const fn planned_projection_launch(

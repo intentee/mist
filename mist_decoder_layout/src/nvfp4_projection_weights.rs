@@ -25,7 +25,7 @@ impl Nvfp4ProjectionWeights {
     }
 
     #[must_use]
-    pub fn checked_consumed_schema_entries(
+    pub fn checked_weight_schema_entries(
         &self,
         output_width: u64,
         input_width: u64,
@@ -66,12 +66,13 @@ impl Nvfp4ProjectionWeights {
     }
 
     #[must_use]
-    pub fn ignored_schema_entry(&self) -> TensorSchemaEntry {
-        TensorSchemaEntry::new(
-            self.parameter_tensor_name(NVFP4_INPUT_GLOBAL_SCALE_PARAMETER_NAME),
-            vec![1],
-            &F32Dtype,
-        )
+    pub fn input_global_scale_schema_entry(&self) -> TensorSchemaEntry {
+        TensorSchemaEntry::new(self.input_global_scale_tensor_name(), vec![1], &F32Dtype)
+    }
+
+    #[must_use]
+    pub fn input_global_scale_tensor_name(&self) -> String {
+        self.parameter_tensor_name(NVFP4_INPUT_GLOBAL_SCALE_PARAMETER_NAME)
     }
 
     #[must_use]

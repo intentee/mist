@@ -22,6 +22,7 @@ cuda = [
   "dep:mist_dtype",
   "dep:mist_dtype_bf16",
   "dep:mist_dtype_f32",
+  "dep:mist_nvfp4_token_quantization",
   "dep:mist_highest_vocabulary_logit_row",
   "dep:mist_model_architecture",
   "dep:mist_model_variant",
@@ -48,6 +49,7 @@ mist_device_profile = { workspace = true, optional = true }
 mist_dtype = { workspace = true, optional = true }
 mist_dtype_bf16 = { workspace = true, optional = true }
 mist_dtype_f32 = { workspace = true, optional = true }
+mist_nvfp4_token_quantization = { workspace = true, optional = true }
 mist_highest_vocabulary_logit_row = { workspace = true, optional = true }
 mist_model_architecture = { workspace = true, optional = true }
 mist_model_variant = { workspace = true, optional = true }

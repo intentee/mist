@@ -8,10 +8,3 @@ pub enum CudaProjectionWeights<const PIECE_COUNT: usize> {
     Fp8E4m3(CudaFp8E4m3ProjectionWeights<PIECE_COUNT>),
     Nvfp4(CudaNvfp4ProjectionWeights<PIECE_COUNT>),
 }
-
-impl<const PIECE_COUNT: usize> CudaProjectionWeights<PIECE_COUNT> {
-    #[must_use]
-    pub const fn requires_fp8_e4m3_input(&self) -> bool {
-        matches!(self, Self::Fp8E4m3(_))
-    }
-}

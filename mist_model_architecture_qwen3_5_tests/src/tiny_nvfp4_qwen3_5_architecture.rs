@@ -15,7 +15,7 @@ pub fn tiny_nvfp4_qwen3_5_architecture() -> Qwen3_5Architecture {
     let tiny = tiny_qwen3_5_architecture();
 
     Qwen3_5Architecture {
-        hidden_size: 32,
+        hidden_size: 64,
         mlp: &Qwen3_5SwigluMlp {
             intermediate_size: 64,
             formats: Qwen3_5MlpProjectionFormats::Uniform(ProjectionFormat::Nvfp4(

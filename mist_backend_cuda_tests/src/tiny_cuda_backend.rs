@@ -25,6 +25,7 @@ use crate::constants::TINY_SEQUENCE_SLOT_COUNT;
 use crate::cuda_backend_tests_error::CudaBackendTestsError;
 use crate::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
 use crate::tiny_kv_page_count::tiny_kv_page_count;
+use crate::tiny_synthetic_shard::TinySyntheticShard;
 
 fn every_token_id(embedding_row_count: NonZeroU32) -> AllowedTokenIdSet {
     AllowedTokenIdSet {
@@ -107,9 +108,7 @@ pub fn tiny_cuda_backend(
         architecture,
         logit_readout,
         hidden_state_readout,
-        &SyntheticSafetensorsShard { seed: 1 }
-            .generate_contents(architecture)
-            .map_err(CudaBackendTestsError::ShardNotGenerated)?,
+        &TinySyntheticShard::calibrated_to_unit_activation_absmax().contents(architecture)?,
         every_token_id,
     )
 }
@@ -140,9 +139,7 @@ pub fn tiny_cuda_backend_with_empty_vocabulary(
         architecture,
         CudaLogitReadout::Enabled,
         &CudaHiddenStateReadout::FinalHiddenStates,
-        &SyntheticSafetensorsShard { seed: 1 }
-            .generate_contents(architecture)
-            .map_err(CudaBackendTestsError::ShardNotGenerated)?,
+        &TinySyntheticShard::calibrated_to_unit_activation_absmax().contents(architecture)?,
         |_| AllowedTokenIdSet {
             bit_words: Vec::new(),
         },

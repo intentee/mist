@@ -52,7 +52,11 @@ pub mod linear_rows_case;
 #[cfg(feature = "cuda")]
 pub mod low_rank_update_case;
 #[cfg(feature = "cuda")]
+pub mod nvfp4_decompressed_rows_case;
+#[cfg(feature = "cuda")]
 pub mod nvfp4_linear_rows_case;
+#[cfg(feature = "cuda")]
+pub mod nvfp4_token_row_allocations;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_token_rows_case;
 #[cfg(feature = "cuda")]

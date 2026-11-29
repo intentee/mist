@@ -191,9 +191,7 @@ impl KernelLaunch {
                 arguments.linear_rows.output_column_count,
                 arguments.row_tiling(),
             ),
-            Self::Nvfp4LinearRows(arguments) => {
-                FixedLaunchShape::projection(arguments.output_column_count, arguments.row_tiling())
-            }
+            Self::Nvfp4LinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::Fp8E4m3LinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::AddRmsNormRows(AddRmsNormRows { column_count, .. })
             | Self::F32LayerNormRows(LayerNormRows { column_count, .. })
@@ -319,9 +317,7 @@ impl KernelLaunch {
                 CudaKernel::LowRankUpdatedLinearRows,
                 CudaKernel::LowRankUpdatedLinearRowTiles,
             ),
-            Self::Nvfp4LinearRows(Nvfp4LinearRows { row_count, .. }) => {
-                fixed_shape.planned_nvfp4_projection_launch(*row_count)
-            }
+            Self::Nvfp4LinearRows(arguments) => arguments.planned_launch(fixed_shape),
             Self::QuantizeFp8E4m3TokenRows(QuantizeFp8E4m3TokenRows { row_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::QuantizeFp8E4m3TokenRows, row_count.get())
             }

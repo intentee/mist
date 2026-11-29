@@ -58,14 +58,19 @@ impl Qwen3_5MixtureOfExperts {
         let [gate, up, down] = Self::swiglu_projection_paths(module_path);
 
         [
-            modules.checked_projection_schema_entries(
+            modules.checked_expert_projection_schema_entries(
                 &gate,
                 format,
                 intermediate_size,
                 hidden_size,
             ),
-            modules.checked_projection_schema_entries(&up, format, intermediate_size, hidden_size),
-            modules.checked_projection_schema_entries(
+            modules.checked_expert_projection_schema_entries(
+                &up,
+                format,
+                intermediate_size,
+                hidden_size,
+            ),
+            modules.checked_expert_projection_schema_entries(
                 &down,
                 format,
                 hidden_size,

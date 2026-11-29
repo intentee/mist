@@ -1,6 +1,5 @@
 #![cfg(test)]
-mod nvfp4_projection_consumes_its_packed_weights_block_scales_and_global_scale;
-mod nvfp4_projections_ignore_their_input_global_scales;
+mod nvfp4_projection_consumes_its_packed_weights_block_scales_and_global_scales;
 mod projections_of_each_group_follow_its_declared_format;
 mod query_heads_that_do_not_group_evenly_have_no_decoder_layout;
 mod text_model_checkpoint_ignores_no_tensor;

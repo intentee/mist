@@ -20,7 +20,7 @@ pub struct QuantizeNvfp4TokenRows<TCount = NonZeroU32> {
     pub input_rows: CudaDeviceRegion,
     pub row_count: TCount,
     pub column_count: NonZeroU32,
-    pub input_scales: CudaDeviceRegion,
+    pub input_global_scale: CudaDeviceRegion,
     pub quantized_rows: Nvfp4TokenRows,
 }
 
@@ -31,7 +31,7 @@ impl<TCount: CountExpression> QuantizeNvfp4TokenRows<TCount> {
             input_rows,
             row_count,
             column_count,
-            input_scales,
+            input_global_scale,
             quantized_rows,
         } = self;
 
@@ -39,7 +39,7 @@ impl<TCount: CountExpression> QuantizeNvfp4TokenRows<TCount> {
             input_rows,
             row_count: row_count.resolve(counts),
             column_count,
-            input_scales,
+            input_global_scale,
             quantized_rows,
         }
     }
@@ -61,7 +61,7 @@ impl QuantizeNvfp4TokenRows {
             input_rows,
             row_count,
             column_count,
-            input_scales,
+            input_global_scale,
             quantized_rows:
                 Nvfp4TokenRows {
                     packed_code_rows,
@@ -113,8 +113,8 @@ impl QuantizeNvfp4TokenRows {
                         ),
                     },
                     BufferRequirement {
-                        argument: KernelBufferArgument::QuantizeNvfp4TokenRowsInputScales,
-                        allocation: input_scales,
+                        argument: KernelBufferArgument::QuantizeNvfp4TokenRowsInputGlobalScale,
+                        allocation: input_global_scale,
                         required_byte_count: checked_region_byte_count(&[2], size_of::<f32>()),
                     },
                     BufferRequirement {

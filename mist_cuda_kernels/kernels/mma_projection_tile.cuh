@@ -39,11 +39,10 @@ __device__ inline bool chain_segment_is_nonempty(const MmaChainSegmentation segm
     return segment * segments.k_groups_per_segment < segments.k_group_count;
 }
 
-template <typename Element>
+template <std::uint32_t KGroupInputColumns>
 __device__ inline MmaChainSegmentation mma_chain_segmentation_of(const InputColumnCount input_column_count)
 {
-    constexpr std::uint32_t k_group_input_columns = mma_k_group_row_bytes / sizeof(Element);
-    const std::uint32_t k_group_count = (input_column_count.value + k_group_input_columns - 1) / k_group_input_columns;
+    const std::uint32_t k_group_count = (input_column_count.value + KGroupInputColumns - 1) / KGroupInputColumns;
 
     return MmaChainSegmentation {
         k_group_count,
@@ -292,7 +291,7 @@ __device__ inline void accumulate_row_grid_tile(
     typename Shape::Staging& staging,
     typename Shape::Accumulators& running_sum_of_segments)
 {
-    const MmaChainSegmentation segments = mma_chain_segmentation_of<typename Shape::StagedElement>(input_column_count);
+    const MmaChainSegmentation segments = mma_chain_segmentation_of<Shape::k_group_input_columns>(input_column_count);
     typename Shape::Accumulators segment_accumulators;
 
     set_to_zero(segment_accumulators);
@@ -581,7 +580,7 @@ __device__ inline void project_tall_mma_tile(
     using KGroupOperands = typename Shape::KGroupOperands;
 
     const ProjectionTile tile = mma_projection_tile_of_thread_block<Shape>(row_count.value, output_column_count.value);
-    const MmaChainSegmentation segments = mma_chain_segmentation_of<typename Shape::StagedElement>(input_column_count);
+    const MmaChainSegmentation segments = mma_chain_segmentation_of<Shape::k_group_input_columns>(input_column_count);
     const std::uint32_t first_k_group = (threadIdx.x / threads_per_warp) * segments.k_groups_per_segment;
     const std::uint32_t end_k_group = lesser(first_k_group + segments.k_groups_per_segment, segments.k_group_count);
     const TallTileLaneLayout<Shape> operand_rows =
@@ -716,7 +715,7 @@ __device__ inline void project_short_mma_tile(
 
     const ProjectionTile tile = mma_projection_tile_of_thread_block<Shape>(row_count.value, output_column_count.value);
     const std::uint32_t lane = threadIdx.x % threads_per_warp;
-    const MmaChainSegmentation segments = mma_chain_segmentation_of<typename Shape::StagedElement>(input_column_count);
+    const MmaChainSegmentation segments = mma_chain_segmentation_of<Shape::k_group_input_columns>(input_column_count);
     const std::uint32_t segment_columns = segments.k_groups_per_segment * Shape::k_group_input_columns;
     const std::uint32_t first_k_group = (threadIdx.x / threads_per_warp) * segments.k_groups_per_segment;
     const std::uint32_t end_k_group = lesser(first_k_group + segments.k_groups_per_segment, segments.k_group_count);

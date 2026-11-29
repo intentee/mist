@@ -13,7 +13,7 @@ use mist_synthetic_safetensors_shard::split_mix64::SplitMix64;
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::grouped_expert_assignments::GroupedExpertAssignments;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
-use crate::nvfp4_linear_rows_case::Nvfp4LinearRowsCase;
+use crate::nvfp4_decompressed_rows_case::Nvfp4DecompressedRowsCase;
 
 #[derive(Clone, Debug)]
 pub struct ExpertAssignmentsCase {
@@ -262,7 +262,7 @@ impl ExpertAssignmentsCase {
 
             if let Some(row_count) = u32::try_from(rows.len()).ok().and_then(NonZeroU32::new) {
                 for (projection, weight) in projections.into_iter().enumerate() {
-                    let projection_rows = Nvfp4LinearRowsCase {
+                    let projection_rows = Nvfp4DecompressedRowsCase {
                         input_rows: rows
                             .iter()
                             .flat_map(|&row| {
@@ -278,7 +278,7 @@ impl ExpertAssignmentsCase {
                         input_column_count,
                         output_column_count: output_columns_per_global_scale,
                     }
-                    .nvfp4_output_rows(case_device_memory, kernels)?;
+                    .decompressed_weight_output_rows(case_device_memory, kernels)?;
 
                     for (&row, values) in rows
                         .iter()

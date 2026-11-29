@@ -8,26 +8,26 @@ use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::nvfp4_linear_rows_case::Nvfp4LinearRowsCase;
 
 #[test]
-fn nvfp4_linear_rows_input_columns_that_are_not_whole_blocks_are_rejected() {
+fn nvfp4_linear_rows_input_columns_that_are_not_whole_k_groups_are_rejected() {
     let case = Nvfp4LinearRowsCase::seeded(
         NonZeroU32::MIN,
-        NonZeroU32::MIN.saturating_add(39),
-        NonZeroU32::MIN.saturating_add(3),
+        NonZeroU32::new(96).unwrap(),
+        NonZeroU32::new(4).unwrap(),
     )
     .unwrap();
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
 
     assert!(matches!(
-        case.nvfp4_output_rows(
+        case.kernel_output_bytes(
             KernelCaseDeviceMemory {
                 device: kernels.device(),
             },
             &kernels
         ),
         Err(CudaKernelsTestsError::KernelNotRun(
-            CudaKernelsError::Nvfp4LinearRowsInputColumnsNotWholeBlocks {
-                input_column_count: 40,
-                block_element_count: 16,
+            CudaKernelsError::Nvfp4LinearRowsInputColumnsNotWholeKGroups {
+                input_column_count: 96,
+                k_group_input_columns: 64,
             }
         ))
     ));

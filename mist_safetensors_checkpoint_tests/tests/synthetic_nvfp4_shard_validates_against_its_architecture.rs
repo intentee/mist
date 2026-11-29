@@ -23,6 +23,6 @@ fn synthetic_nvfp4_shard_validates_against_its_architecture() {
         .unwrap()
         .tensors
         .len(),
-        87
+        103
     );
 }

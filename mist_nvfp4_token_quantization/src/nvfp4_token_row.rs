@@ -5,7 +5,7 @@ use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::constants::E2M1_CODE_BITS;
 use crate::nearest_e2m1_code::nearest_e2m1_code;
-use crate::nvfp4_input_scales::Nvfp4InputScales;
+use crate::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use crate::nvfp4_token_quantization_error::Nvfp4TokenQuantizationError;
 use crate::reciprocal_of_largest_e2m1_magnitude::reciprocal_of_largest_e2m1_magnitude;
 
@@ -21,10 +21,10 @@ impl Nvfp4TokenRow {
     /// Returns the [`Nvfp4TokenQuantizationError`] of a row that is not a whole number of blocks.
     pub fn quantized(
         values: &[f32],
-        Nvfp4InputScales {
+        Nvfp4InputGlobalScale {
             global_scale,
             reciprocal_global_scale,
-        }: Nvfp4InputScales,
+        }: Nvfp4InputGlobalScale,
     ) -> Result<Self, Nvfp4TokenQuantizationError> {
         let reciprocal_of_largest_magnitude = reciprocal_of_largest_e2m1_magnitude();
 
@@ -87,7 +87,7 @@ impl Nvfp4TokenRow {
 #[cfg(test)]
 mod tests {
     use super::Nvfp4TokenRow;
-    use crate::nvfp4_input_scales::Nvfp4InputScales;
+    use crate::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
     use crate::nvfp4_token_quantization_error::Nvfp4TokenQuantizationError;
 
     #[test]
@@ -98,7 +98,7 @@ mod tests {
         values[1] = 3.0;
 
         assert_eq!(
-            Nvfp4TokenRow::quantized(&values, Nvfp4InputScales::of_global_scale(1.0)),
+            Nvfp4TokenRow::quantized(&values, Nvfp4InputGlobalScale::of_global_scale(1.0)),
             Ok(Nvfp4TokenRow {
                 packed_codes: [vec![0x3F], vec![0x00; 7]].concat(),
                 block_scale_codes: vec![0x40],
@@ -109,7 +109,7 @@ mod tests {
     #[test]
     fn block_of_zeros_takes_a_zero_scale_and_zero_codes() {
         assert_eq!(
-            Nvfp4TokenRow::quantized(&[0.0; 16], Nvfp4InputScales::of_global_scale(448.0)),
+            Nvfp4TokenRow::quantized(&[0.0; 16], Nvfp4InputGlobalScale::of_global_scale(448.0)),
             Ok(Nvfp4TokenRow {
                 packed_codes: vec![0x00; 8],
                 block_scale_codes: vec![0x00],
@@ -120,7 +120,7 @@ mod tests {
     #[test]
     fn row_that_is_not_whole_blocks_is_rejected() {
         assert_eq!(
-            Nvfp4TokenRow::quantized(&[1.0; 15], Nvfp4InputScales::of_global_scale(1.0)),
+            Nvfp4TokenRow::quantized(&[1.0; 15], Nvfp4InputGlobalScale::of_global_scale(1.0)),
             Err(Nvfp4TokenQuantizationError::RowNotWholeBlocks { element_count: 15 })
         );
     }
