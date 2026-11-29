@@ -11,7 +11,6 @@ use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::projection_weights::ProjectionWeights;
 use mist_decoder_layout::rms_norm_layout::RmsNormLayout;
 use mist_decoder_layout::unquantized_projection_weights::UnquantizedProjectionWeights;
-use mist_nvfp4_reference::nvfp4_rows::Nvfp4Rows;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
@@ -99,54 +98,6 @@ impl ReferenceTensorValues {
     ) -> Result<DenseMatrix, ReferenceTransformerError> {
         self.take(name)
             .map(|values| DenseMatrix::from_row_major(&values, column_count))
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`ReferenceTransformerError`] of a packed weight, block scale or global scale that is missing or cannot be decompressed.
-    pub fn take_nvfp4_matrix(
-        &mut self,
-        nvfp4_weights: &Nvfp4ProjectionWeights,
-        column_count: usize,
-    ) -> Result<DenseMatrix, ReferenceTransformerError> {
-        let packed_rows = self.take_tensor_bytes(nvfp4_weights.packed_tensor_name())?;
-        let block_scale_rows = self.take_tensor_bytes(nvfp4_weights.block_scale_tensor_name())?;
-        let global_scale_name = nvfp4_weights.global_scale_tensor_name();
-        let global_scale = self
-            .take_tensor_bytes(global_scale_name.clone())
-            .and_then(|ReferenceTensorBytes { dtype, bytes }| {
-                let not_decodable = ReferenceTransformerError::TensorBytesNotDecodable {
-                    name: global_scale_name.clone(),
-                };
-
-                dtype.decode_to_f32(&bytes).ok_or(not_decodable)
-            })
-            .and_then(|values| {
-                <[f32; 1]>::try_from(values).map_err(|values| {
-                    ReferenceTransformerError::GlobalScaleTensorValueCountNotOne {
-                        name: global_scale_name.clone(),
-                        value_count: values.len(),
-                    }
-                })
-            })
-            .map(|[global_scale]| global_scale)?;
-
-        Nvfp4Rows {
-            packed_rows: packed_rows.bytes,
-            block_scale_rows: block_scale_rows.bytes,
-            global_scale,
-            input_column_count: column_count,
-        }
-        .decompressed_values()
-        .ok_or_else(|| ReferenceTransformerError::Nvfp4WeightNotDecompressed {
-            module_name: nvfp4_weights.module_name.clone(),
-        })
-        .map(|values| {
-            DenseMatrix::from_row_major(
-                &values.into_iter().map(f64::from).collect::<Vec<f64>>(),
-                column_count,
-            )
-        })
     }
 
     /// # Errors

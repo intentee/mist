@@ -10,9 +10,8 @@ version.workspace = true
 doctest = false
 
 [dependencies]
-mist_dtype = { workspace = true }
-mist_dtype_bf16 = { workspace = true }
-mist_dtype_f8_e4m3 = { workspace = true }
+mist_nvfp4_row_bytes = { workspace = true }
+mist_nvfp4_token_quantization = { workspace = true }
 mist_synthetic_safetensors_shard = { workspace = true }
 
 [lints]

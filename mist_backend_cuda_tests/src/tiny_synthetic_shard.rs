@@ -1,3 +1,10 @@
+use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
+use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
+use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
+use mist_decoder_layout::mixture_of_experts_layout::MixtureOfExpertsLayout;
+use mist_decoder_layout::mlp_layout::MlpLayout;
+use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
+use mist_decoder_layout::nvfp4_swiglu_expert::Nvfp4SwigluExpert;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_weights::ProjectionWeights;
 use mist_dtype::dtype::Dtype;
@@ -33,9 +40,19 @@ impl TinySyntheticShard {
     ) -> Result<SafetensorsShardContents, CudaBackendTestsError> {
         let input_global_scale_bytes = F32Dtype.encode_from_f32(&[self.nvfp4_input_global_scale]);
 
-        architecture
+        let decoder_layout = architecture
             .checked_decoder_layout()
-            .ok_or(CudaBackendTestsError::DecoderLayoutNotDerivable)?
+            .ok_or(CudaBackendTestsError::DecoderLayoutNotDerivable)?;
+        let routed_expert_tensor_names = match &decoder_layout.layers {
+            DecoderStackLayout::FullAttention(layers) => {
+                Self::routed_expert_input_global_scale_tensor_names(layers)
+            }
+            DecoderStackLayout::Hybrid(HybridStackLayout { layers, .. }) => {
+                Self::routed_expert_input_global_scale_tensor_names(layers)
+            }
+        };
+
+        decoder_layout
             .projections()
             .into_iter()
             .filter_map(|ProjectionLayout { weights, .. }| match weights {
@@ -45,6 +62,7 @@ impl TinySyntheticShard {
                 ProjectionWeights::Fp8E4m3PerOutputChannel(_)
                 | ProjectionWeights::Unquantized(_) => None,
             })
+            .chain(routed_expert_tensor_names)
             .try_fold(
                 SyntheticSafetensorsShard { seed: 1 }
                     .generate_contents(architecture)
@@ -55,5 +73,22 @@ impl TinySyntheticShard {
                         .map_err(CudaBackendTestsError::ShardNotGenerated)
                 },
             )
+    }
+
+    fn routed_expert_input_global_scale_tensor_names<TTokenMixer>(
+        layers: &[DecoderLayerLayout<TTokenMixer>],
+    ) -> Vec<String> {
+        layers
+            .iter()
+            .flat_map(|DecoderLayerLayout { mlp, .. }| match mlp {
+                MlpLayout::MixtureOfExperts(MixtureOfExpertsLayout { experts, .. }) => experts
+                    .iter()
+                    .flat_map(|Nvfp4SwigluExpert { gate, up, down }| {
+                        [gate, up, down].map(Nvfp4ProjectionWeights::input_global_scale_tensor_name)
+                    })
+                    .collect(),
+                MlpLayout::Swiglu(_) => Vec::new(),
+            })
+            .collect()
     }
 }

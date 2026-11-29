@@ -8,7 +8,6 @@
 #include <cuda_fp8.h>
 
 #include "kernel_arguments.cuh"
-#include "nvfp4.cuh"
 #include "reductions.cuh"
 #include "widening.cuh"
 
@@ -31,7 +30,6 @@ __device__ inline bool first_lane_of_warp()
 
 constexpr std::uint32_t projection_rows_kernel_rows_per_group = MIST_PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP;
 constexpr std::uint32_t projection_rows_kernel_unpacked_unrolled_chunks = MIST_PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS;
-constexpr std::uint32_t projection_rows_kernel_nvfp4_unrolled_chunks = MIST_PROJECTION_ROWS_KERNEL_NVFP4_UNROLLED_CHUNKS;
 
 using LaneColumns = float[projection_consecutive_input_columns_per_lane];
 using RowGroupLaneSums = float[projection_rows_kernel_rows_per_group];
@@ -80,38 +78,12 @@ struct ElementWeightRow {
     const Element* elements;
 };
 
-struct Nvfp4LaneChunk {
-    std::uint16_t packed_columns;
-    std::uint8_t block_scale;
-};
-
-struct Nvfp4WeightRow {
-    using LaneChunk = Nvfp4LaneChunk;
-
-    static constexpr std::uint32_t unrolled_chunks = projection_rows_kernel_nvfp4_unrolled_chunks;
-
-    const std::uint8_t* packed;
-    const std::uint8_t* block_scales;
-    float global_scale;
-};
-
 template <typename Element>
 __device__ inline bool admits_aligned_lane_columns(
     const ElementWeightRow<Element>& weight_row,
     const InputColumnCount input_column_count)
 {
     return lane_elements_aligned(weight_row.elements, input_column_count);
-}
-
-__device__ inline bool admits_aligned_lane_columns(
-    const Nvfp4WeightRow& weight_row,
-    const InputColumnCount /*input_column_count*/)
-{
-    std::uintptr_t packed_address = 0;
-
-    std::memcpy(&packed_address, static_cast<const void*>(&weight_row.packed), sizeof(packed_address));
-
-    return packed_address % sizeof(std::uint16_t) == 0;
 }
 
 template <typename Element>
@@ -123,22 +95,6 @@ __device__ inline void fetch_lane_chunk(
     fetch_aligned_lane_elements(weight_row.elements, first_column, lane_chunk);
 }
 
-__device__ inline void fetch_lane_chunk(
-    const Nvfp4WeightRow& weight_row,
-    const std::uint32_t first_column,
-    Nvfp4LaneChunk& lane_chunk)
-{
-    static_assert(nvfp4_elements_per_block % projection_consecutive_input_columns_per_lane == 0);
-    static_assert(projection_consecutive_input_columns_per_lane == sizeof(std::uint16_t) * nvfp4_elements_per_packed_byte);
-
-    std::memcpy(
-        &lane_chunk.packed_columns,
-        __builtin_assume_aligned(
-            weight_row.packed + (first_column / nvfp4_elements_per_packed_byte), sizeof(std::uint16_t)),
-        sizeof(std::uint16_t));
-    lane_chunk.block_scale = weight_row.block_scales[first_column / nvfp4_elements_per_block];
-}
-
 template <typename Element>
 __device__ inline void decode_lane_chunk(
     const ElementWeightRow<Element>& /*weight_row*/,
@@ -148,49 +104,10 @@ __device__ inline void decode_lane_chunk(
     widen_lane_elements(lane_chunk, columns);
 }
 
-__device__ inline void decode_lane_chunk(
-    const Nvfp4WeightRow& weight_row,
-    const Nvfp4LaneChunk& lane_chunk,
-    LaneColumns& columns)
-{
-    const float block_multiplier = nvfp4_block_multiplier(lane_chunk.block_scale, weight_row.global_scale);
-
-#pragma unroll
-    for (std::uint32_t byte_in_lane = 0;
-         byte_in_lane < projection_consecutive_input_columns_per_lane / nvfp4_elements_per_packed_byte;
-         ++byte_in_lane) {
-        DequantizedPairWeights pair_weights;
-
-        dequantize_e2m1_pair_to_bf16(
-            decode_e2m1_pair(static_cast<__nv_fp4x2_storage_t>(
-                static_cast<std::uint32_t>(lane_chunk.packed_columns)
-                >> (byte_in_lane * nvfp4_elements_per_packed_byte * nvfp4_nibble_bits))),
-            block_multiplier,
-            pair_weights);
-
-#pragma unroll
-        for (std::uint32_t element_in_byte = 0; element_in_byte < nvfp4_elements_per_packed_byte; ++element_in_byte) {
-            columns[(byte_in_lane * nvfp4_elements_per_packed_byte) + element_in_byte] = pair_weights[element_in_byte];
-        }
-    }
-}
-
 template <typename Element>
 __device__ inline float weight_column(const ElementWeightRow<Element>& weight_row, const std::uint32_t input_column)
 {
     return widened(weight_row.elements[input_column]);
-}
-
-__device__ inline float weight_column(const Nvfp4WeightRow& weight_row, const std::uint32_t input_column)
-{
-    DequantizedPairWeights pair_weights;
-
-    dequantize_e2m1_pair_to_bf16(
-        decode_e2m1_pair(weight_row.packed[input_column / nvfp4_elements_per_packed_byte]),
-        nvfp4_block_multiplier(weight_row.block_scales[input_column / nvfp4_elements_per_block], weight_row.global_scale),
-        pair_weights);
-
-    return pair_weights[input_column % nvfp4_elements_per_packed_byte];
 }
 
 template <typename Input>

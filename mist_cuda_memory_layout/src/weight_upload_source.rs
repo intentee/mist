@@ -1,5 +1,6 @@
 use std::num::NonZeroU32;
 
+use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
 use mist_decoder_layout::rms_norm_weight_form::RmsNormWeightForm;
 use mist_decoder_layout::rotary_position_embedding_layout::RotaryPositionEmbeddingLayout;
 
@@ -17,12 +18,11 @@ pub enum WeightUploadSource {
     DeltaRuleDecayRates {
         a_log_tensor_name: String,
     },
-    Nvfp4InputGlobalScale {
-        input_global_scale_tensor_names: Vec<String>,
+    Nvfp4InputGlobalScales {
+        projections_by_shared_input: Vec<Vec<Nvfp4ProjectionWeights>>,
     },
-    Nvfp4AccumulatorScale {
-        input_global_scale_tensor_name: String,
-        weight_global_scale_tensor_name: String,
+    Nvfp4AccumulatorScales {
+        projections: Vec<Nvfp4ProjectionWeights>,
     },
     NormScales {
         tensor_name: String,

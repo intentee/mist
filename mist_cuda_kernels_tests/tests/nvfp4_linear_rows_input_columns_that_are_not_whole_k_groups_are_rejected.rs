@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_kernels::cuda_kernel::CudaKernel;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels_tests::cuda_kernels_tests_error::CudaKernelsTestsError;
@@ -25,7 +26,8 @@ fn nvfp4_linear_rows_input_columns_that_are_not_whole_k_groups_are_rejected() {
             &kernels
         ),
         Err(CudaKernelsTestsError::KernelNotRun(
-            CudaKernelsError::Nvfp4LinearRowsInputColumnsNotWholeKGroups {
+            CudaKernelsError::Nvfp4MmaInputColumnsNotWholeKGroups {
+                kernel: CudaKernel::Nvfp4LinearMmaShortTiles,
                 input_column_count: 96,
                 k_group_input_columns: 64,
             }

@@ -10,9 +10,9 @@ use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalSca
 use mist_nvfp4_token_quantization::nvfp4_token_row::Nvfp4TokenRow;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
-use crate::host_nvfp4_token_rows::HostNvfp4TokenRows;
+use crate::host_nvfp4_quantized_rows::HostNvfp4QuantizedRows;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
-use crate::nvfp4_token_row_allocations::Nvfp4TokenRowAllocations;
+use crate::nvfp4_quantized_row_allocations::Nvfp4QuantizedRowAllocations;
 
 #[derive(Clone, Debug)]
 pub struct Nvfp4TokenRowsCase {
@@ -30,14 +30,14 @@ impl Nvfp4TokenRowsCase {
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
         kernels: &CudaKernels,
-    ) -> Result<HostNvfp4TokenRows, CudaKernelsTestsError> {
+    ) -> Result<HostNvfp4QuantizedRows, CudaKernelsTestsError> {
         self.kernel_quantized_rows(case_device_memory, kernels)
             .and_then(
-                |Nvfp4TokenRowAllocations {
+                |Nvfp4QuantizedRowAllocations {
                      packed_code_rows,
                      block_scale_rows,
                  }| {
-                    Ok(HostNvfp4TokenRows {
+                    Ok(HostNvfp4QuantizedRows {
                         packed_code_rows: case_device_memory.downloaded_bytes(&packed_code_rows)?,
                         block_scale_rows: case_device_memory.downloaded_bytes(&block_scale_rows)?,
                     })
@@ -48,7 +48,7 @@ impl Nvfp4TokenRowsCase {
     /// # Errors
     ///
     /// Returns the [`CudaKernelsTestsError`] of inputs that do not round trip through BF16, of a row width that does not fit `usize`, or of rows the emulation rejects.
-    pub fn emulated_quantized_rows(&self) -> Result<HostNvfp4TokenRows, CudaKernelsTestsError> {
+    pub fn emulated_quantized_rows(&self) -> Result<HostNvfp4QuantizedRows, CudaKernelsTestsError> {
         let input_rows = Bf16Dtype
             .decode_to_f32(&Bf16Dtype.encode_from_f32(&self.input_rows))
             .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotDtypeMultiple)?;
@@ -60,7 +60,7 @@ impl Nvfp4TokenRowsCase {
             .map(|row| Nvfp4TokenRow::quantized(row, self.input_global_scale))
             .collect::<Result<Vec<Nvfp4TokenRow>, _>>()
             .map_err(CudaKernelsTestsError::Nvfp4TokenQuantizationRejected)
-            .map(|rows| HostNvfp4TokenRows {
+            .map(|rows| HostNvfp4QuantizedRows {
                 packed_code_rows: rows
                     .iter()
                     .flat_map(|Nvfp4TokenRow { packed_codes, .. }| packed_codes.clone())
@@ -83,7 +83,7 @@ impl Nvfp4TokenRowsCase {
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
         kernels: &CudaKernels,
-    ) -> Result<Nvfp4TokenRowAllocations, CudaKernelsTestsError> {
+    ) -> Result<Nvfp4QuantizedRowAllocations, CudaKernelsTestsError> {
         let Nvfp4InputGlobalScale {
             global_scale,
             reciprocal_global_scale,
@@ -109,7 +109,7 @@ impl Nvfp4TokenRowsCase {
             case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.input_rows))?;
         let input_global_scale = case_device_memory
             .uploaded(&F32Dtype.encode_from_f32(&[global_scale, reciprocal_global_scale]))?;
-        let quantized_rows = Nvfp4TokenRowAllocations {
+        let quantized_rows = Nvfp4QuantizedRowAllocations {
             packed_code_rows: allocated_rows(packed_byte_count)?,
             block_scale_rows: allocated_rows(block_scale_byte_count)?,
         };

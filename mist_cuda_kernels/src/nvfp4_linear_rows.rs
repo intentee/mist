@@ -11,13 +11,13 @@ use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::nvfp4_token_rows::Nvfp4TokenRows;
+use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use crate::nvfp4_weight::Nvfp4Weight;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Nvfp4LinearRows<TCount = NonZeroU32> {
-    pub input_rows: Nvfp4TokenRows,
+    pub input_rows: Nvfp4QuantizedRows,
     pub weight: Nvfp4Weight,
     pub accumulator_scale: CudaDeviceRegion,
     pub row_count: TCount,
@@ -73,26 +73,24 @@ impl Nvfp4LinearRows {
     }
 
     pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
-        let input_column_count = self.input_column_count;
-        let k_group_input_columns = PROJECTION_TILE
-            .mma_k_group_row_bytes
-            .saturating_mul(Nvfp4RowBytes::elements_per_packed_byte().get());
-        let input_columns_not_whole_k_groups =
-            CudaKernelsError::Nvfp4LinearRowsInputColumnsNotWholeKGroups {
-                input_column_count: input_column_count.get(),
-                k_group_input_columns,
-            };
+        let kernel = self.planned_launch(fixed_shape).kernel;
 
-        input_column_count
-            .get()
-            .is_multiple_of(k_group_input_columns)
-            .then(|| Nvfp4RowBytes::of_input_columns(input_column_count))
-            .flatten()
-            .ok_or(input_columns_not_whole_k_groups)
+        PROJECTION_TILE
+            .nvfp4_mma_row_bytes(kernel, self.input_column_count)
             .and_then(|row_bytes| {
                 fixed_shape
-                    .ensure_projection_grid(CudaKernel::Nvfp4LinearMmaShortTiles)
-                    .and_then(|()| self.ensure_vector_aligned())
+                    .ensure_projection_grid(kernel)
+                    .and_then(|()| {
+                        PROJECTION_TILE.ensure_mma_operands_vector_aligned(
+                            kernel,
+                            &[
+                                self.input_rows.packed_code_rows,
+                                self.input_rows.block_scale_rows,
+                                self.weight.packed_rows,
+                                self.weight.block_scale_rows,
+                            ],
+                        )
+                    })
                     .and_then(|()| {
                         self.buffer_requirements(row_bytes)
                             .into_iter()
@@ -110,7 +108,7 @@ impl Nvfp4LinearRows {
     ) -> [BufferRequirement; 6] {
         let &Self {
             input_rows:
-                Nvfp4TokenRows {
+                Nvfp4QuantizedRows {
                     packed_code_rows,
                     block_scale_rows: input_block_scale_rows,
                 },
@@ -173,22 +171,5 @@ impl Nvfp4LinearRows {
                 ),
             },
         ]
-    }
-
-    fn ensure_vector_aligned(&self) -> Result<(), CudaKernelsError> {
-        [
-            self.input_rows.packed_code_rows,
-            self.input_rows.block_scale_rows,
-            self.weight.packed_rows,
-            self.weight.block_scale_rows,
-        ]
-        .iter()
-        .all(|&CudaDeviceRegion { device_pointer, .. }| {
-            device_pointer.is_multiple_of(u64::from(PROJECTION_TILE.vector_load_bytes))
-        })
-        .then_some(())
-        .ok_or(CudaKernelsError::MmaOperandsNotVectorAligned {
-            kernel: CudaKernel::Nvfp4LinearMmaShortTiles,
-        })
     }
 }

@@ -1,4 +1,5 @@
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
 pub struct Nvfp4InputGlobalScale {
     pub global_scale: f32,
     pub reciprocal_global_scale: f32,

@@ -119,9 +119,10 @@ pub enum CudaKernelsError {
         key_value_head_count: u32,
     },
     #[error(
-        "the NVFP4 tensor-core tiles read whole k groups of {k_group_input_columns} input columns, which do not divide {input_column_count} input columns"
+        "{kernel:?} reads whole k groups of {k_group_input_columns} input columns, which do not divide {input_column_count} input columns"
     )]
-    Nvfp4LinearRowsInputColumnsNotWholeKGroups {
+    Nvfp4MmaInputColumnsNotWholeKGroups {
+        kernel: CudaKernel,
         input_column_count: u32,
         k_group_input_columns: u32,
     },
@@ -133,13 +134,6 @@ pub enum CudaKernelsError {
         experts_per_token: u32,
         max_expert_count: u32,
         max_experts_per_token: u32,
-    },
-    #[error(
-        "nvfp4_expert_linear_row_tiles stages whole chunks of {chunk_input_columns} aligned input columns, which {input_column_count} input columns or their buffers are not"
-    )]
-    Nvfp4ExpertLinearRowsNotRowTiled {
-        input_column_count: u32,
-        chunk_input_columns: u32,
     },
     #[error("the primary context of the device cannot be made current")]
     ContextNotMadeCurrent(#[source] CudaDriverError),
@@ -248,10 +242,10 @@ pub enum CudaKernelsError {
         max_grid_block_count_y: u32,
     },
     #[error(
-        "an NVFP4 expert projection shares each global scale among {output_columns_per_global_scale} of its {output_column_count} output columns, which is not a whole number of tiles of {tile_column_count} columns dividing them"
+        "an NVFP4 expert projection shares each accumulator scale among {output_columns_per_accumulator_scale} of its {output_column_count} output columns, which is not a whole number of tiles of {tile_column_count} columns dividing them"
     )]
-    Nvfp4ExpertGlobalScaleColumnsNotWholeTiles {
-        output_columns_per_global_scale: u32,
+    Nvfp4ExpertAccumulatorScaleColumnsNotWholeColumnTiles {
+        output_columns_per_accumulator_scale: u32,
         output_column_count: u32,
         tile_column_count: u32,
     },

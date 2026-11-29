@@ -1,10 +1,11 @@
 use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
+use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
+
 use crate::constants::ATTENTION_KEY_SLICE_COUNT;
 use crate::constants::DELTA_RULE_BLOCK_COLUMNS;
 use crate::constants::DELTA_RULE_COLUMN_PART_ROWS;
-use crate::constants::EXPERT_ROWS_KERNEL_MAX_ASSIGNMENT_COUNT;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::MAX_THREADS_PER_BLOCK;
 use crate::constants::MMA_CHAIN_SEGMENT_COUNT;
@@ -104,17 +105,6 @@ impl FixedLaunchShape {
         }
     }
 
-    pub(crate) const fn expert_projection(output_column_count: NonZeroU32) -> Self {
-        Self::projection(
-            output_column_count,
-            RowTiling::Available {
-                column_block_count: output_column_count
-                    .get()
-                    .div_ceil(PROJECTION_TILE.columns()),
-            },
-        )
-    }
-
     pub(crate) const fn grid(block_count_y: NonZeroU32, threads_per_block: NonZeroU32) -> Self {
         Self {
             block_count_y: block_count_y.get(),
@@ -159,6 +149,19 @@ impl FixedLaunchShape {
         Self {
             block_count_y: 1,
             threads_per_block: THREADS_PER_WARP,
+            row_tiling: RowTiling::Unavailable,
+        }
+    }
+
+    pub(crate) fn thread_per_nvfp4_block_of_expert_tile(column_count: NonZeroU32) -> Self {
+        Self {
+            block_count_y: 1,
+            threads_per_block: Self::capped_threads(
+                PROJECTION_TILE
+                    .rows
+                    .saturating_mul(column_count.get() / Nvfp4RowBytes::block_element_count()),
+            )
+            .next_multiple_of(THREADS_PER_WARP),
             row_tiling: RowTiling::Unavailable,
         }
     }
@@ -247,30 +250,6 @@ impl FixedLaunchShape {
         element_count: NonZeroU32,
     ) -> PlannedKernelLaunch {
         self.planned_launch(kernel, element_count.get().div_ceil(self.threads_per_block))
-    }
-
-    pub(crate) const fn planned_expert_projection_launch(
-        self,
-        max_tile_count: c_uint,
-        assignment_count: NonZeroU32,
-    ) -> PlannedKernelLaunch {
-        match self.row_tiling {
-            RowTiling::Available { column_block_count }
-                if assignment_count.get() > EXPERT_ROWS_KERNEL_MAX_ASSIGNMENT_COUNT =>
-            {
-                PlannedKernelLaunch {
-                    kernel: CudaKernel::Nvfp4ExpertLinearRowTiles,
-                    shape: LaunchShape {
-                        block_count_x: max_tile_count,
-                        block_count_y: column_block_count,
-                        threads_per_block: PROJECTION_TILE.warps.saturating_mul(THREADS_PER_WARP),
-                    },
-                }
-            }
-            RowTiling::Available { .. } | RowTiling::Unavailable => {
-                self.planned_launch(CudaKernel::Nvfp4ExpertLinearRows, max_tile_count)
-            }
-        }
     }
 
     pub(crate) const fn planned_launch(

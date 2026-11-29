@@ -12,7 +12,6 @@ doctest = false
 [dependencies]
 mist_decoder_layout = { workspace = true }
 mist_dtype = { workspace = true }
-mist_nvfp4_reference = { workspace = true }
 mist_rotary_inverse_frequencies = { workspace = true }
 mist_safetensors_checkpoint = { workspace = true }
 mist_safetensors_checkpoint_tests = { workspace = true }

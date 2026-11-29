@@ -9,7 +9,6 @@
 
 #include "kernel_arguments.cuh"
 #include "linear_dot.cuh"
-#include "nvfp4.cuh"
 #include "reductions.cuh"
 
 namespace mist {
@@ -251,87 +250,6 @@ struct ElementWeightRows {
         float (&weights)[projection_consecutive_input_columns_per_lane]) const
     {
         load_lane_input_columns(staged[tile_column], chunk_column, weights);
-    }
-};
-
-struct Nvfp4WeightRows {
-    const std::uint8_t* packed_rows;
-    const std::uint8_t* block_scale_rows;
-    const Nvfp4BlockMultiplierByScaleCode* block_multiplier_by_scale_code;
-
-    template <std::uint32_t ChunkInputColumns>
-    struct Staged {
-        static_assert(ChunkInputColumns % nvfp4_elements_per_block == 0);
-
-        alignas(sizeof(uint4)) std::uint8_t packed[projection_tile_columns][ChunkInputColumns / nvfp4_elements_per_packed_byte];
-        alignas(ChunkInputColumns / nvfp4_elements_per_block) std::uint8_t
-            block_scales[projection_tile_columns][ChunkInputColumns / nvfp4_elements_per_block];
-    };
-
-    template <std::uint32_t ChunkInputColumns>
-    __device__ void stage(
-        const ProjectionTile tile,
-        const InputColumnCount input_column_count,
-        const std::uint32_t chunk_first_column,
-        Staged<ChunkInputColumns>& staged) const
-    {
-        constexpr std::uint32_t chunk_block_count = ChunkInputColumns / nvfp4_elements_per_block;
-        const std::uint32_t packed_row_bytes = input_column_count.value / nvfp4_elements_per_packed_byte;
-        const std::uint32_t block_scale_row_bytes = input_column_count.value / nvfp4_elements_per_block;
-
-        stage_projection_chunk(
-            packed_rows + (static_cast<std::uint64_t>(tile.first_column) * packed_row_bytes),
-            RowCount {tile.column_count},
-            InputColumnCount {packed_row_bytes},
-            chunk_first_column / nvfp4_elements_per_packed_byte,
-            staged.packed);
-
-        for (std::uint32_t tile_column = threadIdx.x; tile_column < projection_tile_columns;
-             tile_column += projection_tile_threads) {
-            const bool holds_data = tile_column < tile.column_count;
-
-            __pipeline_memcpy_async(
-                &staged.block_scales[tile_column][0],
-                holds_data
-                    ? block_scale_rows
-                        + ((static_cast<std::uint64_t>(tile.first_column + tile_column) * block_scale_row_bytes)
-                           + (chunk_first_column / nvfp4_elements_per_block))
-                    : block_scale_rows,
-                chunk_block_count,
-                holds_data ? 0 : chunk_block_count);
-        }
-    }
-
-    template <std::uint32_t ChunkInputColumns>
-    __device__ void load_lane_columns(
-        const Staged<ChunkInputColumns>& staged,
-        const std::uint32_t tile_column,
-        const std::uint32_t chunk_column,
-        float (&weights)[projection_consecutive_input_columns_per_lane]) const
-    {
-        static_assert(nvfp4_elements_per_block % projection_consecutive_input_columns_per_lane == 0);
-
-        const float block_multiplier =
-            (*block_multiplier_by_scale_code)[staged.block_scales[tile_column][chunk_column / nvfp4_elements_per_block]];
-
-#pragma unroll
-        for (std::uint32_t byte_in_lane = 0;
-             byte_in_lane < projection_consecutive_input_columns_per_lane / nvfp4_elements_per_packed_byte;
-             ++byte_in_lane) {
-            DequantizedPairWeights pair_weights;
-
-            dequantize_e2m1_pair_to_bf16(
-                decode_e2m1_pair(
-                    staged.packed[tile_column][(chunk_column / nvfp4_elements_per_packed_byte) + byte_in_lane]),
-                block_multiplier,
-                pair_weights);
-
-#pragma unroll
-            for (std::uint32_t element_in_byte = 0; element_in_byte < nvfp4_elements_per_packed_byte; ++element_in_byte) {
-                weights[(byte_in_lane * nvfp4_elements_per_packed_byte) + element_in_byte] =
-                    pair_weights[element_in_byte];
-            }
-        }
     }
 };
 

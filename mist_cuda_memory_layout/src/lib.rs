@@ -40,6 +40,7 @@ pub mod cuda_mlp_intermediate_regions;
 pub mod cuda_mlp_regions;
 pub mod cuda_mlp_separate_gate_and_up_weights;
 pub mod cuda_mlp_weight_regions;
+pub mod cuda_nvfp4_expert_input_global_scale_regions;
 pub mod cuda_nvfp4_expert_weight_regions;
 pub mod cuda_nvfp4_input_regions;
 pub mod cuda_nvfp4_projection_weights;

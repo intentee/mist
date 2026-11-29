@@ -3,6 +3,10 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
+
+use crate::cuda_kernel::CudaKernel;
+use crate::cuda_kernels_error::CudaKernelsError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ProjectionTile {
@@ -36,5 +40,42 @@ impl ProjectionTile {
 
     pub(crate) const fn columns(self) -> c_uint {
         self.warps.saturating_mul(self.columns_per_warp)
+    }
+
+    pub(crate) fn ensure_mma_operands_vector_aligned(
+        self,
+        kernel: CudaKernel,
+        operands: &[CudaDeviceRegion],
+    ) -> Result<(), CudaKernelsError> {
+        operands
+            .iter()
+            .all(|&CudaDeviceRegion { device_pointer, .. }| {
+                device_pointer.is_multiple_of(u64::from(self.vector_load_bytes))
+            })
+            .then_some(())
+            .ok_or(CudaKernelsError::MmaOperandsNotVectorAligned { kernel })
+    }
+
+    pub(crate) fn nvfp4_mma_row_bytes(
+        self,
+        kernel: CudaKernel,
+        input_column_count: NonZeroU32,
+    ) -> Result<Nvfp4RowBytes, CudaKernelsError> {
+        let k_group_input_columns = self
+            .mma_k_group_row_bytes
+            .saturating_mul(Nvfp4RowBytes::elements_per_packed_byte().get());
+        let input_columns_not_whole_k_groups =
+            CudaKernelsError::Nvfp4MmaInputColumnsNotWholeKGroups {
+                kernel,
+                input_column_count: input_column_count.get(),
+                k_group_input_columns,
+            };
+
+        input_column_count
+            .get()
+            .is_multiple_of(k_group_input_columns)
+            .then(|| Nvfp4RowBytes::of_input_columns(input_column_count))
+            .flatten()
+            .ok_or(input_columns_not_whole_k_groups)
     }
 }

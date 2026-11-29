@@ -99,13 +99,17 @@ pub mod low_rank_updated_linear_rows;
 #[cfg(feature = "cuda")]
 mod mixture_of_experts_limits;
 #[cfg(feature = "cuda")]
+pub mod nvfp4_expert_input_rows;
+#[cfg(feature = "cuda")]
 pub mod nvfp4_expert_linear_rows;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_expert_weights;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_linear_rows;
 #[cfg(feature = "cuda")]
-pub mod nvfp4_token_rows;
+pub mod nvfp4_quantized_rows;
+#[cfg(feature = "cuda")]
+mod nvfp4_row_quantization;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_weight;
 #[cfg(feature = "cuda")]
@@ -124,6 +128,8 @@ pub(crate) mod projection_output_segments_parameter;
 mod projection_tile;
 #[cfg(feature = "cuda")]
 pub mod quantize_fp8_e4m3_token_rows;
+#[cfg(feature = "cuda")]
+pub mod quantize_nvfp4_grouped_rows;
 #[cfg(feature = "cuda")]
 pub mod quantize_nvfp4_token_rows;
 #[cfg(feature = "cuda")]

@@ -1,0 +1,38 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels::expert_routing::ExpertRouting;
+use mist_cuda_kernels_tests::expert_assignments_case::ExpertAssignmentsCase;
+use mist_cuda_kernels_tests::kernel_and_emulated_outputs::KernelAndEmulatedOutputs;
+use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
+use mist_cuda_kernels_tests::nvfp4_expert_projection_case::Nvfp4ExpertProjectionCase;
+
+#[test]
+fn nvfp4_expert_tiles_of_grouped_rows_project_with_their_experts_input_global_scales_and_weights() {
+    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let KernelAndEmulatedOutputs {
+        kernel_output_bytes,
+        emulated_output_bytes,
+    } = Nvfp4ExpertProjectionCase {
+        assignments: ExpertAssignmentsCase::cycling(
+            NonZeroU32::new(13).unwrap(),
+            ExpertRouting {
+                expert_count: NonZeroU32::new(3).unwrap(),
+                experts_per_token: NonZeroU32::new(2).unwrap(),
+            },
+        ),
+        input_column_count: NonZeroU32::new(256).unwrap(),
+        output_column_count: NonZeroU32::new(256).unwrap(),
+        output_columns_per_accumulator_scale: NonZeroU32::new(128).unwrap(),
+    }
+    .kernel_and_emulated_outputs_of_grouped_rows(
+        KernelCaseDeviceMemory {
+            device: kernels.device(),
+        },
+        &kernels,
+    )
+    .unwrap();
+
+    assert_eq!(kernel_output_bytes, emulated_output_bytes);
+}

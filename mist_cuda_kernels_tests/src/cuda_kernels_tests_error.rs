@@ -32,6 +32,12 @@ pub enum CudaKernelsTestsError {
     WeightCodeExceedsU8(#[source] TryFromIntError),
     #[error("the key dimension of the case does not fit u32")]
     CaseKeyDimensionExceedsU32(#[source] TryFromIntError),
+    #[error("a case key does not fit 16 bits")]
+    CaseKeyDimensionExceedsU16(#[source] TryFromIntError),
+    #[error("the expert {expert} is outside the experts of the case")]
+    ExpertOutsideTheCase { expert: u32 },
+    #[error("the token {token} is outside the tokens of the case")]
+    TokenOutsideTheCase { token: u32 },
     #[error("a dimension of a kernel case does not fit usize")]
     DimensionExceedsUsize(#[source] TryFromIntError),
     #[error(

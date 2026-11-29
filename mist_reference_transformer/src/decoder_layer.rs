@@ -1,10 +1,12 @@
 use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
+use mist_decoder_layout::mixture_of_experts_layout::MixtureOfExpertsLayout;
+use mist_decoder_layout::mlp_layout::MlpLayout;
 use mist_vector_operations::elementwise_sum::elementwise_sum;
 
-use crate::reference_mlp::ReferenceMlp;
 use crate::reference_tensor_values::ReferenceTensorValues;
 use crate::reference_transformer_error::ReferenceTransformerError;
 use crate::rms_norm::RmsNorm;
+use crate::swiglu_mlp::SwiGluMlp;
 use crate::token_mixer::TokenMixer;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -12,7 +14,7 @@ pub struct DecoderLayer {
     pub input_layernorm: RmsNorm,
     pub token_mixer: TokenMixer,
     pub post_attention_layernorm: RmsNorm,
-    pub mlp: ReferenceMlp,
+    pub mlp: SwiGluMlp,
 }
 
 impl DecoderLayer {
@@ -36,7 +38,16 @@ impl DecoderLayer {
             input_layernorm: tensor_values.take_rms_norm(input_norm)?,
             token_mixer: read_token_mixer(token_mixer, tensor_values)?,
             post_attention_layernorm: tensor_values.take_rms_norm(post_attention_norm)?,
-            mlp: ReferenceMlp::read(mlp, tensor_values)?,
+            mlp: match mlp {
+                MlpLayout::MixtureOfExperts(MixtureOfExpertsLayout {
+                    router_tensor_name, ..
+                }) => Err(
+                    ReferenceTransformerError::Nvfp4ExpertActivationQuantizationUnsupported {
+                        router_tensor_name: router_tensor_name.clone(),
+                    },
+                ),
+                MlpLayout::Swiglu(layout) => SwiGluMlp::read(layout, tensor_values),
+            }?,
         })
     }
 

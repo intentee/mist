@@ -15,7 +15,7 @@ use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalSca
 use mist_synthetic_safetensors_shard::split_mix64::SplitMix64;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
-use crate::host_nvfp4_token_rows::HostNvfp4TokenRows;
+use crate::host_nvfp4_quantized_rows::HostNvfp4QuantizedRows;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
 use crate::nvfp4_token_rows_case::Nvfp4TokenRowsCase;
 
@@ -57,10 +57,9 @@ impl Nvfp4LinearRowsCase {
             },
             weight: Nvfp4Rows::seeded(
                 29,
-                usize::try_from(output_column_count.get())
-                    .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?,
-                usize::try_from(input_column_count.get())
-                    .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?,
+                output_column_count.get(),
+                Nvfp4RowBytes::of_input_columns(input_column_count)
+                    .ok_or(CudaKernelsTestsError::Nvfp4InputColumnsNotWholeBlocks)?,
                 weight_global_scale,
             ),
             accumulator_scale: input_global_scale
@@ -116,7 +115,7 @@ impl Nvfp4LinearRowsCase {
     ///
     /// Returns the [`CudaKernelsTestsError`] of rows the quantization or tensor-core emulation rejects or of dimensions that do not fit `usize`.
     pub fn tensor_core_output_bytes(&self) -> Result<Vec<u8>, CudaKernelsTestsError> {
-        let HostNvfp4TokenRows {
+        let HostNvfp4QuantizedRows {
             packed_code_rows,
             block_scale_rows,
         } = self.token_rows.emulated_quantized_rows()?;

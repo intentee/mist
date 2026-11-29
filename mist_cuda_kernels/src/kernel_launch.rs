@@ -30,6 +30,7 @@ use crate::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use crate::nvfp4_linear_rows::Nvfp4LinearRows;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
+use crate::quantize_nvfp4_grouped_rows::QuantizeNvfp4GroupedRows;
 use crate::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use crate::rms_norm_rows::RmsNormRows;
 use crate::rotate_heads::RotateHeads;
@@ -63,6 +64,7 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
     Nvfp4ExpertLinearRows(Nvfp4ExpertLinearRows<TCount>),
     Nvfp4LinearRows(Nvfp4LinearRows<TCount>),
     QuantizeFp8E4m3TokenRows(QuantizeFp8E4m3TokenRows<TCount>),
+    QuantizeNvfp4GroupedRows(QuantizeNvfp4GroupedRows<TCount>),
     QuantizeNvfp4TokenRows(QuantizeNvfp4TokenRows<TCount>),
     RmsNormRows(RmsNormRows<TCount>),
     RotateHeads(RotateHeads<TCount>),
@@ -134,6 +136,9 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             Self::QuantizeFp8E4m3TokenRows(arguments) => {
                 KernelLaunch::QuantizeFp8E4m3TokenRows(arguments.resolve(counts))
             }
+            Self::QuantizeNvfp4GroupedRows(arguments) => {
+                KernelLaunch::QuantizeNvfp4GroupedRows(arguments.resolve(counts))
+            }
             Self::QuantizeNvfp4TokenRows(arguments) => {
                 KernelLaunch::QuantizeNvfp4TokenRows(arguments.resolve(counts))
             }
@@ -159,10 +164,8 @@ impl KernelLaunch {
             Self::GroupExpertAssignments(_)
             | Self::QuantizeNvfp4TokenRows(_)
             | Self::SigmoidGateElements(_) => FixedLaunchShape::elementwise(),
-            Self::Nvfp4ExpertLinearRows(Nvfp4ExpertLinearRows {
-                output_column_count,
-                ..
-            }) => FixedLaunchShape::expert_projection(*output_column_count),
+            Self::Nvfp4ExpertLinearRows(arguments) => arguments.fixed_launch_shape(),
+            Self::QuantizeNvfp4GroupedRows(arguments) => arguments.fixed_launch_shape(),
             Self::LogitRows(projection) => projection.fixed_launch_shape(LOGIT_ROWS_KERNEL),
             Self::AttendHeads(AttendHeads {
                 query_head_count,
@@ -266,14 +269,7 @@ impl KernelLaunch {
             Self::LogitRows(projection) => {
                 projection.planned_launch(LOGIT_ROWS_KERNEL, fixed_shape)
             }
-            Self::Nvfp4ExpertLinearRows(Nvfp4ExpertLinearRows {
-                routing,
-                assignment_count,
-                ..
-            }) => fixed_shape.planned_expert_projection_launch(
-                routing.max_tile_count(*assignment_count),
-                *assignment_count,
-            ),
+            Self::Nvfp4ExpertLinearRows(arguments) => arguments.planned_launch(fixed_shape),
             Self::RouteTokens(RouteTokens { token_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::RouteTokens, token_count.get())
             }
@@ -321,6 +317,7 @@ impl KernelLaunch {
             Self::QuantizeFp8E4m3TokenRows(QuantizeFp8E4m3TokenRows { row_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::QuantizeFp8E4m3TokenRows, row_count.get())
             }
+            Self::QuantizeNvfp4GroupedRows(arguments) => arguments.planned_launch(fixed_shape),
             Self::QuantizeNvfp4TokenRows(arguments) => arguments.planned_launch(fixed_shape),
             Self::RmsNormRows(RmsNormRows { row_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::RmsNormRows, row_count.get())
@@ -375,6 +372,7 @@ impl KernelLaunch {
             Self::LowRankUpdatedLinearRows(arguments) => arguments.validate(fixed_shape),
             Self::Nvfp4LinearRows(arguments) => arguments.validate(fixed_shape),
             Self::QuantizeFp8E4m3TokenRows(arguments) => arguments.validate(),
+            Self::QuantizeNvfp4GroupedRows(arguments) => arguments.validate(),
             Self::QuantizeNvfp4TokenRows(arguments) => arguments.validate(),
             Self::RmsNormRows(arguments) => arguments.validate(),
             Self::RotateHeads(arguments) => arguments.validate(),

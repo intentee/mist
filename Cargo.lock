@@ -2127,6 +2127,7 @@ dependencies = [
  "mist_dtype",
  "mist_highest_vocabulary_logit_row",
  "mist_nvfp4_row_bytes",
+ "mist_nvfp4_token_quantization",
  "mist_readout_program",
  "thiserror",
 ]
@@ -3161,9 +3162,8 @@ dependencies = [
 name = "mist_nvfp4_reference"
 version = "0.1.0"
 dependencies = [
- "mist_dtype",
- "mist_dtype_bf16",
- "mist_dtype_f8_e4m3",
+ "mist_nvfp4_row_bytes",
+ "mist_nvfp4_token_quantization",
  "mist_synthetic_safetensors_shard",
 ]
 
@@ -3248,7 +3248,6 @@ version = "0.1.0"
 dependencies = [
  "mist_decoder_layout",
  "mist_dtype",
- "mist_nvfp4_reference",
  "mist_rotary_inverse_frequencies",
  "mist_safetensors_checkpoint",
  "mist_safetensors_checkpoint_tests",

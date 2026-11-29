@@ -158,7 +158,7 @@ fn published_qwen3_6_35b_a3b_shard_validates_against_the_architecture(
         Qwen3_6_35bA3b::default().architecture(),
         provisioned_checkpoint,
         CheckpointFileRole::WeightsShard,
-        93_133,
+        123_973,
     );
 }
 

@@ -37,6 +37,7 @@ use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
 use mist_highest_vocabulary_logit_row::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
+use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use mist_readout_program::readout_affine::ReadoutAffine;
 use mist_readout_program::readout_bias::ReadoutBias;
 use mist_readout_program::readout_instruction::ReadoutInstruction;
@@ -84,6 +85,7 @@ use crate::cuda_mlp_intermediate_regions::CudaMlpIntermediateRegions;
 use crate::cuda_mlp_regions::CudaMlpRegions;
 use crate::cuda_mlp_separate_gate_and_up_weights::CudaMlpSeparateGateAndUpWeights;
 use crate::cuda_mlp_weight_regions::CudaMlpWeightRegions;
+use crate::cuda_nvfp4_expert_input_global_scale_regions::CudaNvfp4ExpertInputGlobalScaleRegions;
 use crate::cuda_nvfp4_expert_weight_regions::CudaNvfp4ExpertWeightRegions;
 use crate::cuda_nvfp4_input_regions::CudaNvfp4InputRegions;
 use crate::cuda_nvfp4_projection_weights::CudaNvfp4ProjectionWeights;
@@ -1194,11 +1196,14 @@ impl MemoryLayoutBuilder {
             CudaMemoryLayoutError::WidthOverflow,
         );
 
+        let hidden_row_bytes = self.nvfp4_expert_input_row_bytes(hidden_width);
+        let intermediate_row_bytes = self.nvfp4_expert_input_row_bytes(expert_intermediate_width);
         let expert_gate_and_up_width = self.fixed_cursor.checked_nonzero(
             expert_intermediate_width.checked_add(expert_intermediate_width.get()),
             CudaMemoryLayoutError::WidthOverflow,
         );
 
+        self.reserve_nvfp4_input_row_bytes(hidden_row_bytes);
         self.widest_mixture_of_experts =
             self.widest_mixture_of_experts
                 .widest(MixtureOfExpertsWidths {
@@ -1220,15 +1225,29 @@ impl MemoryLayoutBuilder {
                 |Nvfp4SwigluExpert { gate, up, .. }| vec![gate, up],
                 expert_intermediate_width,
                 expert_gate_and_up_width,
-                hidden_width,
+                hidden_row_bytes,
             ),
             expert_down_projections: self.nvfp4_expert_weight_regions(
                 &routed_and_shared_experts,
                 |Nvfp4SwigluExpert { down, .. }| vec![down],
                 hidden_width,
                 hidden_width,
-                expert_intermediate_width,
+                intermediate_row_bytes,
             ),
+            expert_input_global_scales: CudaNvfp4ExpertInputGlobalScaleRegions {
+                gate_and_up: self.nvfp4_input_global_scales(vec![
+                    routed_and_shared_experts
+                        .iter()
+                        .flat_map(|Nvfp4SwigluExpert { gate, up, .. }| [gate.clone(), up.clone()])
+                        .collect(),
+                ]),
+                down_per_expert: self.nvfp4_input_global_scales(
+                    routed_and_shared_experts
+                        .iter()
+                        .map(|Nvfp4SwigluExpert { down, .. }| vec![down.clone()])
+                        .collect(),
+                ),
+            },
         }
     }
 
@@ -1272,10 +1291,27 @@ impl MemoryLayoutBuilder {
             tile_first_rows: self.u32_elements(max_tile_count),
             tile_row_counts: self.u32_elements(max_tile_count),
             tile_count: self.u32_elements(u32::from(routes_experts)),
-            expert_inputs: self.bf16_activations(assignments, hidden_width),
             expert_gate_and_up_outputs: self
                 .bf16_activations(assignments, expert_gate_and_up_width),
             expert_swiglu_outputs: self.bf16_activations(assignments, expert_intermediate_width),
+            expert_down_inputs: CudaNvfp4InputRegions {
+                packed_code_rows: self.fixed_cursor.region_of_elements(
+                    &[
+                        assignments,
+                        expert_intermediate_width / Nvfp4RowBytes::elements_per_packed_byte(),
+                    ],
+                    size_of::<u8>(),
+                    FIXED_REGION_ALIGNMENT,
+                ),
+                block_scale_rows: self.fixed_cursor.region_of_elements(
+                    &[
+                        assignments,
+                        expert_intermediate_width / Nvfp4RowBytes::block_element_count(),
+                    ],
+                    size_of::<u8>(),
+                    FIXED_REGION_ALIGNMENT,
+                ),
+            },
             expert_outputs: self.bf16_activations(assignments, hidden_width),
         }
     }
@@ -1390,18 +1426,29 @@ impl MemoryLayoutBuilder {
         region
     }
 
-    fn nvfp4_expert_weight_regions(
+    fn nvfp4_accumulator_scales(
         &mut self,
-        experts: &[Nvfp4SwigluExpert],
-        projections_of_expert: fn(&Nvfp4SwigluExpert) -> Vec<&Nvfp4ProjectionWeights>,
-        output_columns_per_global_scale: NonZeroU32,
-        output_column_count: NonZeroU32,
-        input_width: NonZeroU32,
-    ) -> CudaNvfp4ExpertWeightRegions {
-        let Nvfp4RowBytes {
-            packed_byte_count,
-            block_scale_byte_count,
-        } = Nvfp4RowBytes::of_input_columns(input_width).unwrap_or_else(|| {
+        projections: Vec<Nvfp4ProjectionWeights>,
+    ) -> CudaDeviceRegion {
+        let projection_count = self
+            .fixed_cursor
+            .checked_width(u32::try_from(projections.len()).ok());
+        let region = self.fixed_cursor.region_of_elements(
+            &[projection_count],
+            size_of::<f32>(),
+            FIXED_REGION_ALIGNMENT,
+        );
+
+        self.weight_uploads.push(WeightUpload {
+            region,
+            source: WeightUploadSource::Nvfp4AccumulatorScales { projections },
+        });
+
+        region
+    }
+
+    fn nvfp4_expert_input_row_bytes(&mut self, input_width: NonZeroU32) -> Nvfp4RowBytes {
+        Nvfp4RowBytes::of_input_columns(input_width).unwrap_or_else(|| {
             self.fixed_cursor
                 .reject(CudaMemoryLayoutError::Nvfp4ExpertInputNotWholeBlocks {
                     input_width: input_width.get(),
@@ -1412,10 +1459,23 @@ impl MemoryLayoutBuilder {
                 packed_byte_count: NonZeroU32::MIN,
                 block_scale_byte_count: NonZeroU32::MIN,
             }
-        });
+        })
+    }
+
+    fn nvfp4_expert_weight_regions(
+        &mut self,
+        experts: &[Nvfp4SwigluExpert],
+        projections_of_expert: fn(&Nvfp4SwigluExpert) -> Vec<&Nvfp4ProjectionWeights>,
+        output_columns_per_accumulator_scale: NonZeroU32,
+        output_column_count: NonZeroU32,
+        Nvfp4RowBytes {
+            packed_byte_count,
+            block_scale_byte_count,
+        }: Nvfp4RowBytes,
+    ) -> CudaNvfp4ExpertWeightRegions {
         let rows = vec![RowRange {
             first_row: 0,
-            row_count: output_columns_per_global_scale.get(),
+            row_count: output_columns_per_accumulator_scale.get(),
         }];
         let projections: Vec<&Nvfp4ProjectionWeights> =
             experts.iter().flat_map(projections_of_expert).collect();
@@ -1447,24 +1507,10 @@ impl MemoryLayoutBuilder {
                     DeviceWeightFormat::StoredBytes,
                 )
                 .region,
-            global_scales: self
-                .concatenated_tensor_rows(
-                    projections
-                        .iter()
-                        .map(|projection| TensorRowRanges {
-                            tensor_name: projection.global_scale_tensor_name(),
-                            row_ranges: vec![RowRange {
-                                first_row: 0,
-                                row_count: 1,
-                            }],
-                        })
-                        .collect(),
-                    NonZeroU32::MIN,
-                    DeviceWeightFormat::F32,
-                )
-                .region,
+            accumulator_scales: self
+                .nvfp4_accumulator_scales(projections.into_iter().cloned().collect()),
             output_column_count,
-            output_columns_per_global_scale,
+            output_columns_per_accumulator_scale,
         }
     }
 
@@ -1472,15 +1518,17 @@ impl MemoryLayoutBuilder {
         &mut self,
         projections_sharing_the_input: &[&ProjectionLayout],
     ) -> CudaDeviceRegion {
-        let input_global_scale_tensor_names = projections_sharing_the_input
+        let nvfp4_projections = projections_sharing_the_input
             .iter()
             .filter_map(|ProjectionLayout { weights, .. }| match weights {
-                ProjectionWeights::Nvfp4(nvfp4_weights) => {
-                    Some(nvfp4_weights.input_global_scale_tensor_name())
-                }
+                ProjectionWeights::Nvfp4(nvfp4_weights) => Some(nvfp4_weights.clone()),
                 ProjectionWeights::Fp8E4m3PerOutputChannel(_)
                 | ProjectionWeights::Unquantized(_) => None,
             })
+            .collect::<Vec<Nvfp4ProjectionWeights>>();
+        let input_global_scale_tensor_names = nvfp4_projections
+            .iter()
+            .map(Nvfp4ProjectionWeights::input_global_scale_tensor_name)
             .collect::<Vec<String>>();
 
         if let Some(&region) = self
@@ -1489,23 +1537,36 @@ impl MemoryLayoutBuilder {
         {
             region
         } else {
-            let region = self.fixed_cursor.region_of_elements(
-                &[2],
-                size_of::<f32>(),
-                FIXED_REGION_ALIGNMENT,
-            );
+            let region = self.nvfp4_input_global_scales(vec![nvfp4_projections]);
 
-            self.weight_uploads.push(WeightUpload {
-                region,
-                source: WeightUploadSource::Nvfp4InputGlobalScale {
-                    input_global_scale_tensor_names: input_global_scale_tensor_names.clone(),
-                },
-            });
             self.nvfp4_input_global_scales_by_tensor_names
                 .insert(input_global_scale_tensor_names, region);
 
             region
         }
+    }
+
+    fn nvfp4_input_global_scales(
+        &mut self,
+        projections_by_shared_input: Vec<Vec<Nvfp4ProjectionWeights>>,
+    ) -> CudaDeviceRegion {
+        let group_count = self
+            .fixed_cursor
+            .checked_width(u32::try_from(projections_by_shared_input.len()).ok());
+        let region = self.fixed_cursor.region_of_elements(
+            &[group_count],
+            size_of::<Nvfp4InputGlobalScale>(),
+            FIXED_REGION_ALIGNMENT,
+        );
+
+        self.weight_uploads.push(WeightUpload {
+            region,
+            source: WeightUploadSource::Nvfp4InputGlobalScales {
+                projections_by_shared_input,
+            },
+        });
+
+        region
     }
 
     fn nvfp4_projection_pieces<const PIECE_COUNT: usize>(
@@ -1530,27 +1591,9 @@ impl MemoryLayoutBuilder {
         });
         let packed_tensor_name = nvfp4_weights.packed_tensor_name();
         let block_scale_tensor_name = nvfp4_weights.block_scale_tensor_name();
-        let accumulator_scale =
-            self.fixed_cursor
-                .region_of_elements(&[1], size_of::<f32>(), FIXED_REGION_ALIGNMENT);
+        let accumulator_scale = self.nvfp4_accumulator_scales(vec![nvfp4_weights.clone()]);
 
-        self.widest_nvfp4_input_row_bytes = Nvfp4RowBytes {
-            packed_byte_count: self
-                .widest_nvfp4_input_row_bytes
-                .packed_byte_count
-                .max(row_bytes.packed_byte_count),
-            block_scale_byte_count: self
-                .widest_nvfp4_input_row_bytes
-                .block_scale_byte_count
-                .max(row_bytes.block_scale_byte_count),
-        };
-        self.weight_uploads.push(WeightUpload {
-            region: accumulator_scale,
-            source: WeightUploadSource::Nvfp4AccumulatorScale {
-                input_global_scale_tensor_name: nvfp4_weights.input_global_scale_tensor_name(),
-                weight_global_scale_tensor_name: nvfp4_weights.global_scale_tensor_name(),
-            },
-        });
+        self.reserve_nvfp4_input_row_bytes(row_bytes);
 
         CudaNvfp4ProjectionWeights {
             pieces: piece_row_ranges.map(|row_ranges| CudaNvfp4WeightRows {
@@ -1842,6 +1885,25 @@ impl MemoryLayoutBuilder {
             size_of::<u64>(),
             FIXED_REGION_ALIGNMENT,
         )
+    }
+
+    fn reserve_nvfp4_input_row_bytes(
+        &mut self,
+        Nvfp4RowBytes {
+            packed_byte_count,
+            block_scale_byte_count,
+        }: Nvfp4RowBytes,
+    ) {
+        self.widest_nvfp4_input_row_bytes = Nvfp4RowBytes {
+            packed_byte_count: self
+                .widest_nvfp4_input_row_bytes
+                .packed_byte_count
+                .max(packed_byte_count),
+            block_scale_byte_count: self
+                .widest_nvfp4_input_row_bytes
+                .block_scale_byte_count
+                .max(block_scale_byte_count),
+        };
     }
 
     fn scalar_region_converted_to_f32(&mut self, tensor_name: &str) -> CudaDeviceRegion {

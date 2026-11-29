@@ -56,6 +56,11 @@ struct Nvfp4KGroupInputs {
     std::uint32_t block_scales;
 };
 
+struct Nvfp4ShortTileOperandRows {
+    Nvfp4RowOperands lane_input_row;
+    Nvfp4RowOperands tile_weight_rows;
+};
+
 template <std::uint32_t RowFragments>
 struct Nvfp4TallTileLaneLayout {
     Nvfp4WeightLaneRows weights;
@@ -428,32 +433,23 @@ __device__ inline void multiply_accumulate_nvfp4_staged_chunk(
 }
 
 template <typename Shape, typename Store>
-__device__ inline void project_nvfp4_short_mma_tile(
-    const Nvfp4RowOperands token_rows,
-    const PackedWeightRows<const std::uint8_t> packed_weight_rows,
-    const BlockScaleRows<const std::uint8_t> weight_block_scale_rows,
+__device__ inline void project_nvfp4_short_mma_tile_at(
+    const ProjectionTile tile,
+    const Nvfp4ShortTileOperandRows operand_rows,
     const InputColumnCount input_column_count,
     const OutputColumnCount output_column_count,
-    const RowCount row_count,
     typename Shape::Staging& staging,
     const Store store)
 {
     using ChunkInputs = typename Shape::ChunkInputs;
 
-    const ProjectionTile tile = mma_projection_tile_of_thread_block<Shape>(row_count.value, output_column_count.value);
+    const Nvfp4RowOperands row_operands = operand_rows.lane_input_row;
+    const Nvfp4RowOperands tile_weight_rows = operand_rows.tile_weight_rows;
     const MmaChainSegmentation segments = mma_chain_segmentation_of<Shape::k_group_input_columns>(input_column_count);
     const std::uint32_t first_k_group = (threadIdx.x / threads_per_warp) * segments.k_groups_per_segment;
     const std::uint32_t end_k_group = lesser(first_k_group + segments.k_groups_per_segment, segments.k_group_count);
     const std::uint32_t chunk_count =
         (segments.k_groups_per_segment + Shape::k_groups_per_chunk - 1) / Shape::k_groups_per_chunk;
-    const Nvfp4RowOperands tile_weight_rows {
-        packed_weight_rows.elements
-            + (static_cast<std::uint64_t>(tile.first_column)
-               * (input_column_count.value / nvfp4_elements_per_packed_byte)),
-        weight_block_scale_rows.elements
-            + (static_cast<std::uint64_t>(tile.first_column) * (input_column_count.value / nvfp4_elements_per_block)),
-    };
-    const Nvfp4RowOperands row_operands = nvfp4_row_operands(token_rows, input_column_count, tile, 0);
     typename Shape::Accumulators segment_accumulators;
     ChunkInputs inputs;
     ChunkInputs next_inputs;
@@ -494,6 +490,43 @@ __device__ inline void project_nvfp4_short_mma_tile(
     stage_segment_sums<Shape>(staging, segment_accumulators);
     __syncthreads();
     sum_staged_segments_and_store<Shape>(staging, segments, tile, output_column_count, store);
+}
+
+__device__ inline Nvfp4RowOperands nvfp4_weight_rows_from(
+    const PackedWeightRows<const std::uint8_t> packed_weight_rows,
+    const BlockScaleRows<const std::uint8_t> weight_block_scale_rows,
+    const InputColumnCount input_column_count,
+    const std::uint64_t first_weight_row)
+{
+    return Nvfp4RowOperands {
+        packed_weight_rows.elements + (first_weight_row * (input_column_count.value / nvfp4_elements_per_packed_byte)),
+        weight_block_scale_rows.elements + (first_weight_row * (input_column_count.value / nvfp4_elements_per_block)),
+    };
+}
+
+template <typename Shape, typename Store>
+__device__ inline void project_nvfp4_short_mma_tile(
+    const Nvfp4RowOperands token_rows,
+    const PackedWeightRows<const std::uint8_t> packed_weight_rows,
+    const BlockScaleRows<const std::uint8_t> weight_block_scale_rows,
+    const InputColumnCount input_column_count,
+    const OutputColumnCount output_column_count,
+    const RowCount row_count,
+    typename Shape::Staging& staging,
+    const Store store)
+{
+    const ProjectionTile tile = mma_projection_tile_of_thread_block<Shape>(row_count.value, output_column_count.value);
+
+    project_nvfp4_short_mma_tile_at<Shape>(
+        tile,
+        Nvfp4ShortTileOperandRows {
+            nvfp4_row_operands(token_rows, input_column_count, tile, 0),
+            nvfp4_weight_rows_from(packed_weight_rows, weight_block_scale_rows, input_column_count, tile.first_column),
+        },
+        input_column_count,
+        output_column_count,
+        staging,
+        store);
 }
 
 using Nvfp4MmaShortTileShape = Nvfp4MmaShortTileShapeOf<MIST_MMA_SHORT_TILE_CHUNK_INPUT_COLUMN_BYTES>;

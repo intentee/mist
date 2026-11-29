@@ -26,10 +26,10 @@ pub enum ReferenceTransformerError {
         "the projection {module_name} quantizes its activations to NVFP4 blocks, which the reference transformer does not emulate"
     )]
     Nvfp4ActivationQuantizationUnsupported { module_name: String },
-    #[error("the NVFP4 global scale {name} holds {value_count} values instead of one")]
-    GlobalScaleTensorValueCountNotOne { name: String, value_count: usize },
-    #[error("the NVFP4 weight of {module_name} cannot be decompressed")]
-    Nvfp4WeightNotDecompressed { module_name: String },
+    #[error(
+        "the experts routed by {router_tensor_name} quantize their activations to NVFP4 blocks, which the reference transformer does not emulate"
+    )]
+    Nvfp4ExpertActivationQuantizationUnsupported { router_tensor_name: String },
     #[error("the bytes of the tensor {name} are not whole values of its dtype")]
     TensorBytesNotDecodable { name: String },
     #[error("the tensor {name} is missing from the loaded checkpoint")]

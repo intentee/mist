@@ -1,37 +1,34 @@
-use mist_dtype::dtype::Dtype;
-use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
-use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
+use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 use mist_synthetic_safetensors_shard::split_mix64::SplitMix64;
 
-use crate::constants::ELEMENTS_PER_BLOCK;
-use crate::constants::ELEMENTS_PER_PACKED_BYTE;
 use crate::constants::FIRST_SEEDED_BLOCK_SCALE_CODE;
 use crate::constants::SEEDED_BLOCK_SCALE_CODE_COUNT;
-use crate::packed_e2m1_values::packed_e2m1_values;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Nvfp4Rows {
     pub packed_rows: Vec<u8>,
     pub block_scale_rows: Vec<u8>,
     pub global_scale: f32,
-    pub input_column_count: usize,
 }
 
 impl Nvfp4Rows {
     #[must_use]
     pub fn seeded(
         seed: u64,
-        output_row_count: usize,
-        input_column_count: usize,
+        output_row_count: u32,
+        Nvfp4RowBytes {
+            packed_byte_count,
+            block_scale_byte_count,
+        }: Nvfp4RowBytes,
         global_scale: f32,
     ) -> Self {
         let mut generator = SplitMix64::new(seed);
-        let packed_rows = (0..output_row_count.saturating_mul(input_column_count)
-            / ELEMENTS_PER_PACKED_BYTE)
+        let packed_rows = (0..u64::from(output_row_count)
+            .saturating_mul(u64::from(packed_byte_count.get())))
             .map(|_| generator.next_u64().to_le_bytes()[0])
             .collect();
-        let block_scale_rows = (0..output_row_count.saturating_mul(input_column_count)
-            / ELEMENTS_PER_BLOCK)
+        let block_scale_rows = (0..u64::from(output_row_count)
+            .saturating_mul(u64::from(block_scale_byte_count.get())))
             .map(|_| {
                 let [offset, ..] =
                     (generator.next_u64() % SEEDED_BLOCK_SCALE_CODE_COUNT).to_le_bytes();
@@ -44,24 +41,6 @@ impl Nvfp4Rows {
             packed_rows,
             block_scale_rows,
             global_scale,
-            input_column_count,
         }
-    }
-
-    #[must_use]
-    pub fn decompressed_values(&self) -> Option<Vec<f32>> {
-        F8E4m3Dtype
-            .decode_to_f32(&self.block_scale_rows)
-            .zip(packed_e2m1_values(&self.packed_rows))
-            .map(|(block_scales, element_values)| {
-                element_values
-                    .into_iter()
-                    .zip(block_scales.iter().flat_map(|&block_scale| {
-                        [block_scale / self.global_scale; ELEMENTS_PER_BLOCK]
-                    }))
-                    .map(|(value, block_multiplier)| value * block_multiplier)
-                    .collect::<Vec<f32>>()
-            })
-            .and_then(|products| Bf16Dtype.decode_to_f32(&Bf16Dtype.encode_from_f32(&products)))
     }
 }

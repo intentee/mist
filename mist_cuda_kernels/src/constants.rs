@@ -17,7 +17,6 @@ pub(crate) const THREADS_PER_WARP: c_uint = 32;
 pub(crate) const ATTENTION_KEY_SLICE_COUNT: c_uint = 4;
 pub(crate) const PROGRAMMATIC_STREAM_SERIALIZATION_ATTRIBUTE_ID: c_uint = 6;
 pub(crate) const PROJECTION_ROWS_KERNEL_WARPS: c_uint = 8;
-pub(crate) const EXPERT_ROWS_KERNEL_MAX_ASSIGNMENT_COUNT: c_uint = 16;
 pub(crate) const PROJECTION_ROWS_KERNEL_MAX_ROWS_TIMES_ROW_TILE_COLUMN_BLOCKS: c_uint = 512;
 pub(crate) const SPLIT_OUTPUT_SEGMENT_COUNT: usize =
     include!(concat!(env!("OUT_DIR"), "/split_output_segment_count.rs"));

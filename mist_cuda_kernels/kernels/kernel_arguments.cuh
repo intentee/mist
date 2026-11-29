@@ -143,11 +143,6 @@ struct GateTokenRowColumnCount {
     std::uint32_t value;
 };
 
-template <typename Element>
-struct GlobalScale {
-    Element* elements;
-};
-
 struct HeadColumnCount {
     std::uint32_t value;
 };
@@ -262,7 +257,7 @@ struct WeightRows {
     Element* elements;
 };
 
-struct OutputColumnsPerGlobalScale {
+struct OutputColumnsPerAccumulatorScale {
     std::uint32_t value;
 };
 

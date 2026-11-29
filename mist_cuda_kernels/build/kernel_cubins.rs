@@ -37,12 +37,11 @@ const DELTA_RULE_COLUMN_PART_ROWS: u32 = 16;
 const SPLIT_OUTPUT_SEGMENT_COUNT: u32 = 4;
 const PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP: u32 = 4;
 const PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS: u32 = 4;
-const PROJECTION_ROWS_KERNEL_NVFP4_UNROLLED_CHUNKS: u32 = 8;
 const MAX_THREADS_PER_BLOCK: u32 = 1_024;
 const MAX_EXPERT_COUNT: u32 = 1_024;
 const MAX_EXPERTS_PER_TOKEN: u32 = 32;
 
-const KERNEL_NAMES: [&str; 45] = [
+const KERNEL_NAMES: [&str; 46] = [
     "add_rms_norm_rows",
     "attend_heads_over_bf16_kv_cells",
     "attend_heads_over_fp8_e4m3_kv_cells",
@@ -72,11 +71,12 @@ const KERNEL_NAMES: [&str; 45] = [
     "logit_mma_tall_tiles",
     "low_rank_updated_linear_row_tiles",
     "low_rank_updated_linear_rows",
-    "nvfp4_expert_linear_row_tiles",
-    "nvfp4_expert_linear_rows",
+    "nvfp4_expert_linear_mma_tiles",
+    "nvfp4_expert_linear_mma_tiles_gathering_token_rows",
     "nvfp4_linear_mma_short_tiles",
     "nvfp4_linear_mma_tall_tiles",
     "quantize_fp8_e4m3_token_rows",
+    "quantize_nvfp4_grouped_rows",
     "quantize_nvfp4_token_rows",
     "rms_norm_rows",
     "rotate_heads",
@@ -254,10 +254,6 @@ impl KernelCubins {
             MacroDefinition {
                 name: "MIST_PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS".to_owned(),
                 value: i64::from(PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS),
-            },
-            MacroDefinition {
-                name: "MIST_PROJECTION_ROWS_KERNEL_NVFP4_UNROLLED_CHUNKS".to_owned(),
-                value: i64::from(PROJECTION_ROWS_KERNEL_NVFP4_UNROLLED_CHUNKS),
             },
             MacroDefinition {
                 name: "MIST_PROJECTION_TILE_ROWS".to_owned(),
