@@ -297,6 +297,9 @@ opt-level = 3
 [profile.dev.package.mist_decision_clef]
 opt-level = 3
 
+[profile.dev.package.mist_mma_reference]
+opt-level = 3
+
 [profile.dev.package.mist_vector_operations]
 opt-level = 3
 
