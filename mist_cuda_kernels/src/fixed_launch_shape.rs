@@ -178,6 +178,22 @@ impl FixedLaunchShape {
         }
     }
 
+    pub(crate) const fn warp_per_output_column_tile_projection(
+        output_column_count: NonZeroU32,
+    ) -> Self {
+        Self {
+            block_count_y: output_column_count.get().div_ceil(
+                PROJECTION_TILE
+                    .mma_output_columns_per_warp
+                    .saturating_mul(PROJECTION_TILE.nvfp4_expert_tile_warps_per_block),
+            ),
+            threads_per_block: PROJECTION_TILE
+                .nvfp4_expert_tile_warps_per_block
+                .saturating_mul(THREADS_PER_WARP),
+            row_tiling: RowTiling::Unavailable,
+        }
+    }
+
     pub(crate) const fn whole_warp_heads(
         head_column_count: NonZeroU32,
         head_count: NonZeroU32,

@@ -33,6 +33,8 @@ const MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS: u32 = 2;
 const MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS: u32 = 2;
 const MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES: u32 = 128;
 const MMA_ROW_GRID_TILE_CHUNK_BUFFERS: u32 = 3;
+const NVFP4_EXPERT_TILE_WARPS_PER_BLOCK: u32 = 8;
+const NVFP4_EXPERT_TILE_K_GROUPS_PER_REGISTER_BATCH: u32 = 4;
 const DELTA_RULE_COLUMN_PART_ROWS: u32 = 16;
 const SPLIT_OUTPUT_SEGMENT_COUNT: u32 = 4;
 const PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP: u32 = 4;
@@ -199,6 +201,14 @@ impl KernelCubins {
                 value: i64::from(MMA_CHAIN_SEGMENT_COUNT),
             },
             MacroDefinition {
+                name: "MIST_NVFP4_EXPERT_TILE_WARPS_PER_BLOCK".to_owned(),
+                value: i64::from(NVFP4_EXPERT_TILE_WARPS_PER_BLOCK),
+            },
+            MacroDefinition {
+                name: "MIST_NVFP4_EXPERT_TILE_K_GROUPS_PER_REGISTER_BATCH".to_owned(),
+                value: i64::from(NVFP4_EXPERT_TILE_K_GROUPS_PER_REGISTER_BATCH),
+            },
+            MacroDefinition {
                 name: "MIST_MMA_SHORT_TILE_CHUNK_INPUT_COLUMN_BYTES".to_owned(),
                 value: i64::from(MMA_SHORT_TILE_CHUNK_INPUT_COLUMN_BYTES),
             },
@@ -295,7 +305,7 @@ impl KernelCubins {
                 fs::write(
                     self.out_dir.join("projection_tile.rs"),
                     format!(
-                        "ProjectionTile {{ rows: {PROJECTION_TILE_ROWS}, warps: {PROJECTION_TILE_WARPS}, columns_per_warp: {PROJECTION_TILE_COLUMNS_PER_WARP}, chunk_input_columns: {PROJECTION_TILE_CHUNK_INPUT_COLUMNS}, vector_load_bytes: {PROJECTION_TILE_VECTOR_LOAD_BYTES}, mma_output_columns_per_warp: {MMA_OUTPUT_COLUMNS_PER_WARP}, mma_k_group_row_bytes: {MMA_K_GROUP_ROW_BYTES}, mma_short_tile_rows: {}, mma_tall_tile_rows: {}, mma_row_grid_tile_rows: {}, mma_row_grid_tile_warps_along_output_columns: {MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS}, mma_row_grid_tile_warps_along_rows: {MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS} }}",
+                        "ProjectionTile {{ rows: {PROJECTION_TILE_ROWS}, warps: {PROJECTION_TILE_WARPS}, columns_per_warp: {PROJECTION_TILE_COLUMNS_PER_WARP}, chunk_input_columns: {PROJECTION_TILE_CHUNK_INPUT_COLUMNS}, vector_load_bytes: {PROJECTION_TILE_VECTOR_LOAD_BYTES}, mma_output_columns_per_warp: {MMA_OUTPUT_COLUMNS_PER_WARP}, mma_k_group_row_bytes: {MMA_K_GROUP_ROW_BYTES}, mma_short_tile_rows: {}, mma_tall_tile_rows: {}, mma_row_grid_tile_rows: {}, mma_row_grid_tile_warps_along_output_columns: {MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS}, mma_row_grid_tile_warps_along_rows: {MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS}, nvfp4_expert_tile_warps_per_block: {NVFP4_EXPERT_TILE_WARPS_PER_BLOCK} }}",
                         MMA_ACTIVATION_ROWS_PER_FRAGMENT,
                         MMA_ACTIVATION_ROWS_PER_FRAGMENT.saturating_mul(MMA_TALL_TILE_ROW_FRAGMENTS),
                         MMA_ACTIVATION_ROWS_PER_FRAGMENT
