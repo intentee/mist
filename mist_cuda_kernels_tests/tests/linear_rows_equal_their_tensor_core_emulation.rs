@@ -11,7 +11,7 @@ use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 fn linear_rows_equal_their_tensor_core_emulation() {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
 
-    for row_count in [5, 20, 75] {
+    for row_count in [5, 20, 40, 75] {
         let case = LinearRowsCase::seeded(
             &Bf16Dtype,
             &Bf16Dtype,

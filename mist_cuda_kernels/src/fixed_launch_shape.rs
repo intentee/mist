@@ -307,8 +307,11 @@ impl FixedLaunchShape {
             } => {
                 if row_count.get() <= PROJECTION_TILE.mma_short_tile_rows {
                     self.planned_launch(short_tiles_kernel, 1)
-                } else if row_count.get() <= PROJECTION_TILE.mma_tall_tile_rows {
-                    self.planned_launch(tall_tiles_kernel, 1)
+                } else if row_count.get() <= PROJECTION_TILE.mma_tall_tiles_max_call_rows {
+                    self.planned_launch(
+                        tall_tiles_kernel,
+                        row_count.get().div_ceil(PROJECTION_TILE.mma_tall_tile_rows),
+                    )
                 } else {
                     PlannedKernelLaunch {
                         kernel: row_grid_tiles_kernel,

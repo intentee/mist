@@ -19,6 +19,7 @@ pub struct ProjectionTile {
     pub mma_k_group_row_bytes: c_uint,
     pub mma_short_tile_rows: c_uint,
     pub mma_tall_tile_rows: c_uint,
+    pub mma_tall_tiles_max_call_rows: c_uint,
     pub mma_row_grid_tile_rows: c_uint,
     pub mma_row_grid_tile_warps_along_output_columns: c_uint,
     pub mma_row_grid_tile_warps_along_rows: c_uint,

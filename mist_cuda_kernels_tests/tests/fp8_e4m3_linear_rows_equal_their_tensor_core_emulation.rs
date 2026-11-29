@@ -9,7 +9,7 @@ use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 fn fp8_e4m3_linear_rows_equal_their_tensor_core_emulation() {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
 
-    for row_count in [5, 20, 75] {
+    for row_count in [5, 20, 40, 75] {
         let case = Fp8E4m3LinearRowsCase::seeded(
             NonZeroU32::new(row_count).unwrap(),
             NonZeroU32::new(1520).unwrap(),

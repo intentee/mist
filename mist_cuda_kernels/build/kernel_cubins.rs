@@ -27,7 +27,8 @@ const MMA_K_GROUP_ROW_BYTES: u32 = 32;
 const MMA_CHAIN_SEGMENT_COUNT: u32 = 8;
 const MMA_TALL_TILE_K_GROUPS_PER_REGISTER_BATCH: u32 = 4;
 const MMA_SHORT_TILE_CHUNK_INPUT_COLUMN_BYTES: u32 = 128;
-const MMA_TALL_TILE_ROW_FRAGMENTS: u32 = 8;
+const MMA_TALL_TILE_ROW_FRAGMENTS: u32 = 4;
+const MMA_TALL_TILES_MAX_CALL_ROWS: u32 = 64;
 const MMA_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP: u32 = 4;
 const MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS: u32 = 2;
 const MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS: u32 = 2;
@@ -305,7 +306,7 @@ impl KernelCubins {
                 fs::write(
                     self.out_dir.join("projection_tile.rs"),
                     format!(
-                        "ProjectionTile {{ rows: {PROJECTION_TILE_ROWS}, warps: {PROJECTION_TILE_WARPS}, columns_per_warp: {PROJECTION_TILE_COLUMNS_PER_WARP}, chunk_input_columns: {PROJECTION_TILE_CHUNK_INPUT_COLUMNS}, vector_load_bytes: {PROJECTION_TILE_VECTOR_LOAD_BYTES}, mma_output_columns_per_warp: {MMA_OUTPUT_COLUMNS_PER_WARP}, mma_k_group_row_bytes: {MMA_K_GROUP_ROW_BYTES}, mma_short_tile_rows: {}, mma_tall_tile_rows: {}, mma_row_grid_tile_rows: {}, mma_row_grid_tile_warps_along_output_columns: {MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS}, mma_row_grid_tile_warps_along_rows: {MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS}, nvfp4_expert_tile_warps_per_block: {NVFP4_EXPERT_TILE_WARPS_PER_BLOCK} }}",
+                        "ProjectionTile {{ rows: {PROJECTION_TILE_ROWS}, warps: {PROJECTION_TILE_WARPS}, columns_per_warp: {PROJECTION_TILE_COLUMNS_PER_WARP}, chunk_input_columns: {PROJECTION_TILE_CHUNK_INPUT_COLUMNS}, vector_load_bytes: {PROJECTION_TILE_VECTOR_LOAD_BYTES}, mma_output_columns_per_warp: {MMA_OUTPUT_COLUMNS_PER_WARP}, mma_k_group_row_bytes: {MMA_K_GROUP_ROW_BYTES}, mma_short_tile_rows: {}, mma_tall_tile_rows: {}, mma_tall_tiles_max_call_rows: {MMA_TALL_TILES_MAX_CALL_ROWS}, mma_row_grid_tile_rows: {}, mma_row_grid_tile_warps_along_output_columns: {MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS}, mma_row_grid_tile_warps_along_rows: {MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS}, nvfp4_expert_tile_warps_per_block: {NVFP4_EXPERT_TILE_WARPS_PER_BLOCK} }}",
                         MMA_ACTIVATION_ROWS_PER_FRAGMENT,
                         MMA_ACTIVATION_ROWS_PER_FRAGMENT.saturating_mul(MMA_TALL_TILE_ROW_FRAGMENTS),
                         MMA_ACTIVATION_ROWS_PER_FRAGMENT
