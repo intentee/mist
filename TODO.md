@@ -18,7 +18,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 ## Handoff 2026-11-29: start here
 
 **State**
-- `main` on origin holds milestones A–D and F of the weekend plan and this file, gated (`tools/gate.sh`, gates 115–116) and pushed. E (CUDA graphs) is open: its crossover measurement is below.
+- `main` on origin holds milestones A–F of the weekend plan and this file, gated with `tools/gate.sh` and pushed. E (CUDA graphs) was closed by measurement: graphs are slower on this host (below).
 - The host checkout is `~/workspace/intentee/mist` (the gate runs there, on `main`). Parallel work happens in the worktree `~/workspace/intentee/bench/claude-session/worktrees/tensor-cores` (branch `tensor-cores`), fast-forwarded into `main` only between gates.
 - Session tools are in `~/workspace/intentee/bench/claude-session/tools/`:
   - `gate.sh N`: the full gate in the main checkout, logged to `logs/gateN.log`; pushes `main` only on exit 0 with three "No errors found".
@@ -51,16 +51,24 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 - Reports: `logs/table/{mist,vllm,llama}-<model>.jsonl`, with each server's log beside them. They predate the renaming of the report keys: `requests`, `input_tokens`, `output_tokens`, `duration_s`, `request_rate_p50_tok_s` and `request_rate_p01_tok_s` are now `measured_request_count`, `input_tokens_per_request`, `output_tokens_per_request`, `measured_duration_s`, `per_request_output_tokens_per_s_p50` and `per_request_output_tokens_per_s_p1`. The OpenAI subcommand is now `openai-completions --model <name>`, and `mist-generate` takes no model.
 
 **Goal 1 is still open: the performance spec fails.**
-- mist matches or beats vLLM at c = 1 on the 0.8B and the 35B, and at c = 8 on the 0.8B. It reaches 0.57–0.70 of vLLM from c = 32 up on all three models, and 0.70 at c = 8 on the 27B.
+- At the table above, mist matches or beats vLLM at c = 1 on the 0.8B and the 35B, and at c = 8 on the 0.8B. It reaches 0.57–0.70 of vLLM from c = 32 up on all three models, and 0.70 at c = 8 on the 27B.
+- Since the table, `group_expert_assignments` is a counting sort (weekend log, G). The 35B now runs 227 / 1,012 / 1,848 / 2,321 tok/s at c = 1 / 8 / 32 / 64 (`logs/bench-grouping-35b.jsonl`), which is 1.14 / 0.98 / 0.70 / 0.71 of vLLM.
 - The concurrency at which the slowest 1% decode at half their single-request speed was not measured as a sweep.
-- No profile has been taken at c = 32 / 64 since the tensor-core work. That is the first step: `tools/profile_mist.sh` on each model.
-- Candidates, unmeasured:
-  - attention and DeltaNet prefill on tensor cores (plan D.6);
-  - the delta-rule state bandwidth;
-  - overlapping the host's scheduling of step n + 1 with the GPU running step n (vLLM schedules asynchronously);
-  - the 27B's FP8 short tiles (35% of its c = 1 kernel time) and NVFP4 short tiles (32%).
+- c = 64 per-kernel profiles of `3aef011` (`logs/prof-c64-<model>.txt`; times per step over about 650 rounds, prefills included), against the bytes each kernel must move at 1.79 TB/s:
 
-**E, CUDA graphs: open.** The measured crossover says graphs pay at low concurrency on the small model.
+  | Kernel | 0.8B | 35B | Floor and efficiency |
+  |---|---|---|---|
+  | `gated_delta_rule_heads` | 1.67 ms | 5.43 ms | F32 state read and written: 1.35 ms and 4.5 ms floors, so 80–83% |
+  | Expert gate/up + down | none | 7.3 ms | about 221 experts touched per layer, 13 GiB per step: at the floor |
+  | `group_expert_assignments` | none | 1.64 ms | pure overhead; now a counting sort |
+  | BF16 tall tiles (linear, split output) | 1.68 ms | 2.6 ms | about 45–50% of bandwidth |
+  | LM head (`logit_mma_tall_tiles`) | 0.63 ms | 1.57 ms | 508 MB and 1.0 GB of weights: 45% and 36% |
+  | Prefill row-grid tiles | 0.65 ms | 1.2 ms | |
+
+- All three checkpoints declare `mamba_ssm_dtype: float32`, so vLLM moves the same recurrent state.
+- The next levers, by size: the tall tiles and the LM head reach only 36–50% of bandwidth at 64 rows; then prefill on tensor cores (plan D.6) and the 27B's FP8 and NVFP4 short tiles (35% and 32% of its c = 1 kernel time).
+
+**E, CUDA graphs: closed by measurement. Graphs are slower on this host, so N_graph = 0.**
 - c = 1 CUPTI per-kernel profiles of `3aef011`:
   - 0.8B: kernels cover 3,586 ms of a 3,925 ms span (91.4%);
   - 27B: 38,337 of 38,578 ms (99.4%).
@@ -75,23 +83,36 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   | 0.1–1 ms | 130 | 54 ms |
   | > 1 ms | 51 | 548 ms (load and waiting for the client) |
 
-- The 2–20 µs gaps are about 12 per step over about 2,200 steps and total 188 ms, 5% of the 3.64 s run. They are inside steps: a step launches about 330 kernels averaging about 5 µs, and stretches of 1–2 µs kernels (`l2_normalize_heads`, `sigmoid_gate_elements`, `gated_rms_norm_rows`) run faster than the host can launch them. A graph launch removes exactly this. Gaps between requests are only 54 ms.
-- I first wrote that the idle time sat between steps, without this measurement; the histogram refutes that.
-- Next steps for E, as the plan describes:
-  1. Measure the same histogram at c = 2 / 4 / 8 / 16 on the 0.8B and the 35B to find N_graph.
-  2. Build the graph pool for decode counts up to N_graph: driver bindings, launch builder, per-node memory in the RTX 5090 profile, startup verification, close order.
+- The 2–20 µs gaps are inside steps: about 12 per step, 188 ms, 5% of the run.
+- Prototype on an unmerged branch, deleted after measuring:
+  - `CudaKernels` launched on an owned blocking stream instead of the legacy stream. This alone left throughput unchanged: 593 tok/s at c = 1, as in the table.
+  - The forward-pass launch list was stream-captured once per decode count n = 1..16 and replayed whenever a round's counts were (n, n).
+  - Capture kept PDL: all 319 edges of the 0.8B's 320-node graph are programmatic (`cuGraphGetEdges_v2`: from port and type both programmatic).
+- Output tok/s, graphs off → on (`logs/graphs-<model>-n{0,16}.jsonl`):
+
+  | Model | c = 1 | 2 | 4 | 8 | 16 |
+  |---|---|---|---|---|---|
+  | Qwen3.5-0.8B | 593 → 579 | 1,136 → 1,104 | 2,151 → 2,100 | 3,917 → 3,848 | 5,224 → 5,183 |
+  | Qwen3.6-35B-A3B | 224 → 220 | 392 → 384 | 641 → 636 | 984 → 978 | 1,298 → 1,283 |
+
+- Why: the same idle histogram with graphs on (`logs/idle-graphs-n{0,16}-c1-0.8b.txt`, same binary):
+  - the sub-2 µs gaps vanish;
+  - the 2–20 µs gaps stay (6,609 against 7,817), so they are device-side waits between dependent grids, not host launch rate;
+  - each graph launch adds a 0.1–1 ms gap under CUPTI, and costs about 40 µs per step without it.
+- The earlier unmerged measurement (+3–9%, section 5) predates PDL, which already overlaps most launch latency.
+- What would remove the remaining gaps is fewer dependent grids per step (fusion), not graphs. `GRAPH_POOL_BYTES` stays 0.
 - Profiles: `logs/prof-c1-qwen3.5-0.8b.txt` and `logs/prof-c1-qwen3.8-27b.txt`.
 
 **Goals, at this handoff**
 
 | Goal | Status |
 |---|---|
-| 1 | **Open:** performance, and milestone E (both above) |
+| 1 | **Open:** performance (above) |
 | 2, 3, 11 | Hold: the gate is clean (Heisenberg, both coverage checks, clippy in both configurations, clang-tidy, every test and model trial) |
 | 4 | Holds. This session's duplicates were fixed: NVFP4 input global scales are decoded once per load and shared with their accumulator scales (`62c1cbe`); expert inputs are quantized once per token for every expert. |
 | 5 | Holds: a heuristics scan of every production line added since `44cf38d` found only deterministic algorithms and the layout's first-rejection pattern |
 | 6 | Holds: all seven served models (Qwen3.5-0.8B, Qwen3.6-35B-A3B, Qwen3.8-27B, Kev, Decision-2.0-Kai, Decision-2.0-EOS, Clef-Flash) have checkpoint and served trials, with load time excluded |
-| 7 | Holds: blind naming rounds 53–72 cover the names of this session (69–70 the expert tiles, 71–72 `mist_bench` and the load-time scale table) |
+| 7 | Holds: blind naming rounds 53–73 cover the names of this session (69–70 the expert tiles, 71–72 `mist_bench` and the load-time scale table, 73 the expert grouping) |
 | 8 | Holds. The benchmark's HTTP connections and the fixture engine's server are no longer detached tasks: each connection is joined with its request, and the fixture engine is shut down and joined, with every result checked. No new device resources: all kernels and workspaces live in the startup reservation. |
 | 9 | Holds: only the `mist` and `mist_bench` binary tests spawn their own binaries; the SIGINT trial runs `setpriv` → `mist serve` (CUDA only); `nvcc` runs in the build script |
 | 10 | **Open:** macOS can only be tested on a Mac. Statically, the default configuration has no Linux-only code: the kernel build script and the SIGINT trial are gated to Linux and CUDA, and `mist_bench` uses portable tokio and hyper. |
@@ -195,6 +216,16 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
     - `UnwritableOutput` and `spawn_engine`.
     - `next_uniform_f32_from_minus_one_inclusive_to_one_exclusive`.
     - `Nvfp4InputGlobalScaleNotEncodedBeforeItsAccumulatorScale`, which also covers a scale that is never emitted, and `input_global_scale_by_its_tensor_name`.
+  - `group_expert_assignments` was O(experts × assignments): for each of the 257 experts, a warp rescanned every assignment twice with dependent loads. At c = 64 it took 1.64 ms per step on the 35B.
+    - It is now a counting sort in one block. Rows are counted with shared-memory atomic additions (order-independent). The existing scan follows.
+    - Then a stable placement runs in passes of one assignment per thread. Each assignment's row is its expert's next row, plus its rank among the lanes of its warp holding the same expert (`__match_any_sync`), plus those expert's lanes in earlier warps of the pass (a per-warp table of 32 × 1,024 bytes). The placement is the same as before, byte for byte.
+    - An expert id not below the expert count now traps. The old scan dropped it silently.
+    - 80 generations of the 35B at 40 concurrent requests are byte-identical to the table binary.
+    - Output tok/s: 224 / 986 / 1,759 / 2,195 → 227 / 1,012 / 1,848 / 2,321 at c = 1 / 8 / 32 / 64.
+    - Tests:
+      - `group_expert_assignments_over_several_passes_keep_token_order`: 300 tokens × 9 of 257 experts, as the 35B routes them.
+      - `group_expert_assignments_trap_on_an_expert_not_below_the_expert_count`.
+    - Blind naming round 73: `SameExpertLanes { lane_mask, rank_among_lanes, leads }`, because "rank" collided with the routing rank and "peers" read as other experts. Also `pass_warp_expert_row_counts`, `pass_first_assignment`, `holds_assignment`, `warp_expert_row_count` and `block_warps`.
 - 2026-11-28 22:55: the host powered off again under sustained 600 W GPU draw (telemetry). The PSU trips; a 540 W board power cap is persisted in `/etc/nixos/configuration.nix` (`systemd.services.nvidia-power-limit`, after `nvidia-persistenced`; backup `configuration.nix.bak-gpu-power-limit`). Validated by full-load benchmarks since: the draw holds at 540 W (brief 552 W transients), 74–76 °C. Measured cost: 0.8B c=64 7,687 at 600 W, 7,294 at 500 W, 6,986 at 450 W; c=1 unchanged.
 - 2026-11-28 ~22:15: the host powered off abruptly while mist `ac92979` was benchmarking Qwen3.6-35B-A3B. The journal ends with no OOM, MCE, thermal or GPU error, which points at power rather than memory. OOM guards were added to `/etc/nixos/configuration.nix` at the user's request (backup `configuration.nix.bak-oom-guards`): systemd-oomd on the root, system (Docker) and user slices at 60% memory pressure for 10 s and 25% swap used, earlyoom at 5% available RAM regardless of swap, `vm.swappiness = 10`. `/tmp` is cleaned at boot, so session tooling, worktrees and build directories now live in `~/workspace/intentee/bench/claude-session/`; benchmarks log GPU power, temperature and memory to `logs/gpu-telemetry.csv` there.
 - vLLM reference numbers (same image, client and host, 2026-11-28): Qwen3.6-35B-A3B `--max-model-len 32768`: 200.5 / 1,041 / 2,672 / 3,065 tok/s at c = 1 / 8 / 32 / 64; Qwen3.8-27B `--max-model-len 32768 --max-num-seqs 135`: 66.1 / 456.5 / 679.1 / 678.8. llama.cpp `b1b770d` builds as `~/workspace/intentee/bench/llama.cpp-b1b770d/build/bin/llama-server` (UI assets disabled); GGUFs with verified hashes in `~/workspace/intentee/bench/gguf/` (unsloth Qwen3.5-0.8B BF16, Qwen3.6-35B-A3B UD-Q4_K_M, Qwen3.8-27B UD-Q4_K_M).
