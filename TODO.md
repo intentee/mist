@@ -161,8 +161,8 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 3. **Asynchronous scheduling** (preparing step n + 1 while step n runs) changes the scheduler's structure but not its spec; no decision is needed unless you object.
 
 **Next steps that need no decision, by expected size:**
-- Dynamic shared memory for the tile kernels: today's 48 KB static limit caps row-grid tiles at two buffers and NVFP4 short tiles at 128-byte chunks; the NVFP4 short tiles run at about 77% of bandwidth.
-- The 0.8B at c = 64: 64-row linear calls run on two 32-row tall blocks at about 55% of bandwidth (1.11 ms per step).
+- The NVFP4 and FP8 short tiles (the 27B at c = 1 / 8) run at 70–88% of bandwidth. Larger chunks or deeper pipelines measured worse (section 10, dynamic shared memory), so a gain would need a different tile structure.
+- The 0.8B at c = 64: 64-row linear calls run on two 32-row tall blocks at about 31% of bandwidth (gate/up 14.7 MB in 26.8 µs). These tall tiles hold 156 registers, so one block fits per SM, and they rely on their 4-deep register prefetch. Smaller batches, column-parallel warps and row-grid tiles at 64 rows all measured worse (section 10).
 - A bit-exact GQA-grouped attention with warp-parallel group reductions only for rounds of many sequences (section 10 has both prototypes); it pays only at c ≥ 8.
 
 ---
@@ -1083,6 +1083,10 @@ If the user approves CUDA graphs first, measure again: graphs remove most of the
 | 32-row tall tiles with row-grid tiles from 33 rows for every family (2026-11-29) | 0.8B −4% at c = 64; logit and split-output families alone keep it |
 | Attention by GQA group (one block per token and KV head; keys and values loaded once per warp or thread for every head of the group, reductions per head; 2026-11-29) | Byte-identical outputs, but prefill p50 0.8B 108 → 144 ms and 35B 291 → 343 ms (35B c = 8 run 7.60 → 7.15 s): per-head block reductions serialize and per-head state sits in 96 B of local memory at the 64-register cap of 1,024-thread blocks |
 | Attention by GQA group, second version (warp-parallel reductions of every head with the same trees, running maxima and weight sums kept once per head in shared memory, no local memory; 2026-11-29) | Byte-identical; 35B c = 8 prefill run 7.60 → 6.55 s, but c = 1 prefill p50 0.8B 108 → 133 ms and 35B 291 → 306 ms, 0.8B c = 8 run 2.23 → 2.30 s: with 8× fewer, longer blocks the causal imbalance outweighs the L2 savings, and decode rounds would get 8× fewer blocks |
+| Column-parallel dense tall tiles (each warp owns 16 output columns and runs every chain segment, as the expert tiles do; 2026-11-29) | Bit-exact but 0.8B c = 32 8,356 → 4,990, 35B 1,969 → 1,657, 27B 757 → 618: a dense tall tile's parallelism comes from its 8 per-segment warps, and the column-parallel form leaves about 8× fewer warps in flight |
+| Dynamic shared memory for the tile kernels (attribute set at load from each kernel's exported staging size; 2026-11-29) | No cost at today's sizes, but deeper row-grid pipelines (3 / 4 buffers) lost 3–5% at c = 64 (0.8B 11,261 → 10,845 / 10,801) and 256-byte short-tile chunks lost 1–6% (27B c = 8 380 → 355): occupancy outweighs latency hiding. Reverted rather than kept unused |
+| Tall-tile register batch of 2 k groups (2026-11-29) | Fewer registers, but 0.8B c = 32 8,356 → 6,980 and 27B 757 → 532: prefetch depth matters more than occupancy |
+| Row-grid tiles from 33 rows for the linear family (2026-11-29) | 0.8B c = 64 10,672 → 8,881 |
 
 **Verified non-issues:**
 - llguidance allows every end token and never reaches its approximate tokenizer;
