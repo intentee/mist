@@ -13,10 +13,11 @@
 
 namespace {
 
-constexpr unsigned int max_threads_per_block = 1024;
 constexpr unsigned int column_part_rows = MIST_DELTA_RULE_COLUMN_PART_ROWS;
 constexpr std::uint32_t block_columns = MIST_DELTA_RULE_BLOCK_COLUMNS;
 constexpr std::uint32_t staged_state_max_key_dimension = MIST_DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION;
+constexpr unsigned int launch_bounds_max_threads_per_block =
+    block_columns * ((staged_state_max_key_dimension + column_part_rows - 1) / column_part_rows);
 constexpr std::uint32_t shared_memory_banks = 32;
 constexpr std::uint32_t columns_per_warp_at_staged_state_max_key_dimension =
     mist::threads_per_warp / (staged_state_max_key_dimension / column_part_rows);
@@ -32,7 +33,7 @@ struct ColumnPart {
 };
 
 using ColumnPartState = float[column_part_rows];
-using TokenRows = float[max_threads_per_block];
+using TokenRows = float[staged_state_max_key_dimension];
 
 struct TokenKeyAndQuery {
     TokenRows key;
@@ -40,6 +41,13 @@ struct TokenKeyAndQuery {
 };
 
 using StagedTokenKeyAndQuery = TokenKeyAndQuery[2];
+
+struct ThreadTokenInputs {
+    __nv_bfloat16 key;
+    __nv_bfloat16 query;
+    mist::DeltaRuleTokenGate gate;
+    __nv_bfloat16 value;
+};
 
 __device__ float column_sum(float part_sum, const ColumnPart column_part)
 {
@@ -172,7 +180,7 @@ __device__ float advance_column_part_and_read_output(
 
 }
 
-extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_rule_heads(
+extern "C" __global__ void __launch_bounds__(launch_bounds_max_threads_per_block) gated_delta_rule_heads(
     const mist::Queries<const __nv_bfloat16> queries,
     const mist::Keys<const __nv_bfloat16> keys,
     const mist::Values<const __nv_bfloat16> values,
@@ -210,7 +218,7 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
     const std::uint32_t sequence_token_count = sequence_token_counts.elements[blockIdx.x];
     const std::uint32_t sequence_slot = sequence_slots.elements[blockIdx.x];
 
-    if (sequence_slot >= sequence_slot_count.value || first_token > token_count.value ||
+    if (sequence_slot >= sequence_slot_count.value || first_token > token_count.value || sequence_token_count == 0 ||
         sequence_token_count > token_count.value - first_token) {
         __trap();
     }
@@ -234,26 +242,44 @@ extern "C" __global__ void __launch_bounds__(max_threads_per_block) gated_delta_
     __syncthreads();
     load_column_part(column_state, staged_column, key_dimension, column_part);
 
+    const auto load_thread_token_inputs = [&](const std::uint32_t token_index_within_sequence) {
+        const std::uint64_t token = first_token + token_index_within_sequence;
+        const std::uint64_t head_index = (token * value_head_count) + head;
+        const std::uint64_t query_key_offset = ((token * query_key_head_count.value) + query_key_head) * key_dimension.value;
+        const bool thread_row_is_within_key_dimension = threadIdx.x < key_dimension.value;
+
+        return ThreadTokenInputs {
+            thread_row_is_within_key_dimension ? keys.elements[query_key_offset + threadIdx.x] : __float2bfloat16_rn(0.0F),
+            thread_row_is_within_key_dimension ? queries.elements[query_key_offset + threadIdx.x] : __float2bfloat16_rn(0.0F),
+            token_gates[head_index],
+            values.elements
+                [(token * value_token_row_column_count.value) + first_value_column.value +
+                 (static_cast<std::uint64_t>(head) * value_dimension.value) + column_part.column],
+        };
+    };
+
+    ThreadTokenInputs following_token_inputs = load_thread_token_inputs(0);
+
     for (std::uint32_t sequence_token = 0; sequence_token < sequence_token_count; ++sequence_token) {
         const std::uint32_t buffer = sequence_token % 2;
-        const std::uint64_t token = first_token + sequence_token;
-        const std::uint64_t head_index = (token * value_head_count) + head;
-        const std::uint64_t value_offset =
-            (token * value_token_row_column_count.value) + first_value_column.value + (static_cast<std::uint64_t>(head) * value_dimension.value);
-        const std::uint64_t query_key_offset =
-            ((token * query_key_head_count.value) + query_key_head) * key_dimension.value;
+        const ThreadTokenInputs current_token_inputs = following_token_inputs;
+        const std::uint64_t head_index = ((first_token + static_cast<std::uint64_t>(sequence_token)) * value_head_count) + head;
 
-        for (std::uint32_t row = threadIdx.x; row < key_dimension.value; row += blockDim.x) {
-            token_buffers[buffer].key[row] = __bfloat162float(keys.elements[query_key_offset + row]);
-            token_buffers[buffer].query[row] = __bfloat162float(queries.elements[query_key_offset + row]);
+        if (threadIdx.x < key_dimension.value) {
+            token_buffers[buffer].key[threadIdx.x] = __bfloat162float(current_token_inputs.key);
+            token_buffers[buffer].query[threadIdx.x] = __bfloat162float(current_token_inputs.query);
+        }
+
+        if (sequence_token + 1 < sequence_token_count) {
+            following_token_inputs = load_thread_token_inputs(sequence_token + 1);
         }
 
         __syncthreads();
 
         const float output = advance_column_part_and_read_output(
             column_state,
-            token_gates[head_index],
-            __bfloat162float(values.elements[value_offset + column_part.column]),
+            current_token_inputs.gate,
+            __bfloat162float(current_token_inputs.value),
             token_buffers[buffer],
             column_part);
 

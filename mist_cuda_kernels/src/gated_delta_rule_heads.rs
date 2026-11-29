@@ -86,6 +86,7 @@ impl GatedDeltaRuleHeads {
         let block_columns = NonZeroU32::min(self.states.value_dimension, DELTA_RULE_BLOCK_COLUMNS);
         let column_blocks_per_head = value_dimension / block_columns;
         let block_column_count = block_columns.get();
+        let block_thread_count = block_column_count.saturating_mul(parts_per_column);
 
         THREADS_PER_WARP
             .is_multiple_of(parts_per_column)
@@ -109,9 +110,7 @@ impl GatedDeltaRuleHeads {
                     )
             })
             .and_then(|()| {
-                block_column_count
-                    .checked_mul(parts_per_column)
-                    .is_some_and(|thread_count| thread_count <= MAX_THREADS_PER_BLOCK)
+                (block_thread_count <= MAX_THREADS_PER_BLOCK)
                     .then_some(())
                     .ok_or(
                         CudaKernelsError::GatedDeltaRuleHeadsColumnPartThreadsPastBlockLimit {
@@ -120,6 +119,14 @@ impl GatedDeltaRuleHeads {
                             max_threads_per_block: MAX_THREADS_PER_BLOCK,
                         },
                     )
+            })
+            .and_then(|()| {
+                (block_thread_count >= key_dimension).then_some(()).ok_or(
+                    CudaKernelsError::GatedDeltaRuleHeadsBlockThreadsFewerThanKeyDimension {
+                        block_thread_count,
+                        key_dimension,
+                    },
+                )
             })
             .and_then(|()| {
                 value_head_count

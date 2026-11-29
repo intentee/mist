@@ -146,6 +146,13 @@ pub enum CudaKernelsError {
         max_threads_per_block: u32,
     },
     #[error(
+        "gated_delta_rule_heads prefetches each token's key and query rows one per thread, but a block of {block_thread_count} threads is fewer than the key dimension {key_dimension}"
+    )]
+    GatedDeltaRuleHeadsBlockThreadsFewerThanKeyDimension {
+        block_thread_count: u32,
+        key_dimension: u32,
+    },
+    #[error(
         "gated_delta_rule_heads runs {column_blocks_per_head} blocks of state columns for each of {value_head_count} value heads, past the grid's y-dimension limit of {max_grid_block_count_y}"
     )]
     GatedDeltaRuleHeadsColumnBlocksPastGridLimit {

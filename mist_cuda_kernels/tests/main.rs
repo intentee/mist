@@ -1,5 +1,6 @@
 #![cfg(feature = "cuda")]
 
+mod delta_rule_block_with_fewer_threads_than_the_key_dimension_is_rejected;
 mod delta_rule_column_parts_not_dividing_the_warp_size_are_rejected;
 mod delta_rule_value_dimension_not_split_into_whole_column_blocks_is_rejected;
 mod forward_pass_sequences_exceeding_the_step_capacity_are_rejected;
