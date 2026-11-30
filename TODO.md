@@ -399,6 +399,19 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
       - Attention computed each tile query's row twice: once to stage the query and once for the output. It is now computed once, in `TileQueryStates::query_head_rows`.
     - Generations of all three models are byte-identical; output tok/s is unchanged within noise (`logs/audit-fix.txt`).
     - Coverage and Heisenberg: every gate runs `heisenberg.check`, `coverage` and `coverage.cuda` over the whole workspace and pushes only on three "No errors found". Gate 134 on `47bdf24` passed all three.
+  - BF16 and FP8 tall tiles load whole 128-byte row segments.
+    - Nsight Compute, run on the host as a local profiling tool (`~/workspace/intentee/bench/claude-session/nsight-compute`, not a mist dependency), showed the c = 64 tall tiles limited by L2 tag requests: 70% of peak against 37% for L2 sectors and 26% for DRAM.
+    - Every lane loaded its own 8-byte operand words, so one warp load touched 8 rows at 32 bytes each, one sector per request (`logs/ncu-tall-c64-tables.ncu-rep`).
+    - Now each warp copies, per batch of 4 k groups, its 48 rows (16 weight rows and 32 input rows) × 128 bytes as 16-byte chunks: 8 lanes per row, 4 sectors per request. The copy goes into a private shared-memory region, XOR-swizzled by 2 × (row mod 4) chunks so the chunk writes and the 8-byte operand reads are free of bank conflicts.
+    - Each lane reads back exactly the operand words it loaded before, and the MMA order is unchanged, so the result is bit for bit the same.
+    - The segment sums reuse the same 48 KB. Registers 156 → 128.
+    - Output tok/s at c = 1 / 8 / 32 / 64:
+      - 0.8B 592 / 4,002 / 8,739 / 11,856 → 593 / 3,997 / 9,818 / 12,707;
+      - 35B 224 / 1,040 / 2,033 / 2,777 → 224 / 1,037 / 2,212 / 2,814 (`logs/tall-coalesced.txt`);
+      - against vLLM, 0.8B c = 32 / 64 goes 0.76 / 0.75 → 0.86 / 0.80, and 35B 0.77 / 0.85 → 0.84 / 0.86.
+    - Generations of all three models are byte-identical.
+    - Blind naming round 88: `k_group_in_batch` and `batch_first_k_group` ("group" read as a group of batches); `batch_k_group_count` (a count, not a position); `lane_chunk_count` (it collided with the type `LaneChunks`); `block_staged_batch_bytes` and `block_segment_sums_bytes` (their scope).
+    - Next: the same request-size limit likely holds for the NVFP4 tall, short and expert tiles, which also load 8-byte lane words.
   - Rules audit of every line added since `44cf38d`: no comments, suppressions, TODO notes, regular expressions, tuple signatures, `unsafe` outside the two FFI crates, sleeps or mocks; every `unwrap`/`expect` sits in a test module; no new external dependency.
   - macOS: the default configuration compiles no Linux-only code (the kernel build script and the SIGINT trial are gated to Linux and CUDA) and includes no build-script output. `cargo tree --target aarch64-apple-darwin` resolves 341 third-party crates, none Linux- or CUDA-specific. Running it needs a Mac.
 - 2026-11-28 22:55: the host powered off again under sustained 600 W GPU draw (telemetry). The PSU trips; a 540 W board power cap is persisted in `/etc/nixos/configuration.nix` (`systemd.services.nvidia-power-limit`, after `nvidia-persistenced`; backup `configuration.nix.bak-gpu-power-limit`). Validated by full-load benchmarks since: the draw holds at 540 W (brief 552 W transients), 74–76 °C. Measured cost: 0.8B c=64 7,687 at 600 W, 7,294 at 500 W, 6,986 at 450 W; c=1 unchanged.
