@@ -70,7 +70,7 @@ impl ChunkedLogitProjection {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of rows past the chunk's capacity or outside its logits, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of rows past the chunk's capacity or outside its logits, of a context that cannot be made current, or of a kernel that cannot be launched. The launch is only queued: [`CudaKernels::await_queued_kernels`] waits for it.
     pub fn find_highest_vocabulary_logits(
         &self,
         kernels: &CudaKernels,
@@ -124,9 +124,7 @@ impl ChunkedLogitProjection {
                     .fixed_launch_shape(kernels.resident_thread_capacity())
                     .planned_launch(CudaKernel::HighestVocabularyLogitRows, row_count.get());
 
-                kernels
-                    .launch_highest_vocabulary_logit_rows(highest_rows, planned)
-                    .and_then(|()| kernels.await_kernel(planned.kernel))
+                kernels.launch_highest_vocabulary_logit_rows(highest_rows, planned)
             })
     }
 
@@ -137,7 +135,7 @@ impl ChunkedLogitProjection {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a chunk with more rows than the logits hold or with rows outside the input rows, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of a chunk with more rows than the logits hold or with rows outside the input rows, of a context that cannot be made current, or of a kernel that cannot be launched. The launch is only queued: [`CudaKernels::await_queued_kernels`] waits for it.
     pub fn launch_chunk(
         &self,
         kernels: &CudaKernels,
@@ -181,9 +179,7 @@ impl ChunkedLogitProjection {
                     self.projection.output_column_count,
                 );
 
-                kernels
-                    .launch_projection(chunk, planned)
-                    .and_then(|()| kernels.await_kernel(planned.kernel))
+                kernels.launch_projection(chunk, planned)
             })
     }
 

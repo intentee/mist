@@ -214,6 +214,8 @@ pub enum CudaBackendError {
     ReadoutBytesNotDecodable,
     #[error("a width of the decoder does not fit usize")]
     WidthExceedsUsize(#[source] TryFromIntError),
+    #[error("the queued readout kernels of a round did not complete")]
+    ReadoutKernelsNotCompleted(#[source] CudaKernelsError),
     #[error("the readout rows of a step cannot be read from the device")]
     ReadoutNotRead(#[source] CudaDriverError),
     #[error(

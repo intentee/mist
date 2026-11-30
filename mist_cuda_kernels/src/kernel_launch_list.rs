@@ -13,29 +13,38 @@ pub struct KernelLaunchList<TCountExpression: CountExpression> {
 impl<TCountExpression: CountExpression> KernelLaunchList<TCountExpression> {
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of counts above the step capacity the list was validated at, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
-    pub fn launch_all(
+    /// Returns the [`CudaKernelsError`] of counts above the step capacity the list was validated at, of a context that cannot be made current, or of a kernel that cannot be launched. The launches are only queued: [`CudaKernels::await_queued_kernels`] waits for them.
+    pub fn enqueue_all(
         &self,
         kernels: &CudaKernels,
         counts: TCountExpression::Counts,
     ) -> Result<(), CudaKernelsError> {
-        counts
-            .ensure_within(self.step_capacity)
-            .and_then(|()| {
-                self.launches.iter().try_for_each(
-                    |&ShapedKernelLaunch {
-                         launch,
-                         fixed_shape,
-                     }| {
-                        let launch = launch.resolve(counts);
+        counts.ensure_within(self.step_capacity).and_then(|()| {
+            self.launches.iter().try_for_each(
+                |&ShapedKernelLaunch {
+                     launch,
+                     fixed_shape,
+                 }| {
+                    let launch = launch.resolve(counts);
 
-                        kernels.launch_kernel(
-                            &launch,
-                            launch.planned_launch(fixed_shape, kernels.resident_thread_capacity()),
-                        )
-                    },
-                )
-            })
-            .and_then(|()| kernels.await_launch_list())
+                    kernels.launch_kernel(
+                        &launch,
+                        launch.planned_launch(fixed_shape, kernels.resident_thread_capacity()),
+                    )
+                },
+            )
+        })
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of counts above the step capacity the list was validated at, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn launch_all_and_await(
+        &self,
+        kernels: &CudaKernels,
+        counts: TCountExpression::Counts,
+    ) -> Result<(), CudaKernelsError> {
+        self.enqueue_all(kernels, counts)
+            .and_then(|()| kernels.await_queued_kernels())
     }
 }

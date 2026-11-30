@@ -156,6 +156,25 @@ impl CudaKernels {
 
     /// # Errors
     ///
+    /// Returns the [`CudaKernelsError`] of a context that cannot be made current or of a queued kernel that did not complete.
+    pub fn await_queued_kernels(&self) -> Result<(), CudaKernelsError> {
+        self.device
+            .make_current()
+            .map_err(CudaKernelsError::ContextNotMadeCurrent)
+            .and_then(|()| {
+                let status = CudaStatus {
+                    code: unsafe { cu_ctx_synchronize() },
+                };
+
+                status
+                    .is_success()
+                    .then_some(())
+                    .ok_or(CudaKernelsError::QueuedKernelsNotCompleted { status })
+            })
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`CudaKernelsError`] of a buffer too small for its weights, rows or gates, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn combine_expert_outputs(
         &self,
@@ -479,22 +498,6 @@ impl CudaKernels {
                     .is_success()
                     .then_some(())
                     .ok_or(CudaKernelsError::KernelNotCompleted { kernel, status })
-            })
-    }
-
-    pub(crate) fn await_launch_list(&self) -> Result<(), CudaKernelsError> {
-        self.device
-            .make_current()
-            .map_err(CudaKernelsError::ContextNotMadeCurrent)
-            .and_then(|()| {
-                let status = CudaStatus {
-                    code: unsafe { cu_ctx_synchronize() },
-                };
-
-                status
-                    .is_success()
-                    .then_some(())
-                    .ok_or(CudaKernelsError::LaunchListNotCompleted { status })
             })
     }
 

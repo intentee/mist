@@ -19,7 +19,7 @@ fn forward_pass_attention_query_tiles_exceeding_the_step_capacity_are_rejected()
         .finish();
 
     assert!(matches!(
-        kernel_launch_list.launch_all(
+        kernel_launch_list.launch_all_and_await(
             &kernels,
             ForwardPassCounts {
                 tokens: NonZeroU32::new(4).unwrap(),

@@ -240,9 +240,14 @@ impl CudaBackend {
         let mut bytes = vec![0_u8; byte_count];
 
         self.kernels
-            .device()
-            .copy_from_device(region, byte_offset, &mut bytes)
-            .map_err(CudaBackendError::ReadoutNotRead)
+            .await_queued_kernels()
+            .map_err(CudaBackendError::ReadoutKernelsNotCompleted)
+            .and_then(|()| {
+                self.kernels
+                    .device()
+                    .copy_from_device(region, byte_offset, &mut bytes)
+                    .map_err(CudaBackendError::ReadoutNotRead)
+            })
             .map(|()| bytes)
     }
 
@@ -263,7 +268,7 @@ impl CudaBackend {
                             .and_then(|()| {
                                 self.round_launches
                                     .forward_pass
-                                    .launch_all(
+                                    .launch_all_and_await(
                                         &self.kernels,
                                         ForwardPassCounts {
                                             tokens: round.token_count,
@@ -481,7 +486,7 @@ impl CudaBackend {
                 NonZeroU32::new(readout_count).map_or(Ok(()), |readout_rows| {
                     self.round_launches
                         .readout_gather
-                        .launch_all(
+                        .enqueue_all(
                             &self.kernels,
                             ReadoutGatherCounts {
                                 final_hidden_state_rows: *token_count,
@@ -701,7 +706,10 @@ impl CudaBackend {
                             )
                             .and_then(|()| {
                                 kernel_launch_list
-                                    .launch_all(&self.kernels, ReadoutProgramCounts { chunk_rows })
+                                    .launch_all_and_await(
+                                        &self.kernels,
+                                        ReadoutProgramCounts { chunk_rows },
+                                    )
                                     .map_err(CudaBackendError::ReadoutProgramFailed)
                             })
                     })

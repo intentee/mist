@@ -344,8 +344,8 @@ pub enum CudaKernelsError {
         kernel: CudaKernel,
         status: CudaStatus,
     },
-    #[error("a launch list's kernels did not complete: CUDA status {}", .status.code)]
-    LaunchListNotCompleted { status: CudaStatus },
+    #[error("the queued kernels did not complete: CUDA status {}", .status.code)]
+    QueuedKernelsNotCompleted { status: CudaStatus },
     #[error("{kernel:?} did not complete: CUDA status {}", .status.code)]
     KernelNotCompleted {
         kernel: CudaKernel,

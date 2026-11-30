@@ -18,7 +18,7 @@ fn readout_gather_final_hidden_rows_exceeding_the_step_capacity_are_rejected() {
         .finish();
 
     assert!(matches!(
-        kernel_launch_list.launch_all(
+        kernel_launch_list.launch_all_and_await(
             &kernels,
             ReadoutGatherCounts {
                 final_hidden_state_rows: NonZeroU32::new(5).unwrap(),

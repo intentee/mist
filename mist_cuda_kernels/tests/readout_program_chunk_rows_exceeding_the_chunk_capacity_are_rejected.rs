@@ -17,7 +17,7 @@ fn readout_program_chunk_rows_exceeding_the_chunk_capacity_are_rejected() {
         .finish();
 
     assert!(matches!(
-        kernel_launch_list.launch_all(
+        kernel_launch_list.launch_all_and_await(
             &kernels,
             ReadoutProgramCounts {
                 chunk_rows: NonZeroU32::new(5).unwrap(),

@@ -31,7 +31,7 @@ fn token_id_outside_the_embedding_traps_the_forward_pass() {
             )],
         ),
         Err(CudaBackendError::ForwardPassFailed(
-            CudaKernelsError::LaunchListNotCompleted {
+            CudaKernelsError::QueuedKernelsNotCompleted {
                 status: CudaStatus { code: 719 }
             }
         ))
