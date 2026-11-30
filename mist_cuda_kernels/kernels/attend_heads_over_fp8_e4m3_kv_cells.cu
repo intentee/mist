@@ -23,6 +23,7 @@ extern "C" __global__ void __launch_bounds__(mist::attend_heads_max_threads_per_
     const mist::TokensPerPage tokens_per_page,
     const mist::KvPageCount kv_page_count,
     const mist::ElementsPerKvPage elements_per_kv_page,
+    const mist::QueryHeadCount query_head_count,
     const mist::KeyValueHeadCount key_value_head_count,
     const mist::HeadColumnCount head_column_count,
     const mist::AttentionScale scale,
@@ -32,7 +33,7 @@ extern "C" __global__ void __launch_bounds__(mist::attend_heads_max_threads_per_
 
     __shared__ mist::AttendHeadsSharedMemory shared_memory;
 
-    mist::attend_heads_of(
+    mist::attend_heads_of<mist::AttentionBlockQueryAssignment::QueryHeadOfOneTile>(
         shared_memory,
         queries,
         key_cells,
@@ -47,6 +48,7 @@ extern "C" __global__ void __launch_bounds__(mist::attend_heads_max_threads_per_
         tokens_per_page,
         kv_page_count,
         elements_per_kv_page,
+        query_head_count,
         key_value_head_count,
         head_column_count,
         scale,

@@ -255,7 +255,11 @@ impl KernelLaunch {
         }
     }
 
-    pub(crate) fn planned_launch(&self, fixed_shape: FixedLaunchShape) -> PlannedKernelLaunch {
+    pub(crate) fn planned_launch(
+        &self,
+        fixed_shape: FixedLaunchShape,
+        resident_thread_capacity: NonZeroU32,
+    ) -> PlannedKernelLaunch {
         match self {
             Self::AddRmsNormAndQuantizeRows(arguments) => {
                 fixed_shape.planned_launch(arguments.kernel(), arguments.norm.row_count.get())
@@ -263,11 +267,9 @@ impl KernelLaunch {
             Self::AddRmsNormRows(AddRmsNormRows { row_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::AddRmsNormRows, row_count.get())
             }
-            Self::AttendHeads(AttendHeads {
-                query_tile_count,
-                kv_cells: KvCells { element, .. },
-                ..
-            }) => fixed_shape.planned_launch(element.attention_kernel(), query_tile_count.get()),
+            Self::AttendHeads(arguments) => {
+                arguments.planned_launch(fixed_shape, resident_thread_capacity)
+            }
             Self::ConvolveChannelsAndDeriveTokenGates(arguments) => fixed_shape.planned_launch(
                 CudaKernel::ConvolveChannelsAndDeriveTokenGates,
                 arguments.saturating_block_count_x(fixed_shape),

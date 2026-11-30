@@ -11,8 +11,11 @@ use crate::constants::MAX_THREADS_PER_BLOCK;
 use crate::constants::THREADS_PER_WARP;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
+use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::kv_cells::KvCells;
+use crate::launch_shape::LaunchShape;
+use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::token_key_ranges::TokenKeyRanges;
 
 #[derive(Clone, Copy, Debug)]
@@ -72,6 +75,52 @@ impl AttendHeads {
                     .min(ATTENTION_KEY_SLICE_COUNT),
             }
         })
+    }
+
+    pub(crate) fn planned_launch(
+        &self,
+        fixed_shape: FixedLaunchShape,
+        resident_thread_capacity: NonZeroU32,
+    ) -> PlannedKernelLaunch {
+        let &Self {
+            query_head_count,
+            token_count,
+            query_tile_count,
+            kv_cells:
+                KvCells {
+                    key_value_head_count,
+                    element,
+                    ..
+                },
+            ..
+        } = self;
+
+        let per_query_head_launch_threads = u64::from(query_tile_count.get())
+            .saturating_mul(u64::from(fixed_shape.block_count_y))
+            .saturating_mul(u64::from(fixed_shape.threads_per_block));
+
+        if query_tile_count.get() == token_count.get()
+            && per_query_head_launch_threads > u64::from(resident_thread_capacity.get())
+        {
+            let passes_per_query_head_group =
+                (query_head_count.get() / key_value_head_count).div_ceil(ATTENTION_KEY_SLICE_COUNT);
+
+            PlannedKernelLaunch {
+                kernel: element.query_head_group_attention_kernel(),
+                shape: LaunchShape {
+                    block_count_x: query_tile_count.get(),
+                    block_count_y: key_value_head_count
+                        .get()
+                        .saturating_mul(passes_per_query_head_group),
+                    threads_per_block: fixed_shape.threads_per_block,
+                },
+            }
+        } else {
+            fixed_shape.planned_launch(
+                element.query_head_attention_kernel(),
+                query_tile_count.get(),
+            )
+        }
     }
 
     pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {

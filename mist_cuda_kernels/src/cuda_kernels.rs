@@ -600,6 +600,7 @@ impl CudaKernels {
         &self,
         AttendHeads {
             queries,
+            query_head_count,
             token_count,
             query_tiles,
             kv_cells:
@@ -638,6 +639,7 @@ impl CudaKernels {
         let mut tokens_per_page_argument = tokens_per_page.get();
         let mut kv_page_count_argument = kv_page_count.get();
         let mut elements_per_kv_page_argument = elements_per_kv_page.get();
+        let mut query_head_count_argument = query_head_count.get();
         let mut key_value_head_count_argument = key_value_head_count.get();
         let mut head_column_count_argument = head_dimension.get();
         let mut scale_argument = scale;
@@ -664,6 +666,7 @@ impl CudaKernels {
             (&raw mut tokens_per_page_argument).cast(),
             (&raw mut kv_page_count_argument).cast(),
             (&raw mut elements_per_kv_page_argument).cast(),
+            (&raw mut query_head_count_argument).cast(),
             (&raw mut key_value_head_count_argument).cast(),
             (&raw mut head_column_count_argument).cast(),
             (&raw mut scale_argument).cast(),
@@ -2114,7 +2117,7 @@ impl CudaKernels {
 
     fn validated_launch(&self, launch: &KernelLaunch) -> Result<(), CudaKernelsError> {
         let fixed_shape = launch.fixed_launch_shape();
-        let planned = launch.planned_launch(fixed_shape);
+        let planned = launch.planned_launch(fixed_shape, self.resident_thread_capacity);
 
         launch
             .validate(fixed_shape)

@@ -295,6 +295,10 @@ struct Queries {
     Element* elements;
 };
 
+struct QueryHeadCount {
+    std::uint32_t value;
+};
+
 struct QueryKeyHeadCount {
     std::uint32_t value;
 };

@@ -11,13 +11,6 @@ pub enum KvCacheElement {
 }
 
 impl KvCacheElement {
-    pub(crate) const fn attention_kernel(self) -> CudaKernel {
-        match self {
-            Self::Bf16 => CudaKernel::AttendHeadsOverBf16KvCells,
-            Self::Fp8E4m3(_) => CudaKernel::AttendHeadsOverFp8E4m3KvCells,
-        }
-    }
-
     pub(crate) const fn element_byte_count(self) -> usize {
         match self {
             Self::Bf16 => size_of::<u16>(),
@@ -49,6 +42,20 @@ impl KvCacheElement {
             ]
             .into_iter()
             .try_for_each(BufferRequirement::ensure_satisfied),
+        }
+    }
+
+    pub(crate) const fn query_head_attention_kernel(self) -> CudaKernel {
+        match self {
+            Self::Bf16 => CudaKernel::AttendHeadsOverBf16KvCells,
+            Self::Fp8E4m3(_) => CudaKernel::AttendHeadsOverFp8E4m3KvCells,
+        }
+    }
+
+    pub(crate) const fn query_head_group_attention_kernel(self) -> CudaKernel {
+        match self {
+            Self::Bf16 => CudaKernel::AttendOneTokenQueryHeadGroupsOverBf16KvCells,
+            Self::Fp8E4m3(_) => CudaKernel::AttendOneTokenQueryHeadGroupsOverFp8E4m3KvCells,
         }
     }
 

@@ -13,6 +13,8 @@ pub enum CudaKernel {
     AddRmsNormRows,
     AttendHeadsOverBf16KvCells,
     AttendHeadsOverFp8E4m3KvCells,
+    AttendOneTokenQueryHeadGroupsOverBf16KvCells,
+    AttendOneTokenQueryHeadGroupsOverFp8E4m3KvCells,
     CombineExpertOutputs,
     ConvolveChannelsAndDeriveTokenGates,
     F32AffineRowTiles,
@@ -61,13 +63,15 @@ pub enum CudaKernel {
 
 impl CudaKernel {
     #[must_use]
-    pub const fn all() -> [Self; 49] {
+    pub const fn all() -> [Self; 51] {
         [
             Self::AddRmsNormAndQuantizeFp8E4m3Rows,
             Self::AddRmsNormAndQuantizeNvfp4Rows,
             Self::AddRmsNormRows,
             Self::AttendHeadsOverBf16KvCells,
             Self::AttendHeadsOverFp8E4m3KvCells,
+            Self::AttendOneTokenQueryHeadGroupsOverBf16KvCells,
+            Self::AttendOneTokenQueryHeadGroupsOverFp8E4m3KvCells,
             Self::CombineExpertOutputs,
             Self::ConvolveChannelsAndDeriveTokenGates,
             Self::F32AffineRowTiles,
@@ -133,6 +137,12 @@ impl CudaKernel {
             Self::AttendHeadsOverBf16KvCells => kernel_cubin!("attend_heads_over_bf16_kv_cells"),
             Self::AttendHeadsOverFp8E4m3KvCells => {
                 kernel_cubin!("attend_heads_over_fp8_e4m3_kv_cells")
+            }
+            Self::AttendOneTokenQueryHeadGroupsOverBf16KvCells => {
+                kernel_cubin!("attend_one_token_query_head_groups_over_bf16_kv_cells")
+            }
+            Self::AttendOneTokenQueryHeadGroupsOverFp8E4m3KvCells => {
+                kernel_cubin!("attend_one_token_query_head_groups_over_fp8_e4m3_kv_cells")
             }
             Self::CombineExpertOutputs => kernel_cubin!("combine_expert_outputs"),
             Self::ConvolveChannelsAndDeriveTokenGates => {
@@ -203,6 +213,12 @@ impl CudaKernel {
             Self::AddRmsNormRows => c"add_rms_norm_rows",
             Self::AttendHeadsOverBf16KvCells => c"attend_heads_over_bf16_kv_cells",
             Self::AttendHeadsOverFp8E4m3KvCells => c"attend_heads_over_fp8_e4m3_kv_cells",
+            Self::AttendOneTokenQueryHeadGroupsOverBf16KvCells => {
+                c"attend_one_token_query_head_groups_over_bf16_kv_cells"
+            }
+            Self::AttendOneTokenQueryHeadGroupsOverFp8E4m3KvCells => {
+                c"attend_one_token_query_head_groups_over_fp8_e4m3_kv_cells"
+            }
             Self::CombineExpertOutputs => c"combine_expert_outputs",
             Self::ConvolveChannelsAndDeriveTokenGates => {
                 c"convolve_channels_and_derive_token_gates"
@@ -262,50 +278,52 @@ impl CudaKernel {
             Self::AddRmsNormRows => 2,
             Self::AttendHeadsOverBf16KvCells => 3,
             Self::AttendHeadsOverFp8E4m3KvCells => 4,
-            Self::CombineExpertOutputs => 5,
-            Self::ConvolveChannelsAndDeriveTokenGates => 6,
-            Self::F32AffineRowTiles => 7,
-            Self::F32AffineRows => 8,
-            Self::F32LayerNormRows => 9,
-            Self::F32WeightLogitRowTiles => 10,
-            Self::F32WeightLogitRows => 11,
-            Self::Fp8E4m3LinearMmaShortTiles => 12,
-            Self::Fp8E4m3LinearMmaRowGridTiles => 13,
-            Self::Fp8E4m3LinearMmaTallTiles => 14,
-            Self::GatedDeltaRuleHeads => 15,
-            Self::GatedRmsNormRows => 16,
-            Self::GatherEmbeddingRows => 17,
-            Self::GatherF32EmbeddingRows => 18,
-            Self::GroupExpertAssignments => 19,
-            Self::HighestVocabularyLogitRows => 20,
-            Self::L2NormalizeHeads => 21,
-            Self::LayerNormRows => 22,
-            Self::LinearMmaShortTiles => 23,
-            Self::LinearMmaRowGridTiles => 24,
-            Self::LinearMmaTallTiles => 25,
-            Self::LogitMmaShortTiles => 26,
-            Self::LogitMmaRowGridTiles => 27,
-            Self::LogitMmaTallTiles => 28,
-            Self::LowRankUpdatedLinearRowTiles => 29,
-            Self::LowRankUpdatedLinearRows => 30,
-            Self::Nvfp4ExpertLinearMmaTiles => 31,
-            Self::Nvfp4ExpertLinearMmaTilesGatheringTokenRows => 32,
-            Self::Nvfp4LinearMmaShortTiles => 33,
-            Self::Nvfp4LinearMmaRowGridTiles => 34,
-            Self::Nvfp4LinearMmaTallTiles => 35,
-            Self::QuantizeFp8E4m3TokenRows => 36,
-            Self::QuantizeNvfp4GroupedRows => 37,
-            Self::QuantizeNvfp4TokenRows => 38,
-            Self::RmsNormRows => 39,
-            Self::RotateHeads => 40,
-            Self::RouteTokens => 41,
-            Self::SplitOutputLinearMmaShortTiles => 42,
-            Self::SplitOutputLinearMmaRowGridTiles => 43,
-            Self::SplitOutputLinearMmaTallTiles => 44,
-            Self::SigmoidGateElements => 45,
-            Self::SwigluRows => 46,
-            Self::WriteBf16KvCells => 47,
-            Self::WriteFp8E4m3KvCells => 48,
+            Self::AttendOneTokenQueryHeadGroupsOverBf16KvCells => 5,
+            Self::AttendOneTokenQueryHeadGroupsOverFp8E4m3KvCells => 6,
+            Self::CombineExpertOutputs => 7,
+            Self::ConvolveChannelsAndDeriveTokenGates => 8,
+            Self::F32AffineRowTiles => 9,
+            Self::F32AffineRows => 10,
+            Self::F32LayerNormRows => 11,
+            Self::F32WeightLogitRowTiles => 12,
+            Self::F32WeightLogitRows => 13,
+            Self::Fp8E4m3LinearMmaShortTiles => 14,
+            Self::Fp8E4m3LinearMmaRowGridTiles => 15,
+            Self::Fp8E4m3LinearMmaTallTiles => 16,
+            Self::GatedDeltaRuleHeads => 17,
+            Self::GatedRmsNormRows => 18,
+            Self::GatherEmbeddingRows => 19,
+            Self::GatherF32EmbeddingRows => 20,
+            Self::GroupExpertAssignments => 21,
+            Self::HighestVocabularyLogitRows => 22,
+            Self::L2NormalizeHeads => 23,
+            Self::LayerNormRows => 24,
+            Self::LinearMmaShortTiles => 25,
+            Self::LinearMmaRowGridTiles => 26,
+            Self::LinearMmaTallTiles => 27,
+            Self::LogitMmaShortTiles => 28,
+            Self::LogitMmaRowGridTiles => 29,
+            Self::LogitMmaTallTiles => 30,
+            Self::LowRankUpdatedLinearRowTiles => 31,
+            Self::LowRankUpdatedLinearRows => 32,
+            Self::Nvfp4ExpertLinearMmaTiles => 33,
+            Self::Nvfp4ExpertLinearMmaTilesGatheringTokenRows => 34,
+            Self::Nvfp4LinearMmaShortTiles => 35,
+            Self::Nvfp4LinearMmaRowGridTiles => 36,
+            Self::Nvfp4LinearMmaTallTiles => 37,
+            Self::QuantizeFp8E4m3TokenRows => 38,
+            Self::QuantizeNvfp4GroupedRows => 39,
+            Self::QuantizeNvfp4TokenRows => 40,
+            Self::RmsNormRows => 41,
+            Self::RotateHeads => 42,
+            Self::RouteTokens => 43,
+            Self::SplitOutputLinearMmaShortTiles => 44,
+            Self::SplitOutputLinearMmaRowGridTiles => 45,
+            Self::SplitOutputLinearMmaTallTiles => 46,
+            Self::SigmoidGateElements => 47,
+            Self::SwigluRows => 48,
+            Self::WriteBf16KvCells => 49,
+            Self::WriteFp8E4m3KvCells => 50,
         }
     }
 }
