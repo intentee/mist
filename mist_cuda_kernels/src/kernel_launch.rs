@@ -1,5 +1,6 @@
 use std::num::NonZeroU32;
 
+use crate::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
 use crate::add_rms_norm_rows::AddRmsNormRows;
 use crate::affine_rows::AffineRows;
 use crate::attend_heads::AttendHeads;
@@ -43,6 +44,7 @@ use crate::write_kv_cells::WriteKvCells;
 
 #[derive(Clone, Copy, Debug)]
 pub enum KernelLaunch<TCount = NonZeroU32> {
+    AddRmsNormAndQuantizeRows(AddRmsNormAndQuantizeRows<TCount>),
     AddRmsNormRows(AddRmsNormRows<TCount>),
     AttendHeads(AttendHeads<TCount>),
     CombineExpertOutputs(CombineExpertOutputs<TCount>),
@@ -79,6 +81,9 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
     #[must_use]
     pub fn resolve(self, counts: TCount::Counts) -> KernelLaunch {
         match self {
+            Self::AddRmsNormAndQuantizeRows(arguments) => {
+                KernelLaunch::AddRmsNormAndQuantizeRows(arguments.resolve(counts))
+            }
             Self::AddRmsNormRows(arguments) => {
                 KernelLaunch::AddRmsNormRows(arguments.resolve(counts))
             }
@@ -196,7 +201,11 @@ impl KernelLaunch {
             ),
             Self::Nvfp4LinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::Fp8E4m3LinearRows(arguments) => arguments.fixed_launch_shape(),
-            Self::AddRmsNormRows(AddRmsNormRows { column_count, .. })
+            Self::AddRmsNormAndQuantizeRows(AddRmsNormAndQuantizeRows {
+                norm: AddRmsNormRows { column_count, .. },
+                ..
+            })
+            | Self::AddRmsNormRows(AddRmsNormRows { column_count, .. })
             | Self::F32LayerNormRows(LayerNormRows { column_count, .. })
             | Self::GatedRmsNormRows(GatedRmsNormRows { column_count, .. })
             | Self::LayerNormRows(LayerNormRows { column_count, .. })
@@ -248,6 +257,9 @@ impl KernelLaunch {
 
     pub(crate) fn planned_launch(&self, fixed_shape: FixedLaunchShape) -> PlannedKernelLaunch {
         match self {
+            Self::AddRmsNormAndQuantizeRows(arguments) => {
+                fixed_shape.planned_launch(arguments.kernel(), arguments.norm.row_count.get())
+            }
             Self::AddRmsNormRows(AddRmsNormRows { row_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::AddRmsNormRows, row_count.get())
             }
@@ -344,6 +356,7 @@ impl KernelLaunch {
     /// Returns the [`CudaKernelsError`] of arguments the kernel cannot be launched with.
     pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
         match self {
+            Self::AddRmsNormAndQuantizeRows(arguments) => arguments.validate(),
             Self::AddRmsNormRows(arguments) => arguments.validate(),
             Self::AttendHeads(arguments) => arguments.validate(),
             Self::CombineExpertOutputs(arguments) => arguments.validate(),

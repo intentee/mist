@@ -49,7 +49,9 @@ const MAX_THREADS_PER_BLOCK: u32 = 1_024;
 const MAX_EXPERT_COUNT: u32 = 1_024;
 const MAX_EXPERTS_PER_TOKEN: u32 = 32;
 
-const KERNEL_NAMES: [&str; 47] = [
+const KERNEL_NAMES: [&str; 49] = [
+    "add_rms_norm_and_quantize_fp8_e4m3_rows",
+    "add_rms_norm_and_quantize_nvfp4_rows",
     "add_rms_norm_rows",
     "attend_heads_over_bf16_kv_cells",
     "attend_heads_over_fp8_e4m3_kv_cells",

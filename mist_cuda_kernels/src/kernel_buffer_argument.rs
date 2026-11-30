@@ -1,5 +1,10 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum KernelBufferArgument {
+    AddRmsNormAndQuantizeRowsFp8E4m3CodeRows,
+    AddRmsNormAndQuantizeRowsFp8E4m3TokenScales,
+    AddRmsNormAndQuantizeRowsNvfp4BlockScaleRows,
+    AddRmsNormAndQuantizeRowsNvfp4InputGlobalScale,
+    AddRmsNormAndQuantizeRowsNvfp4PackedCodeRows,
     AddRmsNormRowsBranchRows,
     AddRmsNormRowsNormalizedRows,
     AddRmsNormRowsResidualRows,

@@ -63,7 +63,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   | Qwen3.6-35B-A3B | 224 / 1,038 / 2,224 / 2,917 (42) | 1.12 / 1.01 / 0.85 / 0.90 |
   | Qwen3.8-27B | 59 / 383 / 863 / 856 (11.1) | 0.94 / 0.81 / 1.16 / 1.12 |
 
-  Since then (beta and decay in one launch, argmax blocks sized from the device, NVFP4 gate and up in one launch): 0.8B 594 / 3,987 / 9,872 / 12,873 (0.98 / 1.06 / 0.86 / 0.81 of vLLM); 27B 61 / 396 / 882 / 872 (0.97 / 0.84 / 1.19 / 1.14).
+  Since then (beta and decay in one launch, argmax blocks sized from the device, NVFP4 gate and up in one launch, input quantization inside the norm): 0.8B 594 / 3,987 / 9,872 / 12,873 (0.98 / 1.06 / 0.86 / 0.81 of vLLM); 27B 62 / 398 / 885 / 875 (0.98 / 0.84 / 1.19 / 1.14); 35B 223 / 1,034 / 2,214 / 2,905 (1.12 / 1.00 / 0.84 / 0.89).
 
 - The 27B flattens from c = 32 to 64 because of capacity. Its recurrent state takes 75 pages per sequence (about 144 MiB of F32 delta-rule state over its linear-attention layers), so its 2,948 pages hold about 38 concurrent 256-token requests. vLLM flattens there too (744 → 766).
 - The concurrency at which the slowest 1% decode at half their single-request speed was not measured as a sweep.
@@ -449,6 +449,12 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
     - Dense NVFP4 projections now take one accumulator scale per group of output columns (`Nvfp4LinearRows::output_columns_per_accumulator_scale`, as the expert tiles already did), so gate and up need not share a weight global scale. When both are NVFP4, the layout uploads their packed rows and block scales as one array with two accumulator scales (`CudaMlpFusedGateAndUpWeights::Nvfp4`), and one launch writes each token's gate then up columns, which SwiGLU reads through its column views. Each column keeps its own scale and sum, so the result is bit for bit the same.
     - Blind naming round 93: the layout test was named "into one region", but the fused NVFP4 weight is four regions (`..._upload_their_rows_into_one_array`, as the expert test reads); `CudaMlpFusedGateAndUpWeights` (beside `CudaMlpSeparateGateAndUpWeights`); the fused builder takes the shared input global scale instead of the projection slice it was derived from.
     - 27B output tok/s at c = 1 / 8 / 32 / 64: 61 / 391 / 880 / 868 → 61 / 396 / 882 / 872 (`logs/bench-nvfp4-gate-up.log`); 35B unchanged (its MLPs are experts). Generations of all three models byte-identical.
+  - Input quantization inside the norm:
+    - The 27B quantized each normalized input in its own kernel after `add_rms_norm` (FP8 before the token mixers and the FP8 MLPs, NVFP4 before the NVFP4 MLPs): about 128 launches per step. The 35B did the same for its expert inputs.
+    - `add_rms_norm_and_quantize_fp8_e4m3_rows` and `add_rms_norm_and_quantize_nvfp4_rows` now normalize and quantize in one launch, with the same block size as `add_rms_norm_rows` and the arithmetic shared through `add_rms_norm_row.cuh` and `fp8_e4m3_token_quantization.cuh`. Kernel tests assert the fused outputs equal norm-then-quantize byte for byte.
+    - The forward pass asks each consumer (token mixer, MLP) for its declared input quantization before the norm (`TokenMixerSteps`, `mlp_input_quantization`) and hands it the quantized input, so no consumer quantizes `normalized` again.
+    - Blind naming round 94: the norm weight `norm_scale` (beside token, block and global quantization scales); `AddRmsNormRowsOperands` and `add_rms_norm_row_of_block` (the operands address whole matrices, the row is the block's); `ensure_nvfp4_quantized_rows` (it may launch a quantization, unlike the accessor `nvfp4_quantized_rows`).
+    - 27B output tok/s 61.3 / 395.6 / 881.6 / 872.4 → 61.6 / 397.7 / 885.0 / 874.6 (+0.3–0.5%; the quantize kernels were small and mostly overlapped under programmatic launch); 35B and 0.8B unchanged within noise (0.8B A/B at c = 32 / 64: 9,847 / 12,775 against 9,784 / 12,767, `logs/ab-*.serve`). Generations of all three models byte-identical.
   - Nsight Compute profiles, 2026-11-30 (`logs/ncu-*.ncu-rep`):
     - The 27B's NVFP4 and FP8 short tiles at c = 8 run at 71–87% of DRAM, with L2 tag requests at 36–43%. They are DRAM-bound, so the request-size fix does not apply.
     - Decode attention at c = 64 stalls on barriers (10.5 of 25 cycles per instruction); DRAM and L2 are at 25%.
@@ -1236,6 +1242,7 @@ If the user approves CUDA graphs first, measure again: graphs remove most of the
 | Tall tiles with two chain segments per warp (4 warps per block, 25.6 KB staging, one batch stream per warp across its two segments; 2026-11-30) | Bit-exact. At 4 blocks per SM (128 registers, 32–48 B of spills) 0.8B c = 32 / 64 9,814 / 12,765 → 9,158 / 12,117 and 35B c = 32 2,221 → 2,140; at 3 blocks per SM (157 registers, no spills) 9,759 / 12,763, unchanged (`logs/bench-tall-pairs.log`) |
 | Tall tile height chosen per call (8, 16 or 32 rows: the tallest whose blocks fill the 170 SMs; 2026-11-30) | Bit-exact, but 0.8B c = 32 / 64 9,814 / 12,765 → 9,641 / 12,516; 35B unchanged. More blocks of the same staging re-read the weights once per row block |
 | L2 prefetch of each tall-tile warp's later weight batches at kernel start (`cute::prefetch`; 2026-11-30) | 0.8B c = 32 9,814 → 9,583, c = 64 12,765 → 12,719; 35B c = 32 2,221 → 2,170 |
+| Short tiles of 8 output columns (half of each MMA's weight rows) to double the blocks of narrow calls (2026-11-30) | Bit-exact, but 27B c = 8 396 → 376 and 0.8B c = 8 3,987 → 3,963 (`logs/bench-short-narrow.log`): block count does not limit the narrow short-tile calls |
 
 **Verified non-issues:**
 - llguidance allows every end token and never reaches its approximate tokenizer;

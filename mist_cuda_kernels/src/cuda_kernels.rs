@@ -9,6 +9,7 @@ use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_status::CudaStatus;
 use mist_cuda_driver_api::cuda_version::CudaVersion;
 
+use crate::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
 use crate::add_rms_norm_rows::AddRmsNormRows;
 use crate::affine_rows::AffineRows;
 use crate::attend_heads::AttendHeads;
@@ -42,6 +43,7 @@ use crate::layer_norm_rows::LayerNormRows;
 use crate::linear_rows::LinearRows;
 use crate::loaded_kernel::LoadedKernel;
 use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
+use crate::normalized_rows_quantization::NormalizedRowsQuantization;
 use crate::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
 use crate::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use crate::nvfp4_expert_weights::Nvfp4ExpertWeights;
@@ -121,6 +123,18 @@ impl CudaKernels {
                         resident_thread_capacity,
                     })
             })
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, scale or quantized rows, of NVFP4 rows that are not whole blocks, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn add_rms_norm_and_quantize_rows(
+        &self,
+        add_rms_norm_and_quantize_rows: AddRmsNormAndQuantizeRows,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(&KernelLaunch::AddRmsNormAndQuantizeRows(
+            add_rms_norm_and_quantize_rows,
+        ))
     }
 
     /// # Errors
@@ -482,6 +496,68 @@ impl CudaKernels {
                     .then_some(())
                     .ok_or(CudaKernelsError::LaunchListNotCompleted { status })
             })
+    }
+
+    pub(crate) fn launch_add_rms_norm_and_quantize_rows(
+        &self,
+        AddRmsNormAndQuantizeRows {
+            norm:
+                AddRmsNormRows {
+                    residual_rows,
+                    branch_rows,
+                    sum_rows,
+                    scale,
+                    epsilon,
+                    column_count,
+                    normalized_rows,
+                    ..
+                },
+            quantization,
+        }: AddRmsNormAndQuantizeRows,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let mut residual_rows_pointer = residual_rows.device_pointer;
+        let mut branch_rows_pointer = branch_rows.device_pointer;
+        let mut scale_pointer = scale.device_pointer;
+        let mut epsilon = epsilon;
+        let mut column_count = column_count.get();
+        let mut sum_rows_pointer = sum_rows.device_pointer;
+        let mut normalized_rows_pointer = normalized_rows.device_pointer;
+        let mut quantized_pointers = match quantization {
+            NormalizedRowsQuantization::Fp8E4m3(Fp8E4m3TokenRows {
+                code_rows,
+                token_scales,
+            }) => vec![code_rows.device_pointer, token_scales.device_pointer],
+            NormalizedRowsQuantization::Nvfp4 {
+                input_global_scale,
+                quantized_rows:
+                    Nvfp4QuantizedRows {
+                        packed_code_rows,
+                        block_scale_rows,
+                    },
+            } => vec![
+                input_global_scale.device_pointer,
+                packed_code_rows.device_pointer,
+                block_scale_rows.device_pointer,
+            ],
+        };
+        let mut kernel_parameters: Vec<*mut c_void> = vec![
+            (&raw mut residual_rows_pointer).cast(),
+            (&raw mut branch_rows_pointer).cast(),
+            (&raw mut scale_pointer).cast(),
+            (&raw mut epsilon).cast(),
+            (&raw mut column_count).cast(),
+            (&raw mut sum_rows_pointer).cast(),
+            (&raw mut normalized_rows_pointer).cast(),
+        ];
+
+        kernel_parameters.extend(
+            quantized_pointers
+                .iter_mut()
+                .map(|pointer| ptr::from_mut(pointer).cast::<c_void>()),
+        );
+
+        self.launch(planned, &mut kernel_parameters)
     }
 
     pub(crate) fn launch_add_rms_norm_rows(
@@ -1085,6 +1161,9 @@ impl CudaKernels {
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         match *launch {
+            KernelLaunch::AddRmsNormAndQuantizeRows(arguments) => {
+                self.launch_add_rms_norm_and_quantize_rows(arguments, planned)
+            }
             KernelLaunch::AddRmsNormRows(arguments) => {
                 self.launch_add_rms_norm_rows(arguments, planned)
             }

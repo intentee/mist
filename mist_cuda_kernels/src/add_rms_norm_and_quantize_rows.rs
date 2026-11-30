@@ -1,0 +1,102 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
+use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
+
+use crate::add_rms_norm_rows::AddRmsNormRows;
+use crate::buffer_requirement::BufferRequirement;
+use crate::count_expression::CountExpression;
+use crate::cuda_kernel::CudaKernel;
+use crate::cuda_kernels_error::CudaKernelsError;
+use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
+use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::normalized_rows_quantization::NormalizedRowsQuantization;
+use crate::nvfp4_row_quantization::Nvfp4RowQuantization;
+
+#[derive(Clone, Copy, Debug)]
+pub struct AddRmsNormAndQuantizeRows<TCount = NonZeroU32> {
+    pub norm: AddRmsNormRows<TCount>,
+    pub quantization: NormalizedRowsQuantization,
+}
+
+impl<TCount: CountExpression> AddRmsNormAndQuantizeRows<TCount> {
+    #[must_use]
+    pub fn resolve(self, counts: TCount::Counts) -> AddRmsNormAndQuantizeRows {
+        let Self { norm, quantization } = self;
+
+        AddRmsNormAndQuantizeRows {
+            norm: norm.resolve(counts),
+            quantization,
+        }
+    }
+}
+
+impl AddRmsNormAndQuantizeRows {
+    pub(crate) const fn kernel(&self) -> CudaKernel {
+        match self.quantization {
+            NormalizedRowsQuantization::Fp8E4m3(_) => CudaKernel::AddRmsNormAndQuantizeFp8E4m3Rows,
+            NormalizedRowsQuantization::Nvfp4 { .. } => CudaKernel::AddRmsNormAndQuantizeNvfp4Rows,
+        }
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+        let &Self {
+            norm:
+                norm @ AddRmsNormRows {
+                    row_count,
+                    column_count,
+                    normalized_rows,
+                    ..
+                },
+            quantization,
+        } = self;
+
+        norm.validate().and_then(|()| match quantization {
+            NormalizedRowsQuantization::Fp8E4m3(Fp8E4m3TokenRows {
+                code_rows,
+                token_scales,
+            }) => [
+                BufferRequirement {
+                    argument: KernelBufferArgument::AddRmsNormAndQuantizeRowsFp8E4m3CodeRows,
+                    allocation: code_rows,
+                    required_byte_count: checked_region_byte_count(
+                        &[row_count.get(), column_count.get()],
+                        size_of::<u8>(),
+                    ),
+                },
+                BufferRequirement {
+                    argument: KernelBufferArgument::AddRmsNormAndQuantizeRowsFp8E4m3TokenScales,
+                    allocation: token_scales,
+                    required_byte_count: checked_region_byte_count(
+                        &[row_count.get()],
+                        size_of::<f32>(),
+                    ),
+                },
+            ]
+            .into_iter()
+            .try_for_each(BufferRequirement::ensure_satisfied),
+            NormalizedRowsQuantization::Nvfp4 {
+                input_global_scale,
+                quantized_rows,
+            } => Nvfp4RowQuantization {
+                input_rows: normalized_rows,
+                row_count,
+                column_count,
+                quantized_rows,
+            }
+            .validate([
+                KernelBufferArgument::AddRmsNormRowsNormalizedRows,
+                KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4PackedCodeRows,
+                KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4BlockScaleRows,
+            ])
+            .and_then(|()| {
+                BufferRequirement {
+                    argument: KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4InputGlobalScale,
+                    allocation: input_global_scale,
+                    required_byte_count: Some(size_of::<Nvfp4InputGlobalScale>()),
+                }
+                .ensure_satisfied()
+            }),
+        })
+    }
+}

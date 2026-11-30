@@ -1,4 +1,6 @@
 #[cfg(feature = "cuda")]
+pub mod add_rms_norm_and_quantize_rows;
+#[cfg(feature = "cuda")]
 pub mod add_rms_norm_rows;
 #[cfg(feature = "cuda")]
 pub mod affine_rows;
@@ -102,6 +104,8 @@ pub mod low_rank_updated_linear_rows;
 mod mixture_of_experts_limits;
 #[cfg(feature = "cuda")]
 mod mma_tall_tiles_call_rows;
+#[cfg(feature = "cuda")]
+pub mod normalized_rows_quantization;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_expert_input_rows;
 #[cfg(feature = "cuda")]

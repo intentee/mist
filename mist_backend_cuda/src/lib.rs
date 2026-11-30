@@ -61,6 +61,8 @@ mod readout_request;
 #[cfg(feature = "cuda")]
 pub mod reserved_cuda_backend;
 #[cfg(feature = "cuda")]
+mod residual_addition_rows;
+#[cfg(feature = "cuda")]
 mod residual_stream_state;
 #[cfg(feature = "cuda")]
 mod round_batch;
@@ -82,3 +84,5 @@ mod sequence_segment;
 mod snapshot_save_at_offset;
 #[cfg(feature = "cuda")]
 mod step_plan;
+#[cfg(feature = "cuda")]
+mod token_mixer_steps;

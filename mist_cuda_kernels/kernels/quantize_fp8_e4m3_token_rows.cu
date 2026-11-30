@@ -5,6 +5,7 @@
 #include <cuda_device_runtime_api.h>
 #include <cuda_fp8.h>
 
+#include "fp8_e4m3_token_quantization.cuh"
 #include "kernel_arguments.cuh"
 #include "reductions.cuh"
 #include "widening.cuh"
@@ -26,17 +27,13 @@ extern "C" __global__ void quantize_fp8_e4m3_token_rows(
         absolute_maximum = fmaxf(absolute_maximum, fabsf(mist::widened(input_rows[row_offset + column])));
     }
 
-    const float scale = fmaxf(
-        __fdiv_rn(
-            mist::block_maximum(absolute_maximum, warp_maxima),
-            __uint_as_float(static_cast<unsigned int>(MIST_FP8_E4M3_MAX_FINITE_MAGNITUDE_F32_BITS))),
-        __uint_as_float(static_cast<unsigned int>(MIST_FP8_E4M3_MINIMUM_ALLOWED_TOKEN_SCALE_F32_BITS)));
+    const float scale = mist::fp8_e4m3_token_scale(mist::block_maximum(absolute_maximum, warp_maxima));
 
     if (threadIdx.x == 0) {
         token_scales[blockIdx.x] = scale;
     }
 
     for (std::uint32_t column = threadIdx.x; column < column_count.value; column += blockDim.x) {
-        code_rows[row_offset + column] = __nv_fp8_e4m3(__fdiv_rn(mist::widened(input_rows[row_offset + column]), scale));
+        code_rows[row_offset + column] = mist::fp8_e4m3_token_code(mist::widened(input_rows[row_offset + column]), scale);
     }
 }

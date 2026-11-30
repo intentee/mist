@@ -120,4 +120,31 @@ impl AddRmsNormRowsCase {
             column_count: self.column_count,
         }
     }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of device memory that cannot be allocated or written.
+    pub fn uploaded_launch(
+        &self,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+    ) -> Result<AddRmsNormRows, CudaKernelsTestsError> {
+        let residual_bytes = Bf16Dtype.encode_from_f32(&self.residual_rows);
+        let scale_bytes: Vec<u8> = self
+            .scale
+            .iter()
+            .flat_map(|scale| scale.to_le_bytes())
+            .collect();
+
+        Ok(AddRmsNormRows {
+            residual_rows: *case_device_memory.uploaded(&residual_bytes)?,
+            branch_rows: *case_device_memory
+                .uploaded(&Bf16Dtype.encode_from_f32(&self.branch_rows))?,
+            sum_rows: *case_device_memory.allocated(residual_bytes.len())?,
+            scale: *case_device_memory.uploaded(&scale_bytes)?,
+            epsilon: f64::from(self.epsilon),
+            row_count: self.row_count,
+            column_count: self.column_count,
+            normalized_rows: *case_device_memory.allocated(residual_bytes.len())?,
+        })
+    }
 }
