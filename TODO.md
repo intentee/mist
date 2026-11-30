@@ -386,6 +386,19 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
     - A select chain over the segments now gives the same placement: the segment ends are cumulative sums of non-zero widths, so they strictly increase. It indexes only by constants. The store lambdas capture the segment table by value.
     - Registers and stack: tall 156 → 154 with stack 48 → 0; row grid 83 → 79; short 61 → 58.
     - Output tok/s at c = 1 / 8 / 32 / 64: 0.8B 586 / 3,947 / 8,629 / 11,768 → 594 / 3,986 / 8,807 / 11,802; 35B 222 / 1,024 / 2,007 / 2,767 → 224 / 1,038 / 2,033 / 2,780 (`logs/split-capture.txt`). Generations of all three models are byte-identical. `rotate_heads` keeps 40 B of stack from double-precision `sincos`, whose slow argument-reduction path uses a local array.
+  - Rules audit, 2026-11-30: automated over the whole project at `47bdf24` (1,733 Rust and CUDA files), and by hand over the 45 files changed since `9351b63`.
+    - Clean:
+      - no comments, suppressions, TODO notes, sleeps or mocks;
+      - `unsafe` only in the two FFI crates (`mist_cuda_driver_api`, `mist_cuda_kernels`);
+      - no `unwrap`, `expect` or panics outside test modules, and no tuple signatures;
+      - the only regular expressions are the tokenizers crate's, for the published tokenizer's pre-tokenization (vendored).
+    - The two `unwrap_or_else` in the memory layout builder record a typed rejection on the layout cursor, and the builder returns that error, so they are not fallbacks.
+    - Found and fixed:
+      - Attention's value accumulation inferred the head dimension from the block size (threads ÷ key slices) even though the declared head-column count is passed. It now takes the declared count.
+      - The delta rule computed each token's (token, value head) row twice: once when prefetching and once for the output. Its prefetched inputs now carry it (`ThreadTokenInputs::value_head_row`; blind naming round 87: "token head" did not say which of the key-head and value-head layouts).
+      - Attention computed each tile query's row twice: once to stage the query and once for the output. It is now computed once, in `TileQueryStates::query_head_rows`.
+    - Generations of all three models are byte-identical; output tok/s is unchanged within noise (`logs/audit-fix.txt`).
+    - Coverage and Heisenberg: every gate runs `heisenberg.check`, `coverage` and `coverage.cuda` over the whole workspace and pushes only on three "No errors found". Gate 134 on `47bdf24` passed all three.
   - Rules audit of every line added since `44cf38d`: no comments, suppressions, TODO notes, regular expressions, tuple signatures, `unsafe` outside the two FFI crates, sleeps or mocks; every `unwrap`/`expect` sits in a test module; no new external dependency.
   - macOS: the default configuration compiles no Linux-only code (the kernel build script and the SIGINT trial are gated to Linux and CUDA) and includes no build-script output. `cargo tree --target aarch64-apple-darwin` resolves 341 third-party crates, none Linux- or CUDA-specific. Running it needs a Mac.
 - 2026-11-28 22:55: the host powered off again under sustained 600 W GPU draw (telemetry). The PSU trips; a 540 W board power cap is persisted in `/etc/nixos/configuration.nix` (`systemd.services.nvidia-power-limit`, after `nvidia-persistenced`; backup `configuration.nix.bak-gpu-power-limit`). Validated by full-load benchmarks since: the draw holds at 540 W (brief 552 W transients), 74–76 °C. Measured cost: 0.8B c=64 7,687 at 600 W, 7,294 at 500 W, 6,986 at 450 W; c=1 unchanged.

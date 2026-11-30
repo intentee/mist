@@ -43,6 +43,7 @@ struct TokenKeyAndQuery {
 using StagedTokenKeyAndQuery = TokenKeyAndQuery[2];
 
 struct ThreadTokenInputs {
+    std::uint64_t value_head_row;
     __nv_bfloat16 key;
     __nv_bfloat16 query;
     mist::DeltaRuleTokenGate gate;
@@ -244,14 +245,15 @@ extern "C" __global__ void __launch_bounds__(launch_bounds_max_threads_per_block
 
     const auto load_thread_token_inputs = [&](const std::uint32_t token_index_within_sequence) {
         const std::uint64_t token = first_token + token_index_within_sequence;
-        const std::uint64_t head_index = (token * value_head_count) + head;
+        const std::uint64_t value_head_row = (token * value_head_count) + head;
         const std::uint64_t query_key_offset = ((token * query_key_head_count.value) + query_key_head) * key_dimension.value;
         const bool thread_row_is_within_key_dimension = threadIdx.x < key_dimension.value;
 
         return ThreadTokenInputs {
+            value_head_row,
             thread_row_is_within_key_dimension ? keys.elements[query_key_offset + threadIdx.x] : __float2bfloat16_rn(0.0F),
             thread_row_is_within_key_dimension ? queries.elements[query_key_offset + threadIdx.x] : __float2bfloat16_rn(0.0F),
-            token_gates[head_index],
+            token_gates[value_head_row],
             values.elements
                 [(token * value_token_row_column_count.value) + first_value_column.value +
                  (static_cast<std::uint64_t>(head) * value_dimension.value) + column_part.column],
@@ -263,7 +265,6 @@ extern "C" __global__ void __launch_bounds__(launch_bounds_max_threads_per_block
     for (std::uint32_t sequence_token = 0; sequence_token < sequence_token_count; ++sequence_token) {
         const std::uint32_t buffer = sequence_token % 2;
         const ThreadTokenInputs current_token_inputs = following_token_inputs;
-        const std::uint64_t head_index = ((first_token + static_cast<std::uint64_t>(sequence_token)) * value_head_count) + head;
 
         if (threadIdx.x < key_dimension.value) {
             token_buffers[buffer].key[threadIdx.x] = __bfloat162float(current_token_inputs.key);
@@ -284,7 +285,7 @@ extern "C" __global__ void __launch_bounds__(launch_bounds_max_threads_per_block
             column_part);
 
         if (column_part.part == 0) {
-            outputs[(head_index * value_dimension.value) + column_part.column] = __float2bfloat16_rn(output);
+            outputs[(current_token_inputs.value_head_row * value_dimension.value) + column_part.column] = __float2bfloat16_rn(output);
         }
     }
 
