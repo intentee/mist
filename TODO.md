@@ -429,6 +429,17 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
     - Decode attention at c = 64 stalls on barriers (10.5 of 25 cycles per instruction); DRAM and L2 are at 25%.
     - The coalesced tall tile is limited by L2 sectors (59%, the activation re-reads), DRAM at 42%, two blocks per SM.
     - Nsight's kernel replay caught only single-token rounds of the 35B expert tiles, so they were measured with CUPTI instead: gate/up and down at about 92% of DRAM for the experts a c = 64 step touches.
+  - Rules audit of `ff489e1..efb7c2f` (the coalesced tall tiles, the router family, TODO.md):
+    - The changed Rust and CUDA files have no comments, suppressions, TODO notes, sleeps, mocks, `unwrap`, `expect` or panics, and no tuple signatures. No value is inferred from the block size; the tall tile reads only its warp index and its shape's constants.
+    - One judgment call: the tall tile re-evaluates `staged_row_source`, a staged row's clamped global row pointer, for every batch of k groups.
+      - The mapping is defined once, in that function.
+      - Holding the 12 per-lane pointers in registers would add 24 registers and take the kernel past the 128 that allow two blocks per SM.
+      - So it is recorded as address recomputation under the register budget, not as the same data derived twice.
+  - Goal 6 evidence (gate 138):
+    - The trial harness runs every catalogued model, and all passed: clef-flash 18/18, decision-2.0-eos-0.8b 18/18, decision-2.0-kai-0.6b 18/18, kev-0.8b 26/26, qwen3.5-0.8b 96/96, qwen3.6-35b-a3b 14/14, qwen3.8-27b 40/40.
+    - Checkpoint provisioning and loading run in `ModelTrialPlan::provisioned_checkpoint` before the trials, and each trial's timer starts inside the trial (`model_trial_plan.rs`), so loading is never timed.
+    - `qwen3.5-0.9b` appears only as the name of the unsupported-model test.
+  - Goal 10: the user decided that testing on Linux verifies macOS ("Linux testing suffices", 2026-11-30). Every gate builds and tests the default (non-CUDA) configuration, which macOS would use, with full coverage; it compiles no Linux-only code.
   - Rules audit of every line added since `44cf38d`: no comments, suppressions, TODO notes, regular expressions, tuple signatures, `unsafe` outside the two FFI crates, sleeps or mocks; every `unwrap`/`expect` sits in a test module; no new external dependency.
   - macOS: the default configuration compiles no Linux-only code (the kernel build script and the SIGINT trial are gated to Linux and CUDA) and includes no build-script output. `cargo tree --target aarch64-apple-darwin` resolves 341 third-party crates, none Linux- or CUDA-specific. Running it needs a Mac.
 - 2026-11-28 22:55: the host powered off again under sustained 600 W GPU draw (telemetry). The PSU trips; a 540 W board power cap is persisted in `/etc/nixos/configuration.nix` (`systemd.services.nvidia-power-limit`, after `nvidia-persistenced`; backup `configuration.nix.bak-gpu-power-limit`). Validated by full-load benchmarks since: the draw holds at 540 W (brief 552 W transients), 74–76 °C. Measured cost: 0.8B c=64 7,687 at 600 W, 7,294 at 500 W, 6,986 at 450 W; c=1 unchanged.
