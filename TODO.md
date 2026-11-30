@@ -192,6 +192,11 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   - 16-row tiles (two fragments) were measured with the same 64-row cap and lost too: 7,491 / 8,342 against 7,995 / 9,196 at c = 32 / 64 (2026-11-29 sweep).
   - A gain likely needs a different decomposition of the canonical 8-segment chain than one warp per segment.
 - Decode attention at many sequences: one 1,024-thread block per sequence and head at 13.5 µs, 0.25 ms per 0.8B step at c = 64.
+- The 27B's delta-rule beta and decay input projections (5,120 → 48 columns, BF16) run as two launches of 3 column tiles each, 3 blocks for 170 SMs: 8.8 µs × 95 per step, 0.84 ms of a 20.2 ms step at c = 8 (`logs/prof-c8-main-27b.txt`).
+  - In the BF16 models they are segments of the fused split-output input projection. In the 27B its q/k/v and z projections are FP8, so beta and decay stay separate.
+  - One launch for both would save about 0.42 ms per step, 2–2.5% at c = 1 / 8. It needs either a 2-segment split-output kernel (today's has exactly 4 non-empty segments) or a combined beta-and-decay output that the gate derivation reads by column offset.
+- Small kernels at c = 64 on the 0.8B (`logs/prof-c64-tall-coalesced-08b.txt`): convolution 5%, add-and-RMS-norm 3.6%, SwiGLU, L2 normalize, argmax and gated RMS norm 1–1.6% each. Their CUPTI durations partly overlap their predecessors under programmatic launch, so fusions would gain about 1–2% each.
+- Fusing argmax into the vocabulary projection's epilogue (per-row, per-tile rankings that keep the first non-finite logit, the allowed-token mask and the lowest-id tie-break) would drop the 63.5 MB logit write and the 78.6 µs argmax read on the 0.8B at c = 64: about 2.3%.
 - A bit-exact GQA-grouped attention with warp-parallel group reductions only for rounds of many sequences (section 10 has both prototypes); it pays only at c ≥ 8. The query tiles (weekend log) already share keys and values across the tokens of a prompt; a GQA group would also share them across query heads.
 
 ---
