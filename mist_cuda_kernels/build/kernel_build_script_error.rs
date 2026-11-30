@@ -28,8 +28,8 @@ pub enum KernelBuildScriptError {
     #[error("the tokens per chunk of the convolution kernel cannot be written for the library")]
     ConvolutionTokenChunkTokensNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
-    #[error("the key slices per block of the attention kernel cannot be written for the library")]
-    AttentionKeySliceCountNotWritten(#[source] std::io::Error),
+    #[error("the tiling of the attention kernels cannot be written for the library")]
+    AttentionTilingNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
     #[error("the block thread limit of the kernels cannot be written for the library")]
     MaxThreadsPerBlockNotWritten(#[source] std::io::Error),

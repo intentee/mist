@@ -2,13 +2,16 @@
 
 #include <cuda_bf16.h>
 #include <cuda_device_runtime_api.h>
+#include <vector_types.h>
 #include <cuda_fp8.h>
 
 #include "attend_heads.cuh"
 #include "kernel_arguments.cuh"
 #include "kv_cache_element.cuh"
 
-extern "C" __global__ void __launch_bounds__(mist::attend_heads_max_threads_per_block) attend_heads_over_fp8_e4m3_kv_cells(
+extern "C" __device__ const std::uint32_t dynamic_shared_memory_bytes = sizeof(mist::AttendHeadsStaging<__nv_fp8_e4m3>);
+
+extern "C" __global__ void __launch_bounds__(mist::attention_threads) attend_heads_over_fp8_e4m3_kv_cells(
     const mist::Queries<const __nv_bfloat16> queries,
     const mist::KeyCells<const __nv_fp8_e4m3> key_cells,
     const mist::ValueCells<const __nv_fp8_e4m3> value_cells,
@@ -31,10 +34,10 @@ extern "C" __global__ void __launch_bounds__(mist::attend_heads_max_threads_per_
 {
     cudaGridDependencySynchronize();
 
-    __shared__ mist::AttendHeadsSharedMemory shared_memory;
+    extern __shared__ __align__(sizeof(uint4)) mist::AttendHeadsStaging<__nv_fp8_e4m3> staging[];
 
-    mist::attend_heads_of<mist::AttentionBlockQueryAssignment::QueryHeadOfOneTile>(
-        shared_memory,
+    mist::attend_heads_of(
+        staging[0],
         queries,
         key_cells,
         value_cells,

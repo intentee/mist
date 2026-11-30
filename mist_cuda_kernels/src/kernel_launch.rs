@@ -174,9 +174,16 @@ impl KernelLaunch {
             Self::LogitRows(projection) => projection.fixed_launch_shape(ROUTER_LOGIT_ROWS_KERNEL),
             Self::AttendHeads(AttendHeads {
                 query_head_count,
-                kv_cells: KvCells { head_dimension, .. },
+                kv_cells:
+                    KvCells {
+                        key_value_head_count,
+                        ..
+                    },
                 ..
-            }) => FixedLaunchShape::attention_key_slices(*query_head_count, *head_dimension),
+            }) => FixedLaunchShape::attention_row_blocks_of_every_key_value_head(
+                *query_head_count,
+                *key_value_head_count,
+            ),
             Self::ConvolveChannelsAndDeriveTokenGates(ConvolveChannelsAndDeriveTokenGates {
                 convolution:
                     CausalConvolveChannels {
@@ -255,11 +262,7 @@ impl KernelLaunch {
         }
     }
 
-    pub(crate) fn planned_launch(
-        &self,
-        fixed_shape: FixedLaunchShape,
-        resident_thread_capacity: NonZeroU32,
-    ) -> PlannedKernelLaunch {
+    pub(crate) fn planned_launch(&self, fixed_shape: FixedLaunchShape) -> PlannedKernelLaunch {
         match self {
             Self::AddRmsNormAndQuantizeRows(arguments) => {
                 fixed_shape.planned_launch(arguments.kernel(), arguments.norm.row_count.get())
@@ -267,9 +270,7 @@ impl KernelLaunch {
             Self::AddRmsNormRows(AddRmsNormRows { row_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::AddRmsNormRows, row_count.get())
             }
-            Self::AttendHeads(arguments) => {
-                arguments.planned_launch(fixed_shape, resident_thread_capacity)
-            }
+            Self::AttendHeads(arguments) => arguments.planned_launch(fixed_shape),
             Self::ConvolveChannelsAndDeriveTokenGates(arguments) => fixed_shape.planned_launch(
                 CudaKernel::ConvolveChannelsAndDeriveTokenGates,
                 arguments.saturating_block_count_x(fixed_shape),

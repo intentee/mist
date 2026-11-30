@@ -1,3 +1,4 @@
+use std::ffi::c_uint;
 use std::num::NonZeroU32;
 use std::num::TryFromIntError;
 
@@ -98,25 +99,27 @@ pub enum CudaKernelsError {
         max_grid_block_count_y: u32,
     },
     #[error(
-        "attend_heads runs one thread per head dimension in each of its {key_slice_count} key slices, but {head_dimension} dimensions pass the block limit of {max_threads_per_block} threads"
+        "attend_heads stages heads of at most {max_head_dimension} dimensions, fewer than the head dimension {head_dimension}"
     )]
-    AttendHeadsKeySliceThreadsPastBlockLimit {
+    AttendHeadsHeadDimensionPastStagedMaximum {
         head_dimension: u32,
-        key_slice_count: u32,
-        max_threads_per_block: u32,
+        max_head_dimension: u32,
     },
     #[error(
-        "attend_heads sums each score across whole warps, but the head dimension {head_dimension} is not a multiple of {threads_per_warp}"
+        "attend_heads gives each of its {warps} warps whole {mma_columns}-column tiles of a head's values, but the head dimension {head_dimension} is not a multiple of {head_dimension_granularity}"
     )]
-    AttendHeadsHeadDimensionNotWholeWarps {
+    AttendHeadsHeadDimensionNotMultipleOfWarpColumnTiles {
         head_dimension: u32,
-        threads_per_warp: u32,
+        warps: u32,
+        mma_columns: u32,
+        head_dimension_granularity: u32,
     },
     #[error(
-        "attend_heads needs one block row per query head, but {query_head_count} heads pass the grid's y-dimension limit of {max_grid_block_count_y}"
+        "attend_heads needs one grid row per key-value head and row block of a query tile, but {key_value_head_count} key-value heads of {row_blocks_per_query_tile_and_key_value_head} row blocks pass the grid's y-dimension limit of {max_grid_block_count_y}"
     )]
-    AttendHeadsQueryHeadCountPastGridLimit {
-        query_head_count: u32,
+    AttendHeadsRowBlocksPastGridLimit {
+        key_value_head_count: u32,
+        row_blocks_per_query_tile_and_key_value_head: u32,
         max_grid_block_count_y: u32,
     },
     #[error(
@@ -332,6 +335,34 @@ pub enum CudaKernelsError {
     #[error("the {kernel:?} function is not in its module: CUDA status {}", .status.code)]
     KernelFunctionNotFound {
         kernel: CudaKernel,
+        status: CudaStatus,
+    },
+    #[error("the {kernel:?} module has no dynamic shared memory size symbol: CUDA status {}", .status.code)]
+    DynamicSharedMemoryBytesSymbolNotFound {
+        kernel: CudaKernel,
+        status: CudaStatus,
+    },
+    #[error(
+        "the dynamic shared memory size symbol of the {kernel:?} module is stored in {symbol_storage_byte_count} bytes, not in the {expected_symbol_storage_byte_count} bytes of one size"
+    )]
+    DynamicSharedMemoryBytesSymbolStorageSizeMismatch {
+        kernel: CudaKernel,
+        symbol_storage_byte_count: usize,
+        expected_symbol_storage_byte_count: usize,
+    },
+    #[error("the dynamic_shared_memory_bytes symbol of a kernel module cannot be read")]
+    DynamicSharedMemoryBytesNotRead(#[source] CudaDriverError),
+    #[error(
+        "the dynamic shared memory size of {bytes} bytes of the {kernel:?} module does not fit a driver attribute value"
+    )]
+    DynamicSharedMemoryBytesNotRepresentableAsAttributeValue { kernel: CudaKernel, bytes: c_uint },
+    #[error(
+        "the {kernel:?} function cannot be allowed {bytes} bytes of dynamic shared memory: CUDA status {}",
+        .status.code
+    )]
+    DynamicSharedMemoryLimitNotRaised {
+        kernel: CudaKernel,
+        bytes: c_uint,
         status: CudaStatus,
     },
     #[error("the {kernel:?} module cannot be loaded: CUDA status {}", .status.code)]

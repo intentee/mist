@@ -3,7 +3,7 @@ use std::num::NonZeroU32;
 
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
-use crate::constants::ATTENTION_KEY_SLICE_COUNT;
+use crate::constants::ATTENTION_TILING;
 use crate::constants::DELTA_RULE_BLOCK_COLUMNS;
 use crate::constants::DELTA_RULE_COLUMN_PART_ROWS;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
@@ -30,15 +30,19 @@ pub struct FixedLaunchShape {
 }
 
 impl FixedLaunchShape {
-    pub(crate) const fn attention_key_slices(
+    pub(crate) fn attention_row_blocks_of_every_key_value_head(
         query_head_count: NonZeroU32,
-        head_dimension: NonZeroU32,
+        key_value_head_count: NonZeroU32,
     ) -> Self {
         Self {
-            block_count_y: query_head_count.get(),
-            threads_per_block: head_dimension
-                .get()
-                .saturating_mul(ATTENTION_KEY_SLICE_COUNT),
+            block_count_y: key_value_head_count.get().saturating_mul(
+                ATTENTION_TILING.row_blocks_per_query_tile_and_key_value_head(
+                    ATTENTION_TILING.query_tile_max_tokens,
+                    query_head_count,
+                    key_value_head_count,
+                ),
+            ),
+            threads_per_block: ATTENTION_TILING.warps.saturating_mul(THREADS_PER_WARP),
             row_tiling: RowTiling::Unavailable,
         }
     }

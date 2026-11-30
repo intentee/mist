@@ -35,6 +35,28 @@ impl RoundingErrorBound {
     }
 
     #[must_use]
+    pub fn bf16_weighted_average_absolute_tolerance(
+        self,
+        reference_value: f64,
+        sum_of_absolute_weighted_values: f64,
+    ) -> f64 {
+        let bf16_unit_roundoff = Self::bf16_unit_roundoff();
+        let f64_gamma = self.f64_gamma();
+        let f32_gamma = self.f32_gamma();
+        let term_perturbation =
+            bf16_unit_roundoff.mul_add(f32_gamma, bf16_unit_roundoff + f32_gamma);
+        let average_error = 2.0 * term_perturbation / (1.0 - term_perturbation);
+
+        bf16_unit_roundoff.mul_add(
+            reference_value.abs(),
+            (1.0 + bf16_unit_roundoff)
+                * (average_error + f64_gamma)
+                * sum_of_absolute_weighted_values
+                / (1.0 - f64_gamma),
+        )
+    }
+
+    #[must_use]
     pub fn f32_dot_product_absolute_tolerance(self, sum_of_absolute_products: f64) -> f64 {
         let f64_gamma = self.f64_gamma();
 

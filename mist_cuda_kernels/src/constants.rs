@@ -1,6 +1,9 @@
+use std::ffi::CStr;
+use std::ffi::c_int;
 use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
+use crate::attention_tiling::AttentionTiling;
 use crate::cuda_kernel::CudaKernel;
 use crate::gather_kernel::GatherKernel;
 use crate::kernel_buffer_argument::KernelBufferArgument;
@@ -15,9 +18,11 @@ pub(crate) const MAX_GRID_BLOCK_COUNT_Y: c_uint = 65_535;
 pub(crate) const MAX_THREADS_PER_BLOCK: c_uint =
     include!(concat!(env!("OUT_DIR"), "/max_threads_per_block.rs"));
 pub(crate) const THREADS_PER_WARP: c_uint = 32;
-pub(crate) const ATTENTION_KEY_SLICE_COUNT: c_uint =
-    include!(concat!(env!("OUT_DIR"), "/attention_key_slice_count.rs"));
+pub(crate) const ATTENTION_TILING: AttentionTiling =
+    include!(concat!(env!("OUT_DIR"), "/attention_tiling.rs"));
 pub(crate) const PROGRAMMATIC_STREAM_SERIALIZATION_ATTRIBUTE_ID: c_uint = 6;
+pub(crate) const MAX_DYNAMIC_SHARED_SIZE_BYTES_ATTRIBUTE_ID: c_int = 8;
+pub(crate) const DYNAMIC_SHARED_MEMORY_BYTES_SYMBOL: &CStr = c"dynamic_shared_memory_bytes";
 pub(crate) const PROJECTION_ROWS_KERNEL_WARPS: c_uint = 8;
 pub(crate) const PROJECTION_ROWS_KERNEL_MAX_ROWS_TIMES_ROW_TILE_COLUMN_BLOCKS: c_uint = 512;
 pub(crate) const SPLIT_OUTPUT_SEGMENT_COUNT: usize =

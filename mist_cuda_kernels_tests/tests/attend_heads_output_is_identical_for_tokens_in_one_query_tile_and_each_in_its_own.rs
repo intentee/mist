@@ -24,7 +24,7 @@ fn attend_heads_output_is_identical_for_tokens_in_one_query_tile_and_each_in_its
         value_cells: values(cell_count * 2 * head_dimension, 1_299_709),
         page_table: vec![3, 0, 4, 1, 2],
         token_page_table_offsets: vec![0, 0, 0, 0],
-        token_positions: vec![62, 63, 64, 65],
+        token_positions: vec![66, 67, 68, 69],
         query_tiles,
         token_count: NonZeroU32::new(4).unwrap(),
         cell_count: NonZeroU32::new(cell_count).unwrap(),

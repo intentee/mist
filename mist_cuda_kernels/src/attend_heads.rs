@@ -4,11 +4,10 @@ use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
+use crate::attention_tiling::AttentionTiling;
 use crate::buffer_requirement::BufferRequirement;
-use crate::constants::ATTENTION_KEY_SLICE_COUNT;
+use crate::constants::ATTENTION_TILING;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
-use crate::constants::MAX_THREADS_PER_BLOCK;
-use crate::constants::THREADS_PER_WARP;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
@@ -63,25 +62,29 @@ impl<TCount: CountExpression> AttendHeads<TCount> {
 impl AttendHeads {
     pub fn query_tiles_of_segment(
         first_token: u32,
-        token_count: u32,
-    ) -> impl Iterator<Item = AttentionQueryTile> {
-        (0..token_count.div_ceil(ATTENTION_KEY_SLICE_COUNT)).map(move |tile_index| {
-            let token_offset = tile_index.saturating_mul(ATTENTION_KEY_SLICE_COUNT);
+        token_positions: impl IntoIterator<Item = u32>,
+    ) -> Vec<AttentionQueryTile> {
+        token_positions.into_iter().zip(first_token..).fold(
+            Vec::new(),
+            |mut query_tiles, (position, token)| {
+                match query_tiles.last_mut() {
+                    Some(query_tile)
+                        if !position.is_multiple_of(ATTENTION_TILING.query_tile_max_tokens) =>
+                    {
+                        query_tile.token_count = query_tile.token_count.saturating_add(1);
+                    }
+                    _ => query_tiles.push(AttentionQueryTile {
+                        first_token: token,
+                        token_count: 1,
+                    }),
+                }
 
-            AttentionQueryTile {
-                first_token: first_token.saturating_add(token_offset),
-                token_count: token_count
-                    .saturating_sub(token_offset)
-                    .min(ATTENTION_KEY_SLICE_COUNT),
-            }
-        })
+                query_tiles
+            },
+        )
     }
 
-    pub(crate) fn planned_launch(
-        &self,
-        fixed_shape: FixedLaunchShape,
-        resident_thread_capacity: NonZeroU32,
-    ) -> PlannedKernelLaunch {
+    pub(crate) fn planned_launch(&self, fixed_shape: FixedLaunchShape) -> PlannedKernelLaunch {
         let &Self {
             query_head_count,
             token_count,
@@ -95,31 +98,23 @@ impl AttendHeads {
             ..
         } = self;
 
-        let per_query_head_launch_threads = u64::from(query_tile_count.get())
-            .saturating_mul(u64::from(fixed_shape.block_count_y))
-            .saturating_mul(u64::from(fixed_shape.threads_per_block));
-
-        if query_tile_count.get() == token_count.get()
-            && per_query_head_launch_threads > u64::from(resident_thread_capacity.get())
-        {
-            let passes_per_query_head_group =
-                (query_head_count.get() / key_value_head_count).div_ceil(ATTENTION_KEY_SLICE_COUNT);
-
+        if query_tile_count == token_count {
             PlannedKernelLaunch {
-                kernel: element.query_head_group_attention_kernel(),
+                kernel: element.attention_kernel(),
                 shape: LaunchShape {
                     block_count_x: query_tile_count.get(),
-                    block_count_y: key_value_head_count
-                        .get()
-                        .saturating_mul(passes_per_query_head_group),
+                    block_count_y: key_value_head_count.get().saturating_mul(
+                        ATTENTION_TILING.row_blocks_per_query_tile_and_key_value_head(
+                            1,
+                            query_head_count,
+                            key_value_head_count,
+                        ),
+                    ),
                     threads_per_block: fixed_shape.threads_per_block,
                 },
             }
         } else {
-            fixed_shape.planned_launch(
-                element.query_head_attention_kernel(),
-                query_tile_count.get(),
-            )
+            fixed_shape.planned_launch(element.attention_kernel(), query_tile_count.get())
         }
     }
 
@@ -225,46 +220,66 @@ impl AttendHeads {
             ..
         } = self;
 
-        let query_head_count = query_head_count.get();
-        let key_value_head_count = key_value_head_count.get();
         let head_dimension = head_dimension.get();
+        let query_head_number = query_head_count.get();
+        let key_value_head_number = key_value_head_count.get();
+        let AttentionTiling {
+            query_tile_max_tokens,
+            max_head_dimension,
+            warps,
+            mma_columns,
+            ..
+        } = ATTENTION_TILING;
 
-        head_dimension
-            .checked_mul(ATTENTION_KEY_SLICE_COUNT)
-            .is_some_and(|thread_count| thread_count <= MAX_THREADS_PER_BLOCK)
+        (head_dimension <= max_head_dimension)
             .then_some(())
-            .ok_or(CudaKernelsError::AttendHeadsKeySliceThreadsPastBlockLimit {
-                head_dimension,
-                key_slice_count: ATTENTION_KEY_SLICE_COUNT,
-                max_threads_per_block: MAX_THREADS_PER_BLOCK,
-            })
+            .ok_or(
+                CudaKernelsError::AttendHeadsHeadDimensionPastStagedMaximum {
+                    head_dimension,
+                    max_head_dimension,
+                },
+            )
             .and_then(|()| {
                 head_dimension
-                    .is_multiple_of(THREADS_PER_WARP)
+                    .is_multiple_of(ATTENTION_TILING.head_dimension_granularity())
                     .then_some(())
-                    .ok_or(CudaKernelsError::AttendHeadsHeadDimensionNotWholeWarps {
-                        head_dimension,
-                        threads_per_warp: THREADS_PER_WARP,
-                    })
+                    .ok_or(
+                        CudaKernelsError::AttendHeadsHeadDimensionNotMultipleOfWarpColumnTiles {
+                            head_dimension,
+                            warps,
+                            mma_columns,
+                            head_dimension_granularity: ATTENTION_TILING
+                                .head_dimension_granularity(),
+                        },
+                    )
             })
             .and_then(|()| {
-                (query_head_count <= MAX_GRID_BLOCK_COUNT_Y)
-                    .then_some(())
-                    .ok_or(CudaKernelsError::AttendHeadsQueryHeadCountPastGridLimit {
-                        query_head_count,
-                        max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
-                    })
-            })
-            .and_then(|()| {
-                query_head_count
-                    .is_multiple_of(key_value_head_count)
+                query_head_number
+                    .is_multiple_of(key_value_head_number)
                     .then_some(())
                     .ok_or(
                         CudaKernelsError::AttendHeadsQueryHeadsNotGroupedByKeyValueHeads {
-                            query_head_count,
-                            key_value_head_count,
+                            query_head_count: query_head_number,
+                            key_value_head_count: key_value_head_number,
                         },
                     )
+            })
+            .and_then(|()| {
+                let row_blocks_per_query_tile_and_key_value_head = ATTENTION_TILING
+                    .row_blocks_per_query_tile_and_key_value_head(
+                        query_tile_max_tokens,
+                        query_head_count,
+                        key_value_head_count,
+                    );
+
+                (key_value_head_number.saturating_mul(row_blocks_per_query_tile_and_key_value_head)
+                    <= MAX_GRID_BLOCK_COUNT_Y)
+                    .then_some(())
+                    .ok_or(CudaKernelsError::AttendHeadsRowBlocksPastGridLimit {
+                        key_value_head_count: key_value_head_number,
+                        row_blocks_per_query_tile_and_key_value_head,
+                        max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
+                    })
             })
     }
 }
@@ -276,20 +291,24 @@ mod tests {
     use super::AttendHeads;
 
     #[test]
-    fn segment_splits_into_full_tiles_with_the_shorter_remainder_last() {
+    fn segment_splits_into_tiles_at_positions_that_are_multiples_of_the_query_tile_max_tokens() {
         assert_eq!(
-            AttendHeads::query_tiles_of_segment(3, 10).collect::<Vec<AttentionQueryTile>>(),
+            AttendHeads::query_tiles_of_segment(3, 14..50),
             vec![
                 AttentionQueryTile {
                     first_token: 3,
-                    token_count: 4,
+                    token_count: 2,
                 },
                 AttentionQueryTile {
-                    first_token: 7,
-                    token_count: 4,
+                    first_token: 5,
+                    token_count: 16,
                 },
                 AttentionQueryTile {
-                    first_token: 11,
+                    first_token: 21,
+                    token_count: 16,
+                },
+                AttentionQueryTile {
+                    first_token: 37,
                     token_count: 2,
                 },
             ]

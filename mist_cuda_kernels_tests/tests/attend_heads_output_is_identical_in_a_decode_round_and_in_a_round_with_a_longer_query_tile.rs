@@ -7,7 +7,7 @@ use mist_cuda_kernels_tests::attend_heads_case::AttendHeadsCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 
 #[test]
-fn attend_heads_output_is_identical_for_query_heads_attended_by_group_and_one_by_one() {
+fn attend_heads_output_is_identical_in_a_decode_round_and_in_a_round_with_a_longer_query_tile() {
     let values = |count: u32, multiplier: u32| -> Vec<f32> {
         (0..count)
             .map(|index| {

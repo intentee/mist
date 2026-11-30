@@ -7,6 +7,8 @@ pub mod affine_rows;
 #[cfg(feature = "cuda")]
 pub mod attend_heads;
 #[cfg(feature = "cuda")]
+mod attention_tiling;
+#[cfg(feature = "cuda")]
 mod binary_elementwise_arguments;
 #[cfg(feature = "cuda")]
 mod buffer_requirement;
@@ -74,6 +76,8 @@ pub mod group_expert_assignments;
 pub mod highest_vocabulary_logit_rows;
 #[cfg(feature = "cuda")]
 pub mod kernel_buffer_argument;
+#[cfg(feature = "cuda")]
+pub mod kernel_dynamic_shared_memory;
 #[cfg(feature = "cuda")]
 pub mod kernel_launch;
 #[cfg(feature = "cuda")]

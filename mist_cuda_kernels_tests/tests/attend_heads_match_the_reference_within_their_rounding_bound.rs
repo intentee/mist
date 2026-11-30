@@ -5,7 +5,7 @@ use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels_tests::attend_heads_case::AttendHeadsCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
-use mist_cuda_kernels_tests::rounding_error_bound::RoundingErrorBound;
+use mist_cuda_kernels_tests::tensor_core_attention_rounding_bound::TensorCoreAttentionRoundingBound;
 
 #[test]
 fn attend_heads_match_the_reference_within_their_rounding_bound() {
@@ -63,30 +63,21 @@ fn attend_heads_match_the_reference_within_their_rounding_bound() {
         head_dimension: NonZeroU32::new(head_dimension).unwrap(),
         scale: 1.0 / f64::from(scale_reciprocal),
     };
-    let threads_per_warp: u32 = 32;
-    let butterfly_level_count = threads_per_warp.ilog2();
-    let max_absolute_score = head_dimension / scale_reciprocal;
-    let score_range_bound = 2 * max_absolute_score + 1;
-    let tile_count = max_key_count.div_ceil(head_dimension);
-    let score_rounded_operation_count =
-        head_dimension / threads_per_warp + butterfly_level_count + 2;
-    let exponential_rounded_operation_count = 5;
-    let weight_exponent_rounded_operation_count =
-        score_rounded_operation_count * max_absolute_score + 1 + tile_count * score_range_bound;
-    let weight_rounded_operation_count =
-        weight_exponent_rounded_operation_count + tile_count * exponential_rounded_operation_count;
-    let numerator_rounded_operation_count =
-        weight_rounded_operation_count + max_key_count + tile_count;
-    let denominator_rounded_operation_count =
-        weight_rounded_operation_count + 2 * butterfly_level_count + tile_count;
-    let bound = RoundingErrorBound {
-        rounded_operation_count: numerator_rounded_operation_count
-            + 2 * denominator_rounded_operation_count,
-    };
+    let bound = TensorCoreAttentionRoundingBound {
+        head_dimension,
+        max_absolute_scaled_score: head_dimension / scale_reciprocal,
+        max_key_count,
+    }
+    .rounding_error_bound()
+    .unwrap();
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
-    let device = kernels.device();
     let kernel_output_heads = case
-        .kernel_output_heads(KernelCaseDeviceMemory { device }, &kernels)
+        .kernel_output_heads(
+            KernelCaseDeviceMemory {
+                device: kernels.device(),
+            },
+            &kernels,
+        )
         .unwrap();
     let reference_output_heads = case.reference_output_heads().unwrap();
     let sums_of_absolute_weighted_values = case.sums_of_absolute_weighted_values().unwrap();
@@ -100,7 +91,7 @@ fn attend_heads_match_the_reference_within_their_rounding_bound() {
             .filter(
                 |(_, ((kernel_value, reference_value), sum_of_absolute_weighted_values))| {
                     (*kernel_value - *reference_value).abs()
-                        > bound.bf16_dot_product_absolute_tolerance(
+                        > bound.bf16_weighted_average_absolute_tolerance(
                             **reference_value,
                             **sum_of_absolute_weighted_values,
                         )

@@ -126,7 +126,7 @@ impl RoundBatchBuilder {
             .attention_query_tiles
             .extend(AttendHeads::query_tiles_of_segment(
                 self.token_count,
-                *segment_token_count,
+                tokens.iter().map(|&SegmentToken { position, .. }| position),
             ));
         self.token_count = self.token_count.saturating_add(*segment_token_count);
     }

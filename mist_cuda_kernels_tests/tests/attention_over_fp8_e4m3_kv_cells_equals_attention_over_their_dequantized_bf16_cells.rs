@@ -30,10 +30,12 @@ fn attention_over_fp8_e4m3_kv_cells_equals_attention_over_their_dequantized_bf16
         page_table: (0..20).collect(),
         token_page_table_offsets: vec![0, 0, 0],
         token_positions: vec![17, 150, 299],
-        query_tiles: vec![AttentionQueryTile {
-            first_token: 0,
-            token_count: 3,
-        }],
+        query_tiles: (0..3)
+            .map(|token| AttentionQueryTile {
+                first_token: token,
+                token_count: 1,
+            })
+            .collect(),
         token_count: NonZeroU32::new(3).unwrap(),
         cell_count: NonZeroU32::new(cell_count).unwrap(),
         page_table_entry_count: NonZeroU32::new(20).unwrap(),

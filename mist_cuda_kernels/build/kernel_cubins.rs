@@ -41,7 +41,12 @@ const DELTA_RULE_COLUMN_PART_ROWS: u32 = 16;
 const DELTA_RULE_BLOCK_COLUMNS: u32 = 32;
 const DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION: u32 = 128;
 const CONVOLUTION_TOKEN_CHUNK_TOKENS: u32 = 64;
-const ATTENTION_KEY_SLICE_COUNT: u32 = 4;
+const ATTENTION_KEY_TILE_KEYS: u32 = 64;
+const ATTENTION_QUERY_TILE_MAX_TOKENS: u32 = 16;
+const ATTENTION_MAX_HEAD_DIMENSION: u32 = 256;
+const ATTENTION_WARPS: u32 = 4;
+const ATTENTION_MMA_ROWS: u32 = 16;
+const ATTENTION_MMA_COLUMNS: u32 = 8;
 const SPLIT_OUTPUT_SEGMENT_COUNT: u32 = 4;
 const PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP: u32 = 4;
 const PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS: u32 = 4;
@@ -49,14 +54,12 @@ const MAX_THREADS_PER_BLOCK: u32 = 1_024;
 const MAX_EXPERT_COUNT: u32 = 1_024;
 const MAX_EXPERTS_PER_TOKEN: u32 = 32;
 
-const KERNEL_NAMES: [&str; 51] = [
+const KERNEL_NAMES: [&str; 49] = [
     "add_rms_norm_and_quantize_fp8_e4m3_rows",
     "add_rms_norm_and_quantize_nvfp4_rows",
     "add_rms_norm_rows",
     "attend_heads_over_bf16_kv_cells",
     "attend_heads_over_fp8_e4m3_kv_cells",
-    "attend_one_token_query_head_groups_over_bf16_kv_cells",
-    "attend_one_token_query_head_groups_over_fp8_e4m3_kv_cells",
     "combine_expert_outputs",
     "convolve_channels_and_derive_token_gates",
     "f32_affine_row_tiles",
@@ -269,8 +272,28 @@ impl KernelCubins {
                 value: i64::from(CONVOLUTION_TOKEN_CHUNK_TOKENS),
             },
             MacroDefinition {
-                name: "MIST_ATTENTION_KEY_SLICE_COUNT".to_owned(),
-                value: i64::from(ATTENTION_KEY_SLICE_COUNT),
+                name: "MIST_ATTENTION_KEY_TILE_KEYS".to_owned(),
+                value: i64::from(ATTENTION_KEY_TILE_KEYS),
+            },
+            MacroDefinition {
+                name: "MIST_ATTENTION_QUERY_TILE_MAX_TOKENS".to_owned(),
+                value: i64::from(ATTENTION_QUERY_TILE_MAX_TOKENS),
+            },
+            MacroDefinition {
+                name: "MIST_ATTENTION_MAX_HEAD_DIMENSION".to_owned(),
+                value: i64::from(ATTENTION_MAX_HEAD_DIMENSION),
+            },
+            MacroDefinition {
+                name: "MIST_ATTENTION_WARPS".to_owned(),
+                value: i64::from(ATTENTION_WARPS),
+            },
+            MacroDefinition {
+                name: "MIST_ATTENTION_MMA_ROWS".to_owned(),
+                value: i64::from(ATTENTION_MMA_ROWS),
+            },
+            MacroDefinition {
+                name: "MIST_ATTENTION_MMA_COLUMNS".to_owned(),
+                value: i64::from(ATTENTION_MMA_COLUMNS),
             },
             MacroDefinition {
                 name: "MIST_MAX_EXPERT_COUNT".to_owned(),
@@ -425,10 +448,12 @@ impl KernelCubins {
         })
         .and_then(|()| {
             fs::write(
-                self.out_dir.join("attention_key_slice_count.rs"),
-                format!("{ATTENTION_KEY_SLICE_COUNT}"),
+                self.out_dir.join("attention_tiling.rs"),
+                format!(
+                    "AttentionTiling {{ query_tile_max_tokens: {ATTENTION_QUERY_TILE_MAX_TOKENS}, max_head_dimension: {ATTENTION_MAX_HEAD_DIMENSION}, warps: {ATTENTION_WARPS}, mma_rows: {ATTENTION_MMA_ROWS}, mma_columns: {ATTENTION_MMA_COLUMNS} }}"
+                ),
             )
-            .map_err(KernelBuildScriptError::AttentionKeySliceCountNotWritten)
+            .map_err(KernelBuildScriptError::AttentionTilingNotWritten)
         })
     }
 }
