@@ -66,17 +66,17 @@ impl DeriveDeltaRuleTokenGates {
         } = self;
         let gate_parameter_byte_count =
             checked_region_byte_count(&[value_head_count.get()], size_of::<f64>());
+        let token_gate_count_overflow =
+            CudaKernelsError::DeriveDeltaRuleTokenGatesTokenGateCountExceedsU32 {
+                token_count: token_count.get(),
+                value_head_count: value_head_count.get(),
+            };
 
         token_count
             .get()
             .checked_mul(value_head_count.get())
             .map(|_| ())
-            .ok_or_else(
-                || CudaKernelsError::DeriveDeltaRuleTokenGatesTokenGateCountExceedsU32 {
-                    token_count: token_count.get(),
-                    value_head_count: value_head_count.get(),
-                },
-            )
+            .ok_or(token_gate_count_overflow)
             .and_then(|()| {
                 decay_inputs.ensure_holds(
                     KernelBufferArgument::DeriveDeltaRuleTokenGatesDecayInputs,
