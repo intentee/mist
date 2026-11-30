@@ -10,7 +10,7 @@ use mist_cuda_memory_layout::weight_upload::WeightUpload;
 use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
 use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
-use mist_cuda_memory_layout_tests::tiny_tokens_per_kv_page::tiny_tokens_per_kv_page;
+use mist_cuda_memory_layout_tests::tiny_token_granularity::tiny_token_granularity;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5_tests::tiny_fp8_qwen3_5_architecture::tiny_fp8_qwen3_5_architecture;
 
@@ -22,7 +22,7 @@ fn delta_net_beta_and_decay_projections_upload_into_one_region_when_the_other_in
             .checked_decoder_layout()
             .unwrap(),
         tiny_step_capacity(),
-        tiny_tokens_per_kv_page(),
+        tiny_token_granularity(),
         CudaLogitReadout::Enabled,
         &CudaHiddenStateReadout::FinalHiddenStates,
         tiny_cache_capacity(),

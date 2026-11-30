@@ -182,6 +182,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
      - Cost: per head and sequence, C rows of k, v_new and T besides S0: about 80 KB at C = 64, against the 64 KB state, or 17 KB at C = 16. That counts against capacity, and the 27B is capacity-bound at c ≥ 32.
      - Attention: tensor-core tiles aligned to absolute key positions in both paths, with the query padded to an MMA fragment in decode, as the projection tiles already do.
    - It is a multi-session project: kernels, decode state layout and capacity accounting, plus bit-identity tests between a chunk prefilled whole and the same tokens decoded one by one.
+   - Implemented 2026-12-01 (weekend log, "Chunked delta rule") with 8-token chunks and forward substitution on the deltas. Instead of the rows of T, the open chunk keeps its keys, deltas and log decay sums in the state pages.
 3. **Asynchronous scheduling** (preparing step n + 1 while step n runs) changes the scheduler's structure but not its spec; no decision is needed unless you object.
 
 **Next steps that need no decision, by expected size:**
@@ -500,6 +501,42 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
     - Split size sweep on the 0.8B (2,048-token prefill p50): 256 keys 70.0 ms, 512 keys 70.9 ms, 1,024 keys 73.0 ms; 512 halves the workspace of 256 for 1%.
     - Blind naming rounds 102–103: key split *block* counts (`key_split_thread_blocks_per_token`, `KeySplitThreadBlocksPerToken`, `attention_key_split_thread_blocks_per_token`: the blocks a token's keys spread over, 1 within blocks, not its splits), `folds_key_split_partials`, `cell_addressing`.
     - Output tok/s at c = 1 / 8 / 32 / 64 against `f99ee29`: 0.8B 597 / 4,054 / 10,108 / 13,210 → 593 / 4,057 / 10,205 / 13,286; 27B 61 / 405 / 943 / 926 → 61 / 404 / 939 / 921 (within noise). Prefill p50 (2,048 + 16 tokens): 0.8B 77.9 → 70.9 ms, 35B 196.7 → 186.1 ms, 27B 637 → 616 ms (`logs/bench-key-splits.log`).
+  - Chunked delta rule (decision 2a), 2026-12-01:
+    - The delta rule walked a sequence's tokens one by one: a 2,048-token prefill spent about 15.7 ms in it on the 0.8B (20% of the request), 25 ms on the 35B and 64 ms on the 27B, latency-bound at about 0.4 µs per token. Decode read and wrote every head's F32 state each token.
+    - Tokens now group into 8-token chunks at absolute positions (`DELTA_RULE_CHUNK_TOKENS`). Within a chunk, with S0 the state at its start, row t has the cumulative log decay G_t (F32 sums from the chunk start), γ_t = expf(G_t) and ρ_tj = expf(G_t − G_j). Its delta is β_t (v_t − γ_t S0ᵀk_t) minus Σ_{j<t} β_t ρ_tj (k_t·k_j) δ_j by forward substitution, and its output is γ_t S0ᵀq_t + Σ_{j≤t} ρ_tj (q_t·k_j) δ_j. A completed chunk advances the state once: S = γ_7 S0 + Σ_j ρ_7j k_j δ_jᵀ. Every sum has a fixed order. Each row depends only on S0, the earlier rows of its chunk and its own token, so prefill splits, decode steps and snapshots give identical bits at any position.
+    - The rows of the open (unfinished) chunk live in the recurrent-state pages:
+      - per value head, its deltas and log decay sums (an open-chunk rows fragment of 4.1 KB at 128 value columns);
+      - per query-key head, its normalized keys (BF16, 2 KB).
+      The packer now places fragments first-fit, so these small fragments fill the room the 64 KB state fragments leave. State pages per sequence: 0.8B 27 → 29, 35B 51 → 55, Clef 26 → 28. The 35B plan reserves 89 concurrent 256-token sequences, down from 96.
+    - Kernels:
+      - `normalize_delta_rule_heads_and_derive_chunk_coefficients` replaces the two `l2_normalize_heads` launches. It runs one block per (sequence chunk, query-key head), normalizes the chunk's queries and keys, and writes per (token, value head) the substitution and output coefficients, the decays since the chunk start and, for a chunk's last row, the decays to the chunk end (`DeltaRuleChunkCoefficients`).
+      - `gated_delta_rule_heads` loops over a sequence's chunks with double-buffered asynchronous staging.
+      - A round where every sequence brings one new token runs `gated_delta_rule_heads_of_one_new_token_per_sequence`: 80 registers, no shared memory, the same per-row helpers (`delta_rule_column_parts.cuh`). It reads the state but writes it back only when a chunk completes.
+      - Chunk size sweep (0.8B / 35B): 4 tokens loses 4% of prefill, 16 matches 8 on prefill but decodes 2–6% slower and doubles the open-chunk state, so 8. Columns per block: 16 (`DELTA_RULE_BLOCK_COLUMNS`, was 32); 2,048-token prefill delta rule 9.7 → 7.2 ms on the 0.8B, 8 columns 7.4 ms.
+      - Profiling found the first version no faster than per-token: only 25% of its instructions were FMAs (a runtime-length shuffle loop, select-based bank swizzles, per-row predicates). Unrolled reductions, padded shared-memory rows, a whole-chunk path and the decode kernel fixed that.
+    - Tests:
+      - `gated_delta_rule_heads_match_the_reference_within_their_rounding_bound` replays the chunked arithmetic in f64 with a running bound on the device's F32 rounding (`ValueWithErrorBound`, `FloatRoundingModel`). It compares against a per-token recurrence in f64 over 2 query-key heads with 4 value heads, two sequences (one starting mid-chunk), and weak and strong decays.
+      - `gated_delta_rule_heads_output_is_identical_when_a_sequence_is_split_across_launches` covers one launch, single-token launches (the decode kernel) and uneven splits. It compares BF16 outputs and the F32 states after a continuation that ends on a chunk boundary, with weak decays, because strong decays made one-ulp state differences invisible.
+      - `normalized_delta_rule_queries_and_keys_match_the_reference_within_their_rounding_bound` replaces the L2 normalization test.
+      - Mutations caught: a one-ulp change in cached deltas or cached keys (split test); an interleaved head grouping, and a 10⁻³ error in the state update (reference test).
+    - Generations are deterministic across runs at concurrency 40 on all three models. Baselines were regenerated (`logs/identity-*-base.json`; the previous ones are kept as `-base-b31bf56.json`). Against the old baselines, 74/80 outputs are identical on the 0.8B, 17/80 on the 35B and 16/80 on the 27B, the same spread the tensor-core attention change produced (74, 16, 20).
+    - Against `b31bf56`, 2,048 + 16 token prefill p50 and the c = 8 run:
+      - 0.8B: 70.9 → 65.3 ms, 1.47 → 1.18 s;
+      - 35B: 186.1 → 178.2 ms, 4.53 → 4.10 s;
+      - 27B: 616 → 592 ms, 13.1 → 12.6 s.
+    - Output tok/s at c = 1 / 8 / 32 / 64 (`logs/bench-chunked.log`):
+      - 0.8B: 593 / 4,057 / 10,205 / 13,286 → 584 / 4,085 / 10,695 / 14,682;
+      - 35B: 224 / 1,063 / 2,288 / 3,049 → 221 / 1,075 / 2,439 / 3,409;
+      - 27B: 61 / 404 / 939 / 921 → 61 / 414 / 992 / 894. At c = 64 it is capacity-bound: fewer sequences fit with the larger state.
+    - Open:
+      - c = 1 decode lost about 1.5%: the coefficient kernel takes 4.8 µs per layer against 2.2 µs for the two normalizations it replaced.
+      - Prefill still trails vLLM (0.8B 65 against 46 ms).
+    - Blind naming round 104:
+      - "scores" became coefficients (the kernel derives decays too);
+      - "single-token sequences" became one new token per sequence;
+      - open-chunk rows and keys fragments;
+      - the helper verbs (`delta_rule_forward_substitution_step`, `add_chunk_row_to_delta_rule_state`, `sum_delta_rule_column_parts`);
+      - test-support `ValueWithErrorBound`, `run_kernels`, `recurrence_reference`, `DeltaRuleLaunchShape`.
   - Nsight Compute profiles, 2026-11-30 (`logs/ncu-*.ncu-rep`):
     - The 27B's NVFP4 and FP8 short tiles at c = 8 run at 71–87% of DRAM, with L2 tag requests at 36–43%. They are DRAM-bound, so the request-size fix does not apply.
     - Decode attention at c = 64 stalls on barriers (10.5 of 25 cycles per instruction); DRAM and L2 are at 25%.

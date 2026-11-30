@@ -6,7 +6,7 @@ use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
 use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
-use mist_cuda_memory_layout_tests::tiny_tokens_per_kv_page::tiny_tokens_per_kv_page;
+use mist_cuda_memory_layout_tests::tiny_token_granularity::tiny_token_granularity;
 use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
 use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
 use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
@@ -39,7 +39,7 @@ fn nvfp4_experts_whose_input_is_not_whole_blocks_are_rejected() {
         CudaMemoryLayout::new(
             &decoder_layout,
             tiny_step_capacity(),
-            tiny_tokens_per_kv_page(),
+            tiny_token_granularity(),
             CudaLogitReadout::Enabled,
             &CudaHiddenStateReadout::FinalHiddenStates,
             tiny_cache_capacity(),

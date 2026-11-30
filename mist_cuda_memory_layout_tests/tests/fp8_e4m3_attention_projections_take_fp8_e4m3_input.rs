@@ -8,7 +8,7 @@ use mist_cuda_memory_layout::projection_input_quantization::ProjectionInputQuant
 use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_memory_layout_tests::tiny_qwen3_5_decoder_layout::tiny_qwen3_5_decoder_layout;
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
-use mist_cuda_memory_layout_tests::tiny_tokens_per_kv_page::tiny_tokens_per_kv_page;
+use mist_cuda_memory_layout_tests::tiny_token_granularity::tiny_token_granularity;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5_tests::tiny_fp8_qwen3_5_architecture::tiny_fp8_qwen3_5_architecture;
@@ -17,7 +17,7 @@ fn attention_projections_taking_fp8_e4m3_input(decoder_layout: &DecoderLayout) -
     let layout = CudaMemoryLayout::new(
         decoder_layout,
         tiny_step_capacity(),
-        tiny_tokens_per_kv_page(),
+        tiny_token_granularity(),
         CudaLogitReadout::Enabled,
         &CudaHiddenStateReadout::FinalHiddenStates,
         tiny_cache_capacity(),

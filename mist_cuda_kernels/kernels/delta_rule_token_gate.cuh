@@ -4,7 +4,7 @@
 namespace mist {
 
 struct DeltaRuleTokenGate {
-    float decay;
+    float log_decay;
     float beta;
 };
 

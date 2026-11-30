@@ -9,7 +9,7 @@ use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
 use mist_cuda_memory_layout_tests::tensor_row_sources::tensor_row_sources;
 use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
-use mist_cuda_memory_layout_tests::tiny_tokens_per_kv_page::tiny_tokens_per_kv_page;
+use mist_cuda_memory_layout_tests::tiny_token_granularity::tiny_token_granularity;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
@@ -28,7 +28,7 @@ fn untied_lm_head_is_uploaded_from_its_own_rows() {
             &CudaMemoryLayout::new(
                 &decoder_layout,
                 tiny_step_capacity(),
-                tiny_tokens_per_kv_page(),
+                tiny_token_granularity(),
                 CudaLogitReadout::Enabled,
                 &CudaHiddenStateReadout::FinalHiddenStates,
                 tiny_cache_capacity(),

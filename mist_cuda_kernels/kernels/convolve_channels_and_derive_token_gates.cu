@@ -144,9 +144,9 @@ __device__ void derive_token_gate(
     const std::uint64_t head = token_head % value_head_count.value;
 
     token_gates[token_head] = mist::DeltaRuleTokenGate {
-        __double2float_rn(exp(__dmul_rn(
+        __double2float_rn(__dmul_rn(
             -decay_rates.elements[head],
-            softplus(__dadd_rn(widened_token_input(inputs.decay_inputs, token, head), dt_biases.elements[head]))))),
+            softplus(__dadd_rn(widened_token_input(inputs.decay_inputs, token, head), dt_biases.elements[head])))),
         __double2float_rn(__ddiv_rn(1.0, __dadd_rn(1.0, exp(-widened_token_input(inputs.beta_inputs, token, head))))),
     };
 }

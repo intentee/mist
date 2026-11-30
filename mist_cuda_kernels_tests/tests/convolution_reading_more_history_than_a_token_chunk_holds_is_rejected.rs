@@ -14,6 +14,7 @@ fn convolution_reading_more_history_than_a_token_chunk_holds_is_rejected() {
         inputs: vec![0.0; 2],
         channel_kernels: vec![0.0; 66],
         sequences: vec![DeltaRuleCaseSequence {
+            first_position: 0,
             token_start: 0,
             token_count: 2,
             sequence_slot: 0,

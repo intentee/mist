@@ -24,7 +24,9 @@ use crate::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTo
 use crate::cu_launch_config::CuLaunchConfig;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
+use crate::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 use crate::delta_rule_decay_parameters::DeltaRuleDecayParameters;
+use crate::delta_rule_head_normalization::DeltaRuleHeadNormalization;
 use crate::delta_rule_states::DeltaRuleStates;
 use crate::delta_rule_token_gate_inputs::DeltaRuleTokenGateInputs;
 use crate::delta_rule_token_inputs::DeltaRuleTokenInputs;
@@ -42,12 +44,12 @@ use crate::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
 use crate::kernel_dynamic_shared_memory::KernelDynamicSharedMemory;
 use crate::kernel_launch::KernelLaunch;
 use crate::kv_cells::KvCells;
-use crate::l2_normalize_heads::L2NormalizeHeads;
 use crate::launch_shape::LaunchShape;
 use crate::layer_norm_rows::LayerNormRows;
 use crate::linear_rows::LinearRows;
 use crate::loaded_kernel::LoadedKernel;
 use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
+use crate::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 use crate::normalized_rows_quantization::NormalizedRowsQuantization;
 use crate::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
 use crate::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
@@ -261,9 +263,9 @@ impl CudaKernels {
     /// Returns the [`CudaKernelsError`] of a head shape the launch cannot take, of value heads that do not divide among the query-key heads, of a buffer too small for its tokens, heads, sequences or states, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a sequence's tokens or recurrent state fragments past their buffers.
     pub fn gated_delta_rule_heads(
         &self,
-        gated_delta_rule_heads: GatedDeltaRuleHeads,
+        gated_delta_rule_heads: &GatedDeltaRuleHeads,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(&KernelLaunch::GatedDeltaRuleHeads(gated_delta_rule_heads))
+        self.validated_launch(&KernelLaunch::GatedDeltaRuleHeads(*gated_delta_rule_heads))
     }
 
     /// # Errors
@@ -332,16 +334,6 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
-    pub fn l2_normalize_heads(
-        &self,
-        l2_normalize_heads: L2NormalizeHeads,
-    ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(&KernelLaunch::L2NormalizeHeads(l2_normalize_heads))
-    }
-
-    /// # Errors
-    ///
     /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, F32 weight, F32 bias or F32 output, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn layer_norm_rows(&self, layer_norm_rows: LayerNormRows) -> Result<(), CudaKernelsError> {
         self.validated_launch(&KernelLaunch::LayerNormRows(layer_norm_rows))
@@ -371,6 +363,20 @@ impl CudaKernels {
         self.validated_launch(&KernelLaunch::LowRankUpdatedLinearRows(
             low_rank_updated_linear_rows,
         ))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of a head shape the launch cannot take, of value heads that do not divide among the query-key heads, of a buffer too small for its tokens, heads, sequences, chunk coefficients or states, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a sequence's tokens past their buffers or a sequence of more chunks than the launch holds.
+    pub fn normalize_delta_rule_heads_and_derive_chunk_coefficients(
+        &self,
+        normalize_delta_rule_heads_and_derive_chunk_coefficients: &NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(
+            &KernelLaunch::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(
+                *normalize_delta_rule_heads_and_derive_chunk_coefficients,
+            ),
+        )
     }
 
     /// # Errors
@@ -960,7 +966,7 @@ impl CudaKernels {
 
     pub(crate) fn launch_gated_delta_rule_heads(
         &self,
-        GatedDeltaRuleHeads {
+        &GatedDeltaRuleHeads {
             token_inputs:
                 DeltaRuleTokenInputs {
                     queries,
@@ -972,7 +978,15 @@ impl CudaKernels {
                             first_column: first_value_column,
                         },
                     token_gates,
+                    token_positions,
                     token_count,
+                },
+            chunk_coefficients:
+                DeltaRuleChunkCoefficients {
+                    key_coefficients,
+                    query_coefficients,
+                    decays_to_chunk_end,
+                    decays_since_chunk_start,
                 },
             sequences:
                 SlottedSequences {
@@ -990,25 +1004,36 @@ impl CudaKernels {
                             fragments_per_sequence_slot,
                             first_fragment,
                         },
+                    first_open_chunk_rows_fragment,
+                    first_open_chunk_keys_fragment,
                     query_key_head_count,
                     key_dimension,
                     value_dimension,
                     ..
                 },
             outputs,
-        }: GatedDeltaRuleHeads,
+        }: &GatedDeltaRuleHeads,
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
-        let mut pointers = [
+        let mut input_pointers = [
             queries.device_pointer,
             keys.device_pointer,
             values.device_pointer,
+        ];
+        let mut value_columns = [value_row_column_count.get(), first_value_column];
+        let mut coefficient_pointers = [
             token_gates.device_pointer,
+            key_coefficients.device_pointer,
+            query_coefficients.device_pointer,
+            decays_to_chunk_end.device_pointer,
+            decays_since_chunk_start.device_pointer,
+        ];
+        let mut sequence_pointers = [
+            token_positions.device_pointer,
             token_starts.device_pointer,
             token_counts.device_pointer,
             sequence_slots.device_pointer,
         ];
-        let mut value_columns = [value_row_column_count.get(), first_value_column];
         let mut counts = [
             token_count.get(),
             sequence_slot_count.get(),
@@ -1016,19 +1041,29 @@ impl CudaKernels {
             key_dimension.get(),
             value_dimension.get(),
         ];
-        let mut fragment_addresses_pointer = addresses.device_pointer;
-        let mut fragment_counts = [fragments_per_sequence_slot.get(), first_fragment];
+        let mut fragment_addresses = [addresses.device_pointer, addresses.device_pointer];
+        let mut fragment_counts = [
+            fragments_per_sequence_slot.get(),
+            first_fragment,
+            first_open_chunk_rows_fragment,
+            first_open_chunk_keys_fragment,
+        ];
         let mut outputs_pointer = outputs.device_pointer;
+        let [queries_pointer, keys_pointer, values_pointer] = &mut input_pointers;
+        let [value_row_column_count_argument, first_value_column_argument] = &mut value_columns;
         let [
-            queries_pointer,
-            keys_pointer,
-            values_pointer,
             token_gates_pointer,
+            key_coefficients_pointer,
+            query_coefficients_pointer,
+            decays_to_chunk_end_pointer,
+            decays_since_chunk_start_pointer,
+        ] = &mut coefficient_pointers;
+        let [
+            token_positions_pointer,
             token_starts_pointer,
             token_counts_pointer,
             sequence_slots_pointer,
-        ] = &mut pointers;
-        let [value_row_column_count_argument, first_value_column_argument] = &mut value_columns;
+        ] = &mut sequence_pointers;
         let [
             token_count_argument,
             sequence_slot_count_argument,
@@ -1036,9 +1071,12 @@ impl CudaKernels {
             key_dimension_argument,
             value_dimension_argument,
         ] = &mut counts;
+        let [value_head_fragments_pointer, chunk_key_fragments_pointer] = &mut fragment_addresses;
         let [
             fragments_per_sequence_slot_argument,
-            first_fragment_argument,
+            first_value_head_fragment_argument,
+            first_open_chunk_rows_fragment_argument,
+            first_open_chunk_keys_fragment_argument,
         ] = &mut fragment_counts;
 
         self.launch(
@@ -1050,6 +1088,11 @@ impl CudaKernels {
                 ptr::from_mut(value_row_column_count_argument).cast(),
                 ptr::from_mut(first_value_column_argument).cast(),
                 ptr::from_mut(token_gates_pointer).cast(),
+                ptr::from_mut(key_coefficients_pointer).cast(),
+                ptr::from_mut(query_coefficients_pointer).cast(),
+                ptr::from_mut(decays_to_chunk_end_pointer).cast(),
+                ptr::from_mut(decays_since_chunk_start_pointer).cast(),
+                ptr::from_mut(token_positions_pointer).cast(),
                 ptr::from_mut(token_starts_pointer).cast(),
                 ptr::from_mut(token_counts_pointer).cast(),
                 ptr::from_mut(sequence_slots_pointer).cast(),
@@ -1058,9 +1101,12 @@ impl CudaKernels {
                 ptr::from_mut(query_key_head_count_argument).cast(),
                 ptr::from_mut(key_dimension_argument).cast(),
                 ptr::from_mut(value_dimension_argument).cast(),
-                (&raw mut fragment_addresses_pointer).cast(),
+                ptr::from_mut(value_head_fragments_pointer).cast(),
+                ptr::from_mut(chunk_key_fragments_pointer).cast(),
                 ptr::from_mut(fragments_per_sequence_slot_argument).cast(),
-                ptr::from_mut(first_fragment_argument).cast(),
+                ptr::from_mut(first_value_head_fragment_argument).cast(),
+                ptr::from_mut(first_open_chunk_rows_fragment_argument).cast(),
+                ptr::from_mut(first_open_chunk_keys_fragment_argument).cast(),
                 (&raw mut outputs_pointer).cast(),
             ],
         )
@@ -1229,7 +1275,7 @@ impl CudaKernels {
                 self.launch_fp8_e4m3_linear_rows(arguments, planned)
             }
             KernelLaunch::GatedDeltaRuleHeads(arguments) => {
-                self.launch_gated_delta_rule_heads(arguments, planned)
+                self.launch_gated_delta_rule_heads(&arguments, planned)
             }
             KernelLaunch::GatedRmsNormRows(arguments) => {
                 self.launch_gated_rms_norm_rows(arguments, planned)
@@ -1243,9 +1289,6 @@ impl CudaKernels {
             KernelLaunch::GroupExpertAssignments(arguments) => {
                 self.launch_group_expert_assignments(arguments, planned)
             }
-            KernelLaunch::L2NormalizeHeads(arguments) => {
-                self.launch_l2_normalize_heads(arguments, planned)
-            }
             KernelLaunch::LayerNormRows(arguments) => {
                 self.launch_layer_norm_rows(arguments, planned)
             }
@@ -1255,6 +1298,10 @@ impl CudaKernels {
             KernelLaunch::LowRankUpdatedLinearRows(arguments) => {
                 self.launch_low_rank_updated_linear_rows(arguments, planned)
             }
+            KernelLaunch::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(arguments) => self
+                .launch_normalize_delta_rule_heads_and_derive_chunk_coefficients(
+                    &arguments, planned,
+                ),
             KernelLaunch::Nvfp4ExpertLinearRows(arguments) => {
                 self.launch_nvfp4_expert_linear_rows(arguments, planned)
             }
@@ -1282,45 +1329,6 @@ impl CudaKernels {
             KernelLaunch::SwigluRows(arguments) => self.launch_swiglu_rows(arguments, planned),
             KernelLaunch::WriteKvCells(arguments) => self.launch_write_kv_cells(arguments, planned),
         }
-    }
-
-    pub(crate) fn launch_l2_normalize_heads(
-        &self,
-        L2NormalizeHeads {
-            input_columns:
-                TokenRowColumns {
-                    rows: input_rows,
-                    row_column_count,
-                    first_column,
-                },
-            head_column_count,
-            epsilon,
-            scale,
-            output_heads,
-            ..
-        }: L2NormalizeHeads,
-        planned: PlannedKernelLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        let mut input_rows_pointer = input_rows.device_pointer;
-        let mut input_token_row_column_count_argument = row_column_count.get();
-        let mut first_input_column_argument = first_column;
-        let mut epsilon_argument = epsilon;
-        let mut scale_argument = scale;
-        let mut head_column_count_argument = head_column_count.get();
-        let mut output_heads_pointer = output_heads.device_pointer;
-
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut input_rows_pointer).cast(),
-                (&raw mut input_token_row_column_count_argument).cast(),
-                (&raw mut first_input_column_argument).cast(),
-                (&raw mut epsilon_argument).cast(),
-                (&raw mut scale_argument).cast(),
-                (&raw mut head_column_count_argument).cast(),
-                (&raw mut output_heads_pointer).cast(),
-            ],
-        )
     }
 
     pub(crate) fn launch_layer_norm_rows(
@@ -1374,6 +1382,162 @@ impl CudaKernels {
                 (&raw mut rank_argument).cast(),
                 (&raw mut row_count_argument).cast(),
                 (&raw mut output_rows_pointer).cast(),
+            ],
+        )
+    }
+
+    pub(crate) fn launch_normalize_delta_rule_heads_and_derive_chunk_coefficients(
+        &self,
+        arguments @ &NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
+            query_columns:
+                TokenRowColumns {
+                    rows: input_rows,
+                    row_column_count,
+                    first_column: first_query_column,
+                },
+            first_key_column,
+            token_gates,
+            token_positions,
+            token_count,
+            sequences:
+                SlottedSequences {
+                    token_starts,
+                    token_counts,
+                    sequence_slots,
+                    ..
+                },
+            states:
+                DeltaRuleStates {
+                    fragments:
+                        RecurrentStateFragments {
+                            addresses,
+                            sequence_slot_count,
+                            fragments_per_sequence_slot,
+                            ..
+                        },
+                    first_open_chunk_rows_fragment,
+                    first_open_chunk_keys_fragment,
+                    value_head_count,
+                    key_dimension,
+                    value_dimension,
+                    ..
+                },
+            normalization:
+                DeltaRuleHeadNormalization {
+                    epsilon,
+                    query_scale,
+                },
+            normalized_queries,
+            normalized_keys,
+            chunk_coefficients:
+                DeltaRuleChunkCoefficients {
+                    key_coefficients,
+                    query_coefficients,
+                    decays_to_chunk_end,
+                    decays_since_chunk_start,
+                },
+        }: &NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let mut input_rows_pointer = input_rows.device_pointer;
+        let mut columns = [row_column_count.get(), first_query_column, first_key_column];
+        let mut normalization_arguments = [epsilon, query_scale];
+        let mut token_pointers = [
+            token_gates.device_pointer,
+            token_positions.device_pointer,
+            token_starts.device_pointer,
+            token_counts.device_pointer,
+            sequence_slots.device_pointer,
+        ];
+        let mut counts = [
+            token_count.get(),
+            sequence_slot_count.get(),
+            arguments.chunks_per_sequence(),
+            value_head_count.get(),
+            key_dimension.get(),
+            value_dimension.get(),
+        ];
+        let mut fragment_addresses = [addresses.device_pointer, addresses.device_pointer];
+        let mut fragment_counts = [
+            fragments_per_sequence_slot.get(),
+            first_open_chunk_rows_fragment,
+            first_open_chunk_keys_fragment,
+        ];
+        let mut output_pointers = [
+            normalized_queries.device_pointer,
+            normalized_keys.device_pointer,
+            key_coefficients.device_pointer,
+            query_coefficients.device_pointer,
+            decays_to_chunk_end.device_pointer,
+            decays_since_chunk_start.device_pointer,
+        ];
+        let [
+            row_column_count_argument,
+            first_query_column_argument,
+            first_key_column_argument,
+        ] = &mut columns;
+        let [epsilon_argument, query_scale_argument] = &mut normalization_arguments;
+        let [
+            token_gates_pointer,
+            token_positions_pointer,
+            token_starts_pointer,
+            token_counts_pointer,
+            sequence_slots_pointer,
+        ] = &mut token_pointers;
+        let [
+            token_count_argument,
+            sequence_slot_count_argument,
+            chunks_per_sequence_argument,
+            value_head_count_argument,
+            key_dimension_argument,
+            value_dimension_argument,
+        ] = &mut counts;
+        let [open_chunk_fragments_pointer, chunk_key_fragments_pointer] = &mut fragment_addresses;
+        let [
+            fragments_per_sequence_slot_argument,
+            first_open_chunk_rows_fragment_argument,
+            first_open_chunk_keys_fragment_argument,
+        ] = &mut fragment_counts;
+        let [
+            normalized_queries_pointer,
+            normalized_keys_pointer,
+            key_coefficients_pointer,
+            query_coefficients_pointer,
+            decays_to_chunk_end_pointer,
+            decays_since_chunk_start_pointer,
+        ] = &mut output_pointers;
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut input_rows_pointer).cast(),
+                ptr::from_mut(row_column_count_argument).cast(),
+                ptr::from_mut(first_query_column_argument).cast(),
+                ptr::from_mut(first_key_column_argument).cast(),
+                ptr::from_mut(epsilon_argument).cast(),
+                ptr::from_mut(query_scale_argument).cast(),
+                ptr::from_mut(token_gates_pointer).cast(),
+                ptr::from_mut(token_positions_pointer).cast(),
+                ptr::from_mut(token_starts_pointer).cast(),
+                ptr::from_mut(token_counts_pointer).cast(),
+                ptr::from_mut(sequence_slots_pointer).cast(),
+                ptr::from_mut(token_count_argument).cast(),
+                ptr::from_mut(sequence_slot_count_argument).cast(),
+                ptr::from_mut(chunks_per_sequence_argument).cast(),
+                ptr::from_mut(value_head_count_argument).cast(),
+                ptr::from_mut(key_dimension_argument).cast(),
+                ptr::from_mut(value_dimension_argument).cast(),
+                ptr::from_mut(open_chunk_fragments_pointer).cast(),
+                ptr::from_mut(chunk_key_fragments_pointer).cast(),
+                ptr::from_mut(fragments_per_sequence_slot_argument).cast(),
+                ptr::from_mut(first_open_chunk_rows_fragment_argument).cast(),
+                ptr::from_mut(first_open_chunk_keys_fragment_argument).cast(),
+                ptr::from_mut(normalized_queries_pointer).cast(),
+                ptr::from_mut(normalized_keys_pointer).cast(),
+                ptr::from_mut(key_coefficients_pointer).cast(),
+                ptr::from_mut(query_coefficients_pointer).cast(),
+                ptr::from_mut(decays_to_chunk_end_pointer).cast(),
+                ptr::from_mut(decays_since_chunk_start_pointer).cast(),
             ],
         )
     }

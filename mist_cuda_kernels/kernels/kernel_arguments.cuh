@@ -25,6 +25,11 @@ struct AttentionScale {
 };
 
 template <typename Element>
+struct DecaysToChunkEnd {
+    Element* elements;
+};
+
+template <typename Element>
 struct BetaInputs {
     Element* elements;
 };
@@ -51,6 +56,15 @@ struct ColumnCount {
 };
 
 struct ConvolutionKernelSize {
+    std::uint32_t value;
+};
+
+template <typename Element>
+struct DecaysSinceChunkStart {
+    Element* elements;
+};
+
+struct DeltaRuleChunksPerSequence {
     std::uint32_t value;
 };
 
@@ -134,6 +148,18 @@ struct FirstInputColumn {
     std::uint32_t value;
 };
 
+struct FirstOpenChunkKeysFragment {
+    std::uint32_t value;
+};
+
+struct FirstKeyColumn {
+    std::uint32_t value;
+};
+
+struct FirstOpenChunkRowsFragment {
+    std::uint32_t value;
+};
+
 struct FirstRecurrentStateFragment {
     std::uint32_t value;
 };
@@ -178,6 +204,11 @@ struct KeyCells {
 
 struct KeySplitThreadBlocksPerToken {
     std::uint32_t value;
+};
+
+template <typename Element>
+struct KeyCoefficients {
+    Element* elements;
 };
 
 template <typename Element>
@@ -316,6 +347,11 @@ struct PageTableOffset {
 
 template <typename Element>
 struct Queries {
+    Element* elements;
+};
+
+template <typename Element>
+struct QueryCoefficients {
     Element* elements;
 };
 

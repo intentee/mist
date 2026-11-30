@@ -39,7 +39,11 @@ pub mod cuda_kernels;
 #[cfg(feature = "cuda")]
 pub mod cuda_kernels_error;
 #[cfg(feature = "cuda")]
+pub mod delta_rule_chunk_coefficients;
+#[cfg(feature = "cuda")]
 pub mod delta_rule_decay_parameters;
+#[cfg(feature = "cuda")]
+pub mod delta_rule_head_normalization;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_states;
 #[cfg(feature = "cuda")]
@@ -91,8 +95,6 @@ pub mod kv_cache_element;
 #[cfg(feature = "cuda")]
 pub mod kv_cells;
 #[cfg(feature = "cuda")]
-pub mod l2_normalize_heads;
-#[cfg(feature = "cuda")]
 mod launch_shape;
 #[cfg(feature = "cuda")]
 mod layer_norm_kernel;
@@ -112,6 +114,8 @@ mod mixture_of_experts_limits;
 pub mod mma_row_grid_tile;
 #[cfg(feature = "cuda")]
 mod mma_tall_tiles_call_rows;
+#[cfg(feature = "cuda")]
+pub mod normalize_delta_rule_heads_and_derive_chunk_coefficients;
 #[cfg(feature = "cuda")]
 pub mod normalized_rows_quantization;
 #[cfg(feature = "cuda")]

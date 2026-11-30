@@ -1,12 +1,54 @@
 use std::num::NonZeroU32;
 
+use crate::cuda_kernels_error::CudaKernelsError;
+use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::recurrent_state_fragments::RecurrentStateFragments;
 
 #[derive(Clone, Copy, Debug)]
 pub struct DeltaRuleStates {
     pub fragments: RecurrentStateFragments,
+    pub first_open_chunk_rows_fragment: u32,
+    pub first_open_chunk_keys_fragment: u32,
     pub value_head_count: NonZeroU32,
     pub query_key_head_count: NonZeroU32,
     pub key_dimension: NonZeroU32,
     pub value_dimension: NonZeroU32,
+}
+
+impl DeltaRuleStates {
+    pub(crate) fn validate_chunk_fragments(
+        &self,
+        [open_chunk_argument, chunk_key_argument]: [KernelBufferArgument; 2],
+    ) -> Result<(), CudaKernelsError> {
+        let &Self {
+            fragments,
+            first_open_chunk_rows_fragment,
+            first_open_chunk_keys_fragment,
+            value_head_count,
+            query_key_head_count,
+            ..
+        } = self;
+
+        RecurrentStateFragments {
+            first_fragment: first_open_chunk_rows_fragment,
+            ..fragments
+        }
+        .validate(value_head_count.get(), open_chunk_argument)
+        .and_then(|()| {
+            RecurrentStateFragments {
+                first_fragment: first_open_chunk_keys_fragment,
+                ..fragments
+            }
+            .validate(query_key_head_count.get(), chunk_key_argument)
+        })
+    }
+
+    pub(crate) fn validate_fragments(
+        &self,
+        [value_head_argument, open_chunk_argument, chunk_key_argument]: [KernelBufferArgument; 3],
+    ) -> Result<(), CudaKernelsError> {
+        self.fragments
+            .validate(self.value_head_count.get(), value_head_argument)
+            .and_then(|()| self.validate_chunk_fragments([open_chunk_argument, chunk_key_argument]))
+    }
 }

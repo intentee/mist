@@ -23,10 +23,10 @@ use crate::gated_rms_norm_rows::GatedRmsNormRows;
 use crate::gather_embedding_rows::GatherEmbeddingRows;
 use crate::group_expert_assignments::GroupExpertAssignments;
 use crate::kv_cells::KvCells;
-use crate::l2_normalize_heads::L2NormalizeHeads;
 use crate::layer_norm_rows::LayerNormRows;
 use crate::linear_rows::LinearRows;
 use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
+use crate::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 use crate::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use crate::nvfp4_linear_rows::Nvfp4LinearRows;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
@@ -37,7 +37,6 @@ use crate::rms_norm_rows::RmsNormRows;
 use crate::rotate_heads::RotateHeads;
 use crate::route_tokens::RouteTokens;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
-use crate::slotted_sequences::SlottedSequences;
 use crate::split_output_linear_rows::SplitOutputLinearRows;
 use crate::swiglu_rows::SwigluRows;
 use crate::write_kv_cells::WriteKvCells;
@@ -58,11 +57,13 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
     GatherEmbeddingRows(GatherEmbeddingRows<TCount>),
     GatherF32EmbeddingRows(GatherEmbeddingRows<TCount>),
     GroupExpertAssignments(GroupExpertAssignments<TCount>),
-    L2NormalizeHeads(L2NormalizeHeads<TCount>),
     LayerNormRows(LayerNormRows<TCount>),
     LinearRows(LinearRows<TCount>),
     LogitRows(LinearRows<TCount>),
     LowRankUpdatedLinearRows(LowRankUpdatedLinearRows<TCount>),
+    NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(
+        NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients<TCount>,
+    ),
     Nvfp4ExpertLinearRows(Nvfp4ExpertLinearRows<TCount>),
     Nvfp4LinearRows(Nvfp4LinearRows<TCount>),
     QuantizeFp8E4m3TokenRows(QuantizeFp8E4m3TokenRows<TCount>),
@@ -121,9 +122,6 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             Self::GroupExpertAssignments(arguments) => {
                 KernelLaunch::GroupExpertAssignments(arguments.resolve(counts))
             }
-            Self::L2NormalizeHeads(arguments) => {
-                KernelLaunch::L2NormalizeHeads(arguments.resolve(counts))
-            }
             Self::LayerNormRows(arguments) => {
                 KernelLaunch::LayerNormRows(arguments.resolve(counts))
             }
@@ -131,6 +129,11 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             Self::LogitRows(arguments) => KernelLaunch::LogitRows(arguments.resolve(counts)),
             Self::LowRankUpdatedLinearRows(arguments) => {
                 KernelLaunch::LowRankUpdatedLinearRows(arguments.resolve(counts))
+            }
+            Self::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(arguments) => {
+                KernelLaunch::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(
+                    arguments.resolve(counts),
+                )
             }
             Self::Nvfp4ExpertLinearRows(arguments) => {
                 KernelLaunch::Nvfp4ExpertLinearRows(arguments.resolve(counts))
@@ -220,11 +223,9 @@ impl KernelLaunch {
             | Self::RmsNormRows(RmsNormRows { column_count, .. }) => {
                 FixedLaunchShape::whole_warp_row(*column_count)
             }
-            Self::L2NormalizeHeads(L2NormalizeHeads {
-                head_count,
-                head_column_count,
-                ..
-            }) => FixedLaunchShape::whole_warp_heads(*head_column_count, *head_count),
+            Self::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(arguments) => {
+                FixedLaunchShape::delta_rule_chunk_warps(arguments.states.query_key_head_count)
+            }
             Self::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
                 states:
                     DeltaRuleStates {
@@ -298,10 +299,8 @@ impl KernelLaunch {
                 projection.planned_launch(F32_WEIGHT_LOGIT_ROWS_KERNEL, fixed_shape)
             }
             Self::Fp8E4m3LinearRows(arguments) => arguments.planned_launch(fixed_shape),
-            Self::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
-                sequences: SlottedSequences { sequence_count, .. },
-                ..
-            }) => fixed_shape.planned_launch(CudaKernel::GatedDeltaRuleHeads, sequence_count.get()),
+            Self::GatedDeltaRuleHeads(arguments) => fixed_shape
+                .planned_launch(arguments.kernel(), arguments.sequences.sequence_count.get()),
             Self::GatedRmsNormRows(GatedRmsNormRows { row_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::GatedRmsNormRows, row_count.get())
             }
@@ -311,9 +310,11 @@ impl KernelLaunch {
             Self::GatherF32EmbeddingRows(GatherEmbeddingRows { token_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::GatherF32EmbeddingRows, token_count.get())
             }
-            Self::L2NormalizeHeads(L2NormalizeHeads { token_count, .. }) => {
-                fixed_shape.planned_launch(CudaKernel::L2NormalizeHeads, token_count.get())
-            }
+            Self::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(arguments) => fixed_shape
+                .planned_launch(
+                    CudaKernel::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
+                    arguments.saturating_block_count_x(),
+                ),
             Self::LayerNormRows(LayerNormRows { row_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::LayerNormRows, row_count.get())
             }
@@ -382,10 +383,12 @@ impl KernelLaunch {
             Self::GatherF32EmbeddingRows(arguments) => {
                 arguments.validate_gather_f32_embedding_rows()
             }
-            Self::L2NormalizeHeads(arguments) => arguments.validate(),
             Self::LayerNormRows(arguments) => arguments.validate_layer_norm_rows(),
             Self::LinearRows(arguments) => arguments.validate_linear_rows(fixed_shape),
             Self::LowRankUpdatedLinearRows(arguments) => arguments.validate(fixed_shape),
+            Self::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(arguments) => {
+                arguments.validate()
+            }
             Self::Nvfp4LinearRows(arguments) => arguments.validate(fixed_shape),
             Self::QuantizeFp8E4m3TokenRows(arguments) => arguments.validate(),
             Self::QuantizeNvfp4GroupedRows(arguments) => arguments.validate(),

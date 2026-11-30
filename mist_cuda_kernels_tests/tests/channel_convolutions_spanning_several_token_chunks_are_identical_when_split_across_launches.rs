@@ -25,6 +25,7 @@ fn channel_convolutions_spanning_several_token_chunks_are_identical_when_split_a
             .to_vec(),
         channel_kernels: channel_kernels.clone(),
         sequences: vec![DeltaRuleCaseSequence {
+            first_position: 0,
             token_start: 0,
             token_count,
             sequence_slot: 0,

@@ -1,0 +1,76 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+
+use crate::buffer_requirement::BufferRequirement;
+use crate::constants::DELTA_RULE_CHUNK_TOKENS;
+use crate::kernel_buffer_argument::KernelBufferArgument;
+
+#[derive(Clone, Copy, Debug)]
+pub struct DeltaRuleChunkCoefficients {
+    pub key_coefficients: CudaDeviceRegion,
+    pub query_coefficients: CudaDeviceRegion,
+    pub decays_to_chunk_end: CudaDeviceRegion,
+    pub decays_since_chunk_start: CudaDeviceRegion,
+}
+
+impl DeltaRuleChunkCoefficients {
+    #[must_use]
+    pub const fn tokens_per_chunk() -> NonZeroU32 {
+        DELTA_RULE_CHUNK_TOKENS
+    }
+
+    pub(crate) fn buffer_requirements(
+        &self,
+        token_count: NonZeroU32,
+        value_head_count: NonZeroU32,
+        [
+            key_scores_argument,
+            query_scores_argument,
+            decays_to_chunk_end_argument,
+            decays_since_chunk_start_argument,
+        ]: [KernelBufferArgument; 4],
+    ) -> [BufferRequirement; 4] {
+        let &Self {
+            key_coefficients,
+            query_coefficients,
+            decays_to_chunk_end,
+            decays_since_chunk_start,
+        } = self;
+        let row_score_byte_count = checked_region_byte_count(
+            &[
+                token_count.get(),
+                value_head_count.get(),
+                DELTA_RULE_CHUNK_TOKENS.get(),
+            ],
+            size_of::<f32>(),
+        );
+
+        [
+            BufferRequirement {
+                argument: key_scores_argument,
+                allocation: key_coefficients,
+                required_byte_count: row_score_byte_count,
+            },
+            BufferRequirement {
+                argument: query_scores_argument,
+                allocation: query_coefficients,
+                required_byte_count: row_score_byte_count,
+            },
+            BufferRequirement {
+                argument: decays_to_chunk_end_argument,
+                allocation: decays_to_chunk_end,
+                required_byte_count: row_score_byte_count,
+            },
+            BufferRequirement {
+                argument: decays_since_chunk_start_argument,
+                allocation: decays_since_chunk_start,
+                required_byte_count: checked_region_byte_count(
+                    &[token_count.get(), value_head_count.get()],
+                    size_of::<f32>(),
+                ),
+            },
+        ]
+    }
+}

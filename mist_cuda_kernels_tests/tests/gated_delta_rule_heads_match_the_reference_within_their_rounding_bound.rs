@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels::delta_rule_head_normalization::DeltaRuleHeadNormalization;
 use mist_cuda_kernels_tests::delta_rule_case_sequence::DeltaRuleCaseSequence;
 use mist_cuda_kernels_tests::gated_delta_rule_case::GatedDeltaRuleCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
@@ -18,60 +19,54 @@ fn gated_delta_rule_heads_match_the_reference_within_their_rounding_bound() {
             })
             .collect()
     };
-    let normalized_heads = |count: u32, multiplier: u32| -> Vec<f32> {
-        spread(count, multiplier, 1.0)
-            .as_chunks::<128>()
-            .0
-            .iter()
-            .flat_map(|head| {
-                let norm = head.iter().map(|value| value * value).sum::<f32>().sqrt();
-
-                head.iter()
-                    .map(move |value| value / norm)
-                    .collect::<Vec<f32>>()
-            })
-            .collect()
-    };
+    let token_count: u32 = 70;
     let case = GatedDeltaRuleCase {
-        queries: normalized_heads(1024, 7919),
-        keys: normalized_heads(1024, 104_729),
-        values: spread(512, 1_299_709, 1.0),
+        queries: spread(token_count * 2 * 128, 7919, 1.0),
+        keys: spread(token_count * 2 * 128, 104_729, 1.0),
+        values: spread(token_count * 4 * 64, 1_299_709, 1.0),
         token_gates: TokenGateCase {
-            decay_inputs: spread(16, 15_485_863, 3.0),
-            beta_inputs: spread(16, 32_452_843, 3.0),
-            a_logs: vec![0.1, -0.5],
-            dt_biases: vec![0.2, -0.1],
-            value_head_count: NonZeroU32::new(2).unwrap(),
+            decay_inputs: spread(token_count * 4, 15_485_863, 3.0),
+            beta_inputs: spread(token_count * 4, 32_452_843, 3.0),
+            a_logs: vec![-4.0, 0.1, -3.0, -0.5],
+            dt_biases: vec![0.2, -0.1, 0.0, 0.3],
+            value_head_count: NonZeroU32::new(4).unwrap(),
+        },
+        normalization: DeltaRuleHeadNormalization {
+            epsilon: 1e-6,
+            query_scale: 1.0 / 128.0_f64.sqrt(),
         },
         sequences: vec![
             DeltaRuleCaseSequence {
+                first_position: 0,
                 token_start: 0,
-                token_count: 3,
+                token_count: 40,
                 sequence_slot: 1,
             },
             DeltaRuleCaseSequence {
-                token_start: 3,
-                token_count: 5,
+                first_position: 5,
+                token_start: 40,
+                token_count: 30,
                 sequence_slot: 0,
             },
         ],
-        token_count: NonZeroU32::new(8).unwrap(),
+        token_count: NonZeroU32::new(token_count).unwrap(),
         sequence_slot_count: NonZeroU32::new(2).unwrap(),
-        query_key_head_count: NonZeroU32::MIN,
+        query_key_head_count: NonZeroU32::new(2).unwrap(),
         key_dimension: NonZeroU32::new(128).unwrap(),
-        value_dimension: NonZeroU32::new(32).unwrap(),
+        value_dimension: NonZeroU32::new(64).unwrap(),
     };
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
-    let device = kernels.device();
-    let case_device_memory = KernelCaseDeviceMemory { device };
+    let case_device_memory = KernelCaseDeviceMemory {
+        device: kernels.device(),
+    };
     let states = case.zeroed_states(case_device_memory).unwrap();
-    let kernel_outputs = case
-        .kernel_outputs(case_device_memory, &kernels, &states)
+    let run = case
+        .run_kernels(case_device_memory, &kernels, &states)
         .unwrap();
-    let reference = case.reference().unwrap();
+    let reference = case.recurrence_reference(&run).unwrap();
 
     assert_eq!(
-        kernel_outputs
+        run.outputs
             .iter()
             .zip(reference.outputs.iter().zip(&reference.tolerances))
             .enumerate()

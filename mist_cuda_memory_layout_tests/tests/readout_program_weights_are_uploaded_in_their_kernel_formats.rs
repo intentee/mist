@@ -12,7 +12,7 @@ use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_memory_layout_tests::tiny_qwen3_5_decoder_layout::tiny_qwen3_5_decoder_layout;
 use mist_cuda_memory_layout_tests::tiny_readout_program::tiny_readout_program;
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
-use mist_cuda_memory_layout_tests::tiny_tokens_per_kv_page::tiny_tokens_per_kv_page;
+use mist_cuda_memory_layout_tests::tiny_token_granularity::tiny_token_granularity;
 
 fn rows(
     tensor_name: &str,
@@ -38,7 +38,7 @@ fn readout_program_weights_are_uploaded_in_their_kernel_formats() {
     let layout = CudaMemoryLayout::new(
         &decoder_layout,
         tiny_step_capacity(),
-        tiny_tokens_per_kv_page(),
+        tiny_token_granularity(),
         CudaLogitReadout::Disabled,
         &CudaHiddenStateReadout::Program(tiny_readout_program(hidden_width).unwrap()),
         tiny_cache_capacity(),

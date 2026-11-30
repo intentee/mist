@@ -24,11 +24,13 @@ fn channel_convolutions_spanning_several_token_chunks_match_the_reference_within
         channel_kernels: spread(384, 104_729),
         sequences: vec![
             DeltaRuleCaseSequence {
+                first_position: 0,
                 token_start: 0,
                 token_count: 150,
                 sequence_slot: 1,
             },
             DeltaRuleCaseSequence {
+                first_position: 0,
                 token_start: 150,
                 token_count: 70,
                 sequence_slot: 0,

@@ -6,7 +6,7 @@ use mist_cuda_memory_layout::cuda_recurrent_state_fragment_placement::CudaRecurr
 use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_memory_layout_tests::tiny_qwen3_5_decoder_layout::tiny_qwen3_5_decoder_layout;
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
-use mist_cuda_memory_layout_tests::tiny_tokens_per_kv_page::tiny_tokens_per_kv_page;
+use mist_cuda_memory_layout_tests::tiny_token_granularity::tiny_token_granularity;
 
 #[test]
 fn recurrent_state_fragments_of_every_delta_net_layer_pack_into_whole_kv_pages() {
@@ -22,7 +22,7 @@ fn recurrent_state_fragments_of_every_delta_net_layer_pack_into_whole_kv_pages()
         CudaMemoryLayout::new(
             &tiny_qwen3_5_decoder_layout().unwrap(),
             tiny_step_capacity(),
-            tiny_tokens_per_kv_page(),
+            tiny_token_granularity(),
             CudaLogitReadout::Enabled,
             &CudaHiddenStateReadout::FinalHiddenStates,
             tiny_cache_capacity(),
@@ -31,20 +31,10 @@ fn recurrent_state_fragments_of_every_delta_net_layer_pack_into_whole_kv_pages()
         .unwrap()
         .recurrent_state_fragment_map,
         CudaRecurrentStateFragmentMap {
-            placements: [
-                [0, 0],
-                [0, 256],
-                [0, 512],
-                [0, 768],
-                [1, 0],
-                [1, 256],
-                [1, 512],
-                [1, 768],
-                [2, 0],
-            ]
-            .map(placement)
-            .to_vec(),
-            kv_pages_per_recurrent_state: 3,
+            placements: (0..18_u64)
+                .map(|fragment| placement([fragment / 4, (fragment % 4) * 256]))
+                .collect(),
+            kv_pages_per_recurrent_state: 5,
         }
     );
 }

@@ -42,8 +42,9 @@ const MMA_ROW_GRID_TILE_CHUNK_BUFFERS: u32 = 2;
 const NVFP4_EXPERT_TILE_WARPS_PER_BLOCK: u32 = 8;
 const NVFP4_EXPERT_TILE_K_GROUPS_PER_REGISTER_BATCH: u32 = 4;
 const NVFP4_EXPERT_TILE_ROW_FRAGMENTS: u32 = 4;
+const DELTA_RULE_CHUNK_TOKENS: u32 = 8;
 const DELTA_RULE_COLUMN_PART_ROWS: u32 = 16;
-const DELTA_RULE_BLOCK_COLUMNS: u32 = 32;
+const DELTA_RULE_BLOCK_COLUMNS: u32 = 16;
 const DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION: u32 = 128;
 const CONVOLUTION_TOKEN_CHUNK_TOKENS: u32 = 64;
 const ATTENTION_KEY_TILE_KEYS: u32 = 64;
@@ -60,7 +61,7 @@ const MAX_THREADS_PER_BLOCK: u32 = 1_024;
 const MAX_EXPERT_COUNT: u32 = 1_024;
 const MAX_EXPERTS_PER_TOKEN: u32 = 32;
 
-const KERNEL_NAMES: [&str; 49] = [
+const KERNEL_NAMES: [&str; 50] = [
     "add_rms_norm_and_quantize_fp8_e4m3_rows",
     "add_rms_norm_and_quantize_nvfp4_rows",
     "add_rms_norm_rows",
@@ -77,12 +78,12 @@ const KERNEL_NAMES: [&str; 49] = [
     "fp8_e4m3_linear_mma_row_grid_tiles",
     "fp8_e4m3_linear_mma_tall_tiles",
     "gated_delta_rule_heads",
+    "gated_delta_rule_heads_of_one_new_token_per_sequence",
     "gated_rms_norm_rows",
     "gather_embedding_rows",
     "gather_f32_embedding_rows",
     "group_expert_assignments",
     "highest_vocabulary_logit_rows",
-    "l2_normalize_heads",
     "layer_norm_rows",
     "linear_mma_short_tiles",
     "linear_mma_row_grid_tiles",
@@ -92,6 +93,7 @@ const KERNEL_NAMES: [&str; 49] = [
     "logit_mma_tall_tiles",
     "low_rank_updated_linear_row_tiles",
     "low_rank_updated_linear_rows",
+    "normalize_delta_rule_heads_and_derive_chunk_coefficients",
     "nvfp4_expert_linear_mma_tiles",
     "nvfp4_expert_linear_mma_tiles_gathering_token_rows",
     "nvfp4_linear_mma_short_tiles",
@@ -316,6 +318,10 @@ impl KernelCubins {
                 value: i64::from(reciprocal_of_largest_e2m1_magnitude().to_bits()),
             },
             MacroDefinition {
+                name: "MIST_DELTA_RULE_CHUNK_TOKENS".to_owned(),
+                value: i64::from(DELTA_RULE_CHUNK_TOKENS),
+            },
+            MacroDefinition {
                 name: "MIST_DELTA_RULE_COLUMN_PART_ROWS".to_owned(),
                 value: i64::from(DELTA_RULE_COLUMN_PART_ROWS),
             },
@@ -487,6 +493,16 @@ impl KernelCubins {
                 format!("{DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION}"),
             )
             .map_err(KernelBuildScriptError::DeltaRuleStagedStateMaxKeyDimensionNotWritten)
+        })
+        .and_then(|()| {
+            fs::write(
+                self.out_dir.join("tokens_per_delta_rule_chunk.rs"),
+                format!(
+                    "NonZeroU32::MIN.saturating_add({})",
+                    DELTA_RULE_CHUNK_TOKENS.saturating_sub(1)
+                ),
+            )
+            .map_err(KernelBuildScriptError::DeltaRuleChunkTokensNotWritten)
         })
         .and_then(|()| {
             fs::write(

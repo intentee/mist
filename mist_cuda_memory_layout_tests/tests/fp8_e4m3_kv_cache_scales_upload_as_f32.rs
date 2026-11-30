@@ -9,7 +9,7 @@ use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
 use mist_cuda_memory_layout_tests::tensor_row_sources::tensor_row_sources;
 use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
-use mist_cuda_memory_layout_tests::tiny_tokens_per_kv_page::tiny_tokens_per_kv_page;
+use mist_cuda_memory_layout_tests::tiny_token_granularity::tiny_token_granularity;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5_tests::tiny_fp8_qwen3_5_architecture::tiny_fp8_qwen3_5_architecture;
 
@@ -20,7 +20,7 @@ fn fp8_e4m3_kv_cache_scales_upload_as_f32() {
             .checked_decoder_layout()
             .unwrap(),
         tiny_step_capacity(),
-        tiny_tokens_per_kv_page(),
+        tiny_token_granularity(),
         CudaLogitReadout::Enabled,
         &CudaHiddenStateReadout::FinalHiddenStates,
         tiny_cache_capacity(),

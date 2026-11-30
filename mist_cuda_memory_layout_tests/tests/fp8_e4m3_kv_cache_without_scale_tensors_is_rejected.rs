@@ -3,7 +3,7 @@ use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
-use mist_cuda_memory_layout_tests::tiny_tokens_per_kv_page::tiny_tokens_per_kv_page;
+use mist_cuda_memory_layout_tests::tiny_token_granularity::tiny_token_granularity;
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
@@ -20,7 +20,7 @@ fn fp8_e4m3_kv_cache_without_scale_tensors_is_rejected() {
         CudaMemoryLayout::of_weights_and_workspace(
             &decoder_layout,
             tiny_step_capacity(),
-            tiny_tokens_per_kv_page(),
+            tiny_token_granularity(),
             CudaLogitReadout::Enabled,
             &CudaHiddenStateReadout::FinalHiddenStates,
             0

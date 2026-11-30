@@ -10,7 +10,9 @@ use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
 use mist_cuda_kernels::combine_expert_outputs::CombineExpertOutputs;
 use mist_cuda_kernels::convolution_states::ConvolutionStates;
 use mist_cuda_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
+use mist_cuda_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 use mist_cuda_kernels::delta_rule_decay_parameters::DeltaRuleDecayParameters;
+use mist_cuda_kernels::delta_rule_head_normalization::DeltaRuleHeadNormalization;
 use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
 use mist_cuda_kernels::delta_rule_token_gate_inputs::DeltaRuleTokenGateInputs;
 use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
@@ -31,9 +33,9 @@ use mist_cuda_kernels::kernel_launch_list::KernelLaunchList;
 use mist_cuda_kernels::kernel_launch_list_builder::KernelLaunchListBuilder;
 use mist_cuda_kernels::kv_cache_element::KvCacheElement;
 use mist_cuda_kernels::kv_cells::KvCells;
-use mist_cuda_kernels::l2_normalize_heads::L2NormalizeHeads;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_kernels::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
+use mist_cuda_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 use mist_cuda_kernels::normalized_rows_quantization::NormalizedRowsQuantization;
 use mist_cuda_kernels::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
 use mist_cuda_kernels::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
@@ -1462,6 +1464,8 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }: &CudaDeltaNetRegions,
         CudaRecurrentStateFragmentIndices {
             first_delta_rule_head,
+            first_open_chunk_rows,
+            first_open_chunk_keys,
             ..
         }: CudaRecurrentStateFragmentIndices,
     ) -> Result<(), CudaBackendError> {
@@ -1470,40 +1474,61 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             row_column_count: *queries_keys_values,
             first_column,
         };
-        let normalize = |first_column: u32, scale: f64, output_heads: &CudaDeviceRegion| {
-            self.push_launch(&KernelLaunch::L2NormalizeHeads(L2NormalizeHeads {
-                input_columns: convolved_columns(first_column),
-                token_count: ROUND_TOKENS,
-                head_count: *query_key_head_count,
-                head_column_count: *query_key_head_dimension,
-                epsilon: *l2_norm_epsilon,
-                scale,
-                output_heads: *output_heads,
-            }))
+        let chunk_coefficients = DeltaRuleChunkCoefficients {
+            key_coefficients: delta_net.chunk_key_coefficients,
+            query_coefficients: delta_net.chunk_query_coefficients,
+            decays_to_chunk_end: delta_net.decays_to_chunk_end,
+            decays_since_chunk_start: delta_net.decays_since_chunk_start,
         };
+        let token_positions = self.memory.workspace.metadata.token_positions;
 
-        normalize(0, *query_scale, &delta_net.normalized_queries)
-            .and_then(|()| normalize(queries_or_keys.get(), 1.0, &delta_net.normalized_keys))
-            .and_then(|()| self.recurrent_state_fragments(first_delta_rule_head))
-            .and_then(|fragments| {
-                self.push_launch(&KernelLaunch::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
-                    token_inputs: DeltaRuleTokenInputs {
-                        queries: delta_net.normalized_queries,
-                        keys: delta_net.normalized_keys,
-                        values: convolved_columns(queries_and_keys.get()),
-                        token_gates: delta_net.token_gates,
-                        token_count: ROUND_TOKENS,
-                    },
-                    sequences: self.slotted_sequences(),
-                    states: DeltaRuleStates {
-                        fragments,
-                        value_head_count: *value_head_count,
-                        query_key_head_count: *query_key_head_count,
-                        key_dimension: *query_key_head_dimension,
-                        value_dimension: *value_head_dimension,
-                    },
-                    outputs: delta_net.delta_outputs,
-                }))
+        self.recurrent_state_fragments(first_delta_rule_head)
+            .map(|fragments| DeltaRuleStates {
+                fragments,
+                first_open_chunk_rows_fragment: first_open_chunk_rows,
+                first_open_chunk_keys_fragment: first_open_chunk_keys,
+                value_head_count: *value_head_count,
+                query_key_head_count: *query_key_head_count,
+                key_dimension: *query_key_head_dimension,
+                value_dimension: *value_head_dimension,
+            })
+            .and_then(|states| {
+                self.push_launch(
+                    &KernelLaunch::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(
+                        NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
+                            query_columns: convolved_columns(0),
+                            first_key_column: queries_or_keys.get(),
+                            token_gates: delta_net.token_gates,
+                            token_positions,
+                            token_count: ROUND_TOKENS,
+                            sequences: self.slotted_sequences(),
+                            states,
+                            normalization: DeltaRuleHeadNormalization {
+                                epsilon: *l2_norm_epsilon,
+                                query_scale: *query_scale,
+                            },
+                            normalized_queries: delta_net.normalized_queries,
+                            normalized_keys: delta_net.normalized_keys,
+                            chunk_coefficients,
+                        },
+                    ),
+                )
+                .and_then(|()| {
+                    self.push_launch(&KernelLaunch::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
+                        token_inputs: DeltaRuleTokenInputs {
+                            queries: delta_net.normalized_queries,
+                            keys: delta_net.normalized_keys,
+                            values: convolved_columns(queries_and_keys.get()),
+                            token_gates: delta_net.token_gates,
+                            token_positions,
+                            token_count: ROUND_TOKENS,
+                        },
+                        chunk_coefficients,
+                        sequences: self.slotted_sequences(),
+                        states,
+                        outputs: delta_net.delta_outputs,
+                    }))
+                })
             })
     }
 

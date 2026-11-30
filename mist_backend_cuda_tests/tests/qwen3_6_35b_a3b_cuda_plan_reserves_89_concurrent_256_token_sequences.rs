@@ -9,7 +9,7 @@ use mist_sequence_memory_reservations::sequence_memory_reservations::SequenceMem
 use mist_sequence_memory_reservations::sequence_reservation_outcome::SequenceReservationOutcome;
 
 #[test]
-fn qwen3_6_35b_a3b_cuda_plan_reserves_96_concurrent_256_token_sequences() {
+fn qwen3_6_35b_a3b_cuda_plan_reserves_89_concurrent_256_token_sequences() {
     let PlannedCudaBackend {
         reserved_backend,
         capacity_plan,
@@ -31,6 +31,6 @@ fn qwen3_6_35b_a3b_cuda_plan_reserves_96_concurrent_256_token_sequences() {
             | SequenceReservationOutcome::NoUnreservedSequenceSlot => None,
         })
         .count(),
-        96
+        89
     );
 }

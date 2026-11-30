@@ -24,10 +24,7 @@ impl CudaRecurrentStateFragmentMap {
             .try_fold(
                 RecurrentStateFragmentPacking {
                     placements: Vec::with_capacity(fragment_byte_counts.len()),
-                    next_free_placement: CudaRecurrentStateFragmentPlacement {
-                        ordinal_among_recurrent_state_pages: 0,
-                        byte_offset_in_kv_page: 0,
-                    },
+                    first_free_byte_offsets_of_kv_pages: Vec::new(),
                 },
                 |packing, &fragment_byte_count| {
                     packing.with_fragment(
@@ -37,25 +34,20 @@ impl CudaRecurrentStateFragmentMap {
                     )
                 },
             )
-            .and_then(|RecurrentStateFragmentPacking { placements, .. }| {
-                placements
-                    .last()
-                    .map_or(
-                        Ok(0),
-                        |&CudaRecurrentStateFragmentPlacement {
-                             ordinal_among_recurrent_state_pages,
-                             ..
-                         }| {
-                            ordinal_among_recurrent_state_pages
-                                .checked_add(1)
-                                .ok_or(CudaMemoryLayoutError::RecurrentStatePageOrdinalExceedsU32)
-                        },
-                    )
-                    .map(|kv_pages_per_recurrent_state| Self {
-                        placements,
-                        kv_pages_per_recurrent_state,
-                    })
-            })
+            .and_then(
+                |RecurrentStateFragmentPacking {
+                     placements,
+                     first_free_byte_offsets_of_kv_pages,
+                 }| {
+                    u32::try_from(first_free_byte_offsets_of_kv_pages.len())
+                        .ok()
+                        .ok_or(CudaMemoryLayoutError::RecurrentStatePageOrdinalExceedsU32)
+                        .map(|kv_pages_per_recurrent_state| Self {
+                            placements,
+                            kv_pages_per_recurrent_state,
+                        })
+                },
+            )
     }
 }
 
@@ -94,6 +86,30 @@ mod tests {
                     CudaRecurrentStateFragmentPlacement {
                         ordinal_among_recurrent_state_pages: 1,
                         byte_offset_in_kv_page: 0,
+                    },
+                ],
+                kv_pages_per_recurrent_state: 2,
+            }
+        );
+    }
+
+    #[test]
+    fn later_recurrent_state_fragment_is_placed_in_the_room_left_in_an_earlier_kv_page() {
+        assert_eq!(
+            packed(&[40, 70, 40]).unwrap(),
+            CudaRecurrentStateFragmentMap {
+                placements: vec![
+                    CudaRecurrentStateFragmentPlacement {
+                        ordinal_among_recurrent_state_pages: 0,
+                        byte_offset_in_kv_page: 0,
+                    },
+                    CudaRecurrentStateFragmentPlacement {
+                        ordinal_among_recurrent_state_pages: 1,
+                        byte_offset_in_kv_page: 0,
+                    },
+                    CudaRecurrentStateFragmentPlacement {
+                        ordinal_among_recurrent_state_pages: 0,
+                        byte_offset_in_kv_page: 48,
                     },
                 ],
                 kv_pages_per_recurrent_state: 2,

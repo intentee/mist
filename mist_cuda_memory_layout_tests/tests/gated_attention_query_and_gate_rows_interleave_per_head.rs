@@ -10,7 +10,7 @@ use mist_cuda_memory_layout_tests::tensor_row_sources::tensor_row_sources;
 use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_memory_layout_tests::tiny_qwen3_5_decoder_layout::tiny_qwen3_5_decoder_layout;
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
-use mist_cuda_memory_layout_tests::tiny_tokens_per_kv_page::tiny_tokens_per_kv_page;
+use mist_cuda_memory_layout_tests::tiny_token_granularity::tiny_token_granularity;
 
 #[test]
 fn gated_attention_query_and_gate_rows_interleave_per_head() {
@@ -32,7 +32,7 @@ fn gated_attention_query_and_gate_rows_interleave_per_head() {
             &CudaMemoryLayout::new(
                 &tiny_qwen3_5_decoder_layout().unwrap(),
                 tiny_step_capacity(),
-                tiny_tokens_per_kv_page(),
+                tiny_token_granularity(),
                 CudaLogitReadout::Enabled,
                 &CudaHiddenStateReadout::FinalHiddenStates,
                 tiny_cache_capacity(),

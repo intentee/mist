@@ -5,6 +5,7 @@ use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::constants::ATTENTION_TILING;
 use crate::constants::DELTA_RULE_BLOCK_COLUMNS;
+use crate::constants::DELTA_RULE_CHUNK_TOKENS;
 use crate::constants::DELTA_RULE_COLUMN_PART_ROWS;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::MAX_THREADS_PER_BLOCK;
@@ -76,6 +77,16 @@ impl FixedLaunchShape {
         Self {
             block_count_y: channel_count.get().div_ceil(threads_per_block),
             threads_per_block,
+            row_tiling: RowTiling::Unavailable,
+        }
+    }
+
+    pub(crate) const fn delta_rule_chunk_warps(query_key_head_count: NonZeroU32) -> Self {
+        Self {
+            block_count_y: query_key_head_count.get(),
+            threads_per_block: DELTA_RULE_CHUNK_TOKENS
+                .get()
+                .saturating_mul(THREADS_PER_WARP),
             row_tiling: RowTiling::Unavailable,
         }
     }
@@ -227,16 +238,6 @@ impl FixedLaunchShape {
                 .nvfp4_expert_tile_warps_per_block
                 .saturating_mul(THREADS_PER_WARP),
             row_tiling: RowTiling::Unavailable,
-        }
-    }
-
-    pub(crate) const fn whole_warp_heads(
-        head_column_count: NonZeroU32,
-        head_count: NonZeroU32,
-    ) -> Self {
-        Self {
-            block_count_y: head_count.get(),
-            ..Self::whole_warp_row(head_column_count)
         }
     }
 

@@ -18,7 +18,7 @@ use crate::projection_tile::ProjectionTile;
 pub(crate) const MAX_GRID_BLOCK_COUNT_Y: c_uint = 65_535;
 pub(crate) const MAX_THREADS_PER_BLOCK: c_uint =
     include!(concat!(env!("OUT_DIR"), "/max_threads_per_block.rs"));
-pub(crate) const THREADS_PER_WARP: c_uint = 32;
+pub const THREADS_PER_WARP: c_uint = 32;
 pub(crate) const ATTENTION_TILING: AttentionTiling =
     include!(concat!(env!("OUT_DIR"), "/attention_tiling.rs"));
 pub(crate) const PROGRAMMATIC_STREAM_SERIALIZATION_ATTRIBUTE_ID: c_uint = 6;
@@ -42,7 +42,9 @@ pub(crate) const CONVOLUTION_TOKEN_CHUNK_TOKENS: c_uint = include!(concat!(
     env!("OUT_DIR"),
     "/convolution_token_chunk_tokens.rs"
 ));
-pub(crate) const DELTA_RULE_COLUMN_PART_ROWS: c_uint =
+pub(crate) const DELTA_RULE_CHUNK_TOKENS: NonZeroU32 =
+    include!(concat!(env!("OUT_DIR"), "/tokens_per_delta_rule_chunk.rs"));
+pub const DELTA_RULE_COLUMN_PART_ROWS: c_uint =
     include!(concat!(env!("OUT_DIR"), "/delta_rule_column_part_rows.rs"));
 pub(crate) const MIXTURE_OF_EXPERTS_LIMITS: MixtureOfExpertsLimits =
     include!(concat!(env!("OUT_DIR"), "/mixture_of_experts_limits.rs"));

@@ -1,0 +1,292 @@
+use std::ffi::c_uint;
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
+
+use crate::buffer_requirement::BufferRequirement;
+use crate::constants::DELTA_RULE_CHUNK_TOKENS;
+use crate::constants::DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION;
+use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
+use crate::constants::PROJECTION_TILE;
+use crate::count_expression::CountExpression;
+use crate::cuda_kernels_error::CudaKernelsError;
+use crate::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
+use crate::delta_rule_head_normalization::DeltaRuleHeadNormalization;
+use crate::delta_rule_states::DeltaRuleStates;
+use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::slotted_sequences::SlottedSequences;
+use crate::token_row_columns::TokenRowColumns;
+
+#[derive(Clone, Copy, Debug)]
+pub struct NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients<TCount = NonZeroU32> {
+    pub query_columns: TokenRowColumns,
+    pub first_key_column: u32,
+    pub token_gates: CudaDeviceRegion,
+    pub token_positions: CudaDeviceRegion,
+    pub token_count: TCount,
+    pub sequences: SlottedSequences<TCount>,
+    pub states: DeltaRuleStates,
+    pub normalization: DeltaRuleHeadNormalization,
+    pub normalized_queries: CudaDeviceRegion,
+    pub normalized_keys: CudaDeviceRegion,
+    pub chunk_coefficients: DeltaRuleChunkCoefficients,
+}
+
+impl<TCount: CountExpression> NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients<TCount> {
+    #[must_use]
+    pub fn resolve(
+        self,
+        counts: TCount::Counts,
+    ) -> NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
+        let Self {
+            query_columns,
+            first_key_column,
+            token_gates,
+            token_positions,
+            token_count,
+            sequences,
+            states,
+            normalization,
+            normalized_queries,
+            normalized_keys,
+            chunk_coefficients,
+        } = self;
+
+        NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
+            query_columns,
+            first_key_column,
+            token_gates,
+            token_positions,
+            token_count: token_count.resolve(counts),
+            sequences: sequences.resolve(counts),
+            states,
+            normalization,
+            normalized_queries,
+            normalized_keys,
+            chunk_coefficients,
+        }
+    }
+}
+
+impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
+    pub(crate) const fn chunks_per_sequence(&self) -> c_uint {
+        self.token_count
+            .get()
+            .saturating_sub(self.sequences.sequence_count.get())
+            .saturating_add(DELTA_RULE_CHUNK_TOKENS.get().saturating_mul(2))
+            .saturating_sub(1)
+            .div_euclid(DELTA_RULE_CHUNK_TOKENS.get())
+    }
+
+    pub(crate) const fn saturating_block_count_x(&self) -> c_uint {
+        self.sequences
+            .sequence_count
+            .get()
+            .saturating_mul(self.chunks_per_sequence())
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+        self.ensure_shape()
+            .and_then(|()| self.ensure_token_buffers())
+            .and_then(|()| self.ensure_sequence_and_state_buffers())
+    }
+
+    fn ensure_sequence_and_state_buffers(&self) -> Result<(), CudaKernelsError> {
+        let &Self {
+            sequences:
+                SlottedSequences {
+                    token_starts,
+                    token_counts,
+                    sequence_slots,
+                    sequence_count,
+                },
+            states,
+            ..
+        } = self;
+        let sequence_byte_count =
+            checked_region_byte_count(&[sequence_count.get()], size_of::<u32>());
+
+        [
+            BufferRequirement {
+                argument: KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsSequenceTokenStarts,
+                allocation: token_starts,
+                required_byte_count: sequence_byte_count,
+            },
+            BufferRequirement {
+                argument: KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsSequenceTokenCounts,
+                allocation: token_counts,
+                required_byte_count: sequence_byte_count,
+            },
+            BufferRequirement {
+                argument: KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsSequenceSlots,
+                allocation: sequence_slots,
+                required_byte_count: sequence_byte_count,
+            },
+        ]
+        .into_iter()
+        .try_for_each(BufferRequirement::ensure_satisfied)
+        .and_then(|()| {
+            states.validate_chunk_fragments([
+                KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsOpenChunkRowsFragmentAddresses,
+                KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsOpenChunkKeysFragmentAddresses,
+            ])
+        })
+    }
+
+    fn ensure_shape(&self) -> Result<(), CudaKernelsError> {
+        let DeltaRuleStates {
+            value_head_count,
+            query_key_head_count,
+            key_dimension,
+            ..
+        } = self.states;
+        let floats_per_vector =
+            usize::from(PROJECTION_TILE.vector_load_bytes).div_euclid(size_of::<f32>());
+        let [value_head_count, query_key_head_count, key_dimension] = [
+            value_head_count.get(),
+            query_key_head_count.get(),
+            key_dimension.get(),
+        ];
+
+        (query_key_head_count <= MAX_GRID_BLOCK_COUNT_Y)
+            .then_some(())
+            .ok_or(
+                CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsQueryKeyHeadsPastGridLimit {
+                    query_key_head_count,
+                    max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
+                },
+            )
+            .and_then(|()| {
+                checked_region_byte_count(&[key_dimension], size_of::<f32>())
+                    .is_some_and(|byte_count| {
+                        byte_count.is_multiple_of(usize::from(PROJECTION_TILE.vector_load_bytes))
+                    })
+                    .then_some(())
+                    .ok_or(
+                        CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsKeyDimensionNotWholeVectors {
+                            key_dimension,
+                            floats_per_vector,
+                        },
+                    )
+            })
+            .and_then(|()| {
+                (key_dimension <= DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION)
+                    .then_some(())
+                    .ok_or(
+                        CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsKeyDimensionAboveStagedMax {
+                            key_dimension,
+                            max_key_dimension: DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION,
+                        },
+                    )
+            })
+            .and_then(|()| {
+                value_head_count
+                    .is_multiple_of(query_key_head_count)
+                    .then_some(())
+                    .ok_or(
+                        CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsNotGroupedByQueryKeyHeads {
+                            value_head_count,
+                            query_key_head_count,
+                        },
+                    )
+            })
+    }
+
+    fn ensure_token_buffers(&self) -> Result<(), CudaKernelsError> {
+        let &Self {
+            query_columns,
+            first_key_column,
+            token_gates,
+            token_positions,
+            token_count,
+            states:
+                DeltaRuleStates {
+                    value_head_count,
+                    query_key_head_count,
+                    key_dimension,
+                    ..
+                },
+            normalized_queries,
+            normalized_keys,
+            chunk_coefficients,
+            ..
+        } = self;
+        let head_column_count =
+            u64::from(query_key_head_count.get()).saturating_mul(u64::from(key_dimension.get()));
+        let normalized_byte_count = checked_region_byte_count(
+            &[
+                token_count.get(),
+                query_key_head_count.get(),
+                key_dimension.get(),
+            ],
+            size_of::<u16>(),
+        );
+
+        query_columns
+            .ensure_holds(
+                KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsInputRows,
+                token_count,
+                head_column_count,
+                size_of::<u16>(),
+            )
+            .and_then(|()| {
+                TokenRowColumns {
+                    first_column: first_key_column,
+                    ..query_columns
+                }
+                .ensure_holds(
+                    KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsInputRows,
+                    token_count,
+                    head_column_count,
+                    size_of::<u16>(),
+                )
+            })
+            .and_then(|()| {
+                [
+                    BufferRequirement {
+                        argument: KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsTokenGates,
+                        allocation: token_gates,
+                        required_byte_count: checked_region_byte_count(
+                            &[token_count.get(), value_head_count.get()],
+                            size_of::<DeltaRuleTokenGate>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument:
+                            KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsTokenPositions,
+                        allocation: token_positions,
+                        required_byte_count: checked_region_byte_count(
+                            &[token_count.get()],
+                            size_of::<u32>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument:
+                            KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsNormalizedQueries,
+                        allocation: normalized_queries,
+                        required_byte_count: normalized_byte_count,
+                    },
+                    BufferRequirement {
+                        argument:
+                            KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsNormalizedKeys,
+                        allocation: normalized_keys,
+                        required_byte_count: normalized_byte_count,
+                    },
+                ]
+                .into_iter()
+                .chain(chunk_coefficients.buffer_requirements(
+                    token_count,
+                    value_head_count,
+                    [
+                        KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsKeyCoefficients,
+                        KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsQueryCoefficients,
+                        KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsDecaysToChunkEnd,
+                        KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsDecaysSinceChunkStart,
+                    ],
+                ))
+                .try_for_each(BufferRequirement::ensure_satisfied)
+            })
+    }
+}

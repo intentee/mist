@@ -4,7 +4,7 @@ use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_recurrent_state_fragment_map::CudaRecurrentStateFragmentMap;
 use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
-use mist_cuda_memory_layout_tests::tiny_tokens_per_kv_page::tiny_tokens_per_kv_page;
+use mist_cuda_memory_layout_tests::tiny_token_granularity::tiny_token_granularity;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_tests::tiny_qwen3_architecture::tiny_qwen3_architecture;
 
@@ -14,7 +14,7 @@ fn full_attention_decoder_carries_no_recurrent_state_in_its_kv_pages() {
     let layout = CudaMemoryLayout::new(
         &architecture.checked_decoder_layout().unwrap(),
         tiny_step_capacity(),
-        tiny_tokens_per_kv_page(),
+        tiny_token_granularity(),
         CudaLogitReadout::Enabled,
         &CudaHiddenStateReadout::FinalHiddenStates,
         tiny_cache_capacity(),

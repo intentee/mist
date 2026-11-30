@@ -11,6 +11,7 @@ pub struct DeltaRuleTokenInputs<TCount = NonZeroU32> {
     pub keys: CudaDeviceRegion,
     pub values: TokenRowColumns,
     pub token_gates: CudaDeviceRegion,
+    pub token_positions: CudaDeviceRegion,
     pub token_count: TCount,
 }
 
@@ -22,6 +23,7 @@ impl<TCount: CountExpression> DeltaRuleTokenInputs<TCount> {
             keys,
             values,
             token_gates,
+            token_positions,
             token_count,
         } = self;
 
@@ -30,6 +32,7 @@ impl<TCount: CountExpression> DeltaRuleTokenInputs<TCount> {
             keys,
             values,
             token_gates,
+            token_positions,
             token_count: token_count.resolve(counts),
         }
     }

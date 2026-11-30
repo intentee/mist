@@ -1,193 +1,405 @@
-#include <cstddef>
 #include <cstdint>
-#include <cstring>
 
 #include <cuda_bf16.h>
 #include <cuda_device_runtime_api.h>
-#include <vector_functions.h>
+#include <cuda_pipeline_primitives.h>
 #include <vector_types.h>
 
+#include "delta_rule_chunks.cuh"
+#include "delta_rule_column_parts.cuh"
 #include "delta_rule_token_gate.cuh"
 #include "kernel_arguments.cuh"
-#include "reductions.cuh"
 
 namespace {
 
-constexpr unsigned int column_part_rows = MIST_DELTA_RULE_COLUMN_PART_ROWS;
-constexpr std::uint32_t block_columns = MIST_DELTA_RULE_BLOCK_COLUMNS;
-constexpr std::uint32_t staged_state_max_key_dimension = MIST_DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION;
-constexpr unsigned int launch_bounds_max_threads_per_block =
-    block_columns * ((staged_state_max_key_dimension + column_part_rows - 1) / column_part_rows);
+constexpr std::uint32_t chunk_tokens = mist::tokens_per_delta_rule_chunk;
+constexpr std::uint32_t part_rows = mist::delta_rule_part_rows;
+constexpr std::uint32_t block_columns = mist::delta_rule_block_columns;
+constexpr std::uint32_t max_key_dimension = mist::delta_rule_max_key_dimension;
+constexpr std::uint32_t bf16_per_vector = mist::bf16_per_vector;
+constexpr std::uint32_t bf16_per_half_vector = sizeof(uint2) / sizeof(__nv_bfloat16);
+constexpr std::uint32_t floats_per_vector = mist::floats_per_vector;
 constexpr std::uint32_t shared_memory_banks = 32;
-constexpr std::uint32_t columns_per_warp_at_staged_state_max_key_dimension =
-    mist::threads_per_warp / (staged_state_max_key_dimension / column_part_rows);
-constexpr std::uint32_t staged_column_padding = shared_memory_banks / columns_per_warp_at_staged_state_max_key_dimension;
-constexpr std::uint32_t staged_state_floats = block_columns * (staged_state_max_key_dimension + staged_column_padding);
-constexpr std::uint32_t floats_per_vector = sizeof(float4) / sizeof(float);
+constexpr std::uint32_t shared_memory_bank_bytes = 4;
+constexpr std::uint32_t bf16_per_bank_row =
+    shared_memory_banks * shared_memory_bank_bytes / static_cast<std::uint32_t>(sizeof(__nv_bfloat16));
+constexpr std::uint32_t staged_key_row_elements = max_key_dimension + (bf16_per_vector * (max_key_dimension / bf16_per_bank_row));
+using PartRows = mist::DeltaRulePartRows;
+using ColumnPart = mist::DeltaRuleColumnPart;
+using StagedKeyRow = __nv_bfloat16[staged_key_row_elements];
+using ChunkRowValues = float[chunk_tokens];
 
-using StagedBlockState = float[staged_state_floats];
-struct ColumnPart {
-    std::uint32_t column;
-    std::uint32_t part;
-    std::uint32_t parts_per_column;
+struct ChunkStateProjections {
+    ChunkRowValues onto_keys;
+    ChunkRowValues onto_queries;
 };
 
-using ColumnPartState = float[column_part_rows];
-using TokenRows = float[staged_state_max_key_dimension];
-
-struct TokenKeyAndQuery {
-    TokenRows key;
-    TokenRows query;
+struct ChunkSolution {
+    ChunkRowValues deltas;
+    ChunkRowValues outputs;
 };
 
-using StagedTokenKeyAndQuery = TokenKeyAndQuery[2];
-
-struct ThreadTokenInputs {
-    std::uint64_t value_head_row;
-    __nv_bfloat16 key;
-    __nv_bfloat16 query;
-    mist::DeltaRuleTokenGate gate;
-    __nv_bfloat16 value;
+struct __align__(16) StagedChunk {
+    StagedKeyRow keys[chunk_tokens];
+    StagedKeyRow queries[chunk_tokens];
+    __nv_bfloat16 values[chunk_tokens][block_columns];
+    float key_coefficients[chunk_tokens][chunk_tokens];
+    float query_coefficients[chunk_tokens][chunk_tokens];
+    float decays_to_chunk_end[chunk_tokens];
+    float decays_since_chunk_start[chunk_tokens];
+    mist::DeltaRuleTokenGate gates[chunk_tokens];
 };
 
-__device__ float column_sum(float part_sum, const ColumnPart column_part)
-{
-    for (unsigned int lane_offset = column_part.parts_per_column / 2; lane_offset > 0; lane_offset /= 2) {
-        part_sum = __fadd_rn(
-            part_sum,
-            __shfl_xor_sync(mist::full_warp_mask, part_sum, static_cast<int>(lane_offset)));
-    }
+struct ChunkStaging {
+    StagedChunk chunks[2];
+    __align__(16) float open_chunk_deltas[chunk_tokens][block_columns];
+};
 
-    return part_sum;
-}
+struct BlockColumns {
+    std::uint32_t first_column;
+    std::uint32_t column_count;
+};
 
-__device__ std::uint32_t part_row_index(const ColumnPart column_part, const unsigned int part_row)
-{
-    return column_part.part + (part_row * column_part.parts_per_column);
-}
-
-__device__ void zero_padding_rows(
-    StagedTokenKeyAndQuery& buffers,
-    const mist::KeyDimension key_dimension,
-    const ColumnPart column_part)
-{
-    const std::uint32_t padded_row_count = column_part.parts_per_column * column_part_rows;
-
-    for (std::uint32_t row = key_dimension.value + threadIdx.x; row < padded_row_count; row += blockDim.x) {
-        for (TokenKeyAndQuery& buffer : buffers) {
-            buffer.key[row] = 0.0F;
-            buffer.query[row] = 0.0F;
-        }
-    }
-}
-
-struct BlockStateStaging {
-    float* block_state;
-    std::uint32_t block_state_floats;
+struct HeadTokenRows {
+    const __nv_bfloat16* queries;
+    const __nv_bfloat16* keys;
+    std::uint32_t query_key_head;
+    std::uint32_t query_key_head_count;
     std::uint32_t key_dimension;
-    std::uint32_t staged_column_stride;
 };
 
-__device__ void stage_block_state(const BlockStateStaging staging, StagedBlockState& staged_state)
+struct HeadValueColumns {
+    const __nv_bfloat16* values;
+    std::uint64_t row_column_count;
+    std::uint64_t first_column;
+};
+
+struct HeadChunkInputs {
+    HeadTokenRows token_rows;
+    HeadValueColumns value_columns;
+    const mist::DeltaRuleTokenGate* token_gates;
+    mist::DeltaRuleChunkCoefficientInputs coefficients;
+    std::uint32_t value_head;
+    std::uint32_t value_head_count;
+};
+
+struct HeadCache {
+    float* state;
+    mist::DeltaRuleOpenChunkRows open_chunk;
+    const __nv_bfloat16* open_chunk_keys;
+    std::uint32_t value_dimension;
+};
+
+__device__ std::uint32_t staged_key_column(const std::uint32_t column)
 {
-    for (std::uint32_t element = threadIdx.x * floats_per_vector; element < staging.block_state_floats;
-         element += blockDim.x * floats_per_vector) {
-        float4 values;
+    return column + (bf16_per_vector * (column / bf16_per_bank_row));
+}
 
-        std::memcpy(&values, __builtin_assume_aligned(staging.block_state + element, sizeof(float4)), sizeof(float4));
+__device__ void load_part_rows(const StagedKeyRow& row, const std::uint32_t part, PartRows& elements)
+{
+    mist::unpack_bf16_vector(mist::loaded_bf16_vector(&row[staged_key_column(part * part_rows)]), &elements[0]);
+    mist::unpack_bf16_vector(mist::loaded_bf16_vector(&row[staged_key_column((part * part_rows) + bf16_per_vector)]), &elements[bf16_per_vector]);
+}
 
-        float* const staged =
-            &staged_state[((element / staging.key_dimension) * staging.staged_column_stride) + (element % staging.key_dimension)];
-
-        staged[0] = values.x;
-        staged[1] = values.y;
-        staged[2] = values.z;
-        staged[3] = values.w;
+__device__ void copy_bf16_elements_async(void* const destination, const void* const source, const std::uint32_t element_count)
+{
+    if (element_count == bf16_per_vector) {
+        __pipeline_memcpy_async(destination, source, sizeof(uint4));
+    } else {
+        __pipeline_memcpy_async(destination, source, sizeof(uint2));
     }
 }
 
-__device__ void write_back_block_state(const BlockStateStaging staging, const StagedBlockState& staged_state)
+__device__ std::uint32_t bf16_elements_per_copy(const std::uint32_t row_element_count)
 {
-    for (std::uint32_t element = threadIdx.x * floats_per_vector; element < staging.block_state_floats;
-         element += blockDim.x * floats_per_vector) {
-        const float* const staged =
-            &staged_state[((element / staging.key_dimension) * staging.staged_column_stride) + (element % staging.key_dimension)];
-
-        const float4 values = make_float4(staged[0], staged[1], staged[2], staged[3]);
-
-        std::memcpy(__builtin_assume_aligned(staging.block_state + element, sizeof(float4)), &values, sizeof(float4));
-    }
+    return row_element_count % bf16_per_vector == 0 ? bf16_per_vector : bf16_per_half_vector;
 }
 
-__device__ void load_column_part(
-    ColumnPartState& column_state,
-    const float* const staged_column,
-    const mist::KeyDimension key_dimension,
-    const ColumnPart column_part)
+__device__ void stage_token_rows(
+    StagedChunk& staged,
+    const HeadTokenRows rows,
+    const mist::DeltaRuleChunk chunk)
 {
-#pragma unroll
-    for (unsigned int part_row = 0; part_row < column_part_rows; ++part_row) {
-        const std::uint32_t row = part_row_index(column_part, part_row);
+    const std::uint32_t elements_per_copy = bf16_elements_per_copy(rows.key_dimension);
+    const std::uint32_t copies_per_row = rows.key_dimension / elements_per_copy;
 
-        column_state[part_row] = row < key_dimension.value ? staged_column[row] : 0.0F;
-    }
-}
+    for (std::uint32_t copy = threadIdx.x; copy < chunk_tokens * copies_per_row; copy += blockDim.x) {
+        const std::uint32_t row = copy / copies_per_row;
+        const std::uint32_t first_column = (copy % copies_per_row) * elements_per_copy;
 
-__device__ void store_column_part(
-    const ColumnPartState& column_state,
-    float* const staged_column,
-    const mist::KeyDimension key_dimension,
-    const ColumnPart column_part)
-{
-#pragma unroll
-    for (unsigned int part_row = 0; part_row < column_part_rows; ++part_row) {
-        const std::uint32_t row = part_row_index(column_part, part_row);
+        if (row >= chunk.first_new_row && row < chunk.row_end) {
+            const std::uint64_t element =
+                ((((static_cast<std::uint64_t>(chunk.first_new_token) + row - chunk.first_new_row) * rows.query_key_head_count) +
+                  rows.query_key_head) *
+                 rows.key_dimension) +
+                first_column;
 
-        if (row < key_dimension.value) {
-            staged_column[row] = column_state[part_row];
+            copy_bf16_elements_async(&staged.keys[row][staged_key_column(first_column)], &rows.keys[element], elements_per_copy);
+            copy_bf16_elements_async(&staged.queries[row][staged_key_column(first_column)], &rows.queries[element], elements_per_copy);
         }
     }
 }
 
-__device__ float advance_column_part_and_read_output(
-    ColumnPartState& column_state,
-    const mist::DeltaRuleTokenGate gates,
-    const float value,
-    const TokenKeyAndQuery& token_key_and_query,
-    const ColumnPart column_part)
+__device__ void stage_value_columns(
+    StagedChunk& staged,
+    const HeadValueColumns columns,
+    const mist::DeltaRuleChunk chunk,
+    const BlockColumns block)
 {
-    float remembered_part = 0.0F;
+    const std::uint32_t elements_per_copy = bf16_elements_per_copy(block.column_count);
+    const std::uint32_t copies_per_row = block.column_count / elements_per_copy;
 
-#pragma unroll
-    for (unsigned int part_row = 0; part_row < column_part_rows; ++part_row) {
-        column_state[part_row] = __fmul_rn(column_state[part_row], gates.decay);
-        remembered_part =
-            __fmaf_rn(column_state[part_row], token_key_and_query.key[part_row_index(column_part, part_row)], remembered_part);
+    for (std::uint32_t copy = threadIdx.x; copy < chunk_tokens * copies_per_row; copy += blockDim.x) {
+        const std::uint32_t row = copy / copies_per_row;
+        const std::uint32_t first_column = (copy % copies_per_row) * elements_per_copy;
+
+        if (row >= chunk.first_new_row && row < chunk.row_end) {
+            const std::uint64_t token = chunk.first_new_token + row - chunk.first_new_row;
+
+            copy_bf16_elements_async(
+                &staged.values[row][first_column],
+                &columns.values[(token * columns.row_column_count) + columns.first_column + block.first_column + first_column],
+                elements_per_copy);
+        }
+    }
+}
+
+__device__ void stage_chunk_coefficients(StagedChunk& staged, const HeadChunkInputs& inputs, const mist::DeltaRuleChunk chunk)
+{
+    constexpr std::uint32_t vectors_per_row = chunk_tokens / floats_per_vector;
+
+    for (std::uint32_t vector = threadIdx.x; vector < chunk_tokens * vectors_per_row; vector += blockDim.x) {
+        const std::uint32_t row = vector / vectors_per_row;
+        const std::uint32_t first_coefficient = (vector % vectors_per_row) * floats_per_vector;
+
+        if (row >= chunk.first_new_row && row < chunk.row_end) {
+            const std::uint64_t token_head =
+                ((chunk.first_new_token + static_cast<std::uint64_t>(row) - chunk.first_new_row) * inputs.value_head_count) +
+                inputs.value_head;
+
+            __pipeline_memcpy_async(
+                &staged.key_coefficients[row][first_coefficient],
+                &inputs.coefficients.key_coefficients[(token_head * chunk_tokens) + first_coefficient],
+                sizeof(float4));
+            __pipeline_memcpy_async(
+                &staged.query_coefficients[row][first_coefficient],
+                &inputs.coefficients.query_coefficients[(token_head * chunk_tokens) + first_coefficient],
+                sizeof(float4));
+
+            if (row == chunk_tokens - 1) {
+                __pipeline_memcpy_async(
+                    &staged.decays_to_chunk_end[first_coefficient],
+                    &inputs.coefficients.decays_to_chunk_end[(token_head * chunk_tokens) + first_coefficient],
+                    sizeof(float4));
+            }
+
+            if (first_coefficient == 0) {
+                __pipeline_memcpy_async(
+                    &staged.decays_since_chunk_start[row],
+                    &inputs.coefficients.decays_since_chunk_start[token_head],
+                    sizeof(float));
+                __pipeline_memcpy_async(&staged.gates[row], &inputs.token_gates[token_head], sizeof(mist::DeltaRuleTokenGate));
+            }
+        }
+    }
+}
+
+__device__ void stage_open_chunk_rows(
+    ChunkStaging& staging,
+    StagedChunk& staged,
+    const HeadCache& cache,
+    const mist::DeltaRuleChunk chunk,
+    const BlockColumns block,
+    const std::uint32_t key_dimension)
+{
+    const std::uint32_t delta_copies_per_row = block.column_count / floats_per_vector;
+    const std::uint32_t key_elements_per_copy = bf16_elements_per_copy(key_dimension);
+    const std::uint32_t key_copies_per_row = key_dimension / key_elements_per_copy;
+
+    for (std::uint32_t copy = threadIdx.x; copy < chunk.first_new_row * delta_copies_per_row; copy += blockDim.x) {
+        const std::uint32_t row = copy / delta_copies_per_row;
+        const std::uint32_t first_column = (copy % delta_copies_per_row) * floats_per_vector;
+
+        __pipeline_memcpy_async(
+            &staging.open_chunk_deltas[row][first_column],
+            &cache.open_chunk.deltas[(static_cast<std::uint64_t>(row) * cache.value_dimension) + block.first_column + first_column],
+            sizeof(float4));
     }
 
-    const float delta = __fmul_rn(__fsub_rn(value, column_sum(remembered_part, column_part)), gates.beta);
-    float output_part = 0.0F;
-
-#pragma unroll
-    for (unsigned int part_row = 0; part_row < column_part_rows; ++part_row) {
-        const std::uint32_t row = part_row_index(column_part, part_row);
-
-        column_state[part_row] = __fmaf_rn(token_key_and_query.key[row], delta, column_state[part_row]);
-        output_part = __fmaf_rn(column_state[part_row], token_key_and_query.query[row], output_part);
+    if (!mist::delta_rule_chunk_completes(chunk)) {
+        return;
     }
 
-    return column_sum(output_part, column_part);
+    for (std::uint32_t copy = threadIdx.x; copy < chunk.first_new_row * key_copies_per_row; copy += blockDim.x) {
+        const std::uint32_t row = copy / key_copies_per_row;
+        const std::uint32_t first_column = (copy % key_copies_per_row) * key_elements_per_copy;
+
+        copy_bf16_elements_async(
+            &staged.keys[row][staged_key_column(first_column)],
+            &cache.open_chunk_keys[(static_cast<std::uint64_t>(row) * key_dimension) + first_column],
+            key_elements_per_copy);
+    }
+}
+
+template <bool WholeChunk>
+__device__ void project_state_onto_chunk_rows(
+    const StagedChunk& staged,
+    const PartRows& state,
+    const mist::DeltaRuleChunk chunk,
+    const ColumnPart column_part,
+    ChunkStateProjections& projections)
+{
+#pragma unroll
+    for (std::uint32_t row = 0; row < chunk_tokens; ++row) {
+        if (WholeChunk || (row >= chunk.first_new_row && row < chunk.row_end)) {
+            PartRows keys;
+            PartRows queries;
+
+            load_part_rows(staged.keys[row], column_part.part, keys);
+            load_part_rows(staged.queries[row], column_part.part, queries);
+            projections.onto_keys[row] = mist::sum_delta_rule_column_parts(mist::delta_rule_partial_state_projection(state, keys), column_part);
+            projections.onto_queries[row] =
+                mist::sum_delta_rule_column_parts(mist::delta_rule_partial_state_projection(state, queries), column_part);
+        }
+    }
+}
+
+template <bool WholeChunk>
+__device__ void solve_chunk_deltas_and_outputs(
+    const ChunkStaging& staging,
+    const StagedChunk& staged,
+    const ChunkStateProjections& projections,
+    const mist::DeltaRuleChunk chunk,
+    const ColumnPart column_part,
+    ChunkSolution& solution)
+{
+#pragma unroll
+    for (std::uint32_t row = 0; row < chunk_tokens; ++row) {
+        if (!WholeChunk && row < chunk.first_new_row) {
+            solution.deltas[row] = staging.open_chunk_deltas[row][column_part.block_column];
+        } else if (WholeChunk || row < chunk.row_end) {
+            const float decay = staged.decays_since_chunk_start[row];
+            float delta = mist::delta_rule_scaled_value_residual(
+                staged.gates[row].beta,
+                __bfloat162float(staged.values[row][column_part.block_column]),
+                decay,
+                projections.onto_keys[row]);
+
+#pragma unroll
+            for (std::uint32_t earlier_row = 0; earlier_row < row; ++earlier_row) {
+                delta = mist::delta_rule_forward_substitution_step(delta, staged.key_coefficients[row][earlier_row], solution.deltas[earlier_row]);
+            }
+
+            solution.deltas[row] = delta;
+
+            float output = mist::delta_rule_output_of_chunk_start_state(decay, projections.onto_queries[row]);
+
+#pragma unroll
+            for (std::uint32_t earlier_row = 0; earlier_row <= row; ++earlier_row) {
+                output = mist::delta_rule_output_with_chunk_row_term(output, staged.query_coefficients[row][earlier_row], solution.deltas[earlier_row]);
+            }
+
+            solution.outputs[row] = output;
+        }
+    }
+}
+
+__device__ void advance_state_past_chunk(
+    const StagedChunk& staged,
+    const ChunkRowValues& deltas,
+    const ColumnPart column_part,
+    PartRows& state)
+{
+    mist::decay_delta_rule_state(state, staged.decays_since_chunk_start[chunk_tokens - 1]);
+
+#pragma unroll
+    for (std::uint32_t row = 0; row < chunk_tokens; ++row) {
+        PartRows keys;
+
+        load_part_rows(staged.keys[row], column_part.part, keys);
+        mist::add_chunk_row_to_delta_rule_state(state, keys, staged.decays_to_chunk_end[row], deltas[row]);
+    }
+}
+
+template <bool WholeChunk>
+__device__ void store_chunk_outputs_and_deltas(
+    const ChunkSolution& solution,
+    const HeadCache& cache,
+    const mist::DeltaRuleChunk chunk,
+    const ColumnPart column_part,
+    __nv_bfloat16* const output_rows,
+    const HeadChunkInputs& inputs)
+{
+    if (column_part.part != 0) {
+        return;
+    }
+
+#pragma unroll
+    for (std::uint32_t row = 0; row < chunk_tokens; ++row) {
+        if (WholeChunk || (row >= chunk.first_new_row && row < chunk.row_end)) {
+            const std::uint64_t token = chunk.first_new_token + row - chunk.first_new_row;
+
+            output_rows[(((token * inputs.value_head_count) + inputs.value_head) * cache.value_dimension) + column_part.column] =
+                __float2bfloat16_rn(solution.outputs[row]);
+
+            if (!WholeChunk && !mist::delta_rule_chunk_completes(chunk)) {
+                cache.open_chunk.deltas[(static_cast<std::uint64_t>(row) * cache.value_dimension) + column_part.column] =
+                    solution.deltas[row];
+            }
+        }
+    }
+}
+
+__device__ void zero_staged_key_padding(ChunkStaging& staging, const std::uint32_t key_dimension)
+{
+    const std::uint32_t padded_row_elements = ((key_dimension + part_rows - 1) / part_rows) * part_rows;
+    const std::uint32_t padding_elements = padded_row_elements - key_dimension;
+
+    for (std::uint32_t element = threadIdx.x; element < 2 * chunk_tokens * padding_elements; element += blockDim.x) {
+        const std::uint32_t row = element / padding_elements;
+        const std::uint32_t column = key_dimension + (element % padding_elements);
+
+        for (StagedChunk& staged : staging.chunks) {
+            if (row < chunk_tokens) {
+                staged.keys[row][staged_key_column(column)] = __float2bfloat16_rn(0.0F);
+            } else {
+                staged.queries[row - chunk_tokens][staged_key_column(column)] = __float2bfloat16_rn(0.0F);
+            }
+        }
+    }
+}
+
+__device__ void stage_chunk(
+    ChunkStaging& staging,
+    StagedChunk& staged,
+    const HeadChunkInputs& inputs,
+    const HeadCache& cache,
+    const mist::DeltaRuleChunk chunk,
+    const BlockColumns block)
+{
+    stage_token_rows(staged, inputs.token_rows, chunk);
+    stage_value_columns(staged, inputs.value_columns, chunk, block);
+    stage_chunk_coefficients(staged, inputs, chunk);
+
+    if (chunk.first_new_row != 0) {
+        stage_open_chunk_rows(staging, staged, cache, chunk, block, inputs.token_rows.key_dimension);
+    }
 }
 
 }
 
-extern "C" __global__ void __launch_bounds__(launch_bounds_max_threads_per_block) gated_delta_rule_heads(
+extern "C" __global__ void __launch_bounds__(mist::delta_rule_max_threads_per_block) gated_delta_rule_heads(
     const mist::Queries<const __nv_bfloat16> queries,
     const mist::Keys<const __nv_bfloat16> keys,
     const mist::Values<const __nv_bfloat16> values,
     const mist::ValueTokenRowColumnCount value_token_row_column_count,
     const mist::FirstValueColumn first_value_column,
     const mist::DeltaRuleTokenGate* const token_gates,
+    const mist::KeyCoefficients<const float> key_coefficients,
+    const mist::QueryCoefficients<const float> query_coefficients,
+    const mist::DecaysToChunkEnd<const float> decays_to_chunk_end,
+    const mist::DecaysSinceChunkStart<const float> decays_since_chunk_start,
+    const mist::TokenPositions<const std::uint32_t> token_positions,
     const mist::SequenceTokenStarts<const std::uint32_t> sequence_token_starts,
     const mist::SequenceTokenCounts<const std::uint32_t> sequence_token_counts,
     const mist::SequenceSlots<const std::uint32_t> sequence_slots,
@@ -196,100 +408,114 @@ extern "C" __global__ void __launch_bounds__(launch_bounds_max_threads_per_block
     const mist::QueryKeyHeadCount query_key_head_count,
     const mist::KeyDimension key_dimension,
     const mist::ValueDimension value_dimension,
-    const mist::RecurrentStateFragments<float* const> recurrent_state_fragments,
+    const mist::RecurrentStateFragments<float* const> value_head_fragments,
+    const mist::RecurrentStateFragments<__nv_bfloat16* const> open_chunk_key_fragments,
     const mist::RecurrentStateFragmentsPerSequenceSlot fragments_per_sequence_slot,
-    const mist::FirstRecurrentStateFragment first_head_fragment,
+    const mist::FirstRecurrentStateFragment first_value_head_fragment,
+    const mist::FirstOpenChunkRowsFragment first_open_chunk_rows_fragment,
+    const mist::FirstOpenChunkKeysFragment first_open_chunk_keys_fragment,
     __nv_bfloat16* const outputs)
 {
     cudaGridDependencySynchronize();
 
-    __shared__ StagedTokenKeyAndQuery token_buffers;
+    __shared__ ChunkStaging staging;
 
-    const std::uint32_t parts_per_column = (key_dimension.value + column_part_rows - 1) / column_part_rows;
+    const mist::DeltaRuleSequence sequence = mist::delta_rule_sequence(
+        sequence_token_starts,
+        sequence_token_counts,
+        sequence_slots,
+        token_positions,
+        token_count,
+        sequence_slot_count,
+        blockIdx.x);
+    const std::uint32_t parts_per_column = (key_dimension.value + part_rows - 1) / part_rows;
     const std::uint32_t block_column_count = blockDim.x / parts_per_column;
     const std::uint32_t column_block_count = value_dimension.value / block_column_count;
     const std::uint32_t value_head_count = gridDim.y / column_block_count;
-    const std::uint32_t head = blockIdx.y / column_block_count;
+    const std::uint32_t value_head = blockIdx.y / column_block_count;
+    const BlockColumns block {(blockIdx.y % column_block_count) * block_column_count, block_column_count};
     const ColumnPart column_part {
-        ((blockIdx.y % column_block_count) * block_column_count) + (threadIdx.x / parts_per_column),
+        threadIdx.x / parts_per_column,
+        block.first_column + (threadIdx.x / parts_per_column),
         threadIdx.x % parts_per_column,
         parts_per_column};
-    const std::uint32_t query_key_head = head / (value_head_count / query_key_head_count.value);
-    const std::uint32_t first_token = sequence_token_starts.elements[blockIdx.x];
-    const std::uint32_t sequence_token_count = sequence_token_counts.elements[blockIdx.x];
-    const std::uint32_t sequence_slot = sequence_slots.elements[blockIdx.x];
+    const std::uint32_t query_key_head = value_head / (value_head_count / query_key_head_count.value);
+    const std::uint64_t sequence_fragments =
+        static_cast<std::uint64_t>(sequence.sequence_slot) * fragments_per_sequence_slot.value;
+    const HeadChunkInputs inputs {
+        HeadTokenRows {queries.elements, keys.elements, query_key_head, query_key_head_count.value, key_dimension.value},
+        HeadValueColumns {
+            values.elements,
+            value_token_row_column_count.value,
+            first_value_column.value + (static_cast<std::uint64_t>(value_head) * value_dimension.value)},
+        token_gates,
+        mist::DeltaRuleChunkCoefficientInputs {
+            key_coefficients.elements, query_coefficients.elements, decays_to_chunk_end.elements, decays_since_chunk_start.elements},
+        value_head,
+        value_head_count,
+    };
+    const HeadCache cache {
+        value_head_fragments.elements[sequence_fragments + first_value_head_fragment.value + value_head],
+        mist::delta_rule_open_chunk_rows(
+            value_head_fragments.elements[sequence_fragments + first_open_chunk_rows_fragment.value + value_head],
+            value_dimension),
+        open_chunk_key_fragments.elements[sequence_fragments + first_open_chunk_keys_fragment.value + query_key_head],
+        value_dimension.value,
+    };
+    float* const column_state = &cache.state[static_cast<std::uint64_t>(column_part.column) * key_dimension.value];
+    const std::uint32_t chunk_count = mist::delta_rule_chunk_count(sequence);
+    PartRows state;
+    bool state_advanced = false;
 
-    if (sequence_slot >= sequence_slot_count.value || first_token > token_count.value || sequence_token_count == 0 ||
-        sequence_token_count > token_count.value - first_token) {
-        __trap();
+    if (key_dimension.value % part_rows != 0) {
+        zero_staged_key_padding(staging, key_dimension.value);
     }
 
-    float* const state = recurrent_state_fragments.elements
-        [(static_cast<std::uint64_t>(sequence_slot) * fragments_per_sequence_slot.value) + first_head_fragment.value +
-         head];
-    ColumnPartState column_state;
-    __shared__ __align__(16) StagedBlockState staged_state;
-    const std::uint32_t block_column = threadIdx.x / parts_per_column;
-    const BlockStateStaging block_state_staging {
-        state + (static_cast<std::uint64_t>(column_part.column - block_column) * key_dimension.value),
-        block_column_count * key_dimension.value,
-        key_dimension.value,
-        key_dimension.value + staged_column_padding,
-    };
-    float* const staged_column = &staged_state[static_cast<std::size_t>(block_column) * block_state_staging.staged_column_stride];
+    mist::load_delta_rule_part_state(column_state, column_part, key_dimension.value, state);
+    stage_chunk(staging, staging.chunks[0], inputs, cache, mist::delta_rule_chunk(sequence, 0), block);
+    __pipeline_commit();
 
-    stage_block_state(block_state_staging, staged_state);
-    zero_padding_rows(token_buffers, key_dimension, column_part);
-    __syncthreads();
-    load_column_part(column_state, staged_column, key_dimension, column_part);
+    for (std::uint32_t chunk_ordinal = 0; chunk_ordinal < chunk_count; ++chunk_ordinal) {
+        const mist::DeltaRuleChunk chunk = mist::delta_rule_chunk(sequence, chunk_ordinal);
+        const StagedChunk& staged = staging.chunks[chunk_ordinal % 2];
+        ChunkStateProjections projections {};
+        ChunkSolution solution {};
 
-    const auto load_thread_token_inputs = [&](const std::uint32_t token_index_within_sequence) {
-        const std::uint64_t token = first_token + token_index_within_sequence;
-        const std::uint64_t value_head_row = (token * value_head_count) + head;
-        const std::uint64_t query_key_offset = ((token * query_key_head_count.value) + query_key_head) * key_dimension.value;
-        const bool thread_row_is_within_key_dimension = threadIdx.x < key_dimension.value;
-
-        return ThreadTokenInputs {
-            value_head_row,
-            thread_row_is_within_key_dimension ? keys.elements[query_key_offset + threadIdx.x] : __float2bfloat16_rn(0.0F),
-            thread_row_is_within_key_dimension ? queries.elements[query_key_offset + threadIdx.x] : __float2bfloat16_rn(0.0F),
-            token_gates[value_head_row],
-            values.elements
-                [(token * value_token_row_column_count.value) + first_value_column.value +
-                 (static_cast<std::uint64_t>(head) * value_dimension.value) + column_part.column],
-        };
-    };
-
-    ThreadTokenInputs following_token_inputs = load_thread_token_inputs(0);
-
-    for (std::uint32_t sequence_token = 0; sequence_token < sequence_token_count; ++sequence_token) {
-        const std::uint32_t buffer = sequence_token % 2;
-        const ThreadTokenInputs current_token_inputs = following_token_inputs;
-
-        if (threadIdx.x < key_dimension.value) {
-            token_buffers[buffer].key[threadIdx.x] = __bfloat162float(current_token_inputs.key);
-            token_buffers[buffer].query[threadIdx.x] = __bfloat162float(current_token_inputs.query);
+        if (chunk_ordinal + 1 < chunk_count) {
+            stage_chunk(
+                staging,
+                staging.chunks[(chunk_ordinal + 1) % 2],
+                inputs,
+                cache,
+                mist::delta_rule_chunk(sequence, chunk_ordinal + 1),
+                block);
         }
 
-        if (sequence_token + 1 < sequence_token_count) {
-            following_token_inputs = load_thread_token_inputs(sequence_token + 1);
+        __pipeline_commit();
+        __pipeline_wait_prior(1);
+        __syncthreads();
+
+        if (chunk.first_new_row == 0 && mist::delta_rule_chunk_completes(chunk)) {
+            project_state_onto_chunk_rows<true>(staged, state, chunk, column_part, projections);
+            solve_chunk_deltas_and_outputs<true>(
+                staging, staged, projections, chunk, column_part, solution);
+            store_chunk_outputs_and_deltas<true>(solution, cache, chunk, column_part, outputs, inputs);
+        } else {
+            project_state_onto_chunk_rows<false>(staged, state, chunk, column_part, projections);
+            solve_chunk_deltas_and_outputs<false>(
+                staging, staged, projections, chunk, column_part, solution);
+            store_chunk_outputs_and_deltas<false>(solution, cache, chunk, column_part, outputs, inputs);
+        }
+
+        if (mist::delta_rule_chunk_completes(chunk)) {
+            advance_state_past_chunk(staged, solution.deltas, column_part, state);
+            state_advanced = true;
         }
 
         __syncthreads();
-
-        const float output = advance_column_part_and_read_output(
-            column_state,
-            current_token_inputs.gate,
-            __bfloat162float(current_token_inputs.value),
-            token_buffers[buffer],
-            column_part);
-
-        if (column_part.part == 0) {
-            outputs[(current_token_inputs.value_head_row * value_dimension.value) + column_part.column] = __float2bfloat16_rn(output);
-        }
     }
 
-    store_column_part(column_state, staged_column, key_dimension, column_part);
-    __syncthreads();
-    write_back_block_state(block_state_staging, staged_state);
+    if (state_advanced) {
+        mist::store_delta_rule_part_state(state, column_part, key_dimension.value, column_state);
+    }
 }

@@ -33,6 +33,7 @@ fn token_gates_read_from_beta_then_decay_columns_equal_those_read_from_separate_
     let convolution_case = ConvolutionCase::zeroed_with_one_channel(
         token_count,
         vec![DeltaRuleCaseSequence {
+            first_position: 0,
             token_start: 0,
             token_count: token_count.get(),
             sequence_slot: 0,

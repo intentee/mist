@@ -105,6 +105,8 @@ use crate::cuda_step_capacity::CudaStepCapacity;
 use crate::cuda_step_metadata_regions::CudaStepMetadataRegions;
 use crate::cuda_step_workspace_regions::CudaStepWorkspaceRegions;
 use crate::cuda_swiglu_mlp_regions::CudaSwigluMlpRegions;
+use crate::cuda_token_granularity::CudaTokenGranularity;
+use crate::delta_net_state_fragment_byte_counts::DeltaNetStateFragmentByteCounts;
 use crate::delta_net_widths::DeltaNetWidths;
 use crate::device_weight_format::DeviceWeightFormat;
 use crate::finished_memory_layout::FinishedMemoryLayout;
@@ -119,7 +121,7 @@ use crate::weight_upload_source::WeightUploadSource;
 
 pub struct MemoryLayoutBuilder {
     fixed_cursor: ArenaCursor,
-    tokens_per_kv_page: NonZeroU32,
+    token_granularity: CudaTokenGranularity,
     weight_uploads: Vec<WeightUpload>,
     widest_low_rank: u32,
     widest_fp8_e4m3_input_column_count: u32,
@@ -132,10 +134,13 @@ pub struct MemoryLayoutBuilder {
 }
 
 impl MemoryLayoutBuilder {
-    pub const fn starting_at(base_device_pointer: u64, tokens_per_kv_page: NonZeroU32) -> Self {
+    pub const fn starting_at(
+        base_device_pointer: u64,
+        token_granularity: CudaTokenGranularity,
+    ) -> Self {
         Self {
             fixed_cursor: ArenaCursor::starting_at(base_device_pointer),
-            tokens_per_kv_page,
+            token_granularity,
             weight_uploads: Vec::new(),
             widest_low_rank: 0,
             widest_fp8_e4m3_input_column_count: 0,
@@ -767,6 +772,72 @@ impl MemoryLayoutBuilder {
         }
     }
 
+    fn delta_net_state_fragment_byte_counts(
+        &mut self,
+        SharedDeltaNetLayout {
+            heads:
+                DeltaRuleHeadsLayout {
+                    query_key_head_dimension,
+                    value_head_dimension,
+                    ..
+                },
+            convolution_kernel_size,
+            convolution_state_dtype,
+            delta_rule_state_dtype,
+            ..
+        }: &SharedDeltaNetLayout,
+        DeltaNetWidths {
+            queries_keys_values,
+            ..
+        }: DeltaNetWidths,
+    ) -> DeltaNetStateFragmentByteCounts {
+        let convolution_state_element_byte_count = self.kernel_cache_element_byte_count(
+            *convolution_state_dtype,
+            KERNEL_RECURRENT_STATE_DTYPE,
+            CudaMemoryLayoutError::ConvolutionStateDtypeUnsupported {
+                declared_dtype: *convolution_state_dtype,
+                kernel_dtype: KERNEL_RECURRENT_STATE_DTYPE.dtype().safetensors_dtype(),
+            },
+        );
+        let delta_rule_state_element_byte_count = self.kernel_cache_element_byte_count(
+            *delta_rule_state_dtype,
+            KERNEL_RECURRENT_STATE_DTYPE,
+            CudaMemoryLayoutError::DeltaRuleStateDtypeUnsupported {
+                declared_dtype: *delta_rule_state_dtype,
+                kernel_dtype: KERNEL_RECURRENT_STATE_DTYPE.dtype().safetensors_dtype(),
+            },
+        );
+        let chunk_tokens = self.token_granularity.tokens_per_delta_rule_chunk.get();
+        let open_chunk_rows_element_count = self.fixed_cursor.checked_u32(
+            chunk_tokens
+                .checked_mul(value_head_dimension.get())
+                .and_then(|delta_elements| delta_elements.checked_add(chunk_tokens)),
+            CudaMemoryLayoutError::OpenChunkRowsFragmentElementCountExceedsU32,
+        );
+
+        DeltaNetStateFragmentByteCounts {
+            convolution: self.fixed_cursor.checked_byte_count_of_elements(
+                &[
+                    convolution_kernel_size.get().saturating_sub(1),
+                    queries_keys_values.get(),
+                ],
+                convolution_state_element_byte_count,
+            ),
+            delta_rule_head: self.fixed_cursor.checked_byte_count_of_elements(
+                &[query_key_head_dimension.get(), value_head_dimension.get()],
+                delta_rule_state_element_byte_count,
+            ),
+            open_chunk_rows: self.fixed_cursor.checked_byte_count_of_elements(
+                &[open_chunk_rows_element_count],
+                delta_rule_state_element_byte_count,
+            ),
+            open_chunk_keys: self.fixed_cursor.checked_byte_count_of_elements(
+                &[chunk_tokens, query_key_head_dimension.get()],
+                size_of::<u16>(),
+            ),
+        }
+    }
+
     fn delta_net_weight_regions(
         &mut self,
         GatedDeltaNetLayout {
@@ -910,6 +981,14 @@ impl MemoryLayoutBuilder {
             ),
             delta_outputs: self.bf16_activations(tokens, value_width),
             normalized_outputs: self.bf16_activations(tokens, value_width),
+            chunk_key_coefficients: self.f32_chunk_rows(tokens, value_heads),
+            chunk_query_coefficients: self.f32_chunk_rows(tokens, value_heads),
+            decays_to_chunk_end: self.f32_chunk_rows(tokens, value_heads),
+            decays_since_chunk_start: self.fixed_cursor.region_of_elements(
+                &[tokens, value_heads],
+                size_of::<f32>(),
+                FIXED_REGION_ALIGNMENT,
+            ),
         }
     }
 
@@ -932,6 +1011,18 @@ impl MemoryLayoutBuilder {
         });
 
         region
+    }
+
+    fn f32_chunk_rows(&mut self, token_count: u32, value_head_count: u32) -> CudaDeviceRegion {
+        self.fixed_cursor.region_of_elements(
+            &[
+                token_count,
+                value_head_count,
+                self.token_granularity.tokens_per_delta_rule_chunk.get(),
+            ],
+            size_of::<f32>(),
+            FIXED_REGION_ALIGNMENT,
+        )
     }
 
     fn f32_elements(&mut self, dimensions: &[u32]) -> CudaDeviceRegion {
@@ -979,47 +1070,9 @@ impl MemoryLayoutBuilder {
         width: NonZeroU32,
         token_budget: u32,
     ) -> CudaHybridStackRegions<UnplacedLayerKeyOrValueSliceOfEveryKvPage> {
-        let SharedDeltaNetLayout {
-            heads:
-                delta_rule_heads @ DeltaRuleHeadsLayout {
-                    query_key_head_dimension,
-                    value_head_count,
-                    value_head_dimension,
-                    ..
-                },
-            convolution_kernel_size,
-            convolution_state_dtype,
-            delta_rule_state_dtype,
-            ..
-        } = delta_net;
-        let convolution_state_element_byte_count = self.kernel_cache_element_byte_count(
-            *convolution_state_dtype,
-            KERNEL_RECURRENT_STATE_DTYPE,
-            CudaMemoryLayoutError::ConvolutionStateDtypeUnsupported {
-                declared_dtype: *convolution_state_dtype,
-                kernel_dtype: KERNEL_RECURRENT_STATE_DTYPE.dtype().safetensors_dtype(),
-            },
-        );
-        let delta_rule_state_element_byte_count = self.kernel_cache_element_byte_count(
-            *delta_rule_state_dtype,
-            KERNEL_RECURRENT_STATE_DTYPE,
-            CudaMemoryLayoutError::DeltaRuleStateDtypeUnsupported {
-                declared_dtype: *delta_rule_state_dtype,
-                kernel_dtype: KERNEL_RECURRENT_STATE_DTYPE.dtype().safetensors_dtype(),
-            },
-        );
+        let delta_rule_heads = &delta_net.heads;
         let widths = self.delta_net_widths(delta_rule_heads);
-        let convolution_fragment_byte_count = self.fixed_cursor.checked_byte_count_of_elements(
-            &[
-                convolution_kernel_size.get().saturating_sub(1),
-                widths.queries_keys_values.get(),
-            ],
-            convolution_state_element_byte_count,
-        );
-        let delta_rule_head_fragment_byte_count = self.fixed_cursor.checked_byte_count_of_elements(
-            &[query_key_head_dimension.get(), value_head_dimension.get()],
-            delta_rule_state_element_byte_count,
-        );
+        let fragment_byte_counts = self.delta_net_state_fragment_byte_counts(delta_net, widths);
         let layers = layers
             .iter()
             .map(|layer| {
@@ -1033,9 +1086,8 @@ impl MemoryLayoutBuilder {
                                 widths,
                             ),
                             state_fragments: builder.next_recurrent_state_fragments(
-                                convolution_fragment_byte_count,
-                                delta_rule_head_fragment_byte_count,
-                                *value_head_count,
+                                fragment_byte_counts,
+                                delta_rule_heads,
                             ),
                         }
                     }
@@ -1112,7 +1164,7 @@ impl MemoryLayoutBuilder {
     ) -> usize {
         self.fixed_cursor.checked_byte_count_of_elements(
             &[
-                self.tokens_per_kv_page.get(),
+                self.token_granularity.tokens_per_kv_page.get(),
                 key_value_head_count.get(),
                 head_dimension.get(),
             ],
@@ -1440,9 +1492,17 @@ impl MemoryLayoutBuilder {
 
     fn next_recurrent_state_fragments(
         &mut self,
-        convolution_fragment_byte_count: usize,
-        delta_rule_head_fragment_byte_count: usize,
-        value_head_count: NonZeroU32,
+        DeltaNetStateFragmentByteCounts {
+            convolution: convolution_fragment_byte_count,
+            delta_rule_head: delta_rule_head_fragment_byte_count,
+            open_chunk_rows: open_chunk_rows_fragment_byte_count,
+            open_chunk_keys: open_chunk_keys_fragment_byte_count,
+        }: DeltaNetStateFragmentByteCounts,
+        &DeltaRuleHeadsLayout {
+            query_key_head_count,
+            value_head_count,
+            ..
+        }: &DeltaRuleHeadsLayout,
     ) -> CudaRecurrentStateFragmentIndices {
         let convolution = self.fixed_cursor.checked_u32(
             u32::try_from(self.recurrent_state_fragment_byte_counts.len()).ok(),
@@ -1451,21 +1511,34 @@ impl MemoryLayoutBuilder {
         let byte_counts = [
             convolution_fragment_byte_count,
             delta_rule_head_fragment_byte_count,
+            open_chunk_rows_fragment_byte_count,
+            open_chunk_keys_fragment_byte_count,
         ]
         .map(|byte_count| {
             self.fixed_cursor
                 .checked_byte_count(u64::try_from(byte_count).ok())
         });
-        let [convolution_byte_count, delta_rule_head_byte_count] = byte_counts;
+        let [
+            convolution_byte_count,
+            delta_rule_head_byte_count,
+            open_chunk_rows_byte_count,
+            open_chunk_key_byte_count,
+        ] = byte_counts;
+        let first_delta_rule_head = convolution.saturating_add(1);
+        let first_open_chunk_rows = first_delta_rule_head.saturating_add(value_head_count.get());
 
         self.recurrent_state_fragment_byte_counts.extend(
             iter::once(convolution_byte_count)
-                .chain((0..value_head_count.get()).map(|_| delta_rule_head_byte_count)),
+                .chain((0..value_head_count.get()).map(|_| delta_rule_head_byte_count))
+                .chain((0..value_head_count.get()).map(|_| open_chunk_rows_byte_count))
+                .chain((0..query_key_head_count.get()).map(|_| open_chunk_key_byte_count)),
         );
 
         CudaRecurrentStateFragmentIndices {
             convolution,
-            first_delta_rule_head: convolution.saturating_add(1),
+            first_delta_rule_head,
+            first_open_chunk_rows,
+            first_open_chunk_keys: first_open_chunk_rows.saturating_add(value_head_count.get()),
         }
     }
 

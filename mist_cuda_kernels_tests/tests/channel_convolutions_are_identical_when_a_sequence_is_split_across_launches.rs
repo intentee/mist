@@ -25,6 +25,7 @@ fn channel_convolutions_are_identical_when_a_sequence_is_split_across_launches()
             .to_vec(),
         channel_kernels: channel_kernels.clone(),
         sequences: vec![DeltaRuleCaseSequence {
+            first_position: 0,
             token_start: 0,
             token_count,
             sequence_slot: 0,

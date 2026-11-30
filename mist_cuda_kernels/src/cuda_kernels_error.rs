@@ -173,11 +173,18 @@ pub enum CudaKernelsError {
         max_threads_per_block: u32,
     },
     #[error(
-        "gated_delta_rule_heads prefetches each token's key and query rows one per thread, but a block of {block_thread_count} threads is fewer than the key dimension {key_dimension}"
+        "gated_delta_rule_heads moves state columns in vectors of {floats_per_vector} F32 values, which do not divide a column of {key_dimension} key rows"
     )]
-    GatedDeltaRuleHeadsBlockThreadsFewerThanKeyDimension {
-        block_thread_count: u32,
+    GatedDeltaRuleHeadsKeyDimensionNotWholeVectors {
         key_dimension: u32,
+        floats_per_vector: usize,
+    },
+    #[error(
+        "gated_delta_rule_heads copies the open-chunk deltas of {block_column_count} columns per block in vectors of {floats_per_vector} F32 values, which do not divide them"
+    )]
+    GatedDeltaRuleHeadsBlockColumnsNotWholeVectors {
+        block_column_count: u32,
+        floats_per_vector: usize,
     },
     #[error(
         "gated_delta_rule_heads runs {column_blocks_per_head} blocks of state columns for each of {value_head_count} value heads, past the grid's y-dimension limit of {max_grid_block_count_y}"
@@ -223,13 +230,6 @@ pub enum CudaKernelsError {
     GatedDeltaRuleHeadsKeyDimensionAboveStagedStateMax {
         key_dimension: u32,
         max_key_dimension: u32,
-    },
-    #[error(
-        "gated_delta_rule_heads stages state columns in vectors of {floats_per_vector} F32 values, which do not divide a column of {key_dimension} key rows"
-    )]
-    GatedDeltaRuleHeadsKeyDimensionNotWholeVectors {
-        key_dimension: u32,
-        floats_per_vector: usize,
     },
     #[error(
         "gated_delta_rule_heads shares each query-key head with a whole group of value heads, but {value_head_count} value heads do not divide among {query_key_head_count} query-key heads"
@@ -315,11 +315,32 @@ pub enum CudaKernelsError {
         row_column_count: NonZeroU32,
     },
     #[error(
-        "l2_normalize_heads normalizes {head_count} heads of each token, past the grid's y-dimension limit of {max_grid_block_count_y}"
+        "normalize_delta_rule_heads_and_derive_chunk_coefficients derives the chunk coefficients of {query_key_head_count} query-key heads, past the grid's y-dimension limit of {max_grid_block_count_y}"
     )]
-    L2NormalizeHeadsHeadCountPastGridLimit {
-        head_count: u32,
+    NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsQueryKeyHeadsPastGridLimit {
+        query_key_head_count: u32,
         max_grid_block_count_y: u32,
+    },
+    #[error(
+        "normalize_delta_rule_heads_and_derive_chunk_coefficients multiplies chunk rows in vectors of {floats_per_vector} F32 values, which do not divide the key dimension {key_dimension}"
+    )]
+    NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsKeyDimensionNotWholeVectors {
+        key_dimension: u32,
+        floats_per_vector: usize,
+    },
+    #[error(
+        "normalize_delta_rule_heads_and_derive_chunk_coefficients stages chunk rows of at most {max_key_dimension} key columns, fewer than the key dimension {key_dimension}"
+    )]
+    NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsKeyDimensionAboveStagedMax {
+        key_dimension: u32,
+        max_key_dimension: u32,
+    },
+    #[error(
+        "normalize_delta_rule_heads_and_derive_chunk_coefficients derives the coefficients of each query-key head for a whole group of value heads, but {value_head_count} value heads do not divide among {query_key_head_count} query-key heads"
+    )]
+    NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsNotGroupedByQueryKeyHeads {
+        value_head_count: u32,
+        query_key_head_count: u32,
     },
     #[error(
         "{kernel:?} needs {output_column_block_count} blocks of output columns, past the grid's y-dimension limit of {max_grid_block_count_y}"

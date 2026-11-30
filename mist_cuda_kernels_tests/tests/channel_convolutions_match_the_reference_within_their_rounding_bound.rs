@@ -23,11 +23,13 @@ fn channel_convolutions_match_the_reference_within_their_rounding_bound() {
         channel_kernels: spread(384, 104_729),
         sequences: vec![
             DeltaRuleCaseSequence {
+                first_position: 0,
                 token_start: 0,
                 token_count: 3,
                 sequence_slot: 1,
             },
             DeltaRuleCaseSequence {
+                first_position: 0,
                 token_start: 3,
                 token_count: 5,
                 sequence_slot: 0,

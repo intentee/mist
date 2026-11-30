@@ -120,6 +120,8 @@ pub enum CudaMemoryLayoutError {
     RecurrentStateFragmentOffsetOverflow,
     #[error("the recurrent state fragments of one sequence cannot be numbered with u32")]
     RecurrentStateFragmentCountExceedsU32,
+    #[error("the open-chunk rows of one delta rule head have more F32 elements than u32 counts")]
+    OpenChunkRowsFragmentElementCountExceedsU32,
     #[error("the KV page ordinals of one recurrent state do not fit u32")]
     RecurrentStatePageOrdinalExceedsU32,
     #[error("a decoder without full attention layers has no KV pages to size the pool by")]

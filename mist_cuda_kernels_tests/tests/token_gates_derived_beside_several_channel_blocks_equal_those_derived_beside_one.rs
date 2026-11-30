@@ -32,6 +32,7 @@ fn token_gates_derived_beside_several_channel_blocks_equal_those_derived_beside_
         value_head_count,
     };
     let sequences = vec![DeltaRuleCaseSequence {
+        first_position: 0,
         token_start: 0,
         token_count: token_count.get(),
         sequence_slot: 0,

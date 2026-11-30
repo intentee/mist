@@ -1,0 +1,103 @@
+#ifndef MIST_DELTA_RULE_CHUNKS_CUH
+#define MIST_DELTA_RULE_CHUNKS_CUH
+
+#include <cstdint>
+
+#include "kernel_arguments.cuh"
+
+namespace mist {
+
+constexpr std::uint32_t tokens_per_delta_rule_chunk = MIST_DELTA_RULE_CHUNK_TOKENS;
+
+struct DeltaRuleSequence {
+    std::uint32_t first_token;
+    std::uint32_t token_count;
+    std::uint32_t sequence_slot;
+    std::uint32_t first_token_chunk_row;
+};
+
+struct DeltaRuleChunk {
+    std::uint32_t first_new_row;
+    std::uint32_t row_end;
+    std::uint32_t first_new_token;
+};
+
+struct DeltaRuleChunkCoefficients {
+    float* key_coefficients;
+    float* query_coefficients;
+    float* decays_to_chunk_end;
+    float* decays_since_chunk_start;
+};
+
+struct DeltaRuleChunkCoefficientInputs {
+    const float* key_coefficients;
+    const float* query_coefficients;
+    const float* decays_to_chunk_end;
+    const float* decays_since_chunk_start;
+};
+
+struct DeltaRuleOpenChunkRows {
+    float* deltas;
+    float* log_decays_since_chunk_start;
+};
+
+__device__ inline DeltaRuleSequence delta_rule_sequence(
+    const SequenceTokenStarts<const std::uint32_t> sequence_token_starts,
+    const SequenceTokenCounts<const std::uint32_t> sequence_token_counts,
+    const SequenceSlots<const std::uint32_t> sequence_slots,
+    const TokenPositions<const std::uint32_t> token_positions,
+    const TokenCount token_count,
+    const SequenceSlotCount sequence_slot_count,
+    const std::uint32_t sequence)
+{
+    const std::uint32_t first_token = sequence_token_starts.elements[sequence];
+    const std::uint32_t sequence_token_count = sequence_token_counts.elements[sequence];
+    const std::uint32_t sequence_slot = sequence_slots.elements[sequence];
+
+    if (sequence_slot >= sequence_slot_count.value || first_token >= token_count.value || sequence_token_count == 0 ||
+        sequence_token_count > token_count.value - first_token) {
+        __trap();
+    }
+
+    return DeltaRuleSequence {
+        first_token,
+        sequence_token_count,
+        sequence_slot,
+        token_positions.elements[first_token] % tokens_per_delta_rule_chunk,
+    };
+}
+
+__device__ inline std::uint32_t delta_rule_chunk_count(const DeltaRuleSequence& sequence)
+{
+    return (sequence.first_token_chunk_row + sequence.token_count + tokens_per_delta_rule_chunk - 1) / tokens_per_delta_rule_chunk;
+}
+
+__device__ inline DeltaRuleChunk delta_rule_chunk(const DeltaRuleSequence& sequence, const std::uint32_t chunk)
+{
+    const std::uint32_t first_new_row = chunk == 0 ? sequence.first_token_chunk_row : 0;
+    const std::uint32_t tokens_before_chunk = chunk == 0 ? 0 : (chunk * tokens_per_delta_rule_chunk) - sequence.first_token_chunk_row;
+    const std::uint32_t remaining_tokens = sequence.token_count - tokens_before_chunk;
+
+    return DeltaRuleChunk {
+        first_new_row,
+        remaining_tokens < tokens_per_delta_rule_chunk - first_new_row ? first_new_row + remaining_tokens : tokens_per_delta_rule_chunk,
+        sequence.first_token + tokens_before_chunk,
+    };
+}
+
+__device__ inline bool delta_rule_chunk_completes(const DeltaRuleChunk& chunk)
+{
+    return chunk.row_end == tokens_per_delta_rule_chunk;
+}
+
+__device__ inline DeltaRuleOpenChunkRows delta_rule_open_chunk_rows(float* const fragment, const ValueDimension value_dimension)
+{
+    return DeltaRuleOpenChunkRows {
+        fragment,
+        fragment + (static_cast<std::uint64_t>(tokens_per_delta_rule_chunk) * value_dimension.value),
+    };
+}
+
+}
+
+#endif

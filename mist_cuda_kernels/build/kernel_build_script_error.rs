@@ -17,6 +17,9 @@ pub enum KernelBuildScriptError {
     )]
     DeltaRuleColumnPartRowsNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
+    #[error("the tokens per chunk of the delta rule kernels cannot be written for the library")]
+    DeltaRuleChunkTokensNotWritten(#[source] std::io::Error),
+    #[cfg(target_os = "linux")]
     #[error("the columns per block of the delta rule kernel cannot be written for the library")]
     DeltaRuleBlockColumnsNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]

@@ -6,10 +6,12 @@ use mist_backend::backend_profile::BackendProfile;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::attend_heads::AttendHeads;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_step_capacity::CudaStepCapacity;
+use mist_cuda_memory_layout::cuda_token_granularity::CudaTokenGranularity;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
 
 use crate::constants::MAX_BATCH_ROWS;
@@ -99,7 +101,10 @@ impl ReservedCudaBackend {
                 CudaMemoryLayout::of_weights_and_workspace(
                     decoder_layout,
                     step_capacity,
-                    TOKENS_PER_KV_PAGE,
+                    CudaTokenGranularity {
+                        tokens_per_kv_page: TOKENS_PER_KV_PAGE,
+                        tokens_per_delta_rule_chunk: DeltaRuleChunkCoefficients::tokens_per_chunk(),
+                    },
                     logit_readout,
                     hidden_state_readout,
                     base_device_pointer,

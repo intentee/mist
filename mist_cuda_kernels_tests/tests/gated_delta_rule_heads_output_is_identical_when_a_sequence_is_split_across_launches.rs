@@ -1,7 +1,9 @@
+use std::iter;
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels::delta_rule_head_normalization::DeltaRuleHeadNormalization;
 use mist_cuda_kernels_tests::delta_rule_case_sequence::DeltaRuleCaseSequence;
 use mist_cuda_kernels_tests::gated_delta_rule_case::GatedDeltaRuleCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
@@ -18,15 +20,19 @@ fn gated_delta_rule_heads_output_is_identical_when_a_sequence_is_split_across_la
             })
             .collect()
     };
-    let queries = spread(160, 7919, 0.2);
-    let keys = spread(160, 104_729, 0.2);
-    let values = spread(320, 1_299_709, 1.0);
-    let decay_inputs = spread(10, 15_485_863, 3.0);
-    let beta_inputs = spread(10, 32_452_843, 3.0);
-    let case_of = |first_token: usize, token_count: u32| {
-        let token_range = |values: &[f32], per_token: usize| -> Vec<f32> {
+    let total_tokens: u32 = 61;
+    let queries = spread(total_tokens * 32, 7919, 1.0);
+    let keys = spread(total_tokens * 32, 104_729, 1.0);
+    let values = spread(total_tokens * 64, 1_299_709, 1.0);
+    let decay_inputs = spread(total_tokens * 2, 15_485_863, 3.0);
+    let beta_inputs = spread(total_tokens * 2, 32_452_843, 3.0);
+    let case_of = |first_token: u32, token_count: u32| {
+        let token_range = |values: &[f32], per_token: u32| -> Vec<f32> {
             values
-                .get(first_token * per_token..(first_token + token_count as usize) * per_token)
+                .get(
+                    (first_token * per_token) as usize
+                        ..((first_token + token_count) * per_token) as usize,
+                )
                 .unwrap()
                 .to_vec()
         };
@@ -38,11 +44,16 @@ fn gated_delta_rule_heads_output_is_identical_when_a_sequence_is_split_across_la
             token_gates: TokenGateCase {
                 decay_inputs: token_range(&decay_inputs, 2),
                 beta_inputs: token_range(&beta_inputs, 2),
-                a_logs: vec![0.1, -0.5],
+                a_logs: vec![-4.0, -3.0],
                 dt_biases: vec![0.2, -0.1],
                 value_head_count: NonZeroU32::new(2).unwrap(),
             },
+            normalization: DeltaRuleHeadNormalization {
+                epsilon: 1e-6,
+                query_scale: 0.25,
+            },
             sequences: vec![DeltaRuleCaseSequence {
+                first_position: 3 + first_token,
                 token_start: 0,
                 token_count,
                 sequence_slot: 0,
@@ -55,30 +66,46 @@ fn gated_delta_rule_heads_output_is_identical_when_a_sequence_is_split_across_la
         }
     };
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
-    let device = kernels.device();
-    let case_device_memory = KernelCaseDeviceMemory { device };
-    let whole_case = case_of(0, 5);
-    let whole_states = whole_case.zeroed_states(case_device_memory).unwrap();
-    let whole = whole_case
-        .kernel_outputs(case_device_memory, &kernels, &whole_states)
-        .unwrap();
-    let split_states = whole_case.zeroed_states(case_device_memory).unwrap();
-    let split = [case_of(0, 2), case_of(2, 3)]
-        .iter()
-        .flat_map(|case| {
-            case.kernel_outputs(case_device_memory, &kernels, &split_states)
+    let case_device_memory = KernelCaseDeviceMemory {
+        device: kernels.device(),
+    };
+    let outputs_and_state_of_launches = |launch_token_counts: &[u32]| -> Vec<u64> {
+        let states = case_of(0, 1).zeroed_states(case_device_memory).unwrap();
+        let mut observations: Vec<u64> = Vec::new();
+        let mut first_token = 0;
+
+        for &token_count in launch_token_counts
+            .iter()
+            .chain(iter::once(&(total_tokens - 40)))
+        {
+            observations.extend(
+                case_of(first_token, token_count)
+                    .run_kernels(case_device_memory, &kernels, &states)
+                    .unwrap()
+                    .outputs
+                    .into_iter()
+                    .map(f64::to_bits),
+            );
+            first_token += token_count;
+        }
+
+        observations.extend(
+            case_of(0, 1)
+                .state_matrix_bytes(case_device_memory, &states)
                 .unwrap()
-        })
-        .collect::<Vec<f64>>();
+                .into_iter()
+                .map(u64::from),
+        );
+
+        observations
+    };
+    let whole = outputs_and_state_of_launches(&[40]);
 
     assert_eq!(
-        split
-            .iter()
-            .map(|value| value.to_bits())
-            .collect::<Vec<u64>>(),
-        whole
-            .iter()
-            .map(|value| value.to_bits())
-            .collect::<Vec<u64>>()
+        [
+            outputs_and_state_of_launches(&[1; 40]),
+            outputs_and_state_of_launches(&[7, 6, 16, 11]),
+        ],
+        [whole.clone(), whole]
     );
 }

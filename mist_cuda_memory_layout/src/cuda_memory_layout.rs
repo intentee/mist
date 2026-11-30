@@ -19,6 +19,7 @@ use crate::cuda_recurrent_state_fragment_map::CudaRecurrentStateFragmentMap;
 use crate::cuda_rms_norm_regions::CudaRmsNormRegions;
 use crate::cuda_step_capacity::CudaStepCapacity;
 use crate::cuda_step_workspace_regions::CudaStepWorkspaceRegions;
+use crate::cuda_token_granularity::CudaTokenGranularity;
 use crate::finished_memory_layout::FinishedMemoryLayout;
 use crate::kv_page_pool_placement::KvPagePoolPlacement;
 use crate::layer_key_or_value_slice_of_every_kv_page::LayerKeyOrValueSliceOfEveryKvPage;
@@ -53,12 +54,12 @@ impl CudaMemoryLayout<UnplacedLayerKeyOrValueSliceOfEveryKvPage, UnplacedKvPageP
     pub fn of_weights_and_workspace(
         decoder_layout: &DecoderLayout,
         step_capacity: CudaStepCapacity,
-        tokens_per_kv_page: NonZeroU32,
+        token_granularity: CudaTokenGranularity,
         logit_readout: CudaLogitReadout,
         hidden_state_readout: &CudaHiddenStateReadout,
         base_device_pointer: u64,
     ) -> Result<Self, CudaMemoryLayoutError> {
-        let mut builder = MemoryLayoutBuilder::starting_at(base_device_pointer, tokens_per_kv_page);
+        let mut builder = MemoryLayoutBuilder::starting_at(base_device_pointer, token_granularity);
         let DecoderLayout {
             embedding,
             attention,
@@ -194,7 +195,7 @@ impl CudaMemoryLayout {
     pub fn new(
         decoder_layout: &DecoderLayout,
         step_capacity: CudaStepCapacity,
-        tokens_per_kv_page: NonZeroU32,
+        token_granularity: CudaTokenGranularity,
         logit_readout: CudaLogitReadout,
         hidden_state_readout: &CudaHiddenStateReadout,
         cache_capacity: CudaCacheCapacity,
@@ -203,7 +204,7 @@ impl CudaMemoryLayout {
         CudaMemoryLayout::of_weights_and_workspace(
             decoder_layout,
             step_capacity,
-            tokens_per_kv_page,
+            token_granularity,
             logit_readout,
             hidden_state_readout,
             base_device_pointer,

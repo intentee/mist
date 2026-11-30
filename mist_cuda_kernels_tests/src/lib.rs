@@ -22,9 +22,21 @@ pub mod cuda_kernels_tests_error;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_case_sequence;
 #[cfg(feature = "cuda")]
+pub mod delta_rule_case_states;
+#[cfg(feature = "cuda")]
+mod delta_rule_chunk_row;
+#[cfg(feature = "cuda")]
+pub mod delta_rule_kernel_results;
+#[cfg(feature = "cuda")]
+pub mod delta_rule_launch_shape;
+#[cfg(feature = "cuda")]
 pub mod delta_rule_reference;
 #[cfg(feature = "cuda")]
-pub mod delta_rule_rounding_bound;
+pub mod delta_rule_replay;
+#[cfg(feature = "cuda")]
+pub mod delta_rule_replay_token;
+#[cfg(feature = "cuda")]
+mod delta_rule_row_coefficients;
 #[cfg(feature = "cuda")]
 pub mod device_fp8_e4m3_token_rows;
 #[cfg(feature = "cuda")]
@@ -33,6 +45,8 @@ pub mod element_pair_case;
 pub mod expert_assignments_case;
 #[cfg(feature = "cuda")]
 pub mod expert_routing_case;
+#[cfg(feature = "cuda")]
+pub mod float_rounding_model;
 #[cfg(feature = "cuda")]
 pub mod fp8_e4m3_kv_scale_values;
 #[cfg(feature = "cuda")]
@@ -79,3 +93,5 @@ pub mod tensor_core_attention_rounding_bound;
 #[cfg(feature = "cuda")]
 pub mod token_gate_case;
 pub mod token_gate_input_placement;
+#[cfg(feature = "cuda")]
+pub mod value_with_error_bound;

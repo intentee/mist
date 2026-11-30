@@ -60,6 +60,8 @@ pub mod cuda_step_capacity;
 pub mod cuda_step_metadata_regions;
 pub mod cuda_step_workspace_regions;
 pub mod cuda_swiglu_mlp_regions;
+pub mod cuda_token_granularity;
+mod delta_net_state_fragment_byte_counts;
 pub mod delta_net_widths;
 pub mod device_weight_format;
 pub mod finished_memory_layout;
