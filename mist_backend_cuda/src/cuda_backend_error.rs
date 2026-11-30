@@ -141,6 +141,10 @@ pub enum CudaBackendError {
     },
     #[error("a decoder with gated DeltaNet layers lays out no recurrent state fragment")]
     DeltaNetLayerWithoutRecurrentStateFragments,
+    #[error(
+        "the decay input rows after the beta input rows cannot be carved out of the token gate input region"
+    )]
+    DecayInputRowsNotCarvedAfterBetaInputRows(#[source] CudaDeviceRegionError),
     #[error("the KV pages of one recurrent state do not fit usize")]
     KvPagesPerRecurrentStateExceedsUsize(#[source] TryFromIntError),
     #[error("a sequence slot does not fit usize")]

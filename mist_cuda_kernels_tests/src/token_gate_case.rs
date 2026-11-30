@@ -1,13 +1,16 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_kernels::delta_rule_decay_parameters::DeltaRuleDecayParameters;
+use mist_cuda_kernels::delta_rule_token_gate_inputs::DeltaRuleTokenGateInputs;
 use mist_cuda_kernels::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
+use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
+use crate::token_gate_input_placement::TokenGateInputPlacement;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct TokenGateCase {
@@ -48,12 +51,10 @@ impl TokenGateCase {
     pub fn uploaded_derivation(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
+        placement: TokenGateInputPlacement,
     ) -> Result<DeriveDeltaRuleTokenGates, CudaKernelsTestsError> {
         let token_count = self.token_count()?;
-        let decay_inputs =
-            case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.decay_inputs))?;
-        let beta_inputs =
-            case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.beta_inputs))?;
+        let gate_inputs = self.uploaded_gate_inputs(case_device_memory, placement)?;
         let decay_rates = case_device_memory.uploaded(&Self::f64_bytes(
             &self
                 .a_logs
@@ -70,8 +71,7 @@ impl TokenGateCase {
         )?;
 
         Ok(DeriveDeltaRuleTokenGates {
-            decay_inputs: *decay_inputs,
-            beta_inputs: *beta_inputs,
+            gate_inputs,
             decay_parameters: DeltaRuleDecayParameters {
                 decay_rates: *decay_rates,
                 dt_biases: *dt_biases,
@@ -117,5 +117,68 @@ impl TokenGateCase {
             .ok()
             .and_then(NonZeroU32::new)
             .ok_or(CudaKernelsTestsError::TokenCountNotNonZeroU32)
+    }
+
+    fn uploaded_gate_inputs(
+        &self,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+        placement: TokenGateInputPlacement,
+    ) -> Result<DeltaRuleTokenGateInputs, CudaKernelsTestsError> {
+        let value_head_count = self.value_head_count;
+
+        match placement {
+            TokenGateInputPlacement::SeparateRows => {
+                let decay_rows =
+                    case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.decay_inputs))?;
+                let beta_rows =
+                    case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.beta_inputs))?;
+
+                Ok(DeltaRuleTokenGateInputs {
+                    decay_inputs: TokenRowColumns {
+                        rows: *decay_rows,
+                        row_column_count: value_head_count,
+                        first_column: 0,
+                    },
+                    beta_inputs: TokenRowColumns {
+                        rows: *beta_rows,
+                        row_column_count: value_head_count,
+                        first_column: 0,
+                    },
+                })
+            }
+            TokenGateInputPlacement::BetaThenDecayColumnsOfOneRow => {
+                let head_count = usize::try_from(value_head_count.get())
+                    .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
+                let row_column_count = value_head_count
+                    .checked_add(value_head_count.get())
+                    .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?;
+                let rows = case_device_memory.uploaded(
+                    &Bf16Dtype.encode_from_f32(
+                        &self
+                            .beta_inputs
+                            .chunks(head_count)
+                            .zip(self.decay_inputs.chunks(head_count))
+                            .flat_map(|(token_beta_inputs, token_decay_inputs)| {
+                                token_beta_inputs.iter().chain(token_decay_inputs)
+                            })
+                            .copied()
+                            .collect::<Vec<f32>>(),
+                    ),
+                )?;
+
+                Ok(DeltaRuleTokenGateInputs {
+                    decay_inputs: TokenRowColumns {
+                        rows: *rows,
+                        row_column_count,
+                        first_column: value_head_count.get(),
+                    },
+                    beta_inputs: TokenRowColumns {
+                        rows: *rows,
+                        row_column_count,
+                        first_column: 0,
+                    },
+                })
+            }
+        }
     }
 }

@@ -8,6 +8,7 @@ use mist_cuda_kernels_tests::convolution_case::ConvolutionCase;
 use mist_cuda_kernels_tests::delta_rule_case_sequence::DeltaRuleCaseSequence;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::token_gate_case::TokenGateCase;
+use mist_cuda_kernels_tests::token_gate_input_placement::TokenGateInputPlacement;
 
 #[test]
 fn token_gates_derived_beside_several_channel_blocks_equal_those_derived_beside_one() {
@@ -52,7 +53,7 @@ fn token_gates_derived_beside_several_channel_blocks_equal_those_derived_beside_
         };
         let states = convolution_case.zeroed_states(case_device_memory).unwrap();
         let token_gates = token_gate_case
-            .uploaded_derivation(case_device_memory)
+            .uploaded_derivation(case_device_memory, TokenGateInputPlacement::SeparateRows)
             .unwrap();
 
         kernels

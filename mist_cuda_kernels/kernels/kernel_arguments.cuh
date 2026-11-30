@@ -29,6 +29,10 @@ struct BetaInputs {
     Element* elements;
 };
 
+struct BetaInputTokenRowColumnCount {
+    std::uint32_t value;
+};
+
 template <typename Element>
 struct BlockScaleRows {
     Element* elements;
@@ -53,6 +57,10 @@ struct ConvolutionKernelSize {
 template <typename Element>
 struct DecayInputs {
     Element* elements;
+};
+
+struct DecayInputTokenRowColumnCount {
+    std::uint32_t value;
 };
 
 template <typename Element>
@@ -107,6 +115,14 @@ struct ExpertTileRowCounts {
 };
 
 struct ExpertsPerToken {
+    std::uint32_t value;
+};
+
+struct FirstBetaInputColumn {
+    std::uint32_t value;
+};
+
+struct FirstDecayInputColumn {
     std::uint32_t value;
 };
 

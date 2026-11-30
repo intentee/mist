@@ -63,6 +63,8 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   | Qwen3.6-35B-A3B | 224 / 1,038 / 2,224 / 2,917 (42) | 1.12 / 1.01 / 0.85 / 0.90 |
   | Qwen3.8-27B | 59 / 383 / 863 / 856 (11.1) | 0.94 / 0.81 / 1.16 / 1.12 |
 
+  Since then, beta and decay in one launch: 27B 61 / 391 / 879 / 867, 0.97 / 0.82 / 1.18 / 1.13 of vLLM.
+
 - The 27B flattens from c = 32 to 64 because of capacity. Its recurrent state takes 75 pages per sequence (about 144 MiB of F32 delta-rule state over its linear-attention layers), so its 2,948 pages hold about 38 concurrent 256-token requests. vLLM flattens there too (744 → 766).
 - The concurrency at which the slowest 1% decode at half their single-request speed was not measured as a sweep.
 - c = 64 per-kernel profiles of `3aef011` (`logs/prof-c64-<model>.txt`; times per step over about 650 rounds, prefills included), against the bytes each kernel must move at 1.79 TB/s:
@@ -192,9 +194,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   - 16-row tiles (two fragments) were measured with the same 64-row cap and lost too: 7,491 / 8,342 against 7,995 / 9,196 at c = 32 / 64 (2026-11-29 sweep).
   - A gain likely needs a different decomposition of the canonical 8-segment chain than one warp per segment.
 - Decode attention at many sequences: one 1,024-thread block per sequence and head at 13.5 µs, 0.25 ms per 0.8B step at c = 64.
-- The 27B's delta-rule beta and decay input projections (5,120 → 48 columns, BF16) run as two launches of 3 column tiles each, 3 blocks for 170 SMs: 8.8 µs × 95 per step, 0.84 ms of a 20.2 ms step at c = 8 (`logs/prof-c8-main-27b.txt`).
-  - In the BF16 models they are segments of the fused split-output input projection. In the 27B its q/k/v and z projections are FP8, so beta and decay stay separate.
-  - One launch for both would save about 0.42 ms per step, 2–2.5% at c = 1 / 8. It needs either a 2-segment split-output kernel (today's has exactly 4 non-empty segments) or a combined beta-and-decay output that the gate derivation reads by column offset.
+- Done (weekend log, "beta and decay in one launch"): the 27B's beta and decay input projections run as one launch; 27B decode +1.3 to +3.4%.
 - Small kernels at c = 64 on the 0.8B (`logs/prof-c64-tall-coalesced-08b.txt`): convolution 5%, add-and-RMS-norm 3.6%, SwiGLU, L2 normalize, argmax and gated RMS norm 1–1.6% each. Their CUPTI durations partly overlap their predecessors under programmatic launch, so fusions would gain about 1–2% each.
 - Fusing argmax into the vocabulary projection's epilogue (per-row, per-tile rankings that keep the first non-finite logit, the allowed-token mask and the lowest-id tie-break) would drop the 63.5 MB logit write and the 78.6 µs argmax read on the 0.8B at c = 64: about 2.3%.
 - A bit-exact GQA-grouped attention with warp-parallel group reductions only for rounds of many sequences (section 10 has both prototypes); it pays only at c ≥ 8. The query tiles (weekend log) already share keys and values across the tokens of a prompt; a GQA group would also share them across query heads.
@@ -429,6 +429,14 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
     - At 64 rows the router had run as 5 row-grid blocks for 170 SMs: 29.6 µs × 40 layers, 1.18 ms of a 22.7 ms step (`logs/prof-c64-tall-coalesced-35b.txt`).
     - 35B output tok/s at c = 1 / 8 / 32 / 64: 224 / 1,037 / 2,212 / 2,814 → 224 / 1,038 / 2,224 / 2,917, now 0.90 of vLLM at c = 64 (`logs/router-tall.txt`). Generations byte-identical.
     - Blind naming round 89: `ROUTER_LOGIT_ROWS_KERNEL` (a bare `LOGIT_ROWS_KERNEL` read as the default for every logit projection, the vocabulary one included).
+  - Beta and decay in one launch (the 27B):
+    - Its delta-rule beta and decay input projections (5,120 → 48 columns each, BF16) ran as two launches of 3 blocks for 170 SMs: 8.8 µs × 95 per step, 0.84 ms of a 20.2 ms step at c = 8 (`logs/prof-c8-main-27b.txt`). Its q/k/v and z projections are FP8, so the four-way fused input projection of the BF16 models does not apply.
+    - When both are unadapted BF16, the layout now uploads `[beta rows; decay rows]` as one weight (`CudaDeltaNetBetaAndDecayProjections::BetaThenDecayRows`), and one `LinearRows` launch writes each token's beta columns then decay columns into `token_gate_inputs`.
+    - The gate derivation reads beta and decay through column views (`DeltaRuleTokenGateInputs`, two `TokenRowColumns`), so the same workspace region serves both layouts: interleaved columns after the one launch, or beta rows then decay rows (its two halves) after separate or four-way fused projections. The views are computed once per layer and give the projections their output rows, so producer and consumer cannot disagree.
+    - No new device memory: the two former regions of tokens × value heads became one of tokens × 2 value heads. An extra region had cost Clef-Flash one KV page (6,508 → 6,507), so it was not kept.
+    - 27B output tok/s at c = 1 / 8 / 32 / 64: 59 / 383 / 863 / 856 → 61 / 391 / 879 / 867; against vLLM 0.97 / 0.82 / 1.18 / 1.13 (`logs/bench-gate-inputs.log`). Prefill unchanged. Generations of the 27B, 35B and 0.8B byte-identical (`logs/identity-*-gate-inputs.json`).
+    - `KernelLaunch` grew past clippy's 256-byte pass-by-value limit with the two views, so launches are now passed by reference.
+    - Blind naming round 90 renamed: the variant `Fused` to `BetaThenDecayRows` (a "fused" variant inside `CudaDeltaNetSeparateInputProjections` read as fused with the other projections); `beta_and_decay_inputs` to `token_gate_inputs` (it read as the input of the beta and decay projections); "stacked" in the carving error and locals (undefined, and it could name either layout); `beta_and_decay_width`; the CUDA mirrors to the Rust names `TokenRowColumns` and `DeltaRuleTokenGateInputs`; "beside" in a test name to "when". Round 91 renamed `DeltaRuleGateInputs` to `DeltaRuleTokenGateInputs` (three names for one idea; it now matches `DeltaRuleTokenGate`) and the workspace sizing local to `token_gate_inputs_per_token` (a column count fits only the interleaved layout). Rejected: `TokenRowColumns.row_column_count` → `row_stride` (an existing type used by four kernels; the CUDA struct mirrors it).
   - Nsight Compute profiles, 2026-11-30 (`logs/ncu-*.ncu-rep`):
     - The 27B's NVFP4 and FP8 short tiles at c = 8 run at 71–87% of DRAM, with L2 tag requests at 36–43%. They are DRAM-bound, so the request-size fix does not apply.
     - Decode attention at c = 64 stalls on barriers (10.5 of 25 cycles per instruction); DRAM and L2 are at 25%.

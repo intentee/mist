@@ -10,6 +10,7 @@ use mist_cuda_kernels::convolution_states::ConvolutionStates;
 use mist_cuda_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
 use mist_cuda_kernels::delta_rule_decay_parameters::DeltaRuleDecayParameters;
 use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
+use mist_cuda_kernels::delta_rule_token_gate_inputs::DeltaRuleTokenGateInputs;
 use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use mist_cuda_kernels::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
 use mist_cuda_kernels::expert_routing::ExpertRouting;
@@ -58,10 +59,12 @@ use mist_cuda_memory_layout::cuda_attention_regions::CudaAttentionRegions;
 use mist_cuda_memory_layout::cuda_attention_weight_regions::CudaAttentionWeightRegions;
 use mist_cuda_memory_layout::cuda_bf16_projection_weights::CudaBf16ProjectionWeights;
 use mist_cuda_memory_layout::cuda_decoder_stack_regions::CudaDecoderStackRegions;
+use mist_cuda_memory_layout::cuda_delta_net_beta_and_decay_projections::CudaDeltaNetBetaAndDecayProjections;
 use mist_cuda_memory_layout::cuda_delta_net_input_projections::CudaDeltaNetInputProjections;
 use mist_cuda_memory_layout::cuda_delta_net_regions::CudaDeltaNetRegions;
 use mist_cuda_memory_layout::cuda_delta_net_separate_input_projections::CudaDeltaNetSeparateInputProjections;
 use mist_cuda_memory_layout::cuda_delta_net_weight_regions::CudaDeltaNetWeightRegions;
+use mist_cuda_memory_layout::cuda_delta_net_workspace_regions::CudaDeltaNetWorkspaceRegions;
 use mist_cuda_memory_layout::cuda_embedding_regions::CudaEmbeddingRegions;
 use mist_cuda_memory_layout::cuda_fp8_e4m3_input_regions::CudaFp8E4m3InputRegions;
 use mist_cuda_memory_layout::cuda_fp8_e4m3_projection_weights::CudaFp8E4m3ProjectionWeights;
@@ -174,10 +177,10 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
         match dtype {
             DenseFloatDtype::Bf16 => {
-                self.push_launch(KernelLaunch::GatherEmbeddingRows(gather_embedding_rows))
+                self.push_launch(&KernelLaunch::GatherEmbeddingRows(gather_embedding_rows))
             }
             DenseFloatDtype::F32 => {
-                self.push_launch(KernelLaunch::GatherF32EmbeddingRows(gather_embedding_rows))
+                self.push_launch(&KernelLaunch::GatherF32EmbeddingRows(gather_embedding_rows))
             }
         }
         .and_then(|()| {
@@ -195,7 +198,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         hidden_width: NonZeroU32,
         normalized_rows: &CudaDeviceRegion,
     ) -> Result<(), CudaBackendError> {
-        self.push_launch(KernelLaunch::AddRmsNormRows(AddRmsNormRows {
+        self.push_launch(&KernelLaunch::AddRmsNormRows(AddRmsNormRows {
             residual_rows: *residual_rows,
             branch_rows: *branch_rows,
             sum_rows: *sum_rows,
@@ -262,7 +265,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace.mixture_of_experts;
 
-        self.push_launch(KernelLaunch::CombineExpertOutputs(CombineExpertOutputs {
+        self.push_launch(&KernelLaunch::CombineExpertOutputs(CombineExpertOutputs {
             token_expert_routing_weights: workspace.token_expert_routing_weights,
             assignment_grouped_row_indices: workspace.assignment_grouped_row_indices,
             expert_output_rows: workspace.expert_outputs,
@@ -299,11 +302,12 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             dt_biases,
             ..
         }: &CudaDeltaNetWeightRegions,
+        gate_inputs: DeltaRuleTokenGateInputs,
         CudaRecurrentStateFragmentIndices { convolution, .. }: CudaRecurrentStateFragmentIndices,
     ) -> Result<(), CudaBackendError> {
         self.recurrent_state_fragments(convolution)
             .and_then(|fragments| {
-                self.push_launch(KernelLaunch::ConvolveChannelsAndDeriveTokenGates(
+                self.push_launch(&KernelLaunch::ConvolveChannelsAndDeriveTokenGates(
                     ConvolveChannelsAndDeriveTokenGates {
                         convolution: CausalConvolveChannels {
                             inputs: delta_net.queries_keys_values,
@@ -318,8 +322,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                             outputs: delta_net.convolved_queries_keys_values,
                         },
                         token_gates: DeriveDeltaRuleTokenGates {
-                            decay_inputs: delta_net.decay_inputs,
-                            beta_inputs: delta_net.beta_inputs,
+                            gate_inputs,
                             decay_parameters: DeltaRuleDecayParameters {
                                 decay_rates: *decay_rates,
                                 dt_biases: *dt_biases,
@@ -351,6 +354,69 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }
     }
 
+    fn delta_rule_token_gate_inputs(
+        GatedDeltaNetLayout {
+            beta_projection,
+            decay_projection,
+            ..
+        }: &GatedDeltaNetLayout,
+        CudaDeltaNetWorkspaceRegions {
+            token_gate_inputs, ..
+        }: &CudaDeltaNetWorkspaceRegions,
+        CudaDeltaNetWeightRegions {
+            input_projections, ..
+        }: &CudaDeltaNetWeightRegions,
+    ) -> Result<DeltaRuleTokenGateInputs, CudaBackendError> {
+        let beta_width = beta_projection.shape.output_width;
+        let beta_input_rows_byte_count = token_gate_inputs.byte_count / 2;
+        let gate_inputs_in_separate_rows = || {
+            token_gate_inputs
+                .sub_region(beta_input_rows_byte_count, beta_input_rows_byte_count)
+                .map_err(CudaBackendError::DecayInputRowsNotCarvedAfterBetaInputRows)
+                .map(|decay_rows| DeltaRuleTokenGateInputs {
+                    decay_inputs: TokenRowColumns {
+                        rows: decay_rows,
+                        row_column_count: decay_projection.shape.output_width,
+                        first_column: 0,
+                    },
+                    beta_inputs: TokenRowColumns {
+                        rows: CudaDeviceRegion {
+                            device_pointer: token_gate_inputs.device_pointer,
+                            byte_count: beta_input_rows_byte_count,
+                        },
+                        row_column_count: beta_width,
+                        first_column: 0,
+                    },
+                })
+        };
+
+        match input_projections {
+            CudaDeltaNetInputProjections::Fused { .. } => gate_inputs_in_separate_rows(),
+            CudaDeltaNetInputProjections::Separate(separate_input_projections) => {
+                match &separate_input_projections.beta_and_decay {
+                    CudaDeltaNetBetaAndDecayProjections::BetaThenDecayRows {
+                        output_column_count,
+                        ..
+                    } => Ok(DeltaRuleTokenGateInputs {
+                        decay_inputs: TokenRowColumns {
+                            rows: *token_gate_inputs,
+                            row_column_count: *output_column_count,
+                            first_column: beta_width.get(),
+                        },
+                        beta_inputs: TokenRowColumns {
+                            rows: *token_gate_inputs,
+                            row_column_count: *output_column_count,
+                            first_column: 0,
+                        },
+                    }),
+                    CudaDeltaNetBetaAndDecayProjections::Separate { .. } => {
+                        gate_inputs_in_separate_rows()
+                    }
+                }
+            }
+        }
+    }
+
     const fn expert_tiles(&self) -> ExpertTiles {
         let workspace = &self.memory.workspace.mixture_of_experts;
 
@@ -377,7 +443,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             token_scales,
         };
 
-        self.push_launch(KernelLaunch::QuantizeFp8E4m3TokenRows(
+        self.push_launch(&KernelLaunch::QuantizeFp8E4m3TokenRows(
             QuantizeFp8E4m3TokenRows {
                 input_rows: *input_rows,
                 row_count,
@@ -450,24 +516,34 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 layout,
                 weights,
                 state_fragments,
-            } => self
-                .project_delta_net_inputs(layout, delta_net, weights, ROUND_TOKENS, hidden_width)
-                .and_then(|()| {
-                    self.convolve_delta_net_inputs_and_derive_token_gates(
-                        delta_net,
-                        weights,
-                        *state_fragments,
-                    )
-                })
-                .and_then(|()| self.push_delta_rule(delta_net, *state_fragments))
-                .and_then(|()| {
-                    self.project_delta_net_outputs(
+            } => Self::delta_rule_token_gate_inputs(layout, &delta_net.workspace, weights)
+                .and_then(|gate_inputs| {
+                    self.project_delta_net_inputs(
                         layout,
                         delta_net,
                         weights,
+                        gate_inputs,
                         ROUND_TOKENS,
-                        delta_net_shape,
+                        hidden_width,
                     )
+                    .and_then(|()| {
+                        self.convolve_delta_net_inputs_and_derive_token_gates(
+                            delta_net,
+                            weights,
+                            gate_inputs,
+                            *state_fragments,
+                        )
+                    })
+                    .and_then(|()| self.push_delta_rule(delta_net, *state_fragments))
+                    .and_then(|()| {
+                        self.project_delta_net_outputs(
+                            layout,
+                            delta_net,
+                            weights,
+                            ROUND_TOKENS,
+                            delta_net_shape,
+                        )
+                    })
                 }),
             CudaHybridTokenMixerRegions::GatedFullAttention {
                 layout,
@@ -503,7 +579,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     })
                 })
                 .and_then(|()| {
-                    self.push_launch(KernelLaunch::SigmoidGateElements(SigmoidGateElements {
+                    self.push_launch(&KernelLaunch::SigmoidGateElements(SigmoidGateElements {
                         values: attention.attended,
                         gates: attention.gates,
                         element_count: attention_shape.query_elements,
@@ -642,7 +718,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             block_scale_rows,
         };
 
-        self.push_launch(KernelLaunch::QuantizeNvfp4TokenRows(
+        self.push_launch(&KernelLaunch::QuantizeNvfp4TokenRows(
             QuantizeNvfp4TokenRows {
                 input_rows: *input_rows,
                 row_count,
@@ -697,7 +773,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                                 output_rows,
                             },
                         )| {
-                            self.push_launch(KernelLaunch::Fp8E4m3LinearRows(Fp8E4m3LinearRows {
+                            self.push_launch(&KernelLaunch::Fp8E4m3LinearRows(Fp8E4m3LinearRows {
                                 input_rows: fp8_e4m3_token_rows,
                                 weight: Fp8E4m3Weight {
                                     code_rows,
@@ -743,7 +819,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                             output_rows,
                         },
                     )| {
-                        self.push_launch(KernelLaunch::Nvfp4LinearRows(Nvfp4LinearRows {
+                        self.push_launch(&KernelLaunch::Nvfp4LinearRows(Nvfp4LinearRows {
                             input_rows: nvfp4_quantized_rows,
                             weight: Nvfp4Weight {
                                 packed_rows,
@@ -817,7 +893,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 } = low_rank_update.as_ref();
                 let low_rank_rows = &self.memory.workspace.low_rank_rows;
 
-                self.push_launch(KernelLaunch::F32WeightLogitRows(LinearRows {
+                self.push_launch(&KernelLaunch::F32WeightLogitRows(LinearRows {
                     input_rows: *input_rows,
                     weight: *down,
                     row_count,
@@ -834,7 +910,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                                 output_rows,
                             },
                         )| {
-                            self.push_launch(KernelLaunch::LowRankUpdatedLinearRows(
+                            self.push_launch(&KernelLaunch::LowRankUpdatedLinearRows(
                                 LowRankUpdatedLinearRows {
                                     linear_rows: LinearRows {
                                         input_rows: *input_rows,
@@ -862,7 +938,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         output_rows,
                     },
                 )| {
-                    self.push_launch(KernelLaunch::LinearRows(LinearRows {
+                    self.push_launch(&KernelLaunch::LinearRows(LinearRows {
                         input_rows: *input_rows,
                         weight: *piece,
                         row_count,
@@ -891,6 +967,10 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         CudaDeltaNetWeightRegions {
             input_projections, ..
         }: &CudaDeltaNetWeightRegions,
+        DeltaRuleTokenGateInputs {
+            decay_inputs,
+            beta_inputs,
+        }: DeltaRuleTokenGateInputs,
         token_count: ForwardPassCountExpression,
         hidden_width: NonZeroU32,
     ) -> Result<(), CudaBackendError> {
@@ -909,8 +989,8 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         .map(|ProjectionLayout { shape, .. }| shape.output_width);
 
         match input_projections {
-            CudaDeltaNetInputProjections::Fused { weight } => {
-                self.push_launch(KernelLaunch::SplitOutputLinearRows(SplitOutputLinearRows {
+            CudaDeltaNetInputProjections::Fused { weight } => self.push_launch(
+                &KernelLaunch::SplitOutputLinearRows(SplitOutputLinearRows {
                     input_rows: workspace.normalized,
                     weight: *weight,
                     row_count: token_count,
@@ -926,22 +1006,21 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         },
                         ProjectionOutputSegment {
                             output_column_count: beta_width,
-                            output_rows: delta_net.beta_inputs,
+                            output_rows: beta_inputs.rows,
                         },
                         ProjectionOutputSegment {
                             output_column_count: decay_width,
-                            output_rows: delta_net.decay_inputs,
+                            output_rows: decay_inputs.rows,
                         },
                     ],
-                }))
-            }
+                }),
+            ),
             CudaDeltaNetInputProjections::Separate(separate_input_projections) => {
                 let CudaDeltaNetSeparateInputProjections {
                     projection_input_quantization,
                     query_key_value,
                     output_gate,
-                    beta,
-                    decay,
+                    beta_and_decay,
                 } = separate_input_projections.as_ref();
                 self.projection_input_quantized_as(
                     &workspace.normalized,
@@ -972,8 +1051,23 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         &delta_net.queries_keys_values,
                     )
                     .and_then(|()| project(output_gate, output_gate_width, &delta_net.output_gates))
-                    .and_then(|()| project(beta, beta_width, &delta_net.beta_inputs))
-                    .and_then(|()| project(decay, decay_width, &delta_net.decay_inputs))
+                    .and_then(|()| match beta_and_decay {
+                        CudaDeltaNetBetaAndDecayProjections::BetaThenDecayRows {
+                            weight,
+                            output_column_count,
+                        } => self.push_launch(&KernelLaunch::LinearRows(LinearRows {
+                            input_rows: *input.bf16_rows(),
+                            weight: *weight,
+                            row_count: token_count,
+                            input_column_count: hidden_width,
+                            output_column_count: *output_column_count,
+                            output_rows: delta_net.token_gate_inputs,
+                        })),
+                        CudaDeltaNetBetaAndDecayProjections::Separate { beta, decay } => {
+                            project(beta, beta_width, &beta_inputs.rows)
+                                .and_then(|()| project(decay, decay_width, &decay_inputs.rows))
+                        }
+                    })
                 })
             }
         }
@@ -1009,7 +1103,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
 
-        self.push_launch(KernelLaunch::GatedRmsNormRows(GatedRmsNormRows {
+        self.push_launch(&KernelLaunch::GatedRmsNormRows(GatedRmsNormRows {
             input_rows: delta_net.delta_outputs,
             gate_rows: delta_net.output_gates,
             scale: *norm_scale,
@@ -1194,7 +1288,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             first_column,
         };
         let normalize = |first_column: u32, scale: f64, output_heads: &CudaDeviceRegion| {
-            self.push_launch(KernelLaunch::L2NormalizeHeads(L2NormalizeHeads {
+            self.push_launch(&KernelLaunch::L2NormalizeHeads(L2NormalizeHeads {
                 input_columns: convolved_columns(first_column),
                 token_count: ROUND_TOKENS,
                 head_count: *query_key_head_count,
@@ -1209,7 +1303,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             .and_then(|()| normalize(queries_or_keys.get(), 1.0, &delta_net.normalized_keys))
             .and_then(|()| self.recurrent_state_fragments(first_delta_rule_head))
             .and_then(|fragments| {
-                self.push_launch(KernelLaunch::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
+                self.push_launch(&KernelLaunch::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
                     token_inputs: DeltaRuleTokenInputs {
                         queries: delta_net.normalized_queries,
                         keys: delta_net.normalized_keys,
@@ -1263,21 +1357,23 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
              }: &CudaNvfp4ExpertWeightRegions,
              input_column_count: NonZeroU32,
              output_rows: CudaDeviceRegion| {
-                self.push_launch(KernelLaunch::Nvfp4ExpertLinearRows(Nvfp4ExpertLinearRows {
-                    input_rows,
-                    weights: Nvfp4ExpertWeights {
-                        packed_rows,
-                        block_scale_rows,
-                        accumulator_scales,
-                        output_columns_per_accumulator_scale,
+                self.push_launch(&KernelLaunch::Nvfp4ExpertLinearRows(
+                    Nvfp4ExpertLinearRows {
+                        input_rows,
+                        weights: Nvfp4ExpertWeights {
+                            packed_rows,
+                            block_scale_rows,
+                            accumulator_scales,
+                            output_columns_per_accumulator_scale,
+                        },
+                        routing: routing_with_shared_expert,
+                        expert_tiles: self.expert_tiles(),
+                        assignment_count: assignment_rows,
+                        input_column_count,
+                        output_column_count,
+                        output_rows,
                     },
-                    routing: routing_with_shared_expert,
-                    expert_tiles: self.expert_tiles(),
-                    assignment_count: assignment_rows,
-                    input_column_count,
-                    output_column_count,
-                    output_rows,
-                }))
+                ))
             };
         let gate_and_up_columns = |first_column: u32| TokenRowColumns {
             rows: workspace.expert_gate_and_up_outputs,
@@ -1312,7 +1408,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             )
         })
         .and_then(|()| {
-            self.push_launch(KernelLaunch::SwigluRows(SwigluRows {
+            self.push_launch(&KernelLaunch::SwigluRows(SwigluRows {
                 gate: gate_and_up_columns(0),
                 up: gate_and_up_columns(expert_intermediate_width.get()),
                 row_count: assignment_rows,
@@ -1321,7 +1417,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             }))
         })
         .and_then(|()| {
-            self.push_launch(KernelLaunch::QuantizeNvfp4GroupedRows(
+            self.push_launch(&KernelLaunch::QuantizeNvfp4GroupedRows(
                 QuantizeNvfp4GroupedRows {
                     input_rows: workspace.expert_swiglu_outputs,
                     column_count: *expert_intermediate_width,
@@ -1345,11 +1441,11 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
     fn push_launch(
         &self,
-        launch: KernelLaunch<ForwardPassCountExpression>,
+        launch: &KernelLaunch<ForwardPassCountExpression>,
     ) -> Result<(), CudaBackendError> {
         self.launch_list_builder
             .borrow_mut()
-            .push(launch)
+            .push(*launch)
             .map_err(CudaBackendError::KernelLaunchInvalidAtStepCapacity)
     }
 
@@ -1446,7 +1542,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         } = workspace.mlp_intermediates;
         let intermediate_width = gate.shape.output_width;
         let swiglu = |gate: TokenRowColumns, up: TokenRowColumns| {
-            self.push_launch(KernelLaunch::SwigluRows(SwigluRows {
+            self.push_launch(&KernelLaunch::SwigluRows(SwigluRows {
                 gate,
                 up,
                 row_count: ROUND_TOKENS,
@@ -1471,7 +1567,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     first_column,
                 };
 
-                self.push_launch(KernelLaunch::LinearRows(LinearRows {
+                self.push_launch(&KernelLaunch::LinearRows(LinearRows {
                     input_rows: workspace.normalized,
                     weight: *weight,
                     row_count: ROUND_TOKENS,
@@ -1573,7 +1669,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         column_count: NonZeroU32,
         output_rows: &CudaDeviceRegion,
     ) -> Result<(), CudaBackendError> {
-        self.push_launch(KernelLaunch::RmsNormRows(RmsNormRows {
+        self.push_launch(&KernelLaunch::RmsNormRows(RmsNormRows {
             input_rows: *input_rows,
             scale: *scale,
             epsilon,
@@ -1592,7 +1688,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         head_column_count: NonZeroU32,
         rotated_pair_count: NonZeroU32,
     ) -> Result<(), CudaBackendError> {
-        self.push_launch(KernelLaunch::RotateHeads(RotateHeads {
+        self.push_launch(&KernelLaunch::RotateHeads(RotateHeads {
             heads: *heads,
             positions: self.memory.workspace.metadata.token_positions,
             inverse_frequencies: *inverse_frequencies,
@@ -1621,7 +1717,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             first_column,
         };
 
-        self.push_launch(KernelLaunch::LogitRows(LinearRows {
+        self.push_launch(&KernelLaunch::LogitRows(LinearRows {
             input_rows: normalized,
             weight: *router_and_shared_expert_gate,
             row_count: ROUND_TOKENS,
@@ -1630,7 +1726,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             output_rows: workspace.router_and_shared_expert_gate_logits,
         }))
         .and_then(|()| {
-            self.push_launch(KernelLaunch::RouteTokens(RouteTokens {
+            self.push_launch(&KernelLaunch::RouteTokens(RouteTokens {
                 router_logits: logit_columns(0),
                 shared_expert_gate_logits: logit_columns(routing.expert_count.get()),
                 routing,
@@ -1640,7 +1736,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             }))
         })
         .and_then(|()| {
-            self.push_launch(KernelLaunch::GroupExpertAssignments(
+            self.push_launch(&KernelLaunch::GroupExpertAssignments(
                 GroupExpertAssignments {
                     token_experts: workspace.token_experts,
                     routing: routing_with_shared_expert,
@@ -1718,7 +1814,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             token_positions: metadata.token_positions,
         };
 
-        self.push_launch(KernelLaunch::WriteKvCells(WriteKvCells {
+        self.push_launch(&KernelLaunch::WriteKvCells(WriteKvCells {
             new_keys: attention.normalized_keys,
             new_values: attention.values,
             token_count: ROUND_TOKENS,
@@ -1726,7 +1822,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             token_key_ranges,
         }))
         .and_then(|()| {
-            self.push_launch(KernelLaunch::AttendHeads(AttendHeads {
+            self.push_launch(&KernelLaunch::AttendHeads(AttendHeads {
                 queries: attention.normalized_queries,
                 query_head_count: *query_head_count,
                 token_count: ROUND_TOKENS,

@@ -22,6 +22,7 @@ use crate::delta_rule_rounding_bound::DeltaRuleRoundingBound;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
 use crate::rounding_error_bound::RoundingErrorBound;
 use crate::token_gate_case::TokenGateCase;
+use crate::token_gate_input_placement::TokenGateInputPlacement;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct GatedDeltaRuleCase {
@@ -73,7 +74,9 @@ impl GatedDeltaRuleCase {
         )?;
         let companion_convolution_states =
             companion_convolution.zeroed_states(case_device_memory)?;
-        let token_gates = self.token_gates.uploaded_derivation(case_device_memory)?;
+        let token_gates = self
+            .token_gates
+            .uploaded_derivation(case_device_memory, TokenGateInputPlacement::SeparateRows)?;
         let outputs = case_device_memory.allocated(value_bytes.len())?;
 
         kernels

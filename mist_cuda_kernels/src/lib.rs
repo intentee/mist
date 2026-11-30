@@ -37,6 +37,8 @@ pub mod delta_rule_decay_parameters;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_states;
 #[cfg(feature = "cuda")]
+pub mod delta_rule_token_gate_inputs;
+#[cfg(feature = "cuda")]
 pub mod delta_rule_token_inputs;
 #[cfg(feature = "cuda")]
 pub mod derive_delta_rule_token_gates;

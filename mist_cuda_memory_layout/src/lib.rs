@@ -8,6 +8,7 @@ pub mod cuda_attention_workspace_regions;
 pub mod cuda_bf16_projection_weights;
 pub mod cuda_cache_capacity;
 pub mod cuda_decoder_stack_regions;
+pub mod cuda_delta_net_beta_and_decay_projections;
 pub mod cuda_delta_net_input_projections;
 pub mod cuda_delta_net_regions;
 pub mod cuda_delta_net_separate_input_projections;

@@ -17,6 +17,7 @@ use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::delta_rule_case_sequence::DeltaRuleCaseSequence;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
 use crate::token_gate_case::TokenGateCase;
+use crate::token_gate_input_placement::TokenGateInputPlacement;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConvolutionCase {
@@ -70,7 +71,7 @@ impl ConvolutionCase {
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         let convolution = self.uploaded_convolution(case_device_memory, states)?;
         let token_gates = TokenGateCase::zeroed(self.token_count, NonZeroU32::MIN)?
-            .uploaded_derivation(case_device_memory)?;
+            .uploaded_derivation(case_device_memory, TokenGateInputPlacement::SeparateRows)?;
 
         kernels
             .convolve_channels_and_derive_token_gates(ConvolveChannelsAndDeriveTokenGates {

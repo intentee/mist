@@ -56,6 +56,7 @@ use crate::cuda_attention_weight_regions::CudaAttentionWeightRegions;
 use crate::cuda_attention_workspace_regions::CudaAttentionWorkspaceRegions;
 use crate::cuda_bf16_projection_weights::CudaBf16ProjectionWeights;
 use crate::cuda_decoder_stack_regions::CudaDecoderStackRegions;
+use crate::cuda_delta_net_beta_and_decay_projections::CudaDeltaNetBetaAndDecayProjections;
 use crate::cuda_delta_net_input_projections::CudaDeltaNetInputProjections;
 use crate::cuda_delta_net_regions::CudaDeltaNetRegions;
 use crate::cuda_delta_net_separate_input_projections::CudaDeltaNetSeparateInputProjections;
@@ -684,6 +685,35 @@ impl MemoryLayoutBuilder {
         ConcatenatedRowsRegion { region, row_count }
     }
 
+    fn delta_net_beta_and_decay_projections(
+        &mut self,
+        beta_and_decay_projections @ [beta_projection, decay_projection]: [&ProjectionLayout; 2],
+        projections_sharing_the_input: &[&ProjectionLayout],
+    ) -> CudaDeltaNetBetaAndDecayProjections {
+        if beta_and_decay_projections
+            .into_iter()
+            .all(Self::is_unadapted_unquantized)
+        {
+            let ConcatenatedRowsRegion { region, row_count } = self.concatenated_projection_rows(
+                &beta_and_decay_projections,
+                beta_projection.shape.input_width,
+            );
+
+            CudaDeltaNetBetaAndDecayProjections::BetaThenDecayRows {
+                weight: region,
+                output_column_count: self.fixed_cursor.checked_nonzero(
+                    NonZeroU32::new(row_count),
+                    CudaMemoryLayoutError::WidthOverflow,
+                ),
+            }
+        } else {
+            CudaDeltaNetBetaAndDecayProjections::Separate {
+                beta: self.projection(beta_projection, projections_sharing_the_input),
+                decay: self.projection(decay_projection, projections_sharing_the_input),
+            }
+        }
+    }
+
     fn delta_net_input_projections(
         &mut self,
         projections @ [
@@ -707,8 +737,10 @@ impl MemoryLayoutBuilder {
                 projection_input_quantization: self.shared_input_quantization(&projections),
                 query_key_value: self.projection(query_key_value_projection, &projections),
                 output_gate: self.projection(output_gate_projection, &projections),
-                beta: self.projection(beta_projection, &projections),
-                decay: self.projection(decay_projection, &projections),
+                beta_and_decay: self.delta_net_beta_and_decay_projections(
+                    [beta_projection, decay_projection],
+                    &projections,
+                ),
             }))
         }
     }
@@ -838,6 +870,9 @@ impl MemoryLayoutBuilder {
         let query_key_width = query_key_width.get();
         let value_width = value_width.get();
         let query_key_value_width = query_key_value_width.get();
+        let token_gate_inputs_per_token = self
+            .fixed_cursor
+            .checked_width(value_heads.checked_add(value_heads));
 
         CudaDeltaNetWorkspaceRegions {
             queries_keys_values: self.bf16_activations(tokens, query_key_value_width),
@@ -845,8 +880,7 @@ impl MemoryLayoutBuilder {
             normalized_queries: self.bf16_activations(tokens, query_key_width),
             normalized_keys: self.bf16_activations(tokens, query_key_width),
             output_gates: self.bf16_activations(tokens, value_width),
-            beta_inputs: self.bf16_activations(tokens, value_heads),
-            decay_inputs: self.bf16_activations(tokens, value_heads),
+            token_gate_inputs: self.bf16_activations(tokens, token_gate_inputs_per_token),
             token_gates: self.fixed_cursor.region_of_elements(
                 &[tokens, value_heads],
                 size_of::<DeltaRuleTokenGate>(),

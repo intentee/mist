@@ -21,6 +21,7 @@ use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_decay_parameters::DeltaRuleDecayParameters;
 use crate::delta_rule_states::DeltaRuleStates;
+use crate::delta_rule_token_gate_inputs::DeltaRuleTokenGateInputs;
 use crate::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use crate::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
 use crate::expert_routing::ExpertRouting;
@@ -122,14 +123,14 @@ impl CudaKernels {
         &self,
         add_rms_norm_rows: AddRmsNormRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::AddRmsNormRows(add_rms_norm_rows))
+        self.validated_launch(&KernelLaunch::AddRmsNormRows(add_rms_norm_rows))
     }
 
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of a head shape the launch cannot take, of query heads that do not divide among the key-value heads, of a buffer too small for its tokens, slots or page table, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a page table entry or slot past its buffer.
     pub fn attend_heads(&self, attend_heads: AttendHeads) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::AttendHeads(attend_heads))
+        self.validated_launch(&KernelLaunch::AttendHeads(attend_heads))
     }
 
     /// # Errors
@@ -139,7 +140,7 @@ impl CudaKernels {
         &self,
         combine_expert_outputs: CombineExpertOutputs,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::CombineExpertOutputs(combine_expert_outputs))
+        self.validated_launch(&KernelLaunch::CombineExpertOutputs(combine_expert_outputs))
     }
 
     /// # Errors
@@ -149,7 +150,7 @@ impl CudaKernels {
         &self,
         convolve_channels_and_derive_token_gates: ConvolveChannelsAndDeriveTokenGates,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::ConvolveChannelsAndDeriveTokenGates(
+        self.validated_launch(&KernelLaunch::ConvolveChannelsAndDeriveTokenGates(
             convolve_channels_and_derive_token_gates,
         ))
     }
@@ -168,7 +169,7 @@ impl CudaKernels {
     ///
     /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its F32 rows, weight, F32 bias or F32 output, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn f32_affine_rows(&self, f32_affine_rows: AffineRows) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::F32AffineRows(f32_affine_rows))
+        self.validated_launch(&KernelLaunch::F32AffineRows(f32_affine_rows))
     }
 
     /// # Errors
@@ -178,7 +179,7 @@ impl CudaKernels {
         &self,
         f32_layer_norm_rows: LayerNormRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::F32LayerNormRows(f32_layer_norm_rows))
+        self.validated_launch(&KernelLaunch::F32LayerNormRows(f32_layer_norm_rows))
     }
 
     /// # Errors
@@ -188,7 +189,7 @@ impl CudaKernels {
         &self,
         f32_weight_logit_rows: LinearRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::F32WeightLogitRows(f32_weight_logit_rows))
+        self.validated_launch(&KernelLaunch::F32WeightLogitRows(f32_weight_logit_rows))
     }
 
     /// # Errors
@@ -198,7 +199,7 @@ impl CudaKernels {
         &self,
         fp8_e4m3_linear_rows: Fp8E4m3LinearRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::Fp8E4m3LinearRows(fp8_e4m3_linear_rows))
+        self.validated_launch(&KernelLaunch::Fp8E4m3LinearRows(fp8_e4m3_linear_rows))
     }
 
     /// # Errors
@@ -208,7 +209,7 @@ impl CudaKernels {
         &self,
         gated_delta_rule_heads: GatedDeltaRuleHeads,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::GatedDeltaRuleHeads(gated_delta_rule_heads))
+        self.validated_launch(&KernelLaunch::GatedDeltaRuleHeads(gated_delta_rule_heads))
     }
 
     /// # Errors
@@ -218,7 +219,7 @@ impl CudaKernels {
         &self,
         gated_rms_norm_rows: GatedRmsNormRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::GatedRmsNormRows(gated_rms_norm_rows))
+        self.validated_launch(&KernelLaunch::GatedRmsNormRows(gated_rms_norm_rows))
     }
 
     /// # Errors
@@ -228,7 +229,7 @@ impl CudaKernels {
         &self,
         gather_embedding_rows: GatherEmbeddingRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::GatherEmbeddingRows(gather_embedding_rows))
+        self.validated_launch(&KernelLaunch::GatherEmbeddingRows(gather_embedding_rows))
     }
 
     /// # Errors
@@ -238,7 +239,7 @@ impl CudaKernels {
         &self,
         gather_f32_embedding_rows: GatherEmbeddingRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::GatherF32EmbeddingRows(
+        self.validated_launch(&KernelLaunch::GatherF32EmbeddingRows(
             gather_f32_embedding_rows,
         ))
     }
@@ -250,7 +251,7 @@ impl CudaKernels {
         &self,
         group_expert_assignments: GroupExpertAssignments,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::GroupExpertAssignments(
+        self.validated_launch(&KernelLaunch::GroupExpertAssignments(
             group_expert_assignments,
         ))
     }
@@ -282,28 +283,28 @@ impl CudaKernels {
         &self,
         l2_normalize_heads: L2NormalizeHeads,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::L2NormalizeHeads(l2_normalize_heads))
+        self.validated_launch(&KernelLaunch::L2NormalizeHeads(l2_normalize_heads))
     }
 
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, F32 weight, F32 bias or F32 output, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn layer_norm_rows(&self, layer_norm_rows: LayerNormRows) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::LayerNormRows(layer_norm_rows))
+        self.validated_launch(&KernelLaunch::LayerNormRows(layer_norm_rows))
     }
 
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its rows or weight, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn linear_rows(&self, linear_rows: LinearRows) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::LinearRows(linear_rows))
+        self.validated_launch(&KernelLaunch::LinearRows(linear_rows))
     }
 
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its rows, weight or F32 logits, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn logit_rows(&self, logit_rows: LinearRows) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::LogitRows(logit_rows))
+        self.validated_launch(&KernelLaunch::LogitRows(logit_rows))
     }
 
     /// # Errors
@@ -313,7 +314,7 @@ impl CudaKernels {
         &self,
         low_rank_updated_linear_rows: LowRankUpdatedLinearRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::LowRankUpdatedLinearRows(
+        self.validated_launch(&KernelLaunch::LowRankUpdatedLinearRows(
             low_rank_updated_linear_rows,
         ))
     }
@@ -325,7 +326,7 @@ impl CudaKernels {
         &self,
         nvfp4_expert_linear_rows: Nvfp4ExpertLinearRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::Nvfp4ExpertLinearRows(
+        self.validated_launch(&KernelLaunch::Nvfp4ExpertLinearRows(
             nvfp4_expert_linear_rows,
         ))
     }
@@ -337,7 +338,7 @@ impl CudaKernels {
         &self,
         nvfp4_linear_rows: Nvfp4LinearRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::Nvfp4LinearRows(nvfp4_linear_rows))
+        self.validated_launch(&KernelLaunch::Nvfp4LinearRows(nvfp4_linear_rows))
     }
 
     /// # Errors
@@ -347,7 +348,7 @@ impl CudaKernels {
         &self,
         quantize_fp8_e4m3_token_rows: QuantizeFp8E4m3TokenRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::QuantizeFp8E4m3TokenRows(
+        self.validated_launch(&KernelLaunch::QuantizeFp8E4m3TokenRows(
             quantize_fp8_e4m3_token_rows,
         ))
     }
@@ -359,7 +360,7 @@ impl CudaKernels {
         &self,
         quantize_nvfp4_grouped_rows: QuantizeNvfp4GroupedRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::QuantizeNvfp4GroupedRows(
+        self.validated_launch(&KernelLaunch::QuantizeNvfp4GroupedRows(
             quantize_nvfp4_grouped_rows,
         ))
     }
@@ -371,7 +372,7 @@ impl CudaKernels {
         &self,
         quantize_nvfp4_token_rows: QuantizeNvfp4TokenRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::QuantizeNvfp4TokenRows(
+        self.validated_launch(&KernelLaunch::QuantizeNvfp4TokenRows(
             quantize_nvfp4_token_rows,
         ))
     }
@@ -380,21 +381,21 @@ impl CudaKernels {
     ///
     /// Returns the [`CudaKernelsError`] of a buffer too small for its rows or weight, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn rms_norm_rows(&self, rms_norm_rows: RmsNormRows) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::RmsNormRows(rms_norm_rows))
+        self.validated_launch(&KernelLaunch::RmsNormRows(rms_norm_rows))
     }
 
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of heads or rotated pairs past the launch limits, of rotated columns past a head, of a buffer too small for its heads, positions or frequencies, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn rotate_heads(&self, rotate_heads: RotateHeads) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::RotateHeads(rotate_heads))
+        self.validated_launch(&KernelLaunch::RotateHeads(rotate_heads))
     }
 
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of routing past the kernels' limits, of a buffer too small for its logits, experts or weights, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn route_tokens(&self, route_tokens: RouteTokens) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::RouteTokens(route_tokens))
+        self.validated_launch(&KernelLaunch::RouteTokens(route_tokens))
     }
 
     /// # Errors
@@ -404,7 +405,7 @@ impl CudaKernels {
         &self,
         sigmoid_gate_elements: SigmoidGateElements,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::SigmoidGateElements(sigmoid_gate_elements))
+        self.validated_launch(&KernelLaunch::SigmoidGateElements(sigmoid_gate_elements))
     }
 
     /// # Errors
@@ -414,7 +415,7 @@ impl CudaKernels {
         &self,
         split_output_linear_rows: SplitOutputLinearRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::SplitOutputLinearRows(
+        self.validated_launch(&KernelLaunch::SplitOutputLinearRows(
             split_output_linear_rows,
         ))
     }
@@ -423,7 +424,7 @@ impl CudaKernels {
     ///
     /// Returns the [`CudaKernelsError`] of a buffer too small for its elements, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn swiglu_rows(&self, swiglu_rows: SwigluRows) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::SwigluRows(swiglu_rows))
+        self.validated_launch(&KernelLaunch::SwigluRows(swiglu_rows))
     }
 
     /// # Errors
@@ -441,7 +442,7 @@ impl CudaKernels {
     ///
     /// Returns the [`CudaKernelsError`] of a buffer too small for its tokens or slots, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a token slot past the slots.
     pub fn write_kv_cells(&self, write_kv_cells: WriteKvCells) -> Result<(), CudaKernelsError> {
-        self.validated_launch(KernelLaunch::WriteKvCells(write_kv_cells))
+        self.validated_launch(&KernelLaunch::WriteKvCells(write_kv_cells))
     }
 
     pub(crate) fn await_kernel(&self, kernel: CudaKernel) -> Result<(), CudaKernelsError> {
@@ -654,103 +655,81 @@ impl CudaKernels {
                         },
                     outputs,
                 },
-            token_gates,
+            token_gates:
+                token_gates @ DeriveDeltaRuleTokenGates {
+                    gate_inputs:
+                        DeltaRuleTokenGateInputs {
+                            decay_inputs,
+                            beta_inputs,
+                        },
+                    decay_parameters:
+                        DeltaRuleDecayParameters {
+                            decay_rates,
+                            dt_biases,
+                        },
+                    value_head_count,
+                    token_gates: token_gates_region,
+                    ..
+                },
         }: ConvolveChannelsAndDeriveTokenGates,
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
-        let DeriveDeltaRuleTokenGates {
-            decay_inputs,
-            beta_inputs,
-            decay_parameters:
-                DeltaRuleDecayParameters {
-                    decay_rates,
-                    dt_biases,
-                },
-            value_head_count,
-            token_gates: token_gates_region,
-            ..
-        } = token_gates;
-        let mut convolution_pointers = [
-            inputs.device_pointer,
-            channel_kernels.device_pointer,
-            token_starts.device_pointer,
-            token_counts.device_pointer,
-            sequence_slots.device_pointer,
-        ];
-        let max_token_chunks_per_sequence = convolution.max_token_chunks_per_sequence();
-        let mut convolution_counts = [
-            sequence_count.get(),
-            max_token_chunks_per_sequence,
-            token_count.get(),
-            sequence_slot_count.get(),
-            channel_count.get(),
-            kernel_size.get(),
-        ];
+        let mut inputs_pointer = inputs.device_pointer;
+        let mut channel_kernels_pointer = channel_kernels.device_pointer;
+        let mut token_starts_pointer = token_starts.device_pointer;
+        let mut token_counts_pointer = token_counts.device_pointer;
+        let mut sequence_slots_pointer = sequence_slots.device_pointer;
+        let mut sequence_count_argument = sequence_count.get();
+        let mut max_token_chunks_per_sequence_argument =
+            convolution.max_token_chunks_per_sequence();
+        let mut token_count_argument = token_count.get();
+        let mut sequence_slot_count_argument = sequence_slot_count.get();
+        let mut channel_count_argument = channel_count.get();
+        let mut kernel_size_argument = kernel_size.get();
         let mut fragment_addresses_pointer = addresses.device_pointer;
-        let mut fragment_counts = [fragments_per_sequence_slot.get(), first_fragment];
+        let mut fragments_per_sequence_slot_argument = fragments_per_sequence_slot.get();
+        let mut first_fragment_argument = first_fragment;
         let mut outputs_pointer = outputs.device_pointer;
-        let mut gate_pointers = [
-            decay_inputs.device_pointer,
-            beta_inputs.device_pointer,
-            decay_rates.device_pointer,
-            dt_biases.device_pointer,
-        ];
-        let mut gate_counts = [
-            token_gates.saturating_token_gate_count(),
-            value_head_count.get(),
-        ];
+        let mut decay_inputs_pointer = decay_inputs.rows.device_pointer;
+        let mut decay_input_token_row_column_count_argument = decay_inputs.row_column_count.get();
+        let mut first_decay_input_column_argument = decay_inputs.first_column;
+        let mut beta_inputs_pointer = beta_inputs.rows.device_pointer;
+        let mut beta_input_token_row_column_count_argument = beta_inputs.row_column_count.get();
+        let mut first_beta_input_column_argument = beta_inputs.first_column;
+        let mut decay_rates_pointer = decay_rates.device_pointer;
+        let mut dt_biases_pointer = dt_biases.device_pointer;
+        let mut token_head_count_argument = token_gates.saturating_token_gate_count();
+        let mut value_head_count_argument = value_head_count.get();
         let mut token_gates_pointer = token_gates_region.device_pointer;
-        let [
-            inputs_pointer,
-            channel_kernels_pointer,
-            token_starts_pointer,
-            token_counts_pointer,
-            sequence_slots_pointer,
-        ] = &mut convolution_pointers;
-        let [
-            sequence_count_argument,
-            max_token_chunks_per_sequence_argument,
-            token_count_argument,
-            sequence_slot_count_argument,
-            channel_count_argument,
-            kernel_size_argument,
-        ] = &mut convolution_counts;
-        let [
-            fragments_per_sequence_slot_argument,
-            first_fragment_argument,
-        ] = &mut fragment_counts;
-        let [
-            decay_inputs_pointer,
-            beta_inputs_pointer,
-            decay_rates_pointer,
-            dt_biases_pointer,
-        ] = &mut gate_pointers;
-        let [token_head_count_argument, value_head_count_argument] = &mut gate_counts;
 
         self.launch(
             planned,
             &mut [
-                ptr::from_mut(inputs_pointer).cast(),
-                ptr::from_mut(channel_kernels_pointer).cast(),
-                ptr::from_mut(token_starts_pointer).cast(),
-                ptr::from_mut(token_counts_pointer).cast(),
-                ptr::from_mut(sequence_slots_pointer).cast(),
-                ptr::from_mut(sequence_count_argument).cast(),
-                ptr::from_mut(max_token_chunks_per_sequence_argument).cast(),
-                ptr::from_mut(token_count_argument).cast(),
-                ptr::from_mut(sequence_slot_count_argument).cast(),
-                ptr::from_mut(channel_count_argument).cast(),
-                ptr::from_mut(kernel_size_argument).cast(),
+                (&raw mut inputs_pointer).cast(),
+                (&raw mut channel_kernels_pointer).cast(),
+                (&raw mut token_starts_pointer).cast(),
+                (&raw mut token_counts_pointer).cast(),
+                (&raw mut sequence_slots_pointer).cast(),
+                (&raw mut sequence_count_argument).cast(),
+                (&raw mut max_token_chunks_per_sequence_argument).cast(),
+                (&raw mut token_count_argument).cast(),
+                (&raw mut sequence_slot_count_argument).cast(),
+                (&raw mut channel_count_argument).cast(),
+                (&raw mut kernel_size_argument).cast(),
                 (&raw mut fragment_addresses_pointer).cast(),
-                ptr::from_mut(fragments_per_sequence_slot_argument).cast(),
-                ptr::from_mut(first_fragment_argument).cast(),
+                (&raw mut fragments_per_sequence_slot_argument).cast(),
+                (&raw mut first_fragment_argument).cast(),
                 (&raw mut outputs_pointer).cast(),
-                ptr::from_mut(decay_inputs_pointer).cast(),
-                ptr::from_mut(beta_inputs_pointer).cast(),
-                ptr::from_mut(decay_rates_pointer).cast(),
-                ptr::from_mut(dt_biases_pointer).cast(),
-                ptr::from_mut(token_head_count_argument).cast(),
-                ptr::from_mut(value_head_count_argument).cast(),
+                (&raw mut decay_inputs_pointer).cast(),
+                (&raw mut decay_input_token_row_column_count_argument).cast(),
+                (&raw mut first_decay_input_column_argument).cast(),
+                (&raw mut beta_inputs_pointer).cast(),
+                (&raw mut beta_input_token_row_column_count_argument).cast(),
+                (&raw mut first_beta_input_column_argument).cast(),
+                (&raw mut decay_rates_pointer).cast(),
+                (&raw mut dt_biases_pointer).cast(),
+                (&raw mut token_head_count_argument).cast(),
+                (&raw mut value_head_count_argument).cast(),
                 (&raw mut token_gates_pointer).cast(),
             ],
         )
@@ -1095,10 +1074,10 @@ impl CudaKernels {
 
     pub(crate) fn launch_kernel(
         &self,
-        launch: KernelLaunch,
+        launch: &KernelLaunch,
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
-        match launch {
+        match *launch {
             KernelLaunch::AddRmsNormRows(arguments) => {
                 self.launch_add_rms_norm_rows(arguments, planned)
             }
@@ -2039,7 +2018,7 @@ impl CudaKernels {
             .ok_or(CudaKernelsError::KernelModuleNotUnloaded { kernel, status })
     }
 
-    fn validated_launch(&self, launch: KernelLaunch) -> Result<(), CudaKernelsError> {
+    fn validated_launch(&self, launch: &KernelLaunch) -> Result<(), CudaKernelsError> {
         let fixed_shape = launch.fixed_launch_shape();
         let planned = launch.planned_launch(fixed_shape);
 

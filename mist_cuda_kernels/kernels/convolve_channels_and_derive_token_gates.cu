@@ -108,9 +108,27 @@ __device__ void convolve_sequence_channel(
     }
 }
 
+struct TokenRowColumns {
+    const __nv_bfloat16* rows;
+    std::uint64_t row_column_count;
+    std::uint64_t first_column;
+};
+
+struct DeltaRuleTokenGateInputs {
+    TokenRowColumns decay_inputs;
+    TokenRowColumns beta_inputs;
+};
+
+__device__ double widened_token_input(
+    const TokenRowColumns& columns,
+    const std::uint64_t token,
+    const std::uint64_t head)
+{
+    return widened(columns.rows[(token * columns.row_column_count) + columns.first_column + head]);
+}
+
 __device__ void derive_token_gate(
-    const mist::DecayInputs<const __nv_bfloat16> decay_inputs,
-    const mist::BetaInputs<const __nv_bfloat16> beta_inputs,
+    const DeltaRuleTokenGateInputs& inputs,
     const mist::DecayRates<const double> decay_rates,
     const mist::DtBiases<const double> dt_biases,
     const mist::ElementCount token_head_count,
@@ -122,13 +140,14 @@ __device__ void derive_token_gate(
         return;
     }
 
+    const std::uint64_t token = token_head / value_head_count.value;
     const std::uint64_t head = token_head % value_head_count.value;
 
     token_gates[token_head] = mist::DeltaRuleTokenGate {
         __double2float_rn(exp(__dmul_rn(
             -decay_rates.elements[head],
-            softplus(__dadd_rn(widened(decay_inputs.elements[token_head]), dt_biases.elements[head]))))),
-        __double2float_rn(__ddiv_rn(1.0, __dadd_rn(1.0, exp(-widened(beta_inputs.elements[token_head]))))),
+            softplus(__dadd_rn(widened_token_input(inputs.decay_inputs, token, head), dt_biases.elements[head]))))),
+        __double2float_rn(__ddiv_rn(1.0, __dadd_rn(1.0, exp(-widened_token_input(inputs.beta_inputs, token, head))))),
     };
 }
 
@@ -151,7 +170,11 @@ extern "C" __global__ void convolve_channels_and_derive_token_gates(
     const mist::FirstRecurrentStateFragment convolution_fragment,
     __nv_bfloat16* const outputs,
     const mist::DecayInputs<const __nv_bfloat16> decay_inputs,
+    const mist::DecayInputTokenRowColumnCount decay_input_token_row_column_count,
+    const mist::FirstDecayInputColumn first_decay_input_column,
     const mist::BetaInputs<const __nv_bfloat16> beta_inputs,
+    const mist::BetaInputTokenRowColumnCount beta_input_token_row_column_count,
+    const mist::FirstBetaInputColumn first_beta_input_column,
     const mist::DecayRates<const double> decay_rates,
     const mist::DtBiases<const double> dt_biases,
     const mist::ElementCount token_head_count,
@@ -184,8 +207,12 @@ extern "C" __global__ void convolve_channels_and_derive_token_gates(
             (static_cast<std::uint64_t>(blockIdx.x - convolution_block_count) * gridDim.y) + blockIdx.y;
 
         derive_token_gate(
-            decay_inputs,
-            beta_inputs,
+            DeltaRuleTokenGateInputs {
+                TokenRowColumns {
+                    decay_inputs.elements, decay_input_token_row_column_count.value, first_decay_input_column.value},
+                TokenRowColumns {
+                    beta_inputs.elements, beta_input_token_row_column_count.value, first_beta_input_column.value},
+            },
             decay_rates,
             dt_biases,
             token_head_count,

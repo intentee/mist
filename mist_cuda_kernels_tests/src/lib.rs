@@ -72,3 +72,4 @@ pub mod routed_token;
 pub mod split_output_linear_rows_case;
 #[cfg(feature = "cuda")]
 pub mod token_gate_case;
+pub mod token_gate_input_placement;
