@@ -85,7 +85,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   - argmax 0.08 ms.
 - The tall tiles are the remaining lever at c ≥ 32. Section 10 lists the four forms measured on 2026-11-30 that did not help.
 
-- All three checkpoints declare `mamba_ssm_dtype: float32`, so vLLM moves the same recurrent state.
+- All three checkpoints declare `mamba_ssm_dtype: float32`. vLLM uses it: `Qwen3_5ForConditionalGenerationConfig.verify_and_update_config` (`vllm/model_executor/models/config.py` in the pinned image) copies it into `mamba_ssm_cache_dtype` when that is `auto`. So vLLM moves the same F32 recurrent state, and mist's delta rule (98% of that floor at c = 32 on the 0.8B) is not the gap.
 - **Prefill is the largest gap.** Workload: 2,048 prompt tokens and 16 output tokens, 4 requests per unit of concurrency (`tools/bench_prefill.sh`, `logs/prefill/`). Latency p50 at c = 1, and the whole run at c = 8:
 
   | Model | mist `bac2d23` | mist `9351b63` | mist `e4723ab` | vLLM |
@@ -1198,6 +1198,7 @@ If the user approves CUDA graphs first, measure again: graphs remove most of the
 | 4 or 16 canonical chain segments instead of 8 (numerics change; 2026-11-30) | 4: 0.8B 559 / 3,774 / 8,855 / 11,909 and 35B 217 / 1,031 / 2,041 / 2,817 at c = 1 / 8 / 32 / 64, against 594 / 3,986 / 8,807 / 11,802 and 224 / 1,038 / 2,033 / 2,780: up to +1.3% at c = 64 for −3–6% at c = 1. 16: slower everywhere (`logs/sweep-chain-segments.txt`) |
 | Batching each thread's loads ahead of its stores in `add_rms_norm_rows` (2026-11-30) | 7.29 → 7.67 µs per launch on the 27B. Its CUPTI duration is mostly waiting at `cudaGridDependencySynchronize`: under programmatic dependent launch a small kernel starts early, so per-launch durations overstate the cost of small kernels |
 | Split-output projections on coalesced tall tiles up to 64 rows instead of row-grid tiles above 32 (2026-11-30) | 0.8B unchanged (9,822 / 12,707), 35B c = 32 +0.5% and c = 64 −1% (`logs/split-tall.txt`) |
+| 16-row coalesced tall blocks (two row fragments) instead of 32 (2026-11-30) | 0.8B c = 32 9,742 → 10,005 (+2.7%) but c = 64 12,804 → 12,429; 35B c = 32 2,224 → 2,198 and c = 64 2,917 → 2,904 (`logs/sweep-tall-r2-coalesced.txt`): the best row count depends on the projection width as well as the call rows |
 | 32-row tall tiles with row-grid tiles from 33 rows for every family (2026-11-29) | 0.8B −4% at c = 64; logit and split-output families alone keep it |
 | Attention by GQA group (one block per token and KV head; keys and values loaded once per warp or thread for every head of the group, reductions per head; 2026-11-29) | Byte-identical outputs, but prefill p50 0.8B 108 → 144 ms and 35B 291 → 343 ms (35B c = 8 run 7.60 → 7.15 s): per-head block reductions serialize and per-head state sits in 96 B of local memory at the 64-register cap of 1,024-thread blocks |
 | Attention by GQA group, second version (warp-parallel reductions of every head with the same trees, running maxima and weight sums kept once per head in shared memory, no local memory; 2026-11-29) | Byte-identical; 35B c = 8 prefill run 7.60 → 6.55 s, but c = 1 prefill p50 0.8B 108 → 133 ms and 35B 291 → 306 ms, 0.8B c = 8 run 2.23 → 2.30 s: with 8× fewer, longer blocks the causal imbalance outweighs the L2 savings, and decode rounds would get 8× fewer blocks |
