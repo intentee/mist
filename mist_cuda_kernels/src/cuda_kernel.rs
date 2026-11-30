@@ -201,7 +201,10 @@ impl CudaKernel {
     pub const fn dynamic_shared_memory(self) -> KernelDynamicSharedMemory {
         if matches!(
             self,
-            Self::AttendHeadsOverBf16KvCells | Self::AttendHeadsOverFp8E4m3KvCells
+            Self::AttendHeadsOverBf16KvCells
+                | Self::AttendHeadsOverFp8E4m3KvCells
+                | Self::Nvfp4LinearMmaRowGridTiles
+                | Self::Fp8E4m3LinearMmaRowGridTiles
         ) {
             KernelDynamicSharedMemory::SizedByModuleSymbol
         } else {

@@ -75,6 +75,7 @@ impl Nvfp4LinearRows {
         } else {
             PlannedKernelLaunch::of_row_grid_tiles(
                 CudaKernel::Nvfp4LinearMmaRowGridTiles,
+                PROJECTION_TILE.mma_large_row_grid_tile,
                 self.row_count,
                 self.output_column_count,
             )

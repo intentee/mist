@@ -505,6 +505,7 @@ __device__ inline void project_nvfp4_short_mma_tile(
 
 template <
     std::uint32_t RowFragmentsPerWarp,
+    std::uint32_t ColumnFragmentsPerWarp,
     std::uint32_t WarpsAlongRows,
     std::uint32_t WarpsAlongOutputColumns,
     std::uint32_t ChunkRowPackedBytes,
@@ -518,14 +519,16 @@ struct Nvfp4MmaRowGridTileShapeOf {
     static constexpr std::uint32_t rows_per_warp = RowFragmentsPerWarp * mma_activation_rows_per_fragment;
     static constexpr std::uint32_t rows = rows_per_warp * WarpsAlongRows;
     static constexpr std::uint32_t warps_along_output_columns = WarpsAlongOutputColumns;
-    static constexpr std::uint32_t columns = WarpsAlongOutputColumns * mma_output_columns_per_warp;
+    static constexpr std::uint32_t column_fragments_per_warp = ColumnFragmentsPerWarp;
+    static constexpr std::uint32_t columns_per_warp = ColumnFragmentsPerWarp * mma_output_columns_per_warp;
+    static constexpr std::uint32_t columns = WarpsAlongOutputColumns * columns_per_warp;
     static constexpr std::uint32_t chunk_buffer_count = ChunkBuffers;
     static constexpr std::uint32_t threads = WarpsAlongOutputColumns * WarpsAlongRows * threads_per_warp;
     static constexpr std::uint32_t staged_row_stride_bytes = ChunkRowPackedBytes + sizeof(uint4);
 
     static_assert(ChunkRowPackedBytes % mma_k_group_row_bytes == 0);
 
-    using Accumulators = float[RowFragmentsPerWarp][mma_fragment_accumulators_per_lane];
+    using Accumulators = float[ColumnFragmentsPerWarp * RowFragmentsPerWarp][mma_fragment_accumulators_per_lane];
 
     struct ChunkStaging {
         std::uint8_t inputs[rows][staged_row_stride_bytes];
@@ -568,6 +571,58 @@ __device__ inline void stage_block_scale_rows_of_chunk(
     }
 }
 
+struct Nvfp4RowGridLaneCoordinates {
+    std::uint32_t warp_first_output_column;
+    std::uint32_t warp_first_input_row;
+    std::uint32_t quad;
+    std::uint32_t k_group_packed_offset;
+    std::uint32_t k_group_block_scale_offset;
+};
+
+template <typename Shape>
+__device__ inline void accumulate_nvfp4_k_group_reusing_inputs(
+    const typename Shape::ChunkStaging& staging,
+    const Nvfp4RowGridLaneCoordinates lane,
+    const RowCount held_row_count,
+    typename Shape::Accumulators& segment_accumulators)
+{
+    Nvfp4KGroupInputs inputs_of_row_fragments[Shape::row_fragments] {};
+
+#pragma unroll
+    for (std::uint32_t row_fragment = 0; row_fragment < Shape::row_fragments; ++row_fragment) {
+        const std::uint32_t fragment_first_row = lane.warp_first_input_row + (row_fragment * mma_activation_rows_per_fragment);
+
+        if (fragment_first_row < held_row_count.value) {
+            inputs_of_row_fragments[row_fragment] = Nvfp4KGroupInputs {
+                nvfp4_lane_operand_words(&staging.inputs[fragment_first_row + lane.quad][lane.k_group_packed_offset]),
+                nvfp4_lane_word(&staging.input_block_scales[fragment_first_row + lane.quad][lane.k_group_block_scale_offset]),
+            };
+        }
+    }
+
+#pragma unroll
+    for (std::uint32_t column_fragment = 0; column_fragment < Shape::column_fragments_per_warp; ++column_fragment) {
+        const std::uint32_t fragment_first_output_column = lane.warp_first_output_column + (column_fragment * mma_output_columns_per_warp);
+        const Nvfp4KGroupWeights weights {
+            nvfp4_lane_operand_words(&staging.weights[fragment_first_output_column + lane.quad][lane.k_group_packed_offset]),
+            nvfp4_lane_operand_words(
+                &staging.weights[fragment_first_output_column + lane.quad + mma_quads_per_warp][lane.k_group_packed_offset]),
+            nvfp4_lane_word(&staging.weight_block_scales[fragment_first_output_column + lane_scale_factor_output_column_in_tile()]
+                                                        [lane.k_group_block_scale_offset]),
+        };
+
+#pragma unroll
+        for (std::uint32_t row_fragment = 0; row_fragment < Shape::row_fragments; ++row_fragment) {
+            if (lane.warp_first_input_row + (row_fragment * mma_activation_rows_per_fragment) < held_row_count.value) {
+                multiply_accumulate_nvfp4_k_group(
+                    weights,
+                    inputs_of_row_fragments[row_fragment],
+                    segment_accumulators[(column_fragment * Shape::row_fragments) + row_fragment]);
+            }
+        }
+    }
+}
+
 template <typename Shape>
 __device__ inline void accumulate_nvfp4_row_grid_chunk(
     const typename Shape::ChunkStaging& staging,
@@ -578,11 +633,7 @@ __device__ inline void accumulate_nvfp4_row_grid_chunk(
     typename Shape::Accumulators& running_sum_of_segments)
 {
     const std::uint32_t lane = threadIdx.x % threads_per_warp;
-    const std::uint32_t quad = lane / mma_lanes_per_quad;
     const std::uint32_t warp = threadIdx.x / threads_per_warp;
-    const std::uint32_t warp_first_output_column = (warp % Shape::warps_along_output_columns) * mma_output_columns_per_warp;
-    const std::uint32_t warp_first_input_row = (warp / Shape::warps_along_output_columns) * Shape::rows_per_warp;
-    const std::uint32_t scale_factor_output_column = warp_first_output_column + lane_scale_factor_output_column_in_tile();
 
 #pragma unroll
     for (std::uint32_t chunk_k_group = 0; chunk_k_group < Shape::k_groups_per_chunk; ++chunk_k_group) {
@@ -593,28 +644,17 @@ __device__ inline void accumulate_nvfp4_row_grid_chunk(
                 move_segment_into_running_sum(segment_accumulators, running_sum_of_segments);
             }
 
-            const std::uint32_t packed_offset = chunk_k_group * mma_k_group_row_bytes;
-            const std::uint32_t block_scale_offset = chunk_k_group * nvfp4_k_group_block_scale_bytes;
-            const Nvfp4KGroupWeights weights {
-                nvfp4_lane_operand_words(&staging.weights[warp_first_output_column + quad][packed_offset]),
-                nvfp4_lane_operand_words(&staging.weights[warp_first_output_column + quad + mma_quads_per_warp][packed_offset]),
-                nvfp4_lane_word(&staging.weight_block_scales[scale_factor_output_column][block_scale_offset]),
-            };
-
-#pragma unroll
-            for (std::uint32_t row_fragment = 0; row_fragment < Shape::row_fragments; ++row_fragment) {
-                const std::uint32_t fragment_first_row = warp_first_input_row + (row_fragment * mma_activation_rows_per_fragment);
-
-                if (fragment_first_row < held_row_count.value) {
-                    multiply_accumulate_nvfp4_k_group(
-                        weights,
-                        Nvfp4KGroupInputs {
-                            nvfp4_lane_operand_words(&staging.inputs[fragment_first_row + quad][packed_offset]),
-                            nvfp4_lane_word(&staging.input_block_scales[fragment_first_row + quad][block_scale_offset]),
-                        },
-                        segment_accumulators[row_fragment]);
-                }
-            }
+            accumulate_nvfp4_k_group_reusing_inputs<Shape>(
+                staging,
+                Nvfp4RowGridLaneCoordinates {
+                    (warp % Shape::warps_along_output_columns) * Shape::columns_per_warp,
+                    (warp / Shape::warps_along_output_columns) * Shape::rows_per_warp,
+                    lane / mma_lanes_per_quad,
+                    chunk_k_group * mma_k_group_row_bytes,
+                    chunk_k_group * nvfp4_k_group_block_scale_bytes,
+                },
+                held_row_count,
+                segment_accumulators);
         }
     }
 }
@@ -713,9 +753,10 @@ using Nvfp4MmaShortTileShape = Nvfp4MmaShortTileShapeOf<MIST_MMA_SHORT_TILE_CHUN
 using Nvfp4MmaTallTileShape =
     Nvfp4MmaTallTileShapeOf<MIST_MMA_TALL_TILE_ROW_FRAGMENTS, MIST_MMA_TALL_TILE_K_GROUPS_PER_REGISTER_BATCH>;
 using Nvfp4MmaRowGridTileShape = Nvfp4MmaRowGridTileShapeOf<
-    MIST_MMA_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP,
-    MIST_MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS,
-    MIST_MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS,
+    MIST_MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP,
+    MIST_MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP,
+    MIST_MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS,
+    MIST_MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS,
     MIST_MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES,
     MIST_MMA_ROW_GRID_TILE_CHUNK_BUFFERS>;
 

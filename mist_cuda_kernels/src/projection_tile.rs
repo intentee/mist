@@ -7,6 +7,7 @@ use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
+use crate::mma_row_grid_tile::MmaRowGridTile;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ProjectionTile {
@@ -20,9 +21,8 @@ pub struct ProjectionTile {
     pub mma_short_tile_rows: c_uint,
     pub mma_tall_tile_rows: c_uint,
     pub mma_tall_tiles_max_call_rows: c_uint,
-    pub mma_row_grid_tile_rows: c_uint,
-    pub mma_row_grid_tile_warps_along_output_columns: c_uint,
-    pub mma_row_grid_tile_warps_along_rows: c_uint,
+    pub mma_row_grid_tile: MmaRowGridTile,
+    pub mma_large_row_grid_tile: MmaRowGridTile,
     pub nvfp4_expert_tile_warps_per_block: c_uint,
     pub nvfp4_expert_tile_rows: c_uint,
 }

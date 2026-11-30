@@ -328,6 +328,7 @@ impl FixedLaunchShape {
                 short_tiles_kernel,
                 tall_tiles_kernel,
                 row_grid_tiles_kernel,
+                row_grid_tile,
                 tall_tiles_call_rows,
             } => {
                 if row_count.get() <= PROJECTION_TILE.mma_short_tile_rows {
@@ -349,6 +350,7 @@ impl FixedLaunchShape {
                 } else {
                     PlannedKernelLaunch::of_row_grid_tiles(
                         row_grid_tiles_kernel,
+                        row_grid_tile,
                         row_count,
                         output_column_count,
                     )

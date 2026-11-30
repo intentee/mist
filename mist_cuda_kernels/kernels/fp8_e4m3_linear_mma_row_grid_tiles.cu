@@ -1,9 +1,13 @@
+#include <cstdint>
+
 #include <cuda_bf16.h>
 #include <cuda_fp8.h>
 
 #include "fp8_e4m3_mma_projection.cuh"
 #include "kernel_arguments.cuh"
 #include "mma_projection_tile.cuh"
+
+extern "C" __device__ const std::uint32_t dynamic_shared_memory_bytes = sizeof(mist::Fp8E4m3MmaRowGridTileShape::Staging);
 
 extern "C" __global__ void __launch_bounds__(mist::Fp8E4m3MmaRowGridTileShape::threads) fp8_e4m3_linear_mma_row_grid_tiles(
     const __nv_fp8_e4m3* const input_code_rows,
@@ -15,7 +19,7 @@ extern "C" __global__ void __launch_bounds__(mist::Fp8E4m3MmaRowGridTileShape::t
     const mist::RowCount row_count,
     __nv_bfloat16* const output_rows)
 {
-    __shared__ __align__(16) mist::Fp8E4m3MmaRowGridTileShape::Staging staging;
+    extern __shared__ __align__(16) mist::Fp8E4m3MmaRowGridTileShape::Staging staging[];
 
     mist::project_fp8_e4m3_rows_on_tensor_cores<mist::Fp8E4m3MmaRowGridTileShape>(
         input_code_rows,
@@ -26,5 +30,5 @@ extern "C" __global__ void __launch_bounds__(mist::Fp8E4m3MmaRowGridTileShape::t
         output_column_count,
         row_count,
         output_rows,
-        staging);
+        staging[0]);
 }

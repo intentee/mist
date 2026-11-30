@@ -30,8 +30,13 @@ const MMA_SHORT_TILE_CHUNK_INPUT_COLUMN_BYTES: u32 = 128;
 const MMA_TALL_TILE_ROW_FRAGMENTS: u32 = 4;
 const MMA_TALL_TILES_MAX_CALL_ROWS: u32 = 64;
 const MMA_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP: u32 = 4;
+const MMA_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP: u32 = 1;
 const MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS: u32 = 2;
 const MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS: u32 = 4;
+const MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP: u32 = 8;
+const MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP: u32 = 2;
+const MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS: u32 = 2;
+const MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS: u32 = 4;
 const MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES: u32 = 128;
 const MMA_ROW_GRID_TILE_CHUNK_BUFFERS: u32 = 2;
 const NVFP4_EXPERT_TILE_WARPS_PER_BLOCK: u32 = 8;
@@ -187,6 +192,10 @@ impl KernelCubins {
                 value: i64::from(MMA_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP),
             },
             MacroDefinition {
+                name: "MIST_MMA_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP".to_owned(),
+                value: i64::from(MMA_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP),
+            },
+            MacroDefinition {
                 name: "MIST_MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS".to_owned(),
                 value: i64::from(MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS),
             },
@@ -201,6 +210,22 @@ impl KernelCubins {
             MacroDefinition {
                 name: "MIST_MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS".to_owned(),
                 value: i64::from(MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
+            },
+            MacroDefinition {
+                name: "MIST_MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP".to_owned(),
+                value: i64::from(MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP),
+            },
+            MacroDefinition {
+                name: "MIST_MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP".to_owned(),
+                value: i64::from(MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP),
+            },
+            MacroDefinition {
+                name: "MIST_MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS".to_owned(),
+                value: i64::from(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS),
+            },
+            MacroDefinition {
+                name: "MIST_MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS".to_owned(),
+                value: i64::from(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
             },
             MacroDefinition {
                 name: "MIST_MMA_ACTIVATION_ROWS_PER_FRAGMENT".to_owned(),
@@ -359,12 +384,25 @@ impl KernelCubins {
                 fs::write(
                     self.out_dir.join("projection_tile.rs"),
                     format!(
-                        "ProjectionTile {{ rows: {PROJECTION_TILE_ROWS}, warps: {PROJECTION_TILE_WARPS}, columns_per_warp: {PROJECTION_TILE_COLUMNS_PER_WARP}, chunk_input_columns: {PROJECTION_TILE_CHUNK_INPUT_COLUMNS}, vector_load_bytes: {PROJECTION_TILE_VECTOR_LOAD_BYTES}, mma_output_columns_per_warp: {MMA_OUTPUT_COLUMNS_PER_WARP}, mma_k_group_row_bytes: {MMA_K_GROUP_ROW_BYTES}, mma_short_tile_rows: {}, mma_tall_tile_rows: {}, mma_tall_tiles_max_call_rows: {MMA_TALL_TILES_MAX_CALL_ROWS}, mma_row_grid_tile_rows: {}, mma_row_grid_tile_warps_along_output_columns: {MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS}, mma_row_grid_tile_warps_along_rows: {MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS}, nvfp4_expert_tile_warps_per_block: {NVFP4_EXPERT_TILE_WARPS_PER_BLOCK}, nvfp4_expert_tile_rows: {} }}",
+                        "ProjectionTile {{ rows: {PROJECTION_TILE_ROWS}, warps: {PROJECTION_TILE_WARPS}, columns_per_warp: {PROJECTION_TILE_COLUMNS_PER_WARP}, chunk_input_columns: {PROJECTION_TILE_CHUNK_INPUT_COLUMNS}, vector_load_bytes: {PROJECTION_TILE_VECTOR_LOAD_BYTES}, mma_output_columns_per_warp: {MMA_OUTPUT_COLUMNS_PER_WARP}, mma_k_group_row_bytes: {MMA_K_GROUP_ROW_BYTES}, mma_short_tile_rows: {}, mma_tall_tile_rows: {}, mma_tall_tiles_max_call_rows: {MMA_TALL_TILES_MAX_CALL_ROWS}, mma_row_grid_tile: MmaRowGridTile {{ rows: {}, columns: {}, warps: {} }}, mma_large_row_grid_tile: MmaRowGridTile {{ rows: {}, columns: {}, warps: {} }}, nvfp4_expert_tile_warps_per_block: {NVFP4_EXPERT_TILE_WARPS_PER_BLOCK}, nvfp4_expert_tile_rows: {} }}",
                         MMA_ACTIVATION_ROWS_PER_FRAGMENT,
                         MMA_ACTIVATION_ROWS_PER_FRAGMENT.saturating_mul(MMA_TALL_TILE_ROW_FRAGMENTS),
                         MMA_ACTIVATION_ROWS_PER_FRAGMENT
                             .saturating_mul(MMA_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP)
                             .saturating_mul(MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS),
+                        MMA_OUTPUT_COLUMNS_PER_WARP
+                            .saturating_mul(MMA_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP)
+                            .saturating_mul(MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
+                        MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS
+                            .saturating_mul(MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
+                        MMA_ACTIVATION_ROWS_PER_FRAGMENT
+                            .saturating_mul(MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP)
+                            .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS),
+                        MMA_OUTPUT_COLUMNS_PER_WARP
+                            .saturating_mul(MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP)
+                            .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
+                        MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS
+                            .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
                         MMA_ACTIVATION_ROWS_PER_FRAGMENT.saturating_mul(NVFP4_EXPERT_TILE_ROW_FRAGMENTS)
                     ),
                 )
