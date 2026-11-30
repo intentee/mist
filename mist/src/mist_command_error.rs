@@ -35,6 +35,9 @@ pub enum MistCommandError {
     #[error("the address the server listens at cannot be reported")]
     ListeningAddressNotReported(#[source] io::Error),
     #[cfg(feature = "cuda")]
+    #[error("that the server loads its model cannot be reported")]
+    LoadingNotReported(#[source] io::Error),
+    #[cfg(feature = "cuda")]
     #[error("the server cannot listen at its address")]
     ListenerNotBound(#[source] io::Error),
     #[cfg(feature = "cuda")]

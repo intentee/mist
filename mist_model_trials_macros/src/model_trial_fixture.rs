@@ -6,6 +6,7 @@ pub enum ModelTrialFixture {
     Checkpoint,
     Served,
     MistServeProcess,
+    LoadingMistServeProcess,
 }
 
 impl Parse for ModelTrialFixture {
@@ -22,6 +23,10 @@ impl Parse for ModelTrialFixture {
             input
                 .parse::<keyword::MistServeProcess>()
                 .map(|_mist_serve_process| Self::MistServeProcess)
+        } else if lookahead.peek(keyword::LoadingMistServeProcess) {
+            input
+                .parse::<keyword::LoadingMistServeProcess>()
+                .map(|_loading_mist_serve_process| Self::LoadingMistServeProcess)
         } else {
             Err(lookahead.error())
         }
@@ -32,4 +37,5 @@ mod keyword {
     syn::custom_keyword!(Checkpoint);
     syn::custom_keyword!(Served);
     syn::custom_keyword!(MistServeProcess);
+    syn::custom_keyword!(LoadingMistServeProcess);
 }

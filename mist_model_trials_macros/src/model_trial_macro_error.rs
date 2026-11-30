@@ -10,4 +10,6 @@ pub enum ModelTrialMacroError {
     ServedTrialIsNotAsync,
     #[error("a serving process trial awaits its mist serve process, so it is an async fn")]
     MistServeProcessTrialIsNotAsync,
+    #[error("a loading process trial awaits its mist serve process, so it is an async fn")]
+    LoadingMistServeProcessTrialIsNotAsync,
 }

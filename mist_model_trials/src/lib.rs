@@ -1,6 +1,12 @@
 pub mod failed_trial;
 pub mod fixture_trial;
 #[cfg(feature = "cuda")]
+pub mod loading_mist_serve_process;
+#[cfg(feature = "cuda")]
+pub mod loading_mist_serve_process_trial_fn;
+#[cfg(feature = "cuda")]
+pub mod mist_serve_child;
+#[cfg(feature = "cuda")]
 pub mod mist_serve_process;
 #[cfg(feature = "cuda")]
 pub mod mist_serve_process_trial_fn;

@@ -32,7 +32,9 @@ use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
 use crate::failed_trial::FailedTrial;
 #[cfg(feature = "cuda")]
-use crate::mist_serve_process::MistServeProcess;
+use crate::loading_mist_serve_process::LoadingMistServeProcess;
+#[cfg(feature = "cuda")]
+use crate::loading_mist_serve_process_trial_fn::LoadingMistServeProcessTrialFn;
 #[cfg(feature = "cuda")]
 use crate::mist_serve_process_trial_fn::MistServeProcessTrialFn;
 use crate::model_trials_error::ModelTrialsError;
@@ -51,6 +53,8 @@ pub struct ModelTrialPlan<'models> {
     pub served_trials: Vec<NamedTrial<ServedTrialFn>>,
     #[cfg(feature = "cuda")]
     pub mist_serve_process_trials: Vec<NamedTrial<MistServeProcessTrialFn>>,
+    #[cfg(feature = "cuda")]
+    pub loading_mist_serve_process_trials: Vec<NamedTrial<LoadingMistServeProcessTrialFn>>,
     #[cfg(feature = "cuda")]
     pub mist_binary: &'models Path,
 }
@@ -90,6 +94,8 @@ impl ModelTrialPlan<'_> {
             self.served_trials
                 .sort_by_key(|&NamedTrial { trial_name, .. }| trial_name);
             self.mist_serve_process_trials
+                .sort_by_key(|&NamedTrial { trial_name, .. }| trial_name);
+            self.loading_mist_serve_process_trials
                 .sort_by_key(|&NamedTrial { trial_name, .. }| trial_name);
 
             [
@@ -252,9 +258,41 @@ impl ModelTrialPlan<'_> {
                 let served_model_failures =
                     self.run_served_model_trials(checkpoint_file_paths).await?;
                 let mist_serve_process_failures = self.run_mist_serve_process_trials().await?;
+                let loading_mist_serve_process_failures =
+                    self.run_loading_mist_serve_process_trials().await?;
 
-                Ok([served_model_failures, mist_serve_process_failures].concat())
+                Ok([
+                    served_model_failures,
+                    mist_serve_process_failures,
+                    loading_mist_serve_process_failures,
+                ]
+                .concat())
             })
+    }
+
+    #[cfg(feature = "cuda")]
+    async fn run_loading_mist_serve_process_trials(
+        &self,
+    ) -> Result<Vec<FailedTrial>, ModelTrialsError> {
+        let served_model_id = self.served_model_id();
+        let mut failed_trials = Vec::new();
+
+        for &NamedTrial { trial_name, run } in &self.loading_mist_serve_process_trials {
+            let started = Instant::now();
+            let loading_mist_serve_process =
+                LoadingMistServeProcess::start(self.mist_binary, served_model_id).await?;
+
+            println!(
+                "{served_model_id}: {trial_name} has its mist serve process loading in {:.2?}",
+                started.elapsed()
+            );
+
+            let outcome = Self::async_trial_outcome(run(loading_mist_serve_process)).await;
+
+            failed_trials.extend(self.reported_failure(trial_name, &outcome)?);
+        }
+
+        Ok(failed_trials)
     }
 
     #[cfg(feature = "cuda")]
@@ -265,7 +303,10 @@ impl ModelTrialPlan<'_> {
         for &NamedTrial { trial_name, run } in &self.mist_serve_process_trials {
             let started = Instant::now();
             let mist_serve_process =
-                MistServeProcess::start(self.mist_binary, served_model_id).await?;
+                LoadingMistServeProcess::start(self.mist_binary, served_model_id)
+                    .await?
+                    .serving()
+                    .await?;
 
             println!(
                 "{served_model_id}: {trial_name} has its mist serve process serving in {:.2?}",

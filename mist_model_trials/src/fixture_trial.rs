@@ -1,4 +1,6 @@
 #[cfg(feature = "cuda")]
+use crate::loading_mist_serve_process_trial_fn::LoadingMistServeProcessTrialFn;
+#[cfg(feature = "cuda")]
 use crate::mist_serve_process_trial_fn::MistServeProcessTrialFn;
 use crate::provisioned_checkpoint::ProvisionedCheckpoint;
 #[cfg(feature = "cuda")]
@@ -10,4 +12,6 @@ pub enum FixtureTrial {
     Served(ServedTrialFn),
     #[cfg(feature = "cuda")]
     MistServeProcess(MistServeProcessTrialFn),
+    #[cfg(feature = "cuda")]
+    LoadingMistServeProcess(LoadingMistServeProcessTrialFn),
 }

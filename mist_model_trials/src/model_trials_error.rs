@@ -81,6 +81,23 @@ pub enum ModelTrialsError {
         source: rustix::io::Errno,
     },
     #[cfg(feature = "cuda")]
+    #[error(
+        "the loading announcement of the mist serve process of {served_model_id} cannot be read"
+    )]
+    LoadingAnnouncementNotRead {
+        served_model_id: &'static str,
+        #[source]
+        source: io::Error,
+    },
+    #[cfg(feature = "cuda")]
+    #[error(
+        "the mist serve process of {served_model_id} announced {announcement:?} instead of loading it"
+    )]
+    UnexpectedLoadingAnnouncement {
+        served_model_id: &'static str,
+        announcement: String,
+    },
+    #[cfg(feature = "cuda")]
     #[error("the announcement of the mist serve process of {served_model_id} cannot be read")]
     ServingAnnouncementNotRead {
         served_model_id: &'static str,
