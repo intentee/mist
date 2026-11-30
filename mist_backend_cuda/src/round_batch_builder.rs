@@ -33,6 +33,7 @@ impl RoundBatchBuilder {
                 sequence_token_counts: Vec::new(),
                 sequence_slots: Vec::new(),
                 attention_query_tiles: Vec::new(),
+                token_key_split_offsets: Vec::new(),
             },
             logit_readouts: Vec::new(),
             highest_logit_readouts: Vec::new(),

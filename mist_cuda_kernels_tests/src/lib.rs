@@ -8,6 +8,10 @@ pub mod attend_heads_case;
 #[cfg(feature = "cuda")]
 pub mod attend_heads_case_dimensions;
 #[cfg(feature = "cuda")]
+pub mod attend_heads_case_key_split_buffers;
+#[cfg(feature = "cuda")]
+pub mod attend_heads_case_key_splitting;
+#[cfg(feature = "cuda")]
 pub mod bf16_rounding;
 #[cfg(feature = "cuda")]
 pub mod combine_expert_outputs_case;

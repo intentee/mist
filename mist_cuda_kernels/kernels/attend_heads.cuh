@@ -30,6 +30,7 @@ constexpr std::uint32_t attention_mma_k = 16;
 constexpr std::uint32_t attention_lanes_per_quad = 4;
 constexpr std::uint32_t attention_mma_accumulators_per_lane = 4;
 constexpr std::uint32_t attention_key_tile_keys = MIST_ATTENTION_KEY_TILE_KEYS;
+constexpr std::uint32_t attention_key_split_keys = MIST_ATTENTION_KEY_SPLIT_KEYS;
 constexpr std::uint32_t attention_query_tile_max_tokens = MIST_ATTENTION_QUERY_TILE_MAX_TOKENS;
 constexpr std::uint32_t attention_max_head_dimension = MIST_ATTENTION_MAX_HEAD_DIMENSION;
 constexpr std::uint32_t attention_warps = MIST_ATTENTION_WARPS;
@@ -50,6 +51,7 @@ static_assert(attention_key_tile_keys % attention_mma_k == 0);
 static_assert(attention_max_head_dimension % (attention_warps * attention_mma_columns) == 0);
 static_assert(attention_threads >= attention_key_tile_keys);
 static_assert(attention_key_tile_keys % attention_query_tile_max_tokens == 0);
+static_assert(attention_key_split_keys % attention_key_tile_keys == 0);
 
 template <typename Element>
 constexpr std::uint32_t elements_per_vector_copy = sizeof(uint4) / sizeof(Element);
@@ -72,6 +74,7 @@ struct alignas(sizeof(uint4)) AttendHeadsStaging {
     __nv_bfloat16 score_exponentials[attention_mma_rows][staged_score_exponential_row_element_pitch];
     std::uint64_t cell_element_offsets[attention_key_tile_keys];
     float warp_row_score_maxima[attention_warps][attention_mma_rows];
+    bool folds_key_split_partials;
 };
 
 struct AttentionBlockRows {
@@ -109,6 +112,11 @@ struct KeyTile {
     std::uint32_t first_position;
     std::uint32_t staged_key_count;
 };
+
+__device__ inline bool starts_key_split(const KeyTile key_tile)
+{
+    return key_tile.first_position % attention_key_split_keys == 0;
+}
 
 __device__ inline KeyTile key_tile_at(const std::uint32_t first_position, const std::uint32_t last_attended_position)
 {
@@ -197,9 +205,10 @@ __device__ inline std::uint64_t query_tensor_row_of(
 
 __device__ inline AttentionQueryTile validated_query_tile(
     const AttentionQueryTile* const query_tiles,
+    const std::uint32_t tile_index,
     const TokenCount token_count)
 {
-    const AttentionQueryTile tile = query_tiles[blockIdx.x];
+    const AttentionQueryTile tile = query_tiles[tile_index];
 
     if (tile.token_count == 0 || tile.token_count > attention_query_tile_max_tokens ||
         tile.first_token > token_count.value || tile.token_count > token_count.value - tile.first_token) {
@@ -475,10 +484,10 @@ __device__ void weigh_warp_keys(
             tile_maximum = fmaxf(tile_maximum, staging.warp_row_score_maxima[warp][block_row]);
         }
 
-        const float new_maximum = key_tile.first_position == 0 ? tile_maximum : fmaxf(states.score_maxima[lane_row], tile_maximum);
+        const float new_maximum = starts_key_split(key_tile) ? tile_maximum : fmaxf(states.score_maxima[lane_row], tile_maximum);
 
         corrections[lane_row] =
-            key_tile.first_position == 0 ? 1.0F : expf(__fsub_rn(states.score_maxima[lane_row], new_maximum));
+            starts_key_split(key_tile) ? 1.0F : expf(__fsub_rn(states.score_maxima[lane_row], new_maximum));
         states.score_maxima[lane_row] = new_maximum;
     }
 
@@ -499,7 +508,7 @@ __device__ void weigh_warp_keys(
         }
     }
 
-    if (key_tile.first_position != 0) {
+    if (!starts_key_split(key_tile)) {
         rescale_row_states_to_new_maxima(states, corrections, value_column_tile_count);
     }
 }
@@ -602,6 +611,281 @@ __device__ void store_normalized_outputs(
 }
 
 template <typename KvCache>
+struct AttendedKeyValueHead {
+    KeyCells<const typename KvCache::Element> key_cells;
+    ValueCells<const typename KvCache::Element> value_cells;
+    KvCache cache;
+    KeyValueHeadCellAddressing cell_addressing;
+    float score_scale;
+    std::uint32_t value_column_tile_count;
+    HeadColumnCount head_column_count;
+};
+
+struct AttentionKeySplitPartials {
+    KeySplitPartialWeightedValues<float> weighted_values;
+    KeySplitPartialScoreMaxima<float> score_maxima;
+    KeySplitPartialWeightSums<float> weight_sums;
+    KeySplitFoldCounters<std::uint32_t> fold_counters;
+    TokenKeySplitOffsets<const std::uint32_t> token_key_split_offsets;
+    KeySplitThreadBlocksPerToken key_split_thread_blocks_per_token;
+};
+
+struct BlockKeySplit {
+    std::uint32_t last_position;
+    std::uint32_t key_split;
+    std::uint64_t fold_counter_index;
+};
+
+struct KeyTileRange {
+    std::uint32_t first_position;
+    std::uint32_t last_position;
+};
+
+__device__ inline void fold_key_split(
+    AttentionRowStates& merged,
+    const AttentionRowStates& split,
+    const std::uint32_t value_column_tile_count)
+{
+    float merged_factors[attention_rows_per_lane];
+    float split_factors[attention_rows_per_lane];
+
+#pragma unroll
+    for (std::uint32_t lane_row = 0; lane_row < attention_rows_per_lane; ++lane_row) {
+        const float folded_maximum = fmaxf(merged.score_maxima[lane_row], split.score_maxima[lane_row]);
+
+        merged_factors[lane_row] = expf(__fsub_rn(merged.score_maxima[lane_row], folded_maximum));
+        split_factors[lane_row] = expf(__fsub_rn(split.score_maxima[lane_row], folded_maximum));
+        merged.score_maxima[lane_row] = folded_maximum;
+    }
+
+#pragma unroll
+    for (std::uint32_t column_tile = 0; column_tile < attention_max_value_column_tiles_per_warp; ++column_tile) {
+        if (column_tile < value_column_tile_count) {
+#pragma unroll
+            for (std::uint32_t accumulator = 0; accumulator < attention_mma_accumulators_per_lane; ++accumulator) {
+                const std::uint32_t lane_row = accumulator / attention_elements_per_operand_word;
+
+                merged.weighted_values[column_tile][accumulator] = __fmaf_rn(
+                    merged.weighted_values[column_tile][accumulator],
+                    merged_factors[lane_row],
+                    __fmul_rn(split.weighted_values[column_tile][accumulator], split_factors[lane_row]));
+            }
+        }
+    }
+
+#pragma unroll
+    for (std::uint32_t accumulator = 0; accumulator < attention_mma_accumulators_per_lane; ++accumulator) {
+        const std::uint32_t lane_row = accumulator / attention_elements_per_operand_word;
+
+        merged.weight_sums[accumulator] = __fmaf_rn(
+            merged.weight_sums[accumulator], merged_factors[lane_row], __fmul_rn(split.weight_sums[accumulator], split_factors[lane_row]));
+    }
+}
+
+__device__ inline std::uint32_t warp_value_column(const std::uint32_t value_column_tile_count, const std::uint32_t column_tile)
+{
+    return (warp_of_thread() * value_column_tile_count * attention_mma_columns) + (column_tile * attention_mma_columns) +
+           (lane_in_quad() * attention_elements_per_operand_word);
+}
+
+__device__ inline std::uint64_t key_split_record_of(
+    const AttentionKeySplitPartials partials,
+    const std::uint64_t query_tensor_row,
+    const QueryHeadCount query_head_count,
+    const std::uint32_t key_split)
+{
+    const std::uint64_t token = query_tensor_row / query_head_count.value;
+
+    return ((partials.token_key_split_offsets.elements[token] + key_split) * static_cast<std::uint64_t>(query_head_count.value)) +
+           (query_tensor_row % query_head_count.value);
+}
+
+__device__ inline void store_key_split_partial(
+    const AttentionRowStates& states,
+    const AttentionLaneRows& lane_rows,
+    const AttentionKeySplitPartials partials,
+    const std::uint32_t key_split,
+    const QueryHeadCount query_head_count,
+    const std::uint32_t value_column_tile_count,
+    const HeadColumnCount head_column_count)
+{
+#pragma unroll
+    for (std::uint32_t lane_row = 0; lane_row < attention_rows_per_lane; ++lane_row) {
+        if (lane_rows.in_block[lane_row]) {
+            const std::uint64_t record = key_split_record_of(partials, lane_rows.query_tensor_rows[lane_row], query_head_count, key_split);
+            const std::uint32_t first_accumulator = lane_row * attention_elements_per_operand_word;
+
+            if (warp_of_thread() == 0 && lane_in_quad() == 0) {
+                partials.score_maxima.elements[record] = states.score_maxima[lane_row];
+                partials.weight_sums.elements[record] = states.weight_sums[first_accumulator];
+            }
+
+#pragma unroll
+            for (std::uint32_t column_tile = 0; column_tile < attention_max_value_column_tiles_per_warp; ++column_tile) {
+                if (column_tile < value_column_tile_count) {
+                    const std::uint64_t element = (record * head_column_count.value) + warp_value_column(value_column_tile_count, column_tile);
+
+                    partials.weighted_values.elements[element] = states.weighted_values[column_tile][first_accumulator];
+                    partials.weighted_values.elements[element + 1] = states.weighted_values[column_tile][first_accumulator + 1];
+                }
+            }
+        }
+    }
+}
+
+__device__ inline AttentionRowStates loaded_key_split_partial(
+    const AttentionLaneRows& lane_rows,
+    const AttentionKeySplitPartials partials,
+    const std::uint32_t key_split,
+    const QueryHeadCount query_head_count,
+    const std::uint32_t value_column_tile_count,
+    const HeadColumnCount head_column_count)
+{
+    AttentionRowStates states {};
+
+#pragma unroll
+    for (std::uint32_t lane_row = 0; lane_row < attention_rows_per_lane; ++lane_row) {
+        if (lane_rows.in_block[lane_row]) {
+            const std::uint64_t record = key_split_record_of(partials, lane_rows.query_tensor_rows[lane_row], query_head_count, key_split);
+            const std::uint32_t first_accumulator = lane_row * attention_elements_per_operand_word;
+            const float weight_sum = __ldcg(&partials.weight_sums.elements[record]);
+
+            states.score_maxima[lane_row] = __ldcg(&partials.score_maxima.elements[record]);
+            states.weight_sums[first_accumulator] = weight_sum;
+            states.weight_sums[first_accumulator + 1] = weight_sum;
+
+#pragma unroll
+            for (std::uint32_t column_tile = 0; column_tile < attention_max_value_column_tiles_per_warp; ++column_tile) {
+                if (column_tile < value_column_tile_count) {
+                    const std::uint64_t element = (record * head_column_count.value) + warp_value_column(value_column_tile_count, column_tile);
+
+                    states.weighted_values[column_tile][first_accumulator] = __ldcg(&partials.weighted_values.elements[element]);
+                    states.weighted_values[column_tile][first_accumulator + 1] = __ldcg(&partials.weighted_values.elements[element + 1]);
+                }
+            }
+        }
+    }
+
+    return states;
+}
+
+template <typename KvCache>
+__device__ void attend_key_tiles(
+    AttendHeadsStaging<typename KvCache::Element>& staging,
+    AttentionRowStates& merged_states,
+    const AttentionLaneRows& lane_rows,
+    const AttendedKeyValueHead<KvCache> head,
+    const KeyTileRange range)
+{
+    AttentionRowStates split_states {};
+
+    stage_tile_cell_rows(
+        staging.key_rows, head.key_cells.elements, staging.cell_element_offsets, key_tile_at(range.first_position, range.last_position), head.head_column_count);
+    stage_tile_cell_rows(
+        staging.value_rows, head.value_cells.elements, staging.cell_element_offsets, key_tile_at(range.first_position, range.last_position), head.head_column_count);
+
+    for (std::uint32_t first_position = range.first_position; first_position <= range.last_position; first_position += attention_key_tile_keys) {
+        const KeyTile key_tile = key_tile_at(first_position, range.last_position);
+        const bool next_key_tile_exists = range.last_position - first_position >= attention_key_tile_keys;
+        AttentionAccumulators scores[attention_score_column_tiles_per_warp];
+
+        __pipeline_wait_prior(1);
+        __syncthreads();
+        score_warp_keys(scores, staging, head.head_column_count);
+        scale_and_mask_warp_scores(scores, lane_rows, key_tile, head.score_scale);
+        stage_warp_row_score_maxima(staging, scores);
+        __syncthreads();
+        weigh_warp_keys(staging, split_states, scores, key_tile, head.value_column_tile_count);
+
+        if (next_key_tile_exists) {
+            stage_cell_element_offsets(staging, head.cell_addressing, key_tile_at(first_position + attention_key_tile_keys, range.last_position));
+        }
+
+        __syncthreads();
+
+        if (next_key_tile_exists) {
+            stage_tile_cell_rows(
+                staging.key_rows,
+                head.key_cells.elements,
+                staging.cell_element_offsets,
+                key_tile_at(first_position + attention_key_tile_keys, range.last_position),
+                head.head_column_count);
+            __pipeline_wait_prior(1);
+        } else {
+            __pipeline_wait_prior(0);
+        }
+
+        __syncthreads();
+        accumulate_weighted_values(split_states, staging, head.value_column_tile_count);
+        __syncthreads();
+
+        if (!next_key_tile_exists || (first_position + attention_key_tile_keys) % attention_key_split_keys == 0) {
+            if (first_position / attention_key_split_keys == range.first_position / attention_key_split_keys) {
+                merged_states = split_states;
+            } else {
+                fold_key_split(merged_states, split_states, head.value_column_tile_count);
+            }
+
+            split_states = AttentionRowStates {};
+        }
+
+        if (next_key_tile_exists) {
+            stage_tile_cell_rows(
+                staging.value_rows,
+                head.value_cells.elements,
+                staging.cell_element_offsets,
+                key_tile_at(first_position + attention_key_tile_keys, range.last_position),
+                head.head_column_count);
+        }
+    }
+}
+
+template <typename KvCache>
+__device__ void fold_key_splits_across_blocks(
+    AttendHeadsStaging<typename KvCache::Element>& staging,
+    AttentionRowStates& split_states,
+    const AttentionLaneRows& lane_rows,
+    const AttendedKeyValueHead<KvCache> head,
+    const AttentionKeySplitPartials partials,
+    const BlockKeySplit block_key_split,
+    const QueryHeadCount query_head_count)
+{
+    const std::uint32_t token_key_split_count = (block_key_split.last_position / attention_key_split_keys) + 1;
+
+    store_key_split_partial(
+        split_states, lane_rows, partials, block_key_split.key_split, query_head_count, head.value_column_tile_count, head.head_column_count);
+    __threadfence();
+    __syncthreads();
+
+    if (threadIdx.x == 0) {
+        std::uint32_t& fold_counter = partials.fold_counters.elements[block_key_split.fold_counter_index];
+
+        staging.folds_key_split_partials = atomicAdd(&fold_counter, 1U) == token_key_split_count - 1;
+
+        if (staging.folds_key_split_partials) {
+            fold_counter = 0;
+        }
+    }
+
+    __syncthreads();
+
+    if (staging.folds_key_split_partials) {
+        __threadfence();
+
+        split_states =
+            loaded_key_split_partial(lane_rows, partials, 0, query_head_count, head.value_column_tile_count, head.head_column_count);
+
+        for (std::uint32_t folded_split = 1; folded_split < token_key_split_count; ++folded_split) {
+            fold_key_split(
+                split_states,
+                loaded_key_split_partial(
+                    lane_rows, partials, folded_split, query_head_count, head.value_column_tile_count, head.head_column_count),
+                head.value_column_tile_count);
+        }
+    }
+}
+
+template <typename KvCache>
 __device__ void attend_heads_of(
     AttendHeadsStaging<typename KvCache::Element>& staging,
     const Queries<const __nv_bfloat16> queries,
@@ -621,9 +905,13 @@ __device__ void attend_heads_of(
     const KeyValueHeadCount key_value_head_count,
     const HeadColumnCount head_column_count,
     const AttentionScale scale,
+    const AttentionKeySplitPartials partials,
     __nv_bfloat16* const output)
 {
-    const AttentionQueryTile tile = validated_query_tile(query_tiles, token_count);
+    const std::uint32_t tile_index = blockIdx.x / partials.key_split_thread_blocks_per_token.value;
+    const std::uint32_t key_split = blockIdx.x % partials.key_split_thread_blocks_per_token.value;
+    const bool splits_keys_across_blocks = partials.key_split_thread_blocks_per_token.value > 1;
+    const AttentionQueryTile tile = validated_query_tile(query_tiles, tile_index, token_count);
     const std::uint32_t query_heads_per_key_value_head = query_head_count.value / key_value_head_count.value;
     const std::uint32_t key_value_head = blockIdx.y % key_value_head_count.value;
     const std::uint32_t first_row_in_tile = (blockIdx.y / key_value_head_count.value) * attention_mma_rows;
@@ -631,6 +919,10 @@ __device__ void attend_heads_of(
 
     if (first_row_in_tile >= tile_row_count) {
         return;
+    }
+
+    if (splits_keys_across_blocks && tile.token_count != 1) {
+        __trap();
     }
 
     ensure_tile_tokens_share_page_table_offset(tile, token_page_table_offsets);
@@ -643,74 +935,62 @@ __device__ void attend_heads_of(
         key_value_head,
     };
     const std::uint32_t last_position = last_block_row_position(rows, token_positions);
-    const AttentionLaneRows lane_rows = lane_rows_of(rows, token_positions, query_head_count, last_position);
-    const KeyValueHeadCellAddressing cells {
-        page_table,
-        page_table_entry_count,
-        PageTableOffset {token_page_table_offsets.elements[tile.first_token]},
-        tokens_per_page,
-        kv_page_count,
-        elements_per_kv_page,
-        CellElementCount {key_value_head_count.value * head_column_count.value},
-        static_cast<std::uint64_t>(key_value_head) * head_column_count.value,
-    };
-    const float score_scale = attention_score_scale(cache, scale.value);
-    const std::uint32_t value_column_tile_count = head_column_count.value / attention_warps / attention_mma_columns;
-    AttentionRowStates states {};
 
-    stage_cell_element_offsets(staging, cells, key_tile_at(0, last_position));
-    stage_block_queries(staging, queries, rows, query_head_count, head_column_count);
-    __syncthreads();
-    stage_tile_cell_rows(staging.key_rows, key_cells.elements, staging.cell_element_offsets, key_tile_at(0, last_position), head_column_count);
-    stage_tile_cell_rows(
-        staging.value_rows, value_cells.elements, staging.cell_element_offsets, key_tile_at(0, last_position), head_column_count);
-
-    for (std::uint32_t first_position = 0; first_position <= last_position; first_position += attention_key_tile_keys) {
-        const KeyTile key_tile = key_tile_at(first_position, last_position);
-        const bool next_key_tile_exists = last_position - first_position >= attention_key_tile_keys;
-        AttentionAccumulators scores[attention_score_column_tiles_per_warp];
-
-        __pipeline_wait_prior(1);
-        __syncthreads();
-        score_warp_keys(scores, staging, head_column_count);
-        scale_and_mask_warp_scores(scores, lane_rows, key_tile, score_scale);
-        stage_warp_row_score_maxima(staging, scores);
-        __syncthreads();
-        weigh_warp_keys(staging, states, scores, key_tile, value_column_tile_count);
-
-        if (next_key_tile_exists) {
-            stage_cell_element_offsets(staging, cells, key_tile_at(first_position + attention_key_tile_keys, last_position));
-        }
-
-        __syncthreads();
-
-        if (next_key_tile_exists) {
-            stage_tile_cell_rows(
-                staging.key_rows,
-                key_cells.elements,
-                staging.cell_element_offsets,
-                key_tile_at(first_position + attention_key_tile_keys, last_position),
-                head_column_count);
-            __pipeline_wait_prior(1);
-        } else {
-            __pipeline_wait_prior(0);
-        }
-
-        __syncthreads();
-        accumulate_weighted_values(states, staging, value_column_tile_count);
-        __syncthreads();
-
-        if (next_key_tile_exists) {
-            stage_tile_cell_rows(
-                staging.value_rows,
-                value_cells.elements,
-                staging.cell_element_offsets,
-                key_tile_at(first_position + attention_key_tile_keys, last_position),
-                head_column_count);
-        }
+    if (splits_keys_across_blocks && key_split > last_position / attention_key_split_keys) {
+        return;
     }
 
-    store_normalized_outputs(states, lane_rows, cache, output, value_column_tile_count, head_column_count);
+    const AttentionLaneRows lane_rows = lane_rows_of(rows, token_positions, query_head_count, last_position);
+    const AttendedKeyValueHead<KvCache> head {
+        key_cells,
+        value_cells,
+        cache,
+        KeyValueHeadCellAddressing {
+            page_table,
+            page_table_entry_count,
+            PageTableOffset {token_page_table_offsets.elements[tile.first_token]},
+            tokens_per_page,
+            kv_page_count,
+            elements_per_kv_page,
+            CellElementCount {key_value_head_count.value * head_column_count.value},
+            static_cast<std::uint64_t>(key_value_head) * head_column_count.value,
+        },
+        attention_score_scale(cache, scale.value),
+        head_column_count.value / attention_warps / attention_mma_columns,
+        head_column_count,
+    };
+    const std::uint32_t first_position = splits_keys_across_blocks ? key_split * attention_key_split_keys : 0;
+    const KeyTileRange range {
+        first_position,
+        splits_keys_across_blocks ? min(first_position + attention_key_split_keys - 1, last_position) : last_position,
+    };
+    AttentionRowStates merged_states {};
+
+    stage_block_queries(staging, queries, rows, query_head_count, head_column_count);
+    stage_cell_element_offsets(staging, head.cell_addressing, key_tile_at(range.first_position, range.last_position));
+    __syncthreads();
+    attend_key_tiles(staging, merged_states, lane_rows, head, range);
+
+    if (splits_keys_across_blocks) {
+        const std::uint32_t row_blocks_per_token = (query_heads_per_key_value_head + attention_mma_rows - 1) / attention_mma_rows;
+
+        fold_key_splits_across_blocks(
+            staging,
+            merged_states,
+            lane_rows,
+            head,
+            partials,
+            BlockKeySplit {
+                last_position,
+                key_split,
+                (static_cast<std::uint64_t>(tile_index) * key_value_head_count.value * row_blocks_per_token) + blockIdx.y,
+            },
+            query_head_count);
+    }
+
+    if (!splits_keys_across_blocks || staging.folds_key_split_partials) {
+        store_normalized_outputs(merged_states, lane_rows, cache, output, head.value_column_tile_count, head_column_count);
+    }
 }
 
 }

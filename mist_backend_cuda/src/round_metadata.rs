@@ -10,4 +10,5 @@ pub struct RoundMetadata {
     pub sequence_token_counts: Vec<u32>,
     pub sequence_slots: Vec<u32>,
     pub attention_query_tiles: Vec<AttentionQueryTile>,
+    pub token_key_split_offsets: Vec<u32>,
 }

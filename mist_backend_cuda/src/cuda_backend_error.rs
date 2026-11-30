@@ -260,6 +260,8 @@ pub enum CudaBackendError {
     },
     #[error("recurrent state cannot be copied within the device")]
     StateNotCopied(#[source] CudaDriverError),
+    #[error("the fold counters of the attention key splits cannot be zeroed")]
+    AttentionKeySplitFoldCountersNotZeroed(#[source] CudaDriverError),
     #[error("a sequence slot cannot be zeroed")]
     RecurrentStatePageNotZeroed(#[source] CudaDriverError),
     #[error(

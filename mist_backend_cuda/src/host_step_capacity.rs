@@ -1,3 +1,4 @@
+use std::num::NonZeroU32;
 use std::num::NonZeroUsize;
 
 use mist_cuda_memory_layout::cuda_step_capacity::CudaStepCapacity;
@@ -9,6 +10,7 @@ pub struct HostStepCapacity {
     pub token_budget: usize,
     pub batch_row_capacity: NonZeroUsize,
     pub max_kv_pages_per_sequence: usize,
+    pub attention_key_split_record_capacity: NonZeroU32,
 }
 
 impl HostStepCapacity {
@@ -20,6 +22,7 @@ impl HostStepCapacity {
             token_budget,
             batch_row_capacity,
             max_kv_pages_per_sequence,
+            attention_key_split_record_capacity,
             ..
         }: &CudaStepCapacity,
     ) -> Result<Self, CudaBackendError> {
@@ -35,6 +38,7 @@ impl HostStepCapacity {
                                 token_budget,
                                 batch_row_capacity,
                                 max_kv_pages_per_sequence,
+                                attention_key_split_record_capacity,
                             })
                     })
             })

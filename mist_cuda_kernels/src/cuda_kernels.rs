@@ -14,6 +14,7 @@ use crate::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
 use crate::add_rms_norm_rows::AddRmsNormRows;
 use crate::affine_rows::AffineRows;
 use crate::attend_heads::AttendHeads;
+use crate::attention_key_splits::AttentionKeySplits;
 use crate::causal_convolve_channels::CausalConvolveChannels;
 use crate::combine_expert_outputs::CombineExpertOutputs;
 use crate::constants::DYNAMIC_SHARED_MEMORY_BYTES_SYMBOL;
@@ -163,8 +164,8 @@ impl CudaKernels {
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of a head shape the launch cannot take, of query heads that do not divide among the key-value heads, of a buffer too small for its tokens, slots or page table, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a page table entry or slot past its buffer.
-    pub fn attend_heads(&self, attend_heads: AttendHeads) -> Result<(), CudaKernelsError> {
-        self.validated_launch(&KernelLaunch::AttendHeads(attend_heads))
+    pub fn attend_heads(&self, attend_heads: &AttendHeads) -> Result<(), CudaKernelsError> {
+        self.validated_launch(&KernelLaunch::AttendHeads(*attend_heads))
     }
 
     /// # Errors
@@ -614,7 +615,7 @@ impl CudaKernels {
 
     pub(crate) fn launch_attend_heads(
         &self,
-        AttendHeads {
+        &AttendHeads {
             queries,
             query_head_count,
             token_count,
@@ -638,9 +639,19 @@ impl CudaKernels {
                     token_positions,
                 },
             scale,
+            key_splits:
+                AttentionKeySplits {
+                    partial_weighted_values,
+                    partial_score_maxima,
+                    partial_weight_sums,
+                    fold_counters,
+                    token_key_split_offsets,
+                    key_split_thread_blocks_per_token,
+                    ..
+                },
             output,
             ..
-        }: AttendHeads,
+        }: &AttendHeads,
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         let mut queries_pointer = queries.device_pointer;
@@ -659,6 +670,12 @@ impl CudaKernels {
         let mut key_value_head_count_argument = key_value_head_count.get();
         let mut head_column_count_argument = head_dimension.get();
         let mut scale_argument = scale;
+        let mut partial_weighted_values_pointer = partial_weighted_values.device_pointer;
+        let mut partial_score_maxima_pointer = partial_score_maxima.device_pointer;
+        let mut partial_weight_sums_pointer = partial_weight_sums.device_pointer;
+        let mut fold_counters_pointer = fold_counters.device_pointer;
+        let mut token_key_split_offsets_pointer = token_key_split_offsets.device_pointer;
+        let mut key_split_count_argument = key_split_thread_blocks_per_token.get();
         let mut output_pointer = output.device_pointer;
         let mut cache_scale_pointers = element.scale_device_pointers();
         let mut kernel_parameters: Vec<*mut c_void> = vec![
@@ -686,6 +703,12 @@ impl CudaKernels {
             (&raw mut key_value_head_count_argument).cast(),
             (&raw mut head_column_count_argument).cast(),
             (&raw mut scale_argument).cast(),
+            (&raw mut partial_weighted_values_pointer).cast(),
+            (&raw mut partial_score_maxima_pointer).cast(),
+            (&raw mut partial_weight_sums_pointer).cast(),
+            (&raw mut fold_counters_pointer).cast(),
+            (&raw mut token_key_split_offsets_pointer).cast(),
+            (&raw mut key_split_count_argument).cast(),
             (&raw mut output_pointer).cast(),
         ]);
 
@@ -1186,7 +1209,7 @@ impl CudaKernels {
             KernelLaunch::AddRmsNormRows(arguments) => {
                 self.launch_add_rms_norm_rows(arguments, planned)
             }
-            KernelLaunch::AttendHeads(arguments) => self.launch_attend_heads(arguments, planned),
+            KernelLaunch::AttendHeads(arguments) => self.launch_attend_heads(&arguments, planned),
             KernelLaunch::CombineExpertOutputs(arguments) => {
                 self.launch_combine_expert_outputs(arguments, planned)
             }

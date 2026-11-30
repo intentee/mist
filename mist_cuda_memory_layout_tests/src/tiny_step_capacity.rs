@@ -9,5 +9,6 @@ pub const fn tiny_step_capacity() -> CudaStepCapacity {
         batch_row_capacity: NonZeroU32::MIN.saturating_add(3),
         max_kv_pages_per_sequence: NonZeroU32::MIN.saturating_add(3),
         kv_page_table_entry_count: NonZeroU32::MIN.saturating_add(15),
+        attention_key_split_record_capacity: NonZeroU32::MIN,
     }
 }

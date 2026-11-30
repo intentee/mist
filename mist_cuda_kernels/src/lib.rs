@@ -7,6 +7,8 @@ pub mod affine_rows;
 #[cfg(feature = "cuda")]
 pub mod attend_heads;
 #[cfg(feature = "cuda")]
+pub mod attention_key_splits;
+#[cfg(feature = "cuda")]
 mod attention_tiling;
 #[cfg(feature = "cuda")]
 mod binary_elementwise_arguments;

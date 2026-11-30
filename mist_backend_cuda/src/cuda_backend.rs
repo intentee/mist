@@ -126,6 +126,12 @@ impl CudaBackend {
                                         &vocabulary_token_ids,
                                     )
                                 })
+                                .and_then(|()| {
+                                    kernels
+                                        .device()
+                                        .zero_memory(&memory.workspace.attention.key_split_fold_counters)
+                                        .map_err(CudaBackendError::AttentionKeySplitFoldCountersNotZeroed)
+                                })
                                 .map(|()| memory)
                         })
                         .and_then(|memory| {
@@ -263,7 +269,12 @@ impl CudaBackend {
             })
             .and_then(|()| {
                 (0..plan.round_count()).try_for_each(|round_index| {
-                    RoundBatch::new(plan, round_index).and_then(|round| {
+                    RoundBatch::new(
+                        plan,
+                        round_index,
+                        self.host_step_capacity.attention_key_split_record_capacity,
+                    )
+                    .and_then(|round| {
                         self.upload_metadata(&round)
                             .and_then(|()| {
                                 self.round_launches
@@ -274,6 +285,8 @@ impl CudaBackend {
                                             tokens: round.token_count,
                                             sequences: round.sequence_count,
                                             attention_query_tiles: round.attention_query_tile_count,
+                                            attention_key_split_thread_blocks_per_token: round
+                                                .attention_key_split_thread_blocks_per_token,
                                         },
                                     )
                                     .map_err(CudaBackendError::ForwardPassFailed)
@@ -875,6 +888,12 @@ impl CudaBackend {
                         .iter()
                         .flat_map(|tile| tile.to_device_words())
                         .collect::<Vec<u32>>(),
+                )
+            })
+            .and_then(|()| {
+                write(
+                    &regions.token_key_split_offsets,
+                    &metadata.token_key_split_offsets,
                 )
             })
     }

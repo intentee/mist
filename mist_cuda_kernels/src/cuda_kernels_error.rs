@@ -71,6 +71,13 @@ pub enum CudaKernelsError {
         sequence_capacity: NonZeroU32,
     },
     #[error(
+        "the forward pass's {attention_key_split_thread_blocks_per_token} attention key splits per token exceed the step capacity of {attention_key_split_thread_blocks_per_token_capacity} the launch list was validated at"
+    )]
+    ForwardPassAttentionKeySplitThreadBlocksPerTokenExceedStepCapacity {
+        attention_key_split_thread_blocks_per_token: NonZeroU32,
+        attention_key_split_thread_blocks_per_token_capacity: NonZeroU32,
+    },
+    #[error(
         "the forward pass's {attention_query_tile_count} attention query tiles exceed the step capacity of {attention_query_tile_capacity} the launch list was validated at"
     )]
     ForwardPassAttentionQueryTilesExceedStepCapacity {
@@ -121,6 +128,13 @@ pub enum CudaKernelsError {
         key_value_head_count: u32,
         row_blocks_per_query_tile_and_key_value_head: u32,
         max_grid_block_count_y: u32,
+    },
+    #[error(
+        "attend_heads splits the keys of a token into at most {record_capacity} partial records, fewer than the {key_split_thread_blocks_per_token} key splits of the launch"
+    )]
+    AttendHeadsKeySplitThreadBlocksPerTokenPastRecordCapacity {
+        key_split_thread_blocks_per_token: NonZeroU32,
+        record_capacity: NonZeroU32,
     },
     #[error(
         "attend_heads shares each key-value head with a whole group of query heads, but {query_head_count} query heads do not divide among {key_value_head_count} key-value heads"

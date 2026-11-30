@@ -4,6 +4,7 @@ use std::num::NonZeroU64;
 use mist_backend::backend_memory_footprint::BackendMemoryFootprint;
 use mist_backend::backend_profile::BackendProfile;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
+use mist_cuda_kernels::attend_heads::AttendHeads;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
@@ -90,6 +91,9 @@ impl ReservedCudaBackend {
                 batch_row_capacity: MAX_BATCH_ROWS,
                 max_kv_pages_per_sequence,
                 kv_page_table_entry_count,
+                attention_key_split_record_capacity: AttendHeads::key_split_record_capacity(
+                    max_kv_pages_per_sequence.saturating_mul(TOKENS_PER_KV_PAGE),
+                ),
             })
             .and_then(|step_capacity| {
                 CudaMemoryLayout::of_weights_and_workspace(

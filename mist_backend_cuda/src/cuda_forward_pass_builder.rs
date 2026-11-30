@@ -5,6 +5,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernels::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
 use mist_cuda_kernels::add_rms_norm_rows::AddRmsNormRows;
 use mist_cuda_kernels::attend_heads::AttendHeads;
+use mist_cuda_kernels::attention_key_splits::AttentionKeySplits;
 use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
 use mist_cuda_kernels::combine_expert_outputs::CombineExpertOutputs;
 use mist_cuda_kernels::convolution_states::ConvolutionStates;
@@ -128,6 +129,7 @@ pub struct CudaForwardPassBuilder<'backend> {
     memory: &'backend CudaMemoryLayout,
     sequence_slot_count: NonZeroU32,
     kv_page_table_entry_count: NonZeroU32,
+    attention_key_split_record_capacity: NonZeroU32,
     launch_list_builder: RefCell<KernelLaunchListBuilder<ForwardPassCountExpression>>,
 }
 
@@ -142,6 +144,8 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             memory,
             sequence_slot_count: step_capacity.sequences,
             kv_page_table_entry_count,
+            attention_key_split_record_capacity: step_capacity
+                .attention_key_split_thread_blocks_per_token,
             launch_list_builder: RefCell::new(KernelLaunchListBuilder::new(step_capacity)),
         }
     }
@@ -2013,6 +2017,16 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 kv_cells,
                 token_key_ranges,
                 scale: *score_scale,
+                key_splits: AttentionKeySplits {
+                    partial_weighted_values: attention.key_split_partial_weighted_values,
+                    partial_score_maxima: attention.key_split_partial_score_maxima,
+                    partial_weight_sums: attention.key_split_partial_weight_sums,
+                    fold_counters: attention.key_split_fold_counters,
+                    token_key_split_offsets: metadata.token_key_split_offsets,
+                    record_capacity: self.attention_key_split_record_capacity,
+                    key_split_thread_blocks_per_token:
+                        ForwardPassCountExpression::AttentionKeySplitThreadBlocksPerToken,
+                },
                 output: attention.attended,
             }))
         })

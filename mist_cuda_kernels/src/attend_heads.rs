@@ -4,6 +4,7 @@ use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
+use crate::attention_key_splits::AttentionKeySplits;
 use crate::attention_tiling::AttentionTiling;
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::ATTENTION_TILING;
@@ -27,6 +28,7 @@ pub struct AttendHeads<TCount = NonZeroU32> {
     pub kv_cells: KvCells,
     pub token_key_ranges: TokenKeyRanges<TCount>,
     pub scale: f64,
+    pub key_splits: AttentionKeySplits<TCount>,
     pub output: CudaDeviceRegion,
 }
 
@@ -42,6 +44,7 @@ impl<TCount: CountExpression> AttendHeads<TCount> {
             kv_cells,
             token_key_ranges,
             scale,
+            key_splits,
             output,
         } = self;
 
@@ -54,12 +57,23 @@ impl<TCount: CountExpression> AttendHeads<TCount> {
             kv_cells,
             token_key_ranges: token_key_ranges.resolve(counts),
             scale,
+            key_splits: key_splits.resolve(counts),
             output,
         }
     }
 }
 
 impl AttendHeads {
+    #[must_use]
+    pub fn key_split_count_of_position(position: u32) -> NonZeroU32 {
+        NonZeroU32::MIN.saturating_add(position / ATTENTION_TILING.key_split_keys)
+    }
+
+    #[must_use]
+    pub fn key_split_record_capacity(context_tokens: NonZeroU32) -> NonZeroU32 {
+        Self::key_split_count_of_position(context_tokens.get().saturating_sub(1))
+    }
+
     pub fn query_tiles_of_segment(
         first_token: u32,
         token_positions: impl IntoIterator<Item = u32>,
@@ -95,14 +109,22 @@ impl AttendHeads {
                     element,
                     ..
                 },
+            key_splits:
+                AttentionKeySplits {
+                    key_split_thread_blocks_per_token,
+                    ..
+                },
             ..
         } = self;
+        let block_count_x = query_tile_count
+            .get()
+            .saturating_mul(key_split_thread_blocks_per_token.get());
 
         if query_tile_count == token_count {
             PlannedKernelLaunch {
                 kernel: element.attention_kernel(),
                 shape: LaunchShape {
-                    block_count_x: query_tile_count.get(),
+                    block_count_x,
                     block_count_y: key_value_head_count.get().saturating_mul(
                         ATTENTION_TILING.row_blocks_per_query_tile_and_key_value_head(
                             1,
@@ -114,7 +136,7 @@ impl AttendHeads {
                 },
             }
         } else {
-            fixed_shape.planned_launch(element.attention_kernel(), query_tile_count.get())
+            fixed_shape.planned_launch(element.attention_kernel(), block_count_x)
         }
     }
 
@@ -134,9 +156,11 @@ impl AttendHeads {
                     key_cells,
                     value_cells,
                     head_dimension,
+                    key_value_head_count,
                     ..
                 },
             token_key_ranges,
+            key_splits,
             output,
             ..
         } = self;
@@ -204,6 +228,14 @@ impl AttendHeads {
             kv_cells.element.ensure_scale_buffers(
                 KernelBufferArgument::AttendHeadsKeyScale,
                 KernelBufferArgument::AttendHeadsValueScale,
+            )
+        })
+        .and_then(|()| {
+            key_splits.ensure_buffers(
+                token_count,
+                query_head_count,
+                key_value_head_count,
+                head_dimension,
             )
         })
     }

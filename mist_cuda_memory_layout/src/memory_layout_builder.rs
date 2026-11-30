@@ -425,10 +425,12 @@ impl MemoryLayoutBuilder {
             ..
         }: &DecoderLayout,
         attention_widths: AttentionWidths,
+        attention_heads: AttentionHeadsLayout,
         CudaStepCapacity {
             token_budget,
             batch_row_capacity,
             kv_page_table_entry_count,
+            attention_key_split_record_capacity,
             ..
         }: CudaStepCapacity,
     ) -> CudaStepWorkspaceRegions {
@@ -449,6 +451,7 @@ impl MemoryLayoutBuilder {
                     size_of::<AttentionQueryTile>(),
                     FIXED_REGION_ALIGNMENT,
                 ),
+                token_key_split_offsets: self.u32_elements(tokens),
             },
             kv_page_tables: self.u32_elements(kv_page_table_entry_count.get()),
             recurrent_state_fragment_addresses: self
@@ -458,7 +461,12 @@ impl MemoryLayoutBuilder {
             normalized: self.bf16_activations(tokens, width.get()),
             mixed: self.bf16_activations(tokens, width.get()),
             final_hidden: self.bf16_activations(tokens, width.get()),
-            attention: self.attention_workspace_regions(attention_widths, tokens),
+            attention: self.attention_workspace_regions(
+                attention_widths,
+                attention_heads,
+                tokens,
+                attention_key_split_record_capacity,
+            ),
             mlp_intermediates: self.mlp_intermediate_regions(tokens, intermediate_width),
             mixture_of_experts: self.mixture_of_experts_workspace_regions(tokens, width.get()),
             low_rank_rows: self.fixed_cursor.region_of_elements(
@@ -538,10 +546,15 @@ impl MemoryLayoutBuilder {
             key_value_width,
             ..
         }: AttentionWidths,
+        AttentionHeadsLayout {
+            query_head_count, ..
+        }: AttentionHeadsLayout,
         tokens: u32,
+        key_split_record_capacity: NonZeroU32,
     ) -> CudaAttentionWorkspaceRegions {
         let query_width = query_width.get();
         let key_value_width = key_value_width.get();
+        let records = key_split_record_capacity.get();
 
         CudaAttentionWorkspaceRegions {
             queries: self.bf16_activations(tokens, query_width),
@@ -552,6 +565,14 @@ impl MemoryLayoutBuilder {
             values: self.bf16_activations(tokens, key_value_width),
             attended: self.bf16_activations(tokens, query_width),
             gated: self.bf16_activations(tokens, query_width),
+            key_split_partial_weighted_values: self.f32_elements(&[records, query_width]),
+            key_split_partial_score_maxima: self.f32_elements(&[records, query_head_count.get()]),
+            key_split_partial_weight_sums: self.f32_elements(&[records, query_head_count.get()]),
+            key_split_fold_counters: self.fixed_cursor.region_of_elements(
+                &[tokens, query_head_count.get()],
+                size_of::<u32>(),
+                FIXED_REGION_ALIGNMENT,
+            ),
         }
     }
 
@@ -911,6 +932,11 @@ impl MemoryLayoutBuilder {
         });
 
         region
+    }
+
+    fn f32_elements(&mut self, dimensions: &[u32]) -> CudaDeviceRegion {
+        self.fixed_cursor
+            .region_of_elements(dimensions, size_of::<f32>(), FIXED_REGION_ALIGNMENT)
     }
 
     fn fp8_e4m3_projection_pieces<const PIECE_COUNT: usize>(

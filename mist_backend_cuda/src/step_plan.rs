@@ -24,6 +24,7 @@ impl<'step> StepPlan<'step> {
             token_budget,
             batch_row_capacity,
             max_kv_pages_per_sequence,
+            ..
         }: &HostStepCapacity,
         cache_capacity: CudaCacheCapacity,
         sequence_slots: &'step CudaSequenceSlots,

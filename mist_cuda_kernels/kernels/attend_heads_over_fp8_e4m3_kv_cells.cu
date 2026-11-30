@@ -30,6 +30,12 @@ extern "C" __global__ void __launch_bounds__(mist::attention_threads) attend_hea
     const mist::KeyValueHeadCount key_value_head_count,
     const mist::HeadColumnCount head_column_count,
     const mist::AttentionScale scale,
+    const mist::KeySplitPartialWeightedValues<float> key_split_partial_weighted_values,
+    const mist::KeySplitPartialScoreMaxima<float> key_split_partial_score_maxima,
+    const mist::KeySplitPartialWeightSums<float> key_split_partial_weight_sums,
+    const mist::KeySplitFoldCounters<std::uint32_t> key_split_fold_counters,
+    const mist::TokenKeySplitOffsets<const std::uint32_t> token_key_split_offsets,
+    const mist::KeySplitThreadBlocksPerToken key_split_thread_blocks_per_token,
     __nv_bfloat16* const output)
 {
     cudaGridDependencySynchronize();
@@ -55,5 +61,13 @@ extern "C" __global__ void __launch_bounds__(mist::attention_threads) attend_hea
         key_value_head_count,
         head_column_count,
         scale,
+        mist::AttentionKeySplitPartials {
+            key_split_partial_weighted_values,
+            key_split_partial_score_maxima,
+            key_split_partial_weight_sums,
+            key_split_fold_counters,
+            token_key_split_offsets,
+            key_split_thread_blocks_per_token,
+        },
         output);
 }

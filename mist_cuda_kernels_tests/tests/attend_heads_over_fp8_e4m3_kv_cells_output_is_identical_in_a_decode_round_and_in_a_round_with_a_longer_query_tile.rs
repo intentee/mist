@@ -4,6 +4,7 @@ use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels_tests::attend_heads_case::AttendHeadsCase;
+use mist_cuda_kernels_tests::attend_heads_case_key_splitting::AttendHeadsCaseKeySplitting;
 use mist_cuda_kernels_tests::fp8_e4m3_kv_scale_values::Fp8E4m3KvScaleValues;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 
@@ -47,7 +48,12 @@ fn attend_heads_over_fp8_e4m3_kv_cells_output_is_identical_in_a_decode_round_and
     };
     let output_bits = |query_tiles: Vec<AttentionQueryTile>| -> Vec<u64> {
         case_of(query_tiles)
-            .kernel_output_heads_over_fp8_e4m3_cells(case_device_memory, &kernels, scales)
+            .kernel_output_heads_over_fp8_e4m3_cells(
+                case_device_memory,
+                &kernels,
+                scales,
+                AttendHeadsCaseKeySplitting::WithinBlocks,
+            )
             .unwrap()
             .iter()
             .map(|value| value.to_bits())

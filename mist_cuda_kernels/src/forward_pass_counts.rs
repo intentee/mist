@@ -8,6 +8,7 @@ pub struct ForwardPassCounts {
     pub tokens: NonZeroU32,
     pub sequences: NonZeroU32,
     pub attention_query_tiles: NonZeroU32,
+    pub attention_key_split_thread_blocks_per_token: NonZeroU32,
 }
 
 impl Counts for ForwardPassCounts {
@@ -17,12 +18,15 @@ impl Counts for ForwardPassCounts {
             tokens: token_capacity,
             sequences: sequence_capacity,
             attention_query_tiles: attention_query_tile_capacity,
+            attention_key_split_thread_blocks_per_token:
+                attention_key_split_thread_blocks_per_token_capacity,
         }: Self,
     ) -> Result<(), CudaKernelsError> {
         let Self {
             tokens: token_count,
             sequences: sequence_count,
             attention_query_tiles: attention_query_tile_count,
+            attention_key_split_thread_blocks_per_token,
         } = self;
 
         if token_count > token_capacity {
@@ -40,6 +44,15 @@ impl Counts for ForwardPassCounts {
                 CudaKernelsError::ForwardPassAttentionQueryTilesExceedStepCapacity {
                     attention_query_tile_count,
                     attention_query_tile_capacity,
+                },
+            )
+        } else if attention_key_split_thread_blocks_per_token
+            > attention_key_split_thread_blocks_per_token_capacity
+        {
+            Err(
+                CudaKernelsError::ForwardPassAttentionKeySplitThreadBlocksPerTokenExceedStepCapacity {
+                    attention_key_split_thread_blocks_per_token,
+                    attention_key_split_thread_blocks_per_token_capacity,
                 },
             )
         } else {

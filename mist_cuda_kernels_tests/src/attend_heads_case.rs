@@ -14,6 +14,8 @@ use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
 use mist_reference_transformer::scaled_dot_product_attention::ScaledDotProductAttention;
 
 use crate::attend_heads_case_dimensions::AttendHeadsCaseDimensions;
+use crate::attend_heads_case_key_split_buffers::AttendHeadsCaseKeySplitBuffers;
+use crate::attend_heads_case_key_splitting::AttendHeadsCaseKeySplitting;
 use crate::bf16_rounding::Bf16Rounding;
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::fp8_e4m3_kv_scale_values::Fp8E4m3KvScaleValues;
@@ -46,6 +48,7 @@ impl AttendHeadsCase {
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
         kernels: &CudaKernels,
+        key_splitting: AttendHeadsCaseKeySplitting,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         self.kernel_output_heads_over_cells(
             case_device_memory,
@@ -55,6 +58,7 @@ impl AttendHeadsCase {
                 Bf16Dtype.encode_from_f32(&self.value_cells),
             ],
             KvCacheElement::Bf16,
+            key_splitting,
         )
     }
 
@@ -66,6 +70,7 @@ impl AttendHeadsCase {
         case_device_memory: KernelCaseDeviceMemory<'_>,
         kernels: &CudaKernels,
         scales: Fp8E4m3KvScaleValues,
+        key_splitting: AttendHeadsCaseKeySplitting,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         let Fp8E4m3KvScaleValues {
             key_scale,
@@ -85,6 +90,7 @@ impl AttendHeadsCase {
                 key_scale: *key_scale_allocation,
                 value_scale: *value_scale_allocation,
             }),
+            key_splitting,
         )
     }
 
@@ -138,6 +144,7 @@ impl AttendHeadsCase {
         &self,
         kernels: &CudaKernels,
         element: KvCacheElement,
+        key_split_buffers: &AttendHeadsCaseKeySplitBuffers,
         [
             queries,
             key_cells,
@@ -150,7 +157,7 @@ impl AttendHeadsCase {
         ]: [&CudaDeviceAllocation; 8],
     ) -> Result<(), CudaKernelsTestsError> {
         kernels
-            .attend_heads(AttendHeads {
+            .attend_heads(&AttendHeads {
                 queries: **queries,
                 query_head_count: self.query_head_count,
                 token_count: self.token_count,
@@ -183,6 +190,7 @@ impl AttendHeadsCase {
                     token_positions: **token_positions,
                 },
                 scale: self.scale,
+                key_splits: key_split_buffers.key_splits(),
                 output: **output,
             })
             .map_err(CudaKernelsTestsError::KernelNotRun)
@@ -201,9 +209,17 @@ impl AttendHeadsCase {
         kernels: &CudaKernels,
         [key_cell_bytes, value_cell_bytes]: [Vec<u8>; 2],
         element: KvCacheElement,
+        key_splitting: AttendHeadsCaseKeySplitting,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
         let query_bytes = Bf16Dtype.encode_from_f32(&self.queries);
         let uploaded = |bytes: &[u8]| case_device_memory.uploaded(bytes);
+        let key_split_buffers = AttendHeadsCaseKeySplitBuffers::new(
+            case_device_memory,
+            &self.token_positions,
+            self.query_head_count,
+            self.head_dimension,
+            key_splitting,
+        )?;
 
         uploaded(&query_bytes).and_then(|queries| {
             uploaded(&key_cell_bytes).and_then(|key_cells| {
@@ -228,6 +244,7 @@ impl AttendHeadsCase {
                                                         self.attend(
                                                             kernels,
                                                             element,
+                                                            &key_split_buffers,
                                                             [
                                                                 &queries,
                                                                 &key_cells,

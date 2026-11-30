@@ -10,4 +10,8 @@ pub struct CudaAttentionWorkspaceRegions {
     pub values: CudaDeviceRegion,
     pub attended: CudaDeviceRegion,
     pub gated: CudaDeviceRegion,
+    pub key_split_partial_weighted_values: CudaDeviceRegion,
+    pub key_split_partial_score_maxima: CudaDeviceRegion,
+    pub key_split_partial_weight_sums: CudaDeviceRegion,
+    pub key_split_fold_counters: CudaDeviceRegion,
 }

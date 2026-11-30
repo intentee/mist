@@ -5,6 +5,7 @@ use crate::forward_pass_counts::ForwardPassCounts;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ForwardPassCountExpression {
+    AttentionKeySplitThreadBlocksPerToken,
     AttentionQueryTiles,
     Fixed(NonZeroU32),
     Sequences,
@@ -20,9 +21,13 @@ impl CountExpression for ForwardPassCountExpression {
             tokens,
             sequences,
             attention_query_tiles,
+            attention_key_split_thread_blocks_per_token,
         }: ForwardPassCounts,
     ) -> NonZeroU32 {
         match self {
+            Self::AttentionKeySplitThreadBlocksPerToken => {
+                attention_key_split_thread_blocks_per_token
+            }
             Self::AttentionQueryTiles => attention_query_tiles,
             Self::Fixed(count) => count,
             Self::Sequences => sequences,

@@ -10,4 +10,5 @@ pub struct CudaStepMetadataRegions {
     pub sequence_token_counts: CudaDeviceRegion,
     pub sequence_slots: CudaDeviceRegion,
     pub attention_query_tiles: CudaDeviceRegion,
+    pub token_key_split_offsets: CudaDeviceRegion,
 }

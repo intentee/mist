@@ -69,6 +69,8 @@ mod round_batch;
 #[cfg(feature = "cuda")]
 mod round_batch_builder;
 #[cfg(feature = "cuda")]
+mod round_key_splits;
+#[cfg(feature = "cuda")]
 mod round_metadata;
 #[cfg(feature = "cuda")]
 mod round_readout;

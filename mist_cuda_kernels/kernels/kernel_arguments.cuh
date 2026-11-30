@@ -176,6 +176,30 @@ struct KeyCells {
     Element* elements;
 };
 
+struct KeySplitThreadBlocksPerToken {
+    std::uint32_t value;
+};
+
+template <typename Element>
+struct KeySplitFoldCounters {
+    Element* elements;
+};
+
+template <typename Element>
+struct KeySplitPartialScoreMaxima {
+    Element* elements;
+};
+
+template <typename Element>
+struct KeySplitPartialWeightedValues {
+    Element* elements;
+};
+
+template <typename Element>
+struct KeySplitPartialWeightSums {
+    Element* elements;
+};
+
 template <typename Element>
 struct KeyScale {
     Element* elements;
@@ -381,6 +405,11 @@ struct SumRows {
 
 struct TokenCount {
     std::uint32_t value;
+};
+
+template <typename Element>
+struct TokenKeySplitOffsets {
+    Element* elements;
 };
 
 struct AttentionQueryTile {

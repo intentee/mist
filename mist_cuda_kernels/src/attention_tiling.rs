@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AttentionTiling {
+    pub key_split_keys: NonZeroU32,
     pub query_tile_max_tokens: c_uint,
     pub max_head_dimension: c_uint,
     pub warps: c_uint,

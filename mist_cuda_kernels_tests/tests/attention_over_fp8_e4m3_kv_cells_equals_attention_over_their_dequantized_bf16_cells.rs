@@ -4,6 +4,7 @@ use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels_tests::attend_heads_case::AttendHeadsCase;
+use mist_cuda_kernels_tests::attend_heads_case_key_splitting::AttendHeadsCaseKeySplitting;
 use mist_cuda_kernels_tests::fp8_e4m3_kv_scale_values::Fp8E4m3KvScaleValues;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 
@@ -55,11 +56,20 @@ fn attention_over_fp8_e4m3_kv_cells_equals_attention_over_their_dequantized_bf16
     };
 
     assert_eq!(
-        case.kernel_output_heads_over_fp8_e4m3_cells(case_device_memory, &kernels, scales)
-            .unwrap(),
+        case.kernel_output_heads_over_fp8_e4m3_cells(
+            case_device_memory,
+            &kernels,
+            scales,
+            AttendHeadsCaseKeySplitting::WithinBlocks
+        )
+        .unwrap(),
         case.with_cells_dequantized_from_fp8_e4m3(scales)
             .unwrap()
-            .kernel_output_heads(case_device_memory, &kernels)
+            .kernel_output_heads(
+                case_device_memory,
+                &kernels,
+                AttendHeadsCaseKeySplitting::WithinBlocks
+            )
             .unwrap()
     );
 }

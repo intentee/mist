@@ -4,6 +4,7 @@ use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels_tests::attend_heads_case::AttendHeadsCase;
+use mist_cuda_kernels_tests::attend_heads_case_key_splitting::AttendHeadsCaseKeySplitting;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 
 #[test]
@@ -48,7 +49,11 @@ fn attend_heads_output_is_identical_for_a_token_alone_and_among_other_tokens() {
     let device = kernels.device();
     let case_device_memory = KernelCaseDeviceMemory { device };
     let alone = case_of(values(256, 7919, 0), vec![0], vec![10], 1)
-        .kernel_output_heads(case_device_memory, &kernels)
+        .kernel_output_heads(
+            case_device_memory,
+            &kernels,
+            AttendHeadsCaseKeySplitting::WithinBlocks,
+        )
         .unwrap();
     let among_others = case_of(
         [
@@ -61,7 +66,11 @@ fn attend_heads_output_is_identical_for_a_token_alone_and_among_other_tokens() {
         vec![6, 10, 2],
         3,
     )
-    .kernel_output_heads(case_device_memory, &kernels)
+    .kernel_output_heads(
+        case_device_memory,
+        &kernels,
+        AttendHeadsCaseKeySplitting::WithinBlocks,
+    )
     .unwrap();
 
     assert_eq!(

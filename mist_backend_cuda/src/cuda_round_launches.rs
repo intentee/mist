@@ -31,6 +31,7 @@ impl CudaRoundLaunches {
             token_budget,
             batch_row_capacity,
             kv_page_table_entry_count,
+            attention_key_split_record_capacity,
             ..
         } = step_capacity;
         let mut readout_gather = KernelLaunchListBuilder::new(ReadoutGatherCounts {
@@ -44,6 +45,7 @@ impl CudaRoundLaunches {
                 tokens: token_budget,
                 sequences: batch_row_capacity,
                 attention_query_tiles: token_budget,
+                attention_key_split_thread_blocks_per_token: attention_key_split_record_capacity,
             },
             kv_page_table_entry_count,
         )

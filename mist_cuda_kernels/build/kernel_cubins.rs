@@ -47,6 +47,7 @@ const DELTA_RULE_BLOCK_COLUMNS: u32 = 32;
 const DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION: u32 = 128;
 const CONVOLUTION_TOKEN_CHUNK_TOKENS: u32 = 64;
 const ATTENTION_KEY_TILE_KEYS: u32 = 64;
+const ATTENTION_KEY_SPLIT_KEYS: u32 = 512;
 const ATTENTION_QUERY_TILE_MAX_TOKENS: u32 = 16;
 const ATTENTION_MAX_HEAD_DIMENSION: u32 = 256;
 const ATTENTION_WARPS: u32 = 4;
@@ -175,10 +176,44 @@ impl KernelCubins {
 
     fn all_kernel_macro_definitions() -> Vec<MacroDefinition> {
         [
+            Self::attention_macro_definitions(),
             Self::projection_macro_definitions(),
             Self::mma_tile_macro_definitions(),
         ]
         .concat()
+    }
+
+    fn attention_macro_definitions() -> Vec<MacroDefinition> {
+        vec![
+            MacroDefinition {
+                name: "MIST_ATTENTION_KEY_TILE_KEYS".to_owned(),
+                value: i64::from(ATTENTION_KEY_TILE_KEYS),
+            },
+            MacroDefinition {
+                name: "MIST_ATTENTION_KEY_SPLIT_KEYS".to_owned(),
+                value: i64::from(ATTENTION_KEY_SPLIT_KEYS),
+            },
+            MacroDefinition {
+                name: "MIST_ATTENTION_QUERY_TILE_MAX_TOKENS".to_owned(),
+                value: i64::from(ATTENTION_QUERY_TILE_MAX_TOKENS),
+            },
+            MacroDefinition {
+                name: "MIST_ATTENTION_MAX_HEAD_DIMENSION".to_owned(),
+                value: i64::from(ATTENTION_MAX_HEAD_DIMENSION),
+            },
+            MacroDefinition {
+                name: "MIST_ATTENTION_WARPS".to_owned(),
+                value: i64::from(ATTENTION_WARPS),
+            },
+            MacroDefinition {
+                name: "MIST_ATTENTION_MMA_ROWS".to_owned(),
+                value: i64::from(ATTENTION_MMA_ROWS),
+            },
+            MacroDefinition {
+                name: "MIST_ATTENTION_MMA_COLUMNS".to_owned(),
+                value: i64::from(ATTENTION_MMA_COLUMNS),
+            },
+        ]
     }
 
     fn mma_tile_macro_definitions() -> Vec<MacroDefinition> {
@@ -295,30 +330,6 @@ impl KernelCubins {
             MacroDefinition {
                 name: "MIST_CONVOLUTION_TOKEN_CHUNK_TOKENS".to_owned(),
                 value: i64::from(CONVOLUTION_TOKEN_CHUNK_TOKENS),
-            },
-            MacroDefinition {
-                name: "MIST_ATTENTION_KEY_TILE_KEYS".to_owned(),
-                value: i64::from(ATTENTION_KEY_TILE_KEYS),
-            },
-            MacroDefinition {
-                name: "MIST_ATTENTION_QUERY_TILE_MAX_TOKENS".to_owned(),
-                value: i64::from(ATTENTION_QUERY_TILE_MAX_TOKENS),
-            },
-            MacroDefinition {
-                name: "MIST_ATTENTION_MAX_HEAD_DIMENSION".to_owned(),
-                value: i64::from(ATTENTION_MAX_HEAD_DIMENSION),
-            },
-            MacroDefinition {
-                name: "MIST_ATTENTION_WARPS".to_owned(),
-                value: i64::from(ATTENTION_WARPS),
-            },
-            MacroDefinition {
-                name: "MIST_ATTENTION_MMA_ROWS".to_owned(),
-                value: i64::from(ATTENTION_MMA_ROWS),
-            },
-            MacroDefinition {
-                name: "MIST_ATTENTION_MMA_COLUMNS".to_owned(),
-                value: i64::from(ATTENTION_MMA_COLUMNS),
             },
             MacroDefinition {
                 name: "MIST_MAX_EXPERT_COUNT".to_owned(),
@@ -488,7 +499,8 @@ impl KernelCubins {
             fs::write(
                 self.out_dir.join("attention_tiling.rs"),
                 format!(
-                    "AttentionTiling {{ query_tile_max_tokens: {ATTENTION_QUERY_TILE_MAX_TOKENS}, max_head_dimension: {ATTENTION_MAX_HEAD_DIMENSION}, warps: {ATTENTION_WARPS}, mma_rows: {ATTENTION_MMA_ROWS}, mma_columns: {ATTENTION_MMA_COLUMNS} }}"
+                    "AttentionTiling {{ key_split_keys: NonZeroU32::MIN.saturating_add({}), query_tile_max_tokens: {ATTENTION_QUERY_TILE_MAX_TOKENS}, max_head_dimension: {ATTENTION_MAX_HEAD_DIMENSION}, warps: {ATTENTION_WARPS}, mma_rows: {ATTENTION_MMA_ROWS}, mma_columns: {ATTENTION_MMA_COLUMNS} }}",
+                    ATTENTION_KEY_SPLIT_KEYS.saturating_sub(1),
                 ),
             )
             .map_err(KernelBuildScriptError::AttentionTilingNotWritten)

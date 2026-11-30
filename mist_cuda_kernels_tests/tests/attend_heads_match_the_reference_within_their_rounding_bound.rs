@@ -4,6 +4,7 @@ use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels_tests::attend_heads_case::AttendHeadsCase;
+use mist_cuda_kernels_tests::attend_heads_case_key_splitting::AttendHeadsCaseKeySplitting;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::tensor_core_attention_rounding_bound::TensorCoreAttentionRoundingBound;
 
@@ -77,6 +78,7 @@ fn attend_heads_match_the_reference_within_their_rounding_bound() {
                 device: kernels.device(),
             },
             &kernels,
+            AttendHeadsCaseKeySplitting::WithinBlocks,
         )
         .unwrap();
     let reference_output_heads = case.reference_output_heads().unwrap();

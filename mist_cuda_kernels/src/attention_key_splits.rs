@@ -1,0 +1,131 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+
+use crate::buffer_requirement::BufferRequirement;
+use crate::constants::ATTENTION_TILING;
+use crate::count_expression::CountExpression;
+use crate::cuda_kernels_error::CudaKernelsError;
+use crate::kernel_buffer_argument::KernelBufferArgument;
+
+#[derive(Clone, Copy, Debug)]
+pub struct AttentionKeySplits<TCount = NonZeroU32> {
+    pub partial_weighted_values: CudaDeviceRegion,
+    pub partial_score_maxima: CudaDeviceRegion,
+    pub partial_weight_sums: CudaDeviceRegion,
+    pub fold_counters: CudaDeviceRegion,
+    pub token_key_split_offsets: CudaDeviceRegion,
+    pub record_capacity: NonZeroU32,
+    pub key_split_thread_blocks_per_token: TCount,
+}
+
+impl<TCount: CountExpression> AttentionKeySplits<TCount> {
+    #[must_use]
+    pub fn resolve(self, counts: TCount::Counts) -> AttentionKeySplits {
+        let Self {
+            partial_weighted_values,
+            partial_score_maxima,
+            partial_weight_sums,
+            fold_counters,
+            token_key_split_offsets,
+            record_capacity,
+            key_split_thread_blocks_per_token,
+        } = self;
+
+        AttentionKeySplits {
+            partial_weighted_values,
+            partial_score_maxima,
+            partial_weight_sums,
+            fold_counters,
+            token_key_split_offsets,
+            record_capacity,
+            key_split_thread_blocks_per_token: key_split_thread_blocks_per_token.resolve(counts),
+        }
+    }
+}
+
+impl AttentionKeySplits {
+    pub(crate) fn ensure_buffers(
+        &self,
+        token_count: NonZeroU32,
+        query_head_count: NonZeroU32,
+        key_value_head_count: NonZeroU32,
+        head_dimension: NonZeroU32,
+    ) -> Result<(), CudaKernelsError> {
+        let &Self {
+            partial_weighted_values,
+            partial_score_maxima,
+            partial_weight_sums,
+            fold_counters,
+            token_key_split_offsets,
+            record_capacity,
+            key_split_thread_blocks_per_token,
+        } = self;
+        let record_head_byte_count = checked_region_byte_count(
+            &[record_capacity.get(), query_head_count.get()],
+            size_of::<f32>(),
+        );
+
+        (key_split_thread_blocks_per_token <= record_capacity)
+            .then_some(())
+            .ok_or(
+                CudaKernelsError::AttendHeadsKeySplitThreadBlocksPerTokenPastRecordCapacity {
+                    key_split_thread_blocks_per_token,
+                    record_capacity,
+                },
+            )
+            .and_then(|()| {
+                [
+                    BufferRequirement {
+                        argument: KernelBufferArgument::AttendHeadsKeySplitPartialWeightedValues,
+                        allocation: partial_weighted_values,
+                        required_byte_count: checked_region_byte_count(
+                            &[
+                                record_capacity.get(),
+                                query_head_count.get(),
+                                head_dimension.get(),
+                            ],
+                            size_of::<f32>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::AttendHeadsKeySplitPartialScoreMaxima,
+                        allocation: partial_score_maxima,
+                        required_byte_count: record_head_byte_count,
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::AttendHeadsKeySplitPartialWeightSums,
+                        allocation: partial_weight_sums,
+                        required_byte_count: record_head_byte_count,
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::AttendHeadsKeySplitFoldCounters,
+                        allocation: fold_counters,
+                        required_byte_count: checked_region_byte_count(
+                            &[
+                                token_count.get(),
+                                key_value_head_count.get(),
+                                ATTENTION_TILING.row_blocks_per_query_tile_and_key_value_head(
+                                    1,
+                                    query_head_count,
+                                    key_value_head_count,
+                                ),
+                            ],
+                            size_of::<u32>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::AttendHeadsTokenKeySplitOffsets,
+                        allocation: token_key_split_offsets,
+                        required_byte_count: checked_region_byte_count(
+                            &[token_count.get()],
+                            size_of::<u32>(),
+                        ),
+                    },
+                ]
+                .into_iter()
+                .try_for_each(BufferRequirement::ensure_satisfied)
+            })
+    }
+}

@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 
 use crate::cuda_backend_error::CudaBackendError;
 use crate::round_batch_builder::RoundBatchBuilder;
+use crate::round_key_splits::RoundKeySplits;
 use crate::round_metadata::RoundMetadata;
 use crate::round_readout::RoundReadout;
 use crate::round_segment::RoundSegment;
@@ -14,6 +15,7 @@ pub struct RoundBatch<'plan, 'step> {
     pub token_count: NonZeroU32,
     pub sequence_count: NonZeroU32,
     pub attention_query_tile_count: NonZeroU32,
+    pub attention_key_split_thread_blocks_per_token: NonZeroU32,
     pub logit_readouts: Vec<RoundReadout>,
     pub hidden_state_readouts: Vec<RoundReadout>,
 }
@@ -25,6 +27,7 @@ impl<'plan, 'step> RoundBatch<'plan, 'step> {
     pub fn new(
         StepPlan { sequences }: &'plan StepPlan<'step>,
         round_index: usize,
+        attention_key_split_record_capacity: NonZeroU32,
     ) -> Result<Self, CudaBackendError> {
         let segments: Vec<RoundSegment<'plan, 'step>> = sequences
             .iter()
@@ -48,12 +51,23 @@ impl<'plan, 'step> RoundBatch<'plan, 'step> {
         builder.finish_readout_rows();
 
         let RoundBatchBuilder {
-            metadata,
+            mut metadata,
             logit_readouts,
             hidden_state_readouts,
             token_count,
             ..
         } = builder;
+
+        let RoundKeySplits {
+            token_key_split_offsets,
+            key_split_thread_blocks_per_token: attention_key_split_thread_blocks_per_token,
+        } = RoundKeySplits::of_round(
+            &metadata.token_positions,
+            metadata.attention_query_tiles.len(),
+            attention_key_split_record_capacity,
+        );
+
+        metadata.token_key_split_offsets = token_key_split_offsets;
 
         let round_without_tokens = CudaBackendError::RoundWithoutTokens { round_index };
         let attention_query_tile_count = u32::try_from(metadata.attention_query_tiles.len())
@@ -73,6 +87,7 @@ impl<'plan, 'step> RoundBatch<'plan, 'step> {
                                         token_count,
                                         sequence_count,
                                         attention_query_tile_count,
+                                        attention_key_split_thread_blocks_per_token,
                                         logit_readouts,
                                         hidden_state_readouts,
                                     },
