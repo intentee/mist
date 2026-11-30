@@ -15,7 +15,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 
 ---
 
-## Handoff 2026-11-29: start here
+## Handoff 2026-11-30: start here
 
 **State**
 - `main` on origin holds milestones A–F of the weekend plan and this file, gated with `tools/gate.sh` and pushed. E (CUDA graphs) was closed by measurement: graphs are slower on this host (below).
@@ -52,13 +52,16 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 
 **Goal 1 is still open: the performance spec fails.**
 - At the table above, mist matches or beats vLLM at c = 1 on the 0.8B and the 35B, and at c = 8 on the 0.8B. It reaches 0.57–0.70 of vLLM from c = 32 up on all three models, and 0.70 at c = 8 on the 27B.
-- Since the table, four kernel changes landed (weekend log, G): the counting-sort `group_expert_assignments`; 32-row tall tiles that cover calls of up to 64 rows; logit and split-output projections on row-grid tiles above 32 rows; and 64 × 64 row-grid tiles with two stage buffers. mist now runs (`logs/table-5/mist-<model>.jsonl`, same workload; output tok/s at c = 1 / 8 / 32 / 64, slowest-1% at c = 64 in parentheses):
+- Since the table, kernel changes landed (weekend log, G):
+  - 2026-11-29: the counting-sort `group_expert_assignments`, 32-row tall tiles that cover calls of up to 64 rows, logit and split-output projections on row-grid tiles above 32 rows, and 64 × 64 row-grid tiles with two stage buffers.
+  - 2026-11-30: the prefetching delta rule under its real launch bound, attention over query tiles, and split-output kernels without spills.
+- mist `e4723ab` now runs the following (`logs/bw-split-capture-<model>.decode.jsonl` and `logs/bw-main-e4723ab-qwen3.8-27b.decode.jsonl`; same workload; output tok/s at c = 1 / 8 / 32 / 64, slowest-1% at c = 64 in parentheses):
 
   | Model | mist now | mist / vLLM |
   |---|---|---|
-  | Qwen3.5-0.8B | 588 / 3,908 / 8,356 / 11,261 (160) | 0.97 / 1.03 / 0.73 / 0.71 |
-  | Qwen3.6-35B-A3B | 222 / 1,021 / 1,969 / 2,683 (38) | 1.11 / 0.99 / 0.75 / 0.82 |
-  | Qwen3.8-27B | 59 / 378 / 757 / 757 (9.8) | 0.94 / 0.80 / 1.02 / 0.99 |
+  | Qwen3.5-0.8B | 594 / 3,986 / 8,807 / 11,802 (168) | 0.98 / 1.05 / 0.77 / 0.74 |
+  | Qwen3.6-35B-A3B | 224 / 1,038 / 2,033 / 2,780 (40) | 1.12 / 1.01 / 0.77 / 0.85 |
+  | Qwen3.8-27B | 59 / 383 / 775 / 771 (10.1) | 0.94 / 0.81 / 1.04 / 1.01 |
 
 - The 27B flattens from c = 32 to 64 because of capacity. Its recurrent state takes 75 pages per sequence (about 144 MiB of F32 delta-rule state over its linear-attention layers), so its 2,948 pages hold about 38 concurrent 256-token requests. vLLM flattens there too (744 → 766).
 - The concurrency at which the slowest 1% decode at half their single-request speed was not measured as a sweep.
@@ -73,17 +76,26 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   | LM head (`logit_mma_tall_tiles`) | 0.63 ms | 1.57 ms | 508 MB and 1.0 GB of weights: 45% and 36% |
   | Prefill row-grid tiles | 0.65 ms | 1.2 ms | |
 
+- c = 64 profile of the 0.8B at `0594e9d` (`logs/prof-c64-attn-tiles-08b.txt`), per decode step of about 5.4 ms (vLLM: 4.0 ms):
+  - the delta rule 1.43 ms, 90% of its F32-state floor;
+  - BF16 tall tiles 1.40 ms, 31% of bandwidth (gate/up: 14.7 MB in 26.9 µs);
+  - the split-output row grid 0.34 ms;
+  - the LM head on row-grid tiles 0.33 ms, 85% of bandwidth;
+  - attention 0.25 ms;
+  - argmax 0.08 ms.
+- The tall tiles are the remaining lever at c ≥ 32. Section 10 lists the four forms measured on 2026-11-30 that did not help.
+
 - All three checkpoints declare `mamba_ssm_dtype: float32`, so vLLM moves the same recurrent state.
 - **Prefill is the largest gap.** Workload: 2,048 prompt tokens and 16 output tokens, 4 requests per unit of concurrency (`tools/bench_prefill.sh`, `logs/prefill/`). Latency p50 at c = 1, and the whole run at c = 8:
 
-  | Model | mist `bac2d23` | mist now | vLLM |
-  |---|---|---|---|
-  | 0.8B, c = 1 | 131 ms | 108 ms | 46 ms |
-  | 0.8B, c = 8 run | 2.81 s | 2.23 s | 0.86 s |
-  | 35B, c = 1 | 352 ms | 291 ms | 131 ms |
-  | 35B, c = 8 run | 9.43 s | 7.60 s | 3.07 s |
-  | 27B, c = 1 | 1.29 s | 0.92 s | 0.41 s |
-  | 27B, c = 8 run | 34.6 s | 22.9 s | 6.31 s |
+  | Model | mist `bac2d23` | mist `9351b63` | mist `e4723ab` | vLLM |
+  |---|---|---|---|---|
+  | 0.8B, c = 1 | 131 ms | 108 ms | 89.6 ms | 46 ms |
+  | 0.8B, c = 8 run | 2.81 s | 2.23 s | 1.84 s | 0.86 s |
+  | 35B, c = 1 | 352 ms | 291 ms | 235.6 ms | 131 ms |
+  | 35B, c = 8 run | 9.43 s | 7.60 s | 5.82 s | 3.07 s |
+  | 27B, c = 1 | 1.29 s | 0.92 s | 0.84 s | 0.41 s |
+  | 27B, c = 8 run | 34.6 s | 22.9 s | 19.7 s | 6.31 s |
 
 - Profile of one 2,048-token prefill at `bac2d23` (`logs/prof-prefill-<model>.txt`):
   - 0.8B, 99 ms in total: the convolution 26 ms (now about 3 ms), the delta rule 25 ms, attention 25 ms, projections 19 ms.
@@ -162,8 +174,17 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 
 **Next steps that need no decision, by expected size:**
 - The NVFP4 and FP8 short tiles (the 27B at c = 1 / 8) run at 70–88% of bandwidth. Larger chunks or deeper pipelines measured worse (section 10, dynamic shared memory), so a gain would need a different tile structure.
-- The 0.8B at c = 64: 64-row linear calls run on two 32-row tall blocks at about 31% of bandwidth (gate/up 14.7 MB in 26.8 µs). These tall tiles hold 156 registers, so one block fits per SM, and they rely on their 4-deep register prefetch. Smaller batches, column-parallel warps and row-grid tiles at 64 rows all measured worse (section 10).
-- A bit-exact GQA-grouped attention with warp-parallel group reductions only for rounds of many sequences (section 10 has both prototypes); it pays only at c ≥ 8.
+- The 0.8B at c = 32 / 64: 32- and 64-row linear calls run on 32-row tall blocks at about 31% of bandwidth (gate/up 14.7 MB in 26.9 µs). These tall tiles hold 156 registers, so one block fits per SM, and they rely on their 4-deep register prefetch. All of these measured worse (section 10):
+  - smaller batches, column-parallel warps and row-grid tiles at 64 rows;
+  - several column tiles per block;
+  - asynchronous-copy staging;
+  - two column halves per warp.
+- What the measurements say about the tall tiles:
+  - The tiles in flight matter more than the bytes per tile: fewer, wider blocks lose even when they hold more in flight.
+  - 16-row tiles (two fragments) were measured with the same 64-row cap and lost too: 7,491 / 8,342 against 7,995 / 9,196 at c = 32 / 64 (2026-11-29 sweep).
+  - A gain likely needs a different decomposition of the canonical 8-segment chain than one warp per segment.
+- Decode attention at many sequences: one 1,024-thread block per sequence and head at 13.5 µs, 0.25 ms per 0.8B step at c = 64.
+- A bit-exact GQA-grouped attention with warp-parallel group reductions only for rounds of many sequences (section 10 has both prototypes); it pays only at c ≥ 8. The query tiles (weekend log) already share keys and values across the tokens of a prompt; a GQA group would also share them across query heads.
 
 ---
 
@@ -1117,6 +1138,8 @@ If the user approves CUDA graphs first, measure again: graphs remove most of the
 | 16 or 8 state columns per delta-rule block instead of 32 (2026-11-29) | 16: prefill −3%, decode c = 32 −1.8%; 8: worse everywhere (`logs/sweep-delta-block-columns.txt`) |
 | Attention query tiles with value loads batched 8 keys at a time (2026-11-30) | No gain over unbatched (0.8B prefill p50 105.5 → 105.8 ms): the value phase was bound by load instructions, not latency |
 | Several column tiles per tall-tile block, the next tile's first k-group batch loaded during the current tile's epilogue (2026-11-30) | 0.8B c = 32 / 64 by tiles per block 1 / 2 / 4 / 8: 8,469 / 7,615 / 6,390 / 4,625 and 11,736 / 11,262 / 9,622 / 7,675; 35B c = 32 2,005 → 1,644 at 8 (`logs/sweep-tall-column-tiles.txt`). Throughput follows the tiles in flight at once, and 156 registers leave one block per SM; the lever is in-flight bytes without registers (an asynchronous-copy pipeline into shared memory) |
+| Tall tiles staged by asynchronous copies (each lane copies its own 8-byte operand words into a 4-stage shared-memory ring, 67 registers, two blocks per SM by launch bounds; 2026-11-30) | Bit-exact, but 0.8B c = 32 8,807 → 7,188 and c = 64 11,802 → 11,232; 35B c = 32 2,033 → 1,930. 2, 3 and 4 stages measure the same (`logs/sweep-tall-async-stages.txt`), so in-flight depth is not what limits it |
+| Tall tiles with two 16-column halves per warp sharing the input fragments (32 output columns per block, 200 registers; 2026-11-30) | Bit-exact; c = 64 +0.7–0.8%, but 0.8B c = 32 8,807 → 8,239: half the blocks under-fill the 170 SMs at one row block (`logs/tall-wide.txt`) |
 | 32-row tall tiles with row-grid tiles from 33 rows for every family (2026-11-29) | 0.8B −4% at c = 64; logit and split-output families alone keep it |
 | Attention by GQA group (one block per token and KV head; keys and values loaded once per warp or thread for every head of the group, reductions per head; 2026-11-29) | Byte-identical outputs, but prefill p50 0.8B 108 → 144 ms and 35B 291 → 343 ms (35B c = 8 run 7.60 → 7.15 s): per-head block reductions serialize and per-head state sits in 96 B of local memory at the 64-register cap of 1,024-thread blocks |
 | Attention by GQA group, second version (warp-parallel reductions of every head with the same trees, running maxima and weight sums kept once per head in shared memory, no local memory; 2026-11-29) | Byte-identical; 35B c = 8 prefill run 7.60 → 6.55 s, but c = 1 prefill p50 0.8B 108 → 133 ms and 35B 291 → 306 ms, 0.8B c = 8 run 2.23 → 2.30 s: with 8× fewer, longer blocks the causal imbalance outweighs the L2 savings, and decode rounds would get 8× fewer blocks |
