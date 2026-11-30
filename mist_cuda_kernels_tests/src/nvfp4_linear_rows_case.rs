@@ -24,7 +24,8 @@ use crate::nvfp4_token_rows_case::Nvfp4TokenRowsCase;
 pub struct Nvfp4LinearRowsCase {
     pub token_rows: Nvfp4TokenRowsCase,
     pub weight: Nvfp4Rows,
-    pub accumulator_scale: f32,
+    pub accumulator_scales: Vec<f32>,
+    pub output_columns_per_accumulator_scale: NonZeroU32,
     pub output_column_count: NonZeroU32,
 }
 
@@ -63,8 +64,10 @@ impl Nvfp4LinearRowsCase {
                     .ok_or(CudaKernelsTestsError::Nvfp4InputColumnsNotWholeBlocks)?,
                 weight_global_scale,
             ),
-            accumulator_scale: input_global_scale
-                .accumulator_scale_with_weight_global_scale(weight_global_scale),
+            accumulator_scales: vec![
+                input_global_scale.accumulator_scale_with_weight_global_scale(weight_global_scale),
+            ],
+            output_columns_per_accumulator_scale: output_column_count,
             output_column_count,
         })
     }
@@ -82,8 +85,8 @@ impl Nvfp4LinearRowsCase {
             .kernel_quantized_rows(case_device_memory, kernels)?;
         let packed_rows = case_device_memory.uploaded(&self.weight.packed_rows)?;
         let block_scale_rows = case_device_memory.uploaded(&self.weight.block_scale_rows)?;
-        let accumulator_scale =
-            case_device_memory.uploaded(&F32Dtype.encode_from_f32(&[self.accumulator_scale]))?;
+        let accumulator_scales =
+            case_device_memory.uploaded(&F32Dtype.encode_from_f32(&self.accumulator_scales))?;
         let output_rows = case_device_memory.allocated(
             usize::try_from(self.token_rows.row_count.get())
                 .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?
@@ -101,7 +104,8 @@ impl Nvfp4LinearRowsCase {
                     packed_rows: *packed_rows,
                     block_scale_rows: *block_scale_rows,
                 },
-                accumulator_scale: *accumulator_scale,
+                accumulator_scales: *accumulator_scales,
+                output_columns_per_accumulator_scale: self.output_columns_per_accumulator_scale,
                 row_count: self.token_rows.row_count,
                 input_column_count: self.token_rows.column_count,
                 output_column_count: self.output_column_count,
@@ -143,23 +147,50 @@ impl Nvfp4LinearRowsCase {
                     .chunks(packed_row_bytes)
                     .zip(self.weight.block_scale_rows.chunks(block_scale_row_bytes))
                     .take(output_column_count)
-                    .map(move |(weight_codes, weight_block_scales)| {
-                        Nvfp4Operand {
-                            packed_codes: input_codes,
-                            block_scale_codes: input_block_scales,
-                        }
-                        .mma_dot_product(
+                    .enumerate()
+                    .map(
+                        move |(output_column, (weight_codes, weight_block_scales))| {
                             Nvfp4Operand {
-                                packed_codes: weight_codes,
-                                block_scale_codes: weight_block_scales,
-                            },
-                            segment_count,
-                        )
-                        .map(|sum| self.accumulator_scale * sum)
-                        .map_err(CudaKernelsTestsError::TensorCoreEmulationRejected)
-                    })
+                                packed_codes: input_codes,
+                                block_scale_codes: input_block_scales,
+                            }
+                            .mma_dot_product(
+                                Nvfp4Operand {
+                                    packed_codes: weight_codes,
+                                    block_scale_codes: weight_block_scales,
+                                },
+                                segment_count,
+                            )
+                            .map_err(CudaKernelsTestsError::TensorCoreEmulationRejected)
+                            .and_then(|sum| {
+                                self.accumulator_scale_of_output_column(output_column)
+                                    .map(|accumulator_scale| accumulator_scale * sum)
+                            })
+                        },
+                    )
             })
             .collect::<Result<Vec<f32>, CudaKernelsTestsError>>()
             .map(|output_rows| Bf16Dtype.encode_from_f32(&output_rows))
+    }
+
+    fn accumulator_scale_of_output_column(
+        &self,
+        output_column: usize,
+    ) -> Result<f32, CudaKernelsTestsError> {
+        usize::try_from(self.output_columns_per_accumulator_scale.get())
+            .map_err(CudaKernelsTestsError::DimensionExceedsUsize)
+            .and_then(|output_columns_per_accumulator_scale| {
+                output_column
+                    .checked_div(output_columns_per_accumulator_scale)
+                    .and_then(|scale_index| self.accumulator_scales.get(scale_index))
+                    .copied()
+                    .ok_or(
+                        CudaKernelsTestsError::AccumulatorScaleMissingForOutputColumn {
+                            output_column,
+                            scale_count: self.accumulator_scales.len(),
+                            output_columns_per_accumulator_scale,
+                        },
+                    )
+            })
     }
 }

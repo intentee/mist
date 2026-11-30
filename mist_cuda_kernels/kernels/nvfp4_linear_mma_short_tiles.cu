@@ -11,15 +11,14 @@ extern "C" __global__ void __launch_bounds__(mist::Nvfp4MmaShortTileShape::threa
     const mist::InputBlockScaleRows<const std::uint8_t> input_block_scale_rows,
     const mist::PackedWeightRows<const std::uint8_t> packed_weight_rows,
     const mist::BlockScaleRows<const std::uint8_t> weight_block_scale_rows,
-    const mist::AccumulatorScale<const float> accumulator_scale,
+    const mist::AccumulatorScale<const float> accumulator_scales,
+    const mist::OutputColumnsPerAccumulatorScale output_columns_per_accumulator_scale,
     const mist::InputColumnCount input_column_count,
     const mist::OutputColumnCount output_column_count,
     const mist::RowCount row_count,
     __nv_bfloat16* const output_rows)
 {
     __shared__ __align__(16) mist::Nvfp4MmaShortTileShape::Staging staging;
-
-    const float accumulator_scale_value = *accumulator_scale.elements;
 
     mist::project_nvfp4_short_mma_tile<mist::Nvfp4MmaShortTileShape>(
         mist::Nvfp4RowOperands {packed_input_rows.elements, input_block_scale_rows.elements},
@@ -30,6 +29,7 @@ extern "C" __global__ void __launch_bounds__(mist::Nvfp4MmaShortTileShape::threa
         row_count,
         staging,
         [&](const mist::ProjectionOutputElement element, const float sum) {
-            output_rows[element.projection_output_offset] = __float2bfloat16_rn(__fmul_rn(accumulator_scale_value, sum));
+            output_rows[element.projection_output_offset] = __float2bfloat16_rn(__fmul_rn(
+                accumulator_scales.elements[element.output_column / output_columns_per_accumulator_scale.value], sum));
         });
 }

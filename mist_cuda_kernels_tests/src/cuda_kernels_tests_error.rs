@@ -18,6 +18,14 @@ pub enum CudaKernelsTestsError {
     Nvfp4InputColumnsNotWholeBlocks,
     #[error("the NVFP4 token quantization emulation rejects the case rows")]
     Nvfp4TokenQuantizationRejected(#[source] Nvfp4TokenQuantizationError),
+    #[error(
+        "the NVFP4 case's {scale_count} accumulator scales of {output_columns_per_accumulator_scale} output columns each do not reach output column {output_column}"
+    )]
+    AccumulatorScaleMissingForOutputColumn {
+        output_column: usize,
+        scale_count: usize,
+        output_columns_per_accumulator_scale: usize,
+    },
     #[error("the highest vocabulary logits downloaded from the kernel cannot be decoded")]
     HighestLogitsNotDecodable(#[source] HighestVocabularyLogitRowError),
     #[error("the greedy sampler finds no highest logit in a row")]

@@ -1366,7 +1366,8 @@ impl CudaKernels {
                     packed_rows,
                     block_scale_rows,
                 },
-            accumulator_scale,
+            accumulator_scales,
+            output_columns_per_accumulator_scale,
             row_count,
             input_column_count,
             output_column_count,
@@ -1378,7 +1379,9 @@ impl CudaKernels {
         let mut input_block_scale_rows_pointer = input_block_scale_rows.device_pointer;
         let mut packed_rows_pointer = packed_rows.device_pointer;
         let mut block_scale_rows_pointer = block_scale_rows.device_pointer;
-        let mut accumulator_scale_pointer = accumulator_scale.device_pointer;
+        let mut accumulator_scales_pointer = accumulator_scales.device_pointer;
+        let mut output_columns_per_accumulator_scale_argument =
+            output_columns_per_accumulator_scale.get();
         let mut input_column_count_argument = input_column_count.get();
         let mut output_column_count_argument = output_column_count.get();
         let mut row_count_argument = row_count.get();
@@ -1391,7 +1394,8 @@ impl CudaKernels {
                 (&raw mut input_block_scale_rows_pointer).cast(),
                 (&raw mut packed_rows_pointer).cast(),
                 (&raw mut block_scale_rows_pointer).cast(),
-                (&raw mut accumulator_scale_pointer).cast(),
+                (&raw mut accumulator_scales_pointer).cast(),
+                (&raw mut output_columns_per_accumulator_scale_argument).cast(),
                 (&raw mut input_column_count_argument).cast(),
                 (&raw mut output_column_count_argument).cast(),
                 (&raw mut row_count_argument).cast(),

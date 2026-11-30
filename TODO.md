@@ -63,7 +63,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   | Qwen3.6-35B-A3B | 224 / 1,038 / 2,224 / 2,917 (42) | 1.12 / 1.01 / 0.85 / 0.90 |
   | Qwen3.8-27B | 59 / 383 / 863 / 856 (11.1) | 0.94 / 0.81 / 1.16 / 1.12 |
 
-  Since then, beta and decay in one launch: 27B 61 / 391 / 879 / 867, 0.97 / 0.82 / 1.18 / 1.13 of vLLM.
+  Since then (beta and decay in one launch, argmax blocks sized from the device, NVFP4 gate and up in one launch): 0.8B 594 / 3,987 / 9,872 / 12,873 (0.98 / 1.06 / 0.86 / 0.81 of vLLM); 27B 61 / 396 / 882 / 872 (0.97 / 0.84 / 1.19 / 1.14).
 
 - The 27B flattens from c = 32 to 64 because of capacity. Its recurrent state takes 75 pages per sequence (about 144 MiB of F32 delta-rule state over its linear-attention layers), so its 2,948 pages hold about 38 concurrent 256-token requests. vLLM flattens there too (744 → 766).
 - The concurrency at which the slowest 1% decode at half their single-request speed was not measured as a sweep.
@@ -444,6 +444,11 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
     - Blocks now hold the fewest whole warps whose threads, over every row and slice, reach the capacity the device reports (`CudaDevice::resident_thread_capacity`, queried once when the kernels load), and at most the threads that cover a slice. The ranking is order-independent, so results do not change.
     - Blind naming round 92 renamed the launch shape to `row_slices_filling_resident_threads_up_to_a_slice` (the slice cap can stop it short of filling the device) and its per-block local to `block_threads_filling_resident_threads`.
     - Argmax per launch on the 0.8B: c = 64 78.6 → 38.6 µs, c = 32 37.5 → 19.8 µs, c = 8 10.4 → 6.9 µs, c = 1 unchanged at 3.3 µs. Output tok/s 593 / 3,978 / 9,814 / 12,765 → 594 / 3,987 / 9,872 / 12,873 at c = 1 / 8 / 32 / 64; 27B unchanged (`logs/bench-argmax.log`). Generations of the 0.8B and 27B byte-identical.
+  - NVFP4 gate and up in one launch (the 27B):
+    - Its 56 NVFP4 MLP layers ran gate and up as two launches of 1,088 short tiles (39.4 µs each at c = 8, 71% of DRAM; 4.3 ms of a 20.2 ms step, `logs/prof-c8-main-27b.txt`).
+    - Dense NVFP4 projections now take one accumulator scale per group of output columns (`Nvfp4LinearRows::output_columns_per_accumulator_scale`, as the expert tiles already did), so gate and up need not share a weight global scale. When both are NVFP4, the layout uploads their packed rows and block scales as one array with two accumulator scales (`CudaMlpFusedGateAndUpWeights::Nvfp4`), and one launch writes each token's gate then up columns, which SwiGLU reads through its column views. Each column keeps its own scale and sum, so the result is bit for bit the same.
+    - Blind naming round 93: the layout test was named "into one region", but the fused NVFP4 weight is four regions (`..._upload_their_rows_into_one_array`, as the expert test reads); `CudaMlpFusedGateAndUpWeights` (beside `CudaMlpSeparateGateAndUpWeights`); the fused builder takes the shared input global scale instead of the projection slice it was derived from.
+    - 27B output tok/s at c = 1 / 8 / 32 / 64: 61 / 391 / 880 / 868 → 61 / 396 / 882 / 872 (`logs/bench-nvfp4-gate-up.log`); 35B unchanged (its MLPs are experts). Generations of all three models byte-identical.
   - Nsight Compute profiles, 2026-11-30 (`logs/ncu-*.ncu-rep`):
     - The 27B's NVFP4 and FP8 short tiles at c = 8 run at 71–87% of DRAM, with L2 tag requests at 36–43%. They are DRAM-bound, so the request-size fix does not apply.
     - Decode attention at c = 64 stalls on barriers (10.5 of 25 cycles per instruction); DRAM and L2 are at 25%.

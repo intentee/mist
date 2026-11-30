@@ -19,7 +19,8 @@ use crate::planned_kernel_launch::PlannedKernelLaunch;
 pub struct Nvfp4LinearRows<TCount = NonZeroU32> {
     pub input_rows: Nvfp4QuantizedRows,
     pub weight: Nvfp4Weight,
-    pub accumulator_scale: CudaDeviceRegion,
+    pub accumulator_scales: CudaDeviceRegion,
+    pub output_columns_per_accumulator_scale: NonZeroU32,
     pub row_count: TCount,
     pub input_column_count: NonZeroU32,
     pub output_column_count: NonZeroU32,
@@ -32,7 +33,8 @@ impl<TCount: CountExpression> Nvfp4LinearRows<TCount> {
         let Self {
             input_rows,
             weight,
-            accumulator_scale,
+            accumulator_scales,
+            output_columns_per_accumulator_scale,
             row_count,
             input_column_count,
             output_column_count,
@@ -42,7 +44,8 @@ impl<TCount: CountExpression> Nvfp4LinearRows<TCount> {
         Nvfp4LinearRows {
             input_rows,
             weight,
-            accumulator_scale,
+            accumulator_scales,
+            output_columns_per_accumulator_scale,
             row_count: row_count.resolve(counts),
             input_column_count,
             output_column_count,
@@ -123,7 +126,8 @@ impl Nvfp4LinearRows {
                     packed_rows,
                     block_scale_rows,
                 },
-            accumulator_scale,
+            accumulator_scales,
+            output_columns_per_accumulator_scale,
             row_count,
             output_column_count,
             output_rows,
@@ -164,9 +168,14 @@ impl Nvfp4LinearRows {
                 ),
             },
             BufferRequirement {
-                argument: KernelBufferArgument::Nvfp4LinearRowsAccumulatorScale,
-                allocation: accumulator_scale,
-                required_byte_count: Some(size_of::<f32>()),
+                argument: KernelBufferArgument::Nvfp4LinearRowsAccumulatorScales,
+                allocation: accumulator_scales,
+                required_byte_count: checked_region_byte_count(
+                    &[output_column_count
+                        .get()
+                        .div_ceil(output_columns_per_accumulator_scale.get())],
+                    size_of::<f32>(),
+                ),
             },
             BufferRequirement {
                 argument: KernelBufferArgument::Nvfp4LinearRowsOutputRows,

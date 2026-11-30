@@ -82,6 +82,7 @@ use crate::cuda_low_rank_update::CudaLowRankUpdate;
 use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
 use crate::cuda_mixture_of_experts_regions::CudaMixtureOfExpertsRegions;
 use crate::cuda_mixture_of_experts_workspace_regions::CudaMixtureOfExpertsWorkspaceRegions;
+use crate::cuda_mlp_fused_gate_and_up_weights::CudaMlpFusedGateAndUpWeights;
 use crate::cuda_mlp_gate_and_up_weights::CudaMlpGateAndUpWeights;
 use crate::cuda_mlp_intermediate_regions::CudaMlpIntermediateRegions;
 use crate::cuda_mlp_regions::CudaMlpRegions;
@@ -1556,6 +1557,72 @@ impl MemoryLayoutBuilder {
         }
     }
 
+    fn nvfp4_fused_gate_and_up(
+        &mut self,
+        gate_and_up_weights @ [gate_weights, up_weights]: [&Nvfp4ProjectionWeights; 2],
+        [
+            ProjectionShape {
+                input_width,
+                output_width: gate_width,
+            },
+            ProjectionShape {
+                output_width: up_width,
+                ..
+            },
+        ]: [ProjectionShape; 2],
+        input_global_scale: CudaDeviceRegion,
+    ) -> CudaMlpGateAndUpWeights {
+        let row_bytes = self.nvfp4_projection_row_bytes(gate_weights, input_width);
+        let row_ranges_of = |tensor_name_of: fn(&Nvfp4ProjectionWeights) -> String| {
+            vec![
+                TensorRowRanges {
+                    tensor_name: tensor_name_of(gate_weights),
+                    row_ranges: vec![RowRange {
+                        first_row: 0,
+                        row_count: gate_width.get(),
+                    }],
+                },
+                TensorRowRanges {
+                    tensor_name: tensor_name_of(up_weights),
+                    row_ranges: vec![RowRange {
+                        first_row: 0,
+                        row_count: up_width.get(),
+                    }],
+                },
+            ]
+        };
+
+        self.reserve_nvfp4_input_row_bytes(row_bytes);
+
+        CudaMlpGateAndUpWeights::Fused {
+            weights: CudaMlpFusedGateAndUpWeights::Nvfp4 {
+                rows: CudaNvfp4WeightRows {
+                    packed_rows: self
+                        .concatenated_tensor_rows(
+                            row_ranges_of(Nvfp4ProjectionWeights::packed_tensor_name),
+                            row_bytes.packed_byte_count,
+                            DeviceWeightFormat::StoredBytes,
+                        )
+                        .region,
+                    block_scale_rows: self
+                        .concatenated_tensor_rows(
+                            row_ranges_of(Nvfp4ProjectionWeights::block_scale_tensor_name),
+                            row_bytes.block_scale_byte_count,
+                            DeviceWeightFormat::StoredBytes,
+                        )
+                        .region,
+                },
+                input_global_scale,
+                accumulator_scales: self
+                    .nvfp4_accumulator_scales(gate_and_up_weights.into_iter().cloned().collect()),
+            },
+            output_column_count: self.fixed_cursor.checked_nonzero(
+                gate_width.checked_add(up_width.get()),
+                CudaMemoryLayoutError::WidthOverflow,
+            ),
+        }
+    }
+
     fn nvfp4_input_global_scale(
         &mut self,
         projections_sharing_the_input: &[&ProjectionLayout],
@@ -1618,19 +1685,7 @@ impl MemoryLayoutBuilder {
         piece_row_ranges: [Vec<RowRange>; PIECE_COUNT],
         input_global_scale: CudaDeviceRegion,
     ) -> CudaNvfp4ProjectionWeights<PIECE_COUNT> {
-        let row_bytes = Nvfp4RowBytes::of_input_columns(input_width).unwrap_or_else(|| {
-            self.fixed_cursor
-                .reject(CudaMemoryLayoutError::Nvfp4ProjectionInputNotWholeBlocks {
-                    module_name: nvfp4_weights.module_name.clone(),
-                    input_width: input_width.get(),
-                    block_element_count: Nvfp4RowBytes::block_element_count().get(),
-                });
-
-            Nvfp4RowBytes {
-                packed_byte_count: NonZeroU32::MIN,
-                block_scale_byte_count: NonZeroU32::MIN,
-            }
-        });
+        let row_bytes = self.nvfp4_projection_row_bytes(nvfp4_weights, input_width);
         let packed_tensor_name = nvfp4_weights.packed_tensor_name();
         let block_scale_tensor_name = nvfp4_weights.block_scale_tensor_name();
         let accumulator_scale = self.nvfp4_accumulator_scales(vec![nvfp4_weights.clone()]);
@@ -1655,6 +1710,26 @@ impl MemoryLayoutBuilder {
             input_global_scale,
             accumulator_scale,
         }
+    }
+
+    fn nvfp4_projection_row_bytes(
+        &mut self,
+        Nvfp4ProjectionWeights { module_name, .. }: &Nvfp4ProjectionWeights,
+        input_width: NonZeroU32,
+    ) -> Nvfp4RowBytes {
+        Nvfp4RowBytes::of_input_columns(input_width).unwrap_or_else(|| {
+            self.fixed_cursor
+                .reject(CudaMemoryLayoutError::Nvfp4ProjectionInputNotWholeBlocks {
+                    module_name: module_name.clone(),
+                    input_width: input_width.get(),
+                    block_element_count: Nvfp4RowBytes::block_element_count().get(),
+                });
+
+            Nvfp4RowBytes {
+                packed_byte_count: NonZeroU32::MIN,
+                block_scale_byte_count: NonZeroU32::MIN,
+            }
+        })
     }
 
     fn nvfp4_shared_expert(
@@ -2017,12 +2092,30 @@ impl MemoryLayoutBuilder {
             );
 
             CudaMlpGateAndUpWeights::Fused {
-                weight: region,
+                weights: CudaMlpFusedGateAndUpWeights::Bf16 { weight: region },
                 output_column_count: self.fixed_cursor.checked_nonzero(
                     NonZeroU32::new(row_count),
                     CudaMemoryLayoutError::WidthOverflow,
                 ),
             }
+        } else if let [
+            ProjectionLayout {
+                weights: ProjectionWeights::Nvfp4(gate_weights),
+                shape: gate_shape,
+            },
+            ProjectionLayout {
+                weights: ProjectionWeights::Nvfp4(up_weights),
+                shape: up_shape,
+            },
+        ] = [&swiglu.gate, &swiglu.up]
+        {
+            let input_global_scale = self.nvfp4_input_global_scale(&[&swiglu.gate, &swiglu.up]);
+
+            self.nvfp4_fused_gate_and_up(
+                [gate_weights, up_weights],
+                [*gate_shape, *up_shape],
+                input_global_scale,
+            )
         } else {
             CudaMlpGateAndUpWeights::Separate(Box::new(CudaMlpSeparateGateAndUpWeights {
                 projection_input_quantization: self

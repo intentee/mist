@@ -78,6 +78,7 @@ use mist_cuda_memory_layout::cuda_layer_regions::CudaLayerRegions;
 use mist_cuda_memory_layout::cuda_low_rank_update::CudaLowRankUpdate;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_mixture_of_experts_regions::CudaMixtureOfExpertsRegions;
+use mist_cuda_memory_layout::cuda_mlp_fused_gate_and_up_weights::CudaMlpFusedGateAndUpWeights;
 use mist_cuda_memory_layout::cuda_mlp_gate_and_up_weights::CudaMlpGateAndUpWeights;
 use mist_cuda_memory_layout::cuda_mlp_intermediate_regions::CudaMlpIntermediateRegions;
 use mist_cuda_memory_layout::cuda_mlp_regions::CudaMlpRegions;
@@ -825,7 +826,8 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                                 packed_rows,
                                 block_scale_rows,
                             },
-                            accumulator_scale: *accumulator_scale,
+                            accumulator_scales: *accumulator_scale,
+                            output_columns_per_accumulator_scale: output_width,
                             row_count,
                             input_column_count,
                             output_column_count: output_width,
@@ -1121,6 +1123,60 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 &workspace.mixed,
             )
         })
+    }
+
+    fn project_fused_gate_and_up(
+        &self,
+        weights: CudaMlpFusedGateAndUpWeights,
+        hidden_width: NonZeroU32,
+        intermediate_width: NonZeroU32,
+        output_column_count: NonZeroU32,
+    ) -> Result<(), CudaBackendError> {
+        let workspace = &self.memory.workspace;
+        let gate_and_up_rows = workspace.mlp_intermediates.gate_and_up;
+
+        match weights {
+            CudaMlpFusedGateAndUpWeights::Bf16 { weight } => {
+                self.push_launch(&KernelLaunch::LinearRows(LinearRows {
+                    input_rows: workspace.normalized,
+                    weight,
+                    row_count: ROUND_TOKENS,
+                    input_column_count: hidden_width,
+                    output_column_count,
+                    output_rows: gate_and_up_rows,
+                }))
+            }
+            CudaMlpFusedGateAndUpWeights::Nvfp4 {
+                rows:
+                    CudaNvfp4WeightRows {
+                        packed_rows,
+                        block_scale_rows,
+                    },
+                input_global_scale,
+                accumulator_scales,
+            } => self
+                .nvfp4_token_rows_quantized_from(
+                    &workspace.normalized,
+                    ROUND_TOKENS,
+                    hidden_width,
+                    input_global_scale,
+                )
+                .and_then(|nvfp4_quantized_rows| {
+                    self.push_launch(&KernelLaunch::Nvfp4LinearRows(Nvfp4LinearRows {
+                        input_rows: nvfp4_quantized_rows,
+                        weight: Nvfp4Weight {
+                            packed_rows,
+                            block_scale_rows,
+                        },
+                        accumulator_scales,
+                        output_columns_per_accumulator_scale: intermediate_width,
+                        row_count: ROUND_TOKENS,
+                        input_column_count: hidden_width,
+                        output_column_count,
+                        output_rows: gate_and_up_rows,
+                    }))
+                }),
+        }
     }
 
     fn project_layout(
@@ -1558,7 +1614,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
         match gate_and_up {
             CudaMlpGateAndUpWeights::Fused {
-                weight,
+                weights,
                 output_column_count,
             } => {
                 let gate_and_up_columns = |first_column: u32| TokenRowColumns {
@@ -1567,14 +1623,12 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     first_column,
                 };
 
-                self.push_launch(&KernelLaunch::LinearRows(LinearRows {
-                    input_rows: workspace.normalized,
-                    weight: *weight,
-                    row_count: ROUND_TOKENS,
-                    input_column_count: hidden_width,
-                    output_column_count: *output_column_count,
-                    output_rows: gate_and_up_rows,
-                }))
+                self.project_fused_gate_and_up(
+                    *weights,
+                    hidden_width,
+                    intermediate_width,
+                    *output_column_count,
+                )
                 .and_then(|()| {
                     swiglu(
                         gate_and_up_columns(0),

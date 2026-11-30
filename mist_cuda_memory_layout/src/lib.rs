@@ -36,6 +36,7 @@ pub mod cuda_memory_layout;
 pub mod cuda_memory_layout_error;
 pub mod cuda_mixture_of_experts_regions;
 pub mod cuda_mixture_of_experts_workspace_regions;
+pub mod cuda_mlp_fused_gate_and_up_weights;
 pub mod cuda_mlp_gate_and_up_weights;
 pub mod cuda_mlp_intermediate_regions;
 pub mod cuda_mlp_regions;

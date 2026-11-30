@@ -107,7 +107,7 @@ pub enum KernelBufferArgument {
     Nvfp4LinearRowsBlockScaleRows,
     Nvfp4LinearRowsInputBlockScaleRows,
     Nvfp4LinearRowsOutputRows,
-    Nvfp4LinearRowsAccumulatorScale,
+    Nvfp4LinearRowsAccumulatorScales,
     Nvfp4LinearRowsPackedInputRows,
     Nvfp4LinearRowsPackedWeightRows,
     QuantizeFp8E4m3TokenRowsCodeRows,
