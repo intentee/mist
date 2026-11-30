@@ -55,13 +55,13 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 - Since the table, kernel changes landed (weekend log, G):
   - 2026-11-29: the counting-sort `group_expert_assignments`, 32-row tall tiles that cover calls of up to 64 rows, logit and split-output projections on row-grid tiles above 32 rows, and 64 × 64 row-grid tiles with two stage buffers.
   - 2026-11-30: the prefetching delta rule under its real launch bound, attention over query tiles, and split-output kernels without spills.
-- mist `e4723ab` now runs the following (`logs/bw-split-capture-<model>.decode.jsonl` and `logs/bw-main-e4723ab-qwen3.8-27b.decode.jsonl`; same workload; output tok/s at c = 1 / 8 / 32 / 64, slowest-1% at c = 64 in parentheses):
+- mist `8d53dc1` now runs the following (`logs/bw-router-tall-<model>.decode.jsonl`; same workload; output tok/s at c = 1 / 8 / 32 / 64, slowest-1% at c = 64 in parentheses). The coalesced tall tiles and the router on tall tiles are new since `e4723ab`:
 
   | Model | mist now | mist / vLLM |
   |---|---|---|
-  | Qwen3.5-0.8B | 594 / 3,986 / 8,807 / 11,802 (168) | 0.98 / 1.05 / 0.77 / 0.74 |
-  | Qwen3.6-35B-A3B | 224 / 1,038 / 2,033 / 2,780 (40) | 1.12 / 1.01 / 0.77 / 0.85 |
-  | Qwen3.8-27B | 59 / 383 / 775 / 771 (10.1) | 0.94 / 0.81 / 1.04 / 1.01 |
+  | Qwen3.5-0.8B | 594 / 3,993 / 9,742 / 12,804 (180) | 0.98 / 1.06 / 0.85 / 0.81 |
+  | Qwen3.6-35B-A3B | 224 / 1,038 / 2,224 / 2,917 (42) | 1.12 / 1.01 / 0.85 / 0.90 |
+  | Qwen3.8-27B | 59 / 383 / 863 / 856 (11.1) | 0.94 / 0.81 / 1.16 / 1.12 |
 
 - The 27B flattens from c = 32 to 64 because of capacity. Its recurrent state takes 75 pages per sequence (about 144 MiB of F32 delta-rule state over its linear-attention layers), so its 2,948 pages hold about 38 concurrent 256-token requests. vLLM flattens there too (744 → 766).
 - The concurrency at which the slowest 1% decode at half their single-request speed was not measured as a sweep.
@@ -164,17 +164,25 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 | 9 | Holds: only the `mist` and `mist_bench` binary tests spawn their own binaries; the SIGINT trial runs `setpriv` → `mist serve` (CUDA only); `nvcc` runs in the build script |
 | 10 | **Open:** macOS can only be tested on a Mac. Statically, the default configuration has no Linux-only code: the kernel build script and the SIGINT trial are gated to Linux and CUDA, and `mist_bench` uses portable tokio and hyper. |
 
-**Decisions for the user**
-1. **Hardware safety.** "make sure that mist will never cause hardware issues" is met at the host level today: the persisted 540 W cap, the OOM guards, and mist's startup reservation of all device memory. Should mist also read the board power limit through NVML and refuse to start above a limit declared in the RTX 5090 profile? That would be a new spec statement under stability.
-2. **Prefill numerics, the largest remaining gap (about 2.2× vLLM on all three models).** Tensor-core attention and the chunked delta rule both change rounding relative to today's per-token arithmetic. Options:
-   - **a.** Keep decode and prefill bit-identical. Then decode must use the same chunked or tensor-core arithmetic, and chunk boundaries must sit at absolute positions, with snapshots and prefill splits on those boundaries.
-   - **b.** Let prefill and decode differ. Each request stays deterministic and batch-invariant, since a token is prefilled or decoded by the request itself. But `prefill_split_across_steps_gives_identical_logits` and the snapshot tests would have to hold under the chunk-alignment rule of (a) for prefill splits.
-   - **c.** Keep today's arithmetic and accept the prefill gap.
+**Decisions (2026-11-30)**
+- The user left algorithm choices to the session ("you need to make the call ... do not ask me about algorithms, feel free to keep improving the project"). They also said that macOS is verified by testing on Linux ("Linux testing suffices"), that the host's power cap suffices (no NVML check in mist), and that mist must stay self-contained at runtime.
+1. **Hardware safety:** the host-level 540 W cap and OOM guards stay; mist gets no NVML check.
+2. **Prefill arithmetic: option (a), the same chunked arithmetic in prefill and decode, with chunks at absolute positions.**
+   - Option (b), chunked prefill with per-token decode, is out. Generated tokens are cacheable: `AdmittedGeneration::plan_step` passes `known_token_ids`, which grow with every sampled token, as `cacheable_token_count`, so state snapshots are taken during decode too.
+   - Under (b), a later prompt that extends an earlier conversation would resume from a decode-computed snapshot, and its output would depend on whether the cache hit. That breaks "a request's output depends only on its input". Making only prompts cacheable would remove an existing feature.
+   - Design for (a):
+     - Chunk boundaries at multiples of C, with C dividing the KV page and the snapshot interval (64).
+     - Prefill runs the chunked gated delta rule (as FLA computes it, on tensor cores with canonical MMA chains).
+     - Decode keeps the chunk-start state S0 and computes its token's row incrementally: row m of A = (βK)Kᵀ with decays, row m of T = (I + A)⁻¹ by forward substitution over the cached rows, then w_m, u_m, v_new_m = u_m − w_m S0, and the output from S0 plus the intra-chunk sum. It updates S only when a chunk completes.
+     - Each row depends only on earlier rows, so a full-length reduction with exact zeros past row m gives the same bits as the prefill chunk.
+     - Cost: per head and sequence, C rows of k, v_new and T besides S0: about 80 KB at C = 64, against the 64 KB state, or 17 KB at C = 16. That counts against capacity, and the 27B is capacity-bound at c ≥ 32.
+     - Attention: tensor-core tiles aligned to absolute key positions in both paths, with the query padded to an MMA fragment in decode, as the projection tiles already do.
+   - It is a multi-session project: kernels, decode state layout and capacity accounting, plus bit-identity tests between a chunk prefilled whole and the same tokens decoded one by one.
 3. **Asynchronous scheduling** (preparing step n + 1 while step n runs) changes the scheduler's structure but not its spec; no decision is needed unless you object.
 
 **Next steps that need no decision, by expected size:**
 - The NVFP4 and FP8 short tiles (the 27B at c = 1 / 8) run at 70–88% of bandwidth. Larger chunks or deeper pipelines measured worse (section 10, dynamic shared memory), so a gain would need a different tile structure.
-- The 0.8B at c = 32 / 64: 32- and 64-row linear calls run on 32-row tall blocks at about 31% of bandwidth (gate/up 14.7 MB in 26.9 µs). These tall tiles hold 156 registers, so one block fits per SM, and they rely on their 4-deep register prefetch. All of these measured worse (section 10):
+- The 0.8B at c = 32 / 64: the coalesced tall tiles reach about 46% of DRAM, bound by L2 sectors (the activation re-reads of 16-column tiles). Wider column tiles cut that traffic, but they halve the blocks of narrow projections. Earlier forms that measured worse (section 10):
   - smaller batches, column-parallel warps and row-grid tiles at 64 rows;
   - several column tiles per block;
   - asynchronous-copy staging;
