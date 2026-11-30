@@ -127,12 +127,12 @@ pub(crate) const SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS: ProjectionKernels =
         row_grid_tiles_kernel: CudaKernel::SplitOutputLinearMmaRowGridTiles,
         tall_tiles_call_rows: MmaTallTilesCallRows::UpToTallTileRows,
     };
-pub(crate) const LOGIT_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
+pub(crate) const ROUTER_LOGIT_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
     kernels: ProjectionKernels::MmaTiles {
         short_tiles_kernel: CudaKernel::LogitMmaShortTiles,
         tall_tiles_kernel: CudaKernel::LogitMmaTallTiles,
         row_grid_tiles_kernel: CudaKernel::LogitMmaRowGridTiles,
-        tall_tiles_call_rows: MmaTallTilesCallRows::UpToTallTileRows,
+        tall_tiles_call_rows: MmaTallTilesCallRows::UpToMaxCallRows,
     },
     input_element_bytes: size_of::<u16>(),
     weight_element_bytes: size_of::<u16>(),
@@ -140,6 +140,15 @@ pub(crate) const LOGIT_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
     input_rows_argument: KernelBufferArgument::LogitRowsInputRows,
     weight_argument: KernelBufferArgument::LogitRowsWeight,
     output_rows_argument: KernelBufferArgument::LogitRowsOutputRows,
+};
+pub(crate) const VOCABULARY_LOGIT_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
+    kernels: ProjectionKernels::MmaTiles {
+        short_tiles_kernel: CudaKernel::LogitMmaShortTiles,
+        tall_tiles_kernel: CudaKernel::LogitMmaTallTiles,
+        row_grid_tiles_kernel: CudaKernel::LogitMmaRowGridTiles,
+        tall_tiles_call_rows: MmaTallTilesCallRows::UpToTallTileRows,
+    },
+    ..ROUTER_LOGIT_ROWS_KERNEL
 };
 pub const MMA_CHAIN_SEGMENT_COUNT: NonZeroU32 =
     include!(concat!(env!("OUT_DIR"), "/mma_chain_segment_count.rs"));

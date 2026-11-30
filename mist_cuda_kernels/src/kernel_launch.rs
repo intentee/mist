@@ -8,7 +8,7 @@ use crate::combine_expert_outputs::CombineExpertOutputs;
 use crate::constants::F32_AFFINE_ROWS_KERNEL;
 use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
 use crate::constants::LINEAR_ROWS_KERNEL;
-use crate::constants::LOGIT_ROWS_KERNEL;
+use crate::constants::ROUTER_LOGIT_ROWS_KERNEL;
 use crate::convolution_states::ConvolutionStates;
 use crate::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
 use crate::count_expression::CountExpression;
@@ -166,7 +166,7 @@ impl KernelLaunch {
             | Self::SigmoidGateElements(_) => FixedLaunchShape::elementwise(),
             Self::Nvfp4ExpertLinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::QuantizeNvfp4GroupedRows(arguments) => arguments.fixed_launch_shape(),
-            Self::LogitRows(projection) => projection.fixed_launch_shape(LOGIT_ROWS_KERNEL),
+            Self::LogitRows(projection) => projection.fixed_launch_shape(ROUTER_LOGIT_ROWS_KERNEL),
             Self::AttendHeads(AttendHeads {
                 query_head_count,
                 kv_cells: KvCells { head_dimension, .. },
@@ -267,7 +267,7 @@ impl KernelLaunch {
                 fixed_shape.planned_launch(CudaKernel::GroupExpertAssignments, 1)
             }
             Self::LogitRows(projection) => {
-                projection.planned_launch(LOGIT_ROWS_KERNEL, fixed_shape)
+                projection.planned_launch(ROUTER_LOGIT_ROWS_KERNEL, fixed_shape)
             }
             Self::Nvfp4ExpertLinearRows(arguments) => arguments.planned_launch(fixed_shape),
             Self::RouteTokens(RouteTokens { token_count, .. }) => {
@@ -350,7 +350,7 @@ impl KernelLaunch {
             Self::ConvolveChannelsAndDeriveTokenGates(arguments) => arguments.validate(fixed_shape),
             Self::GroupExpertAssignments(arguments) => arguments.validate(),
             Self::LogitRows(arguments) => {
-                arguments.validate_projection(LOGIT_ROWS_KERNEL, fixed_shape)
+                arguments.validate_projection(ROUTER_LOGIT_ROWS_KERNEL, fixed_shape)
             }
             Self::Nvfp4ExpertLinearRows(arguments) => arguments.validate(fixed_shape),
             Self::RouteTokens(arguments) => arguments.validate(),

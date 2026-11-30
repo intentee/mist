@@ -4,7 +4,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_highest_vocabulary_logit_row::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
 
 use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
-use crate::constants::LOGIT_ROWS_KERNEL;
+use crate::constants::VOCABULARY_LOGIT_ROWS_KERNEL;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -36,7 +36,7 @@ impl ChunkedLogitProjection {
         highest_logits: CudaDeviceRegion,
     ) -> Result<Self, CudaKernelsError> {
         let projection_kernel = match weight_dtype {
-            LogitProjectionWeightDtype::Bf16 => LOGIT_ROWS_KERNEL,
+            LogitProjectionWeightDtype::Bf16 => VOCABULARY_LOGIT_ROWS_KERNEL,
             LogitProjectionWeightDtype::F32 => F32_WEIGHT_LOGIT_ROWS_KERNEL,
         };
         let fixed_shape = projection.fixed_launch_shape(projection_kernel);
