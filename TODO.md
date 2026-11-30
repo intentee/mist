@@ -182,7 +182,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
      - Cost: per head and sequence, C rows of k, v_new and T besides S0: about 80 KB at C = 64, against the 64 KB state, or 17 KB at C = 16. That counts against capacity, and the 27B is capacity-bound at c ≥ 32.
      - Attention: tensor-core tiles aligned to absolute key positions in both paths, with the query padded to an MMA fragment in decode, as the projection tiles already do.
    - It is a multi-session project: kernels, decode state layout and capacity accounting, plus bit-identity tests between a chunk prefilled whole and the same tokens decoded one by one.
-   - Implemented 2026-12-01 (weekend log, "Chunked delta rule") with 8-token chunks and forward substitution on the deltas. Instead of the rows of T, the open chunk keeps its keys, deltas and log decay sums in the state pages.
+   - Implemented 2026-11-30 (weekend log, "Chunked delta rule") with 8-token chunks and forward substitution on the deltas. Instead of the rows of T, the open chunk keeps its keys, deltas and log decay sums in the state pages.
 3. **Asynchronous scheduling** (preparing step n + 1 while step n runs) changes the scheduler's structure but not its spec; no decision is needed unless you object.
 
 **Next steps that need no decision, by expected size:**
@@ -195,7 +195,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 - What the measurements say about the tall tiles:
   - The tiles in flight matter more than the bytes per tile: fewer, wider blocks lose even when they hold more in flight.
   - 16-row tiles (two fragments) were measured with the same 64-row cap and lost too: 7,491 / 8,342 against 7,995 / 9,196 at c = 32 / 64 (2026-11-29 sweep).
-  - A gain likely needs a different decomposition of the canonical 8-segment chain than one warp per segment.
+  - A gain likely needs a different decomposition of the canonical 8-segment chain than one warp per segment. Spreading one tile's segments over several SMs as a thread-block cluster did not help (section 10): a narrow call is bound by each warp's chain of dependent k-group batches, not by the SMs it occupies.
 - Decode attention at many sequences: one 1,024-thread block per sequence and head at 13.5 µs, 0.25 ms per 0.8B step at c = 64.
 - Done (weekend log, "beta and decay in one launch"): the 27B's beta and decay input projections run as one launch; 27B decode +1.3 to +3.4%.
 - Why narrow tall-tile calls are slow (Nsight Compute, 0.8B c = 64, `logs/ncu-tall-stalls-08b.ncu-rep`): a 1,024-column call is 2 × 64 blocks of 8 warps, 16% achieved occupancy, two warps per scheduler; per issued instruction it stalls 4.0 cycles on global loads, 2.6 on fixed-latency results (the MMA accumulator chains) and 1.9 on shared memory, at 27–33% of DRAM and 9–13 µs per call (about 48 calls per step). The whole call is 1,024 warps against room for 8,160, so no single latency dominates: prefetching, more batches per warp and shorter tiles each measured worse (section 10). A gain needs more independent work per call within the canonical 8-segment arithmetic.
@@ -501,7 +501,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
     - Split size sweep on the 0.8B (2,048-token prefill p50): 256 keys 70.0 ms, 512 keys 70.9 ms, 1,024 keys 73.0 ms; 512 halves the workspace of 256 for 1%.
     - Blind naming rounds 102–103: key split *block* counts (`key_split_thread_blocks_per_token`, `KeySplitThreadBlocksPerToken`, `attention_key_split_thread_blocks_per_token`: the blocks a token's keys spread over, 1 within blocks, not its splits), `folds_key_split_partials`, `cell_addressing`.
     - Output tok/s at c = 1 / 8 / 32 / 64 against `f99ee29`: 0.8B 597 / 4,054 / 10,108 / 13,210 → 593 / 4,057 / 10,205 / 13,286; 27B 61 / 405 / 943 / 926 → 61 / 404 / 939 / 921 (within noise). Prefill p50 (2,048 + 16 tokens): 0.8B 77.9 → 70.9 ms, 35B 196.7 → 186.1 ms, 27B 637 → 616 ms (`logs/bench-key-splits.log`).
-  - Chunked delta rule (decision 2a), 2026-12-01:
+  - Chunked delta rule (decision 2a), 2026-11-30:
     - The delta rule walked a sequence's tokens one by one: a 2,048-token prefill spent about 15.7 ms in it on the 0.8B (20% of the request), 25 ms on the 35B and 64 ms on the 27B, latency-bound at about 0.4 µs per token. Decode read and wrote every head's F32 state each token.
     - Tokens now group into 8-token chunks at absolute positions (`DELTA_RULE_CHUNK_TOKENS`). Within a chunk, with S0 the state at its start, row t has the cumulative log decay G_t (F32 sums from the chunk start), γ_t = expf(G_t) and ρ_tj = expf(G_t − G_j). Its delta is β_t (v_t − γ_t S0ᵀk_t) minus Σ_{j<t} β_t ρ_tj (k_t·k_j) δ_j by forward substitution, and its output is γ_t S0ᵀq_t + Σ_{j≤t} ρ_tj (q_t·k_j) δ_j. A completed chunk advances the state once: S = γ_7 S0 + Σ_j ρ_7j k_j δ_jᵀ. Every sum has a fixed order. Each row depends only on S0, the earlier rows of its chunk and its own token, so prefill splits, decode steps and snapshots give identical bits at any position.
     - The rows of the open (unfinished) chunk live in the recurrent-state pages:
@@ -537,6 +537,18 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
       - open-chunk rows and keys fragments;
       - the helper verbs (`delta_rule_forward_substitution_step`, `add_chunk_row_to_delta_rule_state`, `sum_delta_rule_column_parts`);
       - test-support `ValueWithErrorBound`, `run_kernels`, `recurrence_reference`, `DeltaRuleLaunchShape`.
+  - Decode delta-rule loads issued together, 2026-12-01:
+    - Nsight Compute on `gated_delta_rule_heads_of_one_new_token_per_sequence` (0.8B c = 32, 28.9 µs per launch, 65% of DRAM): most stall samples waited on loads that were issued one after another. The key and query rows sat in separate branches on the key dimension, so the query load issued only after the key had arrived. The earlier-row loop had a runtime trip count and loaded each row's delta and coefficients in its own iteration. The chunk-completion path re-read the deltas it had just used.
+    - Now the key and query rows load as predicated 8-byte words in one place (`load_packed_part_rows`, any key dimension of whole F32 vectors). The earlier rows' deltas and coefficients load in a loop of fixed length (`rows_before_final_row_of_chunk`, 7), predicated on the token's row. The completion path loads all 7 cached key rows before it updates the state, and reuses the deltas. Every sum keeps its order, so the bits are unchanged.
+    - 120 registers (was 80), 4 blocks per SM. Register caps of 96 and 80 by launch bounds measure the same (section 10).
+    - Per launch: 0.8B c = 32 28.85 → 24.44 µs (DRAM 65 → 74%), c = 1 3.84 → 2.87 µs.
+    - Output tok/s at c = 1 / 8 / 32 / 64 against `192d4ea` (`logs/bench-decode-loads.log`):
+      - 0.8B: 584 / 4,085 / 10,695 / 14,682 → 590 / 4,158 / 10,852 / 14,863;
+      - 35B: 221 / 1,075 / 2,439 / 3,409 → 222 / 1,088 / 2,470 / 3,432;
+      - 27B: 61 / 414 / 992 / 894 → 61 / 419 / 1,004 / 903.
+    - 80 generations of each of the 0.8B, 35B and 27B are byte-identical to the baselines (`logs/identity-*-decode-loads.json`).
+    - The value load still issues after the first wait (ptxas places it there whatever the source order), 612 of 2,430 stall samples.
+    - Blind naming rounds 105–107: `EarlierRowScalars` ("values" read as the delta rule's v), `rows_before_final_row_of_chunk` ("last chunk" and "final chunk" read as a chunk, not its final row), `packed_earlier_row_keys` ("key rows" read as key-dimension rows), `HeadEntriesSource {entries}` (a third meaning of "row"), `query_key_head_first_entry` (an element offset named as a row). Kept: `load_packed_part_rows`, `unpack_part_rows`, `unpack_bf16_pair`, `bf16_value` (it is the value v), `earlier_deltas`.
   - Nsight Compute profiles, 2026-11-30 (`logs/ncu-*.ncu-rep`):
     - The 27B's NVFP4 and FP8 short tiles at c = 8 run at 71–87% of DRAM, with L2 tag requests at 36–43%. They are DRAM-bound, so the request-size fix does not apply.
     - Decode attention at c = 64 stalls on barriers (10.5 of 25 cycles per instruction); DRAM and L2 are at 25%.
@@ -1325,6 +1337,11 @@ If the user approves CUDA graphs first, measure again: graphs remove most of the
 | Tall tiles with two chain segments per warp (4 warps per block, 25.6 KB staging, one batch stream per warp across its two segments; 2026-11-30) | Bit-exact. At 4 blocks per SM (128 registers, 32–48 B of spills) 0.8B c = 32 / 64 9,814 / 12,765 → 9,158 / 12,117 and 35B c = 32 2,221 → 2,140; at 3 blocks per SM (157 registers, no spills) 9,759 / 12,763, unchanged (`logs/bench-tall-pairs.log`) |
 | Tall tile height chosen per call (8, 16 or 32 rows: the tallest whose blocks fill the 170 SMs; 2026-11-30) | Bit-exact, but 0.8B c = 32 / 64 9,814 / 12,765 → 9,641 / 12,516; 35B unchanged. More blocks of the same staging re-read the weights once per row block |
 | L2 prefetch of each tall-tile warp's later weight batches at kernel start (`cute::prefetch`; 2026-11-30) | 0.8B c = 32 9,814 → 9,583, c = 64 12,765 → 12,719; 35B c = 32 2,221 → 2,170 |
+| Tall tiles as thread-block clusters: S blocks of 8/S chain-segment warps per column tile, each block's segment sums in its shared memory, folded in segment order through distributed shared memory after a cluster barrier (`__cluster_dims__`; 2026-11-30) | Bit-exact. 0.8B c = 32 per launch at S = 2 / 4 / 8 against one block: 64-tile calls 8.13 → 7.08 / 7.46 / 11.66 µs, 128-tile calls 5.18 → 6.65 / 8.39 / 13.13 µs, gate/up 12.98 → 16.82 / 21.30 / 37.54 µs, LM head 329 → 426 / 644 / 1,244 µs; decode at S = 4 8,647 / 12,538 against 10,695 / 14,682 at c = 32 / 64. Only 85 clusters of 4 can be active (Nsight), and narrow calls barely gain: they are bound by each warp's chain of dependent batches, not by the SMs they occupy (`logs/prof-c32-cluster{2,4b,8}-08b.txt`, `logs/tall-tile-clusters.diff`). A first version read the remote sums byte by byte (a `memcpy` without stated alignment) |
+| Coefficient kernel staged per query-key head group (every value head of the group in one block, `GroupHeads`; 2026-11-30, branch `coefficient-latency`) | Bit-exact; the kernel 4.80 → 4.52 µs per layer at c = 1, but 0.8B 584 / 4,085 / 10,695 / 14,682 → 583 / 4,066 / 10,551 / 14,489, within noise or below |
+| Programmatic launch completion triggered right after each kernel's dependency sync (2026-11-30) | 0.8B 584 / 4,085 / 10,695 / 14,682 → 593 / 4,127 / 10,489 / 14,157 (c = 1 +1.5%, c = 64 −3.6%), 2,048-token prefill p50 65.3 → 66.8 ms: early-launched blocks hold SM slots while they wait |
+| Decode delta-rule coefficient rows loaded as two `float4` per row instead of predicated scalars (2026-12-01) | 0.8B c = 32 24.4 → 26.6 µs per launch: ptxas split the vector loads around the first wait |
+| Decode delta-rule kernel capped at 96 or 80 registers (5 or 6 blocks per SM by launch bounds) instead of 120 (4 blocks; 2026-12-01) | 24.1 / 24.1 against 24.4 µs per launch at 0.8B c = 32, within noise: occupancy is not what limits it |
 | Short tiles of 8 output columns (half of each MMA's weight rows) to double the blocks of narrow calls (2026-11-30) | Bit-exact, but 27B c = 8 396 → 376 and 0.8B c = 8 3,987 → 3,963 (`logs/bench-short-narrow.log`): block count does not limit the narrow short-tile calls |
 
 **Verified non-issues:**

@@ -32,16 +32,22 @@ struct DeltaRuleColumnPart {
     std::uint32_t parts_per_column;
 };
 
-__device__ inline void unpack_bf16_vector(const uint4 vector, float* const elements)
+__device__ inline void unpack_bf16_pair(const unsigned int pair, float* const elements)
 {
     constexpr std::uint32_t low_bf16_shift = 16;
     constexpr unsigned int high_bf16_mask = 0xFFFF0000U;
+
+    elements[0] = __uint_as_float(pair << low_bf16_shift);
+    elements[1] = __uint_as_float(pair & high_bf16_mask);
+}
+
+__device__ inline void unpack_bf16_vector(const uint4 vector, float* const elements)
+{
     const unsigned int pairs[4] = {vector.x, vector.y, vector.z, vector.w};
 
 #pragma unroll
     for (std::size_t pair = 0; pair < 4; ++pair) {
-        elements[2 * pair] = __uint_as_float(pairs[pair] << low_bf16_shift);
-        elements[(2 * pair) + 1] = __uint_as_float(pairs[pair] & high_bf16_mask);
+        unpack_bf16_pair(pairs[pair], &elements[2 * pair]);
     }
 }
 

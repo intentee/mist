@@ -1,7 +1,11 @@
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 #include <cuda_bf16.h>
 #include <cuda_device_runtime_api.h>
+#include <vector_functions.h>
+#include <vector_types.h>
 
 #include "delta_rule_chunks.cuh"
 #include "delta_rule_column_parts.cuh"
@@ -11,25 +15,42 @@
 namespace {
 
 constexpr std::uint32_t chunk_tokens = mist::tokens_per_delta_rule_chunk;
+constexpr std::uint32_t rows_before_final_row_of_chunk = chunk_tokens - 1;
+constexpr std::uint32_t bf16_per_word = sizeof(unsigned int) / sizeof(__nv_bfloat16);
+constexpr std::uint32_t bf16_per_word_pair = sizeof(uint2) / sizeof(__nv_bfloat16);
+constexpr std::uint32_t word_pairs_per_part = mist::delta_rule_part_rows / bf16_per_word_pair;
 
-struct HeadRowSource {
-    const __nv_bfloat16* row;
+using EarlierRowScalars = float[rows_before_final_row_of_chunk];
+using PackedPartRows = uint2[word_pairs_per_part];
+
+struct HeadEntriesSource {
+    const __nv_bfloat16* entries;
     std::uint32_t key_dimension;
 };
 
-__device__ void load_part_rows(const HeadRowSource source, const std::uint32_t part, mist::DeltaRulePartRows& elements)
+__device__ void load_packed_part_rows(const HeadEntriesSource source, const std::uint32_t part, PackedPartRows& packed_rows)
 {
     const std::uint32_t first_row = part * mist::delta_rule_part_rows;
 
-    if (source.key_dimension % mist::delta_rule_part_rows == 0) {
-        mist::unpack_bf16_vector(mist::loaded_bf16_vector(&source.row[first_row]), &elements[0]);
-        mist::unpack_bf16_vector(mist::loaded_bf16_vector(&source.row[first_row + mist::bf16_per_vector]), &elements[mist::bf16_per_vector]);
-    } else {
 #pragma unroll
-        for (std::uint32_t part_row = 0; part_row < mist::delta_rule_part_rows; ++part_row) {
-            elements[part_row] =
-                first_row + part_row < source.key_dimension ? __bfloat162float(source.row[first_row + part_row]) : 0.0F;
+    for (std::uint32_t word_pair = 0; word_pair < word_pairs_per_part; ++word_pair) {
+        const std::uint32_t word_pair_first_row = first_row + (word_pair * bf16_per_word_pair);
+        uint2 words = make_uint2(0U, 0U);
+
+        if (word_pair_first_row < source.key_dimension) {
+            std::memcpy(&words, __builtin_assume_aligned(&source.entries[word_pair_first_row], sizeof(uint2)), sizeof(uint2));
         }
+
+        packed_rows[word_pair] = words;
+    }
+}
+
+__device__ void unpack_part_rows(const PackedPartRows& packed_rows, mist::DeltaRulePartRows& elements)
+{
+#pragma unroll
+    for (std::size_t word_pair = 0; word_pair < word_pairs_per_part; ++word_pair) {
+        mist::unpack_bf16_pair(packed_rows[word_pair].x, &elements[word_pair * bf16_per_word_pair]);
+        mist::unpack_bf16_pair(packed_rows[word_pair].y, &elements[(word_pair * bf16_per_word_pair) + bf16_per_word]);
     }
 }
 
@@ -93,7 +114,7 @@ extern "C" __global__ void __launch_bounds__(mist::delta_rule_max_threads_per_bl
         static_cast<std::uint64_t>(sequence.sequence_slot) * fragments_per_sequence_slot.value;
     const std::uint32_t row = sequence.first_token_chunk_row;
     const std::uint64_t token_head = (static_cast<std::uint64_t>(sequence.first_token) * value_head_count) + value_head;
-    const std::uint64_t query_key_row =
+    const std::uint64_t query_key_head_first_entry =
         ((static_cast<std::uint64_t>(sequence.first_token) * query_key_head_count.value) + query_key_head) * key_dimension.value;
     float* const column_state =
         &value_head_fragments.elements[sequence_fragments + first_value_head_fragment.value + value_head]
@@ -104,69 +125,89 @@ extern "C" __global__ void __launch_bounds__(mist::delta_rule_max_threads_per_bl
         open_chunk_key_fragments.elements[sequence_fragments + first_open_chunk_keys_fragment.value + query_key_head];
     const float* const row_key_coefficients = &key_coefficients.elements[token_head * chunk_tokens];
     const float* const row_query_coefficients = &query_coefficients.elements[token_head * chunk_tokens];
+    const __nv_bfloat16 bf16_value = values.elements
+        [(static_cast<std::uint64_t>(sequence.first_token) * value_token_row_column_count.value) + first_value_column.value +
+         (static_cast<std::uint64_t>(value_head) * value_dimension.value) + column_part.column];
+    const float beta = token_gates[token_head].beta;
+    const float decay = decays_since_chunk_start.elements[token_head];
+    const float row_query_coefficient = row_query_coefficients[row];
     mist::DeltaRulePartRows state;
+    PackedPartRows packed_key_rows;
+    PackedPartRows packed_query_rows;
+    EarlierRowScalars earlier_deltas;
+    EarlierRowScalars earlier_key_coefficients;
+    EarlierRowScalars earlier_query_coefficients;
+
+    mist::load_delta_rule_part_state(column_state, column_part, key_dimension.value, state);
+    load_packed_part_rows(HeadEntriesSource {&keys.elements[query_key_head_first_entry], key_dimension.value}, column_part.part, packed_key_rows);
+    load_packed_part_rows(HeadEntriesSource {&queries.elements[query_key_head_first_entry], key_dimension.value}, column_part.part, packed_query_rows);
+
+#pragma unroll
+    for (std::uint32_t earlier_row = 0; earlier_row < rows_before_final_row_of_chunk; ++earlier_row) {
+        const bool row_is_earlier = earlier_row < row;
+
+        earlier_deltas[earlier_row] =
+            row_is_earlier ? open_chunk.deltas[(static_cast<std::uint64_t>(earlier_row) * value_dimension.value) + column_part.column] : 0.0F;
+        earlier_key_coefficients[earlier_row] = row_is_earlier ? row_key_coefficients[earlier_row] : 0.0F;
+        earlier_query_coefficients[earlier_row] = row_is_earlier ? row_query_coefficients[earlier_row] : 0.0F;
+    }
+
     mist::DeltaRulePartRows key_rows;
     mist::DeltaRulePartRows query_rows;
 
-    mist::load_delta_rule_part_state(column_state, column_part, key_dimension.value, state);
-    load_part_rows(HeadRowSource {&keys.elements[query_key_row], key_dimension.value}, column_part.part, key_rows);
-    load_part_rows(HeadRowSource {&queries.elements[query_key_row], key_dimension.value}, column_part.part, query_rows);
+    unpack_part_rows(packed_key_rows, key_rows);
+    unpack_part_rows(packed_query_rows, query_rows);
 
     const float key_projection =
         mist::sum_delta_rule_column_parts(mist::delta_rule_partial_state_projection(state, key_rows), column_part);
     const float query_projection =
         mist::sum_delta_rule_column_parts(mist::delta_rule_partial_state_projection(state, query_rows), column_part);
-    const float decay = decays_since_chunk_start.elements[token_head];
-    float delta = mist::delta_rule_scaled_value_residual(
-        token_gates[token_head].beta,
-        __bfloat162float(values.elements
-                             [(static_cast<std::uint64_t>(sequence.first_token) * value_token_row_column_count.value) +
-                              first_value_column.value + (static_cast<std::uint64_t>(value_head) * value_dimension.value) +
-                              column_part.column]),
-        decay,
-        key_projection);
+    float delta = mist::delta_rule_scaled_value_residual(beta, __bfloat162float(bf16_value), decay, key_projection);
     float output = mist::delta_rule_output_of_chunk_start_state(decay, query_projection);
 
-    for (std::uint32_t earlier_row = 0; earlier_row < row; ++earlier_row) {
-        const float earlier_delta =
-            open_chunk.deltas[(static_cast<std::uint64_t>(earlier_row) * value_dimension.value) + column_part.column];
-
-        delta = mist::delta_rule_forward_substitution_step(delta, row_key_coefficients[earlier_row], earlier_delta);
-        output = mist::delta_rule_output_with_chunk_row_term(output, row_query_coefficients[earlier_row], earlier_delta);
+#pragma unroll
+    for (std::uint32_t earlier_row = 0; earlier_row < rows_before_final_row_of_chunk; ++earlier_row) {
+        if (earlier_row < row) {
+            delta = mist::delta_rule_forward_substitution_step(delta, earlier_key_coefficients[earlier_row], earlier_deltas[earlier_row]);
+            output = mist::delta_rule_output_with_chunk_row_term(output, earlier_query_coefficients[earlier_row], earlier_deltas[earlier_row]);
+        }
     }
 
-    output = mist::delta_rule_output_with_chunk_row_term(output, row_query_coefficients[row], delta);
+    output = mist::delta_rule_output_with_chunk_row_term(output, row_query_coefficient, delta);
 
     if (column_part.part == 0) {
         outputs[(token_head * value_dimension.value) + column_part.column] = __float2bfloat16_rn(output);
 
-        if (row + 1 < chunk_tokens) {
+        if (row < rows_before_final_row_of_chunk) {
             open_chunk.deltas[(static_cast<std::uint64_t>(row) * value_dimension.value) + column_part.column] = delta;
         }
     }
 
-    if (row + 1 < chunk_tokens) {
+    if (row < rows_before_final_row_of_chunk) {
         return;
     }
 
     const float* const row_decays_to_chunk_end = &decays_to_chunk_end.elements[token_head * chunk_tokens];
+    PackedPartRows packed_earlier_row_keys[rows_before_final_row_of_chunk];
+
+#pragma unroll
+    for (std::uint32_t earlier_row = 0; earlier_row < rows_before_final_row_of_chunk; ++earlier_row) {
+        load_packed_part_rows(
+            HeadEntriesSource {&cached_keys[static_cast<std::uint64_t>(earlier_row) * key_dimension.value], key_dimension.value},
+            column_part.part,
+            packed_earlier_row_keys[earlier_row]);
+    }
 
     mist::decay_delta_rule_state(state, decay);
 
-    for (std::uint32_t earlier_row = 0; earlier_row < row; ++earlier_row) {
+#pragma unroll
+    for (std::uint32_t earlier_row = 0; earlier_row < rows_before_final_row_of_chunk; ++earlier_row) {
         mist::DeltaRulePartRows earlier_keys;
 
-        load_part_rows(
-            HeadRowSource {&cached_keys[static_cast<std::uint64_t>(earlier_row) * key_dimension.value], key_dimension.value},
-            column_part.part,
-            earlier_keys);
-        mist::add_chunk_row_to_delta_rule_state(
-            state,
-            earlier_keys,
-            row_decays_to_chunk_end[earlier_row],
-            open_chunk.deltas[(static_cast<std::uint64_t>(earlier_row) * value_dimension.value) + column_part.column]);
+        unpack_part_rows(packed_earlier_row_keys[earlier_row], earlier_keys);
+        mist::add_chunk_row_to_delta_rule_state(state, earlier_keys, row_decays_to_chunk_end[earlier_row], earlier_deltas[earlier_row]);
     }
 
-    mist::add_chunk_row_to_delta_rule_state(state, key_rows, row_decays_to_chunk_end[row], delta);
+    mist::add_chunk_row_to_delta_rule_state(state, key_rows, row_decays_to_chunk_end[rows_before_final_row_of_chunk], delta);
     mist::store_delta_rule_part_state(state, column_part, key_dimension.value, column_state);
 }
