@@ -27,22 +27,19 @@ __device__ inline ProjectionOutputPlacement projection_output_placement(
     const ProjectionOutputSegments& segments,
     const std::uint32_t output_column)
 {
-    std::uint32_t first_column = 0;
+    ProjectionOutputPlacement placement {segments.output_rows[0], segments.end_columns[0], output_column};
 
 #pragma unroll
-    for (std::uint32_t segment = 0; segment + 1 < split_output_segment_count; ++segment) {
-        if (output_column < segments.end_columns[segment]) {
-            return ProjectionOutputPlacement {
+    for (std::uint32_t segment = 1; segment < split_output_segment_count; ++segment) {
+        const std::uint32_t first_column = segments.end_columns[segment - 1];
+
+        if (output_column >= first_column) {
+            placement = ProjectionOutputPlacement {
                 segments.output_rows[segment], segments.end_columns[segment] - first_column, output_column - first_column};
         }
-
-        first_column = segments.end_columns[segment];
     }
 
-    return ProjectionOutputPlacement {
-        segments.output_rows[split_output_segment_count - 1],
-        segments.end_columns[split_output_segment_count - 1] - first_column,
-        output_column - first_column};
+    return placement;
 }
 
 __device__ inline void store_into_output_segment(
