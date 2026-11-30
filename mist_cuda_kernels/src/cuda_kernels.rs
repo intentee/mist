@@ -94,25 +94,32 @@ unsafe extern "C" {
 pub struct CudaKernels {
     device: CudaDevice,
     loaded_kernels: Vec<LoadedKernel>,
+    resident_thread_capacity: NonZeroU32,
 }
 
 impl CudaKernels {
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a context that cannot be made current, of a module the driver does not load or of a kernel function missing from it.
+    /// Returns the [`CudaKernelsError`] of a context that cannot be made current, of a resident thread capacity the device does not report, of a module the driver does not load or of a kernel function missing from it.
     pub fn load(device: CudaDevice) -> Result<Self, CudaKernelsError> {
         device
             .make_current()
             .map_err(CudaKernelsError::ContextNotMadeCurrent)
             .and_then(|()| {
+                device
+                    .resident_thread_capacity()
+                    .map_err(CudaKernelsError::ResidentThreadCapacityNotQueried)
+            })
+            .and_then(|resident_thread_capacity| {
                 CudaKernel::all()
                     .into_iter()
                     .map(Self::load_kernel)
                     .collect::<Result<Vec<LoadedKernel>, CudaKernelsError>>()
-            })
-            .map(|loaded_kernels| Self {
-                device,
-                loaded_kernels,
+                    .map(|loaded_kernels| Self {
+                        device,
+                        loaded_kernels,
+                        resident_thread_capacity,
+                    })
             })
     }
 
@@ -264,7 +271,7 @@ impl CudaKernels {
         highest_vocabulary_logit_rows: HighestVocabularyLogitRows,
     ) -> Result<(), CudaKernelsError> {
         let planned = highest_vocabulary_logit_rows
-            .fixed_launch_shape()
+            .fixed_launch_shape(self.resident_thread_capacity)
             .planned_launch(
                 CudaKernel::HighestVocabularyLogitRows,
                 highest_vocabulary_logit_rows.row_count.get(),
@@ -1824,6 +1831,10 @@ impl CudaKernels {
         );
 
         self.launch(planned, &mut kernel_parameters)
+    }
+
+    pub(crate) const fn resident_thread_capacity(&self) -> NonZeroU32 {
+        self.resident_thread_capacity
     }
 
     fn launch(

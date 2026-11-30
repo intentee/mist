@@ -52,12 +52,23 @@ pub enum CudaDriverError {
     DriverNotInitialized(CudaStatus),
     #[error("the CUDA version the driver supports cannot be queried: CUDA status {}", .0.code)]
     DriverCudaVersionNotQueried(CudaStatus),
+    #[error("the maximum resident threads per multiprocessor cannot be queried: CUDA status {}", .0.code)]
+    MaxThreadsPerMultiprocessorNotQueried(CudaStatus),
+    #[error("the multiprocessor count of the device cannot be queried: CUDA status {}", .0.code)]
+    MultiprocessorCountNotQueried(CudaStatus),
     #[error("the primary context of the device cannot be made current: CUDA status {}", .0.code)]
     PrimaryContextNotMadeCurrent(CudaStatus),
     #[error("the primary context of the device cannot be released: CUDA status {}", .0.code)]
     PrimaryContextNotReleased(CudaStatus),
     #[error("the primary context of the device cannot be retained: CUDA status {}", .0.code)]
     PrimaryContextNotRetained(CudaStatus),
+    #[error(
+        "{multiprocessor_count} multiprocessors of {max_threads_per_multiprocessor} resident threads each are not a positive u32 of resident threads"
+    )]
+    ResidentThreadCapacityNotPositiveU32 {
+        multiprocessor_count: i32,
+        max_threads_per_multiprocessor: i32,
+    },
     #[error("the total memory of the device cannot be queried: CUDA status {}", .0.code)]
     TotalMemoryNotQueried(CudaStatus),
     #[error(

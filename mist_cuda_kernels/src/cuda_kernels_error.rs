@@ -145,6 +145,8 @@ pub enum CudaKernelsError {
     },
     #[error("the primary context of the device cannot be made current")]
     ContextNotMadeCurrent(#[source] CudaDriverError),
+    #[error("the resident thread capacity of the device cannot be queried")]
+    ResidentThreadCapacityNotQueried(#[source] CudaDriverError),
     #[error(
         "gated_delta_rule_heads needs {parts_per_column} threads for each of the {block_column_count} state columns of a block, which pass the block limit of {max_threads_per_block} threads"
     )]

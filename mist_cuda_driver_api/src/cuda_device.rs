@@ -4,6 +4,7 @@ use std::ffi::c_int;
 use std::ffi::c_uint;
 use std::ffi::c_void;
 use std::mem::ManuallyDrop;
+use std::num::NonZeroU32;
 use std::ptr;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
@@ -17,6 +18,8 @@ use crate::cuda_version::CudaVersion;
 
 const COMPUTE_CAPABILITY_MAJOR_ATTRIBUTE: c_int = 75;
 const COMPUTE_CAPABILITY_MINOR_ATTRIBUTE: c_int = 76;
+const MULTIPROCESSOR_COUNT_ATTRIBUTE: c_int = 16;
+const MAX_THREADS_PER_MULTIPROCESSOR_ATTRIBUTE: c_int = 39;
 const DEVICE_NAME_CAPACITY: usize = 256;
 
 #[link(name = "cuda")]
@@ -304,6 +307,40 @@ impl CudaDevice {
 
     /// # Errors
     ///
+    /// Returns the [`CudaDriverError`] of a multiprocessor count or resident thread limit the driver does not report, or whose product is not a positive u32.
+    pub fn resident_thread_capacity(&self) -> Result<NonZeroU32, CudaDriverError> {
+        self.attribute(
+            MULTIPROCESSOR_COUNT_ATTRIBUTE,
+            CudaDriverError::MultiprocessorCountNotQueried,
+        )
+        .and_then(|multiprocessor_count| {
+            self.attribute(
+                MAX_THREADS_PER_MULTIPROCESSOR_ATTRIBUTE,
+                CudaDriverError::MaxThreadsPerMultiprocessorNotQueried,
+            )
+            .and_then(|max_threads_per_multiprocessor| {
+                let unrepresentable = CudaDriverError::ResidentThreadCapacityNotPositiveU32 {
+                    multiprocessor_count,
+                    max_threads_per_multiprocessor,
+                };
+
+                u32::try_from(multiprocessor_count)
+                    .ok()
+                    .and_then(|multiprocessor_count| {
+                        u32::try_from(max_threads_per_multiprocessor).ok().and_then(
+                            |max_threads_per_multiprocessor| {
+                                multiprocessor_count.checked_mul(max_threads_per_multiprocessor)
+                            },
+                        )
+                    })
+                    .and_then(NonZeroU32::new)
+                    .ok_or(unrepresentable)
+            })
+        })
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`CudaDriverError`] of a context that cannot be made current or of device memory that cannot be zeroed.
     pub fn zero_memory(
         &self,
@@ -320,22 +357,32 @@ impl CudaDevice {
         })
     }
 
-    fn compute_capability(&self) -> Result<CudaComputeCapability, CudaDriverError> {
-        self.compute_capability_attribute(COMPUTE_CAPABILITY_MAJOR_ATTRIBUTE)
-            .and_then(|major| {
-                self.compute_capability_attribute(COMPUTE_CAPABILITY_MINOR_ATTRIBUTE)
-                    .map(|minor| CudaComputeCapability { major, minor })
-            })
-    }
-
-    fn compute_capability_attribute(&self, attribute: c_int) -> Result<c_int, CudaDriverError> {
+    fn attribute(
+        &self,
+        attribute: c_int,
+        not_queried: fn(CudaStatus) -> CudaDriverError,
+    ) -> Result<c_int, CudaDriverError> {
         let mut value: c_int = 0;
 
         CudaStatus::result_of(
             unsafe { cu_device_get_attribute(&raw mut value, attribute, self.device) },
-            CudaDriverError::ComputeCapabilityNotQueried,
+            not_queried,
         )
         .map(|()| value)
+    }
+
+    fn compute_capability(&self) -> Result<CudaComputeCapability, CudaDriverError> {
+        self.attribute(
+            COMPUTE_CAPABILITY_MAJOR_ATTRIBUTE,
+            CudaDriverError::ComputeCapabilityNotQueried,
+        )
+        .and_then(|major| {
+            self.attribute(
+                COMPUTE_CAPABILITY_MINOR_ATTRIBUTE,
+                CudaDriverError::ComputeCapabilityNotQueried,
+            )
+            .map(|minor| CudaComputeCapability { major, minor })
+        })
     }
 
     fn driver_cuda_version() -> Result<CudaVersion, CudaDriverError> {

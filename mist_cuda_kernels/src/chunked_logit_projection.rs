@@ -21,7 +21,6 @@ pub struct ChunkedLogitProjection {
     input_row_byte_count: usize,
     fixed_shape: FixedLaunchShape,
     highest_logit_rows: HighestVocabularyLogitRows,
-    highest_logit_rows_shape: FixedLaunchShape,
     logit_row_byte_count: usize,
 }
 
@@ -48,8 +47,6 @@ impl ChunkedLogitProjection {
             logit_row_width: projection.output_column_count,
             highest_logits,
         };
-        let highest_logit_rows_shape = highest_logit_rows.fixed_launch_shape();
-
         projection
             .validate_projection(projection_kernel, fixed_shape)
             .and_then(|()| highest_logit_rows.validate())
@@ -66,7 +63,6 @@ impl ChunkedLogitProjection {
                         input_row_byte_count: input_column_count.saturating_mul(size_of::<u16>()),
                         fixed_shape,
                         highest_logit_rows,
-                        highest_logit_rows_shape,
                         logit_row_byte_count: logit_row_width.saturating_mul(size_of::<f32>()),
                     })
             })
@@ -124,8 +120,8 @@ impl ChunkedLogitProjection {
                     .map_err(CudaKernelsError::HighestLogitRowsOutsideLogitChunk)
             })
             .and_then(|highest_rows| {
-                let planned = self
-                    .highest_logit_rows_shape
+                let planned = highest_rows
+                    .fixed_launch_shape(kernels.resident_thread_capacity())
                     .planned_launch(CudaKernel::HighestVocabularyLogitRows, row_count.get());
 
                 kernels

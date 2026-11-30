@@ -19,10 +19,15 @@ pub struct HighestVocabularyLogitRows {
 }
 
 impl HighestVocabularyLogitRows {
-    pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
-        FixedLaunchShape::whole_warp_row_slices(
+    pub(crate) const fn fixed_launch_shape(
+        &self,
+        resident_thread_capacity: NonZeroU32,
+    ) -> FixedLaunchShape {
+        FixedLaunchShape::row_slices_filling_resident_threads_up_to_a_slice(
             self.logit_row_width,
             HighestVocabularyLogitRow::slice_count(),
+            self.row_count,
+            resident_thread_capacity,
         )
     }
 
