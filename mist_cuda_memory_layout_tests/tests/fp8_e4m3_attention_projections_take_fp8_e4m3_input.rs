@@ -1,4 +1,5 @@
 use mist_cuda_memory_layout::cuda_decoder_stack_regions::CudaDecoderStackRegions;
+use mist_cuda_memory_layout::cuda_gated_attention_input_projections::CudaGatedAttentionInputProjections;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_hybrid_token_mixer_regions::CudaHybridTokenMixerRegions;
 use mist_cuda_memory_layout::cuda_layer_regions::CudaLayerRegions;
@@ -30,10 +31,15 @@ fn attention_projections_taking_fp8_e4m3_input(decoder_layout: &DecoderLayout) -
             .layers
             .into_iter()
             .filter_map(|CudaLayerRegions { token_mixer, .. }| match token_mixer {
-                CudaHybridTokenMixerRegions::GatedFullAttention { weights, .. } => Some(
-                    weights.query_key_value_projection_input_quantization
-                        == ProjectionInputQuantization::Fp8E4m3,
-                ),
+                CudaHybridTokenMixerRegions::GatedFullAttention {
+                    input_projections, ..
+                } => Some(match input_projections {
+                    CudaGatedAttentionInputProjections::Fused { .. } => false,
+                    CudaGatedAttentionInputProjections::Separate(separate_input_projections) => {
+                        separate_input_projections.projection_input_quantization
+                            == ProjectionInputQuantization::Fp8E4m3
+                    }
+                }),
                 CudaHybridTokenMixerRegions::GatedDeltaNet { .. } => None,
             })
             .collect(),

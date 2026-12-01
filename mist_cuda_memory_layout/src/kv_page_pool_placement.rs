@@ -39,7 +39,7 @@ impl KvPagePoolPlacement {
         &self,
         CudaFullAttentionRegions {
             layout,
-            query,
+            input_projections,
             weights,
             cache,
         }: CudaFullAttentionRegions<UnplacedLayerKeyOrValueSliceOfEveryKvPage>,
@@ -47,7 +47,7 @@ impl KvPagePoolPlacement {
         self.key_value_regions(cache)
             .map(|cache| CudaFullAttentionRegions {
                 layout,
-                query,
+                input_projections,
                 weights,
                 cache,
             })
@@ -69,13 +69,13 @@ impl KvPagePoolPlacement {
             }),
             CudaHybridTokenMixerRegions::GatedFullAttention {
                 layout,
-                query_and_gate,
+                input_projections,
                 weights,
                 cache,
             } => self.key_value_regions(cache).map(|cache| {
                 CudaHybridTokenMixerRegions::GatedFullAttention {
                     layout,
-                    query_and_gate,
+                    input_projections,
                     weights,
                     cache,
                 }

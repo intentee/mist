@@ -51,8 +51,8 @@ use crate::attention_widths::AttentionWidths;
 use crate::concatenated_rows_region::ConcatenatedRowsRegion;
 use crate::constants::FIXED_REGION_ALIGNMENT;
 use crate::constants::KERNEL_RECURRENT_STATE_DTYPE;
+use crate::cuda_attention_norm_and_output_weight_regions::CudaAttentionNormAndOutputWeightRegions;
 use crate::cuda_attention_regions::CudaAttentionRegions;
-use crate::cuda_attention_weight_regions::CudaAttentionWeightRegions;
 use crate::cuda_attention_workspace_regions::CudaAttentionWorkspaceRegions;
 use crate::cuda_bf16_projection_weights::CudaBf16ProjectionWeights;
 use crate::cuda_decoder_stack_regions::CudaDecoderStackRegions;
@@ -67,6 +67,7 @@ use crate::cuda_fp8_e4m3_input_regions::CudaFp8E4m3InputRegions;
 use crate::cuda_fp8_e4m3_projection_weights::CudaFp8E4m3ProjectionWeights;
 use crate::cuda_fp8_e4m3_weight_rows::CudaFp8E4m3WeightRows;
 use crate::cuda_full_attention_regions::CudaFullAttentionRegions;
+use crate::cuda_gated_attention_input_projections::CudaGatedAttentionInputProjections;
 use crate::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use crate::cuda_hidden_state_readout_regions::CudaHiddenStateReadoutRegions;
 use crate::cuda_hybrid_stack_regions::CudaHybridStackRegions;
@@ -101,6 +102,7 @@ use crate::cuda_readout_program_regions::CudaReadoutProgramRegions;
 use crate::cuda_recurrent_state_fragment_indices::CudaRecurrentStateFragmentIndices;
 use crate::cuda_recurrent_state_fragment_map::CudaRecurrentStateFragmentMap;
 use crate::cuda_rms_norm_regions::CudaRmsNormRegions;
+use crate::cuda_separate_attention_input_projections::CudaSeparateAttentionInputProjections;
 use crate::cuda_step_capacity::CudaStepCapacity;
 use crate::cuda_step_metadata_regions::CudaStepMetadataRegions;
 use crate::cuda_step_workspace_regions::CudaStepWorkspaceRegions;
@@ -225,14 +227,18 @@ impl MemoryLayoutBuilder {
                         self.layer_regions(layer, width, &|builder, attention| {
                             CudaFullAttentionRegions {
                                 layout: Box::new(attention.clone()),
-                                query: builder.projection(
-                                    &attention.query_projection,
-                                    &[
+                                input_projections: {
+                                    let query = builder.projection(
                                         &attention.query_projection,
-                                        &attention.key_projection,
-                                        &attention.value_projection,
-                                    ],
-                                ),
+                                        &[
+                                            &attention.query_projection,
+                                            &attention.key_projection,
+                                            &attention.value_projection,
+                                        ],
+                                    );
+
+                                    builder.separate_attention_input_projections(attention, query)
+                                },
                                 weights: builder.attention_weight_regions(attention, heads),
                                 cache: {
                                     let scales =
@@ -521,23 +527,14 @@ impl MemoryLayoutBuilder {
     fn attention_weight_regions(
         &mut self,
         FullAttentionLayout {
-            query_projection,
-            key_projection,
-            value_projection,
             output_projection,
             query_norm,
             key_norm,
             ..
         }: &FullAttentionLayout,
         &AttentionHeadsLayout { head_dimension, .. }: &AttentionHeadsLayout,
-    ) -> CudaAttentionWeightRegions {
-        let projections_sharing_the_input = [query_projection, key_projection, value_projection];
-
-        CudaAttentionWeightRegions {
-            query_key_value_projection_input_quantization: self
-                .shared_input_quantization(&projections_sharing_the_input),
-            key: self.projection(key_projection, &projections_sharing_the_input),
-            value: self.projection(value_projection, &projections_sharing_the_input),
+    ) -> CudaAttentionNormAndOutputWeightRegions {
+        CudaAttentionNormAndOutputWeightRegions {
             output: self.projection(output_projection, &[output_projection]),
             query_norm_scale: self.norm_scales(query_norm, head_dimension),
             key_norm_scale: self.norm_scales(key_norm, head_dimension),
@@ -647,6 +644,45 @@ impl MemoryLayoutBuilder {
         row_ranges: Vec<RowRange>,
     ) -> CudaDeviceRegion {
         self.tensor_rows(tensor_name, row_width, row_ranges, DeviceWeightFormat::Bf16)
+    }
+
+    fn checked_query_and_gate_piece_row_ranges(
+        &mut self,
+        ProjectionLayout {
+            weights,
+            shape: ProjectionShape { output_width, .. },
+        }: &ProjectionLayout,
+        &AttentionHeadsLayout {
+            query_head_count,
+            head_dimension,
+            ..
+        }: &AttentionHeadsLayout,
+    ) -> [Vec<RowRange>; 2] {
+        let head_dimension = head_dimension.get();
+        let query_and_gate_width = u64::from(query_head_count.get())
+            .saturating_mul(u64::from(head_dimension))
+            .saturating_mul(2);
+
+        if query_and_gate_width != u64::from(output_width.get()) {
+            self.fixed_cursor
+                .reject(CudaMemoryLayoutError::QueryAndGateWidthMismatch {
+                    projection_name: weights.checkpoint_name().to_owned(),
+                    output_width: output_width.get(),
+                    query_and_gate_width,
+                });
+        }
+
+        [0, head_dimension].map(|offset_in_head| {
+            iter::successors(Some(offset_in_head), |first_row| {
+                first_row.checked_add(head_dimension.saturating_mul(2))
+            })
+            .take_while(|&first_row| first_row < output_width.get())
+            .map(|first_row| RowRange {
+                first_row,
+                row_count: head_dimension,
+            })
+            .collect()
+        })
     }
 
     fn concatenated_projection_rows(
@@ -1061,6 +1097,63 @@ impl MemoryLayoutBuilder {
         }
     }
 
+    fn gated_attention_input_projections(
+        &mut self,
+        attention @ FullAttentionLayout {
+            query_projection,
+            key_projection,
+            value_projection,
+            ..
+        }: &FullAttentionLayout,
+        heads: &AttentionHeadsLayout,
+    ) -> CudaGatedAttentionInputProjections {
+        if [query_projection, key_projection, value_projection]
+            .into_iter()
+            .all(Self::is_unadapted_unquantized)
+        {
+            let [query_row_ranges, gate_row_ranges] =
+                self.checked_query_and_gate_piece_row_ranges(query_projection, heads);
+            let whole_rows = |ProjectionLayout {
+                                  weights,
+                                  shape: ProjectionShape { output_width, .. },
+                              }: &ProjectionLayout| TensorRowRanges {
+                tensor_name: weights.checkpoint_name().to_owned(),
+                row_ranges: vec![RowRange {
+                    first_row: 0,
+                    row_count: output_width.get(),
+                }],
+            };
+            let query_tensor_name = query_projection.weights.checkpoint_name();
+
+            CudaGatedAttentionInputProjections::Fused {
+                weight: self
+                    .concatenated_tensor_rows(
+                        vec![
+                            TensorRowRanges {
+                                tensor_name: query_tensor_name.to_owned(),
+                                row_ranges: query_row_ranges,
+                            },
+                            TensorRowRanges {
+                                tensor_name: query_tensor_name.to_owned(),
+                                row_ranges: gate_row_ranges,
+                            },
+                            whole_rows(key_projection),
+                            whole_rows(value_projection),
+                        ],
+                        query_projection.shape.input_width,
+                        DeviceWeightFormat::Bf16,
+                    )
+                    .region,
+            }
+        } else {
+            let query_and_gate = self.query_and_gate_weights(attention, heads);
+
+            CudaGatedAttentionInputProjections::Separate(Box::new(
+                self.separate_attention_input_projections(attention, query_and_gate),
+            ))
+        }
+    }
+
     fn hybrid_stack_regions(
         &mut self,
         HybridStackLayout { delta_net, layers }: &HybridStackLayout,
@@ -1094,8 +1187,8 @@ impl MemoryLayoutBuilder {
                     HybridTokenMixerLayout::GatedFullAttention(attention) => {
                         CudaHybridTokenMixerRegions::GatedFullAttention {
                             layout: Box::new(attention.clone()),
-                            query_and_gate: builder
-                                .query_and_gate_weights(attention, attention_heads),
+                            input_projections: builder
+                                .gated_attention_input_projections(attention, attention_heads),
                             weights: Box::new(
                                 builder.attention_weight_regions(attention, attention_heads),
                             ),
@@ -1949,41 +2042,10 @@ impl MemoryLayoutBuilder {
             value_projection,
             ..
         }: &FullAttentionLayout,
-        &AttentionHeadsLayout {
-            query_head_count,
-            head_dimension,
-            ..
-        }: &AttentionHeadsLayout,
+        heads: &AttentionHeadsLayout,
     ) -> CudaProjectionWeights<2> {
-        let ProjectionLayout {
-            weights,
-            shape: ProjectionShape { output_width, .. },
-        } = query_projection;
-        let head_dimension = head_dimension.get();
-        let query_and_gate_width = u64::from(query_head_count.get())
-            .saturating_mul(u64::from(head_dimension))
-            .saturating_mul(2);
-
-        if query_and_gate_width != u64::from(output_width.get()) {
-            self.fixed_cursor
-                .reject(CudaMemoryLayoutError::QueryAndGateWidthMismatch {
-                    projection_name: weights.checkpoint_name().to_owned(),
-                    output_width: output_width.get(),
-                    query_and_gate_width,
-                });
-        }
-
-        let piece_row_ranges = [0, head_dimension].map(|offset_in_head| {
-            iter::successors(Some(offset_in_head), |first_row| {
-                first_row.checked_add(head_dimension.saturating_mul(2))
-            })
-            .take_while(|&first_row| first_row < output_width.get())
-            .map(|first_row| RowRange {
-                first_row,
-                row_count: head_dimension,
-            })
-            .collect()
-        });
+        let piece_row_ranges =
+            self.checked_query_and_gate_piece_row_ranges(query_projection, heads);
 
         self.projection_pieces(
             query_projection,
@@ -2132,6 +2194,27 @@ impl MemoryLayoutBuilder {
             }],
             DeviceWeightFormat::F32,
         )
+    }
+
+    fn separate_attention_input_projections<TQueryWeights>(
+        &mut self,
+        FullAttentionLayout {
+            query_projection,
+            key_projection,
+            value_projection,
+            ..
+        }: &FullAttentionLayout,
+        query: TQueryWeights,
+    ) -> CudaSeparateAttentionInputProjections<TQueryWeights> {
+        let projections_sharing_the_input = [query_projection, key_projection, value_projection];
+
+        CudaSeparateAttentionInputProjections {
+            projection_input_quantization: self
+                .shared_input_quantization(&projections_sharing_the_input),
+            query,
+            key: self.projection(key_projection, &projections_sharing_the_input),
+            value: self.projection(value_projection, &projections_sharing_the_input),
+        }
     }
 
     fn shared_input_quantization(

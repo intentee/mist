@@ -60,8 +60,8 @@ use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
 use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 use mist_cuda_kernels::write_kv_cells::WriteKvCells;
 use mist_cuda_memory_layout::attention_widths::AttentionWidths;
+use mist_cuda_memory_layout::cuda_attention_norm_and_output_weight_regions::CudaAttentionNormAndOutputWeightRegions;
 use mist_cuda_memory_layout::cuda_attention_regions::CudaAttentionRegions;
-use mist_cuda_memory_layout::cuda_attention_weight_regions::CudaAttentionWeightRegions;
 use mist_cuda_memory_layout::cuda_bf16_projection_weights::CudaBf16ProjectionWeights;
 use mist_cuda_memory_layout::cuda_decoder_stack_regions::CudaDecoderStackRegions;
 use mist_cuda_memory_layout::cuda_delta_net_beta_and_decay_projections::CudaDeltaNetBetaAndDecayProjections;
@@ -75,6 +75,7 @@ use mist_cuda_memory_layout::cuda_fp8_e4m3_input_regions::CudaFp8E4m3InputRegion
 use mist_cuda_memory_layout::cuda_fp8_e4m3_projection_weights::CudaFp8E4m3ProjectionWeights;
 use mist_cuda_memory_layout::cuda_fp8_e4m3_weight_rows::CudaFp8E4m3WeightRows;
 use mist_cuda_memory_layout::cuda_full_attention_regions::CudaFullAttentionRegions;
+use mist_cuda_memory_layout::cuda_gated_attention_input_projections::CudaGatedAttentionInputProjections;
 use mist_cuda_memory_layout::cuda_hybrid_stack_regions::CudaHybridStackRegions;
 use mist_cuda_memory_layout::cuda_hybrid_token_mixer_regions::CudaHybridTokenMixerRegions;
 use mist_cuda_memory_layout::cuda_key_value_regions::CudaKeyValueRegions;
@@ -98,6 +99,7 @@ use mist_cuda_memory_layout::cuda_projection_adaptation::CudaProjectionAdaptatio
 use mist_cuda_memory_layout::cuda_projection_weights::CudaProjectionWeights;
 use mist_cuda_memory_layout::cuda_recurrent_state_fragment_indices::CudaRecurrentStateFragmentIndices;
 use mist_cuda_memory_layout::cuda_rms_norm_regions::CudaRmsNormRegions;
+use mist_cuda_memory_layout::cuda_separate_attention_input_projections::CudaSeparateAttentionInputProjections;
 use mist_cuda_memory_layout::cuda_swiglu_mlp_regions::CudaSwigluMlpRegions;
 use mist_cuda_memory_layout::delta_net_widths::DeltaNetWidths;
 use mist_cuda_memory_layout::projection_input_quantization::ProjectionInputQuantization;
@@ -263,15 +265,12 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
     fn attend(
         &self,
-        input: ProjectionInput<'_>,
         layout: &FullAttentionLayout,
-        weights: &CudaAttentionWeightRegions,
+        weights: &CudaAttentionNormAndOutputWeightRegions,
         cache: &CudaKeyValueRegions,
-        hidden_width: NonZeroU32,
         shape: AttentionShape,
     ) -> Result<(), CudaBackendError> {
-        self.project_attention_inputs(input, weights, ROUND_TOKENS, hidden_width, shape)
-            .and_then(|()| self.normalize_and_rotate_heads(layout, weights, ROUND_TOKENS, shape))
+        self.normalize_and_rotate_heads(layout, weights, ROUND_TOKENS, shape)
             .and_then(|()| self.write_and_attend(cache))
     }
 
@@ -546,9 +545,16 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     }
                 }
             }
-            CudaHybridTokenMixerRegions::GatedFullAttention { weights, .. } => {
-                weights.query_key_value_projection_input_quantization
-            }
+            CudaHybridTokenMixerRegions::GatedFullAttention {
+                input_projections, ..
+            } => match input_projections {
+                CudaGatedAttentionInputProjections::Fused { .. } => {
+                    ProjectionInputQuantization::Bf16
+                }
+                CudaGatedAttentionInputProjections::Separate(separate_input_projections) => {
+                    separate_input_projections.projection_input_quantization
+                }
+            },
         }
     }
 
@@ -556,7 +562,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         &self,
         CudaFullAttentionRegions {
             layout,
-            query,
+            input_projections,
             weights,
             cache,
         }: &CudaFullAttentionRegions,
@@ -569,7 +575,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
         self.project(
             input,
-            query,
+            &input_projections.query,
             ROUND_TOKENS,
             hidden_width,
             [ProjectionOutput {
@@ -577,7 +583,15 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 output_rows: &attention.queries,
             }],
         )
-        .and_then(|()| self.attend(input, layout, weights, cache, hidden_width, attention_shape))
+        .and_then(|()| {
+            self.project_attention_keys_and_values(
+                input,
+                input_projections,
+                hidden_width,
+                attention_shape,
+            )
+        })
+        .and_then(|()| self.attend(layout, weights, cache, attention_shape))
         .and_then(|()| {
             self.project_layout(
                 &attention.attended,
@@ -637,29 +651,17 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 }),
             CudaHybridTokenMixerRegions::GatedFullAttention {
                 layout,
-                query_and_gate,
+                input_projections,
                 weights,
                 cache,
             } => self
-                .project(
+                .project_gated_attention_inputs(
                     input,
-                    query_and_gate,
-                    ROUND_TOKENS,
+                    input_projections,
                     hidden_width,
-                    [
-                        ProjectionOutput {
-                            output_width: attention_shape.query_width,
-                            output_rows: &attention.queries,
-                        },
-                        ProjectionOutput {
-                            output_width: attention_shape.query_width,
-                            output_rows: &attention.gates,
-                        },
-                    ],
+                    attention_shape,
                 )
-                .and_then(|()| {
-                    self.attend(input, layout, weights, cache, hidden_width, attention_shape)
-                })
+                .and_then(|()| self.attend(layout, weights, cache, attention_shape))
                 .and_then(|()| {
                     self.push_launch(&KernelLaunch::SigmoidGateElements(SigmoidGateElements {
                         values: attention.attended,
@@ -720,11 +722,11 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             key_norm,
             ..
         }: &FullAttentionLayout,
-        CudaAttentionWeightRegions {
+        CudaAttentionNormAndOutputWeightRegions {
             query_norm_scale,
             key_norm_scale,
             ..
-        }: &CudaAttentionWeightRegions,
+        }: &CudaAttentionNormAndOutputWeightRegions,
         token_count: ForwardPassCountExpression,
         AttentionShape {
             query_rows,
@@ -963,11 +965,12 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }
     }
 
-    fn project_attention_inputs(
+    fn project_attention_keys_and_values<TQueryWeights>(
         &self,
         input: ProjectionInput<'_>,
-        CudaAttentionWeightRegions { key, value, .. }: &CudaAttentionWeightRegions,
-        token_count: ForwardPassCountExpression,
+        CudaSeparateAttentionInputProjections { key, value, .. }: &CudaSeparateAttentionInputProjections<
+            TQueryWeights,
+        >,
         hidden_width: NonZeroU32,
         AttentionShape {
             key_value_width, ..
@@ -979,7 +982,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         self.project(
             input,
             key,
-            token_count,
+            ROUND_TOKENS,
             hidden_width,
             [ProjectionOutput {
                 output_width: key_value_width,
@@ -990,7 +993,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             self.project(
                 input,
                 value,
-                token_count,
+                ROUND_TOKENS,
                 hidden_width,
                 [ProjectionOutput {
                     output_width: key_value_width,
@@ -1288,6 +1291,74 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }
     }
 
+    fn project_gated_attention_inputs(
+        &self,
+        input: ProjectionInput<'_>,
+        input_projections: &CudaGatedAttentionInputProjections,
+        hidden_width: NonZeroU32,
+        shape @ AttentionShape {
+            query_width,
+            key_value_width,
+            ..
+        }: AttentionShape,
+    ) -> Result<(), CudaBackendError> {
+        let attention = &self.memory.workspace.attention;
+
+        match input_projections {
+            CudaGatedAttentionInputProjections::Fused { weight } => self.push_launch(
+                &KernelLaunch::SplitOutputLinearRows(SplitOutputLinearRows {
+                    input_rows: *input.bf16_rows(),
+                    weight: *weight,
+                    row_count: ROUND_TOKENS,
+                    input_column_count: hidden_width,
+                    output_segments: [
+                        ProjectionOutputSegment {
+                            output_column_count: query_width,
+                            output_rows: attention.queries,
+                        },
+                        ProjectionOutputSegment {
+                            output_column_count: query_width,
+                            output_rows: attention.gates,
+                        },
+                        ProjectionOutputSegment {
+                            output_column_count: key_value_width,
+                            output_rows: attention.keys,
+                        },
+                        ProjectionOutputSegment {
+                            output_column_count: key_value_width,
+                            output_rows: attention.values,
+                        },
+                    ],
+                }),
+            ),
+            CudaGatedAttentionInputProjections::Separate(separate_input_projections) => self
+                .project(
+                    input,
+                    &separate_input_projections.query,
+                    ROUND_TOKENS,
+                    hidden_width,
+                    [
+                        ProjectionOutput {
+                            output_width: query_width,
+                            output_rows: &attention.queries,
+                        },
+                        ProjectionOutput {
+                            output_width: query_width,
+                            output_rows: &attention.gates,
+                        },
+                    ],
+                )
+                .and_then(|()| {
+                    self.project_attention_keys_and_values(
+                        input,
+                        separate_input_projections,
+                        hidden_width,
+                        shape,
+                    )
+                }),
+        }
+    }
+
     fn project_layout(
         &self,
         input_rows: &CudaDeviceRegion,
@@ -1358,8 +1429,11 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     final_norm,
                     hidden_width,
                     &TokenMixerSteps {
-                        input_quantization: &|CudaFullAttentionRegions { weights, .. }| {
-                            weights.query_key_value_projection_input_quantization
+                        input_quantization: &|CudaFullAttentionRegions {
+                                                  input_projections,
+                                                  ..
+                                              }| {
+                            input_projections.projection_input_quantization
                         },
                         mix_tokens: &|token_mixer, input| {
                             self.mix_full_attention(
