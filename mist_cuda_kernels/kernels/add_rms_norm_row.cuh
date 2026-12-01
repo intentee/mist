@@ -30,9 +30,9 @@ __device__ inline void add_rms_norm_row_of_block(
     float sum_of_squares = 0.0F;
 
     for (std::uint32_t column = threadIdx.x; column < operands.column_count; column += blockDim.x) {
-        const __nv_bfloat16 sum = __double2bfloat16(__dadd_rn(
-            static_cast<double>(__bfloat162float(operands.residual_rows.elements[row_offset + column])),
-            static_cast<double>(__bfloat162float(operands.branch_rows.elements[row_offset + column]))));
+        const __nv_bfloat16 sum = __float2bfloat16_rn(__fadd_rn(
+            __bfloat162float(operands.residual_rows.elements[row_offset + column]),
+            __bfloat162float(operands.branch_rows.elements[row_offset + column])));
         const float value = __bfloat162float(sum);
 
         operands.sum_rows.elements[row_offset + column] = sum;
