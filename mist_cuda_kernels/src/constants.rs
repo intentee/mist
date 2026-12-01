@@ -89,6 +89,14 @@ pub(crate) const FP8_E4M3_LINEAR_ROWS_KERNEL: ProjectionKernel = ProjectionKerne
     weight_argument: KernelBufferArgument::Fp8E4m3LinearRowsWeightCodeRows,
     output_rows_argument: KernelBufferArgument::Fp8E4m3LinearRowsOutputRows,
 };
+pub(crate) const FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS: ProjectionKernels =
+    ProjectionKernels::MmaTiles {
+        short_tiles_kernel: CudaKernel::Fp8E4m3SplitOutputLinearMmaShortTiles,
+        tall_tiles_kernel: CudaKernel::Fp8E4m3SplitOutputLinearMmaTallTiles,
+        row_grid_tiles_kernel: CudaKernel::Fp8E4m3SplitOutputLinearMmaRowGridTiles,
+        row_grid_tile: PROJECTION_TILE.mma_large_row_grid_tile,
+        tall_tiles_call_rows: MmaTallTilesCallRows::UpToMaxCallRows,
+    };
 pub(crate) const F32_LAYER_NORM_ROWS_KERNEL: LayerNormKernel = LayerNormKernel {
     input_element_bytes: size_of::<f32>(),
     input_rows_argument: KernelBufferArgument::F32LayerNormRowsInputRows,

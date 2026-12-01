@@ -195,13 +195,7 @@ impl Fp8E4m3LinearRowsCase {
             })
     }
 
-    fn bf16_input_rows(&self) -> Result<Vec<f32>, CudaKernelsTestsError> {
-        Bf16Dtype
-            .decode_to_f32(&Bf16Dtype.encode_from_f32(&self.input_rows))
-            .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotDtypeMultiple)
-    }
-
-    fn device_rows_quantized_by_kernel(
+    pub(crate) fn device_rows_quantized_by_kernel(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
         kernels: &CudaKernels,
@@ -234,7 +228,7 @@ impl Fp8E4m3LinearRowsCase {
             })
     }
 
-    fn element_byte_count(
+    pub(crate) fn element_byte_count(
         &self,
         column_count: NonZeroU32,
         element_byte_count: usize,
@@ -250,6 +244,12 @@ impl Fp8E4m3LinearRowsCase {
                     .checked_mul(element_byte_count)
                     .ok_or(CudaKernelsTestsError::OutputByteCountOverflow)
             })
+    }
+
+    fn bf16_input_rows(&self) -> Result<Vec<f32>, CudaKernelsTestsError> {
+        Bf16Dtype
+            .decode_to_f32(&Bf16Dtype.encode_from_f32(&self.input_rows))
+            .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotDtypeMultiple)
     }
 
     fn input_width(&self) -> Result<usize, CudaKernelsTestsError> {

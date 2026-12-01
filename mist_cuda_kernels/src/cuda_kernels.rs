@@ -35,6 +35,7 @@ use crate::derive_rotary_cosines_and_sines::DeriveRotaryCosinesAndSines;
 use crate::expert_routing::ExpertRouting;
 use crate::expert_tiles::ExpertTiles;
 use crate::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
+use crate::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
 use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use crate::fp8_e4m3_weight::Fp8E4m3Weight;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
@@ -61,8 +62,6 @@ use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use crate::nvfp4_weight::Nvfp4Weight;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::programmatic_stream_serialization_attribute::ProgrammaticStreamSerializationAttribute;
-use crate::projection_output_segment::ProjectionOutputSegment;
-use crate::projection_output_segments_parameter::ProjectionOutputSegmentsParameter;
 use crate::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
 use crate::quantize_nvfp4_grouped_rows::QuantizeNvfp4GroupedRows;
 use crate::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
@@ -270,6 +269,18 @@ impl CudaKernels {
         fp8_e4m3_linear_rows: Fp8E4m3LinearRows,
     ) -> Result<(), CudaKernelsError> {
         self.validated_launch(&KernelLaunch::Fp8E4m3LinearRows(fp8_e4m3_linear_rows))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its code rows, scales, weight or output segments, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn fp8_e4m3_split_output_linear_rows(
+        &self,
+        fp8_e4m3_split_output_linear_rows: Fp8E4m3SplitOutputLinearRows,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(&KernelLaunch::Fp8E4m3SplitOutputLinearRows(
+            fp8_e4m3_split_output_linear_rows,
+        ))
     }
 
     /// # Errors
@@ -1013,6 +1024,49 @@ impl CudaKernels {
         )
     }
 
+    pub(crate) fn launch_fp8_e4m3_split_output_linear_rows(
+        &self,
+        Fp8E4m3SplitOutputLinearRows {
+            input_rows:
+                Fp8E4m3TokenRows {
+                    code_rows: input_code_rows,
+                    token_scales,
+                },
+            weight:
+                Fp8E4m3Weight {
+                    code_rows: weight_code_rows,
+                    output_channel_scales,
+                },
+            row_count,
+            input_column_count,
+            output_segments,
+        }: Fp8E4m3SplitOutputLinearRows,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let mut input_code_rows_pointer = input_code_rows.device_pointer;
+        let mut token_scales_pointer = token_scales.device_pointer;
+        let mut weight_code_rows_pointer = weight_code_rows.device_pointer;
+        let mut output_channel_scales_pointer = output_channel_scales.device_pointer;
+        let mut input_column_count_argument = input_column_count.get();
+        let mut output_column_count_argument = output_segments.output_column_count().get();
+        let mut row_count_argument = row_count.get();
+        let mut output_segments_argument = output_segments.kernel_parameter();
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut input_code_rows_pointer).cast(),
+                (&raw mut token_scales_pointer).cast(),
+                (&raw mut weight_code_rows_pointer).cast(),
+                (&raw mut output_channel_scales_pointer).cast(),
+                (&raw mut input_column_count_argument).cast(),
+                (&raw mut output_column_count_argument).cast(),
+                (&raw mut row_count_argument).cast(),
+                (&raw mut output_segments_argument).cast(),
+            ],
+        )
+    }
+
     pub(crate) fn launch_gated_delta_rule_heads(
         &self,
         &GatedDeltaRuleHeads {
@@ -1325,6 +1379,9 @@ impl CudaKernels {
             }
             KernelLaunch::Fp8E4m3LinearRows(arguments) => {
                 self.launch_fp8_e4m3_linear_rows(arguments, planned)
+            }
+            KernelLaunch::Fp8E4m3SplitOutputLinearRows(arguments) => {
+                self.launch_fp8_e4m3_split_output_linear_rows(arguments, planned)
             }
             KernelLaunch::GatedDeltaRuleHeads(arguments) => {
                 self.launch_gated_delta_rule_heads(&arguments, planned)
@@ -2045,36 +2102,21 @@ impl CudaKernels {
 
     pub(crate) fn launch_split_output_linear_rows(
         &self,
-        split_output_linear_rows: SplitOutputLinearRows,
-        planned: PlannedKernelLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        let SplitOutputLinearRows {
+        SplitOutputLinearRows {
             input_rows,
             weight,
             row_count,
             input_column_count,
             output_segments,
-        } = split_output_linear_rows;
+        }: SplitOutputLinearRows,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
         let mut input_rows_pointer = input_rows.device_pointer;
         let mut weight_pointer = weight.device_pointer;
         let mut input_column_count_argument = input_column_count.get();
-        let mut output_column_count_argument = split_output_linear_rows.output_column_count().get();
+        let mut output_column_count_argument = output_segments.output_column_count().get();
         let mut row_count_argument = row_count.get();
-        let mut end_column = 0_u32;
-        let mut output_segments_argument = ProjectionOutputSegmentsParameter {
-            output_rows: output_segments
-                .map(|ProjectionOutputSegment { output_rows, .. }| output_rows.device_pointer),
-            end_columns: output_segments.map(
-                |ProjectionOutputSegment {
-                     output_column_count,
-                     ..
-                 }| {
-                    end_column = end_column.saturating_add(output_column_count.get());
-
-                    end_column
-                },
-            ),
-        };
+        let mut output_segments_argument = output_segments.kernel_parameter();
 
         self.launch(
             planned,

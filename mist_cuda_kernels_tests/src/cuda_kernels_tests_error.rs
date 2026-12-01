@@ -90,10 +90,12 @@ pub enum CudaKernelsTestsError {
     SlotHeadMissing { slot_head: usize },
     #[error("the output of a kernel case needs a byte count that overflows usize")]
     OutputByteCountOverflow,
+    #[error("the byte count of a case's output segment does not fit u64")]
+    OutputSegmentByteCountExceedsU64(#[source] TryFromIntError),
     #[error(
-        "a segmented projection case lists {segment_count} output segments, which is not the kernel's segment count"
+        "a segmented projection case lists {segment_count} output segments; the kernels take two or four"
     )]
-    OutputSegmentCountNotSplitOutputSegmentCount { segment_count: usize },
+    OutputSegmentCountUnsupported { segment_count: usize },
     #[error("the NVFP4 weight of a case cannot be decompressed")]
     Nvfp4WeightNotDecompressed,
     #[error(

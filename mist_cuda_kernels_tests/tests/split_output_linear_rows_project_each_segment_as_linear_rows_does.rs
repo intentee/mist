@@ -3,15 +3,18 @@ use std::num::NonZeroU32;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
+use mist_cuda_kernels_tests::output_segment_column_counts::OutputSegmentColumnCounts;
 use mist_cuda_kernels_tests::split_output_linear_rows_case::SplitOutputLinearRowsCase;
 
 #[test]
 fn split_output_linear_rows_project_each_segment_as_linear_rows_does() {
     let case = SplitOutputLinearRowsCase::seeded(
         NonZeroU32::new(3).unwrap(),
-        [336, 176, 16, 16]
-            .map(|width| NonZeroU32::new(width).unwrap())
-            .to_vec(),
+        OutputSegmentColumnCounts {
+            column_counts: [336, 176, 16, 16]
+                .map(|width| NonZeroU32::new(width).unwrap())
+                .to_vec(),
+        },
     )
     .unwrap();
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();

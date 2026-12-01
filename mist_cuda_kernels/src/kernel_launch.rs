@@ -19,6 +19,7 @@ use crate::delta_rule_states::DeltaRuleStates;
 use crate::derive_rotary_cosines_and_sines::DeriveRotaryCosinesAndSines;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
+use crate::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use crate::gated_rms_norm_rows::GatedRmsNormRows;
 use crate::gather_embedding_rows::GatherEmbeddingRows;
@@ -54,6 +55,7 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
     F32LayerNormRows(LayerNormRows<TCount>),
     F32WeightLogitRows(LinearRows<TCount>),
     Fp8E4m3LinearRows(Fp8E4m3LinearRows<TCount>),
+    Fp8E4m3SplitOutputLinearRows(Fp8E4m3SplitOutputLinearRows<TCount>),
     GatedDeltaRuleHeads(GatedDeltaRuleHeads<TCount>),
     GatedRmsNormRows(GatedRmsNormRows<TCount>),
     GatherEmbeddingRows(GatherEmbeddingRows<TCount>),
@@ -111,6 +113,9 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             }
             Self::Fp8E4m3LinearRows(arguments) => {
                 KernelLaunch::Fp8E4m3LinearRows(arguments.resolve(counts))
+            }
+            Self::Fp8E4m3SplitOutputLinearRows(arguments) => {
+                KernelLaunch::Fp8E4m3SplitOutputLinearRows(arguments.resolve(counts))
             }
             Self::GatedDeltaRuleHeads(arguments) => {
                 KernelLaunch::GatedDeltaRuleHeads(arguments.resolve(counts))
@@ -222,6 +227,7 @@ impl KernelLaunch {
             ),
             Self::Nvfp4LinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::Fp8E4m3LinearRows(arguments) => arguments.fixed_launch_shape(),
+            Self::Fp8E4m3SplitOutputLinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::AddRmsNormAndQuantizeRows(AddRmsNormAndQuantizeRows {
                 norm: AddRmsNormRows { column_count, .. },
                 ..
@@ -310,6 +316,7 @@ impl KernelLaunch {
                 projection.planned_launch(F32_WEIGHT_LOGIT_ROWS_KERNEL, fixed_shape)
             }
             Self::Fp8E4m3LinearRows(arguments) => arguments.planned_launch(fixed_shape),
+            Self::Fp8E4m3SplitOutputLinearRows(arguments) => arguments.planned_launch(fixed_shape),
             Self::GatedDeltaRuleHeads(arguments) => fixed_shape
                 .planned_launch(arguments.kernel(), arguments.sequences.sequence_count.get()),
             Self::GatedRmsNormRows(GatedRmsNormRows { row_count, .. }) => {
@@ -393,6 +400,7 @@ impl KernelLaunch {
                 arguments.validate_f32_weight_logit_rows(fixed_shape)
             }
             Self::Fp8E4m3LinearRows(arguments) => arguments.validate(fixed_shape),
+            Self::Fp8E4m3SplitOutputLinearRows(arguments) => arguments.validate(fixed_shape),
             Self::GatedDeltaRuleHeads(arguments) => arguments.validate(),
             Self::GatedRmsNormRows(arguments) => arguments.validate(),
             Self::GatherEmbeddingRows(arguments) => arguments.validate_gather_embedding_rows(),

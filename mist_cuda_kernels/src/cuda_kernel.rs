@@ -26,6 +26,9 @@ pub enum CudaKernel {
     Fp8E4m3LinearMmaShortTiles,
     Fp8E4m3LinearMmaRowGridTiles,
     Fp8E4m3LinearMmaTallTiles,
+    Fp8E4m3SplitOutputLinearMmaShortTiles,
+    Fp8E4m3SplitOutputLinearMmaRowGridTiles,
+    Fp8E4m3SplitOutputLinearMmaTallTiles,
     GatedDeltaRuleHeads,
     GatedDeltaRuleHeadsOfOneNewTokenPerSequence,
     GatedRmsNormRows,
@@ -65,7 +68,7 @@ pub enum CudaKernel {
 
 impl CudaKernel {
     #[must_use]
-    pub const fn all() -> [Self; 51] {
+    pub const fn all() -> [Self; 54] {
         [
             Self::AddRmsNormAndQuantizeFp8E4m3Rows,
             Self::AddRmsNormAndQuantizeNvfp4Rows,
@@ -83,6 +86,9 @@ impl CudaKernel {
             Self::Fp8E4m3LinearMmaShortTiles,
             Self::Fp8E4m3LinearMmaRowGridTiles,
             Self::Fp8E4m3LinearMmaTallTiles,
+            Self::Fp8E4m3SplitOutputLinearMmaShortTiles,
+            Self::Fp8E4m3SplitOutputLinearMmaRowGridTiles,
+            Self::Fp8E4m3SplitOutputLinearMmaTallTiles,
             Self::GatedDeltaRuleHeads,
             Self::GatedDeltaRuleHeadsOfOneNewTokenPerSequence,
             Self::GatedRmsNormRows,
@@ -155,6 +161,15 @@ impl CudaKernel {
                 kernel_cubin!("fp8_e4m3_linear_mma_row_grid_tiles")
             }
             Self::Fp8E4m3LinearMmaTallTiles => kernel_cubin!("fp8_e4m3_linear_mma_tall_tiles"),
+            Self::Fp8E4m3SplitOutputLinearMmaShortTiles => {
+                kernel_cubin!("fp8_e4m3_split_output_linear_mma_short_tiles")
+            }
+            Self::Fp8E4m3SplitOutputLinearMmaRowGridTiles => {
+                kernel_cubin!("fp8_e4m3_split_output_linear_mma_row_grid_tiles")
+            }
+            Self::Fp8E4m3SplitOutputLinearMmaTallTiles => {
+                kernel_cubin!("fp8_e4m3_split_output_linear_mma_tall_tiles")
+            }
             Self::GatedDeltaRuleHeads => kernel_cubin!("gated_delta_rule_heads"),
             Self::GatedDeltaRuleHeadsOfOneNewTokenPerSequence => {
                 kernel_cubin!("gated_delta_rule_heads_of_one_new_token_per_sequence")
@@ -220,6 +235,7 @@ impl CudaKernel {
                 | Self::LogitMmaRowGridTiles
                 | Self::Nvfp4LinearMmaRowGridTiles
                 | Self::Fp8E4m3LinearMmaRowGridTiles
+                | Self::Fp8E4m3SplitOutputLinearMmaRowGridTiles
                 | Self::SplitOutputLinearMmaRowGridTiles
         ) {
             KernelDynamicSharedMemory::SizedByModuleSymbol
@@ -249,6 +265,15 @@ impl CudaKernel {
             Self::Fp8E4m3LinearMmaShortTiles => c"fp8_e4m3_linear_mma_short_tiles",
             Self::Fp8E4m3LinearMmaRowGridTiles => c"fp8_e4m3_linear_mma_row_grid_tiles",
             Self::Fp8E4m3LinearMmaTallTiles => c"fp8_e4m3_linear_mma_tall_tiles",
+            Self::Fp8E4m3SplitOutputLinearMmaShortTiles => {
+                c"fp8_e4m3_split_output_linear_mma_short_tiles"
+            }
+            Self::Fp8E4m3SplitOutputLinearMmaRowGridTiles => {
+                c"fp8_e4m3_split_output_linear_mma_row_grid_tiles"
+            }
+            Self::Fp8E4m3SplitOutputLinearMmaTallTiles => {
+                c"fp8_e4m3_split_output_linear_mma_tall_tiles"
+            }
             Self::GatedDeltaRuleHeads => c"gated_delta_rule_heads",
             Self::GatedDeltaRuleHeadsOfOneNewTokenPerSequence => {
                 c"gated_delta_rule_heads_of_one_new_token_per_sequence"
@@ -313,41 +338,44 @@ impl CudaKernel {
             Self::Fp8E4m3LinearMmaShortTiles => 13,
             Self::Fp8E4m3LinearMmaRowGridTiles => 14,
             Self::Fp8E4m3LinearMmaTallTiles => 15,
-            Self::GatedDeltaRuleHeads => 16,
-            Self::GatedDeltaRuleHeadsOfOneNewTokenPerSequence => 17,
-            Self::GatedRmsNormRows => 18,
-            Self::GatherEmbeddingRows => 19,
-            Self::GatherF32EmbeddingRows => 20,
-            Self::GroupExpertAssignments => 21,
-            Self::HighestVocabularyLogitRows => 22,
-            Self::LayerNormRows => 23,
-            Self::LinearMmaShortTiles => 24,
-            Self::LinearMmaRowGridTiles => 25,
-            Self::LinearMmaTallTiles => 26,
-            Self::LogitMmaShortTiles => 27,
-            Self::LogitMmaRowGridTiles => 28,
-            Self::LogitMmaTallTiles => 29,
-            Self::LowRankUpdatedLinearRowTiles => 30,
-            Self::LowRankUpdatedLinearRows => 31,
-            Self::NormalizeAndRotateAttentionHeads => 32,
-            Self::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients => 33,
-            Self::Nvfp4ExpertLinearMmaTiles => 34,
-            Self::Nvfp4ExpertLinearMmaTilesGatheringTokenRows => 35,
-            Self::Nvfp4LinearMmaShortTiles => 36,
-            Self::Nvfp4LinearMmaRowGridTiles => 37,
-            Self::Nvfp4LinearMmaTallTiles => 38,
-            Self::QuantizeFp8E4m3TokenRows => 39,
-            Self::QuantizeNvfp4GroupedRows => 40,
-            Self::QuantizeNvfp4TokenRows => 41,
-            Self::RmsNormRows => 42,
-            Self::RouteTokens => 43,
-            Self::SplitOutputLinearMmaShortTiles => 44,
-            Self::SplitOutputLinearMmaRowGridTiles => 45,
-            Self::SplitOutputLinearMmaTallTiles => 46,
-            Self::SigmoidGateElements => 47,
-            Self::SwigluRows => 48,
-            Self::WriteBf16KvCells => 49,
-            Self::WriteFp8E4m3KvCells => 50,
+            Self::Fp8E4m3SplitOutputLinearMmaShortTiles => 16,
+            Self::Fp8E4m3SplitOutputLinearMmaRowGridTiles => 17,
+            Self::Fp8E4m3SplitOutputLinearMmaTallTiles => 18,
+            Self::GatedDeltaRuleHeads => 19,
+            Self::GatedDeltaRuleHeadsOfOneNewTokenPerSequence => 20,
+            Self::GatedRmsNormRows => 21,
+            Self::GatherEmbeddingRows => 22,
+            Self::GatherF32EmbeddingRows => 23,
+            Self::GroupExpertAssignments => 24,
+            Self::HighestVocabularyLogitRows => 25,
+            Self::LayerNormRows => 26,
+            Self::LinearMmaShortTiles => 27,
+            Self::LinearMmaRowGridTiles => 28,
+            Self::LinearMmaTallTiles => 29,
+            Self::LogitMmaShortTiles => 30,
+            Self::LogitMmaRowGridTiles => 31,
+            Self::LogitMmaTallTiles => 32,
+            Self::LowRankUpdatedLinearRowTiles => 33,
+            Self::LowRankUpdatedLinearRows => 34,
+            Self::NormalizeAndRotateAttentionHeads => 35,
+            Self::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients => 36,
+            Self::Nvfp4ExpertLinearMmaTiles => 37,
+            Self::Nvfp4ExpertLinearMmaTilesGatheringTokenRows => 38,
+            Self::Nvfp4LinearMmaShortTiles => 39,
+            Self::Nvfp4LinearMmaRowGridTiles => 40,
+            Self::Nvfp4LinearMmaTallTiles => 41,
+            Self::QuantizeFp8E4m3TokenRows => 42,
+            Self::QuantizeNvfp4GroupedRows => 43,
+            Self::QuantizeNvfp4TokenRows => 44,
+            Self::RmsNormRows => 45,
+            Self::RouteTokens => 46,
+            Self::SplitOutputLinearMmaShortTiles => 47,
+            Self::SplitOutputLinearMmaRowGridTiles => 48,
+            Self::SplitOutputLinearMmaTallTiles => 49,
+            Self::SigmoidGateElements => 50,
+            Self::SwigluRows => 51,
+            Self::WriteBf16KvCells => 52,
+            Self::WriteFp8E4m3KvCells => 53,
         }
     }
 }

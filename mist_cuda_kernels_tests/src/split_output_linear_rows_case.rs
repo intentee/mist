@@ -1,8 +1,6 @@
 use std::num::NonZeroU32;
 
-use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::projection_output_segment::ProjectionOutputSegment;
 use mist_cuda_kernels::split_output_linear_rows::SplitOutputLinearRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
@@ -10,11 +8,12 @@ use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
 use crate::linear_rows_case::LinearRowsCase;
+use crate::output_segment_column_counts::OutputSegmentColumnCounts;
 
 #[derive(Clone, Debug)]
 pub struct SplitOutputLinearRowsCase {
     pub projection: LinearRowsCase,
-    pub segment_column_counts: Vec<NonZeroU32>,
+    pub segment_column_counts: OutputSegmentColumnCounts,
 }
 
 impl SplitOutputLinearRowsCase {
@@ -23,15 +22,10 @@ impl SplitOutputLinearRowsCase {
     /// Returns the [`CudaKernelsTestsError`] of a generated value that does not fit `u16` or of segment widths whose sum does not fit `u32`.
     pub fn seeded(
         row_count: NonZeroU32,
-        segment_column_counts: Vec<NonZeroU32>,
+        segment_column_counts: OutputSegmentColumnCounts,
     ) -> Result<Self, CudaKernelsTestsError> {
         segment_column_counts
-            .iter()
-            .try_fold(0_u32, |column_count, segment_column_count| {
-                column_count.checked_add(segment_column_count.get())
-            })
-            .and_then(NonZeroU32::new)
-            .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)
+            .output_column_count()
             .and_then(|output_column_count| {
                 LinearRowsCase::seeded(
                     &Bf16Dtype,
@@ -60,6 +54,7 @@ impl SplitOutputLinearRowsCase {
         let mut weight_rows = self.projection.weight.chunks(input_column_count);
 
         self.segment_column_counts
+            .column_counts
             .iter()
             .map(|&segment_column_count| {
                 let segment_weight: Vec<f32> = weight_rows
@@ -88,7 +83,7 @@ impl SplitOutputLinearRowsCase {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsTestsError`] of device memory that cannot be allocated, written or read, or of a kernel that does not run.
+    /// Returns the [`CudaKernelsTestsError`] of device memory that cannot be allocated, written or read, of a segment count the kernels do not take, or of a kernel that does not run.
     pub fn split_output_rows(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
@@ -98,40 +93,15 @@ impl SplitOutputLinearRowsCase {
             case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.projection.input_rows))?;
         let weight =
             case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.projection.weight))?;
-        let row_count = self.projection.row_count.get() as usize;
         let output = case_device_memory.allocated(
-            row_count
-                .saturating_mul(self.projection.output_column_count.get() as usize)
+            usize::try_from(self.projection.row_count.get())
+                .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?
+                .saturating_mul(
+                    usize::try_from(self.projection.output_column_count.get())
+                        .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?,
+                )
                 .saturating_mul(size_of::<u16>()),
         )?;
-        let mut segment_byte_offset = 0_u64;
-        let output_segments = self
-            .segment_column_counts
-            .iter()
-            .map(|&output_column_count| {
-                let byte_count = row_count
-                    .saturating_mul(output_column_count.get() as usize)
-                    .saturating_mul(size_of::<u16>());
-                let output_rows = CudaDeviceRegion {
-                    device_pointer: output.device_pointer.saturating_add(segment_byte_offset),
-                    byte_count,
-                };
-
-                segment_byte_offset = segment_byte_offset.saturating_add(byte_count as u64);
-
-                ProjectionOutputSegment {
-                    output_column_count,
-                    output_rows,
-                }
-            });
-        let output_segments = output_segments
-            .collect::<Vec<ProjectionOutputSegment>>()
-            .try_into()
-            .map_err(|segments: Vec<ProjectionOutputSegment>| {
-                CudaKernelsTestsError::OutputSegmentCountNotSplitOutputSegmentCount {
-                    segment_count: segments.len(),
-                }
-            })?;
 
         kernels
             .split_output_linear_rows(SplitOutputLinearRows {
@@ -139,22 +109,15 @@ impl SplitOutputLinearRowsCase {
                 weight: *weight,
                 row_count: self.projection.row_count,
                 input_column_count: self.projection.input_column_count,
-                output_segments,
+                output_segments: self
+                    .segment_column_counts
+                    .output_segments_in(&output, self.projection.row_count)?,
             })
             .map_err(CudaKernelsTestsError::KernelNotRun)?;
 
-        let output_values = case_device_memory.downloaded(&output, &Bf16Dtype)?;
-        let mut values = output_values.into_iter();
-
-        Ok(self
-            .segment_column_counts
-            .iter()
-            .map(|segment_column_count| {
-                values
-                    .by_ref()
-                    .take((segment_column_count.get() as usize).saturating_mul(row_count))
-                    .collect()
-            })
-            .collect())
+        self.segment_column_counts.values_of_each_segment(
+            case_device_memory.downloaded(&output, &Bf16Dtype)?,
+            self.projection.row_count,
+        )
     }
 }

@@ -58,6 +58,8 @@ pub mod fp8_e4m3_kv_scale_values;
 #[cfg(feature = "cuda")]
 pub mod fp8_e4m3_linear_rows_case;
 #[cfg(feature = "cuda")]
+pub mod fp8_e4m3_split_output_linear_rows_case;
+#[cfg(feature = "cuda")]
 pub mod gated_delta_rule_case;
 #[cfg(feature = "cuda")]
 pub mod grouped_expert_assignments;
@@ -89,6 +91,8 @@ pub mod nvfp4_linear_rows_case;
 pub mod nvfp4_quantized_row_allocations;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_token_rows_case;
+#[cfg(feature = "cuda")]
+pub mod output_segment_column_counts;
 #[cfg(feature = "cuda")]
 pub mod rms_norm_rows_case;
 #[cfg(feature = "cuda")]

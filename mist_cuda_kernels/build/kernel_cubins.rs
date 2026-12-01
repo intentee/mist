@@ -61,7 +61,7 @@ const MAX_THREADS_PER_BLOCK: u32 = 1_024;
 const MAX_EXPERT_COUNT: u32 = 1_024;
 const MAX_EXPERTS_PER_TOKEN: u32 = 32;
 
-const KERNEL_NAMES: [&str; 51] = [
+const KERNEL_NAMES: [&str; 54] = [
     "add_rms_norm_and_quantize_fp8_e4m3_rows",
     "add_rms_norm_and_quantize_nvfp4_rows",
     "add_rms_norm_rows",
@@ -78,6 +78,9 @@ const KERNEL_NAMES: [&str; 51] = [
     "fp8_e4m3_linear_mma_short_tiles",
     "fp8_e4m3_linear_mma_row_grid_tiles",
     "fp8_e4m3_linear_mma_tall_tiles",
+    "fp8_e4m3_split_output_linear_mma_short_tiles",
+    "fp8_e4m3_split_output_linear_mma_row_grid_tiles",
+    "fp8_e4m3_split_output_linear_mma_tall_tiles",
     "gated_delta_rule_heads",
     "gated_delta_rule_heads_of_one_new_token_per_sequence",
     "gated_rms_norm_rows",

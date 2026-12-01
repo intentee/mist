@@ -3,6 +3,7 @@
 
 #include "fp8_e4m3_mma_projection.cuh"
 #include "kernel_arguments.cuh"
+#include "linear_dot_row_tiles.cuh"
 #include "mma_projection_tile.cuh"
 
 extern "C" __global__ void __launch_bounds__(mist::Fp8E4m3MmaTallTileShape::threads) fp8_e4m3_linear_mma_tall_tiles(
@@ -25,6 +26,8 @@ extern "C" __global__ void __launch_bounds__(mist::Fp8E4m3MmaTallTileShape::thre
         input_column_count,
         output_column_count,
         row_count,
-        output_rows,
-        staging);
+        staging,
+        [output_rows](const mist::ProjectionOutputElement element, const float scaled_sum) {
+            output_rows[element.projection_output_offset] = __float2bfloat16_rn(scaled_sum);
+        });
 }

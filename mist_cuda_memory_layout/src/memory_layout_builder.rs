@@ -57,6 +57,7 @@ use crate::cuda_attention_workspace_regions::CudaAttentionWorkspaceRegions;
 use crate::cuda_bf16_projection_weights::CudaBf16ProjectionWeights;
 use crate::cuda_decoder_stack_regions::CudaDecoderStackRegions;
 use crate::cuda_delta_net_beta_and_decay_projections::CudaDeltaNetBetaAndDecayProjections;
+use crate::cuda_delta_net_fp8_e4m3_input_projections::CudaDeltaNetFp8E4m3InputProjections;
 use crate::cuda_delta_net_input_projections::CudaDeltaNetInputProjections;
 use crate::cuda_delta_net_regions::CudaDeltaNetRegions;
 use crate::cuda_delta_net_separate_input_projections::CudaDeltaNetSeparateInputProjections;
@@ -112,6 +113,7 @@ use crate::delta_net_state_fragment_byte_counts::DeltaNetStateFragmentByteCounts
 use crate::delta_net_widths::DeltaNetWidths;
 use crate::device_weight_format::DeviceWeightFormat;
 use crate::finished_memory_layout::FinishedMemoryLayout;
+use crate::fp8_e4m3_weight_row_ranges::Fp8E4m3WeightRowRanges;
 use crate::mixture_of_experts_widths::MixtureOfExpertsWidths;
 use crate::projection_input_quantization::ProjectionInputQuantization;
 use crate::row_range::RowRange;
@@ -687,6 +689,51 @@ impl MemoryLayoutBuilder {
         })
     }
 
+    fn concatenated_fp8_e4m3_weight_rows(
+        &mut self,
+        pieces: &[Fp8E4m3WeightRowRanges<'_>],
+        input_width: NonZeroU32,
+    ) -> CudaFp8E4m3WeightRows {
+        let tensor_row_ranges_of = |tensor_name_of: fn(&Fp8E4m3ProjectionWeights) -> String| {
+            pieces
+                .iter()
+                .map(
+                    |Fp8E4m3WeightRowRanges {
+                         weights,
+                         row_ranges,
+                     }| TensorRowRanges {
+                        tensor_name: tensor_name_of(weights),
+                        row_ranges: row_ranges.clone(),
+                    },
+                )
+                .collect()
+        };
+        let code_row_ranges = tensor_row_ranges_of(Fp8E4m3ProjectionWeights::weight_tensor_name);
+        let scale_row_ranges =
+            tensor_row_ranges_of(Fp8E4m3ProjectionWeights::weight_scale_tensor_name);
+
+        self.widest_fp8_e4m3_input_column_count = self
+            .widest_fp8_e4m3_input_column_count
+            .max(input_width.get());
+
+        CudaFp8E4m3WeightRows {
+            code_rows: self
+                .concatenated_tensor_rows(
+                    code_row_ranges,
+                    input_width,
+                    DeviceWeightFormat::StoredBytes,
+                )
+                .region,
+            output_channel_scales: self
+                .concatenated_tensor_rows(
+                    scale_row_ranges,
+                    NonZeroU32::MIN,
+                    DeviceWeightFormat::F32,
+                )
+                .region,
+        }
+    }
+
     fn concatenated_projection_rows(
         &mut self,
         projections: &[&ProjectionLayout],
@@ -789,7 +836,7 @@ impl MemoryLayoutBuilder {
         ]: [&ProjectionLayout; 4],
     ) -> CudaDeltaNetInputProjections {
         if projections.into_iter().all(Self::is_unadapted_unquantized) {
-            CudaDeltaNetInputProjections::Fused {
+            CudaDeltaNetInputProjections::Bf16Fused {
                 weight: self
                     .concatenated_projection_rows(
                         &projections,
@@ -798,15 +845,48 @@ impl MemoryLayoutBuilder {
                     .region,
             }
         } else {
-            CudaDeltaNetInputProjections::Separate(Box::new(CudaDeltaNetSeparateInputProjections {
-                projection_input_quantization: self.shared_input_quantization(&projections),
-                query_key_value: self.projection(query_key_value_projection, &projections),
-                output_gate: self.projection(output_gate_projection, &projections),
-                beta_and_decay: self.delta_net_beta_and_decay_projections(
-                    [beta_projection, decay_projection],
-                    &projections,
+            let projection_input_quantization = self.shared_input_quantization(&projections);
+
+            match [
+                &query_key_value_projection.weights,
+                &output_gate_projection.weights,
+            ] {
+                [
+                    ProjectionWeights::Fp8E4m3PerOutputChannel(query_key_value_weights),
+                    ProjectionWeights::Fp8E4m3PerOutputChannel(output_gate_weights),
+                ] => CudaDeltaNetInputProjections::Fp8E4m3QueryKeyValueAndOutputGateFused(
+                    Box::new(CudaDeltaNetFp8E4m3InputProjections {
+                        query_key_value_and_output_gate: self.concatenated_fp8_e4m3_weight_rows(
+                            &[
+                                Self::fp8_e4m3_row_ranges_of_whole_projection(
+                                    query_key_value_weights,
+                                    query_key_value_projection,
+                                ),
+                                Self::fp8_e4m3_row_ranges_of_whole_projection(
+                                    output_gate_weights,
+                                    output_gate_projection,
+                                ),
+                            ],
+                            query_key_value_projection.shape.input_width,
+                        ),
+                        beta_and_decay: self.delta_net_beta_and_decay_projections(
+                            [beta_projection, decay_projection],
+                            &projections,
+                        ),
+                    }),
                 ),
-            }))
+                _ => CudaDeltaNetInputProjections::Separate(Box::new(
+                    CudaDeltaNetSeparateInputProjections {
+                        projection_input_quantization,
+                        query_key_value: self.projection(query_key_value_projection, &projections),
+                        output_gate: self.projection(output_gate_projection, &projections),
+                        beta_and_decay: self.delta_net_beta_and_decay_projections(
+                            [beta_projection, decay_projection],
+                            &projections,
+                        ),
+                    },
+                )),
+            }
         }
     }
 
@@ -1104,6 +1184,22 @@ impl MemoryLayoutBuilder {
         }
     }
 
+    fn fp8_e4m3_row_ranges_of_whole_projection<'weights>(
+        weights: &'weights Fp8E4m3ProjectionWeights,
+        ProjectionLayout {
+            shape: ProjectionShape { output_width, .. },
+            ..
+        }: &ProjectionLayout,
+    ) -> Fp8E4m3WeightRowRanges<'weights> {
+        Fp8E4m3WeightRowRanges {
+            weights,
+            row_ranges: vec![RowRange {
+                first_row: 0,
+                row_count: output_width.get(),
+            }],
+        }
+    }
+
     fn gated_attention_input_projections(
         &mut self,
         attention @ FullAttentionLayout {
@@ -1132,7 +1228,7 @@ impl MemoryLayoutBuilder {
             };
             let query_tensor_name = query_projection.weights.checkpoint_name();
 
-            CudaGatedAttentionInputProjections::Fused {
+            CudaGatedAttentionInputProjections::Bf16Fused {
                 weight: self
                     .concatenated_tensor_rows(
                         vec![
@@ -1151,6 +1247,38 @@ impl MemoryLayoutBuilder {
                         DeviceWeightFormat::Bf16,
                     )
                     .region,
+            }
+        } else if let [
+            ProjectionWeights::Fp8E4m3PerOutputChannel(query_weights),
+            ProjectionWeights::Fp8E4m3PerOutputChannel(key_weights),
+            ProjectionWeights::Fp8E4m3PerOutputChannel(value_weights),
+        ] = [
+            &query_projection.weights,
+            &key_projection.weights,
+            &value_projection.weights,
+        ] {
+            let [query_row_ranges, gate_row_ranges] =
+                self.checked_query_and_gate_piece_row_ranges(query_projection, heads);
+
+            CudaGatedAttentionInputProjections::Fp8E4m3Fused {
+                weight: self.concatenated_fp8_e4m3_weight_rows(
+                    &[
+                        Fp8E4m3WeightRowRanges {
+                            weights: query_weights,
+                            row_ranges: query_row_ranges,
+                        },
+                        Fp8E4m3WeightRowRanges {
+                            weights: query_weights,
+                            row_ranges: gate_row_ranges,
+                        },
+                        Self::fp8_e4m3_row_ranges_of_whole_projection(key_weights, key_projection),
+                        Self::fp8_e4m3_row_ranges_of_whole_projection(
+                            value_weights,
+                            value_projection,
+                        ),
+                    ],
+                    query_projection.shape.input_width,
+                ),
             }
         } else {
             let query_and_gate = self.query_and_gate_weights(attention, heads);

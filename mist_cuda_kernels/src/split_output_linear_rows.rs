@@ -6,13 +6,13 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::LINEAR_ROWS_KERNEL;
 use crate::constants::SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS;
-use crate::constants::SPLIT_OUTPUT_SEGMENT_COUNT;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::projection_output_segment::ProjectionOutputSegment;
+use crate::projection_output_segments::ProjectionOutputSegments;
 use crate::row_tiling::RowTiling;
 
 #[derive(Clone, Copy, Debug)]
@@ -21,7 +21,7 @@ pub struct SplitOutputLinearRows<TCount = NonZeroU32> {
     pub weight: CudaDeviceRegion,
     pub row_count: TCount,
     pub input_column_count: NonZeroU32,
-    pub output_segments: [ProjectionOutputSegment; SPLIT_OUTPUT_SEGMENT_COUNT],
+    pub output_segments: ProjectionOutputSegments,
 }
 
 impl<TCount: CountExpression> SplitOutputLinearRows<TCount> {
@@ -46,22 +46,8 @@ impl<TCount: CountExpression> SplitOutputLinearRows<TCount> {
 }
 
 impl<TCount> SplitOutputLinearRows<TCount> {
-    #[must_use]
-    pub fn output_column_count(&self) -> NonZeroU32 {
-        let [first_segment, later_segments @ ..] = &self.output_segments;
-
-        later_segments.iter().fold(
-            first_segment.output_column_count,
-            |output_column_count,
-             &ProjectionOutputSegment {
-                 output_column_count: segment_column_count,
-                 ..
-             }| output_column_count.saturating_add(segment_column_count.get()),
-        )
-    }
-
     pub(crate) fn fixed_launch_shape(&self) -> FixedLaunchShape {
-        let output_column_count = self.output_column_count();
+        let output_column_count = self.output_segments.output_column_count();
 
         FixedLaunchShape::of_projection(
             SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS,
@@ -82,7 +68,7 @@ impl SplitOutputLinearRows {
         fixed_shape.planned_projection_launch(
             SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS,
             self.row_count,
-            self.output_column_count(),
+            self.output_segments.output_column_count(),
         )
     }
 
@@ -95,7 +81,7 @@ impl SplitOutputLinearRows {
             output_segments,
         } = self;
 
-        let output_column_count = self.output_column_count();
+        let output_column_count = output_segments.output_column_count();
 
         fixed_shape
             .ensure_projection_grid(
@@ -124,7 +110,7 @@ impl SplitOutputLinearRows {
                     },
                 ]
                 .into_iter()
-                .chain(output_segments.iter().map(
+                .chain(output_segments.segments().iter().map(
                     |&ProjectionOutputSegment {
                          output_column_count,
                          output_rows,

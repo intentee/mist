@@ -34,7 +34,8 @@ fn attention_projections_taking_fp8_e4m3_input(decoder_layout: &DecoderLayout) -
                 CudaHybridTokenMixerRegions::GatedFullAttention {
                     input_projections, ..
                 } => Some(match input_projections {
-                    CudaGatedAttentionInputProjections::Fused { .. } => false,
+                    CudaGatedAttentionInputProjections::Bf16Fused { .. } => false,
+                    CudaGatedAttentionInputProjections::Fp8E4m3Fused { .. } => true,
                     CudaGatedAttentionInputProjections::Separate(separate_input_projections) => {
                         separate_input_projections.projection_input_quantization
                             == ProjectionInputQuantization::Fp8E4m3

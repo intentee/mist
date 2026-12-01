@@ -11,7 +11,7 @@
 
 namespace mist {
 
-template <typename Shape>
+template <typename Shape, typename StoreScaledSum>
 __device__ inline void project_fp8_e4m3_rows_on_tensor_cores(
     const __nv_fp8_e4m3* const input_code_rows,
     const TokenScales<const float> token_scales,
@@ -20,8 +20,8 @@ __device__ inline void project_fp8_e4m3_rows_on_tensor_cores(
     const InputColumnCount input_column_count,
     const OutputColumnCount output_column_count,
     const RowCount row_count,
-    __nv_bfloat16* const output_rows,
-    typename Shape::Staging& staging)
+    typename Shape::Staging& staging,
+    const StoreScaledSum store_scaled_sum)
 {
     project_mma_tile<Shape>(
         input_code_rows,
@@ -31,9 +31,11 @@ __device__ inline void project_fp8_e4m3_rows_on_tensor_cores(
         row_count,
         staging,
         [&](const ProjectionOutputElement element, const float sum) {
-            output_rows[element.projection_output_offset] = __float2bfloat16_rn(__fmul_rn(
-                token_scales.elements[element.projection_output_offset / output_column_count.value],
-                __fmul_rn(output_channel_scales.elements[element.output_column], sum)));
+            store_scaled_sum(
+                element,
+                __fmul_rn(
+                    token_scales.elements[element.projection_output_offset / output_column_count.value],
+                    __fmul_rn(output_channel_scales.elements[element.output_column], sum)));
         });
 }
 

@@ -24,6 +24,7 @@ use mist_cuda_kernels::expert_tiles::ExpertTiles;
 use mist_cuda_kernels::forward_pass_count_expression::ForwardPassCountExpression;
 use mist_cuda_kernels::forward_pass_counts::ForwardPassCounts;
 use mist_cuda_kernels::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
+use mist_cuda_kernels::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
 use mist_cuda_kernels::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use mist_cuda_kernels::fp8_e4m3_weight::Fp8E4m3Weight;
 use mist_cuda_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
@@ -47,6 +48,7 @@ use mist_cuda_kernels::nvfp4_linear_rows::Nvfp4LinearRows;
 use mist_cuda_kernels::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use mist_cuda_kernels::nvfp4_weight::Nvfp4Weight;
 use mist_cuda_kernels::projection_output_segment::ProjectionOutputSegment;
+use mist_cuda_kernels::projection_output_segments::ProjectionOutputSegments;
 use mist_cuda_kernels::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
 use mist_cuda_kernels::quantize_nvfp4_grouped_rows::QuantizeNvfp4GroupedRows;
 use mist_cuda_kernels::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
@@ -68,6 +70,7 @@ use mist_cuda_memory_layout::cuda_attention_regions::CudaAttentionRegions;
 use mist_cuda_memory_layout::cuda_bf16_projection_weights::CudaBf16ProjectionWeights;
 use mist_cuda_memory_layout::cuda_decoder_stack_regions::CudaDecoderStackRegions;
 use mist_cuda_memory_layout::cuda_delta_net_beta_and_decay_projections::CudaDeltaNetBetaAndDecayProjections;
+use mist_cuda_memory_layout::cuda_delta_net_fp8_e4m3_input_projections::CudaDeltaNetFp8E4m3InputProjections;
 use mist_cuda_memory_layout::cuda_delta_net_input_projections::CudaDeltaNetInputProjections;
 use mist_cuda_memory_layout::cuda_delta_net_regions::CudaDeltaNetRegions;
 use mist_cuda_memory_layout::cuda_delta_net_separate_input_projections::CudaDeltaNetSeparateInputProjections;
@@ -444,29 +447,35 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 })
         };
 
-        match input_projections {
-            CudaDeltaNetInputProjections::Fused { .. } => gate_inputs_in_separate_rows(),
-            CudaDeltaNetInputProjections::Separate(separate_input_projections) => {
-                match &separate_input_projections.beta_and_decay {
-                    CudaDeltaNetBetaAndDecayProjections::BetaThenDecayRows {
-                        output_column_count,
-                        ..
-                    } => Ok(DeltaRuleTokenGateInputs {
-                        decay_inputs: TokenRowColumns {
-                            rows: *token_gate_inputs,
-                            row_column_count: *output_column_count,
-                            first_column: beta_width.get(),
-                        },
-                        beta_inputs: TokenRowColumns {
-                            rows: *token_gate_inputs,
-                            row_column_count: *output_column_count,
-                            first_column: 0,
-                        },
-                    }),
-                    CudaDeltaNetBetaAndDecayProjections::Separate { .. } => {
-                        gate_inputs_in_separate_rows()
-                    }
+        let gate_inputs_of_beta_and_decay =
+            |beta_and_decay: &CudaDeltaNetBetaAndDecayProjections| match beta_and_decay {
+                CudaDeltaNetBetaAndDecayProjections::BetaThenDecayRows {
+                    output_column_count,
+                    ..
+                } => Ok(DeltaRuleTokenGateInputs {
+                    decay_inputs: TokenRowColumns {
+                        rows: *token_gate_inputs,
+                        row_column_count: *output_column_count,
+                        first_column: beta_width.get(),
+                    },
+                    beta_inputs: TokenRowColumns {
+                        rows: *token_gate_inputs,
+                        row_column_count: *output_column_count,
+                        first_column: 0,
+                    },
+                }),
+                CudaDeltaNetBetaAndDecayProjections::Separate { .. } => {
+                    gate_inputs_in_separate_rows()
                 }
+            };
+
+        match input_projections {
+            CudaDeltaNetInputProjections::Bf16Fused { .. } => gate_inputs_in_separate_rows(),
+            CudaDeltaNetInputProjections::Fp8E4m3QueryKeyValueAndOutputGateFused(
+                fp8_e4m3_input_projections,
+            ) => gate_inputs_of_beta_and_decay(&fp8_e4m3_input_projections.beta_and_decay),
+            CudaDeltaNetInputProjections::Separate(separate_input_projections) => {
+                gate_inputs_of_beta_and_decay(&separate_input_projections.beta_and_decay)
             }
         }
     }
@@ -493,6 +502,24 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 rotary_sines: workspace.attention.rotary_sines,
             },
         ))
+    }
+
+    fn ensure_fp8_e4m3_token_rows(
+        &self,
+        input: ProjectionInput<'_>,
+        row_count: ForwardPassCountExpression,
+        input_column_count: NonZeroU32,
+    ) -> Result<Fp8E4m3TokenRows, CudaBackendError> {
+        match input {
+            ProjectionInput::Bf16(rows)
+            | ProjectionInput::Nvfp4 {
+                bf16_rows: rows, ..
+            } => self.fp8_e4m3_token_rows_quantized_from(rows, row_count, input_column_count),
+            ProjectionInput::Fp8E4m3 {
+                fp8_e4m3_token_rows,
+                ..
+            } => Ok(fp8_e4m3_token_rows),
+        }
     }
 
     fn ensure_nvfp4_quantized_rows(
@@ -567,7 +594,12 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         match token_mixer {
             CudaHybridTokenMixerRegions::GatedDeltaNet { weights, .. } => {
                 match &weights.input_projections {
-                    CudaDeltaNetInputProjections::Fused { .. } => ProjectionInputQuantization::Bf16,
+                    CudaDeltaNetInputProjections::Bf16Fused { .. } => {
+                        ProjectionInputQuantization::Bf16
+                    }
+                    CudaDeltaNetInputProjections::Fp8E4m3QueryKeyValueAndOutputGateFused(_) => {
+                        ProjectionInputQuantization::Fp8E4m3
+                    }
                     CudaDeltaNetInputProjections::Separate(separate_input_projections) => {
                         separate_input_projections.projection_input_quantization
                     }
@@ -576,8 +608,11 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             CudaHybridTokenMixerRegions::GatedFullAttention {
                 input_projections, ..
             } => match input_projections {
-                CudaGatedAttentionInputProjections::Fused { .. } => {
+                CudaGatedAttentionInputProjections::Bf16Fused { .. } => {
                     ProjectionInputQuantization::Bf16
+                }
+                CudaGatedAttentionInputProjections::Fp8E4m3Fused { .. } => {
+                    ProjectionInputQuantization::Fp8E4m3
                 }
                 CudaGatedAttentionInputProjections::Separate(separate_input_projections) => {
                     separate_input_projections.projection_input_quantization
@@ -892,19 +927,8 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     input_column_count,
                     outputs,
                 ),
-            CudaProjectionWeights::Fp8E4m3(CudaFp8E4m3ProjectionWeights { pieces }) => {
-                match input {
-                    ProjectionInput::Bf16(rows)
-                    | ProjectionInput::Nvfp4 {
-                        bf16_rows: rows, ..
-                    } => {
-                        self.fp8_e4m3_token_rows_quantized_from(rows, row_count, input_column_count)
-                    }
-                    ProjectionInput::Fp8E4m3 {
-                        fp8_e4m3_token_rows,
-                        ..
-                    } => Ok(fp8_e4m3_token_rows),
-                }
+            CudaProjectionWeights::Fp8E4m3(CudaFp8E4m3ProjectionWeights { pieces }) => self
+                .ensure_fp8_e4m3_token_rows(input, row_count, input_column_count)
                 .and_then(|fp8_e4m3_token_rows| {
                     pieces.iter().zip(outputs).try_for_each(
                         |(
@@ -930,8 +954,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                             }))
                         },
                     )
-                })
-            }
+                }),
             CudaProjectionWeights::Nvfp4(CudaNvfp4ProjectionWeights {
                 pieces,
                 input_global_scale,
@@ -1089,9 +1112,76 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }
     }
 
+    fn project_bf16_split_output(
+        &self,
+        input: ProjectionInput<'_>,
+        weight: &CudaDeviceRegion,
+        hidden_width: NonZeroU32,
+        output_segments: ProjectionOutputSegments,
+    ) -> Result<(), CudaBackendError> {
+        self.push_launch(&KernelLaunch::SplitOutputLinearRows(
+            SplitOutputLinearRows {
+                input_rows: *input.bf16_rows(),
+                weight: *weight,
+                row_count: ROUND_TOKENS,
+                input_column_count: hidden_width,
+                output_segments,
+            },
+        ))
+    }
+
+    fn project_delta_net_beta_and_decay(
+        &self,
+        input: ProjectionInput<'_>,
+        beta_and_decay: &CudaDeltaNetBetaAndDecayProjections,
+        GatedDeltaNetLayout {
+            beta_projection,
+            decay_projection,
+            ..
+        }: &GatedDeltaNetLayout,
+        DeltaRuleTokenGateInputs {
+            decay_inputs,
+            beta_inputs,
+        }: DeltaRuleTokenGateInputs,
+        hidden_width: NonZeroU32,
+    ) -> Result<(), CudaBackendError> {
+        match beta_and_decay {
+            CudaDeltaNetBetaAndDecayProjections::BetaThenDecayRows {
+                weight,
+                output_column_count,
+            } => self.push_launch(&KernelLaunch::LinearRows(LinearRows {
+                input_rows: *input.bf16_rows(),
+                weight: *weight,
+                row_count: ROUND_TOKENS,
+                input_column_count: hidden_width,
+                output_column_count: *output_column_count,
+                output_rows: beta_inputs.rows,
+            })),
+            CudaDeltaNetBetaAndDecayProjections::Separate { beta, decay } => {
+                let project = |weights: &CudaProjectionWeights<1>,
+                               ProjectionLayout { shape, .. }: &ProjectionLayout,
+                               output_rows: &CudaDeviceRegion| {
+                    self.project(
+                        input,
+                        weights,
+                        ROUND_TOKENS,
+                        hidden_width,
+                        [ProjectionOutput {
+                            output_width: shape.output_width,
+                            output_rows,
+                        }],
+                    )
+                };
+
+                project(beta, beta_projection, &beta_inputs.rows)
+                    .and_then(|()| project(decay, decay_projection, &decay_inputs.rows))
+            }
+        }
+    }
+
     fn project_delta_net_inputs(
         &self,
-        GatedDeltaNetLayout {
+        layout @ GatedDeltaNetLayout {
             query_key_value_projection,
             output_gate_projection,
             beta_projection,
@@ -1105,7 +1195,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         CudaDeltaNetWeightRegions {
             input_projections, ..
         }: &CudaDeltaNetWeightRegions,
-        DeltaRuleTokenGateInputs {
+        token_gate_inputs @ DeltaRuleTokenGateInputs {
             decay_inputs,
             beta_inputs,
         }: DeltaRuleTokenGateInputs,
@@ -1125,14 +1215,67 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         ]
         .map(|ProjectionLayout { shape, .. }| shape.output_width);
 
+        let project = |weights: &CudaProjectionWeights<1>,
+                       output_width: NonZeroU32,
+                       output_rows: &CudaDeviceRegion| {
+            self.project(
+                input,
+                weights,
+                ROUND_TOKENS,
+                hidden_width,
+                [ProjectionOutput {
+                    output_width,
+                    output_rows,
+                }],
+            )
+        };
+        let project_beta_and_decay = |beta_and_decay: &CudaDeltaNetBetaAndDecayProjections| {
+            self.project_delta_net_beta_and_decay(
+                input,
+                beta_and_decay,
+                layout,
+                token_gate_inputs,
+                hidden_width,
+            )
+        };
+
         match input_projections {
-            CudaDeltaNetInputProjections::Fused { weight } => self.push_launch(
-                &KernelLaunch::SplitOutputLinearRows(SplitOutputLinearRows {
-                    input_rows: *input.bf16_rows(),
-                    weight: *weight,
-                    row_count: ROUND_TOKENS,
-                    input_column_count: hidden_width,
-                    output_segments: [
+            CudaDeltaNetInputProjections::Bf16Fused { weight } => self.project_bf16_split_output(
+                input,
+                weight,
+                hidden_width,
+                ProjectionOutputSegments::Four([
+                    ProjectionOutputSegment {
+                        output_column_count: query_key_value_width,
+                        output_rows: delta_net.queries_keys_values,
+                    },
+                    ProjectionOutputSegment {
+                        output_column_count: output_gate_width,
+                        output_rows: delta_net.output_gates,
+                    },
+                    ProjectionOutputSegment {
+                        output_column_count: beta_width,
+                        output_rows: beta_inputs.rows,
+                    },
+                    ProjectionOutputSegment {
+                        output_column_count: decay_width,
+                        output_rows: decay_inputs.rows,
+                    },
+                ]),
+            ),
+            CudaDeltaNetInputProjections::Fp8E4m3QueryKeyValueAndOutputGateFused(
+                fp8_e4m3_input_projections,
+            ) => {
+                let CudaDeltaNetFp8E4m3InputProjections {
+                    query_key_value_and_output_gate,
+                    beta_and_decay,
+                } = fp8_e4m3_input_projections.as_ref();
+
+                self.project_fp8_e4m3_split_output(
+                    input,
+                    query_key_value_and_output_gate,
+                    hidden_width,
+                    ProjectionOutputSegments::Two([
                         ProjectionOutputSegment {
                             output_column_count: query_key_value_width,
                             output_rows: delta_net.queries_keys_values,
@@ -1141,17 +1284,10 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                             output_column_count: output_gate_width,
                             output_rows: delta_net.output_gates,
                         },
-                        ProjectionOutputSegment {
-                            output_column_count: beta_width,
-                            output_rows: beta_inputs.rows,
-                        },
-                        ProjectionOutputSegment {
-                            output_column_count: decay_width,
-                            output_rows: decay_inputs.rows,
-                        },
-                    ],
-                }),
-            ),
+                    ]),
+                )
+                .and_then(|()| project_beta_and_decay(beta_and_decay))
+            }
             CudaDeltaNetInputProjections::Separate(separate_input_projections) => {
                 let CudaDeltaNetSeparateInputProjections {
                     query_key_value,
@@ -1159,20 +1295,6 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     beta_and_decay,
                     ..
                 } = separate_input_projections.as_ref();
-                let project = |weights: &CudaProjectionWeights<1>,
-                               output_width: NonZeroU32,
-                               output_rows: &CudaDeviceRegion| {
-                    self.project(
-                        input,
-                        weights,
-                        ROUND_TOKENS,
-                        hidden_width,
-                        [ProjectionOutput {
-                            output_width,
-                            output_rows,
-                        }],
-                    )
-                };
 
                 project(
                     query_key_value,
@@ -1180,23 +1302,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     &delta_net.queries_keys_values,
                 )
                 .and_then(|()| project(output_gate, output_gate_width, &delta_net.output_gates))
-                .and_then(|()| match beta_and_decay {
-                    CudaDeltaNetBetaAndDecayProjections::BetaThenDecayRows {
-                        weight,
-                        output_column_count,
-                    } => self.push_launch(&KernelLaunch::LinearRows(LinearRows {
-                        input_rows: *input.bf16_rows(),
-                        weight: *weight,
-                        row_count: ROUND_TOKENS,
-                        input_column_count: hidden_width,
-                        output_column_count: *output_column_count,
-                        output_rows: delta_net.token_gate_inputs,
-                    })),
-                    CudaDeltaNetBetaAndDecayProjections::Separate { beta, decay } => {
-                        project(beta, beta_width, &beta_inputs.rows)
-                            .and_then(|()| project(decay, decay_width, &decay_inputs.rows))
-                    }
-                })
+                .and_then(|()| project_beta_and_decay(beta_and_decay))
             }
         }
     }
@@ -1249,6 +1355,33 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 &workspace.mixed,
             )
         })
+    }
+
+    fn project_fp8_e4m3_split_output(
+        &self,
+        input: ProjectionInput<'_>,
+        CudaFp8E4m3WeightRows {
+            code_rows,
+            output_channel_scales,
+        }: &CudaFp8E4m3WeightRows,
+        hidden_width: NonZeroU32,
+        output_segments: ProjectionOutputSegments,
+    ) -> Result<(), CudaBackendError> {
+        self.ensure_fp8_e4m3_token_rows(input, ROUND_TOKENS, hidden_width)
+            .and_then(|fp8_e4m3_token_rows| {
+                self.push_launch(&KernelLaunch::Fp8E4m3SplitOutputLinearRows(
+                    Fp8E4m3SplitOutputLinearRows {
+                        input_rows: fp8_e4m3_token_rows,
+                        weight: Fp8E4m3Weight {
+                            code_rows: *code_rows,
+                            output_channel_scales: *output_channel_scales,
+                        },
+                        row_count: ROUND_TOKENS,
+                        input_column_count: hidden_width,
+                        output_segments,
+                    },
+                ))
+            })
     }
 
     fn project_fused_gate_and_up(
@@ -1314,13 +1447,12 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         let attention = &self.memory.workspace.attention;
 
         match input_projections {
-            CudaGatedAttentionInputProjections::Fused { weight } => self.push_launch(
-                &KernelLaunch::SplitOutputLinearRows(SplitOutputLinearRows {
-                    input_rows: *input.bf16_rows(),
-                    weight: *weight,
-                    row_count: ROUND_TOKENS,
-                    input_column_count: hidden_width,
-                    output_segments: [
+            CudaGatedAttentionInputProjections::Fp8E4m3Fused { weight } => self
+                .project_fp8_e4m3_split_output(
+                    input,
+                    weight,
+                    hidden_width,
+                    ProjectionOutputSegments::Four([
                         ProjectionOutputSegment {
                             output_column_count: query_width,
                             output_rows: attention.queries,
@@ -1337,9 +1469,32 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                             output_column_count: key_value_width,
                             output_rows: attention.values,
                         },
-                    ],
-                }),
-            ),
+                    ]),
+                ),
+            CudaGatedAttentionInputProjections::Bf16Fused { weight } => self
+                .project_bf16_split_output(
+                    input,
+                    weight,
+                    hidden_width,
+                    ProjectionOutputSegments::Four([
+                        ProjectionOutputSegment {
+                            output_column_count: query_width,
+                            output_rows: attention.queries,
+                        },
+                        ProjectionOutputSegment {
+                            output_column_count: query_width,
+                            output_rows: attention.gates,
+                        },
+                        ProjectionOutputSegment {
+                            output_column_count: key_value_width,
+                            output_rows: attention.keys,
+                        },
+                        ProjectionOutputSegment {
+                            output_column_count: key_value_width,
+                            output_rows: attention.values,
+                        },
+                    ]),
+                ),
             CudaGatedAttentionInputProjections::Separate(separate_input_projections) => self
                 .project(
                     input,

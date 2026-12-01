@@ -69,6 +69,8 @@ pub mod forward_pass_counts;
 #[cfg(feature = "cuda")]
 pub mod fp8_e4m3_linear_rows;
 #[cfg(feature = "cuda")]
+pub mod fp8_e4m3_split_output_linear_rows;
+#[cfg(feature = "cuda")]
 pub mod fp8_e4m3_token_rows;
 #[cfg(feature = "cuda")]
 pub mod fp8_e4m3_weight;
@@ -148,6 +150,8 @@ mod projection_kernel;
 mod projection_kernels;
 #[cfg(feature = "cuda")]
 pub mod projection_output_segment;
+#[cfg(feature = "cuda")]
+pub mod projection_output_segments;
 #[cfg(feature = "cuda")]
 pub(crate) mod projection_output_segments_parameter;
 #[cfg(feature = "cuda")]
