@@ -3,14 +3,17 @@
 
 #include <cstdint>
 #include <cstring>
+#include <type_traits>
 
 #include <cuda_bf16.h>
 #include <cuda_device_runtime_api.h>
 #include <cuda_fp8.h>
 #include <cuda_pipeline.h>
 
+#include <cute/arch/copy_sm75.hpp>
 #include <cute/arch/mma_sm120.hpp>
 #include <cute/arch/mma_sm80.hpp>
+#include <cute/numeric/int.hpp>
 
 #include "kernel_arguments.cuh"
 #include "linear_dot_row_tiles.cuh"
@@ -26,8 +29,14 @@ constexpr std::uint32_t mma_quads_per_warp = threads_per_warp / mma_lanes_per_qu
 constexpr std::uint32_t mma_activation_rows_per_fragment = MIST_MMA_ACTIVATION_ROWS_PER_FRAGMENT;
 constexpr std::uint32_t mma_fragment_accumulators_per_lane = 4;
 
+constexpr std::uint32_t staged_row_vectors_per_k_group = mma_k_group_row_bytes / sizeof(cute::uint128_t);
+constexpr std::uint32_t ldmatrix_matrix_rows = 8;
+
 static_assert(mma_output_columns_per_warp == 2 * mma_quads_per_warp);
 static_assert(mma_activation_rows_per_fragment == mma_quads_per_warp);
+static_assert(staged_row_vectors_per_k_group == 2);
+static_assert(ldmatrix_matrix_rows == mma_activation_rows_per_fragment);
+static_assert(mma_output_columns_per_warp == 2 * ldmatrix_matrix_rows);
 
 struct MmaChainSegmentation {
     std::uint32_t k_group_count;
@@ -81,11 +90,11 @@ struct MmaRowGridTileShape {
 
     static constexpr MmaTileKind kind = MmaTileKind::RowGrid;
     static constexpr std::uint32_t k_group_input_columns = mma_k_group_row_bytes / sizeof(Element);
-    static constexpr std::uint32_t k_group_input_columns_per_lane = k_group_input_columns / mma_lanes_per_quad;
     static constexpr std::uint32_t chunk_input_columns = ChunkInputColumnBytes / sizeof(Element);
 
     static_assert(ChunkInputColumnBytes % mma_k_group_row_bytes == 0);
 
+    static constexpr std::uint32_t k_groups_per_chunk = ChunkInputColumnBytes / mma_k_group_row_bytes;
     static constexpr std::uint32_t row_fragments = RowFragmentsPerWarp;
     static constexpr std::uint32_t rows_per_warp = RowFragmentsPerWarp * mma_activation_rows_per_fragment;
     static constexpr std::uint32_t rows = rows_per_warp * WarpsAlongRows;
@@ -93,16 +102,17 @@ struct MmaRowGridTileShape {
     static constexpr std::uint32_t column_fragments_per_warp = ColumnFragmentsPerWarp;
     static constexpr std::uint32_t columns_per_warp = ColumnFragmentsPerWarp * mma_output_columns_per_warp;
     static constexpr std::uint32_t columns = WarpsAlongOutputColumns * columns_per_warp;
-    static constexpr bool inputs_reused_across_column_fragments = ColumnFragmentsPerWarp > 1;
     static constexpr std::uint32_t chunk_buffer_count = ChunkBuffers;
     static constexpr std::uint32_t threads = WarpsAlongOutputColumns * WarpsAlongRows * threads_per_warp;
-    static constexpr std::uint32_t staged_row_stride_elements = chunk_input_columns + (sizeof(uint4) / sizeof(Element));
+    static constexpr std::uint32_t staged_row_stride_vectors = (ChunkInputColumnBytes / sizeof(cute::uint128_t)) + 1;
+
+    static_assert(RowFragmentsPerWarp % 2 == 0);
 
     using Accumulators = float[ColumnFragmentsPerWarp * RowFragmentsPerWarp][mma_fragment_accumulators_per_lane];
 
     struct ChunkStaging {
-        Element inputs[rows][staged_row_stride_elements];
-        Element weights[columns][staged_row_stride_elements];
+        cute::uint128_t inputs[rows][staged_row_stride_vectors];
+        cute::uint128_t weights[columns][staged_row_stride_vectors];
     };
 
     struct Staging {
@@ -258,125 +268,220 @@ __device__ inline ProjectionTile mma_projection_tile_of_thread_block(
     };
 }
 
-struct RowGridLaneCoordinates {
-    std::uint32_t warp_first_output_column;
-    std::uint32_t warp_first_input_row;
-    std::uint32_t quad;
-    std::uint32_t k_group_input_column;
+struct RowGridWarpKGroupPosition {
+    std::uint32_t warp_first_output_column_in_tile;
+    std::uint32_t warp_first_input_row_in_tile;
+    std::uint32_t k_group_in_chunk;
 };
 
 template <typename Shape>
-__device__ inline MmaColumnFragmentWeights column_fragment_weights(
-    const typename Shape::ChunkStaging& staging,
-    const RowGridLaneCoordinates lane,
-    const std::uint32_t column_fragment)
+__device__ inline RowGridWarpKGroupPosition row_grid_warp_k_group_position(const std::uint32_t k_group_in_chunk)
 {
-    const std::uint32_t fragment_first_output_column = lane.warp_first_output_column + (column_fragment * mma_output_columns_per_warp);
+    const std::uint32_t warp = threadIdx.x / threads_per_warp;
 
-    return MmaColumnFragmentWeights {
-        mma_lane_operand_words(&staging.weights[fragment_first_output_column + lane.quad][lane.k_group_input_column]),
-        mma_lane_operand_words(
-            &staging.weights[fragment_first_output_column + lane.quad + mma_quads_per_warp][lane.k_group_input_column]),
+    return RowGridWarpKGroupPosition {
+        (warp % Shape::warps_along_output_columns) * Shape::columns_per_warp,
+        (warp / Shape::warps_along_output_columns) * Shape::rows_per_warp,
+        k_group_in_chunk,
     };
 }
 
+struct MmaRowFragmentPairInputs {
+    MmaLaneOperandWords of_first_fragment;
+    MmaLaneOperandWords of_second_fragment;
+};
+
+__device__ inline std::uint32_t ldmatrix_matrix_addressed_by_lane()
+{
+    return (threadIdx.x % threads_per_warp) / ldmatrix_matrix_rows;
+}
+
+__device__ inline std::uint32_t ldmatrix_row_addressed_by_lane()
+{
+    return threadIdx.x % ldmatrix_matrix_rows;
+}
+
 template <typename Shape>
-__device__ inline void accumulate_k_group_reusing_inputs(
+__device__ inline MmaColumnFragmentWeights loaded_column_fragment_weights(
     const typename Shape::ChunkStaging& staging,
-    const RowGridLaneCoordinates lane,
+    const RowGridWarpKGroupPosition position,
+    const std::uint32_t column_fragment_in_warp)
+{
+    const std::uint32_t matrix = ldmatrix_matrix_addressed_by_lane();
+    MmaColumnFragmentWeights weights {};
+
+    cute::SM75_U32x4_LDSM_N::copy(
+        staging.weights[position.warp_first_output_column_in_tile + (column_fragment_in_warp * mma_output_columns_per_warp) +
+                        ((matrix % 2) * ldmatrix_matrix_rows) + ldmatrix_row_addressed_by_lane()]
+                       [(position.k_group_in_chunk * staged_row_vectors_per_k_group) + (matrix / 2)],
+        weights.of_output_column.lower_k_half_word,
+        weights.of_output_column_plus_8.lower_k_half_word,
+        weights.of_output_column.upper_k_half_word,
+        weights.of_output_column_plus_8.upper_k_half_word);
+
+    return weights;
+}
+
+template <typename Shape>
+__device__ inline MmaRowFragmentPairInputs loaded_row_fragment_pair_inputs(
+    const typename Shape::ChunkStaging& staging,
+    const RowGridWarpKGroupPosition position,
+    const std::uint32_t row_fragment_pair_in_warp)
+{
+    const std::uint32_t matrix = ldmatrix_matrix_addressed_by_lane();
+    MmaRowFragmentPairInputs inputs {};
+
+    cute::SM75_U32x4_LDSM_N::copy(
+        staging.inputs[position.warp_first_input_row_in_tile + (row_fragment_pair_in_warp * 2 * mma_activation_rows_per_fragment) +
+                       ((matrix / 2) * ldmatrix_matrix_rows) + ldmatrix_row_addressed_by_lane()]
+                      [(position.k_group_in_chunk * staged_row_vectors_per_k_group) + (matrix % 2)],
+        inputs.of_first_fragment.lower_k_half_word,
+        inputs.of_first_fragment.upper_k_half_word,
+        inputs.of_second_fragment.lower_k_half_word,
+        inputs.of_second_fragment.upper_k_half_word);
+
+    return inputs;
+}
+
+template <bool TileFillsRowCapacity>
+__device__ inline bool row_fragment_has_any_held_row(const std::uint32_t fragment_first_row_in_tile, const RowCount held_row_count)
+{
+    return TileFillsRowCapacity || fragment_first_row_in_tile < held_row_count.value;
+}
+
+template <typename Shape, bool TileFillsRowCapacity>
+__device__ inline void accumulate_row_grid_k_group(
+    const typename Shape::ChunkStaging& staging,
+    const RowGridWarpKGroupPosition position,
     const RowCount held_row_count,
     typename Shape::Accumulators& segment_accumulators)
 {
-    MmaLaneOperandWords inputs_of_row_fragments[Shape::row_fragments] {};
+    MmaRowFragmentPairInputs inputs_of_row_fragment_pairs[Shape::row_fragments / 2] {};
 
 #pragma unroll
-    for (std::uint32_t row_fragment = 0; row_fragment < Shape::row_fragments; ++row_fragment) {
-        const std::uint32_t fragment_first_row = lane.warp_first_input_row + (row_fragment * mma_activation_rows_per_fragment);
-
-        if (fragment_first_row < held_row_count.value) {
-            inputs_of_row_fragments[row_fragment] =
-                mma_lane_operand_words(&staging.inputs[fragment_first_row + lane.quad][lane.k_group_input_column]);
-        }
+    for (std::uint32_t row_fragment_pair = 0; row_fragment_pair < Shape::row_fragments / 2; ++row_fragment_pair) {
+        inputs_of_row_fragment_pairs[row_fragment_pair] = loaded_row_fragment_pair_inputs<Shape>(staging, position, row_fragment_pair);
     }
 
 #pragma unroll
     for (std::uint32_t column_fragment = 0; column_fragment < Shape::column_fragments_per_warp; ++column_fragment) {
-        const MmaColumnFragmentWeights weights = column_fragment_weights<Shape>(staging, lane, column_fragment);
+        const MmaColumnFragmentWeights weights = loaded_column_fragment_weights<Shape>(staging, position, column_fragment);
 
 #pragma unroll
         for (std::uint32_t row_fragment = 0; row_fragment < Shape::row_fragments; ++row_fragment) {
-            if (lane.warp_first_input_row + (row_fragment * mma_activation_rows_per_fragment) < held_row_count.value) {
+            if (row_fragment_has_any_held_row<TileFillsRowCapacity>(
+                    position.warp_first_input_row_in_tile + (row_fragment * mma_activation_rows_per_fragment), held_row_count)) {
+                const MmaRowFragmentPairInputs& pair_inputs = inputs_of_row_fragment_pairs[row_fragment / 2];
+
                 multiply_accumulate_mma_k_group<Shape>(
                     weights.of_output_column,
                     weights.of_output_column_plus_8,
-                    inputs_of_row_fragments[row_fragment],
+                    row_fragment % 2 == 0 ? pair_inputs.of_first_fragment : pair_inputs.of_second_fragment,
                     segment_accumulators[(column_fragment * Shape::row_fragments) + row_fragment]);
             }
         }
     }
 }
 
-template <typename Shape>
-__device__ inline void accumulate_k_group_streaming_inputs(
-    const typename Shape::ChunkStaging& staging,
-    const RowGridLaneCoordinates lane,
-    const RowCount held_row_count,
-    typename Shape::Accumulators& segment_accumulators)
+struct RowGridSegmentBoundary {
+    std::uint32_t first_k_group_of_next_segment;
+};
+
+struct ChunkKGroupRange {
+    std::uint32_t first_k_group;
+    std::uint32_t k_group_count;
+};
+
+template <typename Shape, bool ChunkFillsKGroupCapacityWithinOneSegment, typename AccumulateKGroup>
+__device__ inline void accumulate_segmented_row_grid_k_group_range(
+    const ChunkKGroupRange chunk_k_groups,
+    const MmaChainSegmentation segments,
+    RowGridSegmentBoundary& segment_boundary,
+    typename Shape::Accumulators& segment_accumulators,
+    typename Shape::Accumulators& running_sum_of_segments,
+    const AccumulateKGroup accumulate_k_group)
 {
-    const MmaColumnFragmentWeights weights = column_fragment_weights<Shape>(staging, lane, 0);
-
 #pragma unroll
-    for (std::uint32_t row_fragment = 0; row_fragment < Shape::row_fragments; ++row_fragment) {
-        const std::uint32_t fragment_first_row = lane.warp_first_input_row + (row_fragment * mma_activation_rows_per_fragment);
+    for (std::uint32_t k_group_in_chunk = 0; k_group_in_chunk < Shape::k_groups_per_chunk; ++k_group_in_chunk) {
+        if (ChunkFillsKGroupCapacityWithinOneSegment || k_group_in_chunk < chunk_k_groups.k_group_count) {
+            if (!ChunkFillsKGroupCapacityWithinOneSegment && chunk_k_groups.first_k_group + k_group_in_chunk == segment_boundary.first_k_group_of_next_segment) {
+                move_segment_into_running_sum(segment_accumulators, running_sum_of_segments);
+                segment_boundary.first_k_group_of_next_segment += segments.k_groups_per_segment;
+            }
 
-        if (fragment_first_row < held_row_count.value) {
-            multiply_accumulate_mma_k_group<Shape>(
-                weights.of_output_column,
-                weights.of_output_column_plus_8,
-                mma_lane_operand_words(&staging.inputs[fragment_first_row + lane.quad][lane.k_group_input_column]),
-                segment_accumulators[row_fragment]);
+            accumulate_k_group(k_group_in_chunk);
         }
     }
 }
 
-template <typename Shape>
+template <typename Shape, typename AccumulateKGroup>
 __device__ inline void accumulate_row_grid_chunk(
-    const typename Shape::ChunkStaging& staging,
-    const std::uint32_t chunk_first_column,
-    const InputColumnCount input_column_count,
-    const RowCount held_row_count,
+    const std::uint32_t chunk_first_k_group,
     const MmaChainSegmentation segments,
+    RowGridSegmentBoundary& segment_boundary,
     typename Shape::Accumulators& segment_accumulators,
-    typename Shape::Accumulators& running_sum_of_segments)
+    typename Shape::Accumulators& running_sum_of_segments,
+    const AccumulateKGroup accumulate_k_group)
 {
-    const std::uint32_t lane = threadIdx.x % threads_per_warp;
-    const std::uint32_t lane_first_input_column = (lane % mma_lanes_per_quad) * Shape::k_group_input_columns_per_lane;
-    const std::uint32_t warp = threadIdx.x / threads_per_warp;
-
-#pragma unroll
-    for (std::uint32_t group_first_column = 0; group_first_column < Shape::chunk_input_columns;
-         group_first_column += Shape::k_group_input_columns) {
-        if (chunk_first_column + group_first_column < input_column_count.value) {
-            const std::uint32_t group = (chunk_first_column + group_first_column) / Shape::k_group_input_columns;
-
-            if (group != 0 && group % segments.k_groups_per_segment == 0) {
-                move_segment_into_running_sum(segment_accumulators, running_sum_of_segments);
-            }
-
-            const RowGridLaneCoordinates coordinates {
-                (warp % Shape::warps_along_output_columns) * Shape::columns_per_warp,
-                (warp / Shape::warps_along_output_columns) * Shape::rows_per_warp,
-                lane / mma_lanes_per_quad,
-                group_first_column + lane_first_input_column,
-            };
-
-            if constexpr (Shape::inputs_reused_across_column_fragments) {
-                accumulate_k_group_reusing_inputs<Shape>(staging, coordinates, held_row_count, segment_accumulators);
-            } else {
-                accumulate_k_group_streaming_inputs<Shape>(staging, coordinates, held_row_count, segment_accumulators);
-            }
-        }
+    if (chunk_first_k_group == segment_boundary.first_k_group_of_next_segment) {
+        move_segment_into_running_sum(segment_accumulators, running_sum_of_segments);
+        segment_boundary.first_k_group_of_next_segment += segments.k_groups_per_segment;
     }
+
+    const ChunkKGroupRange chunk_k_groups {
+        chunk_first_k_group,
+        lesser(Shape::k_groups_per_chunk, segments.k_group_count - chunk_first_k_group),
+    };
+
+    if (chunk_k_groups.k_group_count == Shape::k_groups_per_chunk &&
+        chunk_first_k_group + Shape::k_groups_per_chunk <= segment_boundary.first_k_group_of_next_segment) {
+        accumulate_segmented_row_grid_k_group_range<Shape, true>(
+            chunk_k_groups, segments, segment_boundary, segment_accumulators, running_sum_of_segments, accumulate_k_group);
+    } else {
+        accumulate_segmented_row_grid_k_group_range<Shape, false>(
+            chunk_k_groups, segments, segment_boundary, segment_accumulators, running_sum_of_segments, accumulate_k_group);
+    }
+}
+
+template <typename Shape, typename StageChunk, typename AccumulateKGroup>
+__device__ inline void stage_and_accumulate_row_grid_chunks(
+    const ProjectionTile tile,
+    const InputColumnCount input_column_count,
+    const MmaChainSegmentation segments,
+    const StageChunk stage_chunk,
+    typename Shape::Accumulators& sum_of_segments,
+    const AccumulateKGroup accumulate_k_group)
+{
+    typename Shape::Accumulators segment_accumulators;
+    RowGridSegmentBoundary segment_boundary {segments.k_groups_per_segment};
+
+    set_to_zero(segment_accumulators);
+    set_to_zero(sum_of_segments);
+
+    const auto accumulate_chunks = [&](const auto tile_fills_row_capacity) {
+        run_staged_chunk_pipeline<Shape::chunk_input_columns, Shape::chunk_buffer_count>(
+            input_column_count.value,
+            stage_chunk,
+            [&](const std::uint32_t chunk_first_column, const std::uint32_t buffer_index) {
+                accumulate_row_grid_chunk<Shape>(
+                    chunk_first_column / Shape::k_group_input_columns,
+                    segments,
+                    segment_boundary,
+                    segment_accumulators,
+                    sum_of_segments,
+                    [&](const std::uint32_t k_group_in_chunk) {
+                        accumulate_k_group(buffer_index, row_grid_warp_k_group_position<Shape>(k_group_in_chunk), tile_fills_row_capacity, segment_accumulators);
+                    });
+            });
+    };
+
+    if (tile.row_count == Shape::rows) {
+        accumulate_chunks(std::true_type {});
+    } else {
+        accumulate_chunks(std::false_type {});
+    }
+
+    move_segment_into_running_sum(segment_accumulators, sum_of_segments);
 }
 
 template <typename Shape>
@@ -388,12 +493,6 @@ __device__ inline void accumulate_row_grid_tile(
     typename Shape::Staging& staging,
     typename Shape::Accumulators& running_sum_of_segments)
 {
-    const MmaChainSegmentation segments = mma_chain_segmentation_of<Shape::k_group_input_columns>(input_column_count);
-    typename Shape::Accumulators segment_accumulators;
-
-    set_to_zero(segment_accumulators);
-    set_to_zero(running_sum_of_segments);
-
     const auto stage_weights = [&](const std::uint32_t chunk_first_column, const std::uint32_t buffer_index) {
         stage_rows_of_chunk<Shape::threads, Shape::chunk_input_columns>(
             weight_rows.elements + (static_cast<std::uint64_t>(tile.first_column) * input_column_count.value),
@@ -420,29 +519,26 @@ __device__ inline void accumulate_row_grid_tile(
 
     cudaGridDependencySynchronize();
 
-    const auto stage_chunk = [&](const std::uint32_t chunk_first_column, const std::uint32_t buffer_index) {
-        if (chunk_first_column >= prefetched_chunk_columns) {
-            stage_weights(chunk_first_column, buffer_index);
-        }
-
-        stage_inputs(chunk_first_column, buffer_index);
-        __pipeline_commit();
-    };
-
-    run_staged_chunk_pipeline<Shape::chunk_input_columns, Shape::chunk_buffer_count>(
-        input_column_count.value,
-        stage_chunk,
+    stage_and_accumulate_row_grid_chunks<Shape>(
+        tile,
+        input_column_count,
+        mma_chain_segmentation_of<Shape::k_group_input_columns>(input_column_count),
         [&](const std::uint32_t chunk_first_column, const std::uint32_t buffer_index) {
-            accumulate_row_grid_chunk<Shape>(
-                staging.chunk_buffers[buffer_index],
-                chunk_first_column,
-                input_column_count,
-                RowCount {tile.row_count},
-                segments,
-                segment_accumulators,
-                running_sum_of_segments);
+            if (chunk_first_column >= prefetched_chunk_columns) {
+                stage_weights(chunk_first_column, buffer_index);
+            }
+
+            stage_inputs(chunk_first_column, buffer_index);
+            __pipeline_commit();
+        },
+        running_sum_of_segments,
+        [&](const std::uint32_t buffer_index,
+            const RowGridWarpKGroupPosition position,
+            const auto tile_fills_row_capacity,
+            typename Shape::Accumulators& segment_accumulators) {
+            accumulate_row_grid_k_group<Shape, decltype(tile_fills_row_capacity)::value>(
+                staging.chunk_buffers[buffer_index], position, RowCount {tile.row_count}, segment_accumulators);
         });
-    move_segment_into_running_sum(segment_accumulators, running_sum_of_segments);
 }
 
 template <typename Shape, typename Store>
@@ -456,7 +552,7 @@ __device__ inline void store_row_grid_tile(
     const std::uint32_t quad = lane / mma_lanes_per_quad;
     const std::uint32_t lane_first_row_in_fragment = (lane % mma_lanes_per_quad) * 2;
     const std::uint32_t warp = threadIdx.x / threads_per_warp;
-    const std::uint32_t warp_first_output_column = (warp % Shape::warps_along_output_columns) * Shape::columns_per_warp;
+    const std::uint32_t warp_first_output_column_in_tile = (warp % Shape::warps_along_output_columns) * Shape::columns_per_warp;
     const std::uint32_t warp_first_row = (warp / Shape::warps_along_output_columns) * Shape::rows_per_warp;
 
 #pragma unroll
@@ -467,7 +563,7 @@ __device__ inline void store_row_grid_tile(
 
 #pragma unroll
         for (std::uint32_t accumulator = 0; accumulator < mma_fragment_accumulators_per_lane; ++accumulator) {
-            const std::uint32_t tile_output_column = warp_first_output_column + (column_fragment * mma_output_columns_per_warp) +
+            const std::uint32_t tile_output_column = warp_first_output_column_in_tile + (column_fragment * mma_output_columns_per_warp) +
                                                      quad + ((accumulator / 2) * mma_quads_per_warp);
             const std::uint32_t tile_row = warp_first_row + (row_fragment * mma_activation_rows_per_fragment)
                 + lane_first_row_in_fragment + (accumulator % 2);

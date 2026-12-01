@@ -119,32 +119,35 @@ template <
     std::uint32_t Threads,
     std::uint32_t ChunkInputColumns,
     typename Element,
+    typename StagedWord,
     std::uint32_t RowCapacity,
-    std::uint32_t StagedRowElements>
+    std::uint32_t StagedRowStrideWords>
 __device__ inline void stage_rows_of_chunk(
     const Element* const rows,
     const RowCount row_count,
     const InputColumnCount input_column_count,
     const std::uint32_t chunk_first_column,
-    Element (&staged)[RowCapacity][StagedRowElements])
+    StagedWord (&staged)[RowCapacity][StagedRowStrideWords])
 {
     constexpr std::uint32_t vector_elements = sizeof(uint4) / sizeof(Element);
     constexpr std::uint32_t chunk_input_column_vectors = ChunkInputColumns / vector_elements;
+    constexpr std::uint32_t staged_words_per_vector = sizeof(uint4) / sizeof(StagedWord);
 
     static_assert(ChunkInputColumns % vector_elements == 0);
-    static_assert(StagedRowElements >= ChunkInputColumns);
-    static_assert((StagedRowElements * sizeof(Element)) % sizeof(uint4) == 0);
+    static_assert(sizeof(uint4) % sizeof(StagedWord) == 0);
+    static_assert(StagedRowStrideWords * sizeof(StagedWord) >= ChunkInputColumns * sizeof(Element));
+    static_assert((StagedRowStrideWords * sizeof(StagedWord)) % sizeof(uint4) == 0);
 
     const std::uint32_t staged_vector_count = lesser(RowCapacity, row_count.value) * chunk_input_column_vectors;
 
     for (std::uint32_t vector_index = threadIdx.x; vector_index < staged_vector_count; vector_index += Threads) {
         const std::uint32_t row = vector_index / chunk_input_column_vectors;
-        const std::uint32_t chunk_column = (vector_index % chunk_input_column_vectors) * vector_elements;
-        const std::uint32_t input_column = chunk_first_column + chunk_column;
+        const std::uint32_t vector_in_chunk_row = vector_index % chunk_input_column_vectors;
+        const std::uint32_t input_column = chunk_first_column + (vector_in_chunk_row * vector_elements);
         const bool holds_data = input_column < input_column_count.value;
 
         __pipeline_memcpy_async(
-            &staged[row][chunk_column],
+            &staged[row][vector_in_chunk_row * staged_words_per_vector],
             holds_data ? rows + ((static_cast<std::uint64_t>(row) * input_column_count.value) + input_column) : rows,
             sizeof(uint4),
             holds_data ? 0 : sizeof(uint4));
@@ -183,6 +186,9 @@ __device__ inline void run_staged_chunk_pipeline(
         const std::uint32_t ahead_chunk_first_column =
             chunk_first_column + ((ChunkBuffers - 1) * ChunkInputColumns);
 
+        __pipeline_wait_prior(ChunkBuffers - 2);
+        __syncthreads();
+
         if (ahead_chunk_first_column < input_column_count) {
             stage_chunk(
                 ahead_chunk_first_column,
@@ -191,11 +197,10 @@ __device__ inline void run_staged_chunk_pipeline(
             __pipeline_commit();
         }
 
-        __pipeline_wait_prior(ChunkBuffers - 1);
-        __syncthreads();
         accumulate_chunk(chunk_first_column, chunk_index % ChunkBuffers);
-        __syncthreads();
     }
+
+    __syncthreads();
 }
 
 template <typename Element>

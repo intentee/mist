@@ -1,9 +1,13 @@
+#include <cstdint>
+
 #include <cuda_bf16.h>
 
 #include "kernel_arguments.cuh"
 #include "linear_dot_row_tiles.cuh"
 #include "mma_projection_tile.cuh"
 #include "projection_output_segments.cuh"
+
+extern "C" __device__ const std::uint32_t dynamic_shared_memory_bytes = sizeof(mist::Bf16MmaRowGridTileShape::Staging);
 
 extern "C" __global__ void __launch_bounds__(mist::Bf16MmaRowGridTileShape::threads) split_output_linear_mma_row_grid_tiles(
     const __nv_bfloat16* const input_rows,
@@ -13,7 +17,7 @@ extern "C" __global__ void __launch_bounds__(mist::Bf16MmaRowGridTileShape::thre
     const mist::RowCount row_count,
     const mist::ProjectionOutputSegments output_segments)
 {
-    __shared__ __align__(16) mist::Bf16MmaRowGridTileShape::Staging staging;
+    extern __shared__ __align__(16) mist::Bf16MmaRowGridTileShape::Staging staging[];
 
     mist::project_mma_tile<mist::Bf16MmaRowGridTileShape>(
         input_rows,
@@ -21,7 +25,7 @@ extern "C" __global__ void __launch_bounds__(mist::Bf16MmaRowGridTileShape::thre
         input_column_count,
         output_column_count,
         row_count,
-        staging,
+        staging[0],
         [output_segments, output_column_count](const mist::ProjectionOutputElement element, const float value) {
             mist::store_into_output_segment(output_segments, output_column_count, element, value);
         });

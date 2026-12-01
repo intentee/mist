@@ -216,8 +216,11 @@ impl CudaKernel {
             self,
             Self::AttendHeadsOverBf16KvCells
                 | Self::AttendHeadsOverFp8E4m3KvCells
+                | Self::LinearMmaRowGridTiles
+                | Self::LogitMmaRowGridTiles
                 | Self::Nvfp4LinearMmaRowGridTiles
                 | Self::Fp8E4m3LinearMmaRowGridTiles
+                | Self::SplitOutputLinearMmaRowGridTiles
         ) {
             KernelDynamicSharedMemory::SizedByModuleSymbol
         } else {
