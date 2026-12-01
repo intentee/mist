@@ -9,7 +9,6 @@
 
 namespace {
 
-constexpr std::uint32_t max_staged_rotated_pairs = MIST_ATTENTION_MAX_HEAD_DIMENSION / 2;
 constexpr std::uint32_t max_block_threads = MIST_MAX_THREADS_PER_BLOCK;
 
 struct AttentionHeadRow {
@@ -73,8 +72,8 @@ extern "C" __global__ void normalize_and_rotate_attention_heads(
     const mist::KeyNormScale<const float> key_norm_scale,
     const mist::QueryNormEpsilon query_norm_epsilon,
     const mist::KeyNormEpsilon key_norm_epsilon,
-    const mist::TokenPositions<const std::uint32_t> token_positions,
-    const mist::RotaryInverseFrequencies<const double> inverse_frequencies,
+    const mist::RotaryCosines<const double> rotary_cosines,
+    const mist::RotarySines<const double> rotary_sines,
     const mist::QueryHeadCount query_head_count,
     const mist::KeyValueHeadCount key_value_head_count,
     const mist::HeadColumnCount head_column_count,
@@ -82,8 +81,6 @@ extern "C" __global__ void normalize_and_rotate_attention_heads(
     const mist::NormalizedAndRotatedQueries<__nv_bfloat16> normalized_and_rotated_queries,
     const mist::NormalizedAndRotatedKeys<__nv_bfloat16> normalized_and_rotated_keys)
 {
-    __shared__ double rotary_cosines[max_staged_rotated_pairs];
-    __shared__ double rotary_sines[max_staged_rotated_pairs];
     __shared__ mist::BlockReductionScratch<float> warp_sums;
     __shared__ __nv_bfloat16 normalized_elements[max_block_threads];
 
@@ -107,13 +104,6 @@ extern "C" __global__ void normalize_and_rotate_attention_heads(
     const std::uint32_t column = threadIdx.x;
     const bool holds_column = column < head_column_count.value;
 
-    if (column < rotated_pair_count.value) {
-        sincos(
-            __dmul_rn(static_cast<double>(token_positions.elements[blockIdx.x]), inverse_frequencies.elements[column]),
-            &rotary_sines[column],
-            &rotary_cosines[column]);
-    }
-
     const float value = holds_column ? __bfloat162float(row.input[column]) : 0.0F;
     const float inverse_root_mean_square = mist::inverse_root_mean_square(
         mist::block_sum(__fmaf_rn(value, value, 0.0F), warp_sums), head_column_count.value, row.norm_epsilon);
@@ -125,13 +115,16 @@ extern "C" __global__ void normalize_and_rotate_attention_heads(
     __syncthreads();
 
     if (holds_column && column < rotated_pair_count.value) {
+        const std::uint64_t token_pair = (static_cast<std::uint64_t>(blockIdx.x) * rotated_pair_count.value) + column;
+        const double cosine = rotary_cosines.elements[token_pair];
+        const double sine = rotary_sines.elements[token_pair];
         const auto first = static_cast<double>(__bfloat162float(normalized));
         const auto second = static_cast<double>(__bfloat162float(normalized_elements[column + rotated_pair_count.value]));
 
         row.output[column] =
-            __double2bfloat16(__dsub_rn(__dmul_rn(first, rotary_cosines[column]), __dmul_rn(second, rotary_sines[column])));
+            __double2bfloat16(__dsub_rn(__dmul_rn(first, cosine), __dmul_rn(second, sine)));
         row.output[column + rotated_pair_count.value] =
-            __double2bfloat16(__dadd_rn(__dmul_rn(second, rotary_cosines[column]), __dmul_rn(first, rotary_sines[column])));
+            __double2bfloat16(__dadd_rn(__dmul_rn(second, cosine), __dmul_rn(first, sine)));
     } else if (holds_column && column >= 2 * rotated_pair_count.value) {
         row.output[column] = normalized;
     }

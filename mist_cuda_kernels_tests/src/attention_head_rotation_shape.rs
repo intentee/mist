@@ -35,8 +35,8 @@ impl AttentionHeadRotationShape {
         NormalizeAndRotateAttentionHeads {
             query_heads: head_normalization(query_heads),
             key_heads: head_normalization(key_value_heads),
-            positions: allocation,
-            inverse_frequencies: allocation,
+            rotary_cosines: allocation,
+            rotary_sines: allocation,
             token_count: NonZeroU32::MIN,
             head_column_count: head_columns,
             rotated_pair_count: rotated_pairs,

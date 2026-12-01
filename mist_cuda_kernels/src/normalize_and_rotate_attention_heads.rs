@@ -5,7 +5,6 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::attention_head_normalization::AttentionHeadNormalization;
 use crate::buffer_requirement::BufferRequirement;
-use crate::constants::ATTENTION_TILING;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::MAX_THREADS_PER_BLOCK;
 use crate::count_expression::CountExpression;
@@ -17,8 +16,8 @@ use crate::kernel_buffer_argument::KernelBufferArgument;
 pub struct NormalizeAndRotateAttentionHeads<TCount = NonZeroU32> {
     pub query_heads: AttentionHeadNormalization,
     pub key_heads: AttentionHeadNormalization,
-    pub positions: CudaDeviceRegion,
-    pub inverse_frequencies: CudaDeviceRegion,
+    pub rotary_cosines: CudaDeviceRegion,
+    pub rotary_sines: CudaDeviceRegion,
     pub token_count: TCount,
     pub head_column_count: NonZeroU32,
     pub rotated_pair_count: NonZeroU32,
@@ -30,8 +29,8 @@ impl<TCount: CountExpression> NormalizeAndRotateAttentionHeads<TCount> {
         let Self {
             query_heads,
             key_heads,
-            positions,
-            inverse_frequencies,
+            rotary_cosines,
+            rotary_sines,
             token_count,
             head_column_count,
             rotated_pair_count,
@@ -40,8 +39,8 @@ impl<TCount: CountExpression> NormalizeAndRotateAttentionHeads<TCount> {
         NormalizeAndRotateAttentionHeads {
             query_heads,
             key_heads,
-            positions,
-            inverse_frequencies,
+            rotary_cosines,
+            rotary_sines,
             token_count: token_count.resolve(counts),
             head_column_count,
             rotated_pair_count,
@@ -69,8 +68,8 @@ impl NormalizeAndRotateAttentionHeads {
         let &Self {
             query_heads,
             key_heads,
-            positions,
-            inverse_frequencies,
+            rotary_cosines,
+            rotary_sines,
             token_count,
             head_column_count,
             rotated_pair_count,
@@ -83,6 +82,10 @@ impl NormalizeAndRotateAttentionHeads {
         };
         let scale_byte_count =
             checked_region_byte_count(&[head_column_count.get()], size_of::<f32>());
+        let rotary_table_byte_count = checked_region_byte_count(
+            &[token_count.get(), rotated_pair_count.get()],
+            size_of::<f64>(),
+        );
 
         [
             BufferRequirement {
@@ -116,20 +119,14 @@ impl NormalizeAndRotateAttentionHeads {
                 required_byte_count: scale_byte_count,
             },
             BufferRequirement {
-                argument: KernelBufferArgument::NormalizeAndRotateAttentionHeadsPositions,
-                allocation: positions,
-                required_byte_count: checked_region_byte_count(
-                    &[token_count.get()],
-                    size_of::<u32>(),
-                ),
+                argument: KernelBufferArgument::NormalizeAndRotateAttentionHeadsRotaryCosines,
+                allocation: rotary_cosines,
+                required_byte_count: rotary_table_byte_count,
             },
             BufferRequirement {
-                argument: KernelBufferArgument::NormalizeAndRotateAttentionHeadsInverseFrequencies,
-                allocation: inverse_frequencies,
-                required_byte_count: checked_region_byte_count(
-                    &[rotated_pair_count.get()],
-                    size_of::<f64>(),
-                ),
+                argument: KernelBufferArgument::NormalizeAndRotateAttentionHeadsRotarySines,
+                allocation: rotary_sines,
+                required_byte_count: rotary_table_byte_count,
             },
         ]
         .into_iter()
@@ -149,7 +146,6 @@ impl NormalizeAndRotateAttentionHeads {
             self.rotated_pair_count,
         ]
         .map(NonZeroU32::get);
-        let max_rotated_pair_count = ATTENTION_TILING.max_head_dimension / 2;
 
         (head_column_count <= MAX_THREADS_PER_BLOCK)
             .then_some(())
@@ -159,16 +155,6 @@ impl NormalizeAndRotateAttentionHeads {
                     max_threads_per_block: MAX_THREADS_PER_BLOCK,
                 },
             )
-            .and_then(|()| {
-                (rotated_pair_count <= max_rotated_pair_count)
-                    .then_some(())
-                    .ok_or(
-                        CudaKernelsError::NormalizeAndRotateAttentionHeadsRotatedPairsPastStagedMax {
-                            rotated_pair_count,
-                            max_rotated_pair_count,
-                        },
-                    )
-            })
             .and_then(|()| {
                 rotated_pair_count
                     .checked_mul(2)

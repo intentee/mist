@@ -7,6 +7,8 @@ pub struct CudaAttentionWorkspaceRegions {
     pub gates: CudaDeviceRegion,
     pub keys: CudaDeviceRegion,
     pub normalized_keys: CudaDeviceRegion,
+    pub rotary_cosines: CudaDeviceRegion,
+    pub rotary_sines: CudaDeviceRegion,
     pub values: CudaDeviceRegion,
     pub attended: CudaDeviceRegion,
     pub gated: CudaDeviceRegion,

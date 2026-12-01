@@ -210,6 +210,13 @@ pub enum CudaKernelsError {
         value_head_count: u32,
     },
     #[error(
+        "derive_rotary_cosines_and_sines needs one thread per rotated pair, but {rotated_pair_count} pairs pass the block limit of {max_threads_per_block} threads"
+    )]
+    DeriveRotaryCosinesAndSinesRotatedPairsPastBlockLimit {
+        rotated_pair_count: u32,
+        max_threads_per_block: u32,
+    },
+    #[error(
         "gated_delta_rule_heads runs blocks of {block_column_count} state columns, which do not divide the value dimension {value_dimension}"
     )]
     GatedDeltaRuleHeadsValueDimensionNotWholeColumnBlocks {
@@ -299,13 +306,6 @@ pub enum CudaKernelsError {
     NormalizeAndRotateAttentionHeadsHeadColumnsPastBlockLimit {
         head_column_count: u32,
         max_threads_per_block: u32,
-    },
-    #[error(
-        "normalize_and_rotate_attention_heads stages at most {max_rotated_pair_count} rotary angles, but {rotated_pair_count} pairs rotate"
-    )]
-    NormalizeAndRotateAttentionHeadsRotatedPairsPastStagedMax {
-        rotated_pair_count: u32,
-        max_rotated_pair_count: u32,
     },
     #[error(
         "normalize_and_rotate_attention_heads rotates {rotated_pair_count} column pairs, past the {head_column_count} columns of a head"

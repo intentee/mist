@@ -18,6 +18,7 @@ use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
 use mist_cuda_kernels::delta_rule_token_gate_inputs::DeltaRuleTokenGateInputs;
 use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use mist_cuda_kernels::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
+use mist_cuda_kernels::derive_rotary_cosines_and_sines::DeriveRotaryCosinesAndSines;
 use mist_cuda_kernels::expert_routing::ExpertRouting;
 use mist_cuda_kernels::expert_tiles::ExpertTiles;
 use mist_cuda_kernels::forward_pass_count_expression::ForwardPassCountExpression;
@@ -198,6 +199,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 self.push_launch(&KernelLaunch::GatherF32EmbeddingRows(gather_embedding_rows))
             }
         }
+        .and_then(|()| self.derive_rotary_cosines_and_sines(attention))
         .and_then(|()| {
             self.push_decoder_stack(layers, final_norm, *width, Self::attention_shape(attention))
         })
@@ -467,6 +469,30 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 }
             }
         }
+    }
+
+    fn derive_rotary_cosines_and_sines(
+        &self,
+        CudaAttentionRegions {
+            widths: AttentionWidths {
+                rotated_pair_count, ..
+            },
+            rotary_inverse_frequencies,
+            ..
+        }: &CudaAttentionRegions,
+    ) -> Result<(), CudaBackendError> {
+        let workspace = &self.memory.workspace;
+
+        self.push_launch(&KernelLaunch::DeriveRotaryCosinesAndSines(
+            DeriveRotaryCosinesAndSines {
+                positions: workspace.metadata.token_positions,
+                inverse_frequencies: *rotary_inverse_frequencies,
+                token_count: ROUND_TOKENS,
+                rotated_pair_count: *rotated_pair_count,
+                rotary_cosines: workspace.attention.rotary_cosines,
+                rotary_sines: workspace.attention.rotary_sines,
+            },
+        ))
     }
 
     fn ensure_nvfp4_quantized_rows(
@@ -746,7 +772,6 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         },
                     ..
                 },
-            rotary_inverse_frequencies,
             ..
         } = &self.memory.attention;
 
@@ -766,8 +791,8 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     head_count: *key_value_head_count,
                     output_rows: attention.normalized_keys,
                 },
-                positions: self.memory.workspace.metadata.token_positions,
-                inverse_frequencies: *rotary_inverse_frequencies,
+                rotary_cosines: attention.rotary_cosines,
+                rotary_sines: attention.rotary_sines,
                 token_count,
                 head_column_count: *head_dimension,
                 rotated_pair_count,

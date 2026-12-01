@@ -31,6 +31,7 @@ use crate::delta_rule_states::DeltaRuleStates;
 use crate::delta_rule_token_gate_inputs::DeltaRuleTokenGateInputs;
 use crate::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use crate::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
+use crate::derive_rotary_cosines_and_sines::DeriveRotaryCosinesAndSines;
 use crate::expert_routing::ExpertRouting;
 use crate::expert_tiles::ExpertTiles;
 use crate::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
@@ -215,6 +216,18 @@ impl CudaKernels {
     #[must_use]
     pub const fn cuda_toolkit_version() -> CudaVersion {
         include!(concat!(env!("OUT_DIR"), "/kernels_cuda_toolkit_version.rs"))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of rotated pairs past the block limit, of a buffer too small for its positions, frequencies, cosines or sines, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn derive_rotary_cosines_and_sines(
+        &self,
+        derive_rotary_cosines_and_sines: DeriveRotaryCosinesAndSines,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(&KernelLaunch::DeriveRotaryCosinesAndSines(
+            derive_rotary_cosines_and_sines,
+        ))
     }
 
     #[must_use]
@@ -872,6 +885,36 @@ impl CudaKernels {
         )
     }
 
+    pub(crate) fn launch_derive_rotary_cosines_and_sines(
+        &self,
+        DeriveRotaryCosinesAndSines {
+            positions,
+            inverse_frequencies,
+            rotated_pair_count,
+            rotary_cosines,
+            rotary_sines,
+            ..
+        }: DeriveRotaryCosinesAndSines,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let mut positions_pointer = positions.device_pointer;
+        let mut inverse_frequencies_pointer = inverse_frequencies.device_pointer;
+        let mut rotated_pair_count = rotated_pair_count.get();
+        let mut rotary_cosines_pointer = rotary_cosines.device_pointer;
+        let mut rotary_sines_pointer = rotary_sines.device_pointer;
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut positions_pointer).cast(),
+                (&raw mut inverse_frequencies_pointer).cast(),
+                (&raw mut rotated_pair_count).cast(),
+                (&raw mut rotary_cosines_pointer).cast(),
+                (&raw mut rotary_sines_pointer).cast(),
+            ],
+        )
+    }
+
     pub(crate) fn launch_f32_affine_rows(
         &self,
         AffineRows {
@@ -1268,6 +1311,9 @@ impl CudaKernels {
             KernelLaunch::ConvolveChannelsAndDeriveTokenGates(arguments) => {
                 self.launch_convolve_channels_and_derive_token_gates(arguments, planned)
             }
+            KernelLaunch::DeriveRotaryCosinesAndSines(arguments) => {
+                self.launch_derive_rotary_cosines_and_sines(arguments, planned)
+            }
             KernelLaunch::F32AffineRows(arguments) => {
                 self.launch_f32_affine_rows(arguments, planned)
             }
@@ -1400,8 +1446,8 @@ impl CudaKernels {
         NormalizeAndRotateAttentionHeads {
             query_heads,
             key_heads,
-            positions,
-            inverse_frequencies,
+            rotary_cosines,
+            rotary_sines,
             head_column_count,
             rotated_pair_count,
             ..
@@ -1414,8 +1460,8 @@ impl CudaKernels {
         let mut key_scale_pointer = key_heads.scale.device_pointer;
         let mut query_epsilon = query_heads.epsilon;
         let mut key_epsilon = key_heads.epsilon;
-        let mut positions_pointer = positions.device_pointer;
-        let mut inverse_frequencies_pointer = inverse_frequencies.device_pointer;
+        let mut rotary_cosines_pointer = rotary_cosines.device_pointer;
+        let mut rotary_sines_pointer = rotary_sines.device_pointer;
         let mut query_head_count = query_heads.head_count.get();
         let mut key_value_head_count = key_heads.head_count.get();
         let mut head_column_count = head_column_count.get();
@@ -1432,8 +1478,8 @@ impl CudaKernels {
                 (&raw mut key_scale_pointer).cast(),
                 (&raw mut query_epsilon).cast(),
                 (&raw mut key_epsilon).cast(),
-                (&raw mut positions_pointer).cast(),
-                (&raw mut inverse_frequencies_pointer).cast(),
+                (&raw mut rotary_cosines_pointer).cast(),
+                (&raw mut rotary_sines_pointer).cast(),
                 (&raw mut query_head_count).cast(),
                 (&raw mut key_value_head_count).cast(),
                 (&raw mut head_column_count).cast(),

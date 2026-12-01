@@ -55,6 +55,8 @@ pub mod delta_rule_token_inputs;
 #[cfg(feature = "cuda")]
 pub mod derive_delta_rule_token_gates;
 #[cfg(feature = "cuda")]
+pub mod derive_rotary_cosines_and_sines;
+#[cfg(feature = "cuda")]
 pub mod expert_routing;
 #[cfg(feature = "cuda")]
 pub mod expert_tiles;

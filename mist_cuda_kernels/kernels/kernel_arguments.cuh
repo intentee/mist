@@ -410,7 +410,17 @@ struct RotatedPairCount {
 };
 
 template <typename Element>
+struct RotaryCosines {
+    Element* elements;
+};
+
+template <typename Element>
 struct RotaryInverseFrequencies {
+    Element* elements;
+};
+
+template <typename Element>
+struct RotarySines {
     Element* elements;
 };
 

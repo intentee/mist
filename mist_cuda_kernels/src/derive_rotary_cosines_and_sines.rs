@@ -1,0 +1,102 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+
+use crate::buffer_requirement::BufferRequirement;
+use crate::constants::MAX_THREADS_PER_BLOCK;
+use crate::count_expression::CountExpression;
+use crate::cuda_kernels_error::CudaKernelsError;
+use crate::kernel_buffer_argument::KernelBufferArgument;
+
+#[derive(Clone, Copy, Debug)]
+pub struct DeriveRotaryCosinesAndSines<TCount = NonZeroU32> {
+    pub positions: CudaDeviceRegion,
+    pub inverse_frequencies: CudaDeviceRegion,
+    pub token_count: TCount,
+    pub rotated_pair_count: NonZeroU32,
+    pub rotary_cosines: CudaDeviceRegion,
+    pub rotary_sines: CudaDeviceRegion,
+}
+
+impl<TCount: CountExpression> DeriveRotaryCosinesAndSines<TCount> {
+    #[must_use]
+    pub fn resolve(self, counts: TCount::Counts) -> DeriveRotaryCosinesAndSines {
+        let Self {
+            positions,
+            inverse_frequencies,
+            token_count,
+            rotated_pair_count,
+            rotary_cosines,
+            rotary_sines,
+        } = self;
+
+        DeriveRotaryCosinesAndSines {
+            positions,
+            inverse_frequencies,
+            token_count: token_count.resolve(counts),
+            rotated_pair_count,
+            rotary_cosines,
+            rotary_sines,
+        }
+    }
+}
+
+impl DeriveRotaryCosinesAndSines {
+    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+        let &Self {
+            positions,
+            inverse_frequencies,
+            token_count,
+            rotated_pair_count,
+            rotary_cosines,
+            rotary_sines,
+        } = self;
+        let [token_count, rotated_pair_count] =
+            [token_count, rotated_pair_count].map(NonZeroU32::get);
+        let table_byte_count =
+            checked_region_byte_count(&[token_count, rotated_pair_count], size_of::<f64>());
+
+        (rotated_pair_count <= MAX_THREADS_PER_BLOCK)
+            .then_some(())
+            .ok_or(
+                CudaKernelsError::DeriveRotaryCosinesAndSinesRotatedPairsPastBlockLimit {
+                    rotated_pair_count,
+                    max_threads_per_block: MAX_THREADS_PER_BLOCK,
+                },
+            )
+            .and_then(|()| {
+                [
+                    BufferRequirement {
+                        argument: KernelBufferArgument::DeriveRotaryCosinesAndSinesPositions,
+                        allocation: positions,
+                        required_byte_count: checked_region_byte_count(
+                            &[token_count],
+                            size_of::<u32>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument:
+                            KernelBufferArgument::DeriveRotaryCosinesAndSinesInverseFrequencies,
+                        allocation: inverse_frequencies,
+                        required_byte_count: checked_region_byte_count(
+                            &[rotated_pair_count],
+                            size_of::<f64>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::DeriveRotaryCosinesAndSinesRotaryCosines,
+                        allocation: rotary_cosines,
+                        required_byte_count: table_byte_count,
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::DeriveRotaryCosinesAndSinesRotarySines,
+                        allocation: rotary_sines,
+                        required_byte_count: table_byte_count,
+                    },
+                ]
+                .into_iter()
+                .try_for_each(BufferRequirement::ensure_satisfied)
+            })
+    }
+}

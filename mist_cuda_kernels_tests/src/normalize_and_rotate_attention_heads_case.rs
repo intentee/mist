@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::attention_head_normalization::AttentionHeadNormalization;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels::derive_rotary_cosines_and_sines::DeriveRotaryCosinesAndSines;
 use mist_cuda_kernels::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHeads;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
@@ -14,6 +15,11 @@ use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
 use crate::normalized_and_rotated_attention_heads::NormalizedAndRotatedAttentionHeads;
 use crate::rms_norm_rows_case::RmsNormRowsCase;
 use crate::rotated_heads_reference::RotatedHeadsReference;
+
+struct RotaryCosinesAndSines {
+    cosines: CudaDeviceAllocation,
+    sines: CudaDeviceAllocation,
+}
 
 struct UploadedAttentionHeadRows {
     heads: CudaDeviceAllocation,
@@ -41,60 +47,31 @@ impl NormalizeAndRotateAttentionHeadsCase {
         kernels: &CudaKernels,
     ) -> Result<NormalizedAndRotatedAttentionHeads, CudaKernelsTestsError> {
         self.token_count().and_then(|token_count| {
-            self.rotated_dimension_count()
-                .and_then(|rotated_dimension_count| {
+            self.derived_rotary_cosines_and_sines(token_count, case_device_memory, kernels)
+                .and_then(|RotaryCosinesAndSines { cosines, sines }| {
                     Self::uploaded_head_rows(&self.query_heads, case_device_memory).and_then(
                         |queries| {
                             Self::uploaded_head_rows(&self.key_heads, case_device_memory).and_then(
                                 |keys| {
-                                    case_device_memory
-                                        .uploaded(
-                                            &self
-                                                .positions
-                                                .iter()
-                                                .flat_map(|position| position.to_le_bytes())
-                                                .collect::<Vec<u8>>(),
+                                    kernels
+                                        .normalize_and_rotate_attention_heads(
+                                            NormalizeAndRotateAttentionHeads {
+                                                query_heads: Self::head_normalization(
+                                                    &self.query_heads,
+                                                    &queries,
+                                                ),
+                                                key_heads: Self::head_normalization(
+                                                    &self.key_heads,
+                                                    &keys,
+                                                ),
+                                                rotary_cosines: *cosines,
+                                                rotary_sines: *sines,
+                                                token_count,
+                                                head_column_count: self.head_column_count,
+                                                rotated_pair_count: self.rotated_pair_count,
+                                            },
                                         )
-                                        .and_then(|positions| {
-                                            case_device_memory
-                                                .uploaded(
-                                                    &RotaryInverseFrequencies::new(
-                                                        self.rotary_base,
-                                                        rotated_dimension_count,
-                                                    )
-                                                    .values
-                                                    .iter()
-                                                    .flat_map(|frequency| frequency.to_le_bytes())
-                                                    .collect::<Vec<u8>>(),
-                                                )
-                                                .and_then(|inverse_frequencies| {
-                                                    kernels
-                                                        .normalize_and_rotate_attention_heads(
-                                                            NormalizeAndRotateAttentionHeads {
-                                                                query_heads:
-                                                                    Self::head_normalization(
-                                                                        &self.query_heads,
-                                                                        &queries,
-                                                                    ),
-                                                                key_heads: Self::head_normalization(
-                                                                    &self.key_heads,
-                                                                    &keys,
-                                                                ),
-                                                                positions: *positions,
-                                                                inverse_frequencies:
-                                                                    *inverse_frequencies,
-                                                                token_count,
-                                                                head_column_count: self
-                                                                    .head_column_count,
-                                                                rotated_pair_count: self
-                                                                    .rotated_pair_count,
-                                                            },
-                                                        )
-                                                        .map_err(
-                                                            CudaKernelsTestsError::KernelNotRun,
-                                                        )
-                                                })
-                                        })
+                                        .map_err(CudaKernelsTestsError::KernelNotRun)
                                         .and_then(|()| {
                                             case_device_memory
                                                 .downloaded(&queries.output, &Bf16Dtype)
@@ -183,6 +160,78 @@ impl NormalizeAndRotateAttentionHeadsCase {
             head_count: *head_count,
             output_rows: **output,
         }
+    }
+
+    fn derived_rotary_cosines_and_sines(
+        &self,
+        token_count: NonZeroU32,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+        kernels: &CudaKernels,
+    ) -> Result<RotaryCosinesAndSines, CudaKernelsTestsError> {
+        self.rotated_dimension_count()
+            .and_then(|rotated_dimension_count| {
+                case_device_memory
+                    .uploaded(
+                        &self
+                            .positions
+                            .iter()
+                            .flat_map(|position| position.to_le_bytes())
+                            .collect::<Vec<u8>>(),
+                    )
+                    .and_then(|positions| {
+                        case_device_memory
+                            .uploaded(
+                                &RotaryInverseFrequencies::new(
+                                    self.rotary_base,
+                                    rotated_dimension_count,
+                                )
+                                .values
+                                .iter()
+                                .flat_map(|frequency| frequency.to_le_bytes())
+                                .collect::<Vec<u8>>(),
+                            )
+                            .and_then(|inverse_frequencies| {
+                                usize::try_from(self.rotated_pair_count.get())
+                                    .map_err(CudaKernelsTestsError::DimensionExceedsUsize)
+                                    .map(|rotated_pair_count| {
+                                        self.positions
+                                            .len()
+                                            .saturating_mul(rotated_pair_count)
+                                            .saturating_mul(size_of::<f64>())
+                                    })
+                                    .and_then(|table_byte_count| {
+                                        case_device_memory.allocated(table_byte_count).and_then(
+                                            |cosines| {
+                                                case_device_memory
+                                                    .allocated(table_byte_count)
+                                                    .and_then(|sines| {
+                                                        kernels
+                                                            .derive_rotary_cosines_and_sines(
+                                                                DeriveRotaryCosinesAndSines {
+                                                                    positions: *positions,
+                                                                    inverse_frequencies:
+                                                                        *inverse_frequencies,
+                                                                    token_count,
+                                                                    rotated_pair_count: self
+                                                                        .rotated_pair_count,
+                                                                    rotary_cosines: *cosines,
+                                                                    rotary_sines: *sines,
+                                                                },
+                                                            )
+                                                            .map_err(
+                                                                CudaKernelsTestsError::KernelNotRun,
+                                                            )
+                                                            .map(|()| RotaryCosinesAndSines {
+                                                                cosines,
+                                                                sines,
+                                                            })
+                                                    })
+                                            },
+                                        )
+                                    })
+                            })
+                    })
+            })
     }
 
     fn rotated_dimension_count(&self) -> Result<u32, CudaKernelsTestsError> {

@@ -16,6 +16,7 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_states::DeltaRuleStates;
+use crate::derive_rotary_cosines_and_sines::DeriveRotaryCosinesAndSines;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
@@ -48,6 +49,7 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
     AttendHeads(AttendHeads<TCount>),
     CombineExpertOutputs(CombineExpertOutputs<TCount>),
     ConvolveChannelsAndDeriveTokenGates(ConvolveChannelsAndDeriveTokenGates<TCount>),
+    DeriveRotaryCosinesAndSines(DeriveRotaryCosinesAndSines<TCount>),
     F32AffineRows(AffineRows<TCount>),
     F32LayerNormRows(LayerNormRows<TCount>),
     F32WeightLogitRows(LinearRows<TCount>),
@@ -94,6 +96,9 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             }
             Self::ConvolveChannelsAndDeriveTokenGates(arguments) => {
                 KernelLaunch::ConvolveChannelsAndDeriveTokenGates(arguments.resolve(counts))
+            }
+            Self::DeriveRotaryCosinesAndSines(arguments) => {
+                KernelLaunch::DeriveRotaryCosinesAndSines(arguments.resolve(counts))
             }
             Self::F32AffineRows(arguments) => {
                 KernelLaunch::F32AffineRows(arguments.resolve(counts))
@@ -189,6 +194,10 @@ impl KernelLaunch {
                 *query_head_count,
                 *key_value_head_count,
             ),
+            Self::DeriveRotaryCosinesAndSines(DeriveRotaryCosinesAndSines {
+                rotated_pair_count,
+                ..
+            }) => FixedLaunchShape::grid(NonZeroU32::MIN, *rotated_pair_count),
             Self::ConvolveChannelsAndDeriveTokenGates(ConvolveChannelsAndDeriveTokenGates {
                 convolution:
                     CausalConvolveChannels {
@@ -274,6 +283,10 @@ impl KernelLaunch {
                 CudaKernel::ConvolveChannelsAndDeriveTokenGates,
                 arguments.saturating_block_count_x(fixed_shape),
             ),
+            Self::DeriveRotaryCosinesAndSines(DeriveRotaryCosinesAndSines {
+                token_count, ..
+            }) => fixed_shape
+                .planned_launch(CudaKernel::DeriveRotaryCosinesAndSines, token_count.get()),
             Self::CombineExpertOutputs(CombineExpertOutputs { token_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::CombineExpertOutputs, token_count.get())
             }
@@ -367,6 +380,7 @@ impl KernelLaunch {
             Self::AttendHeads(arguments) => arguments.validate(),
             Self::CombineExpertOutputs(arguments) => arguments.validate(),
             Self::ConvolveChannelsAndDeriveTokenGates(arguments) => arguments.validate(fixed_shape),
+            Self::DeriveRotaryCosinesAndSines(arguments) => arguments.validate(),
             Self::GroupExpertAssignments(arguments) => arguments.validate(),
             Self::LogitRows(arguments) => {
                 arguments.validate_projection(ROUTER_LOGIT_ROWS_KERNEL, fixed_shape)

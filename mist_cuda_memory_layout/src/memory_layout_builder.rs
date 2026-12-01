@@ -546,7 +546,7 @@ impl MemoryLayoutBuilder {
         AttentionWidths {
             query_width,
             key_value_width,
-            ..
+            rotated_pair_count,
         }: AttentionWidths,
         AttentionHeadsLayout {
             query_head_count, ..
@@ -564,6 +564,8 @@ impl MemoryLayoutBuilder {
             gates: self.bf16_activations(tokens, query_width),
             keys: self.bf16_activations(tokens, key_value_width),
             normalized_keys: self.bf16_activations(tokens, key_value_width),
+            rotary_cosines: self.f64_elements(&[tokens, rotated_pair_count.get()]),
+            rotary_sines: self.f64_elements(&[tokens, rotated_pair_count.get()]),
             values: self.bf16_activations(tokens, key_value_width),
             attended: self.bf16_activations(tokens, query_width),
             gated: self.bf16_activations(tokens, query_width),
@@ -1064,6 +1066,11 @@ impl MemoryLayoutBuilder {
     fn f32_elements(&mut self, dimensions: &[u32]) -> CudaDeviceRegion {
         self.fixed_cursor
             .region_of_elements(dimensions, size_of::<f32>(), FIXED_REGION_ALIGNMENT)
+    }
+
+    fn f64_elements(&mut self, dimensions: &[u32]) -> CudaDeviceRegion {
+        self.fixed_cursor
+            .region_of_elements(dimensions, size_of::<f64>(), FIXED_REGION_ALIGNMENT)
     }
 
     fn fp8_e4m3_projection_pieces<const PIECE_COUNT: usize>(
