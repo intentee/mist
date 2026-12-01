@@ -69,6 +69,8 @@ pub mod forward_pass_counts;
 #[cfg(feature = "cuda")]
 pub mod fp8_e4m3_linear_rows;
 #[cfg(feature = "cuda")]
+mod fp8_e4m3_split_output_buffer_names;
+#[cfg(feature = "cuda")]
 pub mod fp8_e4m3_split_output_linear_rows;
 #[cfg(feature = "cuda")]
 pub mod fp8_e4m3_token_rows;
@@ -140,6 +142,10 @@ pub mod nvfp4_quantized_rows;
 mod nvfp4_row_quantization;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_weight;
+#[cfg(feature = "cuda")]
+pub mod paired_bf16_projection;
+#[cfg(feature = "cuda")]
+pub mod paired_fp8_e4m3_and_bf16_projections;
 #[cfg(feature = "cuda")]
 mod planned_kernel_launch;
 #[cfg(feature = "cuda")]

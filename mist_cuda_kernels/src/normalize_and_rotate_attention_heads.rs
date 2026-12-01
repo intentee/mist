@@ -8,9 +8,11 @@ use crate::buffer_requirement::BufferRequirement;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::MAX_THREADS_PER_BLOCK;
 use crate::count_expression::CountExpression;
+use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::planned_kernel_launch::PlannedKernelLaunch;
 
 #[derive(Clone, Copy, Debug)]
 pub struct NormalizeAndRotateAttentionHeads<TCount = NonZeroU32> {
@@ -58,6 +60,16 @@ impl NormalizeAndRotateAttentionHeads {
                 .get(),
             ..FixedLaunchShape::whole_warp_row(self.head_column_count)
         }
+    }
+
+    pub(crate) const fn planned_launch(
+        &self,
+        fixed_shape: FixedLaunchShape,
+    ) -> PlannedKernelLaunch {
+        fixed_shape.planned_launch(
+            CudaKernel::NormalizeAndRotateAttentionHeads,
+            self.token_count.get(),
+        )
     }
 
     pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {

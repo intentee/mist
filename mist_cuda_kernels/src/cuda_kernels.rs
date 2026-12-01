@@ -60,6 +60,8 @@ use crate::nvfp4_expert_weights::Nvfp4ExpertWeights;
 use crate::nvfp4_linear_rows::Nvfp4LinearRows;
 use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use crate::nvfp4_weight::Nvfp4Weight;
+use crate::paired_bf16_projection::PairedBf16Projection;
+use crate::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::programmatic_stream_serialization_attribute::ProgrammaticStreamSerializationAttribute;
 use crate::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
@@ -437,6 +439,18 @@ impl CudaKernels {
         nvfp4_linear_rows: Nvfp4LinearRows,
     ) -> Result<(), CudaKernelsError> {
         self.validated_launch(&KernelLaunch::Nvfp4LinearRows(nvfp4_linear_rows))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of output columns past the grid limit, of unaligned operands, of a buffer too small for its code rows, scales, weights, output segments or BF16 output rows, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn paired_fp8_e4m3_and_bf16_projections(
+        &self,
+        paired_fp8_e4m3_and_bf16_projections: PairedFp8E4m3AndBf16Projections,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(&KernelLaunch::PairedFp8E4m3AndBf16Projections(
+            paired_fp8_e4m3_and_bf16_projections,
+        ))
     }
 
     /// # Errors
@@ -1384,6 +1398,9 @@ impl CudaKernels {
             KernelLaunch::F32WeightLogitRows(arguments) => {
                 self.launch_f32_weight_logit_rows(arguments, planned)
             }
+            KernelLaunch::PairedFp8E4m3AndBf16Projections(arguments) => {
+                self.launch_paired_fp8_e4m3_and_bf16_projections(arguments, planned)
+            }
             KernelLaunch::Fp8E4m3LinearRows(arguments) => {
                 self.launch_fp8_e4m3_linear_rows(arguments, planned)
             }
@@ -1851,6 +1868,67 @@ impl CudaKernels {
                 (&raw mut output_column_count_argument).cast(),
                 (&raw mut row_count_argument).cast(),
                 (&raw mut output_rows_pointer).cast(),
+            ],
+        )
+    }
+
+    pub(crate) fn launch_paired_fp8_e4m3_and_bf16_projections(
+        &self,
+        PairedFp8E4m3AndBf16Projections {
+            fp8_e4m3:
+                Fp8E4m3SplitOutputLinearRows {
+                    input_rows:
+                        Fp8E4m3TokenRows {
+                            code_rows: input_code_rows,
+                            token_scales,
+                        },
+                    weight:
+                        Fp8E4m3Weight {
+                            code_rows: weight_code_rows,
+                            output_channel_scales,
+                        },
+                    row_count,
+                    input_column_count,
+                    output_segments,
+                },
+            bf16:
+                PairedBf16Projection {
+                    input_rows: bf16_input_rows,
+                    weight: bf16_weight,
+                    output_column_count: bf16_output_column_count,
+                    output_rows: bf16_output_rows,
+                },
+        }: PairedFp8E4m3AndBf16Projections,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let mut input_code_rows_pointer = input_code_rows.device_pointer;
+        let mut token_scales_pointer = token_scales.device_pointer;
+        let mut weight_code_rows_pointer = weight_code_rows.device_pointer;
+        let mut output_channel_scales_pointer = output_channel_scales.device_pointer;
+        let mut input_column_count_argument = input_column_count.get();
+        let mut output_column_count_argument = output_segments.output_column_count().get();
+        let mut row_count_argument = row_count.get();
+        let mut output_segments_argument = output_segments.kernel_parameter();
+        let mut bf16_input_rows_pointer = bf16_input_rows.device_pointer;
+        let mut bf16_weight_pointer = bf16_weight.device_pointer;
+        let mut bf16_output_column_count_argument = bf16_output_column_count.get();
+        let mut bf16_output_rows_pointer = bf16_output_rows.device_pointer;
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut input_code_rows_pointer).cast(),
+                (&raw mut token_scales_pointer).cast(),
+                (&raw mut weight_code_rows_pointer).cast(),
+                (&raw mut output_channel_scales_pointer).cast(),
+                (&raw mut input_column_count_argument).cast(),
+                (&raw mut output_column_count_argument).cast(),
+                (&raw mut row_count_argument).cast(),
+                (&raw mut output_segments_argument).cast(),
+                (&raw mut bf16_input_rows_pointer).cast(),
+                (&raw mut bf16_weight_pointer).cast(),
+                (&raw mut bf16_output_column_count_argument).cast(),
+                (&raw mut bf16_output_rows_pointer).cast(),
             ],
         )
     }

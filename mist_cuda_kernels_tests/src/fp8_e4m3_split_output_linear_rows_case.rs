@@ -13,6 +13,7 @@ use crate::device_fp8_e4m3_token_rows::DeviceFp8E4m3TokenRows;
 use crate::fp8_e4m3_linear_rows_case::Fp8E4m3LinearRowsCase;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
 use crate::output_segment_column_counts::OutputSegmentColumnCounts;
+use crate::split_output_rows_and_launch_result::SplitOutputRowsAndLaunchResult;
 
 #[derive(Clone, Debug)]
 pub struct Fp8E4m3SplitOutputLinearRowsCase {
@@ -81,6 +82,7 @@ impl Fp8E4m3SplitOutputLinearRowsCase {
     }
 
     /// # Errors
+    /// # Errors
     ///
     /// Returns the [`CudaKernelsTestsError`] of device memory that cannot be allocated, written or read, of a segment count the kernels do not take, or of a kernel that does not run.
     pub fn split_output_rows(
@@ -88,6 +90,25 @@ impl Fp8E4m3SplitOutputLinearRowsCase {
         case_device_memory: KernelCaseDeviceMemory<'_>,
         kernels: &CudaKernels,
     ) -> Result<Vec<Vec<f64>>, CudaKernelsTestsError> {
+        self.split_output_rows_of_launch(case_device_memory, kernels, |launch| {
+            kernels
+                .fp8_e4m3_split_output_linear_rows(launch)
+                .map_err(CudaKernelsTestsError::KernelNotRun)
+        })
+        .map(|SplitOutputRowsAndLaunchResult { segment_rows, .. }| segment_rows)
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of device memory that cannot be allocated, written or read, of a segment count the kernels do not take, or the error of the launch.
+    pub fn split_output_rows_of_launch<TLaunchResult>(
+        &self,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+        kernels: &CudaKernels,
+        launch: impl FnOnce(
+            Fp8E4m3SplitOutputLinearRows,
+        ) -> Result<TLaunchResult, CudaKernelsTestsError>,
+    ) -> Result<SplitOutputRowsAndLaunchResult<TLaunchResult>, CudaKernelsTestsError> {
         let DeviceFp8E4m3TokenRows {
             code_rows,
             token_scales,
@@ -101,28 +122,30 @@ impl Fp8E4m3SplitOutputLinearRowsCase {
             self.projection
                 .element_byte_count(self.projection.output_column_count, size_of::<u16>())?,
         )?;
+        let launch_result = launch(Fp8E4m3SplitOutputLinearRows {
+            input_rows: Fp8E4m3TokenRows {
+                code_rows: *code_rows,
+                token_scales: *token_scales,
+            },
+            weight: Fp8E4m3Weight {
+                code_rows: *weight_code_rows,
+                output_channel_scales: *output_channel_scales,
+            },
+            row_count: self.projection.row_count,
+            input_column_count: self.projection.input_column_count,
+            output_segments: self
+                .segment_column_counts
+                .output_segments_in(&output, self.projection.row_count)?,
+        })?;
 
-        kernels
-            .fp8_e4m3_split_output_linear_rows(Fp8E4m3SplitOutputLinearRows {
-                input_rows: Fp8E4m3TokenRows {
-                    code_rows: *code_rows,
-                    token_scales: *token_scales,
-                },
-                weight: Fp8E4m3Weight {
-                    code_rows: *weight_code_rows,
-                    output_channel_scales: *output_channel_scales,
-                },
-                row_count: self.projection.row_count,
-                input_column_count: self.projection.input_column_count,
-                output_segments: self
-                    .segment_column_counts
-                    .output_segments_in(&output, self.projection.row_count)?,
+        self.segment_column_counts
+            .values_of_each_segment(
+                case_device_memory.downloaded(&output, &Bf16Dtype)?,
+                self.projection.row_count,
+            )
+            .map(|segment_rows| SplitOutputRowsAndLaunchResult {
+                segment_rows,
+                launch_result,
             })
-            .map_err(CudaKernelsTestsError::KernelNotRun)?;
-
-        self.segment_column_counts.values_of_each_segment(
-            case_device_memory.downloaded(&output, &Bf16Dtype)?,
-            self.projection.row_count,
-        )
     }
 }

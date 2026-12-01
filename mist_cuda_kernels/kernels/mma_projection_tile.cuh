@@ -259,13 +259,24 @@ __device__ inline void move_segment_into_running_sum(Accumulators& segment_accum
     }
 }
 
+struct ProjectionTileIndex {
+    std::uint32_t row_tile;
+    std::uint32_t column_tile;
+};
+
+__device__ inline ProjectionTileIndex projection_tile_index_of_thread_block()
+{
+    return ProjectionTileIndex {blockIdx.x, blockIdx.y};
+}
+
 template <typename Shape>
-__device__ inline ProjectionTile mma_projection_tile_of_thread_block(
+__device__ inline ProjectionTile mma_projection_tile_at(
+    const ProjectionTileIndex tile_index,
     const std::uint32_t row_count,
     const std::uint32_t output_column_count)
 {
-    const std::uint32_t first_row = blockIdx.x * Shape::rows;
-    const std::uint32_t first_column = blockIdx.y * Shape::columns;
+    const std::uint32_t first_row = tile_index.row_tile * Shape::rows;
+    const std::uint32_t first_column = tile_index.column_tile * Shape::columns;
 
     return ProjectionTile {
         first_row,
@@ -273,6 +284,14 @@ __device__ inline ProjectionTile mma_projection_tile_of_thread_block(
         first_column,
         lesser(Shape::columns, output_column_count - first_column),
     };
+}
+
+template <typename Shape>
+__device__ inline ProjectionTile mma_projection_tile_of_thread_block(
+    const std::uint32_t row_count,
+    const std::uint32_t output_column_count)
+{
+    return mma_projection_tile_at<Shape>(projection_tile_index_of_thread_block(), row_count, output_column_count);
 }
 
 struct RowGridWarpKGroupPosition {
@@ -986,12 +1005,13 @@ __device__ inline void project_tall_mma_tile(
     const InputColumnCount input_column_count,
     const OutputColumnCount output_column_count,
     const RowCount row_count,
+    const ProjectionTileIndex tile_index,
     typename Shape::Staging& staging,
     const Store store)
 {
     constexpr std::uint32_t weight_lane_chunks = Shape::columns * Shape::staged_row_chunks / threads_per_warp;
 
-    const ProjectionTile tile = mma_projection_tile_of_thread_block<Shape>(row_count.value, output_column_count.value);
+    const ProjectionTile tile = mma_projection_tile_at<Shape>(tile_index, row_count.value, output_column_count.value);
     const MmaChainSegmentation segments = mma_chain_segmentation_of<Shape::k_group_input_columns>(input_column_count);
     const std::uint32_t first_k_group = (threadIdx.x / threads_per_warp) * segments.k_groups_per_segment;
     const std::uint32_t end_k_group = lesser(first_k_group + segments.k_groups_per_segment, segments.k_group_count);
@@ -1108,12 +1128,13 @@ __device__ inline void project_short_mma_tile(
     const InputColumnCount input_column_count,
     const OutputColumnCount output_column_count,
     const RowCount row_count,
+    const ProjectionTileIndex tile_index,
     typename Shape::Staging& staging,
     const Store store)
 {
     using ChunkInputWords = typename Shape::ChunkInputWords;
 
-    const ProjectionTile tile = mma_projection_tile_of_thread_block<Shape>(row_count.value, output_column_count.value);
+    const ProjectionTile tile = mma_projection_tile_at<Shape>(tile_index, row_count.value, output_column_count.value);
     const std::uint32_t lane = threadIdx.x % threads_per_warp;
     const MmaChainSegmentation segments = mma_chain_segmentation_of<Shape::k_group_input_columns>(input_column_count);
     const std::uint32_t segment_columns = segments.k_groups_per_segment * Shape::k_group_input_columns;
@@ -1178,16 +1199,40 @@ __device__ inline void project_row_grid_mma_tile(
     const InputColumnCount input_column_count,
     const OutputColumnCount output_column_count,
     const RowCount row_count,
+    const ProjectionTileIndex tile_index,
     typename Shape::Staging& staging,
     const Store store)
 {
-    const ProjectionTile tile = mma_projection_tile_of_thread_block<Shape>(row_count.value, output_column_count.value);
+    const ProjectionTile tile = mma_projection_tile_at<Shape>(tile_index, row_count.value, output_column_count.value);
     typename Shape::Accumulators running_sum_of_segments;
 
     accumulate_row_grid_tile<Shape>(input_rows, weight_rows, input_column_count, tile, staging, running_sum_of_segments);
 
     if (!thread_is_in_row_grid_staging_warp<Shape>()) {
         store_row_grid_tile<Shape>(tile, output_column_count.value, running_sum_of_segments, store);
+    }
+}
+
+template <typename Shape, typename Store>
+__device__ inline void project_mma_tile_at(
+    const typename Shape::StagedElement* const input_rows,
+    const WeightRows<const typename Shape::StagedElement> weight_rows,
+    const InputColumnCount input_column_count,
+    const OutputColumnCount output_column_count,
+    const RowCount row_count,
+    const ProjectionTileIndex tile_index,
+    typename Shape::Staging& staging,
+    const Store store)
+{
+    if constexpr (Shape::kind == MmaTileKind::Short) {
+        project_short_mma_tile<Shape>(
+            input_rows, weight_rows, input_column_count, output_column_count, row_count, tile_index, staging, store);
+    } else if constexpr (Shape::kind == MmaTileKind::Tall) {
+        project_tall_mma_tile<Shape>(
+            input_rows, weight_rows, input_column_count, output_column_count, row_count, tile_index, staging, store);
+    } else {
+        project_row_grid_mma_tile<Shape>(
+            input_rows, weight_rows, input_column_count, output_column_count, row_count, tile_index, staging, store);
     }
 }
 
@@ -1201,16 +1246,15 @@ __device__ inline void project_mma_tile(
     typename Shape::Staging& staging,
     const Store store)
 {
-    if constexpr (Shape::kind == MmaTileKind::Short) {
-        project_short_mma_tile<Shape>(
-            input_rows, weight_rows, input_column_count, output_column_count, row_count, staging, store);
-    } else if constexpr (Shape::kind == MmaTileKind::Tall) {
-        project_tall_mma_tile<Shape>(
-            input_rows, weight_rows, input_column_count, output_column_count, row_count, staging, store);
-    } else {
-        project_row_grid_mma_tile<Shape>(
-            input_rows, weight_rows, input_column_count, output_column_count, row_count, staging, store);
-    }
+    project_mma_tile_at<Shape>(
+        input_rows,
+        weight_rows,
+        input_column_count,
+        output_column_count,
+        row_count,
+        projection_tile_index_of_thread_block(),
+        staging,
+        store);
 }
 
 using Bf16MmaShortTileShape = MmaShortTileShape<
@@ -1229,6 +1273,15 @@ using Bf16MmaRowGridTileShape = MmaRowGridTileShape<
     MIST_MMA_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP,
     MIST_MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS,
     MIST_MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS,
+    MIST_MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES,
+    MIST_MMA_BF16_AND_FP8_ROW_GRID_TILE_CHUNK_BUFFERS>;
+using Bf16MmaLargeRowGridTileShape = MmaRowGridTileShape<
+    __nv_bfloat16,
+    cute::SM80_16x8x16_F32BF16BF16F32_TN,
+    MIST_MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP,
+    MIST_MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP,
+    MIST_MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS,
+    MIST_MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS,
     MIST_MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES,
     MIST_MMA_BF16_AND_FP8_ROW_GRID_TILE_CHUNK_BUFFERS>;
 using Fp8E4m3MmaShortTileShape = MmaShortTileShape<

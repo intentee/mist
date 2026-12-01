@@ -1,0 +1,118 @@
+use std::num::NonZeroU32;
+
+use crate::constants::FP8_E4M3_LINEAR_ROWS_KERNEL;
+use crate::constants::PAIRED_BF16_PROJECTION_KERNEL;
+use crate::constants::PAIRED_FP8_E4M3_AND_BF16_PROJECTION_KERNELS;
+use crate::constants::PAIRED_FP8_E4M3_SPLIT_OUTPUT_BUFFER_NAMES;
+use crate::constants::PROJECTION_TILE;
+use crate::count_expression::CountExpression;
+use crate::cuda_kernels_error::CudaKernelsError;
+use crate::fixed_launch_shape::FixedLaunchShape;
+use crate::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
+use crate::linear_rows::LinearRows;
+use crate::paired_bf16_projection::PairedBf16Projection;
+use crate::planned_kernel_launch::PlannedKernelLaunch;
+use crate::row_tiling::RowTiling;
+
+#[derive(Clone, Copy, Debug)]
+pub struct PairedFp8E4m3AndBf16Projections<TCount = NonZeroU32> {
+    pub fp8_e4m3: Fp8E4m3SplitOutputLinearRows<TCount>,
+    pub bf16: PairedBf16Projection,
+}
+
+impl<TCount: CountExpression> PairedFp8E4m3AndBf16Projections<TCount> {
+    #[must_use]
+    pub fn resolve(self, counts: TCount::Counts) -> PairedFp8E4m3AndBf16Projections {
+        let Self { fp8_e4m3, bf16 } = self;
+
+        PairedFp8E4m3AndBf16Projections {
+            fp8_e4m3: fp8_e4m3.resolve(counts),
+            bf16,
+        }
+    }
+}
+
+impl PairedFp8E4m3AndBf16Projections {
+    pub(crate) fn fixed_launch_shape(&self) -> FixedLaunchShape {
+        FixedLaunchShape::of_projection(
+            PAIRED_FP8_E4M3_AND_BF16_PROJECTION_KERNELS,
+            self.fp8_e4m3_tile_columns_then_bf16_columns(
+                PROJECTION_TILE.mma_output_columns_per_warp,
+            ),
+            self.row_tiling(),
+        )
+    }
+
+    pub(crate) fn planned_launch(&self, fixed_shape: FixedLaunchShape) -> PlannedKernelLaunch {
+        fixed_shape.planned_projection_launch(
+            PAIRED_FP8_E4M3_AND_BF16_PROJECTION_KERNELS,
+            self.fp8_e4m3.row_count,
+            self.fp8_e4m3_tile_columns_then_bf16_columns(
+                PROJECTION_TILE.mma_large_row_grid_tile.columns,
+            ),
+        )
+    }
+
+    pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
+        self.bf16_linear_rows()
+            .validate_projection(PAIRED_BF16_PROJECTION_KERNEL, fixed_shape)
+            .and_then(|()| {
+                self.fp8_e4m3
+                    .validate_buffers_reported_as(PAIRED_FP8_E4M3_SPLIT_OUTPUT_BUFFER_NAMES)
+            })
+    }
+
+    const fn bf16_linear_rows(&self) -> LinearRows {
+        let PairedBf16Projection {
+            input_rows,
+            weight,
+            output_column_count,
+            output_rows,
+        } = self.bf16;
+
+        LinearRows {
+            input_rows,
+            weight,
+            row_count: self.fp8_e4m3.row_count,
+            input_column_count: self.fp8_e4m3.input_column_count,
+            output_column_count,
+            output_rows,
+        }
+    }
+
+    fn fp8_e4m3_tile_columns_then_bf16_columns(&self, columns_per_tile: u32) -> NonZeroU32 {
+        self.bf16.output_column_count.saturating_add(
+            self.fp8_e4m3
+                .output_segments
+                .output_column_count()
+                .get()
+                .div_ceil(columns_per_tile)
+                .saturating_mul(columns_per_tile),
+        )
+    }
+
+    fn row_tiling(&self) -> RowTiling {
+        let column_count = self
+            .fp8_e4m3_tile_columns_then_bf16_columns(PROJECTION_TILE.mma_output_columns_per_warp);
+
+        match (
+            RowTiling::of_projection_operands(
+                self.fp8_e4m3.input_rows.code_rows,
+                self.fp8_e4m3.weight.code_rows,
+                self.fp8_e4m3.input_column_count,
+                column_count,
+                FP8_E4M3_LINEAR_ROWS_KERNEL,
+            ),
+            RowTiling::of_projection_operands(
+                self.bf16.input_rows,
+                self.bf16.weight,
+                self.fp8_e4m3.input_column_count,
+                column_count,
+                PAIRED_BF16_PROJECTION_KERNEL,
+            ),
+        ) {
+            (row_tiling @ RowTiling::Available { .. }, RowTiling::Available { .. }) => row_tiling,
+            (RowTiling::Unavailable, _) | (_, RowTiling::Unavailable) => RowTiling::Unavailable,
+        }
+    }
+}

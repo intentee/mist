@@ -567,6 +567,25 @@ struct Values {
     Element* elements;
 };
 
+template <typename Element>
+struct PairedBf16InputRows {
+    Element* elements;
+};
+
+template <typename Element>
+struct PairedBf16Weight {
+    Element* elements;
+};
+
+struct PairedBf16OutputColumnCount {
+    std::uint32_t value;
+};
+
+template <typename Element>
+struct PairedBf16OutputRows {
+    Element* elements;
+};
+
 }
 
 #endif

@@ -52,6 +52,9 @@ pub enum CudaKernel {
     Nvfp4LinearMmaShortTiles,
     Nvfp4LinearMmaRowGridTiles,
     Nvfp4LinearMmaTallTiles,
+    PairedFp8E4m3AndBf16ProjectionsMmaShortTiles,
+    PairedFp8E4m3AndBf16ProjectionsMmaRowGridTiles,
+    PairedFp8E4m3AndBf16ProjectionsMmaTallTiles,
     QuantizeFp8E4m3TokenRows,
     QuantizeNvfp4GroupedRows,
     QuantizeNvfp4TokenRows,
@@ -68,7 +71,7 @@ pub enum CudaKernel {
 
 impl CudaKernel {
     #[must_use]
-    pub const fn all() -> [Self; 54] {
+    pub const fn all() -> [Self; 57] {
         [
             Self::AddRmsNormAndQuantizeFp8E4m3Rows,
             Self::AddRmsNormAndQuantizeNvfp4Rows,
@@ -112,6 +115,9 @@ impl CudaKernel {
             Self::Nvfp4LinearMmaShortTiles,
             Self::Nvfp4LinearMmaRowGridTiles,
             Self::Nvfp4LinearMmaTallTiles,
+            Self::PairedFp8E4m3AndBf16ProjectionsMmaShortTiles,
+            Self::PairedFp8E4m3AndBf16ProjectionsMmaRowGridTiles,
+            Self::PairedFp8E4m3AndBf16ProjectionsMmaTallTiles,
             Self::QuantizeFp8E4m3TokenRows,
             Self::QuantizeNvfp4GroupedRows,
             Self::QuantizeNvfp4TokenRows,
@@ -203,6 +209,15 @@ impl CudaKernel {
             Self::Nvfp4LinearMmaShortTiles => kernel_cubin!("nvfp4_linear_mma_short_tiles"),
             Self::Nvfp4LinearMmaRowGridTiles => kernel_cubin!("nvfp4_linear_mma_row_grid_tiles"),
             Self::Nvfp4LinearMmaTallTiles => kernel_cubin!("nvfp4_linear_mma_tall_tiles"),
+            Self::PairedFp8E4m3AndBf16ProjectionsMmaShortTiles => {
+                kernel_cubin!("paired_fp8_e4m3_and_bf16_projections_mma_short_tiles")
+            }
+            Self::PairedFp8E4m3AndBf16ProjectionsMmaRowGridTiles => {
+                kernel_cubin!("paired_fp8_e4m3_and_bf16_projections_mma_row_grid_tiles")
+            }
+            Self::PairedFp8E4m3AndBf16ProjectionsMmaTallTiles => {
+                kernel_cubin!("paired_fp8_e4m3_and_bf16_projections_mma_tall_tiles")
+            }
             Self::QuantizeFp8E4m3TokenRows => kernel_cubin!("quantize_fp8_e4m3_token_rows"),
             Self::QuantizeNvfp4GroupedRows => kernel_cubin!("quantize_nvfp4_grouped_rows"),
             Self::QuantizeNvfp4TokenRows => kernel_cubin!("quantize_nvfp4_token_rows"),
@@ -231,6 +246,9 @@ impl CudaKernel {
             self,
             Self::AttendHeadsOverBf16KvCells
                 | Self::AttendHeadsOverFp8E4m3KvCells
+                | Self::PairedFp8E4m3AndBf16ProjectionsMmaShortTiles
+                | Self::PairedFp8E4m3AndBf16ProjectionsMmaRowGridTiles
+                | Self::PairedFp8E4m3AndBf16ProjectionsMmaTallTiles
                 | Self::LinearMmaRowGridTiles
                 | Self::LogitMmaRowGridTiles
                 | Self::Nvfp4LinearMmaRowGridTiles
@@ -303,6 +321,15 @@ impl CudaKernel {
             Self::Nvfp4LinearMmaShortTiles => c"nvfp4_linear_mma_short_tiles",
             Self::Nvfp4LinearMmaRowGridTiles => c"nvfp4_linear_mma_row_grid_tiles",
             Self::Nvfp4LinearMmaTallTiles => c"nvfp4_linear_mma_tall_tiles",
+            Self::PairedFp8E4m3AndBf16ProjectionsMmaShortTiles => {
+                c"paired_fp8_e4m3_and_bf16_projections_mma_short_tiles"
+            }
+            Self::PairedFp8E4m3AndBf16ProjectionsMmaRowGridTiles => {
+                c"paired_fp8_e4m3_and_bf16_projections_mma_row_grid_tiles"
+            }
+            Self::PairedFp8E4m3AndBf16ProjectionsMmaTallTiles => {
+                c"paired_fp8_e4m3_and_bf16_projections_mma_tall_tiles"
+            }
             Self::QuantizeFp8E4m3TokenRows => c"quantize_fp8_e4m3_token_rows",
             Self::QuantizeNvfp4GroupedRows => c"quantize_nvfp4_grouped_rows",
             Self::QuantizeNvfp4TokenRows => c"quantize_nvfp4_token_rows",
@@ -364,18 +391,21 @@ impl CudaKernel {
             Self::Nvfp4LinearMmaShortTiles => 39,
             Self::Nvfp4LinearMmaRowGridTiles => 40,
             Self::Nvfp4LinearMmaTallTiles => 41,
-            Self::QuantizeFp8E4m3TokenRows => 42,
-            Self::QuantizeNvfp4GroupedRows => 43,
-            Self::QuantizeNvfp4TokenRows => 44,
-            Self::RmsNormRows => 45,
-            Self::RouteTokens => 46,
-            Self::SplitOutputLinearMmaShortTiles => 47,
-            Self::SplitOutputLinearMmaRowGridTiles => 48,
-            Self::SplitOutputLinearMmaTallTiles => 49,
-            Self::SigmoidGateElements => 50,
-            Self::SwigluRows => 51,
-            Self::WriteBf16KvCells => 52,
-            Self::WriteFp8E4m3KvCells => 53,
+            Self::PairedFp8E4m3AndBf16ProjectionsMmaShortTiles => 42,
+            Self::PairedFp8E4m3AndBf16ProjectionsMmaRowGridTiles => 43,
+            Self::PairedFp8E4m3AndBf16ProjectionsMmaTallTiles => 44,
+            Self::QuantizeFp8E4m3TokenRows => 45,
+            Self::QuantizeNvfp4GroupedRows => 46,
+            Self::QuantizeNvfp4TokenRows => 47,
+            Self::RmsNormRows => 48,
+            Self::RouteTokens => 49,
+            Self::SplitOutputLinearMmaShortTiles => 50,
+            Self::SplitOutputLinearMmaRowGridTiles => 51,
+            Self::SplitOutputLinearMmaTallTiles => 52,
+            Self::SigmoidGateElements => 53,
+            Self::SwigluRows => 54,
+            Self::WriteBf16KvCells => 55,
+            Self::WriteFp8E4m3KvCells => 56,
         }
     }
 }

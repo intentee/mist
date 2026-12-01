@@ -94,6 +94,10 @@ pub mod nvfp4_token_rows_case;
 #[cfg(feature = "cuda")]
 pub mod output_segment_column_counts;
 #[cfg(feature = "cuda")]
+pub mod paired_fp8_e4m3_and_bf16_projections_case;
+#[cfg(feature = "cuda")]
+pub mod paired_output_rows;
+#[cfg(feature = "cuda")]
 pub mod rms_norm_rows_case;
 #[cfg(feature = "cuda")]
 pub mod rotated_heads_reference;
@@ -102,6 +106,8 @@ pub mod rounding_error_bound;
 pub mod routed_token;
 #[cfg(feature = "cuda")]
 pub mod split_output_linear_rows_case;
+#[cfg(feature = "cuda")]
+pub mod split_output_rows_and_launch_result;
 #[cfg(feature = "cuda")]
 pub mod tensor_core_attention_rounding_bound;
 #[cfg(feature = "cuda")]

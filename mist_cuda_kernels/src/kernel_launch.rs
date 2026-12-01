@@ -32,6 +32,7 @@ use crate::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHead
 use crate::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 use crate::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use crate::nvfp4_linear_rows::Nvfp4LinearRows;
+use crate::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
 use crate::quantize_nvfp4_grouped_rows::QuantizeNvfp4GroupedRows;
@@ -54,6 +55,7 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
     F32AffineRows(AffineRows<TCount>),
     F32LayerNormRows(LayerNormRows<TCount>),
     F32WeightLogitRows(LinearRows<TCount>),
+    PairedFp8E4m3AndBf16Projections(PairedFp8E4m3AndBf16Projections<TCount>),
     Fp8E4m3LinearRows(Fp8E4m3LinearRows<TCount>),
     Fp8E4m3SplitOutputLinearRows(Fp8E4m3SplitOutputLinearRows<TCount>),
     GatedDeltaRuleHeads(GatedDeltaRuleHeads<TCount>),
@@ -116,6 +118,9 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             }
             Self::Fp8E4m3SplitOutputLinearRows(arguments) => {
                 KernelLaunch::Fp8E4m3SplitOutputLinearRows(arguments.resolve(counts))
+            }
+            Self::PairedFp8E4m3AndBf16Projections(arguments) => {
+                KernelLaunch::PairedFp8E4m3AndBf16Projections(arguments.resolve(counts))
             }
             Self::GatedDeltaRuleHeads(arguments) => {
                 KernelLaunch::GatedDeltaRuleHeads(arguments.resolve(counts))
@@ -226,6 +231,7 @@ impl KernelLaunch {
             Self::Nvfp4LinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::Fp8E4m3LinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::Fp8E4m3SplitOutputLinearRows(arguments) => arguments.fixed_launch_shape(),
+            Self::PairedFp8E4m3AndBf16Projections(arguments) => arguments.fixed_launch_shape(),
             Self::AddRmsNormAndQuantizeRows(AddRmsNormAndQuantizeRows {
                 norm: AddRmsNormRows { column_count, .. },
                 ..
@@ -315,6 +321,9 @@ impl KernelLaunch {
             }
             Self::Fp8E4m3LinearRows(arguments) => arguments.planned_launch(fixed_shape),
             Self::Fp8E4m3SplitOutputLinearRows(arguments) => arguments.planned_launch(fixed_shape),
+            Self::PairedFp8E4m3AndBf16Projections(arguments) => {
+                arguments.planned_launch(fixed_shape)
+            }
             Self::GatedDeltaRuleHeads(arguments) => fixed_shape
                 .planned_launch(arguments.kernel(), arguments.sequences.sequence_count.get()),
             Self::GatedRmsNormRows(GatedRmsNormRows { row_count, .. }) => {
@@ -326,13 +335,9 @@ impl KernelLaunch {
             Self::GatherF32EmbeddingRows(GatherEmbeddingRows { token_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::GatherF32EmbeddingRows, token_count.get())
             }
-            Self::NormalizeAndRotateAttentionHeads(NormalizeAndRotateAttentionHeads {
-                token_count,
-                ..
-            }) => fixed_shape.planned_launch(
-                CudaKernel::NormalizeAndRotateAttentionHeads,
-                token_count.get(),
-            ),
+            Self::NormalizeAndRotateAttentionHeads(arguments) => {
+                arguments.planned_launch(fixed_shape)
+            }
             Self::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(arguments) => fixed_shape
                 .planned_launch(
                     CudaKernel::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
@@ -399,6 +404,7 @@ impl KernelLaunch {
             }
             Self::Fp8E4m3LinearRows(arguments) => arguments.validate(fixed_shape),
             Self::Fp8E4m3SplitOutputLinearRows(arguments) => arguments.validate(fixed_shape),
+            Self::PairedFp8E4m3AndBf16Projections(arguments) => arguments.validate(fixed_shape),
             Self::GatedDeltaRuleHeads(arguments) => arguments.validate(),
             Self::GatedRmsNormRows(arguments) => arguments.validate(),
             Self::GatherEmbeddingRows(arguments) => arguments.validate_gather_embedding_rows(),

@@ -5,6 +5,7 @@ use std::num::NonZeroU32;
 
 use crate::attention_tiling::AttentionTiling;
 use crate::cuda_kernel::CudaKernel;
+use crate::fp8_e4m3_split_output_buffer_names::Fp8E4m3SplitOutputBufferNames;
 use crate::gather_kernel::GatherKernel;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::layer_norm_kernel::LayerNormKernel;
@@ -79,6 +80,32 @@ pub(crate) const F32_AFFINE_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
     weight_argument: KernelBufferArgument::F32AffineRowsWeight,
     output_rows_argument: KernelBufferArgument::F32AffineRowsOutputRows,
 };
+pub(crate) const PAIRED_FP8_E4M3_AND_BF16_PROJECTION_KERNELS: ProjectionKernels =
+    ProjectionKernels::MmaTiles {
+        short_tiles_kernel: CudaKernel::PairedFp8E4m3AndBf16ProjectionsMmaShortTiles,
+        tall_tiles_kernel: CudaKernel::PairedFp8E4m3AndBf16ProjectionsMmaTallTiles,
+        row_grid_tiles_kernel: CudaKernel::PairedFp8E4m3AndBf16ProjectionsMmaRowGridTiles,
+        row_grid_tile: PROJECTION_TILE.mma_large_row_grid_tile,
+        tall_tiles_call_rows: MmaTallTilesCallRows::UpToMaxCallRows,
+    };
+pub(crate) const PAIRED_BF16_PROJECTION_KERNEL: ProjectionKernel = ProjectionKernel {
+    kernels: PAIRED_FP8_E4M3_AND_BF16_PROJECTION_KERNELS,
+    input_element_bytes: size_of::<u16>(),
+    weight_element_bytes: size_of::<u16>(),
+    output_element_bytes: size_of::<u16>(),
+    input_rows_argument: KernelBufferArgument::PairedFp8E4m3AndBf16ProjectionsBf16InputRows,
+    weight_argument: KernelBufferArgument::PairedFp8E4m3AndBf16ProjectionsBf16Weight,
+    output_rows_argument: KernelBufferArgument::PairedFp8E4m3AndBf16ProjectionsBf16OutputRows,
+};
+pub(crate) const PAIRED_FP8_E4M3_SPLIT_OUTPUT_BUFFER_NAMES: Fp8E4m3SplitOutputBufferNames =
+    Fp8E4m3SplitOutputBufferNames {
+        input_code_rows: KernelBufferArgument::PairedFp8E4m3AndBf16ProjectionsInputCodeRows,
+        token_scales: KernelBufferArgument::PairedFp8E4m3AndBf16ProjectionsTokenScales,
+        weight_code_rows: KernelBufferArgument::PairedFp8E4m3AndBf16ProjectionsWeightCodeRows,
+        output_channel_scales:
+            KernelBufferArgument::PairedFp8E4m3AndBf16ProjectionsOutputChannelScales,
+        output_segment_rows: KernelBufferArgument::PairedFp8E4m3AndBf16ProjectionsOutputSegmentRows,
+    };
 pub(crate) const FP8_E4M3_LINEAR_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
     kernels: ProjectionKernels::MmaTiles {
         short_tiles_kernel: CudaKernel::Fp8E4m3LinearMmaShortTiles,
@@ -101,6 +128,15 @@ pub(crate) const FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS: ProjectionKern
         row_grid_tiles_kernel: CudaKernel::Fp8E4m3SplitOutputLinearMmaRowGridTiles,
         row_grid_tile: PROJECTION_TILE.mma_large_row_grid_tile,
         tall_tiles_call_rows: MmaTallTilesCallRows::UpToMaxCallRows,
+    };
+pub(crate) const FP8_E4M3_SPLIT_OUTPUT_LINEAR_ROWS_BUFFER_NAMES: Fp8E4m3SplitOutputBufferNames =
+    Fp8E4m3SplitOutputBufferNames {
+        input_code_rows: KernelBufferArgument::Fp8E4m3SplitOutputLinearRowsInputCodeRows,
+        token_scales: KernelBufferArgument::Fp8E4m3SplitOutputLinearRowsTokenScales,
+        weight_code_rows: KernelBufferArgument::Fp8E4m3SplitOutputLinearRowsWeightCodeRows,
+        output_channel_scales:
+            KernelBufferArgument::Fp8E4m3SplitOutputLinearRowsOutputChannelScales,
+        output_segment_rows: KernelBufferArgument::Fp8E4m3SplitOutputLinearRowsOutputSegmentRows,
     };
 pub(crate) const F32_LAYER_NORM_ROWS_KERNEL: LayerNormKernel = LayerNormKernel {
     input_element_bytes: size_of::<f32>(),

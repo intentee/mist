@@ -5,12 +5,13 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::FP8_E4M3_LINEAR_ROWS_KERNEL;
 use crate::constants::FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS;
+use crate::constants::FP8_E4M3_SPLIT_OUTPUT_LINEAR_ROWS_BUFFER_NAMES;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
+use crate::fp8_e4m3_split_output_buffer_names::Fp8E4m3SplitOutputBufferNames;
 use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use crate::fp8_e4m3_weight::Fp8E4m3Weight;
-use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::projection_output_segment::ProjectionOutputSegment;
 use crate::projection_output_segments::ProjectionOutputSegments;
@@ -74,6 +75,29 @@ impl Fp8E4m3SplitOutputLinearRows {
     }
 
     pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
+        fixed_shape
+            .ensure_projection_grid(
+                FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS
+                    .kernel_with_most_output_column_blocks(),
+            )
+            .and_then(|()| {
+                fixed_shape
+                    .ensure_projection_staging(FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS)
+            })
+            .and_then(|()| {
+                self.validate_buffers_reported_as(FP8_E4M3_SPLIT_OUTPUT_LINEAR_ROWS_BUFFER_NAMES)
+            })
+    }
+    pub(crate) fn validate_buffers_reported_as(
+        &self,
+        Fp8E4m3SplitOutputBufferNames {
+            input_code_rows: input_code_rows_argument,
+            token_scales: token_scales_argument,
+            weight_code_rows: weight_code_rows_argument,
+            output_channel_scales: output_channel_scales_argument,
+            output_segment_rows: output_segment_rows_argument,
+        }: Fp8E4m3SplitOutputBufferNames,
+    ) -> Result<(), CudaKernelsError> {
         let &Self {
             input_rows:
                 Fp8E4m3TokenRows {
@@ -91,67 +115,54 @@ impl Fp8E4m3SplitOutputLinearRows {
         } = self;
         let output_column_count = output_segments.output_column_count();
 
-        fixed_shape
-            .ensure_projection_grid(
-                FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS
-                    .kernel_with_most_output_column_blocks(),
-            )
-            .and_then(|()| {
-                fixed_shape
-                    .ensure_projection_staging(FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS)
-            })
-            .and_then(|()| {
-                [
-                    BufferRequirement {
-                        argument: KernelBufferArgument::Fp8E4m3SplitOutputLinearRowsInputCodeRows,
-                        allocation: input_code_rows,
-                        required_byte_count: checked_region_byte_count(
-                            &[row_count.get(), input_column_count.get()],
-                            size_of::<u8>(),
-                        ),
-                    },
-                    BufferRequirement {
-                        argument: KernelBufferArgument::Fp8E4m3SplitOutputLinearRowsTokenScales,
-                        allocation: token_scales,
-                        required_byte_count: checked_region_byte_count(
-                            &[row_count.get()],
-                            size_of::<f32>(),
-                        ),
-                    },
-                    BufferRequirement {
-                        argument: KernelBufferArgument::Fp8E4m3SplitOutputLinearRowsWeightCodeRows,
-                        allocation: weight_code_rows,
-                        required_byte_count: checked_region_byte_count(
-                            &[output_column_count.get(), input_column_count.get()],
-                            size_of::<u8>(),
-                        ),
-                    },
-                    BufferRequirement {
-                        argument:
-                            KernelBufferArgument::Fp8E4m3SplitOutputLinearRowsOutputChannelScales,
-                        allocation: output_channel_scales,
-                        required_byte_count: checked_region_byte_count(
-                            &[output_column_count.get()],
-                            size_of::<f32>(),
-                        ),
-                    },
-                ]
-                .into_iter()
-                .chain(output_segments.segments().iter().map(
-                    |&ProjectionOutputSegment {
-                         output_column_count: segment_column_count,
-                         output_rows,
-                     }| BufferRequirement {
-                        argument:
-                            KernelBufferArgument::Fp8E4m3SplitOutputLinearRowsOutputSegmentRows,
-                        allocation: output_rows,
-                        required_byte_count: checked_region_byte_count(
-                            &[row_count.get(), segment_column_count.get()],
-                            size_of::<u16>(),
-                        ),
-                    },
-                ))
-                .try_for_each(BufferRequirement::ensure_satisfied)
-            })
+        [
+            BufferRequirement {
+                argument: input_code_rows_argument,
+                allocation: input_code_rows,
+                required_byte_count: checked_region_byte_count(
+                    &[row_count.get(), input_column_count.get()],
+                    size_of::<u8>(),
+                ),
+            },
+            BufferRequirement {
+                argument: token_scales_argument,
+                allocation: token_scales,
+                required_byte_count: checked_region_byte_count(
+                    &[row_count.get()],
+                    size_of::<f32>(),
+                ),
+            },
+            BufferRequirement {
+                argument: weight_code_rows_argument,
+                allocation: weight_code_rows,
+                required_byte_count: checked_region_byte_count(
+                    &[output_column_count.get(), input_column_count.get()],
+                    size_of::<u8>(),
+                ),
+            },
+            BufferRequirement {
+                argument: output_channel_scales_argument,
+                allocation: output_channel_scales,
+                required_byte_count: checked_region_byte_count(
+                    &[output_column_count.get()],
+                    size_of::<f32>(),
+                ),
+            },
+        ]
+        .into_iter()
+        .chain(output_segments.segments().iter().map(
+            |&ProjectionOutputSegment {
+                 output_column_count: segment_column_count,
+                 output_rows,
+             }| BufferRequirement {
+                argument: output_segment_rows_argument,
+                allocation: output_rows,
+                required_byte_count: checked_region_byte_count(
+                    &[row_count.get(), segment_column_count.get()],
+                    size_of::<u16>(),
+                ),
+            },
+        ))
+        .try_for_each(BufferRequirement::ensure_satisfied)
     }
 }
