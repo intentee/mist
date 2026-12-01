@@ -473,6 +473,12 @@ __device__ inline void accumulate_row_grid_chunk(
     }
 }
 
+struct RowGridChunkCopy {
+    std::uint32_t chunk_first_input_column;
+    std::uint32_t buffer_index;
+    std::uint32_t copying_lane;
+};
+
 template <typename Shape>
 __device__ inline std::uint32_t row_grid_input_column_chunk_count(const InputColumnCount input_column_count)
 {
@@ -549,7 +555,7 @@ __device__ inline void stage_row_grid_chunks(
     const std::uint32_t prefetched_chunk_count = lesser(Shape::chunk_buffer_count, chunk_count);
 
     for (std::uint32_t chunk = 0; chunk < prefetched_chunk_count; ++chunk) {
-        stage_weights(chunk * Shape::chunk_input_columns, chunk, lane);
+        stage_weights(RowGridChunkCopy {chunk * Shape::chunk_input_columns, chunk, lane});
     }
 
     cudaGridDependencySynchronize();
@@ -560,10 +566,10 @@ __device__ inline void stage_row_grid_chunks(
         if (chunk >= Shape::chunk_buffer_count) {
             cutlass::arch::ClusterBarrier::wait(
                 &staging.buffer_released_barriers[buffer_index], ((chunk / Shape::chunk_buffer_count) - 1) % 2);
-            stage_weights(chunk * Shape::chunk_input_columns, buffer_index, lane);
+            stage_weights(RowGridChunkCopy {chunk * Shape::chunk_input_columns, buffer_index, lane});
         }
 
-        stage_inputs(chunk * Shape::chunk_input_columns, buffer_index, lane);
+        stage_inputs(RowGridChunkCopy {chunk * Shape::chunk_input_columns, buffer_index, lane});
         cutlass::arch::cpasync_barrier_arrive_noinc(&staging.buffer_filled_barriers[buffer_index]);
     }
 
@@ -616,23 +622,23 @@ __device__ inline void accumulate_row_grid_tile(
         input_column_count,
         mma_chain_segmentation_of<Shape::k_group_input_columns>(input_column_count),
         staging,
-        [&](const std::uint32_t chunk_first_column, const std::uint32_t buffer_index, const std::uint32_t lane) {
+        [&](const RowGridChunkCopy chunk_copy) {
             stage_rows_of_chunk<threads_per_warp, Shape::chunk_input_columns, RowXorSwizzledVectorPlacement>(
                 weight_rows.elements + (static_cast<std::uint64_t>(tile.first_column) * input_column_count.value),
                 RowCount {tile.column_count},
                 input_column_count,
-                chunk_first_column,
-                staging.chunk_buffers[buffer_index].weights,
-                lane);
+                chunk_copy.chunk_first_input_column,
+                staging.chunk_buffers[chunk_copy.buffer_index].weights,
+                chunk_copy.copying_lane);
         },
-        [&](const std::uint32_t chunk_first_column, const std::uint32_t buffer_index, const std::uint32_t lane) {
+        [&](const RowGridChunkCopy chunk_copy) {
             stage_rows_of_chunk<threads_per_warp, Shape::chunk_input_columns, RowXorSwizzledVectorPlacement>(
                 input_rows + (static_cast<std::uint64_t>(tile.first_row) * input_column_count.value),
                 RowCount {tile.row_count},
                 input_column_count,
-                chunk_first_column,
-                staging.chunk_buffers[buffer_index].inputs,
-                lane);
+                chunk_copy.chunk_first_input_column,
+                staging.chunk_buffers[chunk_copy.buffer_index].inputs,
+                chunk_copy.copying_lane);
         },
         running_sum_of_segments,
         [&](const std::uint32_t buffer_index,

@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <type_traits>
 
 #include <cuda_bf16.h>
 #include <cuda_pipeline.h>
@@ -140,18 +141,20 @@ template <
     std::uint32_t Threads,
     std::uint32_t ChunkInputColumns,
     typename StagedVectorPlacement = ConsecutiveVectorPlacement,
-    typename Element,
+    typename RowAddressOf,
     typename StagedWord,
     std::uint32_t RowCapacity,
     std::uint32_t StagedRowStrideWords>
-__device__ inline void stage_rows_of_chunk(
-    const Element* const rows,
+__device__ inline void stage_rows_of_chunk_from_gathered_rows(
+    const RowAddressOf row_address_of,
     const RowCount row_count,
     const InputColumnCount input_column_count,
     const std::uint32_t chunk_first_column,
     StagedWord (&staged)[RowCapacity][StagedRowStrideWords],
     const std::uint32_t copying_thread_index)
 {
+    using Element = std::remove_const_t<std::remove_pointer_t<decltype(row_address_of(0U))>>;
+
     constexpr std::uint32_t vector_elements = sizeof(uint4) / sizeof(Element);
     constexpr std::uint32_t chunk_input_column_vectors = ChunkInputColumns / vector_elements;
     constexpr std::uint32_t staged_words_per_vector = sizeof(uint4) / sizeof(StagedWord);
@@ -168,13 +171,41 @@ __device__ inline void stage_rows_of_chunk(
         const std::uint32_t vector_in_chunk_row = vector_index % chunk_input_column_vectors;
         const std::uint32_t input_column = chunk_first_column + (vector_in_chunk_row * vector_elements);
         const bool holds_data = input_column < input_column_count.value;
+        const Element* const row_elements = row_address_of(row);
 
         __pipeline_memcpy_async(
             &staged[row][StagedVectorPlacement::staged_slot_in_row(ChunkVectorCoordinate {row, vector_in_chunk_row}) * staged_words_per_vector],
-            holds_data ? rows + ((static_cast<std::uint64_t>(row) * input_column_count.value) + input_column) : rows,
+            holds_data ? row_elements + input_column : row_elements,
             sizeof(uint4),
             holds_data ? 0 : sizeof(uint4));
     }
+}
+
+template <
+    std::uint32_t Threads,
+    std::uint32_t ChunkInputColumns,
+    typename StagedVectorPlacement = ConsecutiveVectorPlacement,
+    typename Element,
+    typename StagedWord,
+    std::uint32_t RowCapacity,
+    std::uint32_t StagedRowStrideWords>
+__device__ inline void stage_rows_of_chunk(
+    const Element* const rows,
+    const RowCount row_count,
+    const InputColumnCount input_column_count,
+    const std::uint32_t chunk_first_column,
+    StagedWord (&staged)[RowCapacity][StagedRowStrideWords],
+    const std::uint32_t copying_thread_index)
+{
+    stage_rows_of_chunk_from_gathered_rows<Threads, ChunkInputColumns, StagedVectorPlacement>(
+        [rows, input_column_count](const std::uint32_t row) {
+            return rows + (static_cast<std::uint64_t>(row) * input_column_count.value);
+        },
+        row_count,
+        input_column_count,
+        chunk_first_column,
+        staged,
+        copying_thread_index);
 }
 
 template <typename Element, std::uint32_t RowCapacity, std::uint32_t ChunkInputColumns>

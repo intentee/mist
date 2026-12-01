@@ -6,7 +6,9 @@
 #include "nvfp4_expert_mma_projection_tile.cuh"
 #include "nvfp4_mma_projection_tile.cuh"
 
-extern "C" __global__ void __launch_bounds__(mist::nvfp4_expert_tile_threads_per_block)
+extern "C" __device__ const std::uint32_t dynamic_shared_memory_bytes = sizeof(mist::Nvfp4ExpertTileShape::Staging);
+
+extern "C" __global__ void __launch_bounds__(mist::Nvfp4ExpertTileShape::threads)
     nvfp4_expert_linear_mma_tiles_gathering_token_rows(
         const mist::PackedInputRows<const std::uint8_t> packed_token_rows,
         const mist::InputBlockScaleRows<const std::uint8_t> token_block_scale_rows,
@@ -23,6 +25,8 @@ extern "C" __global__ void __launch_bounds__(mist::nvfp4_expert_tile_threads_per
         const mist::OutputColumnCount output_column_count,
         __nv_bfloat16* const output_rows)
 {
+    extern __shared__ __align__(16) mist::Nvfp4ExpertTileShape::Staging staging[];
+
     const mist::Nvfp4RowOperands token_rows {packed_token_rows.elements, token_block_scale_rows.elements};
 
     mist::project_nvfp4_expert_mma_tile(
@@ -39,5 +43,6 @@ extern "C" __global__ void __launch_bounds__(mist::nvfp4_expert_tile_threads_per
         mist::ExpertTiles {tile_experts, tile_first_rows, tile_row_counts, tile_count},
         input_column_count,
         output_column_count,
-        output_rows);
+        output_rows,
+        staging[0]);
 }

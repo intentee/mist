@@ -549,6 +549,35 @@ struct Nvfp4MmaRowGridTileShapeOf {
     };
 };
 
+template <std::uint32_t Threads, typename BlockScaleRowAddressOf, std::uint32_t RowCapacity, std::uint32_t ChunkRowBlockScaleBytes>
+__device__ inline void stage_block_scale_rows_of_chunk_from_gathered_rows(
+    const BlockScaleRowAddressOf block_scale_row_address_of,
+    const RowCount row_count,
+    const InputColumnCount input_column_count,
+    const std::uint32_t chunk_first_k_group,
+    std::uint8_t (&staged)[RowCapacity][ChunkRowBlockScaleBytes],
+    const std::uint32_t copying_thread_index)
+{
+    constexpr std::uint32_t k_groups_per_chunk = ChunkRowBlockScaleBytes / nvfp4_k_group_block_scale_bytes;
+    const std::uint32_t k_group_count = input_column_count.value / nvfp4_k_group_input_columns;
+    const std::uint32_t staged_word_count = lesser(RowCapacity, row_count.value) * k_groups_per_chunk;
+
+    for (std::uint32_t word_index = copying_thread_index; word_index < staged_word_count; word_index += Threads) {
+        const std::uint32_t row = word_index / k_groups_per_chunk;
+        const std::uint32_t chunk_k_group = word_index % k_groups_per_chunk;
+        const std::uint32_t k_group = chunk_first_k_group + chunk_k_group;
+        const bool holds_data = k_group < k_group_count;
+        const std::uint8_t* const row_block_scales = block_scale_row_address_of(row);
+
+        __pipeline_memcpy_async(
+            &staged[row][chunk_k_group * nvfp4_k_group_block_scale_bytes],
+            holds_data ? row_block_scales + (static_cast<std::uint64_t>(k_group) * nvfp4_k_group_block_scale_bytes)
+                       : row_block_scales,
+            nvfp4_k_group_block_scale_bytes,
+            holds_data ? 0 : nvfp4_k_group_block_scale_bytes);
+    }
+}
+
 template <std::uint32_t Threads, std::uint32_t RowCapacity, std::uint32_t ChunkRowBlockScaleBytes>
 __device__ inline void stage_block_scale_rows_of_chunk(
     const std::uint8_t* const block_scale_rows,
@@ -558,25 +587,17 @@ __device__ inline void stage_block_scale_rows_of_chunk(
     std::uint8_t (&staged)[RowCapacity][ChunkRowBlockScaleBytes],
     const std::uint32_t copying_thread_index)
 {
-    constexpr std::uint32_t k_groups_per_chunk = ChunkRowBlockScaleBytes / nvfp4_k_group_block_scale_bytes;
-    const std::uint32_t k_group_count = input_column_count.value / nvfp4_k_group_input_columns;
     const std::uint64_t block_scale_row_bytes = input_column_count.value / nvfp4_elements_per_block;
-    const std::uint32_t staged_word_count = lesser(RowCapacity, row_count.value) * k_groups_per_chunk;
 
-    for (std::uint32_t word_index = copying_thread_index; word_index < staged_word_count; word_index += Threads) {
-        const std::uint32_t row = word_index / k_groups_per_chunk;
-        const std::uint32_t chunk_k_group = word_index % k_groups_per_chunk;
-        const std::uint32_t k_group = chunk_first_k_group + chunk_k_group;
-        const bool holds_data = k_group < k_group_count;
-
-        __pipeline_memcpy_async(
-            &staged[row][chunk_k_group * nvfp4_k_group_block_scale_bytes],
-            holds_data ? block_scale_rows + (static_cast<std::uint64_t>(row) * block_scale_row_bytes)
-                             + (static_cast<std::uint64_t>(k_group) * nvfp4_k_group_block_scale_bytes)
-                       : block_scale_rows,
-            nvfp4_k_group_block_scale_bytes,
-            holds_data ? 0 : nvfp4_k_group_block_scale_bytes);
-    }
+    stage_block_scale_rows_of_chunk_from_gathered_rows<Threads>(
+        [block_scale_rows, block_scale_row_bytes](const std::uint32_t row) {
+            return block_scale_rows + (static_cast<std::uint64_t>(row) * block_scale_row_bytes);
+        },
+        row_count,
+        input_column_count,
+        chunk_first_k_group,
+        staged,
+        copying_thread_index);
 }
 
 template <typename Shape, bool TileFillsRowCapacity>
@@ -628,27 +649,18 @@ __device__ inline void accumulate_nvfp4_row_grid_k_group(
     }
 }
 
-template <typename Shape, typename Store>
-__device__ inline void project_nvfp4_row_grid_mma_tile(
-    const Nvfp4RowOperands input_rows,
-    const PackedWeightRows<const std::uint8_t> packed_weight_rows,
-    const BlockScaleRows<const std::uint8_t> weight_block_scale_rows,
+template <typename Shape, typename InputRowOperands, typename Store>
+__device__ inline void project_nvfp4_row_grid_tile_of_gathered_input_rows(
+    const ProjectionTile tile,
+    const InputRowOperands input_row_operands_of,
+    const Nvfp4RowOperands tile_weight_rows,
     const InputColumnCount input_column_count,
     const OutputColumnCount output_column_count,
-    const RowCount row_count,
     typename Shape::Staging& staging,
     const Store store)
 {
-    const ProjectionTile tile = mma_projection_tile_of_thread_block<Shape>(row_count.value, output_column_count.value);
     const MmaChainSegmentation segments = mma_chain_segmentation_of<nvfp4_k_group_input_columns>(input_column_count);
     const InputColumnCount packed_row_bytes {input_column_count.value / nvfp4_elements_per_packed_byte};
-    const Nvfp4RowOperands tile_weight_rows = nvfp4_weight_rows_from(
-        packed_weight_rows, weight_block_scale_rows, input_column_count, tile.first_column);
-    const Nvfp4RowOperands tile_input_rows {
-        input_rows.packed_codes + (static_cast<std::uint64_t>(tile.first_row) * packed_row_bytes.value),
-        input_rows.block_scales
-            + (static_cast<std::uint64_t>(tile.first_row) * (input_column_count.value / nvfp4_elements_per_block)),
-    };
     typename Shape::Accumulators running_sum_of_segments;
 
     stage_and_accumulate_row_grid_chunks<Shape>(
@@ -656,37 +668,37 @@ __device__ inline void project_nvfp4_row_grid_mma_tile(
         input_column_count,
         segments,
         staging,
-        [&](const std::uint32_t chunk_first_column, const std::uint32_t buffer_index, const std::uint32_t lane) {
+        [&](const RowGridChunkCopy chunk_copy) {
             stage_rows_of_chunk<threads_per_warp, Shape::k_groups_per_chunk * mma_k_group_row_bytes, RowXorSwizzledVectorPlacement>(
                 tile_weight_rows.packed_codes,
                 RowCount {tile.column_count},
                 packed_row_bytes,
-                chunk_first_column / nvfp4_elements_per_packed_byte,
-                staging.chunk_buffers[buffer_index].weights,
-                lane);
+                chunk_copy.chunk_first_input_column / nvfp4_elements_per_packed_byte,
+                staging.chunk_buffers[chunk_copy.buffer_index].weights,
+                chunk_copy.copying_lane);
             stage_block_scale_rows_of_chunk<threads_per_warp>(
                 tile_weight_rows.block_scales,
                 RowCount {tile.column_count},
                 input_column_count,
-                chunk_first_column / nvfp4_k_group_input_columns,
-                staging.chunk_buffers[buffer_index].weight_block_scales,
-                lane);
+                chunk_copy.chunk_first_input_column / nvfp4_k_group_input_columns,
+                staging.chunk_buffers[chunk_copy.buffer_index].weight_block_scales,
+                chunk_copy.copying_lane);
         },
-        [&](const std::uint32_t chunk_first_column, const std::uint32_t buffer_index, const std::uint32_t lane) {
-            stage_rows_of_chunk<threads_per_warp, Shape::k_groups_per_chunk * mma_k_group_row_bytes, RowXorSwizzledVectorPlacement>(
-                tile_input_rows.packed_codes,
+        [&](const RowGridChunkCopy chunk_copy) {
+            stage_rows_of_chunk_from_gathered_rows<threads_per_warp, Shape::k_groups_per_chunk * mma_k_group_row_bytes, RowXorSwizzledVectorPlacement>(
+                [&](const std::uint32_t tile_row) { return input_row_operands_of(tile_row).packed_codes; },
                 RowCount {tile.row_count},
                 packed_row_bytes,
-                chunk_first_column / nvfp4_elements_per_packed_byte,
-                staging.chunk_buffers[buffer_index].inputs,
-                lane);
-            stage_block_scale_rows_of_chunk<threads_per_warp>(
-                tile_input_rows.block_scales,
+                chunk_copy.chunk_first_input_column / nvfp4_elements_per_packed_byte,
+                staging.chunk_buffers[chunk_copy.buffer_index].inputs,
+                chunk_copy.copying_lane);
+            stage_block_scale_rows_of_chunk_from_gathered_rows<threads_per_warp>(
+                [&](const std::uint32_t tile_row) { return input_row_operands_of(tile_row).block_scales; },
                 RowCount {tile.row_count},
                 input_column_count,
-                chunk_first_column / nvfp4_k_group_input_columns,
-                staging.chunk_buffers[buffer_index].input_block_scales,
-                lane);
+                chunk_copy.chunk_first_input_column / nvfp4_k_group_input_columns,
+                staging.chunk_buffers[chunk_copy.buffer_index].input_block_scales,
+                chunk_copy.copying_lane);
         },
         running_sum_of_segments,
         [&](const std::uint32_t buffer_index,
@@ -700,6 +712,36 @@ __device__ inline void project_nvfp4_row_grid_mma_tile(
     if (!thread_is_in_row_grid_staging_warp<Shape>()) {
         store_row_grid_tile<Shape>(tile, output_column_count.value, running_sum_of_segments, store);
     }
+}
+
+template <typename Shape, typename Store>
+__device__ inline void project_nvfp4_row_grid_mma_tile(
+    const Nvfp4RowOperands input_rows,
+    const PackedWeightRows<const std::uint8_t> packed_weight_rows,
+    const BlockScaleRows<const std::uint8_t> weight_block_scale_rows,
+    const InputColumnCount input_column_count,
+    const OutputColumnCount output_column_count,
+    const RowCount row_count,
+    typename Shape::Staging& staging,
+    const Store store)
+{
+    const ProjectionTile tile = mma_projection_tile_of_thread_block<Shape>(row_count.value, output_column_count.value);
+    const std::uint64_t packed_row_bytes = input_column_count.value / nvfp4_elements_per_packed_byte;
+    const std::uint64_t block_scale_row_bytes = input_column_count.value / nvfp4_elements_per_block;
+
+    project_nvfp4_row_grid_tile_of_gathered_input_rows<Shape>(
+        tile,
+        [&](const std::uint32_t tile_row) {
+            const std::uint64_t row = static_cast<std::uint64_t>(tile.first_row) + tile_row;
+
+            return Nvfp4RowOperands {
+                input_rows.packed_codes + (row * packed_row_bytes), input_rows.block_scales + (row * block_scale_row_bytes)};
+        },
+        nvfp4_weight_rows_from(packed_weight_rows, weight_block_scale_rows, input_column_count, tile.first_column),
+        input_column_count,
+        output_column_count,
+        staging,
+        store);
 }
 
 using Nvfp4MmaShortTileShape = Nvfp4MmaShortTileShapeOf<MIST_MMA_SHORT_TILE_CHUNK_INPUT_COLUMN_BYTES>;

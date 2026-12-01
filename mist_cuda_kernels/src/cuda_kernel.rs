@@ -252,6 +252,8 @@ impl CudaKernel {
                 | Self::LinearMmaRowGridTiles
                 | Self::LogitMmaRowGridTiles
                 | Self::Nvfp4LinearMmaRowGridTiles
+                | Self::Nvfp4ExpertLinearMmaTiles
+                | Self::Nvfp4ExpertLinearMmaTilesGatheringTokenRows
                 | Self::Fp8E4m3LinearMmaRowGridTiles
                 | Self::Fp8E4m3SplitOutputLinearMmaRowGridTiles
                 | Self::SplitOutputLinearMmaRowGridTiles

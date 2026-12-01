@@ -59,7 +59,7 @@ impl<TCount: CountExpression> Nvfp4ExpertLinearRows<TCount> {
 
 impl Nvfp4ExpertLinearRows {
     pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
-        FixedLaunchShape::warp_per_output_column_tile_projection(self.output_column_count)
+        FixedLaunchShape::nvfp4_expert_tile_projection(self.output_column_count)
     }
 
     pub(crate) const fn planned_launch(

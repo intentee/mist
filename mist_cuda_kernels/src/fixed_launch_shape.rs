@@ -135,6 +135,20 @@ impl FixedLaunchShape {
         }
     }
 
+    pub(crate) const fn nvfp4_expert_tile_projection(output_column_count: NonZeroU32) -> Self {
+        Self {
+            block_count_y: output_column_count.get().div_ceil(
+                PROJECTION_TILE
+                    .mma_output_columns_per_warp
+                    .saturating_mul(PROJECTION_TILE.nvfp4_expert_tile_mma_warps),
+            ),
+            threads_per_block: PROJECTION_TILE
+                .nvfp4_expert_tile_warps_with_staging
+                .saturating_mul(THREADS_PER_WARP),
+            row_tiling: RowTiling::Unavailable,
+        }
+    }
+
     pub(crate) const fn of_projection(
         kernels: ProjectionKernels,
         output_column_count: NonZeroU32,
@@ -226,22 +240,6 @@ impl FixedLaunchShape {
                 .div_ceil(PROJECTION_TILE.mma_output_columns_per_warp),
             threads_per_block: MMA_CHAIN_SEGMENT_COUNT
                 .get()
-                .saturating_mul(THREADS_PER_WARP),
-            row_tiling: RowTiling::Unavailable,
-        }
-    }
-
-    pub(crate) const fn warp_per_output_column_tile_projection(
-        output_column_count: NonZeroU32,
-    ) -> Self {
-        Self {
-            block_count_y: output_column_count.get().div_ceil(
-                PROJECTION_TILE
-                    .mma_output_columns_per_warp
-                    .saturating_mul(PROJECTION_TILE.nvfp4_expert_tile_warps_per_block),
-            ),
-            threads_per_block: PROJECTION_TILE
-                .nvfp4_expert_tile_warps_per_block
                 .saturating_mul(THREADS_PER_WARP),
             row_tiling: RowTiling::Unavailable,
         }

@@ -42,9 +42,9 @@ const MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES: u32 = 128;
 const MMA_BF16_AND_FP8_ROW_GRID_TILE_CHUNK_BUFFERS: u32 = 3;
 const MMA_ROW_GRID_TILE_STAGING_WARPS: u32 = 1;
 const MMA_NVFP4_ROW_GRID_TILE_CHUNK_BUFFERS: u32 = 2;
-const NVFP4_EXPERT_TILE_WARPS_PER_BLOCK: u32 = 8;
-const NVFP4_EXPERT_TILE_K_GROUPS_PER_REGISTER_BATCH: u32 = 4;
+const NVFP4_EXPERT_TILE_MMA_WARPS: u32 = 8;
 const NVFP4_EXPERT_TILE_ROW_FRAGMENTS: u32 = 4;
+const NVFP4_EXPERT_TILE_CHUNK_BUFFERS: u32 = 2;
 const DELTA_RULE_CHUNK_TOKENS: u32 = 8;
 const DELTA_RULE_COLUMN_PART_ROWS: u32 = 16;
 const DELTA_RULE_BLOCK_COLUMNS: u32 = 16;
@@ -295,12 +295,12 @@ impl KernelCubins {
                 value: i64::from(MMA_CHAIN_SEGMENT_COUNT),
             },
             MacroDefinition {
-                name: "MIST_NVFP4_EXPERT_TILE_WARPS_PER_BLOCK".to_owned(),
-                value: i64::from(NVFP4_EXPERT_TILE_WARPS_PER_BLOCK),
+                name: "MIST_NVFP4_EXPERT_TILE_MMA_WARPS".to_owned(),
+                value: i64::from(NVFP4_EXPERT_TILE_MMA_WARPS),
             },
             MacroDefinition {
-                name: "MIST_NVFP4_EXPERT_TILE_K_GROUPS_PER_REGISTER_BATCH".to_owned(),
-                value: i64::from(NVFP4_EXPERT_TILE_K_GROUPS_PER_REGISTER_BATCH),
+                name: "MIST_NVFP4_EXPERT_TILE_CHUNK_BUFFERS".to_owned(),
+                value: i64::from(NVFP4_EXPERT_TILE_CHUNK_BUFFERS),
             },
             MacroDefinition {
                 name: "MIST_NVFP4_EXPERT_TILE_ROW_FRAGMENTS".to_owned(),
@@ -423,7 +423,7 @@ impl KernelCubins {
                 fs::write(
                     self.out_dir.join("projection_tile.rs"),
                     format!(
-                        "ProjectionTile {{ rows: {PROJECTION_TILE_ROWS}, warps: {PROJECTION_TILE_WARPS}, columns_per_warp: {PROJECTION_TILE_COLUMNS_PER_WARP}, chunk_input_columns: {PROJECTION_TILE_CHUNK_INPUT_COLUMNS}, vector_load_bytes: {PROJECTION_TILE_VECTOR_LOAD_BYTES}, mma_output_columns_per_warp: {MMA_OUTPUT_COLUMNS_PER_WARP}, mma_k_group_row_bytes: {MMA_K_GROUP_ROW_BYTES}, mma_short_tile_rows: {}, mma_tall_tile_rows: {}, mma_tall_tiles_max_call_rows: {MMA_TALL_TILES_MAX_CALL_ROWS}, mma_row_grid_tile: MmaRowGridTile {{ rows: {}, columns: {}, warps: {} }}, mma_large_row_grid_tile: MmaRowGridTile {{ rows: {}, columns: {}, warps: {} }}, nvfp4_expert_tile_warps_per_block: {NVFP4_EXPERT_TILE_WARPS_PER_BLOCK}, nvfp4_expert_tile_rows: {} }}",
+                        "ProjectionTile {{ rows: {PROJECTION_TILE_ROWS}, warps: {PROJECTION_TILE_WARPS}, columns_per_warp: {PROJECTION_TILE_COLUMNS_PER_WARP}, chunk_input_columns: {PROJECTION_TILE_CHUNK_INPUT_COLUMNS}, vector_load_bytes: {PROJECTION_TILE_VECTOR_LOAD_BYTES}, mma_output_columns_per_warp: {MMA_OUTPUT_COLUMNS_PER_WARP}, mma_k_group_row_bytes: {MMA_K_GROUP_ROW_BYTES}, mma_short_tile_rows: {}, mma_tall_tile_rows: {}, mma_tall_tiles_max_call_rows: {MMA_TALL_TILES_MAX_CALL_ROWS}, mma_row_grid_tile: MmaRowGridTile {{ rows: {}, columns: {}, warps: {} }}, mma_large_row_grid_tile: MmaRowGridTile {{ rows: {}, columns: {}, warps: {} }}, nvfp4_expert_tile_mma_warps: {NVFP4_EXPERT_TILE_MMA_WARPS}, nvfp4_expert_tile_rows: {}, nvfp4_expert_tile_warps_with_staging: {} }}",
                         MMA_ACTIVATION_ROWS_PER_FRAGMENT,
                         MMA_ACTIVATION_ROWS_PER_FRAGMENT.saturating_mul(MMA_TALL_TILE_ROW_FRAGMENTS),
                         MMA_ACTIVATION_ROWS_PER_FRAGMENT
@@ -444,7 +444,8 @@ impl KernelCubins {
                         MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS
                             .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS)
                             .saturating_add(MMA_ROW_GRID_TILE_STAGING_WARPS),
-                        MMA_ACTIVATION_ROWS_PER_FRAGMENT.saturating_mul(NVFP4_EXPERT_TILE_ROW_FRAGMENTS)
+                        MMA_ACTIVATION_ROWS_PER_FRAGMENT.saturating_mul(NVFP4_EXPERT_TILE_ROW_FRAGMENTS),
+                        NVFP4_EXPERT_TILE_MMA_WARPS.saturating_add(MMA_ROW_GRID_TILE_STAGING_WARPS)
                     ),
                 )
                 .map_err(KernelBuildScriptError::ProjectionTileNotWritten)
