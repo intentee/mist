@@ -452,31 +452,7 @@ impl MemoryLayoutBuilder {
         let intermediate_width = self.widest_intermediate_width;
 
         CudaStepWorkspaceRegions {
-            metadata: CudaStepMetadataRegions {
-                token_ids: self.u32_elements(tokens),
-                token_positions: self.u32_elements(tokens),
-                token_page_table_offsets: self.u32_elements(tokens),
-                readout_row_indices: self.u32_elements(tokens),
-                sequence_token_starts: self.u32_elements(batch_row_capacity.get()),
-                sequence_token_counts: self.u32_elements(batch_row_capacity.get()),
-                sequence_slots: self.u32_elements(batch_row_capacity.get()),
-                attention_query_tiles: self.fixed_cursor.region_of_elements(
-                    &[tokens],
-                    size_of::<AttentionQueryTile>(),
-                    FIXED_REGION_ALIGNMENT,
-                ),
-                delta_rule_chunks: self.fixed_cursor.region_of_elements(
-                    &[tokens],
-                    size_of::<SegmentChunk>(),
-                    FIXED_REGION_ALIGNMENT,
-                ),
-                convolution_token_chunks: self.fixed_cursor.region_of_elements(
-                    &[tokens],
-                    size_of::<SegmentChunk>(),
-                    FIXED_REGION_ALIGNMENT,
-                ),
-                token_key_split_offsets: self.u32_elements(tokens),
-            },
+            metadata: self.step_metadata_regions(tokens, batch_row_capacity.get()),
             kv_page_tables: self.u32_elements(kv_page_table_entry_count.get()),
             recurrent_state_fragment_addresses: self
                 .recurrent_state_fragment_address_table(batch_row_capacity),
@@ -2401,6 +2377,66 @@ impl MemoryLayoutBuilder {
 
                 ProjectionInputQuantization::Bf16
             }
+        }
+    }
+
+    fn step_metadata_regions(&mut self, tokens: u32, batch_rows: u32) -> CudaStepMetadataRegions {
+        let token_ids = self.u32_elements(tokens);
+        let token_positions = self.u32_elements(tokens);
+        let token_page_table_offsets = self.u32_elements(tokens);
+        let readout_row_indices = self.u32_elements(tokens);
+        let sequence_token_starts = self.u32_elements(batch_rows);
+        let sequence_token_counts = self.u32_elements(batch_rows);
+        let sequence_slots = self.u32_elements(batch_rows);
+        let attention_query_tiles = self.fixed_cursor.region_of_elements(
+            &[tokens],
+            size_of::<AttentionQueryTile>(),
+            FIXED_REGION_ALIGNMENT,
+        );
+        let delta_rule_chunks = self.fixed_cursor.region_of_elements(
+            &[tokens],
+            size_of::<SegmentChunk>(),
+            FIXED_REGION_ALIGNMENT,
+        );
+        let convolution_token_chunks = self.fixed_cursor.region_of_elements(
+            &[tokens],
+            size_of::<SegmentChunk>(),
+            FIXED_REGION_ALIGNMENT,
+        );
+        let token_key_split_offsets = self.u32_elements(tokens);
+        let span_byte_count = self.fixed_cursor.checked_u32(
+            u64::try_from(token_key_split_offsets.byte_count)
+                .ok()
+                .and_then(|byte_count| {
+                    token_key_split_offsets
+                        .device_pointer
+                        .checked_add(byte_count)
+                })
+                .and_then(|end_device_pointer| {
+                    end_device_pointer.checked_sub(token_ids.device_pointer)
+                })
+                .and_then(|byte_count| u32::try_from(byte_count).ok()),
+            CudaMemoryLayoutError::StepMetadataSpanByteCountExceedsU32,
+        );
+
+        CudaStepMetadataRegions {
+            span: CudaDeviceRegion {
+                device_pointer: token_ids.device_pointer,
+                byte_count: self
+                    .fixed_cursor
+                    .checked_byte_count_of_elements(&[span_byte_count], size_of::<u8>()),
+            },
+            token_ids,
+            token_positions,
+            token_page_table_offsets,
+            readout_row_indices,
+            sequence_token_starts,
+            sequence_token_counts,
+            sequence_slots,
+            attention_query_tiles,
+            delta_rule_chunks,
+            convolution_token_chunks,
+            token_key_split_offsets,
         }
     }
 

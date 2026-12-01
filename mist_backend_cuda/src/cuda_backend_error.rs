@@ -279,6 +279,31 @@ pub enum CudaBackendError {
     SequenceSlotScheduledTwice { sequence_slot: u32 },
     #[error("the step metadata cannot be written to the device")]
     StepMetadataNotWritten(#[source] CudaDriverError),
+    #[error(
+        "{value_byte_count} bytes of step metadata exceed the region of {region_byte_count} bytes at offset {region_offset} of the metadata span"
+    )]
+    StepMetadataPastItsRegion {
+        region_offset: usize,
+        value_byte_count: usize,
+        region_byte_count: usize,
+    },
+    #[error(
+        "the step metadata region at device pointer {region_device_pointer} starts before the metadata span at {span_device_pointer}"
+    )]
+    StepMetadataRegionBeforeItsSpan {
+        region_device_pointer: u64,
+        span_device_pointer: u64,
+    },
+    #[error("the offset of a step metadata region in the metadata span does not fit usize")]
+    StepMetadataRegionOffsetExceedsUsize(#[source] TryFromIntError),
+    #[error(
+        "{value_byte_count} bytes of step metadata at offset {region_offset} go past the metadata span of {span_byte_count} bytes"
+    )]
+    StepMetadataRegionPastItsSpan {
+        region_offset: usize,
+        value_byte_count: usize,
+        span_byte_count: usize,
+    },
     #[error("the step's {sequence_count} sequences exceed the {batch_row_capacity} batch rows")]
     StepSequencesPastBatchRows {
         sequence_count: usize,

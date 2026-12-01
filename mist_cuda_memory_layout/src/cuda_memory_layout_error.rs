@@ -13,6 +13,8 @@ use crate::projection_input_quantization::ProjectionInputQuantization;
 pub enum CudaMemoryLayoutError {
     #[error("the byte count of the device arena overflows usize")]
     ArenaByteCountOverflow,
+    #[error("the step metadata regions span more bytes than u32 holds")]
+    StepMetadataSpanByteCountExceedsU32,
     #[error("the bytes of one KV page do not fit usize")]
     BytesPerKvPageExceedsUsize(#[source] TryFromIntError),
     #[error("the KV cache elements of one KV page do not fit u32")]

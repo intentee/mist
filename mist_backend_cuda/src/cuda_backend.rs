@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::iter;
+use std::mem;
 use std::num::NonZeroU32;
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -73,6 +74,7 @@ pub struct CudaBackend {
     sequence_slots: CudaSequenceSlots,
     round_launches: CudaRoundLaunches,
     vocabulary_token_ids: Arc<AllowedTokenIdSet>,
+    step_metadata_bytes: Vec<u8>,
 }
 
 impl CudaBackend {
@@ -147,6 +149,14 @@ impl CudaBackend {
                                                 |round_launches| Self {
                                                     kernels,
                                                     arena,
+                                                    step_metadata_bytes: vec![
+                                                        0;
+                                                        memory
+                                                            .workspace
+                                                            .metadata
+                                                            .span
+                                                            .byte_count
+                                                    ],
                                                     memory,
                                                     host_step_capacity,
                                                     cache_capacity,
@@ -257,7 +267,11 @@ impl CudaBackend {
             .map(|()| bytes)
     }
 
-    fn execute(&self, plan: &StepPlan<'_>) -> Result<BackendStepOutput, CudaBackendError> {
+    fn execute(
+        &self,
+        plan: &StepPlan<'_>,
+        step_metadata_bytes: &mut [u8],
+    ) -> Result<BackendStepOutput, CudaBackendError> {
         let mut readouts = BTreeMap::new();
         let mut highest_readouts = BTreeMap::new();
 
@@ -275,7 +289,7 @@ impl CudaBackend {
                         self.host_step_capacity.attention_key_split_record_capacity,
                     )
                     .and_then(|round| {
-                        self.upload_metadata(&round)
+                        self.upload_metadata(&round, step_metadata_bytes)
                             .and_then(|()| {
                                 self.round_launches
                                     .forward_pass
@@ -845,20 +859,11 @@ impl CudaBackend {
     fn upload_metadata(
         &self,
         RoundBatch { metadata, .. }: &RoundBatch<'_, '_>,
+        step_metadata_bytes: &mut [u8],
     ) -> Result<(), CudaBackendError> {
         let regions = &self.memory.workspace.metadata;
-        let write = |region: &CudaDeviceRegion, values: &[u32]| {
-            self.kernels
-                .device()
-                .copy_to_device(
-                    region,
-                    0,
-                    &values
-                        .iter()
-                        .flat_map(|value| value.to_le_bytes())
-                        .collect::<Vec<u8>>(),
-                )
-                .map_err(CudaBackendError::StepMetadataNotWritten)
+        let mut write = |region: &CudaDeviceRegion, values: &[u32]| {
+            Self::write_metadata_region(step_metadata_bytes, regions.span, region, values)
         };
 
         write(&regions.token_ids, &metadata.token_ids)
@@ -918,6 +923,12 @@ impl CudaBackend {
                     &regions.token_key_split_offsets,
                     &metadata.token_key_split_offsets,
                 )
+            })
+            .and_then(|()| {
+                self.kernels
+                    .device()
+                    .copy_to_device(&regions.span, 0, step_metadata_bytes)
+                    .map_err(CudaBackendError::StepMetadataNotWritten)
             })
     }
 
@@ -1003,6 +1014,60 @@ impl CudaBackend {
                     })
             })
     }
+    fn write_metadata_region(
+        step_metadata_bytes: &mut [u8],
+        CudaDeviceRegion {
+            device_pointer: span_device_pointer,
+            ..
+        }: CudaDeviceRegion,
+        &CudaDeviceRegion {
+            device_pointer: region_device_pointer,
+            byte_count: region_byte_count,
+        }: &CudaDeviceRegion,
+        values: &[u32],
+    ) -> Result<(), CudaBackendError> {
+        let value_byte_count = values.len().saturating_mul(size_of::<u32>());
+        let span_byte_count = step_metadata_bytes.len();
+
+        region_device_pointer
+            .checked_sub(span_device_pointer)
+            .ok_or(CudaBackendError::StepMetadataRegionBeforeItsSpan {
+                region_device_pointer,
+                span_device_pointer,
+            })
+            .and_then(|region_offset| {
+                usize::try_from(region_offset)
+                    .map_err(CudaBackendError::StepMetadataRegionOffsetExceedsUsize)
+            })
+            .and_then(|region_offset| {
+                (value_byte_count <= region_byte_count)
+                    .then_some(region_offset)
+                    .ok_or(CudaBackendError::StepMetadataPastItsRegion {
+                        region_offset,
+                        value_byte_count,
+                        region_byte_count,
+                    })
+            })
+            .and_then(|region_offset| {
+                step_metadata_bytes
+                    .get_mut(region_offset..region_offset.saturating_add(value_byte_count))
+                    .ok_or(CudaBackendError::StepMetadataRegionPastItsSpan {
+                        region_offset,
+                        value_byte_count,
+                        span_byte_count,
+                    })
+            })
+            .map(|region_bytes| {
+                region_bytes
+                    .as_chunks_mut::<{ size_of::<u32>() }>()
+                    .0
+                    .iter_mut()
+                    .zip(values)
+                    .for_each(|(value_bytes, value)| {
+                        *value_bytes = value.to_le_bytes();
+                    });
+            })
+    }
 }
 
 impl Backend for CudaBackend {
@@ -1017,7 +1082,8 @@ impl Backend for CudaBackend {
     }
 
     fn run_step(&mut self, step: &BackendStep) -> Result<BackendStepOutput, Self::Error> {
-        StepPlan::new(
+        let mut step_metadata_bytes = mem::take(&mut self.step_metadata_bytes);
+        let output = StepPlan::new(
             step,
             &self.host_step_capacity,
             self.cache_capacity,
@@ -1026,12 +1092,16 @@ impl Backend for CudaBackend {
                 .recurrent_state_fragment_map
                 .kv_pages_per_recurrent_state,
         )
-        .and_then(|plan| self.execute(&plan))
+        .and_then(|plan| self.execute(&plan, &mut step_metadata_bytes))
         .and_then(|output| {
             self.sequence_slots
                 .set_slot_pages_to_new_assignments_of_successful_step(step)
                 .map(|()| output)
-        })
+        });
+
+        self.step_metadata_bytes = step_metadata_bytes;
+
+        output
     }
 
     fn vocabulary_token_ids(&self) -> &Arc<AllowedTokenIdSet> {
