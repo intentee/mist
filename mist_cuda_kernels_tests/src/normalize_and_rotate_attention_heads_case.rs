@@ -141,27 +141,6 @@ impl NormalizeAndRotateAttentionHeadsCase {
         }
     }
 
-    fn head_normalization(
-        AttentionHeadRows {
-            norm_epsilon,
-            head_count,
-            ..
-        }: &AttentionHeadRows,
-        UploadedAttentionHeadRows {
-            heads,
-            norm_scale,
-            output,
-        }: &UploadedAttentionHeadRows,
-    ) -> AttentionHeadNormalization {
-        AttentionHeadNormalization {
-            input_rows: **heads,
-            scale: **norm_scale,
-            epsilon: f64::from(*norm_epsilon),
-            head_count: *head_count,
-            output_rows: **output,
-        }
-    }
-
     fn derived_rotary_cosines_and_sines(
         &self,
         token_count: NonZeroU32,
@@ -232,6 +211,27 @@ impl NormalizeAndRotateAttentionHeadsCase {
                             })
                     })
             })
+    }
+
+    fn head_normalization(
+        AttentionHeadRows {
+            norm_epsilon,
+            head_count,
+            ..
+        }: &AttentionHeadRows,
+        UploadedAttentionHeadRows {
+            heads,
+            norm_scale,
+            output,
+        }: &UploadedAttentionHeadRows,
+    ) -> AttentionHeadNormalization {
+        AttentionHeadNormalization {
+            input_rows: **heads,
+            scale: **norm_scale,
+            epsilon: f64::from(*norm_epsilon),
+            head_count: *head_count,
+            output_rows: **output,
+        }
     }
 
     fn rotated_dimension_count(&self) -> Result<u32, CudaKernelsTestsError> {
