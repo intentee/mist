@@ -15,6 +15,7 @@
 
 #include "kernel_arguments.cuh"
 #include "nvfp4.cuh"
+#include "reductions.cuh"
 #include "widening.cuh"
 
 namespace mist {
@@ -32,6 +33,15 @@ __device__ inline float nvfp4_block_absolute_maximum(const Nvfp4BlockInputs& inp
     }
 
     return absolute_maximum;
+}
+
+__device__ inline __nv_fp8_e4m3 nvfp4_block_scale(const float block_absolute_maximum, const Nvfp4InputGlobalScale input_global_scale)
+{
+    return __nv_fp8_e4m3(__fmul_rn(
+        __fmul_rn(
+            block_absolute_maximum,
+            __uint_as_float(static_cast<unsigned int>(MIST_NVFP4_RECIPROCAL_OF_LARGEST_E2M1_MAGNITUDE_F32_BITS))),
+        input_global_scale.global_scale));
 }
 
 __device__ inline float nvfp4_element_quantization_factor(
@@ -55,11 +65,7 @@ __device__ inline void quantize_nvfp4_block(
 
     std::memcpy(&inputs, __builtin_assume_aligned(block_inputs, sizeof(uint4)), sizeof(Nvfp4BlockInputs));
 
-    const __nv_fp8_e4m3 block_scale(__fmul_rn(
-        __fmul_rn(
-            nvfp4_block_absolute_maximum(inputs),
-            __uint_as_float(static_cast<unsigned int>(MIST_NVFP4_RECIPROCAL_OF_LARGEST_E2M1_MAGNITUDE_F32_BITS))),
-        input_global_scale.global_scale));
+    const __nv_fp8_e4m3 block_scale = nvfp4_block_scale(nvfp4_block_absolute_maximum(inputs), input_global_scale);
     const float element_quantization_factor = nvfp4_element_quantization_factor(block_scale, input_global_scale);
     Nvfp4PackedBlockCodes packed_codes;
 
@@ -78,6 +84,18 @@ __device__ inline void quantize_nvfp4_block(
         &packed_codes,
         sizeof(Nvfp4PackedBlockCodes));
     block_scale_code = block_scale;
+}
+
+__device__ inline float nvfp4_block_absolute_maximum_of_half_warp(const float lane_value)
+{
+    float absolute_maximum = fmaxf(0.0F, fabsf(lane_value));
+
+#pragma unroll
+    for (int lane_offset = static_cast<int>(nvfp4_elements_per_block / 2); lane_offset > 0; lane_offset /= 2) {
+        absolute_maximum = fmaxf(absolute_maximum, __shfl_xor_sync(full_warp_mask, absolute_maximum, lane_offset));
+    }
+
+    return absolute_maximum;
 }
 
 }

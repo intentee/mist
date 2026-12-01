@@ -25,6 +25,7 @@ const MMA_OUTPUT_COLUMNS_PER_WARP: u32 = 16;
 const MMA_ACTIVATION_ROWS_PER_FRAGMENT: u32 = 8;
 const MMA_K_GROUP_ROW_BYTES: u32 = 32;
 const MMA_CHAIN_SEGMENT_COUNT: u32 = 8;
+const ADD_RMS_NORM_MAX_COLUMNS_PER_THREAD: u32 = 5;
 const MMA_TALL_TILE_K_GROUPS_PER_REGISTER_BATCH: u32 = 4;
 const MMA_SHORT_TILE_CHUNK_INPUT_COLUMN_BYTES: u32 = 128;
 const MMA_TALL_TILE_ROW_FRAGMENTS: u32 = 4;
@@ -320,6 +321,10 @@ impl KernelCubins {
     fn projection_macro_definitions() -> Vec<MacroDefinition> {
         vec![
             MacroDefinition {
+                name: "MIST_ADD_RMS_NORM_MAX_COLUMNS_PER_THREAD".to_owned(),
+                value: i64::from(ADD_RMS_NORM_MAX_COLUMNS_PER_THREAD),
+            },
+            MacroDefinition {
                 name: "MIST_FP8_E4M3_MAX_FINITE_MAGNITUDE_F32_BITS".to_owned(),
                 value: i64::from(F8E4m3Dtype::max_finite_magnitude().to_bits()),
             },
@@ -493,6 +498,13 @@ impl KernelCubins {
                     ),
                 )
                 .map_err(KernelBuildScriptError::Bf16ElementsPerVectorLoadNotWritten)
+            })
+            .and_then(|()| {
+                fs::write(
+                    self.out_dir.join("add_rms_norm_max_columns_per_thread.rs"),
+                    format!("{ADD_RMS_NORM_MAX_COLUMNS_PER_THREAD}"),
+                )
+                .map_err(KernelBuildScriptError::AddRmsNormMaxColumnsPerThreadNotWritten)
             })
     }
 

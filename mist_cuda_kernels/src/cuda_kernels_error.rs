@@ -268,6 +268,13 @@ pub enum CudaKernelsError {
     #[error("the {buffer:?} buffer needs a byte count that overflows usize")]
     KernelBufferRequiredByteCountOverflow { buffer: KernelBufferArgument },
     #[error(
+        "an add_rms_norm_rows block holds at most {max_column_count} columns of a row, fewer than the row's {column_count}"
+    )]
+    AddRmsNormRowsColumnsPastBlockCapacity {
+        column_count: u32,
+        max_column_count: u32,
+    },
+    #[error(
         "the {buffer:?} buffer needs {required_byte_count} bytes, but its allocation holds {allocation_byte_count}"
     )]
     KernelBufferTooSmall {

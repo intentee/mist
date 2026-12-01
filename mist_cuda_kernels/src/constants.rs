@@ -18,6 +18,10 @@ use crate::projection_tile::ProjectionTile;
 pub(crate) const MAX_GRID_BLOCK_COUNT_Y: c_uint = 65_535;
 pub(crate) const MAX_THREADS_PER_BLOCK: c_uint =
     include!(concat!(env!("OUT_DIR"), "/max_threads_per_block.rs"));
+pub(crate) const ADD_RMS_NORM_MAX_COLUMNS_PER_THREAD: c_uint = include!(concat!(
+    env!("OUT_DIR"),
+    "/add_rms_norm_max_columns_per_thread.rs"
+));
 pub const THREADS_PER_WARP: c_uint = 32;
 pub(crate) const WARP_SCHEDULERS_PER_MULTIPROCESSOR: c_uint = 4;
 pub(crate) const ATTENTION_TILING: AttentionTiling =

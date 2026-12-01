@@ -1,5 +1,6 @@
 #![cfg(feature = "cuda")]
 
+mod add_rms_norm_rows_wider_than_a_block_holds_are_rejected;
 mod forward_pass_attention_key_split_thread_blocks_per_token_exceeding_the_step_capacity_are_rejected;
 mod forward_pass_attention_query_tiles_exceeding_the_step_capacity_are_rejected;
 mod forward_pass_convolution_token_chunks_exceeding_the_step_capacity_are_rejected;

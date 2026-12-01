@@ -2,13 +2,62 @@
 
 #include <cuda_bf16.h>
 #include <cuda_device_runtime_api.h>
+#include <cuda_fp4.h>
 #include <cuda_fp8.h>
+#include <device_types.h>
+#include <vector_functions.h>
 
 #include "add_rms_norm_row.cuh"
 #include "kernel_arguments.cuh"
 #include "nvfp4.cuh"
 #include "nvfp4_block_quantization.cuh"
 #include "reductions.cuh"
+#include "widening.cuh"
+
+namespace {
+
+struct Nvfp4RowQuantization {
+    mist::Nvfp4InputGlobalScale input_global_scale;
+    std::uint8_t* packed_code_rows;
+    __nv_fp8_e4m3* block_scale_rows;
+};
+
+template <std::uint32_t ColumnsPerThread>
+__device__ void add_rms_norm_and_quantize_nvfp4_row(
+    const mist::AddRmsNormRowsOperands& operands,
+    mist::BlockReductionScratch<float>& warp_sums,
+    const Nvfp4RowQuantization& quantization)
+{
+    const std::uint64_t row_offset = static_cast<std::uint64_t>(blockIdx.x) * operands.column_count;
+    const std::uint32_t lane_in_nvfp4_block = threadIdx.x % mist::nvfp4_elements_per_block;
+    const mist::ThreadNormalizedColumns<ColumnsPerThread> columns =
+        mist::add_rms_norm_row_of_block<ColumnsPerThread>(operands, warp_sums);
+
+#pragma unroll
+    for (std::uint32_t stride = 0; stride < ColumnsPerThread; ++stride) {
+        const std::uint32_t column = mist::thread_column_at_stride(stride);
+        const bool holds_column = column < operands.column_count;
+        const float value = holds_column ? mist::widened(columns.values[stride]) : 0.0F;
+        const __nv_fp8_e4m3 block_scale =
+            mist::nvfp4_block_scale(mist::nvfp4_block_absolute_maximum_of_half_warp(value), quantization.input_global_scale);
+        const float scaled_value =
+            __fmul_rn(value, mist::nvfp4_element_quantization_factor(block_scale, quantization.input_global_scale));
+        const float next_lane_scaled_value = __shfl_down_sync(mist::full_warp_mask, scaled_value, 1);
+        const std::uint64_t nvfp4_block = (row_offset + column) / mist::nvfp4_elements_per_block;
+
+        if (holds_column && lane_in_nvfp4_block % mist::nvfp4_elements_per_packed_byte == 0) {
+            quantization.packed_code_rows
+                [(nvfp4_block * sizeof(mist::Nvfp4PackedBlockCodes)) + (lane_in_nvfp4_block / mist::nvfp4_elements_per_packed_byte)] =
+                __nv_cvt_float2_to_fp4x2(make_float2(scaled_value, next_lane_scaled_value), __NV_E2M1, cudaRoundNearest);
+        }
+
+        if (holds_column && lane_in_nvfp4_block == 0) {
+            quantization.block_scale_rows[nvfp4_block] = block_scale;
+        }
+    }
+}
+
+}
 
 extern "C" __global__ void add_rms_norm_and_quantize_nvfp4_rows(
     const mist::ResidualRows<const __nv_bfloat16> residual_rows,
@@ -26,23 +75,11 @@ extern "C" __global__ void add_rms_norm_and_quantize_nvfp4_rows(
 
     __shared__ mist::BlockReductionScratch<float> warp_sums;
 
-    mist::add_rms_norm_row_of_block(
-        mist::AddRmsNormRowsOperands {residual_rows, branch_rows, norm_scale, epsilon, column_count, sum_rows, normalized_rows},
-        warp_sums,
-        [](const __nv_bfloat16) {});
+    const mist::AddRmsNormRowsOperands operands {
+        residual_rows, branch_rows, norm_scale, epsilon, column_count, sum_rows, normalized_rows};
+    const Nvfp4RowQuantization quantization {*input_global_scale, packed_code_rows, block_scale_rows};
 
-    __syncthreads();
-
-    const std::uint32_t row_block_count = column_count / mist::nvfp4_elements_per_block;
-    const std::uint64_t first_row_block = static_cast<std::uint64_t>(blockIdx.x) * row_block_count;
-
-    for (std::uint32_t row_block = threadIdx.x; row_block < row_block_count; row_block += blockDim.x) {
-        const std::uint64_t block = first_row_block + row_block;
-
-        mist::quantize_nvfp4_block(
-            normalized_rows.elements + (block * mist::nvfp4_elements_per_block),
-            *input_global_scale,
-            packed_code_rows + (block * sizeof(mist::Nvfp4PackedBlockCodes)),
-            block_scale_rows[block]);
-    }
+    mist::dispatch_on_columns_per_thread(column_count, [&](const auto columns_per_thread) {
+        add_rms_norm_and_quantize_nvfp4_row<decltype(columns_per_thread)::value>(operands, warp_sums, quantization);
+    });
 }

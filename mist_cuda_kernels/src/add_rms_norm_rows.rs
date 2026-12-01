@@ -4,6 +4,8 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
+use crate::constants::ADD_RMS_NORM_MAX_COLUMNS_PER_THREAD;
+use crate::constants::MAX_THREADS_PER_BLOCK;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
@@ -61,38 +63,50 @@ impl AddRmsNormRows {
         } = self;
         let rows_byte_count =
             checked_region_byte_count(&[row_count.get(), column_count.get()], size_of::<u16>());
+        let max_column_count =
+            MAX_THREADS_PER_BLOCK.saturating_mul(ADD_RMS_NORM_MAX_COLUMNS_PER_THREAD);
 
-        [
-            BufferRequirement {
-                argument: KernelBufferArgument::AddRmsNormRowsResidualRows,
-                allocation: residual_rows,
-                required_byte_count: rows_byte_count,
-            },
-            BufferRequirement {
-                argument: KernelBufferArgument::AddRmsNormRowsBranchRows,
-                allocation: branch_rows,
-                required_byte_count: rows_byte_count,
-            },
-            BufferRequirement {
-                argument: KernelBufferArgument::AddRmsNormRowsSumRows,
-                allocation: sum_rows,
-                required_byte_count: rows_byte_count,
-            },
-            BufferRequirement {
-                argument: KernelBufferArgument::AddRmsNormRowsScale,
-                allocation: scale,
-                required_byte_count: checked_region_byte_count(
-                    &[column_count.get()],
-                    size_of::<f32>(),
-                ),
-            },
-            BufferRequirement {
-                argument: KernelBufferArgument::AddRmsNormRowsNormalizedRows,
-                allocation: normalized_rows,
-                required_byte_count: rows_byte_count,
-            },
-        ]
-        .into_iter()
-        .try_for_each(BufferRequirement::ensure_satisfied)
+        (column_count.get() <= max_column_count)
+            .then_some(())
+            .ok_or_else(
+                || CudaKernelsError::AddRmsNormRowsColumnsPastBlockCapacity {
+                    column_count: column_count.get(),
+                    max_column_count,
+                },
+            )
+            .and_then(|()| {
+                [
+                    BufferRequirement {
+                        argument: KernelBufferArgument::AddRmsNormRowsResidualRows,
+                        allocation: residual_rows,
+                        required_byte_count: rows_byte_count,
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::AddRmsNormRowsBranchRows,
+                        allocation: branch_rows,
+                        required_byte_count: rows_byte_count,
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::AddRmsNormRowsSumRows,
+                        allocation: sum_rows,
+                        required_byte_count: rows_byte_count,
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::AddRmsNormRowsScale,
+                        allocation: scale,
+                        required_byte_count: checked_region_byte_count(
+                            &[column_count.get()],
+                            size_of::<f32>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::AddRmsNormRowsNormalizedRows,
+                        allocation: normalized_rows,
+                        required_byte_count: rows_byte_count,
+                    },
+                ]
+                .into_iter()
+                .try_for_each(BufferRequirement::ensure_satisfied)
+            })
     }
 }

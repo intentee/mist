@@ -20,8 +20,10 @@ extern "C" __global__ void add_rms_norm_rows(
 
     __shared__ mist::BlockReductionScratch<float> warp_sums;
 
-    mist::add_rms_norm_row_of_block(
-        mist::AddRmsNormRowsOperands {residual_rows, branch_rows, norm_scale, epsilon, column_count, sum_rows, normalized_rows},
-        warp_sums,
-        [](const __nv_bfloat16) {});
+    const mist::AddRmsNormRowsOperands operands {
+        residual_rows, branch_rows, norm_scale, epsilon, column_count, sum_rows, normalized_rows};
+
+    mist::dispatch_on_columns_per_thread(column_count, [&](const auto columns_per_thread) {
+        mist::add_rms_norm_row_of_block<decltype(columns_per_thread)::value>(operands, warp_sums);
+    });
 }
