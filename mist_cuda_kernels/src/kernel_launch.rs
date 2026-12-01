@@ -231,6 +231,7 @@ impl KernelLaunch {
             Self::Nvfp4LinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::Fp8E4m3LinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::Fp8E4m3SplitOutputLinearRows(arguments) => arguments.fixed_launch_shape(),
+            Self::QuantizeFp8E4m3TokenRows(arguments) => arguments.fixed_launch_shape(),
             Self::PairedFp8E4m3AndBf16Projections(arguments) => arguments.fixed_launch_shape(),
             Self::AddRmsNormAndQuantizeRows(AddRmsNormAndQuantizeRows {
                 norm: AddRmsNormRows { column_count, .. },
@@ -240,7 +241,6 @@ impl KernelLaunch {
             | Self::F32LayerNormRows(LayerNormRows { column_count, .. })
             | Self::GatedRmsNormRows(GatedRmsNormRows { column_count, .. })
             | Self::LayerNormRows(LayerNormRows { column_count, .. })
-            | Self::QuantizeFp8E4m3TokenRows(QuantizeFp8E4m3TokenRows { column_count, .. })
             | Self::RmsNormRows(RmsNormRows { column_count, .. }) => {
                 FixedLaunchShape::whole_warp_row(*column_count)
             }

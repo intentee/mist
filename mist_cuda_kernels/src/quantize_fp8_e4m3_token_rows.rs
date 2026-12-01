@@ -4,8 +4,13 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
+use crate::constants::BF16_ELEMENTS_PER_VECTOR_LOAD;
+use crate::constants::FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD;
+use crate::constants::MAX_THREADS_PER_BLOCK;
+use crate::constants::PROJECTION_TILE;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
+use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
@@ -37,7 +42,16 @@ impl<TCount: CountExpression> QuantizeFp8E4m3TokenRows<TCount> {
 }
 
 impl QuantizeFp8E4m3TokenRows {
+    pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
+        FixedLaunchShape::whole_warp_row(self.column_count.div_ceil(BF16_ELEMENTS_PER_VECTOR_LOAD))
+    }
+
     pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+        self.ensure_vector_loads()
+            .and_then(|()| self.ensure_buffers())
+    }
+
+    fn ensure_buffers(&self) -> Result<(), CudaKernelsError> {
         let &Self {
             input_rows,
             row_count,
@@ -77,5 +91,63 @@ impl QuantizeFp8E4m3TokenRows {
         ]
         .into_iter()
         .try_for_each(BufferRequirement::ensure_satisfied)
+    }
+
+    fn ensure_vector_loads(&self) -> Result<(), CudaKernelsError> {
+        let &Self {
+            input_rows,
+            column_count,
+            quantized_rows: Fp8E4m3TokenRows { code_rows, .. },
+            ..
+        } = self;
+        let max_column_count = MAX_THREADS_PER_BLOCK
+            .saturating_mul(FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD)
+            .saturating_mul(BF16_ELEMENTS_PER_VECTOR_LOAD.get());
+        let fp8_e4m3_code_bytes_per_vector = u64::from(BF16_ELEMENTS_PER_VECTOR_LOAD.get());
+        let argument_not_vector_aligned = |argument| {
+            CudaKernelsError::QuantizeFp8E4m3TokenRowsArgumentNotVectorAligned { argument }
+        };
+
+        column_count
+            .get()
+            .is_multiple_of(BF16_ELEMENTS_PER_VECTOR_LOAD.get())
+            .then_some(())
+            .ok_or_else(
+                || CudaKernelsError::QuantizeFp8E4m3TokenRowsColumnCountNotWholeVectors {
+                    column_count: column_count.get(),
+                    columns_per_vector: BF16_ELEMENTS_PER_VECTOR_LOAD.get(),
+                },
+            )
+            .and_then(|()| {
+                (column_count.get() <= max_column_count)
+                    .then_some(())
+                    .ok_or_else(|| {
+                        CudaKernelsError::QuantizeFp8E4m3TokenRowsColumnsPastThreadBlockCapacity {
+                            column_count: column_count.get(),
+                            max_column_count,
+                        }
+                    })
+            })
+            .and_then(|()| {
+                PROJECTION_TILE
+                    .admits_vector_loads(input_rows, column_count, size_of::<u16>())
+                    .then_some(())
+                    .ok_or_else(|| {
+                        argument_not_vector_aligned(
+                            KernelBufferArgument::QuantizeFp8E4m3TokenRowsInputRows,
+                        )
+                    })
+            })
+            .and_then(|()| {
+                code_rows
+                    .device_pointer
+                    .is_multiple_of(fp8_e4m3_code_bytes_per_vector)
+                    .then_some(())
+                    .ok_or_else(|| {
+                        argument_not_vector_aligned(
+                            KernelBufferArgument::QuantizeFp8E4m3TokenRowsCodeRows,
+                        )
+                    })
+            })
     }
 }

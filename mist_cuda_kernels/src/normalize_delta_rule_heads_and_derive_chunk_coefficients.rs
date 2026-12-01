@@ -210,10 +210,10 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                 (value_head_count / self.states.query_key_head_count <= THREADS_PER_WARP)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsPerQueryKeyHeadPastChunkRowThreads {
+                        CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsPerQueryKeyHeadPastBlockCapacity {
                             value_heads_per_query_key_head: value_head_count
                                 / self.states.query_key_head_count,
-                            max_value_heads_per_query_key_head: THREADS_PER_WARP,
+                            value_heads_per_query_key_head_capacity: THREADS_PER_WARP,
                         },
                     )
             })

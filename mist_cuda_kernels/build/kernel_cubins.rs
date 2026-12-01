@@ -26,6 +26,7 @@ const MMA_ACTIVATION_ROWS_PER_FRAGMENT: u32 = 8;
 const MMA_K_GROUP_ROW_BYTES: u32 = 32;
 const MMA_CHAIN_SEGMENT_COUNT: u32 = 8;
 const ADD_RMS_NORM_MAX_COLUMNS_PER_THREAD: u32 = 5;
+const FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD: u32 = 3;
 const MMA_TALL_TILE_K_GROUPS_PER_REGISTER_BATCH: u32 = 4;
 const MMA_SHORT_TILE_CHUNK_INPUT_COLUMN_BYTES: u32 = 128;
 const MMA_TALL_TILE_ROW_FRAGMENTS: u32 = 4;
@@ -328,6 +329,10 @@ impl KernelCubins {
                 value: i64::from(ADD_RMS_NORM_MAX_COLUMNS_PER_THREAD),
             },
             MacroDefinition {
+                name: "MIST_FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD".to_owned(),
+                value: i64::from(FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD),
+            },
+            MacroDefinition {
                 name: "MIST_FP8_E4M3_MAX_FINITE_MAGNITUDE_F32_BITS".to_owned(),
                 value: i64::from(F8E4m3Dtype::max_finite_magnitude().to_bits()),
             },
@@ -491,25 +496,37 @@ impl KernelCubins {
                 )
                 .map_err(KernelBuildScriptError::MmaChainSegmentCountNotWritten)
             })
-            .and_then(|()| {
-                fs::write(
-                    self.out_dir.join("bf16_elements_per_vector_load.rs"),
-                    format!(
-                        "NonZeroU32::MIN.saturating_add({})",
-                        PROJECTION_TILE_VECTOR_LOAD_BYTES
-                            .div_euclid(u16::BITS.div_euclid(u8::BITS))
-                            .saturating_sub(1)
-                    ),
-                )
-                .map_err(KernelBuildScriptError::Bf16ElementsPerVectorLoadNotWritten)
-            })
-            .and_then(|()| {
-                fs::write(
-                    self.out_dir.join("add_rms_norm_max_columns_per_thread.rs"),
-                    format!("{ADD_RMS_NORM_MAX_COLUMNS_PER_THREAD}"),
-                )
-                .map_err(KernelBuildScriptError::AddRmsNormMaxColumnsPerThreadNotWritten)
-            })
+            .and_then(|()| self.write_generated_rust_constants_of_row_kernels())
+    }
+
+    fn write_generated_rust_constants_of_row_kernels(&self) -> Result<(), KernelBuildScriptError> {
+        fs::write(
+            self.out_dir.join("bf16_elements_per_vector_load.rs"),
+            format!(
+                "NonZeroU32::MIN.saturating_add({})",
+                PROJECTION_TILE_VECTOR_LOAD_BYTES
+                    .div_euclid(u16::BITS.div_euclid(u8::BITS))
+                    .saturating_sub(1)
+            ),
+        )
+        .map_err(KernelBuildScriptError::Bf16ElementsPerVectorLoadNotWritten)
+        .and_then(|()| {
+            fs::write(
+                self.out_dir.join("add_rms_norm_max_columns_per_thread.rs"),
+                format!("{ADD_RMS_NORM_MAX_COLUMNS_PER_THREAD}"),
+            )
+            .map_err(KernelBuildScriptError::AddRmsNormMaxColumnsPerThreadNotWritten)
+        })
+        .and_then(|()| {
+            fs::write(
+                self.out_dir
+                    .join("fp8_e4m3_token_quantization_max_input_vectors_per_thread.rs"),
+                format!("{FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD}"),
+            )
+            .map_err(
+                KernelBuildScriptError::Fp8E4m3TokenQuantizationMaxInputVectorsPerThreadNotWritten,
+            )
+        })
     }
 
     fn write_generated_rust_constants_of_sequence_mixers(

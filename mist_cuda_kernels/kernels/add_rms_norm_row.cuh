@@ -2,13 +2,13 @@
 #define MIST_ADD_RMS_NORM_ROW_CUH
 
 #include <cstdint>
-#include <type_traits>
 
 #include <cuda_bf16.h>
 
 #include "inverse_root_mean_square.cuh"
 #include "kernel_arguments.cuh"
 #include "reductions.cuh"
+#include "thread_strides.cuh"
 #include "widening.cuh"
 
 namespace mist {
@@ -30,25 +30,6 @@ struct ThreadNormalizedColumns {
     __nv_bfloat16 values[ColumnsPerThread];
 };
 
-__device__ inline std::uint32_t thread_column_at_stride(const std::uint32_t stride)
-{
-    return threadIdx.x + (stride * blockDim.x);
-}
-
-template <std::uint32_t ColumnsPerThread = add_rms_norm_max_columns_per_thread, typename Body>
-__device__ inline void dispatch_on_columns_per_thread(const std::uint32_t column_count, const Body body)
-{
-    if constexpr (ColumnsPerThread > 1) {
-        if (column_count <= (ColumnsPerThread - 1) * blockDim.x) {
-            dispatch_on_columns_per_thread<ColumnsPerThread - 1>(column_count, body);
-
-            return;
-        }
-    }
-
-    body(std::integral_constant<std::uint32_t, ColumnsPerThread> {});
-}
-
 template <std::uint32_t ColumnsPerThread>
 __device__ inline ThreadNormalizedColumns<ColumnsPerThread> add_rms_norm_row_of_block(
     const AddRmsNormRowsOperands& operands,
@@ -63,7 +44,7 @@ __device__ inline ThreadNormalizedColumns<ColumnsPerThread> add_rms_norm_row_of_
 
 #pragma unroll
     for (std::uint32_t stride = 0; stride < ColumnsPerThread; ++stride) {
-        const std::uint32_t column = thread_column_at_stride(stride);
+        const std::uint32_t column = thread_item_at_stride(stride);
 
         if (column < operands.column_count) {
             norm_scales[stride] = operands.norm_scale[column];
@@ -74,7 +55,7 @@ __device__ inline ThreadNormalizedColumns<ColumnsPerThread> add_rms_norm_row_of_
 
 #pragma unroll
     for (std::uint32_t stride = 0; stride < ColumnsPerThread; ++stride) {
-        const std::uint32_t column = thread_column_at_stride(stride);
+        const std::uint32_t column = thread_item_at_stride(stride);
 
         if (column < operands.column_count) {
             const __nv_bfloat16 sum =
@@ -92,7 +73,7 @@ __device__ inline ThreadNormalizedColumns<ColumnsPerThread> add_rms_norm_row_of_
 
 #pragma unroll
     for (std::uint32_t stride = 0; stride < ColumnsPerThread; ++stride) {
-        const std::uint32_t column = thread_column_at_stride(stride);
+        const std::uint32_t column = thread_item_at_stride(stride);
 
         if (column < operands.column_count) {
             columns.values[stride] = __float2bfloat16_rn(

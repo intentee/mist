@@ -23,6 +23,11 @@ pub(crate) const ADD_RMS_NORM_MAX_COLUMNS_PER_THREAD: c_uint = include!(concat!(
     env!("OUT_DIR"),
     "/add_rms_norm_max_columns_per_thread.rs"
 ));
+pub(crate) const FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD: c_uint =
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/fp8_e4m3_token_quantization_max_input_vectors_per_thread.rs"
+    ));
 pub const THREADS_PER_WARP: c_uint = 32;
 pub(crate) const WARP_SCHEDULERS_PER_MULTIPROCESSOR: c_uint = 4;
 pub(crate) const ATTENTION_TILING: AttentionTiling =

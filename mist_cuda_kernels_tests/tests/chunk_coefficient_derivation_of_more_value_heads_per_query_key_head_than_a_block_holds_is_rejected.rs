@@ -10,7 +10,7 @@ use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 use mist_cuda_kernels_tests::delta_rule_launch_shape::DeltaRuleLaunchShape;
 
 #[test]
-fn chunk_coefficient_derivation_of_more_value_heads_per_query_key_head_than_chunk_row_threads_is_rejected()
+fn chunk_coefficient_derivation_of_more_value_heads_per_query_key_head_than_a_block_holds_is_rejected()
  {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let allocation = kernels.device().allocate_memory(8).unwrap();
@@ -37,9 +37,9 @@ fn chunk_coefficient_derivation_of_more_value_heads_per_query_key_head_than_chun
             }
         ),
         Err(
-            CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsPerQueryKeyHeadPastChunkRowThreads {
+            CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsPerQueryKeyHeadPastBlockCapacity {
                 value_heads_per_query_key_head: 33,
-                max_value_heads_per_query_key_head: 32
+                value_heads_per_query_key_head_capacity: 32
             }
         )
     ));

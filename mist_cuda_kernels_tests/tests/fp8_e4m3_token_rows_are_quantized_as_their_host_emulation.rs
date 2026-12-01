@@ -7,7 +7,7 @@ use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 
 #[test]
 fn fp8_e4m3_token_rows_are_quantized_as_their_host_emulation() {
-    let input_column_count = NonZeroU32::new(1500).unwrap();
+    let input_column_count = NonZeroU32::new(1504).unwrap();
     let mut case = Fp8E4m3LinearRowsCase::seeded(
         NonZeroU32::new(4).unwrap(),
         input_column_count,

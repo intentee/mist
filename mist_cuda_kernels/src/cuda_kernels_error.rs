@@ -301,6 +301,24 @@ pub enum CudaKernelsError {
     )]
     SwigluRowsArgumentNotVectorAligned { argument: KernelBufferArgument },
     #[error(
+        "quantize_fp8_e4m3_token_rows loads {columns_per_vector} columns at a time, so its {column_count} columns must be a whole number of such vectors"
+    )]
+    QuantizeFp8E4m3TokenRowsColumnCountNotWholeVectors {
+        column_count: u32,
+        columns_per_vector: u32,
+    },
+    #[error(
+        "a quantize_fp8_e4m3_token_rows block holds at most {max_column_count} columns of a row, fewer than the row's {column_count}"
+    )]
+    QuantizeFp8E4m3TokenRowsColumnsPastThreadBlockCapacity {
+        column_count: u32,
+        max_column_count: u32,
+    },
+    #[error(
+        "quantize_fp8_e4m3_token_rows loads and stores whole vectors, so {argument:?} must start, and its rows must fall, on vector boundaries"
+    )]
+    QuantizeFp8E4m3TokenRowsArgumentNotVectorAligned { argument: KernelBufferArgument },
+    #[error(
         "convolve_channels_and_derive_token_gates needs {channel_block_count} blocks of channels, past the grid's y-dimension limit of {max_grid_block_count_y}"
     )]
     CausalConvolveChannelsChannelBlocksPastGridLimit {
@@ -383,11 +401,11 @@ pub enum CudaKernelsError {
         query_key_head_count: u32,
     },
     #[error(
-        "normalize_delta_rule_heads_and_derive_chunk_coefficients gives each pair of a value head and a chunk row its own thread, so at most {max_value_heads_per_query_key_head} value heads share a query-key head, not {value_heads_per_query_key_head}"
+        "normalize_delta_rule_heads_and_derive_chunk_coefficients gives each pair of a value head and a chunk row its own thread, so at most {value_heads_per_query_key_head_capacity} value heads share a query-key head, not {value_heads_per_query_key_head}"
     )]
-    NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsPerQueryKeyHeadPastChunkRowThreads {
+    NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsPerQueryKeyHeadPastBlockCapacity {
         value_heads_per_query_key_head: u32,
-        max_value_heads_per_query_key_head: u32,
+        value_heads_per_query_key_head_capacity: u32,
     },
     #[error(
         "{kernel:?} needs {output_column_block_count} blocks of output columns, past the grid's y-dimension limit of {max_grid_block_count_y}"

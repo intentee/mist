@@ -9,6 +9,7 @@
 #include "fp8_e4m3_token_quantization.cuh"
 #include "kernel_arguments.cuh"
 #include "reductions.cuh"
+#include "thread_strides.cuh"
 #include "widening.cuh"
 
 namespace {
@@ -32,7 +33,7 @@ __device__ void add_rms_norm_and_quantize_fp8_e4m3_row(
 
 #pragma unroll
     for (std::uint32_t stride = 0; stride < ColumnsPerThread; ++stride) {
-        if (mist::thread_column_at_stride(stride) < operands.column_count) {
+        if (mist::thread_item_at_stride(stride) < operands.column_count) {
             absolute_maximum = fmaxf(absolute_maximum, fabsf(mist::widened(columns.values[stride])));
         }
     }
@@ -45,7 +46,7 @@ __device__ void add_rms_norm_and_quantize_fp8_e4m3_row(
 
 #pragma unroll
     for (std::uint32_t stride = 0; stride < ColumnsPerThread; ++stride) {
-        const std::uint32_t column = mist::thread_column_at_stride(stride);
+        const std::uint32_t column = mist::thread_item_at_stride(stride);
 
         if (column < operands.column_count) {
             code_rows[row_offset + column] =
@@ -74,7 +75,7 @@ extern "C" __global__ void add_rms_norm_and_quantize_fp8_e4m3_rows(
     const mist::AddRmsNormRowsOperands operands {
         residual_rows, branch_rows, norm_scale, epsilon, column_count, sum_rows, normalized_rows};
 
-    mist::dispatch_on_columns_per_thread(column_count, [&](const auto columns_per_thread) {
+    mist::dispatch_on_strides_per_thread<mist::add_rms_norm_max_columns_per_thread>(column_count, [&](const auto columns_per_thread) {
         add_rms_norm_and_quantize_fp8_e4m3_row<decltype(columns_per_thread)::value>(
             operands, scratch, code_rows, token_scales);
     });

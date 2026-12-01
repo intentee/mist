@@ -6,6 +6,7 @@
 #include "add_rms_norm_row.cuh"
 #include "kernel_arguments.cuh"
 #include "reductions.cuh"
+#include "thread_strides.cuh"
 
 extern "C" __global__ void add_rms_norm_rows(
     const mist::ResidualRows<const __nv_bfloat16> residual_rows,
@@ -23,7 +24,7 @@ extern "C" __global__ void add_rms_norm_rows(
     const mist::AddRmsNormRowsOperands operands {
         residual_rows, branch_rows, norm_scale, epsilon, column_count, sum_rows, normalized_rows};
 
-    mist::dispatch_on_columns_per_thread(column_count, [&](const auto columns_per_thread) {
+    mist::dispatch_on_strides_per_thread<mist::add_rms_norm_max_columns_per_thread>(column_count, [&](const auto columns_per_thread) {
         mist::add_rms_norm_row_of_block<decltype(columns_per_thread)::value>(operands, warp_sums);
     });
 }

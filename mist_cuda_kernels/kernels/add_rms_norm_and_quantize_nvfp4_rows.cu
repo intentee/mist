@@ -12,6 +12,7 @@
 #include "nvfp4.cuh"
 #include "nvfp4_block_quantization.cuh"
 #include "reductions.cuh"
+#include "thread_strides.cuh"
 #include "widening.cuh"
 
 namespace {
@@ -35,7 +36,7 @@ __device__ void add_rms_norm_and_quantize_nvfp4_row(
 
 #pragma unroll
     for (std::uint32_t stride = 0; stride < ColumnsPerThread; ++stride) {
-        const std::uint32_t column = mist::thread_column_at_stride(stride);
+        const std::uint32_t column = mist::thread_item_at_stride(stride);
         const bool holds_column = column < operands.column_count;
         const float value = holds_column ? mist::widened(columns.values[stride]) : 0.0F;
         const __nv_fp8_e4m3 block_scale =
@@ -79,7 +80,7 @@ extern "C" __global__ void add_rms_norm_and_quantize_nvfp4_rows(
         residual_rows, branch_rows, norm_scale, epsilon, column_count, sum_rows, normalized_rows};
     const Nvfp4RowQuantization quantization {*input_global_scale, packed_code_rows, block_scale_rows};
 
-    mist::dispatch_on_columns_per_thread(column_count, [&](const auto columns_per_thread) {
+    mist::dispatch_on_strides_per_thread<mist::add_rms_norm_max_columns_per_thread>(column_count, [&](const auto columns_per_thread) {
         add_rms_norm_and_quantize_nvfp4_row<decltype(columns_per_thread)::value>(operands, warp_sums, quantization);
     });
 }
