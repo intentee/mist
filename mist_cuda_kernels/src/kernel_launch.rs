@@ -211,9 +211,7 @@ impl KernelLaunch {
                     },
                 ..
             }) => FixedLaunchShape::channel_blocks_of_at_least_one_warp(*channel_count),
-            Self::SwigluRows(SwigluRows { column_count, .. }) => {
-                FixedLaunchShape::channel_blocks(*column_count)
-            }
+            Self::SwigluRows(arguments) => arguments.fixed_launch_shape(),
             Self::F32AffineRows(AffineRows { projection, .. }) => {
                 projection.fixed_launch_shape(F32_AFFINE_ROWS_KERNEL)
             }

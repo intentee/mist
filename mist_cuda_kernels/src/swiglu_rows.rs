@@ -4,7 +4,9 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
+use crate::constants::BF16_ELEMENTS_PER_VECTOR_LOAD;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
+use crate::constants::PROJECTION_TILE;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
@@ -41,15 +43,16 @@ impl<TCount: CountExpression> SwigluRows<TCount> {
     }
 }
 
+impl<TCount> SwigluRows<TCount> {
+    pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
+        FixedLaunchShape::blocks_of_one_warp_per_scheduler(
+            self.column_count.div_ceil(BF16_ELEMENTS_PER_VECTOR_LOAD),
+        )
+    }
+}
+
 impl SwigluRows {
     pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
-        let &Self {
-            gate,
-            up,
-            row_count,
-            column_count,
-            output_rows,
-        } = self;
         let FixedLaunchShape {
             block_count_y: column_block_count,
             ..
@@ -61,32 +64,86 @@ impl SwigluRows {
                 column_block_count,
                 max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
             })
-            .and_then(|()| {
-                gate.ensure_holds(
-                    KernelBufferArgument::SwigluRowsGateRows,
-                    row_count,
-                    u64::from(column_count.get()),
+            .and_then(|()| self.ensure_vector_loads())
+            .and_then(|()| self.ensure_buffers())
+    }
+
+    fn ensure_buffers(&self) -> Result<(), CudaKernelsError> {
+        let &Self {
+            gate,
+            up,
+            row_count,
+            column_count,
+            output_rows,
+        } = self;
+
+        gate.ensure_holds(
+            KernelBufferArgument::SwigluRowsGateRows,
+            row_count,
+            u64::from(column_count.get()),
+            size_of::<u16>(),
+        )
+        .and_then(|()| {
+            up.ensure_holds(
+                KernelBufferArgument::SwigluRowsUpRows,
+                row_count,
+                u64::from(column_count.get()),
+                size_of::<u16>(),
+            )
+        })
+        .and_then(|()| {
+            BufferRequirement {
+                argument: KernelBufferArgument::SwigluRowsOutputRows,
+                allocation: output_rows,
+                required_byte_count: checked_region_byte_count(
+                    &[row_count.get(), column_count.get()],
                     size_of::<u16>(),
-                )
+                ),
+            }
+            .ensure_satisfied()
+        })
+    }
+
+    fn ensure_vector_loads(&self) -> Result<(), CudaKernelsError> {
+        let &Self {
+            gate,
+            up,
+            column_count,
+            output_rows,
+            ..
+        } = self;
+        let argument_not_vector_aligned =
+            |argument| CudaKernelsError::SwigluRowsArgumentNotVectorAligned { argument };
+
+        column_count
+            .get()
+            .is_multiple_of(BF16_ELEMENTS_PER_VECTOR_LOAD.get())
+            .then_some(())
+            .ok_or_else(|| CudaKernelsError::SwigluRowsColumnCountNotWholeVectors {
+                column_count: column_count.get(),
+                columns_per_vector: BF16_ELEMENTS_PER_VECTOR_LOAD.get(),
             })
             .and_then(|()| {
-                up.ensure_holds(
-                    KernelBufferArgument::SwigluRowsUpRows,
-                    row_count,
-                    u64::from(column_count.get()),
-                    size_of::<u16>(),
-                )
+                gate.admits_vector_loads(size_of::<u16>())
+                    .then_some(())
+                    .ok_or_else(|| {
+                        argument_not_vector_aligned(KernelBufferArgument::SwigluRowsGateRows)
+                    })
             })
             .and_then(|()| {
-                BufferRequirement {
-                    argument: KernelBufferArgument::SwigluRowsOutputRows,
-                    allocation: output_rows,
-                    required_byte_count: checked_region_byte_count(
-                        &[row_count.get(), column_count.get()],
-                        size_of::<u16>(),
-                    ),
-                }
-                .ensure_satisfied()
+                up.admits_vector_loads(size_of::<u16>())
+                    .then_some(())
+                    .ok_or_else(|| {
+                        argument_not_vector_aligned(KernelBufferArgument::SwigluRowsUpRows)
+                    })
+            })
+            .and_then(|()| {
+                PROJECTION_TILE
+                    .admits_vector_loads(output_rows, column_count, size_of::<u16>())
+                    .then_some(())
+                    .ok_or_else(|| {
+                        argument_not_vector_aligned(KernelBufferArgument::SwigluRowsOutputRows)
+                    })
             })
     }
 }

@@ -4,6 +4,7 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
+use crate::constants::PROJECTION_TILE;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
@@ -15,6 +16,22 @@ pub struct TokenRowColumns {
 }
 
 impl TokenRowColumns {
+    pub(crate) fn admits_vector_loads(self, element_byte_count: usize) -> bool {
+        let Self {
+            rows,
+            row_column_count,
+            first_column,
+        } = self;
+
+        PROJECTION_TILE.admits_vector_loads(rows, row_column_count, element_byte_count)
+            && checked_region_byte_count(&[first_column], element_byte_count).is_some_and(
+                |first_column_byte_offset| {
+                    first_column_byte_offset
+                        .is_multiple_of(usize::from(PROJECTION_TILE.vector_load_bytes))
+                },
+            )
+    }
+
     pub(crate) fn ensure_holds(
         self,
         argument: KernelBufferArgument,

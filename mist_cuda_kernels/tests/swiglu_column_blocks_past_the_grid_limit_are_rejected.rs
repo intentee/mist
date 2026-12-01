@@ -10,7 +10,7 @@ use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 fn swiglu_column_blocks_past_the_grid_limit_are_rejected() {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let allocation = kernels.device().allocate_memory(8).unwrap();
-    let column_count = NonZeroU32::new(65_535 * 1_024 + 1).unwrap();
+    let column_count = NonZeroU32::new((65_535 * 128 + 1) * 8).unwrap();
     let columns = TokenRowColumns {
         rows: *allocation,
         row_column_count: column_count,

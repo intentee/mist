@@ -19,6 +19,7 @@ pub(crate) const MAX_GRID_BLOCK_COUNT_Y: c_uint = 65_535;
 pub(crate) const MAX_THREADS_PER_BLOCK: c_uint =
     include!(concat!(env!("OUT_DIR"), "/max_threads_per_block.rs"));
 pub const THREADS_PER_WARP: c_uint = 32;
+pub(crate) const WARP_SCHEDULERS_PER_MULTIPROCESSOR: c_uint = 4;
 pub(crate) const ATTENTION_TILING: AttentionTiling =
     include!(concat!(env!("OUT_DIR"), "/attention_tiling.rs"));
 pub(crate) const PROGRAMMATIC_STREAM_SERIALIZATION_ATTRIBUTE_ID: c_uint = 6;
@@ -173,3 +174,7 @@ pub(crate) const VOCABULARY_LOGIT_ROWS_KERNEL: ProjectionKernel = ProjectionKern
 };
 pub const MMA_CHAIN_SEGMENT_COUNT: NonZeroU32 =
     include!(concat!(env!("OUT_DIR"), "/mma_chain_segment_count.rs"));
+pub(crate) const BF16_ELEMENTS_PER_VECTOR_LOAD: NonZeroU32 = include!(concat!(
+    env!("OUT_DIR"),
+    "/bf16_elements_per_vector_load.rs"
+));

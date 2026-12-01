@@ -283,6 +283,17 @@ pub enum CudaKernelsError {
         max_grid_block_count_y: u32,
     },
     #[error(
+        "swiglu_rows loads {columns_per_vector} columns at a time, so its {column_count} columns must be a whole number of such vectors"
+    )]
+    SwigluRowsColumnCountNotWholeVectors {
+        column_count: u32,
+        columns_per_vector: u32,
+    },
+    #[error(
+        "swiglu_rows loads whole vectors, so {argument:?} must start, and its rows and first column must fall, on vector-load boundaries"
+    )]
+    SwigluRowsArgumentNotVectorAligned { argument: KernelBufferArgument },
+    #[error(
         "convolve_channels_and_derive_token_gates needs {channel_block_count} blocks of channels, past the grid's y-dimension limit of {max_grid_block_count_y}"
     )]
     CausalConvolveChannelsChannelBlocksPastGridLimit {

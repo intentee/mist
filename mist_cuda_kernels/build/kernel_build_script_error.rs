@@ -50,6 +50,9 @@ pub enum KernelBuildScriptError {
     )]
     MmaChainSegmentCountNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
+    #[error("the BF16 elements per vector load of the kernels cannot be written for the library")]
+    Bf16ElementsPerVectorLoadNotWritten(#[source] std::io::Error),
+    #[cfg(target_os = "linux")]
     #[error(
         "the row-group height of the projection rows kernels cannot be written for the library"
     )]

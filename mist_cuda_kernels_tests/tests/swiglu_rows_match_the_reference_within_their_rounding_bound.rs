@@ -14,7 +14,7 @@ use mist_reference_transformer::silu::silu;
 #[test]
 fn swiglu_rows_match_the_reference_within_their_rounding_bound() {
     let row_count: u32 = 5;
-    let column_count: u32 = 500;
+    let column_count: u32 = 8_200;
     let gate_and_up_rows: Vec<f32> = (0..row_count * 2 * column_count)
         .map(|index| {
             if index % (2 * column_count) < column_count {
@@ -55,11 +55,9 @@ fn swiglu_rows_match_the_reference_within_their_rounding_bound() {
         .unwrap();
     let operands = Bf16Rounding::rounded_values(&gate_and_up_rows).unwrap();
     let reference_output: Vec<f64> = operands
-        .as_chunks::<1000>()
-        .0
-        .iter()
+        .chunks_exact(usize::try_from(2 * column_count).unwrap())
         .flat_map(|row| {
-            let (gate, up) = row.split_at(500);
+            let (gate, up) = row.split_at(usize::try_from(column_count).unwrap());
 
             gate.iter()
                 .zip(up)

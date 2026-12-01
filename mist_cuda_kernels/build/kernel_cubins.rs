@@ -482,6 +482,18 @@ impl KernelCubins {
                 )
                 .map_err(KernelBuildScriptError::MmaChainSegmentCountNotWritten)
             })
+            .and_then(|()| {
+                fs::write(
+                    self.out_dir.join("bf16_elements_per_vector_load.rs"),
+                    format!(
+                        "NonZeroU32::MIN.saturating_add({})",
+                        PROJECTION_TILE_VECTOR_LOAD_BYTES
+                            .div_euclid(u16::BITS.div_euclid(u8::BITS))
+                            .saturating_sub(1)
+                    ),
+                )
+                .map_err(KernelBuildScriptError::Bf16ElementsPerVectorLoadNotWritten)
+            })
     }
 
     fn write_generated_rust_constants_of_sequence_mixers(

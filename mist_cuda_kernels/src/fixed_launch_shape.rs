@@ -15,6 +15,7 @@ use crate::constants::PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP;
 use crate::constants::PROJECTION_ROWS_KERNEL_WARPS;
 use crate::constants::PROJECTION_TILE;
 use crate::constants::THREADS_PER_WARP;
+use crate::constants::WARP_SCHEDULERS_PER_MULTIPROCESSOR;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::launch_shape::LaunchShape;
@@ -48,20 +49,25 @@ impl FixedLaunchShape {
         }
     }
 
-    pub(crate) const fn capped_row(column_count: NonZeroU32) -> Self {
+    pub(crate) const fn blocks_of_one_warp_per_scheduler(thread_count: NonZeroU32) -> Self {
+        let scheduler_threads = WARP_SCHEDULERS_PER_MULTIPROCESSOR.saturating_mul(THREADS_PER_WARP);
+        let threads_per_block = if thread_count.get() < scheduler_threads {
+            thread_count.get()
+        } else {
+            scheduler_threads
+        };
+
         Self {
-            block_count_y: 1,
-            threads_per_block: Self::capped_threads(column_count.get()),
+            block_count_y: thread_count.get().div_ceil(threads_per_block),
+            threads_per_block,
             row_tiling: RowTiling::Unavailable,
         }
     }
 
-    pub(crate) const fn channel_blocks(channel_count: NonZeroU32) -> Self {
-        let threads_per_block = Self::capped_threads(channel_count.get());
-
+    pub(crate) const fn capped_row(column_count: NonZeroU32) -> Self {
         Self {
-            block_count_y: channel_count.get().div_ceil(threads_per_block),
-            threads_per_block,
+            block_count_y: 1,
+            threads_per_block: Self::capped_threads(column_count.get()),
             row_tiling: RowTiling::Unavailable,
         }
     }
