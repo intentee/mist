@@ -15,6 +15,30 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 
 ---
 
+## Status 2026-12-01: start here
+
+- `main` is `206ce23` on origin (gate 162). Since the 2026-11-30 handoff below, these landed, each gated and bit-identical (80 generations of each of the 0.8B, 35B and 27B byte-identical to `logs/identity-*-base.json`):
+  - `cc03f4b` / `192d4ea`: the chunked delta rule (8-token chunks), first-fit state fragments;
+  - `fe41a37`: the decode delta-rule kernel issues its loads together;
+  - `7a6e21c`: residual sums in F32 instead of double precision (the RTX 5090 runs F64 at 1/64 rate; exact for every finite result, checked over all 2³² BF16 pairs);
+  - `a7a5dbe`: a gated attention layer's q, gate, k and v projections in one split-output launch when all are BF16;
+  - `0457873`: attention head norm and rotation in one launch;
+  - `afe46f8` / `206ce23`: rotary cosines and sines once per step (goal 4: they were computed in every head of every layer).
+- Output tok/s at c = 1 / 8 / 32 / 64 (`mist_bench`, the table's workload; `logs/bench-rotary-table.log`, `logs/bench-residual-f32.log`), against vLLM in the table below:
+
+  | Model | mist `206ce23` | mist / vLLM |
+  |---|---|---|
+  | Qwen3.5-0.8B | 620 / 4,353 / 11,260 / 15,119 | 1.02 / 1.15 / 0.98 / 0.95 |
+  | Qwen3.6-35B-A3B | 227 / 1,104 / 2,488 / 3,451 | 1.14 / 1.07 / 0.95 / 1.06 |
+  | Qwen3.8-27B | 62 / 428 / 1,012 / 918 | 0.98 / 0.90 / 1.36 / 1.20 |
+
+  vLLM itself varies by up to about 4% between runs (its 27B at c = 8 measured 474 and 456.5 on two days). Goal 1 is still open at five cells.
+- Where the remaining gaps are (profiles `logs/prof-c8-current-27b.txt`, `logs/prof-c32-current-35b.txt`, `logs/prof-c32-decode-loads-08b.txt`):
+  - 27B at c = 8 (18.7 ms per step against 16.9): the FP8 and NVFP4 short tiles carry about 5 µs of fixed cost per call. The 5,120- and 6,144-column FP8 calls reach 70–74% of bandwidth, the 10,240- and 17,408-column ones 84–87%, the NVFP4 MLP 79–80%, the BF16 LM head 94%. Fewer, larger calls would help: an FP8 split-output projection would join `in_proj_qkv` and `in_proj_z` (and attention q, k and v), which share their quantized input. Smaller short-tile chunks (more blocks per SM) and deeper staging both measured worse (section 10).
+  - 35B at c = 32 (12.9 ms against 12.2): the experts (about 92% of bandwidth), the input projection (82%) and the delta rule are efficient. About 0.8 ms per step goes to the MoE chain's small dependent launches: router projection, `route_tokens` (8 sequential warp argmaxes), `group_expert_assignments` (one block), grouped quantization, `combine_expert_outputs`. Fusing them is the lever.
+  - 0.8B at c = 32 / 64: the tall tiles remain the largest share; section 10 lists the forms that did not help (clusters among them).
+  - The convolution kernel's gate derivation still uses double-precision `exp`/`log1p`; an F32 stand-in measured 0.4–0.7% faster but is not exact. An exact form would be per-input tables computed at load.
+
 ## Handoff 2026-11-30: start here
 
 **State**
@@ -1376,6 +1400,9 @@ If the user approves CUDA graphs first, measure again: graphs remove most of the
 | Three small-kernel latency changes together (2026-12-01, `logs/small-kernels-attention-convolution-add-rms.diff`): attention staging page-table offsets one tile ahead and issuing the next key tile right after scoring; convolution taps and history rows loaded in groups of 4 instead of one tap per loop iteration; add-and-RMS-norm holding 5 columns per thread in registers with the scales loaded before the dependency sync | All bit-exact. Per launch on the 0.8B at c = 1 / 32: attention 15.67 / 16.32 → 16.15 / 16.88 µs, convolution 3.11 / 5.84 → 3.16 / 5.95 µs, add-and-RMS-norm 2.38 / 2.42 → 2.34 / 2.42 µs; decode 590 / 4,158 / 10,852 / 14,863 → 590 / 4,133 / 10,795 / 14,741. The load chains inside these kernels did not limit the step; what does was not identified |
 | BF16 and FP8 short tiles with three chunk buffers in dynamic shared memory, two chunks staged before the dependency sync (2026-12-01, `logs/short-stages-and-trigger.diff`) | Bit-exact; 0.8B 590 / 4,158 / 10,852 / 14,863 → 584 / 4,080 / 10,851 / 14,911; 27B 61 / 419 / 1,004 / 903 → 61 / 419 / 1,002 / 903 |
 | Programmatic launch completion triggered by the kernels that precede projections (2026-12-01): right after the dependency sync in the add-and-RMS-norm, RMS-norm, gated RMS-norm, SwiGLU and sigmoid-gate kernels; or only in the three norms, after their block reduction (`logs/trigger-late.diff`) | After the sync: 0.8B 590 / 4,158 / 10,852 / 14,863 → 605 / 4,191 / 10,551 / 14,326 (c = 1 reaches vLLM, c = 64 −3.6%); at c = 32 add-and-RMS-norm itself went 2.42 → 4.28 µs per launch while the early tall-tile blocks loaded their first weight batches. After the reduction: 592 / 4,142 / 10,990 / 14,563 (c = 32 +1.3%, c = 64 −2.0%). With the projections' weight loads moved after their sync as well, the early trigger still loses: 600 / 4,194 / 10,534 / 14,182 (the early blocks, not their prefetch, cost the high concurrencies). No form gains at every concurrency |
+| Short-tile chunks of 64 bytes instead of 128 (`MMA_SHORT_TILE_CHUNK_INPUT_COLUMN_BYTES`; staging 42 → 26 KB per block, three to four blocks per SM; 2026-12-01) | 27B 62 / 428 / 1,012 / 918 → 55 / 387 / 1,014 / 916, 0.8B 620 / 4,353 / 11,260 / 15,119 → 578 / 4,067 / 11,189 / 14,934: the short tiles are bound by each chunk's latency, not by blocks per SM |
+| NVFP4 short tiles walking several column tiles per block (340 blocks, the next tile's first chunk staged during the current tile's last chunk and epilogue; 2026-12-01, `logs/persistent-nvfp4-short-tiles.diff`) | 27B 62 / 428 / 1,012 / 918 → 62 / 428 / 1,016 / 917: per-block prologues and epilogues do not limit them |
+| Four chunk buffers in the BF16 short tiles, per-kernel times at 0.8B c = 1 (2026-12-01) | The 64-tile call 6.03 → 5.53 µs, but gate/up 10.29 → 11.23 µs and the split-output input projection 11.64 → 12.87 µs (fewer blocks per SM). A per-call choice would gain about 1.4% at c = 1. Nsight shows the narrow call waiting on each chunk with tiny compute between: 7 chunk iterations per segment warp, 64 blocks for 170 SMs; shortening that chain needs more canonical segments, a numerics decision |
 | Short tiles of 8 output columns (half of each MMA's weight rows) to double the blocks of narrow calls (2026-11-30) | Bit-exact, but 27B c = 8 396 → 376 and 0.8B c = 8 3,987 → 3,963 (`logs/bench-short-narrow.log`): block count does not limit the narrow short-tile calls |
 
 **Verified non-issues:**
