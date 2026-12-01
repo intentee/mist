@@ -65,7 +65,7 @@ const MAX_THREADS_PER_BLOCK: u32 = 1_024;
 const MAX_EXPERT_COUNT: u32 = 1_024;
 const MAX_EXPERTS_PER_TOKEN: u32 = 32;
 
-const KERNEL_NAMES: [&str; 57] = [
+const KERNEL_NAMES: [&str; 58] = [
     "add_rms_norm_and_quantize_fp8_e4m3_rows",
     "add_rms_norm_and_quantize_nvfp4_rows",
     "add_rms_norm_rows",
@@ -120,6 +120,7 @@ const KERNEL_NAMES: [&str; 57] = [
     "split_output_linear_mma_row_grid_tiles",
     "split_output_linear_mma_tall_tiles",
     "sigmoid_gate_elements",
+    "swiglu_and_quantize_nvfp4_rows",
     "swiglu_rows",
     "write_bf16_kv_cells",
     "write_fp8_e4m3_kv_cells",

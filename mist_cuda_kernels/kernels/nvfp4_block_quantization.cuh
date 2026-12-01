@@ -55,16 +55,12 @@ __device__ inline float nvfp4_element_quantization_factor(
         : __frcp_rn(__fmul_rn(block_scale_value, input_global_scale.reciprocal_global_scale));
 }
 
-__device__ inline void quantize_nvfp4_block(
-    const __nv_bfloat16* const block_inputs,
+__device__ inline void quantize_nvfp4_block_values(
+    const Nvfp4BlockInputs& inputs,
     const Nvfp4InputGlobalScale input_global_scale,
     std::uint8_t* const packed_block_codes,
     __nv_fp8_e4m3& block_scale_code)
 {
-    Nvfp4BlockInputs inputs;
-
-    std::memcpy(&inputs, __builtin_assume_aligned(block_inputs, sizeof(uint4)), sizeof(Nvfp4BlockInputs));
-
     const __nv_fp8_e4m3 block_scale = nvfp4_block_scale(nvfp4_block_absolute_maximum(inputs), input_global_scale);
     const float element_quantization_factor = nvfp4_element_quantization_factor(block_scale, input_global_scale);
     Nvfp4PackedBlockCodes packed_codes;
@@ -84,6 +80,18 @@ __device__ inline void quantize_nvfp4_block(
         &packed_codes,
         sizeof(Nvfp4PackedBlockCodes));
     block_scale_code = block_scale;
+}
+
+__device__ inline void quantize_nvfp4_block(
+    const __nv_bfloat16* const block_inputs,
+    const Nvfp4InputGlobalScale input_global_scale,
+    std::uint8_t* const packed_block_codes,
+    __nv_fp8_e4m3& block_scale_code)
+{
+    Nvfp4BlockInputs inputs;
+
+    std::memcpy(&inputs, __builtin_assume_aligned(block_inputs, sizeof(uint4)), sizeof(Nvfp4BlockInputs));
+    quantize_nvfp4_block_values(inputs, input_global_scale, packed_block_codes, block_scale_code);
 }
 
 __device__ inline float nvfp4_block_absolute_maximum_of_half_warp(const float lane_value)

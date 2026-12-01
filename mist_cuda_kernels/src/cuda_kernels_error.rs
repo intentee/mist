@@ -283,6 +283,10 @@ pub enum CudaKernelsError {
         allocation_byte_count: usize,
     },
     #[error(
+        "swiglu_and_quantize_nvfp4_rows loads whole vectors and stores whole code vectors, so {argument:?} must start, and its rows and first column must fall, on vector-load boundaries"
+    )]
+    SwigluAndQuantizeNvfp4RowsArgumentNotVectorAligned { argument: KernelBufferArgument },
+    #[error(
         "swiglu_rows needs {column_block_count} blocks of columns, past the grid's y-dimension limit of {max_grid_block_count_y}"
     )]
     SwigluRowsColumnBlocksPastGridLimit {

@@ -1,0 +1,111 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
+use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels::nvfp4_quantized_rows::Nvfp4QuantizedRows;
+use mist_cuda_kernels::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
+use mist_cuda_kernels::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
+use mist_cuda_kernels::swiglu_rows::SwigluRows;
+use mist_cuda_kernels::token_row_columns::TokenRowColumns;
+use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
+use mist_dtype::dtype::Dtype;
+use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
+use mist_dtype_f32::f32_dtype::F32Dtype;
+use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
+
+#[test]
+fn nvfp4_rows_quantized_while_applying_swiglu_equal_rows_quantized_after_swiglu() {
+    let row_count: u32 = 5;
+    let column_count: u32 = 2_064;
+    let gate_and_up_rows: Vec<f32> = (0..row_count * 2 * column_count)
+        .map(|index| {
+            if index / (2 * column_count) == 3 {
+                0.0
+            } else if index % (2 * column_count) < column_count {
+                f32::from(u16::try_from(index.wrapping_mul(7919) % 2001).unwrap()) / 125.0 - 8.0
+            } else {
+                f32::from(u16::try_from(index.wrapping_mul(104_729) % 2003).unwrap()) / 1000.0 - 1.0
+            }
+        })
+        .collect();
+    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let case_device_memory = KernelCaseDeviceMemory {
+        device: kernels.device(),
+    };
+    let rows = case_device_memory
+        .uploaded(&Bf16Dtype.encode_from_f32(&gate_and_up_rows))
+        .unwrap();
+    let Nvfp4InputGlobalScale {
+        global_scale,
+        reciprocal_global_scale,
+    } = Nvfp4InputGlobalScale::of_global_scale(131.0);
+    let input_global_scale = *case_device_memory
+        .uploaded(&F32Dtype.encode_from_f32(&[global_scale, reciprocal_global_scale]))
+        .unwrap();
+    let element_count = usize::try_from(row_count * column_count).unwrap();
+    let quantized_rows = || Nvfp4QuantizedRows {
+        packed_code_rows: *case_device_memory.allocated(element_count / 2).unwrap(),
+        block_scale_rows: *case_device_memory.allocated(element_count / 16).unwrap(),
+    };
+    let gate_and_up_columns = |first_column: u32| TokenRowColumns {
+        rows: *rows,
+        row_column_count: NonZeroU32::new(2 * column_count).unwrap(),
+        first_column,
+    };
+    let downloaded = |Nvfp4QuantizedRows {
+                          packed_code_rows,
+                          block_scale_rows,
+                      }: Nvfp4QuantizedRows| {
+        [packed_code_rows, block_scale_rows].map(|region: CudaDeviceRegion| {
+            case_device_memory
+                .downloaded_bytes(&CudaDeviceAllocation { region })
+                .unwrap()
+        })
+    };
+
+    let separately = {
+        let swiglu_rows = case_device_memory.allocated(element_count * 2).unwrap();
+        let quantized_rows = quantized_rows();
+
+        kernels
+            .swiglu_rows(SwigluRows {
+                gate: gate_and_up_columns(0),
+                up: gate_and_up_columns(column_count),
+                row_count: NonZeroU32::new(row_count).unwrap(),
+                column_count: NonZeroU32::new(column_count).unwrap(),
+                output_rows: *swiglu_rows,
+            })
+            .unwrap();
+        kernels
+            .quantize_nvfp4_token_rows(QuantizeNvfp4TokenRows {
+                input_rows: *swiglu_rows,
+                row_count: NonZeroU32::new(row_count).unwrap(),
+                column_count: NonZeroU32::new(column_count).unwrap(),
+                input_global_scale,
+                quantized_rows,
+            })
+            .unwrap();
+
+        downloaded(quantized_rows)
+    };
+    let together = {
+        let quantized_rows = quantized_rows();
+
+        kernels
+            .swiglu_and_quantize_nvfp4_rows(SwigluAndQuantizeNvfp4Rows {
+                gate: gate_and_up_columns(0),
+                up: gate_and_up_columns(column_count),
+                row_count: NonZeroU32::new(row_count).unwrap(),
+                column_count: NonZeroU32::new(column_count).unwrap(),
+                input_global_scale,
+                quantized_rows,
+            })
+            .unwrap();
+
+        downloaded(quantized_rows)
+    };
+
+    assert_eq!(together, separately);
+}

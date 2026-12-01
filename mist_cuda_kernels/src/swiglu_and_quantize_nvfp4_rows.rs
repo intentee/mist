@@ -1,0 +1,148 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
+use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
+
+use crate::buffer_requirement::BufferRequirement;
+use crate::constants::PROJECTION_TILE;
+use crate::count_expression::CountExpression;
+use crate::cuda_kernel::CudaKernel;
+use crate::cuda_kernels_error::CudaKernelsError;
+use crate::fixed_launch_shape::FixedLaunchShape;
+use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
+use crate::nvfp4_row_blocks::Nvfp4RowBlocks;
+use crate::planned_kernel_launch::PlannedKernelLaunch;
+use crate::token_row_columns::TokenRowColumns;
+
+#[derive(Clone, Copy, Debug)]
+pub struct SwigluAndQuantizeNvfp4Rows<TCount = NonZeroU32> {
+    pub gate: TokenRowColumns,
+    pub up: TokenRowColumns,
+    pub row_count: TCount,
+    pub column_count: NonZeroU32,
+    pub input_global_scale: CudaDeviceRegion,
+    pub quantized_rows: Nvfp4QuantizedRows,
+}
+
+impl<TCount: CountExpression> SwigluAndQuantizeNvfp4Rows<TCount> {
+    #[must_use]
+    pub fn resolve(self, counts: TCount::Counts) -> SwigluAndQuantizeNvfp4Rows {
+        let Self {
+            gate,
+            up,
+            row_count,
+            column_count,
+            input_global_scale,
+            quantized_rows,
+        } = self;
+
+        SwigluAndQuantizeNvfp4Rows {
+            gate,
+            up,
+            row_count: row_count.resolve(counts),
+            column_count,
+            input_global_scale,
+            quantized_rows,
+        }
+    }
+}
+
+impl SwigluAndQuantizeNvfp4Rows {
+    pub(crate) fn planned_launch(&self, fixed_shape: FixedLaunchShape) -> PlannedKernelLaunch {
+        fixed_shape.planned_launch(
+            CudaKernel::SwigluAndQuantizeNvfp4Rows,
+            self.row_count
+                .get()
+                .saturating_mul(self.column_count.get() / Nvfp4RowBytes::block_element_count())
+                .div_ceil(fixed_shape.threads_per_block),
+        )
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+        let &Self {
+            gate,
+            up,
+            row_count,
+            column_count,
+            input_global_scale,
+            quantized_rows,
+        } = self;
+
+        Nvfp4RowBlocks::of_rows(row_count, column_count)
+            .and_then(|blocks| self.ensure_vector_loads().map(|()| blocks))
+            .and_then(|blocks| {
+                gate.ensure_holds(
+                    KernelBufferArgument::SwigluAndQuantizeNvfp4RowsGateRows,
+                    row_count,
+                    u64::from(column_count.get()),
+                    size_of::<u16>(),
+                )
+                .and_then(|()| {
+                    up.ensure_holds(
+                        KernelBufferArgument::SwigluAndQuantizeNvfp4RowsUpRows,
+                        row_count,
+                        u64::from(column_count.get()),
+                        size_of::<u16>(),
+                    )
+                })
+                .and_then(|()| {
+                    blocks.ensure_held_by(
+                        quantized_rows,
+                        [
+                            KernelBufferArgument::SwigluAndQuantizeNvfp4RowsPackedCodeRows,
+                            KernelBufferArgument::SwigluAndQuantizeNvfp4RowsBlockScaleRows,
+                        ],
+                    )
+                })
+            })
+            .and_then(|()| {
+                BufferRequirement {
+                    argument: KernelBufferArgument::SwigluAndQuantizeNvfp4RowsInputGlobalScale,
+                    allocation: input_global_scale,
+                    required_byte_count: Some(size_of::<Nvfp4InputGlobalScale>()),
+                }
+                .ensure_satisfied()
+            })
+    }
+
+    fn ensure_vector_loads(&self) -> Result<(), CudaKernelsError> {
+        let &Self {
+            gate,
+            up,
+            quantized_rows,
+            ..
+        } = self;
+
+        gate.admits_vector_loads(size_of::<u16>())
+            .then_some(())
+            .ok_or(
+                CudaKernelsError::SwigluAndQuantizeNvfp4RowsArgumentNotVectorAligned {
+                    argument: KernelBufferArgument::SwigluAndQuantizeNvfp4RowsGateRows,
+                },
+            )
+            .and_then(|()| {
+                up.admits_vector_loads(size_of::<u16>())
+                    .then_some(())
+                    .ok_or(
+                        CudaKernelsError::SwigluAndQuantizeNvfp4RowsArgumentNotVectorAligned {
+                            argument: KernelBufferArgument::SwigluAndQuantizeNvfp4RowsUpRows,
+                        },
+                    )
+            })
+            .and_then(|()| {
+                quantized_rows
+                    .packed_code_rows
+                    .device_pointer
+                    .is_multiple_of(u64::from(PROJECTION_TILE.vector_load_bytes))
+                    .then_some(())
+                    .ok_or(
+                        CudaKernelsError::SwigluAndQuantizeNvfp4RowsArgumentNotVectorAligned {
+                            argument:
+                                KernelBufferArgument::SwigluAndQuantizeNvfp4RowsPackedCodeRows,
+                        },
+                    )
+            })
+    }
+}

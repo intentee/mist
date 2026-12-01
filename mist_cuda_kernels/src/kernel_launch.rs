@@ -41,6 +41,7 @@ use crate::rms_norm_rows::RmsNormRows;
 use crate::route_tokens::RouteTokens;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
 use crate::split_output_linear_rows::SplitOutputLinearRows;
+use crate::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
 use crate::swiglu_rows::SwigluRows;
 use crate::write_kv_cells::WriteKvCells;
 
@@ -80,6 +81,7 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
     SplitOutputLinearRows(SplitOutputLinearRows<TCount>),
     RouteTokens(RouteTokens<TCount>),
     SigmoidGateElements(SigmoidGateElements<TCount>),
+    SwigluAndQuantizeNvfp4Rows(SwigluAndQuantizeNvfp4Rows<TCount>),
     SwigluRows(SwigluRows<TCount>),
     WriteKvCells(WriteKvCells<TCount>),
 }
@@ -176,6 +178,9 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             Self::SigmoidGateElements(arguments) => {
                 KernelLaunch::SigmoidGateElements(arguments.resolve(counts))
             }
+            Self::SwigluAndQuantizeNvfp4Rows(arguments) => {
+                KernelLaunch::SwigluAndQuantizeNvfp4Rows(arguments.resolve(counts))
+            }
             Self::SwigluRows(arguments) => KernelLaunch::SwigluRows(arguments.resolve(counts)),
             Self::WriteKvCells(arguments) => KernelLaunch::WriteKvCells(arguments.resolve(counts)),
         }
@@ -216,6 +221,9 @@ impl KernelLaunch {
                     },
                 ..
             }) => FixedLaunchShape::channel_blocks_of_at_least_one_warp(*channel_count),
+            Self::SwigluAndQuantizeNvfp4Rows(_) => {
+                FixedLaunchShape::elementwise_blocks_of_one_warp_per_scheduler()
+            }
             Self::SwigluRows(arguments) => arguments.fixed_launch_shape(),
             Self::F32AffineRows(AffineRows { projection, .. }) => {
                 projection.fixed_launch_shape(F32_AFFINE_ROWS_KERNEL)
@@ -369,6 +377,7 @@ impl KernelLaunch {
             Self::SplitOutputLinearRows(arguments) => arguments.planned_launch(fixed_shape),
             Self::SigmoidGateElements(SigmoidGateElements { element_count, .. }) => fixed_shape
                 .planned_elementwise_launch(CudaKernel::SigmoidGateElements, *element_count),
+            Self::SwigluAndQuantizeNvfp4Rows(arguments) => arguments.planned_launch(fixed_shape),
             Self::SwigluRows(SwigluRows { row_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::SwigluRows, row_count.get())
             }
@@ -425,6 +434,7 @@ impl KernelLaunch {
             Self::RmsNormRows(arguments) => arguments.validate(),
             Self::SplitOutputLinearRows(arguments) => arguments.validate(fixed_shape),
             Self::SigmoidGateElements(arguments) => arguments.validate(),
+            Self::SwigluAndQuantizeNvfp4Rows(arguments) => arguments.validate(),
             Self::SwigluRows(arguments) => arguments.validate(fixed_shape),
             Self::WriteKvCells(arguments) => arguments.validate(),
         }

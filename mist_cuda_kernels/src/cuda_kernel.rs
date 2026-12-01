@@ -64,6 +64,7 @@ pub enum CudaKernel {
     SplitOutputLinearMmaRowGridTiles,
     SplitOutputLinearMmaTallTiles,
     SigmoidGateElements,
+    SwigluAndQuantizeNvfp4Rows,
     SwigluRows,
     WriteBf16KvCells,
     WriteFp8E4m3KvCells,
@@ -71,7 +72,7 @@ pub enum CudaKernel {
 
 impl CudaKernel {
     #[must_use]
-    pub const fn all() -> [Self; 57] {
+    pub const fn all() -> [Self; 58] {
         [
             Self::AddRmsNormAndQuantizeFp8E4m3Rows,
             Self::AddRmsNormAndQuantizeNvfp4Rows,
@@ -127,6 +128,7 @@ impl CudaKernel {
             Self::SplitOutputLinearMmaRowGridTiles,
             Self::SplitOutputLinearMmaTallTiles,
             Self::SigmoidGateElements,
+            Self::SwigluAndQuantizeNvfp4Rows,
             Self::SwigluRows,
             Self::WriteBf16KvCells,
             Self::WriteFp8E4m3KvCells,
@@ -234,6 +236,7 @@ impl CudaKernel {
                 kernel_cubin!("split_output_linear_mma_tall_tiles")
             }
             Self::SigmoidGateElements => kernel_cubin!("sigmoid_gate_elements"),
+            Self::SwigluAndQuantizeNvfp4Rows => kernel_cubin!("swiglu_and_quantize_nvfp4_rows"),
             Self::SwigluRows => kernel_cubin!("swiglu_rows"),
             Self::WriteBf16KvCells => kernel_cubin!("write_bf16_kv_cells"),
             Self::WriteFp8E4m3KvCells => kernel_cubin!("write_fp8_e4m3_kv_cells"),
@@ -342,6 +345,7 @@ impl CudaKernel {
             Self::SplitOutputLinearMmaRowGridTiles => c"split_output_linear_mma_row_grid_tiles",
             Self::SplitOutputLinearMmaTallTiles => c"split_output_linear_mma_tall_tiles",
             Self::SigmoidGateElements => c"sigmoid_gate_elements",
+            Self::SwigluAndQuantizeNvfp4Rows => c"swiglu_and_quantize_nvfp4_rows",
             Self::SwigluRows => c"swiglu_rows",
             Self::WriteBf16KvCells => c"write_bf16_kv_cells",
             Self::WriteFp8E4m3KvCells => c"write_fp8_e4m3_kv_cells",
@@ -405,9 +409,10 @@ impl CudaKernel {
             Self::SplitOutputLinearMmaRowGridTiles => 51,
             Self::SplitOutputLinearMmaTallTiles => 52,
             Self::SigmoidGateElements => 53,
-            Self::SwigluRows => 54,
-            Self::WriteBf16KvCells => 55,
-            Self::WriteFp8E4m3KvCells => 56,
+            Self::SwigluAndQuantizeNvfp4Rows => 54,
+            Self::SwigluRows => 55,
+            Self::WriteBf16KvCells => 56,
+            Self::WriteFp8E4m3KvCells => 57,
         }
     }
 }

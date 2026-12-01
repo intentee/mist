@@ -127,6 +127,14 @@ impl FixedLaunchShape {
         }
     }
 
+    pub(crate) const fn elementwise_blocks_of_one_warp_per_scheduler() -> Self {
+        Self {
+            block_count_y: 1,
+            threads_per_block: WARP_SCHEDULERS_PER_MULTIPROCESSOR.saturating_mul(THREADS_PER_WARP),
+            row_tiling: RowTiling::Unavailable,
+        }
+    }
+
     pub(crate) const fn grid(block_count_y: NonZeroU32, threads_per_block: NonZeroU32) -> Self {
         Self {
             block_count_y: block_count_y.get(),

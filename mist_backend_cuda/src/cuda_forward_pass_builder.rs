@@ -63,6 +63,7 @@ use mist_cuda_kernels::sigmoid_gate_elements::SigmoidGateElements;
 use mist_cuda_kernels::slotted_sequences::SlottedSequences;
 use mist_cuda_kernels::split_output_linear_rows::SplitOutputLinearRows;
 use mist_cuda_kernels::static_kv_cache_scales::StaticKvCacheScales;
+use mist_cuda_kernels::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
 use mist_cuda_kernels::swiglu_rows::SwigluRows;
 use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
 use mist_cuda_kernels::token_row_columns::TokenRowColumns;
@@ -962,43 +963,20 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         },
                     )
                 }),
-            CudaProjectionWeights::Nvfp4(CudaNvfp4ProjectionWeights {
-                pieces,
-                input_global_scale,
-                accumulator_scale,
-            }) => self
+            CudaProjectionWeights::Nvfp4(nvfp4_weights) => self
                 .ensure_nvfp4_quantized_rows(
                     input,
                     row_count,
                     input_column_count,
-                    *input_global_scale,
+                    nvfp4_weights.input_global_scale,
                 )
                 .and_then(|nvfp4_quantized_rows| {
-                    pieces.iter().zip(outputs).try_for_each(
-                        |(
-                            &CudaNvfp4WeightRows {
-                                packed_rows,
-                                block_scale_rows,
-                            },
-                            ProjectionOutput {
-                                output_width,
-                                output_rows,
-                            },
-                        )| {
-                            self.push_launch(&KernelLaunch::Nvfp4LinearRows(Nvfp4LinearRows {
-                                input_rows: nvfp4_quantized_rows,
-                                weight: Nvfp4Weight {
-                                    packed_rows,
-                                    block_scale_rows,
-                                },
-                                accumulator_scales: *accumulator_scale,
-                                output_columns_per_accumulator_scale: output_width,
-                                row_count,
-                                input_column_count,
-                                output_column_count: output_width,
-                                output_rows: *output_rows,
-                            }))
-                        },
+                    self.project_nvfp4_quantized_rows(
+                        nvfp4_quantized_rows,
+                        nvfp4_weights,
+                        row_count,
+                        input_column_count,
+                        outputs,
                     )
                 }),
         }
@@ -1629,6 +1607,46 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         )
     }
 
+    fn project_nvfp4_quantized_rows<const PIECE_COUNT: usize>(
+        &self,
+        nvfp4_quantized_rows: Nvfp4QuantizedRows,
+        CudaNvfp4ProjectionWeights {
+            pieces,
+            accumulator_scale,
+            ..
+        }: &CudaNvfp4ProjectionWeights<PIECE_COUNT>,
+        row_count: ForwardPassCountExpression,
+        input_column_count: NonZeroU32,
+        outputs: [ProjectionOutput<'_>; PIECE_COUNT],
+    ) -> Result<(), CudaBackendError> {
+        pieces.iter().zip(outputs).try_for_each(
+            |(
+                &CudaNvfp4WeightRows {
+                    packed_rows,
+                    block_scale_rows,
+                },
+                ProjectionOutput {
+                    output_width,
+                    output_rows,
+                },
+            )| {
+                self.push_launch(&KernelLaunch::Nvfp4LinearRows(Nvfp4LinearRows {
+                    input_rows: nvfp4_quantized_rows,
+                    weight: Nvfp4Weight {
+                        packed_rows,
+                        block_scale_rows,
+                    },
+                    accumulator_scales: *accumulator_scale,
+                    output_columns_per_accumulator_scale: output_width,
+                    row_count,
+                    input_column_count,
+                    output_column_count: output_width,
+                    output_rows: *output_rows,
+                }))
+            },
+        )
+    }
+
     fn projection_input_quantized_as<'region>(
         &self,
         input_rows: &'region CudaDeviceRegion,
@@ -2060,10 +2078,73 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         })
     }
 
+    fn push_swiglu_and_down_projection(
+        &self,
+        gate: TokenRowColumns,
+        up: TokenRowColumns,
+        intermediate_width: NonZeroU32,
+        down_weight: &CudaProjectionWeights<1>,
+        down_layout: &ProjectionLayout,
+        output_rows: &CudaDeviceRegion,
+    ) -> Result<(), CudaBackendError> {
+        let swiglu_rows = self.memory.workspace.mlp_intermediates.swiglu;
+
+        match down_weight {
+            CudaProjectionWeights::Nvfp4(nvfp4_weights) => {
+                let quantized_rows = self.nvfp4_quantized_rows();
+
+                self.push_launch(&KernelLaunch::SwigluAndQuantizeNvfp4Rows(
+                    SwigluAndQuantizeNvfp4Rows {
+                        gate,
+                        up,
+                        row_count: ROUND_TOKENS,
+                        column_count: intermediate_width,
+                        input_global_scale: nvfp4_weights.input_global_scale,
+                        quantized_rows,
+                    },
+                ))
+                .and_then(|()| {
+                    self.project_nvfp4_quantized_rows(
+                        quantized_rows,
+                        nvfp4_weights,
+                        ROUND_TOKENS,
+                        down_layout.shape.input_width,
+                        [ProjectionOutput {
+                            output_width: down_layout.shape.output_width,
+                            output_rows,
+                        }],
+                    )
+                })
+            }
+            CudaProjectionWeights::Bf16(_) | CudaProjectionWeights::Fp8E4m3(_) => self
+                .push_launch(&KernelLaunch::SwigluRows(SwigluRows {
+                    gate,
+                    up,
+                    row_count: ROUND_TOKENS,
+                    column_count: intermediate_width,
+                    output_rows: swiglu_rows,
+                }))
+                .and_then(|()| {
+                    self.project_layout(
+                        &swiglu_rows,
+                        down_weight,
+                        down_layout,
+                        ROUND_TOKENS,
+                        output_rows,
+                    )
+                }),
+        }
+    }
+
     fn push_swiglu_mlp(
         &self,
         CudaSwigluMlpRegions {
-            layout: SwigluMlpLayout { gate, down, .. },
+            layout:
+                SwigluMlpLayout {
+                    gate,
+                    down: down_layout,
+                    ..
+                },
             weights:
                 CudaMlpWeightRegions {
                     gate_and_up,
@@ -2078,17 +2159,18 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             gate_and_up: gate_and_up_rows,
             separate_gate: gate_rows,
             separate_up: up_rows,
-            swiglu: swiglu_rows,
+            ..
         } = self.memory.workspace.mlp_intermediates;
         let intermediate_width = gate.shape.output_width;
-        let swiglu = |gate: TokenRowColumns, up: TokenRowColumns| {
-            self.push_launch(&KernelLaunch::SwigluRows(SwigluRows {
+        let swiglu_and_project_down = |gate: TokenRowColumns, up: TokenRowColumns| {
+            self.push_swiglu_and_down_projection(
                 gate,
                 up,
-                row_count: ROUND_TOKENS,
-                column_count: intermediate_width,
-                output_rows: swiglu_rows,
-            }))
+                intermediate_width,
+                down_weight,
+                down_layout,
+                output_rows,
+            )
         };
         let intermediate_columns = |rows: CudaDeviceRegion| TokenRowColumns {
             rows,
@@ -2115,7 +2197,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     *output_column_count,
                 )
                 .and_then(|()| {
-                    swiglu(
+                    swiglu_and_project_down(
                         gate_and_up_columns(0),
                         gate_and_up_columns(intermediate_width.get()),
                     )
@@ -2144,16 +2226,13 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 project(gate_weight, &gate_rows)
                     .and_then(|()| project(up_weight, &up_rows))
                     .and_then(|()| {
-                        swiglu(
+                        swiglu_and_project_down(
                             intermediate_columns(gate_rows),
                             intermediate_columns(up_rows),
                         )
                     })
             }
         }
-        .and_then(|()| {
-            self.project_layout(&swiglu_rows, down_weight, down, ROUND_TOKENS, output_rows)
-        })
     }
 
     fn recurrent_state_fragments(

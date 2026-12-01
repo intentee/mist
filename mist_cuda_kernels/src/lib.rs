@@ -139,6 +139,8 @@ pub mod nvfp4_linear_rows;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_quantized_rows;
 #[cfg(feature = "cuda")]
+mod nvfp4_row_blocks;
+#[cfg(feature = "cuda")]
 mod nvfp4_row_quantization;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_weight;
@@ -196,6 +198,8 @@ pub mod slotted_sequences;
 pub mod split_output_linear_rows;
 #[cfg(feature = "cuda")]
 pub mod static_kv_cache_scales;
+#[cfg(feature = "cuda")]
+pub mod swiglu_and_quantize_nvfp4_rows;
 #[cfg(feature = "cuda")]
 pub mod swiglu_rows;
 #[cfg(feature = "cuda")]

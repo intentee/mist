@@ -7,7 +7,6 @@
 
 #include "activations.cuh"
 #include "kernel_arguments.cuh"
-#include "widening.cuh"
 
 namespace {
 
@@ -55,10 +54,8 @@ extern "C" __global__ void swiglu_rows(
 
 #pragma unroll
     for (std::uint32_t column_in_segment = 0; column_in_segment < bf16_elements_per_vector_load; ++column_in_segment) {
-        const float gate_value = mist::widened(gate_values[column_in_segment]);
-
-        outputs[column_in_segment] = __float2bfloat16_rn(
-            __fmul_rn(__fmul_rn(gate_value, mist::sigmoid(gate_value)), mist::widened(up_values[column_in_segment])));
+        outputs[column_in_segment] =
+            mist::swiglu(mist::SwigluInputs {gate_values[column_in_segment], up_values[column_in_segment]});
     }
 
     std::memcpy(

@@ -75,6 +75,7 @@ use crate::segment_chunks::SegmentChunks;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
 use crate::slotted_sequences::SlottedSequences;
 use crate::split_output_linear_rows::SplitOutputLinearRows;
+use crate::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
 use crate::swiglu_rows::SwigluRows;
 use crate::token_key_ranges::TokenKeyRanges;
 use crate::token_row_columns::TokenRowColumns;
@@ -522,6 +523,18 @@ impl CudaKernels {
     ) -> Result<(), CudaKernelsError> {
         self.validated_launch(&KernelLaunch::SplitOutputLinearRows(
             split_output_linear_rows,
+        ))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of columns that are not whole NVFP4 blocks, of rows or codes that are not vector aligned, of a buffer too small for its operands or input global scale, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn swiglu_and_quantize_nvfp4_rows(
+        &self,
+        swiglu_and_quantize_nvfp4_rows: SwigluAndQuantizeNvfp4Rows,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(&KernelLaunch::SwigluAndQuantizeNvfp4Rows(
+            swiglu_and_quantize_nvfp4_rows,
         ))
     }
 
@@ -1462,6 +1475,9 @@ impl CudaKernels {
             KernelLaunch::SigmoidGateElements(arguments) => {
                 self.launch_sigmoid_gate_elements(arguments, planned)
             }
+            KernelLaunch::SwigluAndQuantizeNvfp4Rows(arguments) => {
+                self.launch_swiglu_and_quantize_nvfp4_rows(arguments, planned)
+            }
             KernelLaunch::SwigluRows(arguments) => self.launch_swiglu_rows(arguments, planned),
             KernelLaunch::WriteKvCells(arguments) => self.launch_write_kv_cells(arguments, planned),
         }
@@ -2210,6 +2226,62 @@ impl CudaKernels {
                 (&raw mut output_column_count_argument).cast(),
                 (&raw mut row_count_argument).cast(),
                 (&raw mut output_segments_argument).cast(),
+            ],
+        )
+    }
+
+    pub(crate) fn launch_swiglu_and_quantize_nvfp4_rows(
+        &self,
+        SwigluAndQuantizeNvfp4Rows {
+            gate,
+            up,
+            row_count,
+            column_count,
+            input_global_scale,
+            quantized_rows:
+                Nvfp4QuantizedRows {
+                    packed_code_rows,
+                    block_scale_rows,
+                },
+        }: SwigluAndQuantizeNvfp4Rows,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let mut gate_rows_pointer = gate.rows.device_pointer;
+        let mut up_rows_pointer = up.rows.device_pointer;
+        let mut input_global_scale_pointer = input_global_scale.device_pointer;
+        let mut packed_code_rows_pointer = packed_code_rows.device_pointer;
+        let mut block_scale_rows_pointer = block_scale_rows.device_pointer;
+        let mut counts = [
+            gate.row_column_count.get(),
+            gate.first_column,
+            up.row_column_count.get(),
+            up.first_column,
+            row_count.get(),
+            column_count.get(),
+        ];
+        let [
+            gate_token_row_column_count_argument,
+            first_gate_column_argument,
+            up_token_row_column_count_argument,
+            first_up_column_argument,
+            row_count_argument,
+            column_count_argument,
+        ] = &mut counts;
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut gate_rows_pointer).cast(),
+                ptr::from_mut(gate_token_row_column_count_argument).cast(),
+                ptr::from_mut(first_gate_column_argument).cast(),
+                (&raw mut up_rows_pointer).cast(),
+                ptr::from_mut(up_token_row_column_count_argument).cast(),
+                ptr::from_mut(first_up_column_argument).cast(),
+                ptr::from_mut(row_count_argument).cast(),
+                ptr::from_mut(column_count_argument).cast(),
+                (&raw mut input_global_scale_pointer).cast(),
+                (&raw mut packed_code_rows_pointer).cast(),
+                (&raw mut block_scale_rows_pointer).cast(),
             ],
         )
     }
