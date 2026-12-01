@@ -15,6 +15,8 @@ pub struct RoundBatch<'plan, 'step> {
     pub token_count: NonZeroU32,
     pub sequence_count: NonZeroU32,
     pub attention_query_tile_count: NonZeroU32,
+    pub delta_rule_chunk_count: NonZeroU32,
+    pub convolution_token_chunk_count: NonZeroU32,
     pub attention_key_split_thread_blocks_per_token: NonZeroU32,
     pub logit_readouts: Vec<RoundReadout>,
     pub hidden_state_readouts: Vec<RoundReadout>,
@@ -45,9 +47,9 @@ impl<'plan, 'step> RoundBatch<'plan, 'step> {
             .collect();
         let mut builder = RoundBatchBuilder::new();
 
-        for segment in &segments {
-            builder.push_segment(segment);
-        }
+        segments
+            .iter()
+            .try_for_each(|segment| builder.push_segment(segment))?;
         builder.finish_readout_rows();
 
         let RoundBatchBuilder {
@@ -69,33 +71,33 @@ impl<'plan, 'step> RoundBatch<'plan, 'step> {
 
         metadata.token_key_split_offsets = token_key_split_offsets;
 
-        let round_without_tokens = CudaBackendError::RoundWithoutTokens { round_index };
-        let attention_query_tile_count = u32::try_from(metadata.attention_query_tiles.len())
-            .map_err(CudaBackendError::RoundAttentionQueryTileCountExceedsU32);
-
-        u32::try_from(segments.len())
+        let nonzero_count = |count: u32| {
+            NonZeroU32::new(count).ok_or(CudaBackendError::RoundWithoutTokens { round_index })
+        };
+        let sequence_count = u32::try_from(segments.len())
             .map_err(CudaBackendError::RoundSequenceCountExceedsU32)
-            .and_then(|sequence_count| {
-                attention_query_tile_count.and_then(|attention_query_tile_count| {
-                    NonZeroU32::new(token_count)
-                        .and_then(|token_count| {
-                            NonZeroU32::new(sequence_count).and_then(|sequence_count| {
-                                NonZeroU32::new(attention_query_tile_count).map(
-                                    |attention_query_tile_count| Self {
-                                        segments,
-                                        metadata,
-                                        token_count,
-                                        sequence_count,
-                                        attention_query_tile_count,
-                                        attention_key_split_thread_blocks_per_token,
-                                        logit_readouts,
-                                        hidden_state_readouts,
-                                    },
-                                )
-                            })
-                        })
-                        .ok_or(round_without_tokens)
-                })
-            })
+            .and_then(nonzero_count)?;
+        let attention_query_tile_count = u32::try_from(metadata.attention_query_tiles.len())
+            .map_err(CudaBackendError::RoundAttentionQueryTileCountExceedsU32)
+            .and_then(nonzero_count)?;
+        let delta_rule_chunk_count = u32::try_from(metadata.delta_rule_chunks.len())
+            .map_err(CudaBackendError::RoundDeltaRuleChunkCountExceedsU32)
+            .and_then(nonzero_count)?;
+        let convolution_token_chunk_count = u32::try_from(metadata.convolution_token_chunks.len())
+            .map_err(CudaBackendError::RoundConvolutionTokenChunkCountExceedsU32)
+            .and_then(nonzero_count)?;
+
+        Ok(Self {
+            segments,
+            metadata,
+            token_count: nonzero_count(token_count)?,
+            sequence_count,
+            attention_query_tile_count,
+            delta_rule_chunk_count,
+            convolution_token_chunk_count,
+            attention_key_split_thread_blocks_per_token,
+            logit_readouts,
+            hidden_state_readouts,
+        })
     }
 }

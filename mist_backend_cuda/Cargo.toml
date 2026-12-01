@@ -17,25 +17,27 @@ cuda = [
   "dep:mist_cuda_driver_api",
   "dep:mist_cuda_kernels",
   "dep:mist_cuda_memory_layout",
-  "dep:mist_dense_float_dtype",
   "dep:mist_decoder_layout",
+  "dep:mist_dense_float_dtype",
   "dep:mist_device_profile",
   "dep:mist_dtype",
   "dep:mist_dtype_bf16",
   "dep:mist_dtype_f32",
-  "dep:mist_nvfp4_token_quantization",
   "dep:mist_highest_vocabulary_logit_row",
   "dep:mist_model_architecture",
   "dep:mist_model_variant",
+  "dep:mist_nvfp4_token_quantization",
   "dep:mist_readout_program",
   "dep:mist_rotary_inverse_frequencies",
   "dep:mist_safetensors_checkpoint",
+  "dep:mist_segment_chunk",
   "dep:mist_serving_capacity_plan",
   "dep:mist_token_sampler",
   "dep:thiserror",
   "mist_attention_query_tile/cuda",
   "mist_cuda_driver_api/cuda",
   "mist_cuda_kernels/cuda",
+  "mist_segment_chunk/cuda",
 ]
 
 [dependencies]
@@ -46,19 +48,20 @@ mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
 mist_cuda_memory_layout = { workspace = true, optional = true }
-mist_dense_float_dtype = { workspace = true, optional = true }
 mist_decoder_layout = { workspace = true, optional = true }
+mist_dense_float_dtype = { workspace = true, optional = true }
 mist_device_profile = { workspace = true, optional = true }
 mist_dtype = { workspace = true, optional = true }
 mist_dtype_bf16 = { workspace = true, optional = true }
 mist_dtype_f32 = { workspace = true, optional = true }
-mist_nvfp4_token_quantization = { workspace = true, optional = true }
 mist_highest_vocabulary_logit_row = { workspace = true, optional = true }
 mist_model_architecture = { workspace = true, optional = true }
 mist_model_variant = { workspace = true, optional = true }
+mist_nvfp4_token_quantization = { workspace = true, optional = true }
 mist_readout_program = { workspace = true, optional = true }
 mist_rotary_inverse_frequencies = { workspace = true, optional = true }
 mist_safetensors_checkpoint = { workspace = true, optional = true }
+mist_segment_chunk = { workspace = true, optional = true }
 mist_serving_capacity_plan = { workspace = true, optional = true }
 mist_token_sampler = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }

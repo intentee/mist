@@ -52,7 +52,7 @@ fn token_gates_read_from_beta_then_decay_columns_equal_those_read_from_separate_
             .unwrap();
 
         kernels
-            .convolve_channels_and_derive_token_gates(ConvolveChannelsAndDeriveTokenGates {
+            .convolve_channels_and_derive_token_gates(&ConvolveChannelsAndDeriveTokenGates {
                 convolution: convolution_case
                     .uploaded_convolution(case_device_memory, &states)
                     .unwrap(),

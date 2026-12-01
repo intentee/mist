@@ -1,0 +1,53 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_segment_chunk::segment_chunk::SegmentChunk;
+
+use crate::buffer_requirement::BufferRequirement;
+use crate::count_expression::CountExpression;
+use crate::cuda_kernels_error::CudaKernelsError;
+use crate::kernel_buffer_argument::KernelBufferArgument;
+
+#[derive(Clone, Copy, Debug)]
+pub struct SegmentChunks<TCount = NonZeroU32> {
+    pub chunks: CudaDeviceRegion,
+    pub chunk_count: TCount,
+}
+
+impl<TCount: CountExpression> SegmentChunks<TCount> {
+    #[must_use]
+    pub fn resolve(self, counts: TCount::Counts) -> SegmentChunks {
+        let Self {
+            chunks,
+            chunk_count,
+        } = self;
+
+        SegmentChunks {
+            chunks,
+            chunk_count: chunk_count.resolve(counts),
+        }
+    }
+}
+
+impl SegmentChunks {
+    pub(crate) fn ensure_region_holds_chunk_count(
+        &self,
+        argument: KernelBufferArgument,
+    ) -> Result<(), CudaKernelsError> {
+        let &Self {
+            chunks,
+            chunk_count,
+        } = self;
+
+        BufferRequirement {
+            argument,
+            allocation: chunks,
+            required_byte_count: checked_region_byte_count(
+                &[chunk_count.get()],
+                size_of::<SegmentChunk>(),
+            ),
+        }
+        .ensure_satisfied()
+    }
+}

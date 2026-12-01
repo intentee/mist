@@ -59,13 +59,23 @@ struct ConvolutionKernelSize {
     std::uint32_t value;
 };
 
+struct ConvolutionTokenChunkCount {
+    std::uint32_t value;
+};
+
+template <typename Element>
+struct ConvolutionTokenChunks {
+    Element* elements;
+};
+
 template <typename Element>
 struct DecaysSinceChunkStart {
     Element* elements;
 };
 
-struct DeltaRuleChunksPerSequence {
-    std::uint32_t value;
+template <typename Element>
+struct DeltaRuleChunks {
+    Element* elements;
 };
 
 template <typename Element>
@@ -441,8 +451,9 @@ struct SequenceCount {
     std::uint32_t value;
 };
 
-struct MaxTokenChunksPerSequence {
-    std::uint32_t value;
+struct SegmentChunk {
+    std::uint32_t sequence;
+    std::uint32_t chunk_of_segment;
 };
 
 struct SequenceSlotCount {

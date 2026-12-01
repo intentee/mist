@@ -7,7 +7,7 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
 use crate::fixed_launch_shape::FixedLaunchShape;
-use crate::slotted_sequences::SlottedSequences;
+use crate::segment_chunks::SegmentChunks;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ConvolveChannelsAndDeriveTokenGates<TCount = NonZeroU32> {
@@ -36,19 +36,16 @@ impl ConvolveChannelsAndDeriveTokenGates {
         FixedLaunchShape { block_count_y, .. }: FixedLaunchShape,
     ) -> c_uint {
         let CausalConvolveChannels {
-            sequences: SlottedSequences { sequence_count, .. },
+            token_chunks: SegmentChunks { chunk_count, .. },
             ..
         } = self.convolution;
 
-        sequence_count
-            .get()
-            .saturating_mul(self.convolution.max_token_chunks_per_sequence())
-            .saturating_add(
-                self.token_gates
-                    .saturating_token_gate_count()
-                    .div_ceil(THREADS_PER_WARP)
-                    .div_ceil(block_count_y),
-            )
+        chunk_count.get().saturating_add(
+            self.token_gates
+                .saturating_token_gate_count()
+                .div_ceil(THREADS_PER_WARP)
+                .div_ceil(block_count_y),
+        )
     }
 
     pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {

@@ -1,5 +1,8 @@
 use mist_cuda_kernels::attend_heads::AttendHeads;
+use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
+use mist_cuda_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 
+use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_sequence_slot_tables::CudaSequenceSlotTables;
 use crate::planned_sequence::PlannedSequence;
 use crate::readout_key::ReadoutKey;
@@ -33,6 +36,8 @@ impl RoundBatchBuilder {
                 sequence_token_counts: Vec::new(),
                 sequence_slots: Vec::new(),
                 attention_query_tiles: Vec::new(),
+                delta_rule_chunks: Vec::new(),
+                convolution_token_chunks: Vec::new(),
                 token_key_split_offsets: Vec::new(),
             },
             logit_readouts: Vec::new(),
@@ -75,7 +80,7 @@ impl RoundBatchBuilder {
                     ..
                 },
         }: &RoundSegment<'_, '_>,
-    ) {
+    ) -> Result<(), CudaBackendError> {
         for &SegmentToken {
             token_id, position, ..
         } in tokens
@@ -118,6 +123,26 @@ impl RoundBatchBuilder {
             }
         }
 
+        let round_sequence = u32::try_from(self.metadata.sequence_token_starts.len())
+            .map_err(CudaBackendError::RoundSequenceCountExceedsU32)?;
+
+        self.metadata
+            .delta_rule_chunks
+            .extend(
+                tokens
+                    .first()
+                    .into_iter()
+                    .flat_map(|&SegmentToken { position, .. }| {
+                        NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients::chunks_of_segment(
+                            round_sequence,
+                            position,
+                            *segment_token_count,
+                        )
+                    }),
+            );
+        self.metadata.convolution_token_chunks.extend(
+            CausalConvolveChannels::token_chunks_of_segment(round_sequence, *segment_token_count),
+        );
         self.metadata.sequence_token_starts.push(self.token_count);
         self.metadata
             .sequence_token_counts
@@ -130,5 +155,7 @@ impl RoundBatchBuilder {
                 tokens.iter().map(|&SegmentToken { position, .. }| position),
             ));
         self.token_count = self.token_count.saturating_add(*segment_token_count);
+
+        Ok(())
     }
 }

@@ -45,6 +45,7 @@ use mist_readout_program::readout_instruction::ReadoutInstruction;
 use mist_readout_program::readout_layer_norm::ReadoutLayerNorm;
 use mist_readout_program::readout_operation::ReadoutOperation;
 use mist_readout_program::readout_tensor_rows::ReadoutTensorRows;
+use mist_segment_chunk::segment_chunk::SegmentChunk;
 
 use crate::arena_cursor::ArenaCursor;
 use crate::attention_widths::AttentionWidths;
@@ -462,6 +463,16 @@ impl MemoryLayoutBuilder {
                 attention_query_tiles: self.fixed_cursor.region_of_elements(
                     &[tokens],
                     size_of::<AttentionQueryTile>(),
+                    FIXED_REGION_ALIGNMENT,
+                ),
+                delta_rule_chunks: self.fixed_cursor.region_of_elements(
+                    &[tokens],
+                    size_of::<SegmentChunk>(),
+                    FIXED_REGION_ALIGNMENT,
+                ),
+                convolution_token_chunks: self.fixed_cursor.region_of_elements(
+                    &[tokens],
+                    size_of::<SegmentChunk>(),
                     FIXED_REGION_ALIGNMENT,
                 ),
                 token_key_split_offsets: self.u32_elements(tokens),

@@ -263,9 +263,10 @@ extern "C" __global__ void __launch_bounds__(threads_per_block) normalize_delta_
     const mist::SequenceTokenStarts<const std::uint32_t> sequence_token_starts,
     const mist::SequenceTokenCounts<const std::uint32_t> sequence_token_counts,
     const mist::SequenceSlots<const std::uint32_t> sequence_slots,
+    const mist::DeltaRuleChunks<const mist::SegmentChunk> delta_rule_chunks,
     const mist::TokenCount token_count,
+    const mist::SequenceCount sequence_count,
     const mist::SequenceSlotCount sequence_slot_count,
-    const mist::DeltaRuleChunksPerSequence chunks_per_sequence,
     const mist::ValueHeadCount value_head_count,
     const mist::KeyDimension key_dimension,
     const mist::ValueDimension value_dimension,
@@ -285,6 +286,12 @@ extern "C" __global__ void __launch_bounds__(threads_per_block) normalize_delta_
 
     __shared__ ChunkCoefficientStaging staging;
 
+    const mist::SegmentChunk segment_chunk = delta_rule_chunks.elements[blockIdx.x];
+
+    if (segment_chunk.sequence >= sequence_count.value) {
+        __trap();
+    }
+
     const mist::DeltaRuleSequence sequence = mist::delta_rule_sequence(
         sequence_token_starts,
         sequence_token_counts,
@@ -292,19 +299,13 @@ extern "C" __global__ void __launch_bounds__(threads_per_block) normalize_delta_
         token_positions,
         token_count,
         sequence_slot_count,
-        blockIdx.x / chunks_per_sequence.value);
-    const std::uint32_t chunk_ordinal = blockIdx.x % chunks_per_sequence.value;
-    const std::uint32_t chunk_count = mist::delta_rule_chunk_count(sequence);
+        segment_chunk.sequence);
 
-    if (chunk_count > chunks_per_sequence.value) {
+    if (segment_chunk.chunk_of_segment >= mist::delta_rule_chunk_count(sequence)) {
         __trap();
     }
 
-    if (chunk_ordinal >= chunk_count) {
-        return;
-    }
-
-    const mist::DeltaRuleChunk chunk = mist::delta_rule_chunk(sequence, chunk_ordinal);
+    const mist::DeltaRuleChunk chunk = mist::delta_rule_chunk(sequence, segment_chunk.chunk_of_segment);
     const CoefficientHead head {blockIdx.y, gridDim.y, key_dimension.value};
     const std::uint32_t value_heads_per_query_key_head = value_head_count.value / gridDim.y;
     const std::uint64_t sequence_fragments =

@@ -1,4 +1,5 @@
 use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
+use mist_segment_chunk::segment_chunk::SegmentChunk;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RoundMetadata {
@@ -10,5 +11,7 @@ pub struct RoundMetadata {
     pub sequence_token_counts: Vec<u32>,
     pub sequence_slots: Vec<u32>,
     pub attention_query_tiles: Vec<AttentionQueryTile>,
+    pub delta_rule_chunks: Vec<SegmentChunk>,
+    pub convolution_token_chunks: Vec<SegmentChunk>,
     pub token_key_split_offsets: Vec<u32>,
 }

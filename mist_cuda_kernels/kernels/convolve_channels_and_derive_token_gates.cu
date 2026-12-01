@@ -15,11 +15,6 @@ namespace {
 constexpr double pytorch_softplus_threshold = 20.0;
 constexpr std::uint32_t token_chunk_tokens = MIST_CONVOLUTION_TOKEN_CHUNK_TOKENS;
 
-struct SequenceTokenChunk {
-    std::uint32_t sequence;
-    std::uint32_t token_chunk;
-};
-
 __device__ double softplus(const double value)
 {
     return value > pytorch_softplus_threshold ? value : log1p(exp(value));
@@ -44,16 +39,16 @@ __device__ void convolve_sequence_channel(
     const mist::RecurrentStateFragmentsPerSequenceSlot fragments_per_sequence_slot,
     const mist::FirstRecurrentStateFragment convolution_fragment,
     __nv_bfloat16* const outputs,
-    const SequenceTokenChunk sequence_token_chunk,
+    const mist::SegmentChunk segment_token_chunk,
     const std::uint32_t channel)
 {
     if (channel >= channel_count.value) {
         return;
     }
 
-    const std::uint32_t first_token = sequence_token_starts.elements[sequence_token_chunk.sequence];
-    const std::uint32_t sequence_token_count = sequence_token_counts.elements[sequence_token_chunk.sequence];
-    const std::uint32_t sequence_slot = sequence_slots.elements[sequence_token_chunk.sequence];
+    const std::uint32_t first_token = sequence_token_starts.elements[segment_token_chunk.sequence];
+    const std::uint32_t sequence_token_count = sequence_token_counts.elements[segment_token_chunk.sequence];
+    const std::uint32_t sequence_slot = sequence_slots.elements[segment_token_chunk.sequence];
 
     if (sequence_slot >= sequence_slot_count.value || first_token > token_count.value ||
         sequence_token_count > token_count.value - first_token) {
@@ -64,7 +59,12 @@ __device__ void convolve_sequence_channel(
     float* const state = recurrent_state_fragments.elements
         [(static_cast<std::uint64_t>(sequence_slot) * fragments_per_sequence_slot.value) + convolution_fragment.value];
 
-    const std::uint32_t chunk_first_offset = sequence_token_chunk.token_chunk * token_chunk_tokens;
+    const std::uint32_t chunk_first_offset = segment_token_chunk.chunk_of_segment * token_chunk_tokens;
+
+    if (chunk_first_offset >= sequence_token_count) {
+        __trap();
+    }
+
     const std::uint32_t chunk_end_offset = mist::lesser(chunk_first_offset + token_chunk_tokens, sequence_token_count);
 
     for (std::uint32_t offset = chunk_first_offset; offset < chunk_end_offset; ++offset) {
@@ -89,7 +89,7 @@ __device__ void convolve_sequence_channel(
             __float2bfloat16_rn(__fmul_rn(sum, mist::sigmoid(sum)));
     }
 
-    if (sequence_token_chunk.token_chunk != 0U) {
+    if (segment_token_chunk.chunk_of_segment != 0U) {
         return;
     }
 
@@ -160,7 +160,8 @@ extern "C" __global__ void convolve_channels_and_derive_token_gates(
     const mist::SequenceTokenCounts<const std::uint32_t> sequence_token_counts,
     const mist::SequenceSlots<const std::uint32_t> sequence_slots,
     const mist::SequenceCount sequence_count,
-    const mist::MaxTokenChunksPerSequence max_token_chunks_per_sequence,
+    const mist::ConvolutionTokenChunks<const mist::SegmentChunk> token_chunks,
+    const mist::ConvolutionTokenChunkCount token_chunk_count,
     const mist::TokenCount token_count,
     const mist::SequenceSlotCount sequence_slot_count,
     const mist::ChannelCount channel_count,
@@ -183,9 +184,15 @@ extern "C" __global__ void convolve_channels_and_derive_token_gates(
 {
     cudaGridDependencySynchronize();
 
-    const std::uint32_t convolution_block_count = sequence_count.value * max_token_chunks_per_sequence.value;
+    const std::uint32_t convolution_block_count = token_chunk_count.value;
 
     if (blockIdx.x < convolution_block_count) {
+        const mist::SegmentChunk segment_token_chunk = token_chunks.elements[blockIdx.x];
+
+        if (segment_token_chunk.sequence >= sequence_count.value) {
+            __trap();
+        }
+
         convolve_sequence_channel(
             inputs,
             channel_kernels,
@@ -200,7 +207,7 @@ extern "C" __global__ void convolve_channels_and_derive_token_gates(
             fragments_per_sequence_slot,
             convolution_fragment,
             outputs,
-            SequenceTokenChunk {blockIdx.x / max_token_chunks_per_sequence.value, blockIdx.x % max_token_chunks_per_sequence.value},
+            segment_token_chunk,
             (blockIdx.y * blockDim.x) + threadIdx.x);
     } else if (threadIdx.x < mist::threads_per_warp) {
         const std::uint64_t gate_block =

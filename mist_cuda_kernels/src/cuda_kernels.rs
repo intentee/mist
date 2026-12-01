@@ -69,6 +69,7 @@ use crate::recurrent_state_fragments::RecurrentStateFragments;
 use crate::rms_norm_rows::RmsNormRows;
 
 use crate::route_tokens::RouteTokens;
+use crate::segment_chunks::SegmentChunks;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
 use crate::slotted_sequences::SlottedSequences;
 use crate::split_output_linear_rows::SplitOutputLinearRows;
@@ -205,10 +206,10 @@ impl CudaKernels {
     /// Returns the [`CudaKernelsError`] of channel blocks past the grid limit, of tokens and heads past `u32`, of a buffer too small for its inputs, channel kernels, sequences, states, outputs or gates, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn convolve_channels_and_derive_token_gates(
         &self,
-        convolve_channels_and_derive_token_gates: ConvolveChannelsAndDeriveTokenGates,
+        convolve_channels_and_derive_token_gates: &ConvolveChannelsAndDeriveTokenGates,
     ) -> Result<(), CudaKernelsError> {
         self.validated_launch(&KernelLaunch::ConvolveChannelsAndDeriveTokenGates(
-            convolve_channels_and_derive_token_gates,
+            *convolve_channels_and_derive_token_gates,
         ))
     }
 
@@ -789,9 +790,9 @@ impl CudaKernels {
 
     pub(crate) fn launch_convolve_channels_and_derive_token_gates(
         &self,
-        ConvolveChannelsAndDeriveTokenGates {
+        &ConvolveChannelsAndDeriveTokenGates {
             convolution:
-                convolution @ CausalConvolveChannels {
+                CausalConvolveChannels {
                     inputs,
                     channel_kernels,
                     token_count,
@@ -801,6 +802,11 @@ impl CudaKernels {
                             token_counts,
                             sequence_slots,
                             sequence_count,
+                        },
+                    token_chunks:
+                        SegmentChunks {
+                            chunks: token_chunks,
+                            chunk_count: token_chunk_count,
                         },
                     states:
                         ConvolutionStates {
@@ -832,7 +838,7 @@ impl CudaKernels {
                     token_gates: token_gates_region,
                     ..
                 },
-        }: ConvolveChannelsAndDeriveTokenGates,
+        }: &ConvolveChannelsAndDeriveTokenGates,
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         let mut inputs_pointer = inputs.device_pointer;
@@ -841,8 +847,8 @@ impl CudaKernels {
         let mut token_counts_pointer = token_counts.device_pointer;
         let mut sequence_slots_pointer = sequence_slots.device_pointer;
         let mut sequence_count_argument = sequence_count.get();
-        let mut max_token_chunks_per_sequence_argument =
-            convolution.max_token_chunks_per_sequence();
+        let mut token_chunks_pointer = token_chunks.device_pointer;
+        let mut token_chunk_count_argument = token_chunk_count.get();
         let mut token_count_argument = token_count.get();
         let mut sequence_slot_count_argument = sequence_slot_count.get();
         let mut channel_count_argument = channel_count.get();
@@ -872,7 +878,8 @@ impl CudaKernels {
                 (&raw mut token_counts_pointer).cast(),
                 (&raw mut sequence_slots_pointer).cast(),
                 (&raw mut sequence_count_argument).cast(),
-                (&raw mut max_token_chunks_per_sequence_argument).cast(),
+                (&raw mut token_chunks_pointer).cast(),
+                (&raw mut token_chunk_count_argument).cast(),
                 (&raw mut token_count_argument).cast(),
                 (&raw mut sequence_slot_count_argument).cast(),
                 (&raw mut channel_count_argument).cast(),
@@ -1363,7 +1370,7 @@ impl CudaKernels {
                 self.launch_combine_expert_outputs(arguments, planned)
             }
             KernelLaunch::ConvolveChannelsAndDeriveTokenGates(arguments) => {
-                self.launch_convolve_channels_and_derive_token_gates(arguments, planned)
+                self.launch_convolve_channels_and_derive_token_gates(&arguments, planned)
             }
             KernelLaunch::DeriveRotaryCosinesAndSines(arguments) => {
                 self.launch_derive_rotary_cosines_and_sines(arguments, planned)
@@ -1549,7 +1556,7 @@ impl CudaKernels {
 
     pub(crate) fn launch_normalize_delta_rule_heads_and_derive_chunk_coefficients(
         &self,
-        arguments @ &NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
+        &NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
             query_columns:
                 TokenRowColumns {
                     rows: input_rows,
@@ -1565,6 +1572,11 @@ impl CudaKernels {
                     token_starts,
                     token_counts,
                     sequence_slots,
+                    sequence_count,
+                },
+            chunks:
+                SegmentChunks {
+                    chunks: delta_rule_chunks,
                     ..
                 },
             states:
@@ -1603,17 +1615,16 @@ impl CudaKernels {
         let mut input_rows_pointer = input_rows.device_pointer;
         let mut columns = [row_column_count.get(), first_query_column, first_key_column];
         let mut normalization_arguments = [epsilon, query_scale];
-        let mut token_pointers = [
-            token_gates.device_pointer,
-            token_positions.device_pointer,
-            token_starts.device_pointer,
-            token_counts.device_pointer,
-            sequence_slots.device_pointer,
-        ];
+        let mut token_gates_pointer = token_gates.device_pointer;
+        let mut token_positions_pointer = token_positions.device_pointer;
+        let mut token_starts_pointer = token_starts.device_pointer;
+        let mut token_counts_pointer = token_counts.device_pointer;
+        let mut sequence_slots_pointer = sequence_slots.device_pointer;
+        let mut delta_rule_chunks_pointer = delta_rule_chunks.device_pointer;
         let mut counts = [
             token_count.get(),
+            sequence_count.get(),
             sequence_slot_count.get(),
-            arguments.chunks_per_sequence(),
             value_head_count.get(),
             key_dimension.get(),
             value_dimension.get(),
@@ -1639,16 +1650,9 @@ impl CudaKernels {
         ] = &mut columns;
         let [epsilon_argument, query_scale_argument] = &mut normalization_arguments;
         let [
-            token_gates_pointer,
-            token_positions_pointer,
-            token_starts_pointer,
-            token_counts_pointer,
-            sequence_slots_pointer,
-        ] = &mut token_pointers;
-        let [
             token_count_argument,
+            sequence_count_argument,
             sequence_slot_count_argument,
-            chunks_per_sequence_argument,
             value_head_count_argument,
             key_dimension_argument,
             value_dimension_argument,
@@ -1677,14 +1681,15 @@ impl CudaKernels {
                 ptr::from_mut(first_key_column_argument).cast(),
                 ptr::from_mut(epsilon_argument).cast(),
                 ptr::from_mut(query_scale_argument).cast(),
-                ptr::from_mut(token_gates_pointer).cast(),
-                ptr::from_mut(token_positions_pointer).cast(),
-                ptr::from_mut(token_starts_pointer).cast(),
-                ptr::from_mut(token_counts_pointer).cast(),
-                ptr::from_mut(sequence_slots_pointer).cast(),
+                (&raw mut token_gates_pointer).cast(),
+                (&raw mut token_positions_pointer).cast(),
+                (&raw mut token_starts_pointer).cast(),
+                (&raw mut token_counts_pointer).cast(),
+                (&raw mut sequence_slots_pointer).cast(),
+                (&raw mut delta_rule_chunks_pointer).cast(),
                 ptr::from_mut(token_count_argument).cast(),
+                ptr::from_mut(sequence_count_argument).cast(),
                 ptr::from_mut(sequence_slot_count_argument).cast(),
-                ptr::from_mut(chunks_per_sequence_argument).cast(),
                 ptr::from_mut(value_head_count_argument).cast(),
                 ptr::from_mut(key_dimension_argument).cast(),
                 ptr::from_mut(value_dimension_argument).cast(),

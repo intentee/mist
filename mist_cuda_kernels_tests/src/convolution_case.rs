@@ -74,7 +74,7 @@ impl ConvolutionCase {
             .uploaded_derivation(case_device_memory, TokenGateInputPlacement::SeparateRows)?;
 
         kernels
-            .convolve_channels_and_derive_token_gates(ConvolveChannelsAndDeriveTokenGates {
+            .convolve_channels_and_derive_token_gates(&ConvolveChannelsAndDeriveTokenGates {
                 convolution,
                 token_gates,
             })
@@ -186,6 +186,7 @@ impl ConvolutionCase {
             channel_kernels: *channel_kernels,
             token_count: self.token_count,
             sequences,
+            token_chunks: case_device_memory.uploaded_convolution_token_chunks(&self.sequences)?,
             states: ConvolutionStates {
                 fragments: case_device_memory.uploaded_contiguous_recurrent_state_fragments(
                     states,

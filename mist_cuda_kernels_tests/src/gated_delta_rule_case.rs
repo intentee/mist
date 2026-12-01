@@ -249,6 +249,7 @@ impl GatedDeltaRuleCase {
                     token_positions: *token_positions,
                     token_count: self.token_count,
                     sequences,
+                    chunks: case_device_memory.uploaded_delta_rule_chunks(&self.sequences)?,
                     states: delta_rule_states,
                     normalization: self.normalization,
                     normalized_queries: *normalized_queries,
@@ -445,7 +446,7 @@ impl GatedDeltaRuleCase {
             .uploaded_derivation(case_device_memory, TokenGateInputPlacement::SeparateRows)?;
 
         kernels
-            .convolve_channels_and_derive_token_gates(ConvolveChannelsAndDeriveTokenGates {
+            .convolve_channels_and_derive_token_gates(&ConvolveChannelsAndDeriveTokenGates {
                 convolution: companion_convolution
                     .uploaded_convolution(case_device_memory, &companion_convolution_states)?,
                 token_gates,

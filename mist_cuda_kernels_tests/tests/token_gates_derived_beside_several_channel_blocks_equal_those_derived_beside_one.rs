@@ -58,7 +58,7 @@ fn token_gates_derived_beside_several_channel_blocks_equal_those_derived_beside_
             .unwrap();
 
         kernels
-            .convolve_channels_and_derive_token_gates(ConvolveChannelsAndDeriveTokenGates {
+            .convolve_channels_and_derive_token_gates(&ConvolveChannelsAndDeriveTokenGates {
                 convolution: convolution_case
                     .uploaded_convolution(case_device_memory, &states)
                     .unwrap(),

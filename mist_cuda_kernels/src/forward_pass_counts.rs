@@ -9,6 +9,8 @@ pub struct ForwardPassCounts {
     pub sequences: NonZeroU32,
     pub attention_query_tiles: NonZeroU32,
     pub attention_key_split_thread_blocks_per_token: NonZeroU32,
+    pub delta_rule_chunks: NonZeroU32,
+    pub convolution_token_chunks: NonZeroU32,
 }
 
 impl Counts for ForwardPassCounts {
@@ -20,6 +22,8 @@ impl Counts for ForwardPassCounts {
             attention_query_tiles: attention_query_tile_capacity,
             attention_key_split_thread_blocks_per_token:
                 attention_key_split_thread_blocks_per_token_capacity,
+            delta_rule_chunks: delta_rule_chunk_capacity,
+            convolution_token_chunks: convolution_token_chunk_capacity,
         }: Self,
     ) -> Result<(), CudaKernelsError> {
         let Self {
@@ -27,6 +31,8 @@ impl Counts for ForwardPassCounts {
             sequences: sequence_count,
             attention_query_tiles: attention_query_tile_count,
             attention_key_split_thread_blocks_per_token,
+            delta_rule_chunks: delta_rule_chunk_count,
+            convolution_token_chunks: convolution_token_chunk_count,
         } = self;
 
         if token_count > token_capacity {
@@ -53,6 +59,20 @@ impl Counts for ForwardPassCounts {
                 CudaKernelsError::ForwardPassAttentionKeySplitThreadBlocksPerTokenExceedStepCapacity {
                     attention_key_split_thread_blocks_per_token,
                     attention_key_split_thread_blocks_per_token_capacity,
+                },
+            )
+        } else if delta_rule_chunk_count > delta_rule_chunk_capacity {
+            Err(
+                CudaKernelsError::ForwardPassDeltaRuleChunksExceedStepCapacity {
+                    delta_rule_chunk_count,
+                    delta_rule_chunk_capacity,
+                },
+            )
+        } else if convolution_token_chunk_count > convolution_token_chunk_capacity {
+            Err(
+                CudaKernelsError::ForwardPassConvolutionTokenChunksExceedStepCapacity {
+                    convolution_token_chunk_count,
+                    convolution_token_chunk_capacity,
                 },
             )
         } else {

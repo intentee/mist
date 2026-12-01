@@ -285,6 +285,9 @@ impl CudaBackend {
                                             tokens: round.token_count,
                                             sequences: round.sequence_count,
                                             attention_query_tiles: round.attention_query_tile_count,
+                                            delta_rule_chunks: round.delta_rule_chunk_count,
+                                            convolution_token_chunks: round
+                                                .convolution_token_chunk_count,
                                             attention_key_split_thread_blocks_per_token: round
                                                 .attention_key_split_thread_blocks_per_token,
                                         },
@@ -887,6 +890,26 @@ impl CudaBackend {
                         .attention_query_tiles
                         .iter()
                         .flat_map(|tile| tile.to_device_words())
+                        .collect::<Vec<u32>>(),
+                )
+            })
+            .and_then(|()| {
+                write(
+                    &regions.delta_rule_chunks,
+                    &metadata
+                        .delta_rule_chunks
+                        .iter()
+                        .flat_map(|chunk| chunk.to_device_words())
+                        .collect::<Vec<u32>>(),
+                )
+            })
+            .and_then(|()| {
+                write(
+                    &regions.convolution_token_chunks,
+                    &metadata
+                        .convolution_token_chunks
+                        .iter()
+                        .flat_map(|chunk| chunk.to_device_words())
                         .collect::<Vec<u32>>(),
                 )
             })

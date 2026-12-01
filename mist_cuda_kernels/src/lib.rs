@@ -179,6 +179,8 @@ pub mod route_tokens;
 #[cfg(feature = "cuda")]
 mod row_tiling;
 #[cfg(feature = "cuda")]
+pub mod segment_chunks;
+#[cfg(feature = "cuda")]
 mod shaped_kernel_launch;
 #[cfg(feature = "cuda")]
 pub mod sigmoid_gate_elements;

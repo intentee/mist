@@ -7,6 +7,8 @@ use crate::forward_pass_counts::ForwardPassCounts;
 pub enum ForwardPassCountExpression {
     AttentionKeySplitThreadBlocksPerToken,
     AttentionQueryTiles,
+    ConvolutionTokenChunks,
+    DeltaRuleChunks,
     Fixed(NonZeroU32),
     Sequences,
     TokensMultipliedBy(NonZeroU32),
@@ -22,6 +24,8 @@ impl CountExpression for ForwardPassCountExpression {
             sequences,
             attention_query_tiles,
             attention_key_split_thread_blocks_per_token,
+            delta_rule_chunks,
+            convolution_token_chunks,
         }: ForwardPassCounts,
     ) -> NonZeroU32 {
         match self {
@@ -29,6 +33,8 @@ impl CountExpression for ForwardPassCountExpression {
                 attention_key_split_thread_blocks_per_token
             }
             Self::AttentionQueryTiles => attention_query_tiles,
+            Self::ConvolutionTokenChunks => convolution_token_chunks,
+            Self::DeltaRuleChunks => delta_rule_chunks,
             Self::Fixed(count) => count,
             Self::Sequences => sequences,
             Self::TokensMultipliedBy(multiple) => tokens.saturating_mul(multiple),

@@ -8,6 +8,7 @@ use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use mist_cuda_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use mist_cuda_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
+use mist_cuda_kernels::segment_chunks::SegmentChunks;
 use mist_cuda_kernels::slotted_sequences::SlottedSequences;
 use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 
@@ -48,6 +49,10 @@ impl DeltaRuleLaunchShape {
             token_positions: self.placeholder_buffer,
             token_count: NonZeroU32::MIN,
             sequences: self.sequences(),
+            chunks: SegmentChunks {
+                chunks: self.placeholder_buffer,
+                chunk_count: NonZeroU32::MIN,
+            },
             states: self.states(),
             normalization: DeltaRuleHeadNormalization {
                 epsilon: 1e-6,

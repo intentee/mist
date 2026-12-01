@@ -56,6 +56,7 @@ use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_cuda_kernels::rms_norm_rows::RmsNormRows;
 
 use mist_cuda_kernels::route_tokens::RouteTokens;
+use mist_cuda_kernels::segment_chunks::SegmentChunks;
 use mist_cuda_kernels::sigmoid_gate_elements::SigmoidGateElements;
 use mist_cuda_kernels::slotted_sequences::SlottedSequences;
 use mist_cuda_kernels::split_output_linear_rows::SplitOutputLinearRows;
@@ -371,6 +372,10 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                             channel_kernels: *convolution_weights,
                             token_count: ROUND_TOKENS,
                             sequences: self.slotted_sequences(),
+                            token_chunks: SegmentChunks {
+                                chunks: self.memory.workspace.metadata.convolution_token_chunks,
+                                chunk_count: ForwardPassCountExpression::ConvolutionTokenChunks,
+                            },
                             states: ConvolutionStates {
                                 fragments,
                                 channel_count: *queries_keys_values,
@@ -1740,6 +1745,10 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                             token_positions,
                             token_count: ROUND_TOKENS,
                             sequences: self.slotted_sequences(),
+                            chunks: SegmentChunks {
+                                chunks: self.memory.workspace.metadata.delta_rule_chunks,
+                                chunk_count: ForwardPassCountExpression::DeltaRuleChunks,
+                            },
                             states,
                             normalization: DeltaRuleHeadNormalization {
                                 epsilon: *l2_norm_epsilon,

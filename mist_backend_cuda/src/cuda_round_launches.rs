@@ -45,6 +45,8 @@ impl CudaRoundLaunches {
                 tokens: token_budget,
                 sequences: batch_row_capacity,
                 attention_query_tiles: token_budget,
+                delta_rule_chunks: token_budget,
+                convolution_token_chunks: token_budget,
                 attention_key_split_thread_blocks_per_token: attention_key_split_record_capacity,
             },
             kv_page_table_entry_count,

@@ -71,6 +71,10 @@ pub enum CudaBackendError {
     RoundSequenceCountExceedsU32(#[source] TryFromIntError),
     #[error("the attention query tiles of a round do not fit 32 bits")]
     RoundAttentionQueryTileCountExceedsU32(#[source] TryFromIntError),
+    #[error("the delta-rule chunks of a round do not fit 32 bits")]
+    RoundDeltaRuleChunkCountExceedsU32(#[source] TryFromIntError),
+    #[error("the convolution token chunks of a round do not fit 32 bits")]
+    RoundConvolutionTokenChunkCountExceedsU32(#[source] TryFromIntError),
     #[error("the kernels of the backend cannot be unloaded")]
     KernelsNotUnloaded(#[source] CudaKernelsError),
     #[error(

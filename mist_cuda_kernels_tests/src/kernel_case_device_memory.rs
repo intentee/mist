@@ -2,9 +2,13 @@ use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
+use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
+use mist_cuda_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
+use mist_cuda_kernels::segment_chunks::SegmentChunks;
 use mist_cuda_kernels::slotted_sequences::SlottedSequences;
 use mist_dtype::dtype::Dtype;
+use mist_segment_chunk::segment_chunk::SegmentChunk;
 
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::delta_rule_case_sequence::DeltaRuleCaseSequence;
@@ -123,6 +127,46 @@ impl KernelCaseDeviceMemory<'_> {
 
     /// # Errors
     ///
+    /// Returns the [`CudaKernelsTestsError`] of a sequence count or chunk count that does not fit `u32` or is zero, or of device memory that cannot be allocated or written.
+    pub fn uploaded_convolution_token_chunks(
+        self,
+        sequences: &[DeltaRuleCaseSequence],
+    ) -> Result<SegmentChunks, CudaKernelsTestsError> {
+        self.uploaded_sequence_chunks(
+            sequences,
+            |sequence, &DeltaRuleCaseSequence { token_count, .. }| {
+                CausalConvolveChannels::token_chunks_of_segment(sequence, token_count).collect()
+            },
+        )
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of a sequence count or chunk count that does not fit `u32` or is zero, or of device memory that cannot be allocated or written.
+    pub fn uploaded_delta_rule_chunks(
+        self,
+        sequences: &[DeltaRuleCaseSequence],
+    ) -> Result<SegmentChunks, CudaKernelsTestsError> {
+        self.uploaded_sequence_chunks(
+            sequences,
+            |sequence,
+             &DeltaRuleCaseSequence {
+                 first_position,
+                 token_count,
+                 ..
+             }| {
+                NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients::chunks_of_segment(
+                    sequence,
+                    first_position,
+                    token_count,
+                )
+                .collect()
+            },
+        )
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`CudaKernelsTestsError`] of a sequence count that is zero or does not fit `u32`, or of device memory that cannot be allocated or written.
     pub fn uploaded_slotted_sequences(
         self,
@@ -153,6 +197,33 @@ impl KernelCaseDeviceMemory<'_> {
             token_counts: *token_counts,
             sequence_slots: *sequence_slots,
             sequence_count,
+        })
+    }
+
+    fn uploaded_sequence_chunks(
+        self,
+        sequences: &[DeltaRuleCaseSequence],
+        chunks_of_segment: impl Fn(u32, &DeltaRuleCaseSequence) -> Vec<SegmentChunk>,
+    ) -> Result<SegmentChunks, CudaKernelsTestsError> {
+        let chunks = (0_u32..)
+            .zip(sequences)
+            .flat_map(|(sequence, case_sequence)| chunks_of_segment(sequence, case_sequence))
+            .collect::<Vec<SegmentChunk>>();
+        let chunk_count = u32::try_from(chunks.len())
+            .ok()
+            .and_then(NonZeroU32::new)
+            .ok_or(CudaKernelsTestsError::ElementCountNotNonZeroU32)?;
+        let uploaded_chunks = self.uploaded(
+            &chunks
+                .iter()
+                .flat_map(|chunk| chunk.to_device_words())
+                .flat_map(u32::to_le_bytes)
+                .collect::<Vec<u8>>(),
+        )?;
+
+        Ok(SegmentChunks {
+            chunks: *uploaded_chunks,
+            chunk_count,
         })
     }
 }

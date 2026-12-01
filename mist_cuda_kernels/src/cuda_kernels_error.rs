@@ -85,6 +85,20 @@ pub enum CudaKernelsError {
         attention_query_tile_capacity: NonZeroU32,
     },
     #[error(
+        "the forward pass's {delta_rule_chunk_count} delta-rule chunks exceed the step capacity of {delta_rule_chunk_capacity} the launch list was validated at"
+    )]
+    ForwardPassDeltaRuleChunksExceedStepCapacity {
+        delta_rule_chunk_count: NonZeroU32,
+        delta_rule_chunk_capacity: NonZeroU32,
+    },
+    #[error(
+        "the forward pass's {convolution_token_chunk_count} convolution token chunks exceed the step capacity of {convolution_token_chunk_capacity} the launch list was validated at"
+    )]
+    ForwardPassConvolutionTokenChunksExceedStepCapacity {
+        convolution_token_chunk_count: NonZeroU32,
+        convolution_token_chunk_capacity: NonZeroU32,
+    },
+    #[error(
         "the forward pass's {token_count} tokens exceed the step capacity of {token_capacity} the launch list was validated at"
     )]
     ForwardPassTokensExceedStepCapacity {

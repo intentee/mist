@@ -25,7 +25,8 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   - `0457873`: attention head norm and rotation in one launch;
   - `afe46f8` / `206ce23`: rotary cosines and sines once per step (goal 4: they were computed in every head of every layer);
   - the row-grid (prefill) tiles load MMA operands with `ldmatrix`, drop row predicates on full tiles and check segment boundaries per chunk (weekend log, "Prefill tiles"): 27B prefill p50 581 → 554 ms at c = 1, the c = 8 prefill run 12.5 → 11.5 s; decode 62 / 431 / 1,032 / 933 on the 27B, 15,358 at c = 64 on the 0.8B;
-  - FP8 split-output projections (weekend log, "FP8 split-output projections"): the 27B's q|k|v and z, and its attention queries, gates, keys and values, each run as one launch; 27B decode 64 / 442 / 1,047 / 947 (0.93 of vLLM at c = 8).
+  - FP8 split-output projections (weekend log, "FP8 split-output projections"): the 27B's q|k|v and z, and its attention queries, gates, keys and values, each run as one launch; 27B decode 64 / 442 / 1,047 / 947 (0.93 of vLLM at c = 8);
+  - the delta-rule coefficient and convolution kernels launch one block per chunk that exists in the step (weekend log, "Chunk lists"): 0.8B c = 64 15,358 → 15,719 (vLLM measured 15,505 the same day), 35B c = 64 3,506 → 3,550.
 - Output tok/s at c = 1 / 8 / 32 / 64 (`mist_bench`, the table's workload; `logs/bench-rotary-table.log`, `logs/bench-residual-f32.log`), against vLLM in the table below:
 
   | Model | mist `206ce23` | mist / vLLM |
@@ -628,6 +629,15 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
     - The scaled sums are the same expression as in the plain FP8 kernel, so 80 generations of each of the 27B, 0.8B and 35B stay byte-identical (`logs/identity-*-fp8split.json`). The kernel test compares each segment with the plain FP8 projection of its rows, in both segment counts and all three tile kinds.
     - Host (`logs/bench-fp8-split-output.log`): 27B decode 63 / 431 / 1,032 / 933 → 64 / 442 / 1,047 / 947; prefill p50 554 → 549 ms.
     - Blind naming rounds 116–118: `Bf16Fused` (a dtype-less `Fused` next to `Fp8E4m3Fused` read as dtype-agnostic), `Fp8E4m3QueryKeyValueAndOutputGateFused`, `ensure_fp8_e4m3_token_rows` (the method may launch the quantization, as `ensure_nvfp4_quantized_rows` does), `fp8_e4m3_row_ranges_of_whole_projection`; `project_delta_net_beta_and_decay` takes the layout, whose fields name beta and decay, instead of a positional pair, and writes beta-then-decay rows through the beta view instead of a second destination parameter.
+  - Chunk lists, 2026-12-01:
+    - vLLM's 0.8B at c = 64 (`logs/vllm-trace-08b/`, 15,505 tok/s unprofiled that day against mist's 15,358): its decode iteration is 3.34 ms (with 106 µs of Gumbel sampling) against mist's 3.26 ms, so mist decodes faster. Its delta-rule decode kernel takes 70.7 µs against mist's 47.2 µs, while its q|k|v|z GEMM is faster (12.8 against 17.0 µs) and its convolution update too (3.7 against 8.6 µs). The gap is prefill: about 22 ms per 2,000-token iteration against mist's 27 ms (`logs/timeline-c64-08b.txt`).
+    - In mist's 2,017-token prefill step, the delta-net kernels took 7.6 of 27 ms: chunked delta rule 176 µs, coefficients 111 µs, convolution 133 µs per layer. vLLM's `FullyFusedDeltaRuleSm120` plus its convolution take about 70 µs.
+    - The coefficient and convolution grids were sized for the worst case (sequences × the chunks one sequence could hold): 193,648 coefficient blocks for about 4,800 chunks with work, and 1,688 × 6 convolution blocks for about 80 token chunks. A two-point fit (27B 897-token and 0.8B 2,017-token steps) gives 0.3 ns per empty block, about 58 of the 111 µs.
+    - The round builder now lists the chunks of each segment (`NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients::chunks_of_segment`, `CausalConvolveChannels::token_chunks_of_segment`, elements `SegmentChunk { sequence, chunk_of_segment }` from the new crate `mist_segment_chunk`). It uploads them with the step metadata (`CudaStepMetadataRegions::{delta_rule_chunks, convolution_token_chunks}`), as the attention query tiles are. The kernels launch one block per entry (`ForwardPassCounts::{delta_rule_chunks, convolution_token_chunks}`, capacity the token budget, since every chunk holds a token) and trap on an entry outside its sequence.
+    - The same chunks run with the same arithmetic, so 80 generations of each of the 0.8B, 35B and 27B are byte-identical (`logs/identity-*-compact.json`).
+    - Host (`logs/bench-compact-chunks.log`): 0.8B 620 / 4,348 / 11,388 / 15,358 → 617 / 4,339 / 11,423 / 15,719, c = 8 prefill run 1.132 → 1.110 s; 35B 229 / 1,113 / 2,503 / 3,506 → 229 / 1,114 / 2,500 / 3,550; 27B unchanged within noise.
+    - Remaining prefill gap: the 8-token chunk recurrence. A long prompt runs its chunks sequentially (16 per 128-token prompt), and the chunk size was chosen against 4 and 16 tokens. vLLM's chunked kernel uses tensor cores over 64-token chunks. A tensor-core form of the same exact chunk arithmetic is the lever (decision 2a).
+    - Blind naming round 119: `SegmentChunk { sequence, chunk_of_segment }` (the ordinal counts from the segment's first chunk, not from position 0), `SegmentChunks`, `ensure_region_holds_chunk_count`.
   - Nsight Compute profiles, 2026-11-30 (`logs/ncu-*.ncu-rep`):
     - The 27B's NVFP4 and FP8 short tiles at c = 8 run at 71–87% of DRAM, with L2 tag requests at 36–43%. They are DRAM-bound, so the request-size fix does not apply.
     - Decode attention at c = 64 stalls on barriers (10.5 of 25 cycles per instruction); DRAM and L2 are at 25%.
@@ -1378,6 +1388,7 @@ If the user approves CUDA graphs first, measure again: graphs remove most of the
 
 | Experiment | Result |
 |---|---|
+| BF16 row-grid tiles of 128 × 128 (the FP8/NVFP4 shape) instead of 64 × 64, after the ldmatrix change, 2026-12-01 (`logs/bf16-large-row-grid.diff`) | Lost: 0.8B c = 64 decode 15,358 → 13,361, prefill slower; the 0.8B's 1,024-wide projections get too few blocks. Kept 64 × 64 |
 | Deeper attention unroll | Slower |
 | SwiGLU with one block per row | −1.5% |
 | Early PDL release | −3.7% at 32 requests |

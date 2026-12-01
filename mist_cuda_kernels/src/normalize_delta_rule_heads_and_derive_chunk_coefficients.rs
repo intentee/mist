@@ -4,6 +4,7 @@ use std::num::NonZeroU32;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
+use mist_segment_chunk::segment_chunk::SegmentChunk;
 
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::DELTA_RULE_CHUNK_TOKENS;
@@ -16,6 +17,7 @@ use crate::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 use crate::delta_rule_head_normalization::DeltaRuleHeadNormalization;
 use crate::delta_rule_states::DeltaRuleStates;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::segment_chunks::SegmentChunks;
 use crate::slotted_sequences::SlottedSequences;
 use crate::token_row_columns::TokenRowColumns;
 
@@ -27,6 +29,7 @@ pub struct NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients<TCount = NonZeroU32
     pub token_positions: CudaDeviceRegion,
     pub token_count: TCount,
     pub sequences: SlottedSequences<TCount>,
+    pub chunks: SegmentChunks<TCount>,
     pub states: DeltaRuleStates,
     pub normalization: DeltaRuleHeadNormalization,
     pub normalized_queries: CudaDeviceRegion,
@@ -47,6 +50,7 @@ impl<TCount: CountExpression> NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients<
             token_positions,
             token_count,
             sequences,
+            chunks,
             states,
             normalization,
             normalized_queries,
@@ -61,6 +65,7 @@ impl<TCount: CountExpression> NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients<
             token_positions,
             token_count: token_count.resolve(counts),
             sequences: sequences.resolve(counts),
+            chunks: chunks.resolve(counts),
             states,
             normalization,
             normalized_queries,
@@ -71,20 +76,22 @@ impl<TCount: CountExpression> NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients<
 }
 
 impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
-    pub(crate) const fn chunks_per_sequence(&self) -> c_uint {
-        self.token_count
-            .get()
-            .saturating_sub(self.sequences.sequence_count.get())
-            .saturating_add(DELTA_RULE_CHUNK_TOKENS.get().saturating_mul(2))
-            .saturating_sub(1)
-            .div_euclid(DELTA_RULE_CHUNK_TOKENS.get())
+    pub fn chunks_of_segment(
+        sequence: u32,
+        first_token_position: u32,
+        token_count: u32,
+    ) -> impl Iterator<Item = SegmentChunk> {
+        (0..(first_token_position % DELTA_RULE_CHUNK_TOKENS)
+            .saturating_add(token_count)
+            .div_ceil(DELTA_RULE_CHUNK_TOKENS.get()))
+            .map(move |chunk_of_segment| SegmentChunk {
+                sequence,
+                chunk_of_segment,
+            })
     }
 
     pub(crate) const fn saturating_block_count_x(&self) -> c_uint {
-        self.sequences
-            .sequence_count
-            .get()
-            .saturating_mul(self.chunks_per_sequence())
+        self.chunks.chunk_count.get()
     }
 
     pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
@@ -102,6 +109,7 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                     sequence_slots,
                     sequence_count,
                 },
+            chunks,
             states,
             ..
         } = self;
@@ -127,6 +135,11 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
         ]
         .into_iter()
         .try_for_each(BufferRequirement::ensure_satisfied)
+        .and_then(|()| {
+            chunks.ensure_region_holds_chunk_count(
+                KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsSegmentChunks,
+            )
+        })
         .and_then(|()| {
             states.validate_chunk_fragments([
                 KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsOpenChunkRowsFragmentAddresses,

@@ -12,8 +12,8 @@ members = [
   "mist_backend_reference",
   "mist_bench",
   "mist_bench_tests",
-  "mist_chat_output",
   "mist_chat_dialect_qwen",
+  "mist_chat_output",
   "mist_chat_prompt",
   "mist_chat_prompt_qwen",
   "mist_checkpoint_file_paths",
@@ -108,6 +108,7 @@ members = [
   "mist_rotary_inverse_frequencies",
   "mist_safetensors_checkpoint",
   "mist_safetensors_checkpoint_tests",
+  "mist_segment_chunk",
   "mist_sequence_memory_reservations",
   "mist_server",
   "mist_server_tests",
@@ -258,6 +259,7 @@ mist_reference_transformer = { path = "mist_reference_transformer" }
 mist_rotary_inverse_frequencies = { path = "mist_rotary_inverse_frequencies" }
 mist_safetensors_checkpoint = { path = "mist_safetensors_checkpoint" }
 mist_safetensors_checkpoint_tests = { path = "mist_safetensors_checkpoint_tests" }
+mist_segment_chunk = { path = "mist_segment_chunk" }
 mist_sequence_memory_reservations = { path = "mist_sequence_memory_reservations" }
 mist_server = { path = "mist_server" }
 mist_serving_capacity_plan = { path = "mist_serving_capacity_plan" }

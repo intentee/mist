@@ -16,6 +16,8 @@ fn kernel_launch_whose_buffers_cannot_hold_the_step_capacity_is_rejected() {
         sequences: NonZeroU32::MIN,
         attention_query_tiles: NonZeroU32::new(3).unwrap(),
         attention_key_split_thread_blocks_per_token: NonZeroU32::MIN,
+        delta_rule_chunks: NonZeroU32::MIN,
+        convolution_token_chunks: NonZeroU32::MIN,
     });
 
     assert!(matches!(
