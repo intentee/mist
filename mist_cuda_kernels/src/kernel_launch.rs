@@ -26,6 +26,7 @@ use crate::kv_cells::KvCells;
 use crate::layer_norm_rows::LayerNormRows;
 use crate::linear_rows::LinearRows;
 use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
+use crate::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHeads;
 use crate::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 use crate::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use crate::nvfp4_linear_rows::Nvfp4LinearRows;
@@ -34,7 +35,6 @@ use crate::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
 use crate::quantize_nvfp4_grouped_rows::QuantizeNvfp4GroupedRows;
 use crate::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use crate::rms_norm_rows::RmsNormRows;
-use crate::rotate_heads::RotateHeads;
 use crate::route_tokens::RouteTokens;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
 use crate::split_output_linear_rows::SplitOutputLinearRows;
@@ -61,6 +61,7 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
     LinearRows(LinearRows<TCount>),
     LogitRows(LinearRows<TCount>),
     LowRankUpdatedLinearRows(LowRankUpdatedLinearRows<TCount>),
+    NormalizeAndRotateAttentionHeads(NormalizeAndRotateAttentionHeads<TCount>),
     NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(
         NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients<TCount>,
     ),
@@ -70,7 +71,6 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
     QuantizeNvfp4GroupedRows(QuantizeNvfp4GroupedRows<TCount>),
     QuantizeNvfp4TokenRows(QuantizeNvfp4TokenRows<TCount>),
     RmsNormRows(RmsNormRows<TCount>),
-    RotateHeads(RotateHeads<TCount>),
     SplitOutputLinearRows(SplitOutputLinearRows<TCount>),
     RouteTokens(RouteTokens<TCount>),
     SigmoidGateElements(SigmoidGateElements<TCount>),
@@ -130,6 +130,9 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             Self::LowRankUpdatedLinearRows(arguments) => {
                 KernelLaunch::LowRankUpdatedLinearRows(arguments.resolve(counts))
             }
+            Self::NormalizeAndRotateAttentionHeads(arguments) => {
+                KernelLaunch::NormalizeAndRotateAttentionHeads(arguments.resolve(counts))
+            }
             Self::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(arguments) => {
                 KernelLaunch::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(
                     arguments.resolve(counts),
@@ -151,7 +154,6 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
                 KernelLaunch::QuantizeNvfp4TokenRows(arguments.resolve(counts))
             }
             Self::RmsNormRows(arguments) => KernelLaunch::RmsNormRows(arguments.resolve(counts)),
-            Self::RotateHeads(arguments) => KernelLaunch::RotateHeads(arguments.resolve(counts)),
             Self::SplitOutputLinearRows(arguments) => {
                 KernelLaunch::SplitOutputLinearRows(arguments.resolve(counts))
             }
@@ -223,6 +225,7 @@ impl KernelLaunch {
             | Self::RmsNormRows(RmsNormRows { column_count, .. }) => {
                 FixedLaunchShape::whole_warp_row(*column_count)
             }
+            Self::NormalizeAndRotateAttentionHeads(arguments) => arguments.fixed_launch_shape(),
             Self::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(arguments) => {
                 FixedLaunchShape::delta_rule_chunk_warps(arguments.states.query_key_head_count)
             }
@@ -245,11 +248,6 @@ impl KernelLaunch {
             | Self::GatherF32EmbeddingRows(GatherEmbeddingRows { column_count, .. }) => {
                 FixedLaunchShape::capped_row(*column_count)
             }
-            Self::RotateHeads(RotateHeads {
-                head_count,
-                rotated_pair_count,
-                ..
-            }) => FixedLaunchShape::grid(*head_count, *rotated_pair_count),
             Self::SplitOutputLinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::WriteKvCells(WriteKvCells {
                 kv_cells:
@@ -310,6 +308,13 @@ impl KernelLaunch {
             Self::GatherF32EmbeddingRows(GatherEmbeddingRows { token_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::GatherF32EmbeddingRows, token_count.get())
             }
+            Self::NormalizeAndRotateAttentionHeads(NormalizeAndRotateAttentionHeads {
+                token_count,
+                ..
+            }) => fixed_shape.planned_launch(
+                CudaKernel::NormalizeAndRotateAttentionHeads,
+                token_count.get(),
+            ),
             Self::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(arguments) => fixed_shape
                 .planned_launch(
                     CudaKernel::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
@@ -337,9 +342,6 @@ impl KernelLaunch {
             Self::QuantizeNvfp4TokenRows(arguments) => arguments.planned_launch(fixed_shape),
             Self::RmsNormRows(RmsNormRows { row_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::RmsNormRows, row_count.get())
-            }
-            Self::RotateHeads(RotateHeads { token_count, .. }) => {
-                fixed_shape.planned_launch(CudaKernel::RotateHeads, token_count.get())
             }
             Self::SplitOutputLinearRows(arguments) => arguments.planned_launch(fixed_shape),
             Self::SigmoidGateElements(SigmoidGateElements { element_count, .. }) => fixed_shape
@@ -386,6 +388,7 @@ impl KernelLaunch {
             Self::LayerNormRows(arguments) => arguments.validate_layer_norm_rows(),
             Self::LinearRows(arguments) => arguments.validate_linear_rows(fixed_shape),
             Self::LowRankUpdatedLinearRows(arguments) => arguments.validate(fixed_shape),
+            Self::NormalizeAndRotateAttentionHeads(arguments) => arguments.validate(),
             Self::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(arguments) => {
                 arguments.validate()
             }
@@ -394,7 +397,6 @@ impl KernelLaunch {
             Self::QuantizeNvfp4GroupedRows(arguments) => arguments.validate(),
             Self::QuantizeNvfp4TokenRows(arguments) => arguments.validate(),
             Self::RmsNormRows(arguments) => arguments.validate(),
-            Self::RotateHeads(arguments) => arguments.validate(),
             Self::SplitOutputLinearRows(arguments) => arguments.validate(fixed_shape),
             Self::SigmoidGateElements(arguments) => arguments.validate(),
             Self::SwigluRows(arguments) => arguments.validate(fixed_shape),

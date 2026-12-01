@@ -1,0 +1,229 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
+use mist_cuda_kernels::attention_head_normalization::AttentionHeadNormalization;
+use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHeads;
+use mist_dtype::dtype::Dtype;
+use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
+use mist_rotary_inverse_frequencies::rotary_inverse_frequencies::RotaryInverseFrequencies;
+
+use crate::attention_head_rows::AttentionHeadRows;
+use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
+use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
+use crate::normalized_and_rotated_attention_heads::NormalizedAndRotatedAttentionHeads;
+use crate::rms_norm_rows_case::RmsNormRowsCase;
+use crate::rotated_heads_reference::RotatedHeadsReference;
+
+struct UploadedAttentionHeadRows {
+    heads: CudaDeviceAllocation,
+    norm_scale: CudaDeviceAllocation,
+    output: CudaDeviceAllocation,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NormalizeAndRotateAttentionHeadsCase {
+    pub query_heads: AttentionHeadRows,
+    pub key_heads: AttentionHeadRows,
+    pub positions: Vec<u32>,
+    pub rotary_base: f64,
+    pub head_column_count: NonZeroU32,
+    pub rotated_pair_count: NonZeroU32,
+}
+
+impl NormalizeAndRotateAttentionHeadsCase {
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of a token count or rotated dimension count that does not fit, of device memory that cannot be allocated, written or read, or of a kernel that does not run.
+    pub fn kernel_output(
+        &self,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+        kernels: &CudaKernels,
+    ) -> Result<NormalizedAndRotatedAttentionHeads, CudaKernelsTestsError> {
+        self.token_count().and_then(|token_count| {
+            self.rotated_dimension_count()
+                .and_then(|rotated_dimension_count| {
+                    Self::uploaded_head_rows(&self.query_heads, case_device_memory).and_then(
+                        |queries| {
+                            Self::uploaded_head_rows(&self.key_heads, case_device_memory).and_then(
+                                |keys| {
+                                    case_device_memory
+                                        .uploaded(
+                                            &self
+                                                .positions
+                                                .iter()
+                                                .flat_map(|position| position.to_le_bytes())
+                                                .collect::<Vec<u8>>(),
+                                        )
+                                        .and_then(|positions| {
+                                            case_device_memory
+                                                .uploaded(
+                                                    &RotaryInverseFrequencies::new(
+                                                        self.rotary_base,
+                                                        rotated_dimension_count,
+                                                    )
+                                                    .values
+                                                    .iter()
+                                                    .flat_map(|frequency| frequency.to_le_bytes())
+                                                    .collect::<Vec<u8>>(),
+                                                )
+                                                .and_then(|inverse_frequencies| {
+                                                    kernels
+                                                        .normalize_and_rotate_attention_heads(
+                                                            NormalizeAndRotateAttentionHeads {
+                                                                query_heads:
+                                                                    Self::head_normalization(
+                                                                        &self.query_heads,
+                                                                        &queries,
+                                                                    ),
+                                                                key_heads: Self::head_normalization(
+                                                                    &self.key_heads,
+                                                                    &keys,
+                                                                ),
+                                                                positions: *positions,
+                                                                inverse_frequencies:
+                                                                    *inverse_frequencies,
+                                                                token_count,
+                                                                head_column_count: self
+                                                                    .head_column_count,
+                                                                rotated_pair_count: self
+                                                                    .rotated_pair_count,
+                                                            },
+                                                        )
+                                                        .map_err(
+                                                            CudaKernelsTestsError::KernelNotRun,
+                                                        )
+                                                })
+                                        })
+                                        .and_then(|()| {
+                                            case_device_memory
+                                                .downloaded(&queries.output, &Bf16Dtype)
+                                                .and_then(|queries| {
+                                                    case_device_memory
+                                                        .downloaded(&keys.output, &Bf16Dtype)
+                                                        .map(|keys| {
+                                                            NormalizedAndRotatedAttentionHeads {
+                                                                queries,
+                                                                keys,
+                                                            }
+                                                        })
+                                                })
+                                        })
+                                },
+                            )
+                        },
+                    )
+                })
+        })
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of a row count that does not fit, of device memory that cannot be allocated, written or read, or of a kernel that does not run.
+    pub fn rms_norm_rows_output(
+        &self,
+        AttentionHeadRows {
+            heads,
+            norm_scale,
+            norm_epsilon,
+            head_count,
+        }: &AttentionHeadRows,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+        kernels: &CudaKernels,
+    ) -> Result<Vec<f64>, CudaKernelsTestsError> {
+        self.token_count().and_then(|token_count| {
+            token_count
+                .checked_mul(*head_count)
+                .ok_or(CudaKernelsTestsError::TokenCountNotNonZeroU32)
+                .and_then(|row_count| {
+                    RmsNormRowsCase {
+                        input_rows: heads.clone(),
+                        scale: norm_scale.clone(),
+                        epsilon: *norm_epsilon,
+                        row_count,
+                        column_count: self.head_column_count,
+                    }
+                    .kernel_output_rows(case_device_memory, kernels)
+                })
+        })
+    }
+
+    #[must_use]
+    pub fn rotated_reference(
+        &self,
+        normalized_heads: &[f64],
+        head_count: NonZeroU32,
+    ) -> RotatedHeadsReference {
+        RotatedHeadsReference {
+            heads: normalized_heads.to_vec(),
+            positions: self.positions.clone(),
+            rotary_base: self.rotary_base,
+            head_count,
+            head_column_count: self.head_column_count,
+            rotated_pair_count: self.rotated_pair_count,
+        }
+    }
+
+    fn head_normalization(
+        AttentionHeadRows {
+            norm_epsilon,
+            head_count,
+            ..
+        }: &AttentionHeadRows,
+        UploadedAttentionHeadRows {
+            heads,
+            norm_scale,
+            output,
+        }: &UploadedAttentionHeadRows,
+    ) -> AttentionHeadNormalization {
+        AttentionHeadNormalization {
+            input_rows: **heads,
+            scale: **norm_scale,
+            epsilon: f64::from(*norm_epsilon),
+            head_count: *head_count,
+            output_rows: **output,
+        }
+    }
+
+    fn rotated_dimension_count(&self) -> Result<u32, CudaKernelsTestsError> {
+        self.rotated_pair_count
+            .get()
+            .checked_mul(2)
+            .ok_or(CudaKernelsTestsError::RotatedDimensionCountOverflow)
+    }
+
+    fn token_count(&self) -> Result<NonZeroU32, CudaKernelsTestsError> {
+        u32::try_from(self.positions.len())
+            .ok()
+            .and_then(NonZeroU32::new)
+            .ok_or(CudaKernelsTestsError::TokenCountNotNonZeroU32)
+    }
+
+    fn uploaded_head_rows(
+        AttentionHeadRows {
+            heads, norm_scale, ..
+        }: &AttentionHeadRows,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+    ) -> Result<UploadedAttentionHeadRows, CudaKernelsTestsError> {
+        let head_bytes = Bf16Dtype.encode_from_f32(heads);
+
+        case_device_memory.uploaded(&head_bytes).and_then(|heads| {
+            case_device_memory
+                .uploaded(
+                    &norm_scale
+                        .iter()
+                        .flat_map(|scale| scale.to_le_bytes())
+                        .collect::<Vec<u8>>(),
+                )
+                .and_then(|norm_scale| {
+                    case_device_memory
+                        .allocated(head_bytes.len())
+                        .map(|output| UploadedAttentionHeadRows {
+                            heads,
+                            norm_scale,
+                            output,
+                        })
+                })
+        })
+    }
+}

@@ -7,6 +7,8 @@ pub mod affine_rows;
 #[cfg(feature = "cuda")]
 pub mod attend_heads;
 #[cfg(feature = "cuda")]
+pub mod attention_head_normalization;
+#[cfg(feature = "cuda")]
 pub mod attention_key_splits;
 #[cfg(feature = "cuda")]
 mod attention_tiling;
@@ -115,6 +117,8 @@ pub mod mma_row_grid_tile;
 #[cfg(feature = "cuda")]
 mod mma_tall_tiles_call_rows;
 #[cfg(feature = "cuda")]
+pub mod normalize_and_rotate_attention_heads;
+#[cfg(feature = "cuda")]
 pub mod normalize_delta_rule_heads_and_derive_chunk_coefficients;
 #[cfg(feature = "cuda")]
 pub mod normalized_rows_quantization;
@@ -164,8 +168,6 @@ pub mod readout_program_counts;
 pub mod recurrent_state_fragments;
 #[cfg(feature = "cuda")]
 pub mod rms_norm_rows;
-#[cfg(feature = "cuda")]
-pub mod rotate_heads;
 #[cfg(feature = "cuda")]
 pub mod route_tokens;
 #[cfg(feature = "cuda")]

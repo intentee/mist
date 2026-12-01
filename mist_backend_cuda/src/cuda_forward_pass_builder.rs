@@ -5,6 +5,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_kernels::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
 use mist_cuda_kernels::add_rms_norm_rows::AddRmsNormRows;
 use mist_cuda_kernels::attend_heads::AttendHeads;
+use mist_cuda_kernels::attention_head_normalization::AttentionHeadNormalization;
 use mist_cuda_kernels::attention_key_splits::AttentionKeySplits;
 use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
 use mist_cuda_kernels::combine_expert_outputs::CombineExpertOutputs;
@@ -35,6 +36,7 @@ use mist_cuda_kernels::kv_cache_element::KvCacheElement;
 use mist_cuda_kernels::kv_cells::KvCells;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_kernels::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
+use mist_cuda_kernels::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHeads;
 use mist_cuda_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 use mist_cuda_kernels::normalized_rows_quantization::NormalizedRowsQuantization;
 use mist_cuda_kernels::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
@@ -49,7 +51,7 @@ use mist_cuda_kernels::quantize_nvfp4_grouped_rows::QuantizeNvfp4GroupedRows;
 use mist_cuda_kernels::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_cuda_kernels::rms_norm_rows::RmsNormRows;
-use mist_cuda_kernels::rotate_heads::RotateHeads;
+
 use mist_cuda_kernels::route_tokens::RouteTokens;
 use mist_cuda_kernels::sigmoid_gate_elements::SigmoidGateElements;
 use mist_cuda_kernels::slotted_sequences::SlottedSequences;
@@ -729,10 +731,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }: &CudaAttentionNormAndOutputWeightRegions,
         token_count: ForwardPassCountExpression,
         AttentionShape {
-            query_rows,
-            key_value_rows,
-            rotated_pair_count,
-            ..
+            rotated_pair_count, ..
         }: AttentionShape,
     ) -> Result<(), CudaBackendError> {
         let attention = &self.memory.workspace.attention;
@@ -751,44 +750,29 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             ..
         } = &self.memory.attention;
 
-        self.rms_norm_rows(
-            &attention.queries,
-            query_norm_scale,
-            query_norm.epsilon,
-            query_rows,
-            *head_dimension,
-            &attention.normalized_queries,
-        )
-        .and_then(|()| {
-            self.rms_norm_rows(
-                &attention.keys,
-                key_norm_scale,
-                key_norm.epsilon,
-                key_value_rows,
-                *head_dimension,
-                &attention.normalized_keys,
-            )
-        })
-        .and_then(|()| {
-            self.rotate(
-                &attention.normalized_queries,
-                rotary_inverse_frequencies,
+        self.push_launch(&KernelLaunch::NormalizeAndRotateAttentionHeads(
+            NormalizeAndRotateAttentionHeads {
+                query_heads: AttentionHeadNormalization {
+                    input_rows: attention.queries,
+                    scale: *query_norm_scale,
+                    epsilon: query_norm.epsilon,
+                    head_count: *query_head_count,
+                    output_rows: attention.normalized_queries,
+                },
+                key_heads: AttentionHeadNormalization {
+                    input_rows: attention.keys,
+                    scale: *key_norm_scale,
+                    epsilon: key_norm.epsilon,
+                    head_count: *key_value_head_count,
+                    output_rows: attention.normalized_keys,
+                },
+                positions: self.memory.workspace.metadata.token_positions,
+                inverse_frequencies: *rotary_inverse_frequencies,
                 token_count,
-                *query_head_count,
-                *head_dimension,
+                head_column_count: *head_dimension,
                 rotated_pair_count,
-            )
-        })
-        .and_then(|()| {
-            self.rotate(
-                &attention.normalized_keys,
-                rotary_inverse_frequencies,
-                token_count,
-                *key_value_head_count,
-                *head_dimension,
-                rotated_pair_count,
-            )
-        })
+            },
+        ))
     }
 
     fn normalize_residual_stream<'region>(
@@ -1961,26 +1945,6 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             row_count,
             column_count,
             output_rows: *output_rows,
-        }))
-    }
-
-    fn rotate(
-        &self,
-        heads: &CudaDeviceRegion,
-        inverse_frequencies: &CudaDeviceRegion,
-        token_count: ForwardPassCountExpression,
-        head_count: NonZeroU32,
-        head_column_count: NonZeroU32,
-        rotated_pair_count: NonZeroU32,
-    ) -> Result<(), CudaBackendError> {
-        self.push_launch(&KernelLaunch::RotateHeads(RotateHeads {
-            heads: *heads,
-            positions: self.memory.workspace.metadata.token_positions,
-            inverse_frequencies: *inverse_frequencies,
-            token_count,
-            head_count,
-            head_column_count,
-            rotated_pair_count,
         }))
     }
 

@@ -255,27 +255,6 @@ pub enum CudaKernelsError {
         allocation_byte_count: usize,
     },
     #[error(
-        "rotate_heads needs one block row per head, but {head_count} heads pass the grid's y-dimension limit of {max_grid_block_count_y}"
-    )]
-    RotateHeadsHeadCountPastGridLimit {
-        head_count: u32,
-        max_grid_block_count_y: u32,
-    },
-    #[error(
-        "rotate_heads rotates {rotated_pair_count} column pairs, past the {head_column_count} columns of a head"
-    )]
-    RotateHeadsRotatedColumnsPastHead {
-        rotated_pair_count: u32,
-        head_column_count: u32,
-    },
-    #[error(
-        "rotate_heads needs one thread per rotated pair, but {rotated_pair_count} pairs pass the block limit of {max_threads_per_block} threads"
-    )]
-    RotateHeadsRotatedPairsPastBlockLimit {
-        rotated_pair_count: u32,
-        max_threads_per_block: u32,
-    },
-    #[error(
         "swiglu_rows needs {column_block_count} blocks of columns, past the grid's y-dimension limit of {max_grid_block_count_y}"
     )]
     SwigluRowsColumnBlocksPastGridLimit {
@@ -313,6 +292,35 @@ pub enum CudaKernelsError {
         first_column: u32,
         column_count: u64,
         row_column_count: NonZeroU32,
+    },
+    #[error(
+        "normalize_and_rotate_attention_heads gives each head column one thread, but {head_column_count} columns pass the block limit of {max_threads_per_block} threads"
+    )]
+    NormalizeAndRotateAttentionHeadsHeadColumnsPastBlockLimit {
+        head_column_count: u32,
+        max_threads_per_block: u32,
+    },
+    #[error(
+        "normalize_and_rotate_attention_heads stages at most {max_rotated_pair_count} rotary angles, but {rotated_pair_count} pairs rotate"
+    )]
+    NormalizeAndRotateAttentionHeadsRotatedPairsPastStagedMax {
+        rotated_pair_count: u32,
+        max_rotated_pair_count: u32,
+    },
+    #[error(
+        "normalize_and_rotate_attention_heads rotates {rotated_pair_count} column pairs, past the {head_column_count} columns of a head"
+    )]
+    NormalizeAndRotateAttentionHeadsRotatedColumnsPastHead {
+        rotated_pair_count: u32,
+        head_column_count: u32,
+    },
+    #[error(
+        "normalize_and_rotate_attention_heads needs one block row per head, but {query_head_count} query heads plus {key_value_head_count} key-value heads pass the grid's y-dimension limit of {max_grid_block_count_y}"
+    )]
+    NormalizeAndRotateAttentionHeadsHeadsPastGridLimit {
+        query_head_count: u32,
+        key_value_head_count: u32,
+        max_grid_block_count_y: u32,
     },
     #[error(
         "normalize_delta_rule_heads_and_derive_chunk_coefficients derives the chunk coefficients of {query_key_head_count} query-key heads, past the grid's y-dimension limit of {max_grid_block_count_y}"

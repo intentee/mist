@@ -12,6 +12,12 @@ pub mod attend_heads_case_key_split_buffers;
 #[cfg(feature = "cuda")]
 pub mod attend_heads_case_key_splitting;
 #[cfg(feature = "cuda")]
+pub mod attention_head_rotation_fixture;
+#[cfg(feature = "cuda")]
+pub mod attention_head_rotation_shape;
+#[cfg(feature = "cuda")]
+pub mod attention_head_rows;
+#[cfg(feature = "cuda")]
 pub mod bf16_rounding;
 #[cfg(feature = "cuda")]
 pub mod combine_expert_outputs_case;
@@ -72,6 +78,10 @@ pub mod linear_rows_case;
 #[cfg(feature = "cuda")]
 pub mod low_rank_update_case;
 #[cfg(feature = "cuda")]
+pub mod normalize_and_rotate_attention_heads_case;
+#[cfg(feature = "cuda")]
+pub mod normalized_and_rotated_attention_heads;
+#[cfg(feature = "cuda")]
 pub mod nvfp4_expert_projection_case;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_linear_rows_case;
@@ -82,7 +92,7 @@ pub mod nvfp4_token_rows_case;
 #[cfg(feature = "cuda")]
 pub mod rms_norm_rows_case;
 #[cfg(feature = "cuda")]
-pub mod rotate_heads_case;
+pub mod rotated_heads_reference;
 pub mod rounding_error_bound;
 #[cfg(feature = "cuda")]
 pub mod routed_token;

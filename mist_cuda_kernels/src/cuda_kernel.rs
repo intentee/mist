@@ -41,6 +41,7 @@ pub enum CudaKernel {
     LogitMmaTallTiles,
     LowRankUpdatedLinearRowTiles,
     LowRankUpdatedLinearRows,
+    NormalizeAndRotateAttentionHeads,
     NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
     Nvfp4ExpertLinearMmaTiles,
     Nvfp4ExpertLinearMmaTilesGatheringTokenRows,
@@ -51,7 +52,6 @@ pub enum CudaKernel {
     QuantizeNvfp4GroupedRows,
     QuantizeNvfp4TokenRows,
     RmsNormRows,
-    RotateHeads,
     RouteTokens,
     SplitOutputLinearMmaShortTiles,
     SplitOutputLinearMmaRowGridTiles,
@@ -97,6 +97,7 @@ impl CudaKernel {
             Self::LogitMmaTallTiles,
             Self::LowRankUpdatedLinearRowTiles,
             Self::LowRankUpdatedLinearRows,
+            Self::NormalizeAndRotateAttentionHeads,
             Self::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
             Self::Nvfp4ExpertLinearMmaTiles,
             Self::Nvfp4ExpertLinearMmaTilesGatheringTokenRows,
@@ -107,7 +108,6 @@ impl CudaKernel {
             Self::QuantizeNvfp4GroupedRows,
             Self::QuantizeNvfp4TokenRows,
             Self::RmsNormRows,
-            Self::RotateHeads,
             Self::RouteTokens,
             Self::SplitOutputLinearMmaShortTiles,
             Self::SplitOutputLinearMmaRowGridTiles,
@@ -172,6 +172,9 @@ impl CudaKernel {
                 kernel_cubin!("low_rank_updated_linear_row_tiles")
             }
             Self::LowRankUpdatedLinearRows => kernel_cubin!("low_rank_updated_linear_rows"),
+            Self::NormalizeAndRotateAttentionHeads => {
+                kernel_cubin!("normalize_and_rotate_attention_heads")
+            }
             Self::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients => {
                 kernel_cubin!("normalize_delta_rule_heads_and_derive_chunk_coefficients")
             }
@@ -186,7 +189,7 @@ impl CudaKernel {
             Self::QuantizeNvfp4GroupedRows => kernel_cubin!("quantize_nvfp4_grouped_rows"),
             Self::QuantizeNvfp4TokenRows => kernel_cubin!("quantize_nvfp4_token_rows"),
             Self::RmsNormRows => kernel_cubin!("rms_norm_rows"),
-            Self::RotateHeads => kernel_cubin!("rotate_heads"),
+
             Self::RouteTokens => kernel_cubin!("route_tokens"),
             Self::SplitOutputLinearMmaShortTiles => {
                 kernel_cubin!("split_output_linear_mma_short_tiles")
@@ -257,6 +260,7 @@ impl CudaKernel {
             Self::LogitMmaTallTiles => c"logit_mma_tall_tiles",
             Self::LowRankUpdatedLinearRowTiles => c"low_rank_updated_linear_row_tiles",
             Self::LowRankUpdatedLinearRows => c"low_rank_updated_linear_rows",
+            Self::NormalizeAndRotateAttentionHeads => c"normalize_and_rotate_attention_heads",
             Self::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients => {
                 c"normalize_delta_rule_heads_and_derive_chunk_coefficients"
             }
@@ -271,7 +275,7 @@ impl CudaKernel {
             Self::QuantizeNvfp4GroupedRows => c"quantize_nvfp4_grouped_rows",
             Self::QuantizeNvfp4TokenRows => c"quantize_nvfp4_token_rows",
             Self::RmsNormRows => c"rms_norm_rows",
-            Self::RotateHeads => c"rotate_heads",
+
             Self::RouteTokens => c"route_tokens",
             Self::SplitOutputLinearMmaShortTiles => c"split_output_linear_mma_short_tiles",
             Self::SplitOutputLinearMmaRowGridTiles => c"split_output_linear_mma_row_grid_tiles",
@@ -317,17 +321,17 @@ impl CudaKernel {
             Self::LogitMmaTallTiles => 28,
             Self::LowRankUpdatedLinearRowTiles => 29,
             Self::LowRankUpdatedLinearRows => 30,
-            Self::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients => 31,
-            Self::Nvfp4ExpertLinearMmaTiles => 32,
-            Self::Nvfp4ExpertLinearMmaTilesGatheringTokenRows => 33,
-            Self::Nvfp4LinearMmaShortTiles => 34,
-            Self::Nvfp4LinearMmaRowGridTiles => 35,
-            Self::Nvfp4LinearMmaTallTiles => 36,
-            Self::QuantizeFp8E4m3TokenRows => 37,
-            Self::QuantizeNvfp4GroupedRows => 38,
-            Self::QuantizeNvfp4TokenRows => 39,
-            Self::RmsNormRows => 40,
-            Self::RotateHeads => 41,
+            Self::NormalizeAndRotateAttentionHeads => 31,
+            Self::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients => 32,
+            Self::Nvfp4ExpertLinearMmaTiles => 33,
+            Self::Nvfp4ExpertLinearMmaTilesGatheringTokenRows => 34,
+            Self::Nvfp4LinearMmaShortTiles => 35,
+            Self::Nvfp4LinearMmaRowGridTiles => 36,
+            Self::Nvfp4LinearMmaTallTiles => 37,
+            Self::QuantizeFp8E4m3TokenRows => 38,
+            Self::QuantizeNvfp4GroupedRows => 39,
+            Self::QuantizeNvfp4TokenRows => 40,
+            Self::RmsNormRows => 41,
             Self::RouteTokens => 42,
             Self::SplitOutputLinearMmaShortTiles => 43,
             Self::SplitOutputLinearMmaRowGridTiles => 44,

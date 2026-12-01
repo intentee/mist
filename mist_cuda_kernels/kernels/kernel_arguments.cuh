@@ -249,6 +249,15 @@ struct Keys {
     Element* elements;
 };
 
+template <typename Element>
+struct KeyNormScale {
+    Element* elements;
+};
+
+struct KeyNormEpsilon {
+    double value;
+};
+
 struct KvPageCount {
     std::uint32_t value;
 };
@@ -281,6 +290,16 @@ struct NormalizedRowScale {
 
 template <typename Element>
 struct NormalizedRows {
+    Element* elements;
+};
+
+template <typename Element>
+struct NormalizedAndRotatedKeys {
+    Element* elements;
+};
+
+template <typename Element>
+struct NormalizedAndRotatedQueries {
     Element* elements;
 };
 
@@ -351,6 +370,15 @@ struct Queries {
 };
 
 template <typename Element>
+struct QueryNormScale {
+    Element* elements;
+};
+
+struct QueryNormEpsilon {
+    double value;
+};
+
+template <typename Element>
 struct QueryCoefficients {
     Element* elements;
 };
@@ -379,6 +407,11 @@ struct ResidualRows {
 
 struct RotatedPairCount {
     std::uint32_t value;
+};
+
+template <typename Element>
+struct RotaryInverseFrequencies {
+    Element* elements;
 };
 
 struct RouterLogitTokenRowColumnCount {

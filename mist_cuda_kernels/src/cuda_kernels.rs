@@ -49,6 +49,7 @@ use crate::layer_norm_rows::LayerNormRows;
 use crate::linear_rows::LinearRows;
 use crate::loaded_kernel::LoadedKernel;
 use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
+use crate::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHeads;
 use crate::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 use crate::normalized_rows_quantization::NormalizedRowsQuantization;
 use crate::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
@@ -66,7 +67,7 @@ use crate::quantize_nvfp4_grouped_rows::QuantizeNvfp4GroupedRows;
 use crate::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use crate::recurrent_state_fragments::RecurrentStateFragments;
 use crate::rms_norm_rows::RmsNormRows;
-use crate::rotate_heads::RotateHeads;
+
 use crate::route_tokens::RouteTokens;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
 use crate::slotted_sequences::SlottedSequences;
@@ -367,6 +368,18 @@ impl CudaKernels {
 
     /// # Errors
     ///
+    /// Returns the [`CudaKernelsError`] of head columns or rotated pairs past the launch limits, of rotated columns past a head, of head counts past u32, of a buffer too small for its heads, norm scales, positions or frequencies, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn normalize_and_rotate_attention_heads(
+        &self,
+        normalize_and_rotate_attention_heads: NormalizeAndRotateAttentionHeads,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(&KernelLaunch::NormalizeAndRotateAttentionHeads(
+            normalize_and_rotate_attention_heads,
+        ))
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`CudaKernelsError`] of a head shape the launch cannot take, of value heads that do not divide among the query-key heads, of a buffer too small for its tokens, heads, sequences, chunk coefficients or states, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a sequence's tokens past their buffers or a sequence of more chunks than the launch holds.
     pub fn normalize_delta_rule_heads_and_derive_chunk_coefficients(
         &self,
@@ -442,13 +455,6 @@ impl CudaKernels {
     /// Returns the [`CudaKernelsError`] of a buffer too small for its rows or weight, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn rms_norm_rows(&self, rms_norm_rows: RmsNormRows) -> Result<(), CudaKernelsError> {
         self.validated_launch(&KernelLaunch::RmsNormRows(rms_norm_rows))
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsError`] of heads or rotated pairs past the launch limits, of rotated columns past a head, of a buffer too small for its heads, positions or frequencies, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
-    pub fn rotate_heads(&self, rotate_heads: RotateHeads) -> Result<(), CudaKernelsError> {
-        self.validated_launch(&KernelLaunch::RotateHeads(rotate_heads))
     }
 
     /// # Errors
@@ -1298,6 +1304,9 @@ impl CudaKernels {
             KernelLaunch::LowRankUpdatedLinearRows(arguments) => {
                 self.launch_low_rank_updated_linear_rows(arguments, planned)
             }
+            KernelLaunch::NormalizeAndRotateAttentionHeads(arguments) => {
+                self.launch_normalize_and_rotate_attention_heads(arguments, planned)
+            }
             KernelLaunch::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(arguments) => self
                 .launch_normalize_delta_rule_heads_and_derive_chunk_coefficients(
                     &arguments, planned,
@@ -1318,7 +1327,7 @@ impl CudaKernels {
                 self.launch_quantize_nvfp4_token_rows(arguments, planned)
             }
             KernelLaunch::RmsNormRows(arguments) => self.launch_rms_norm_rows(arguments, planned),
-            KernelLaunch::RotateHeads(arguments) => self.launch_rotate_heads(arguments, planned),
+
             KernelLaunch::SplitOutputLinearRows(arguments) => {
                 self.launch_split_output_linear_rows(arguments, planned)
             }
@@ -1382,6 +1391,55 @@ impl CudaKernels {
                 (&raw mut rank_argument).cast(),
                 (&raw mut row_count_argument).cast(),
                 (&raw mut output_rows_pointer).cast(),
+            ],
+        )
+    }
+
+    pub(crate) fn launch_normalize_and_rotate_attention_heads(
+        &self,
+        NormalizeAndRotateAttentionHeads {
+            query_heads,
+            key_heads,
+            positions,
+            inverse_frequencies,
+            head_column_count,
+            rotated_pair_count,
+            ..
+        }: NormalizeAndRotateAttentionHeads,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let mut query_input_rows_pointer = query_heads.input_rows.device_pointer;
+        let mut key_input_rows_pointer = key_heads.input_rows.device_pointer;
+        let mut query_scale_pointer = query_heads.scale.device_pointer;
+        let mut key_scale_pointer = key_heads.scale.device_pointer;
+        let mut query_epsilon = query_heads.epsilon;
+        let mut key_epsilon = key_heads.epsilon;
+        let mut positions_pointer = positions.device_pointer;
+        let mut inverse_frequencies_pointer = inverse_frequencies.device_pointer;
+        let mut query_head_count = query_heads.head_count.get();
+        let mut key_value_head_count = key_heads.head_count.get();
+        let mut head_column_count = head_column_count.get();
+        let mut rotated_pair_count = rotated_pair_count.get();
+        let mut query_output_rows_pointer = query_heads.output_rows.device_pointer;
+        let mut key_output_rows_pointer = key_heads.output_rows.device_pointer;
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut query_input_rows_pointer).cast(),
+                (&raw mut key_input_rows_pointer).cast(),
+                (&raw mut query_scale_pointer).cast(),
+                (&raw mut key_scale_pointer).cast(),
+                (&raw mut query_epsilon).cast(),
+                (&raw mut key_epsilon).cast(),
+                (&raw mut positions_pointer).cast(),
+                (&raw mut inverse_frequencies_pointer).cast(),
+                (&raw mut query_head_count).cast(),
+                (&raw mut key_value_head_count).cast(),
+                (&raw mut head_column_count).cast(),
+                (&raw mut rotated_pair_count).cast(),
+                (&raw mut query_output_rows_pointer).cast(),
+                (&raw mut key_output_rows_pointer).cast(),
             ],
         )
     }
@@ -1860,38 +1918,6 @@ impl CudaKernels {
                 (&raw mut epsilon).cast(),
                 (&raw mut column_count).cast(),
                 (&raw mut output_rows_pointer).cast(),
-            ],
-        )
-    }
-
-    pub(crate) fn launch_rotate_heads(
-        &self,
-        RotateHeads {
-            heads,
-            positions,
-            inverse_frequencies,
-            head_column_count,
-            rotated_pair_count,
-            ..
-        }: RotateHeads,
-        planned: PlannedKernelLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        let head_column_count = head_column_count.get();
-        let rotated_pair_count = rotated_pair_count.get();
-        let mut heads_pointer = heads.device_pointer;
-        let mut positions_pointer = positions.device_pointer;
-        let mut inverse_frequencies_pointer = inverse_frequencies.device_pointer;
-        let mut head_column_count_argument = head_column_count;
-        let mut rotated_pair_count_argument = rotated_pair_count;
-
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut heads_pointer).cast(),
-                (&raw mut positions_pointer).cast(),
-                (&raw mut inverse_frequencies_pointer).cast(),
-                (&raw mut head_column_count_argument).cast(),
-                (&raw mut rotated_pair_count_argument).cast(),
             ],
         )
     }

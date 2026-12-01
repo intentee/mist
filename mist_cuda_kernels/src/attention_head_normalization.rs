@@ -1,0 +1,12 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+
+#[derive(Clone, Copy, Debug)]
+pub struct AttentionHeadNormalization {
+    pub input_rows: CudaDeviceRegion,
+    pub scale: CudaDeviceRegion,
+    pub epsilon: f64,
+    pub head_count: NonZeroU32,
+    pub output_rows: CudaDeviceRegion,
+}

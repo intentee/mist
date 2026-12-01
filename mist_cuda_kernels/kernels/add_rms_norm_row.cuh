@@ -5,6 +5,7 @@
 
 #include <cuda_bf16.h>
 
+#include "inverse_root_mean_square.cuh"
 #include "kernel_arguments.cuh"
 #include "reductions.cuh"
 
@@ -40,11 +41,8 @@ __device__ inline void add_rms_norm_row_of_block(
     }
 
     const float row_sum_of_squares = block_sum(sum_of_squares, warp_sums);
-    const float inverse_root_mean_square = __fdiv_rn(
-        1.0F,
-        __fsqrt_rn(__fadd_rn(
-            __fdiv_rn(row_sum_of_squares, static_cast<float>(operands.column_count)),
-            __double2float_rn(operands.epsilon))));
+    const float inverse_root_mean_square =
+        mist::inverse_root_mean_square(row_sum_of_squares, operands.column_count, operands.epsilon);
 
     for (std::uint32_t column = threadIdx.x; column < operands.column_count; column += blockDim.x) {
         const float value = __bfloat162float(operands.sum_rows.elements[row_offset + column]);
