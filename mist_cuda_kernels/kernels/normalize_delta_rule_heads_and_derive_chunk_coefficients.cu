@@ -22,6 +22,8 @@ constexpr std::uint32_t independent_fma_chains = 4;
 constexpr std::uint32_t floats_per_vector = sizeof(float4) / sizeof(float);
 constexpr std::uint32_t staged_row_floats = max_key_dimension + floats_per_vector;
 
+constexpr std::uint32_t max_value_heads_per_query_key_head = threads_per_block / chunk_tokens;
+
 static_assert(independent_fma_chains == floats_per_vector);
 
 static_assert(2 * chunk_tokens <= mist::threads_per_warp);
@@ -34,7 +36,8 @@ struct ChunkCoefficientStaging {
     __align__(16) StagedRow queries[chunk_tokens];
     float key_key_products[chunk_tokens][chunk_tokens];
     float query_key_products[chunk_tokens][chunk_tokens];
-    float log_decays_since_chunk_start[chunk_tokens];
+    float log_decays_since_chunk_start[max_value_heads_per_query_key_head][chunk_tokens];
+    float token_betas[max_value_heads_per_query_key_head][chunk_tokens];
 };
 
 struct QueryKeyRows {
@@ -201,41 +204,42 @@ __device__ void dot_row_with_chunk_keys(
     }
 }
 
-__device__ void sum_log_decays_since_chunk_start(
-    ChunkCoefficientStaging& staging,
-    const mist::DeltaRuleChunk chunk,
-    const mist::DeltaRuleTokenGate* const token_gates,
-    const std::uint32_t value_head_count,
-    const std::uint32_t value_head)
+__device__ void sum_log_decays_since_chunk_start(float (&log_decays_since_chunk_start)[chunk_tokens], const mist::DeltaRuleChunk chunk)
 {
-    float sum = chunk.first_new_row == 0 ? 0.0F : staging.log_decays_since_chunk_start[chunk.first_new_row - 1];
+    float sum = chunk.first_new_row == 0 ? 0.0F : log_decays_since_chunk_start[chunk.first_new_row - 1];
 
     for (std::uint32_t row = chunk.first_new_row; row < chunk.row_end; ++row) {
-        const std::uint64_t token = chunk.first_new_token + (row - chunk.first_new_row);
-
-        sum = __fadd_rn(sum, token_gates[(token * value_head_count) + value_head].log_decay);
-        staging.log_decays_since_chunk_start[row] = sum;
+        sum = __fadd_rn(sum, log_decays_since_chunk_start[row]);
+        log_decays_since_chunk_start[row] = sum;
     }
 }
+
+struct GroupHeadChunkRow {
+    std::uint32_t group_head;
+    std::uint32_t row;
+};
 
 __device__ void write_row_coefficients(
     const ChunkCoefficientStaging& staging,
     const mist::DeltaRuleChunkCoefficients coefficients,
-    const mist::DeltaRuleTokenGate gate,
-    const std::uint64_t token_head,
-    const std::uint32_t row)
+    const GroupHeadChunkRow group_head_row,
+    const std::uint64_t token_head)
 {
+    const std::uint32_t row = group_head_row.row;
+    const float(&log_decays_since_chunk_start)[chunk_tokens] = staging.log_decays_since_chunk_start[group_head_row.group_head];
+
     const std::uint32_t lane = threadIdx.x % mist::threads_per_warp;
 
     if (lane > row) {
         return;
     }
 
-    const float decay = expf(__fsub_rn(staging.log_decays_since_chunk_start[row], staging.log_decays_since_chunk_start[lane]));
+    const float decay = expf(__fsub_rn(log_decays_since_chunk_start[row], log_decays_since_chunk_start[lane]));
     const std::uint64_t coefficient = (token_head * chunk_tokens) + lane;
 
     if (lane < row) {
-        coefficients.key_coefficients[coefficient] = __fmul_rn(__fmul_rn(gate.beta, decay), staging.key_key_products[row][lane]);
+        coefficients.key_coefficients[coefficient] =
+            __fmul_rn(__fmul_rn(staging.token_betas[group_head_row.group_head][row], decay), staging.key_key_products[row][lane]);
     }
 
     coefficients.query_coefficients[coefficient] = __fmul_rn(decay, staging.query_key_products[row][lane]);
@@ -245,7 +249,7 @@ __device__ void write_row_coefficients(
     }
 
     if (lane == 0) {
-        coefficients.decays_since_chunk_start[token_head] = expf(staging.log_decays_since_chunk_start[row]);
+        coefficients.decays_since_chunk_start[token_head] = expf(log_decays_since_chunk_start[row]);
     }
 }
 
@@ -315,6 +319,26 @@ extern "C" __global__ void __launch_bounds__(threads_per_block) normalize_delta_
     const std::uint32_t row = threadIdx.x / mist::threads_per_warp;
     const bool row_is_new = row >= chunk.first_new_row && row < chunk.row_end;
     const std::uint64_t row_token = chunk.first_new_token + row - chunk.first_new_row;
+    const std::uint32_t group_head_of_thread = threadIdx.x / chunk_tokens;
+    const std::uint32_t chunk_row_of_thread = threadIdx.x % chunk_tokens;
+    const bool thread_holds_group_head_row = group_head_of_thread < value_heads_per_query_key_head;
+    const std::uint32_t value_head_of_thread = (head.query_key_head * value_heads_per_query_key_head) + group_head_of_thread;
+    const auto open_chunk_of_thread = [&]() {
+        return mist::delta_rule_open_chunk_rows(
+            open_chunk_row_fragments.elements[sequence_fragments + first_open_chunk_rows_fragment.value + value_head_of_thread],
+            value_dimension);
+    };
+
+    if (thread_holds_group_head_row && chunk_row_of_thread < chunk.first_new_row) {
+        staging.log_decays_since_chunk_start[group_head_of_thread][chunk_row_of_thread] =
+            open_chunk_of_thread().log_decays_since_chunk_start[chunk_row_of_thread];
+    } else if (thread_holds_group_head_row && chunk_row_of_thread < chunk.row_end) {
+        const mist::DeltaRuleTokenGate gate = token_gates
+            [((chunk.first_new_token + chunk_row_of_thread - chunk.first_new_row) * value_head_count.value) + value_head_of_thread];
+
+        staging.log_decays_since_chunk_start[group_head_of_thread][chunk_row_of_thread] = gate.log_decay;
+        staging.token_betas[group_head_of_thread][chunk_row_of_thread] = gate.beta;
+    }
 
     if (row < chunk.first_new_row) {
         stage_open_chunk_key_row(staging, open_chunk_key_rows, key_dimension.value, row);
@@ -334,40 +358,28 @@ extern "C" __global__ void __launch_bounds__(threads_per_block) normalize_delta_
         dot_row_with_chunk_keys(staging, key_dimension.value, row);
     }
 
-    for (std::uint32_t group_head = 0; group_head < value_heads_per_query_key_head; ++group_head) {
-        const std::uint32_t value_head = (head.query_key_head * value_heads_per_query_key_head) + group_head;
-        const mist::DeltaRuleOpenChunkRows open_chunk = mist::delta_rule_open_chunk_rows(
-            open_chunk_row_fragments.elements[sequence_fragments + first_open_chunk_rows_fragment.value + value_head],
-            value_dimension);
+    if (threadIdx.x < value_heads_per_query_key_head) {
+        sum_log_decays_since_chunk_start(staging.log_decays_since_chunk_start[threadIdx.x], chunk);
+    }
 
-        if (threadIdx.x < chunk.first_new_row) {
-            staging.log_decays_since_chunk_start[threadIdx.x] = open_chunk.log_decays_since_chunk_start[threadIdx.x];
-        }
+    __syncthreads();
 
-        __syncthreads();
-
-        if (threadIdx.x == 0) {
-            sum_log_decays_since_chunk_start(staging, chunk, token_gates, value_head_count.value, value_head);
-        }
-
-        __syncthreads();
-
-        if (row_is_new) {
-            const std::uint64_t token_head = (row_token * value_head_count.value) + value_head;
+    if (row_is_new) {
+        for (std::uint32_t group_head = 0; group_head < value_heads_per_query_key_head; ++group_head) {
+            const std::uint32_t value_head = (head.query_key_head * value_heads_per_query_key_head) + group_head;
 
             write_row_coefficients(
                 staging,
                 mist::DeltaRuleChunkCoefficients {key_coefficients, query_coefficients, decays_to_chunk_end, decays_since_chunk_start},
-                token_gates[token_head],
-                token_head,
-                row);
+                GroupHeadChunkRow {group_head, row},
+                (row_token * value_head_count.value) + value_head);
         }
+    }
 
-        if (!mist::delta_rule_chunk_completes(chunk) && threadIdx.x >= chunk.first_new_row && threadIdx.x < chunk.row_end) {
-            open_chunk.log_decays_since_chunk_start[threadIdx.x] = staging.log_decays_since_chunk_start[threadIdx.x];
-        }
-
-        __syncthreads();
+    if (!mist::delta_rule_chunk_completes(chunk) && thread_holds_group_head_row && chunk_row_of_thread >= chunk.first_new_row
+        && chunk_row_of_thread < chunk.row_end) {
+        open_chunk_of_thread().log_decays_since_chunk_start[chunk_row_of_thread] =
+            staging.log_decays_since_chunk_start[group_head_of_thread][chunk_row_of_thread];
     }
 
     if (!mist::delta_rule_chunk_completes(chunk) && row_is_new) {

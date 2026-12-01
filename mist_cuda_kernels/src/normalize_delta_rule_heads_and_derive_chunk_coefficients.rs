@@ -11,6 +11,7 @@ use crate::constants::DELTA_RULE_CHUNK_TOKENS;
 use crate::constants::DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::PROJECTION_TILE;
+use crate::constants::THREADS_PER_WARP;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
@@ -202,6 +203,17 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                         CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsNotGroupedByQueryKeyHeads {
                             value_head_count,
                             query_key_head_count,
+                        },
+                    )
+            })
+            .and_then(|()| {
+                (value_head_count / self.states.query_key_head_count <= THREADS_PER_WARP)
+                    .then_some(())
+                    .ok_or(
+                        CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsPerQueryKeyHeadPastChunkRowThreads {
+                            value_heads_per_query_key_head: value_head_count
+                                / self.states.query_key_head_count,
+                            max_value_heads_per_query_key_head: THREADS_PER_WARP,
                         },
                     )
             })

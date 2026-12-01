@@ -383,6 +383,13 @@ pub enum CudaKernelsError {
         query_key_head_count: u32,
     },
     #[error(
+        "normalize_delta_rule_heads_and_derive_chunk_coefficients gives each pair of a value head and a chunk row its own thread, so at most {max_value_heads_per_query_key_head} value heads share a query-key head, not {value_heads_per_query_key_head}"
+    )]
+    NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsPerQueryKeyHeadPastChunkRowThreads {
+        value_heads_per_query_key_head: u32,
+        max_value_heads_per_query_key_head: u32,
+    },
+    #[error(
         "{kernel:?} needs {output_column_block_count} blocks of output columns, past the grid's y-dimension limit of {max_grid_block_count_y}"
     )]
     ProjectionOutputColumnBlocksPastGridLimit {

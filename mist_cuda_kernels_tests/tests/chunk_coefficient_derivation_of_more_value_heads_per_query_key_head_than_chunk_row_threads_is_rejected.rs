@@ -1,0 +1,46 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
+use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
+use mist_cuda_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
+use mist_cuda_kernels::token_row_columns::TokenRowColumns;
+
+use mist_cuda_kernels_tests::delta_rule_launch_shape::DeltaRuleLaunchShape;
+
+#[test]
+fn chunk_coefficient_derivation_of_more_value_heads_per_query_key_head_than_chunk_row_threads_is_rejected()
+ {
+    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let allocation = kernels.device().allocate_memory(8).unwrap();
+    let launch = DeltaRuleLaunchShape {
+        placeholder_buffer: *allocation,
+        query_columns: TokenRowColumns {
+            rows: *allocation,
+            row_column_count: NonZeroU32::MIN,
+            first_column: 0,
+        },
+        key_dimension: NonZeroU32::new(32).unwrap(),
+        value_dimension: NonZeroU32::new(32).unwrap(),
+    }
+    .normalize_delta_rule_heads_and_derive_chunk_coefficients();
+
+    assert!(matches!(
+        kernels.normalize_delta_rule_heads_and_derive_chunk_coefficients(
+            &NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
+                states: DeltaRuleStates {
+                    value_head_count: NonZeroU32::new(33).unwrap(),
+                    ..launch.states
+                },
+                ..launch
+            }
+        ),
+        Err(
+            CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsPerQueryKeyHeadPastChunkRowThreads {
+                value_heads_per_query_key_head: 33,
+                max_value_heads_per_query_key_head: 32
+            }
+        )
+    ));
+}
