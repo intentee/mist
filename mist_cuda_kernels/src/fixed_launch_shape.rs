@@ -228,15 +228,17 @@ impl FixedLaunchShape {
         }
     }
 
-    pub(crate) fn thread_per_nvfp4_block_of_expert_tile(column_count: NonZeroU32) -> Self {
+    pub(crate) fn thread_per_expert_tile_nvfp4_block_in_blocks_of_one_warp_per_scheduler(
+        column_count: NonZeroU32,
+    ) -> Self {
+        let threads_per_block = WARP_SCHEDULERS_PER_MULTIPROCESSOR.saturating_mul(THREADS_PER_WARP);
+
         Self {
-            block_count_y: 1,
-            threads_per_block: Self::capped_threads(
-                PROJECTION_TILE
-                    .nvfp4_expert_tile_rows
-                    .saturating_mul(column_count.get() / Nvfp4RowBytes::block_element_count()),
-            )
-            .next_multiple_of(THREADS_PER_WARP),
+            block_count_y: PROJECTION_TILE
+                .nvfp4_expert_tile_rows
+                .saturating_mul(column_count.get() / Nvfp4RowBytes::block_element_count())
+                .div_ceil(threads_per_block),
+            threads_per_block,
             row_tiling: RowTiling::Unavailable,
         }
     }

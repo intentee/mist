@@ -167,8 +167,6 @@ mod projection_tile;
 #[cfg(feature = "cuda")]
 pub mod quantize_fp8_e4m3_token_rows;
 #[cfg(feature = "cuda")]
-pub mod quantize_nvfp4_grouped_rows;
-#[cfg(feature = "cuda")]
 pub mod quantize_nvfp4_token_rows;
 #[cfg(feature = "cuda")]
 pub mod readout_gather_count_expression;
@@ -198,6 +196,8 @@ pub mod slotted_sequences;
 pub mod split_output_linear_rows;
 #[cfg(feature = "cuda")]
 pub mod static_kv_cache_scales;
+#[cfg(feature = "cuda")]
+pub mod swiglu_and_quantize_nvfp4_grouped_rows;
 #[cfg(feature = "cuda")]
 pub mod swiglu_and_quantize_nvfp4_rows;
 #[cfg(feature = "cuda")]

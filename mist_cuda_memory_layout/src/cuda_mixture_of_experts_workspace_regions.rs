@@ -14,7 +14,6 @@ pub struct CudaMixtureOfExpertsWorkspaceRegions {
     pub tile_row_counts: CudaDeviceRegion,
     pub tile_count: CudaDeviceRegion,
     pub expert_gate_and_up_outputs: CudaDeviceRegion,
-    pub expert_swiglu_outputs: CudaDeviceRegion,
     pub expert_down_inputs: CudaNvfp4InputRegions,
     pub expert_outputs: CudaDeviceRegion,
 }

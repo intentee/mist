@@ -6,7 +6,6 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
 use mist_cuda_kernels::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use mist_cuda_kernels::nvfp4_expert_weights::Nvfp4ExpertWeights;
-use mist_cuda_kernels::quantize_nvfp4_grouped_rows::QuantizeNvfp4GroupedRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -121,35 +120,6 @@ impl Nvfp4ExpertProjectionCase {
         let grouped = self
             .assignments
             .kernel_grouped_assignments(case_device_memory, kernels)?;
-        let input_rows =
-            case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&grouped_inputs))?;
-        let input_global_scales = case_device_memory.uploaded(
-            &F32Dtype.encode_from_f32(
-                &expert_input_global_scales
-                    .iter()
-                    .flat_map(
-                        |&Nvfp4InputGlobalScale {
-                             global_scale,
-                             reciprocal_global_scale,
-                         }| [global_scale, reciprocal_global_scale],
-                    )
-                    .collect::<Vec<f32>>(),
-            ),
-        )?;
-        let quantized_rows = self.allocated_input_rows(case_device_memory, assignment_count)?;
-
-        kernels
-            .quantize_nvfp4_grouped_rows(QuantizeNvfp4GroupedRows {
-                input_rows: *input_rows,
-                column_count: self.input_column_count,
-                expert_input_global_scales: *input_global_scales,
-                routing: self.assignments.routing,
-                expert_tiles: grouped.expert_tiles(),
-                assignment_count,
-                quantized_rows: quantized_rows.regions(),
-            })
-            .map_err(CudaKernelsTestsError::KernelNotRun)?;
-
         let grouped_experts = self.assignments.reference_grouped_experts();
         let input_columns = usize::try_from(self.input_column_count.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
@@ -169,6 +139,24 @@ impl Nvfp4ExpertProjectionCase {
                     })
             })
             .collect::<Result<Vec<Nvfp4TokenRow>, CudaKernelsTestsError>>()?;
+        let host_quantized_rows = HostNvfp4QuantizedRows {
+            packed_code_rows: emulated_inputs
+                .iter()
+                .flat_map(|Nvfp4TokenRow { packed_codes, .. }| packed_codes.clone())
+                .collect(),
+            block_scale_rows: emulated_inputs
+                .iter()
+                .flat_map(
+                    |Nvfp4TokenRow {
+                         block_scale_codes, ..
+                     }| block_scale_codes.clone(),
+                )
+                .collect(),
+        };
+        let quantized_rows = Nvfp4QuantizedRowAllocations {
+            packed_code_rows: case_device_memory.uploaded(&host_quantized_rows.packed_code_rows)?,
+            block_scale_rows: case_device_memory.uploaded(&host_quantized_rows.block_scale_rows)?,
+        };
 
         self.kernel_and_emulated_outputs(
             case_device_memory,
@@ -176,46 +164,8 @@ impl Nvfp4ExpertProjectionCase {
             &grouped,
             Nvfp4ExpertInputRows::GroupedRows(quantized_rows.regions()),
             &expert_input_global_scales,
-            &HostNvfp4QuantizedRows {
-                packed_code_rows: emulated_inputs
-                    .iter()
-                    .flat_map(|Nvfp4TokenRow { packed_codes, .. }| packed_codes.clone())
-                    .collect(),
-                block_scale_rows: emulated_inputs
-                    .iter()
-                    .flat_map(
-                        |Nvfp4TokenRow {
-                             block_scale_codes, ..
-                         }| block_scale_codes.clone(),
-                    )
-                    .collect(),
-            },
+            &host_quantized_rows,
         )
-    }
-
-    fn allocated_input_rows(
-        &self,
-        case_device_memory: KernelCaseDeviceMemory<'_>,
-        row_count: NonZeroU32,
-    ) -> Result<Nvfp4QuantizedRowAllocations, CudaKernelsTestsError> {
-        let Nvfp4RowBytes {
-            packed_byte_count,
-            block_scale_byte_count,
-        } = self.row_bytes()?;
-        let row_count = usize::try_from(row_count.get())
-            .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
-        let allocated_rows = |row_byte_count: NonZeroU32| {
-            usize::try_from(row_byte_count.get())
-                .map_err(CudaKernelsTestsError::DimensionExceedsUsize)
-                .and_then(|row_byte_count| {
-                    case_device_memory.allocated(row_count.saturating_mul(row_byte_count))
-                })
-        };
-
-        Ok(Nvfp4QuantizedRowAllocations {
-            packed_code_rows: allocated_rows(packed_byte_count)?,
-            block_scale_rows: allocated_rows(block_scale_byte_count)?,
-        })
     }
 
     fn assignment_count(&self) -> Result<NonZeroU32, CudaKernelsTestsError> {

@@ -1653,7 +1653,6 @@ impl MemoryLayoutBuilder {
             tile_count: self.u32_elements(u32::from(routes_experts)),
             expert_gate_and_up_outputs: self
                 .bf16_activations(assignments, expert_gate_and_up_width),
-            expert_swiglu_outputs: self.bf16_activations(assignments, expert_intermediate_width),
             expert_down_inputs: CudaNvfp4InputRegions {
                 packed_code_rows: self.fixed_cursor.region_of_elements(
                     &[

@@ -283,6 +283,10 @@ pub enum CudaKernelsError {
         allocation_byte_count: usize,
     },
     #[error(
+        "swiglu_and_quantize_nvfp4_grouped_rows loads whole vectors and stores whole code vectors, so {argument:?} must start, and its rows and first column must fall, on vector-load boundaries"
+    )]
+    SwigluAndQuantizeNvfp4GroupedRowsArgumentNotVectorAligned { argument: KernelBufferArgument },
+    #[error(
         "swiglu_and_quantize_nvfp4_rows loads whole vectors and stores whole code vectors, so {argument:?} must start, and its rows and first column must fall, on vector-load boundaries"
     )]
     SwigluAndQuantizeNvfp4RowsArgumentNotVectorAligned { argument: KernelBufferArgument },

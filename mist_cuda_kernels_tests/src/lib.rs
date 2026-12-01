@@ -109,6 +109,8 @@ pub mod split_output_linear_rows_case;
 #[cfg(feature = "cuda")]
 pub mod split_output_rows_and_launch_result;
 #[cfg(feature = "cuda")]
+pub mod swiglu_grouped_rows_quantization_case;
+#[cfg(feature = "cuda")]
 pub mod tensor_core_attention_rounding_bound;
 #[cfg(feature = "cuda")]
 pub mod token_gate_case;

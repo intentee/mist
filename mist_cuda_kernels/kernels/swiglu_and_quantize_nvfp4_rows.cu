@@ -1,24 +1,13 @@
 #include <cstdint>
-#include <cstring>
 
 #include <cuda_bf16.h>
 #include <cuda_device_runtime_api.h>
 #include <cuda_fp8.h>
-#include <vector_types.h>
 
-#include "activations.cuh"
 #include "kernel_arguments.cuh"
 #include "nvfp4.cuh"
 #include "nvfp4_block_quantization.cuh"
-
-namespace {
-
-__device__ void load_block_elements(const __nv_bfloat16* const first_element, mist::Nvfp4BlockInputs& elements)
-{
-    std::memcpy(&elements, __builtin_assume_aligned(first_element, sizeof(uint4)), sizeof(mist::Nvfp4BlockInputs));
-}
-
-}
+#include "swiglu_nvfp4_block.cuh"
 
 extern "C" __global__ void swiglu_and_quantize_nvfp4_rows(
     const mist::GateRows<const __nv_bfloat16> gate_rows,
@@ -43,24 +32,19 @@ extern "C" __global__ void swiglu_and_quantize_nvfp4_rows(
         return;
     }
 
-    const std::uint64_t row = block / blocks_per_row;
-    const std::uint64_t first_column = (block % blocks_per_row) * mist::nvfp4_elements_per_block;
-    mist::Nvfp4BlockInputs gate_values;
-    mist::Nvfp4BlockInputs up_values;
     mist::Nvfp4BlockInputs swiglu_values;
 
-    load_block_elements(
-        gate_rows.elements + (row * gate_token_row_column_count.value) + first_gate_column.value + first_column,
-        gate_values);
-    load_block_elements(
-        up_rows.elements + (row * up_token_row_column_count.value) + first_up_column.value + first_column, up_values);
-
-#pragma unroll
-    for (std::uint32_t column_in_block = 0; column_in_block < mist::nvfp4_elements_per_block; ++column_in_block) {
-        swiglu_values[column_in_block] =
-            mist::swiglu(mist::SwigluInputs {gate_values[column_in_block], up_values[column_in_block]});
-    }
-
+    mist::swiglu_block_values(
+        mist::GateAndUpColumns {
+            gate_rows.elements,
+            gate_token_row_column_count.value,
+            first_gate_column.value,
+            up_rows.elements,
+            up_token_row_column_count.value,
+            first_up_column.value,
+        },
+        mist::RowBlockColumns {block / blocks_per_row, (block % blocks_per_row) * mist::nvfp4_elements_per_block},
+        swiglu_values);
     mist::quantize_nvfp4_block_values(
         swiglu_values,
         *input_global_scale,

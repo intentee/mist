@@ -1,0 +1,85 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
+use mist_cuda_kernels::expert_routing::ExpertRouting;
+use mist_cuda_kernels::expert_tiles::ExpertTiles;
+use mist_cuda_kernels::kernel_buffer_argument::KernelBufferArgument;
+use mist_cuda_kernels::nvfp4_quantized_rows::Nvfp4QuantizedRows;
+use mist_cuda_kernels::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
+use mist_cuda_kernels::token_row_columns::TokenRowColumns;
+
+#[test]
+fn swiglu_and_quantize_nvfp4_grouped_rows_of_unaligned_arguments_are_rejected() {
+    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let allocation = kernels.device().allocate_memory(64).unwrap();
+    let aligned_columns = TokenRowColumns {
+        rows: *allocation,
+        row_column_count: NonZeroU32::new(16).unwrap(),
+        first_column: 0,
+    };
+    let columns_from_an_unaligned_first_column = TokenRowColumns {
+        first_column: 1,
+        ..aligned_columns
+    };
+    let aligned_quantized_rows = Nvfp4QuantizedRows {
+        packed_code_rows: *allocation,
+        block_scale_rows: *allocation,
+    };
+    let rejected_argument = |gate: TokenRowColumns,
+                             up: TokenRowColumns,
+                             quantized_rows: Nvfp4QuantizedRows| {
+        match kernels.swiglu_and_quantize_nvfp4_grouped_rows(SwigluAndQuantizeNvfp4GroupedRows {
+            gate,
+            up,
+            column_count: NonZeroU32::new(16).unwrap(),
+            expert_down_input_global_scales: *allocation,
+            routing: ExpertRouting {
+                expert_count: NonZeroU32::MIN,
+                experts_per_token: NonZeroU32::MIN,
+            },
+            expert_tiles: ExpertTiles {
+                experts: *allocation,
+                first_rows: *allocation,
+                row_counts: *allocation,
+                count: *allocation,
+            },
+            assignment_count: NonZeroU32::MIN,
+            quantized_rows,
+        }) {
+            Err(CudaKernelsError::SwigluAndQuantizeNvfp4GroupedRowsArgumentNotVectorAligned {
+                argument,
+            }) => Some(argument),
+            _ => None,
+        }
+    };
+
+    assert_eq!(
+        [
+            rejected_argument(
+                columns_from_an_unaligned_first_column,
+                aligned_columns,
+                aligned_quantized_rows
+            ),
+            rejected_argument(
+                aligned_columns,
+                columns_from_an_unaligned_first_column,
+                aligned_quantized_rows
+            ),
+            rejected_argument(
+                aligned_columns,
+                aligned_columns,
+                Nvfp4QuantizedRows {
+                    packed_code_rows: allocation.sub_region(8, 8).unwrap(),
+                    ..aligned_quantized_rows
+                }
+            ),
+        ],
+        [
+            Some(KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsGateRows),
+            Some(KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsUpRows),
+            Some(KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsPackedCodeRows),
+        ]
+    );
+}

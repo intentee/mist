@@ -35,12 +35,12 @@ use crate::nvfp4_linear_rows::Nvfp4LinearRows;
 use crate::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
-use crate::quantize_nvfp4_grouped_rows::QuantizeNvfp4GroupedRows;
 use crate::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use crate::rms_norm_rows::RmsNormRows;
 use crate::route_tokens::RouteTokens;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
 use crate::split_output_linear_rows::SplitOutputLinearRows;
+use crate::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
 use crate::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
 use crate::swiglu_rows::SwigluRows;
 use crate::write_kv_cells::WriteKvCells;
@@ -75,7 +75,7 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
     Nvfp4ExpertLinearRows(Nvfp4ExpertLinearRows<TCount>),
     Nvfp4LinearRows(Nvfp4LinearRows<TCount>),
     QuantizeFp8E4m3TokenRows(QuantizeFp8E4m3TokenRows<TCount>),
-    QuantizeNvfp4GroupedRows(QuantizeNvfp4GroupedRows<TCount>),
+    SwigluAndQuantizeNvfp4GroupedRows(SwigluAndQuantizeNvfp4GroupedRows<TCount>),
     QuantizeNvfp4TokenRows(QuantizeNvfp4TokenRows<TCount>),
     RmsNormRows(RmsNormRows<TCount>),
     SplitOutputLinearRows(SplitOutputLinearRows<TCount>),
@@ -164,8 +164,8 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             Self::QuantizeFp8E4m3TokenRows(arguments) => {
                 KernelLaunch::QuantizeFp8E4m3TokenRows(arguments.resolve(counts))
             }
-            Self::QuantizeNvfp4GroupedRows(arguments) => {
-                KernelLaunch::QuantizeNvfp4GroupedRows(arguments.resolve(counts))
+            Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => {
+                KernelLaunch::SwigluAndQuantizeNvfp4GroupedRows(arguments.resolve(counts))
             }
             Self::QuantizeNvfp4TokenRows(arguments) => {
                 KernelLaunch::QuantizeNvfp4TokenRows(arguments.resolve(counts))
@@ -195,7 +195,7 @@ impl KernelLaunch {
             | Self::QuantizeNvfp4TokenRows(_)
             | Self::SigmoidGateElements(_) => FixedLaunchShape::elementwise(),
             Self::Nvfp4ExpertLinearRows(arguments) => arguments.fixed_launch_shape(),
-            Self::QuantizeNvfp4GroupedRows(arguments) => arguments.fixed_launch_shape(),
+            Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => arguments.fixed_launch_shape(),
             Self::LogitRows(projection) => projection.fixed_launch_shape(ROUTER_LOGIT_ROWS_KERNEL),
             Self::AttendHeads(AttendHeads {
                 query_head_count,
@@ -369,7 +369,9 @@ impl KernelLaunch {
             Self::QuantizeFp8E4m3TokenRows(QuantizeFp8E4m3TokenRows { row_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::QuantizeFp8E4m3TokenRows, row_count.get())
             }
-            Self::QuantizeNvfp4GroupedRows(arguments) => arguments.planned_launch(fixed_shape),
+            Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => {
+                arguments.planned_launch(fixed_shape)
+            }
             Self::QuantizeNvfp4TokenRows(arguments) => arguments.planned_launch(fixed_shape),
             Self::RmsNormRows(RmsNormRows { row_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::RmsNormRows, row_count.get())
@@ -429,7 +431,7 @@ impl KernelLaunch {
             }
             Self::Nvfp4LinearRows(arguments) => arguments.validate(fixed_shape),
             Self::QuantizeFp8E4m3TokenRows(arguments) => arguments.validate(),
-            Self::QuantizeNvfp4GroupedRows(arguments) => arguments.validate(),
+            Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => arguments.validate(),
             Self::QuantizeNvfp4TokenRows(arguments) => arguments.validate(),
             Self::RmsNormRows(arguments) => arguments.validate(),
             Self::SplitOutputLinearRows(arguments) => arguments.validate(fixed_shape),

@@ -5,7 +5,7 @@ use mist_model_variant_qwen3_6_35b_a3b::qwen3_6_35b_a3b::Qwen3_6_35bA3b;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 
 #[test]
-fn qwen3_6_35b_a3b_cuda_plan_holds_5278_kv_pages_and_55_per_recurrent_state() {
+fn qwen3_6_35b_a3b_cuda_plan_holds_5292_kv_pages_and_55_per_recurrent_state() {
     assert_eq!(
         rtx5090_planned_cuda_backend(
             &Qwen3_6_35bA3b::default(),
@@ -16,7 +16,7 @@ fn qwen3_6_35b_a3b_cuda_plan_holds_5278_kv_pages_and_55_per_recurrent_state() {
         .capacity_plan,
         CapacityPlan {
             bytes_per_kv_page: 1_310_720,
-            kv_page_count: 5_278,
+            kv_page_count: 5_292,
             batch_row_capacity: 256,
             max_kv_pages_per_sequence: 4096,
             kv_pages_per_recurrent_state: 55,

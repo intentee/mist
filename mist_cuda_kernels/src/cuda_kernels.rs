@@ -65,10 +65,10 @@ use crate::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::programmatic_stream_serialization_attribute::ProgrammaticStreamSerializationAttribute;
 use crate::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
-use crate::quantize_nvfp4_grouped_rows::QuantizeNvfp4GroupedRows;
 use crate::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use crate::recurrent_state_fragments::RecurrentStateFragments;
 use crate::rms_norm_rows::RmsNormRows;
+use crate::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
 
 use crate::route_tokens::RouteTokens;
 use crate::segment_chunks::SegmentChunks;
@@ -468,18 +468,6 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of routing past the kernels' limits, of columns that are not whole NVFP4 blocks, of rows that are not 16-byte aligned, of a buffer too small for its operands, expert input global scales or tiles, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
-    pub fn quantize_nvfp4_grouped_rows(
-        &self,
-        quantize_nvfp4_grouped_rows: QuantizeNvfp4GroupedRows,
-    ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(&KernelLaunch::QuantizeNvfp4GroupedRows(
-            quantize_nvfp4_grouped_rows,
-        ))
-    }
-
-    /// # Errors
-    ///
     /// Returns the [`CudaKernelsError`] of columns that are not whole NVFP4 blocks, of rows that are not 16-byte aligned, of a buffer too small for its operands, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn quantize_nvfp4_token_rows(
         &self,
@@ -523,6 +511,18 @@ impl CudaKernels {
     ) -> Result<(), CudaKernelsError> {
         self.validated_launch(&KernelLaunch::SplitOutputLinearRows(
             split_output_linear_rows,
+        ))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of routing past the kernels' limits, of columns that are not whole NVFP4 blocks, of gate, up or code rows that are not vector aligned, of a buffer too small for its operands, expert input global scales or tiles, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn swiglu_and_quantize_nvfp4_grouped_rows(
+        &self,
+        swiglu_and_quantize_nvfp4_grouped_rows: SwigluAndQuantizeNvfp4GroupedRows,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(&KernelLaunch::SwigluAndQuantizeNvfp4GroupedRows(
+            swiglu_and_quantize_nvfp4_grouped_rows,
         ))
     }
 
@@ -1460,8 +1460,8 @@ impl CudaKernels {
             KernelLaunch::QuantizeFp8E4m3TokenRows(arguments) => {
                 self.launch_quantize_fp8_e4m3_token_rows(arguments, planned)
             }
-            KernelLaunch::QuantizeNvfp4GroupedRows(arguments) => {
-                self.launch_quantize_nvfp4_grouped_rows(arguments, planned)
+            KernelLaunch::SwigluAndQuantizeNvfp4GroupedRows(arguments) => {
+                self.launch_swiglu_and_quantize_nvfp4_grouped_rows(arguments, planned)
             }
             KernelLaunch::QuantizeNvfp4TokenRows(arguments) => {
                 self.launch_quantize_nvfp4_token_rows(arguments, planned)
@@ -2011,54 +2011,6 @@ impl CudaKernels {
         )
     }
 
-    pub(crate) fn launch_quantize_nvfp4_grouped_rows(
-        &self,
-        QuantizeNvfp4GroupedRows {
-            input_rows,
-            column_count,
-            expert_input_global_scales,
-            expert_tiles:
-                ExpertTiles {
-                    experts: tile_experts,
-                    first_rows: tile_first_rows,
-                    row_counts: tile_row_counts,
-                    count: tile_count,
-                },
-            quantized_rows:
-                Nvfp4QuantizedRows {
-                    packed_code_rows,
-                    block_scale_rows,
-                },
-            ..
-        }: QuantizeNvfp4GroupedRows,
-        planned: PlannedKernelLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        let mut input_rows_pointer = input_rows.device_pointer;
-        let mut column_count_argument = column_count.get();
-        let mut expert_input_global_scales_pointer = expert_input_global_scales.device_pointer;
-        let mut tile_experts_pointer = tile_experts.device_pointer;
-        let mut tile_first_rows_pointer = tile_first_rows.device_pointer;
-        let mut tile_row_counts_pointer = tile_row_counts.device_pointer;
-        let mut tile_count_pointer = tile_count.device_pointer;
-        let mut packed_code_rows_pointer = packed_code_rows.device_pointer;
-        let mut block_scale_rows_pointer = block_scale_rows.device_pointer;
-
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut input_rows_pointer).cast(),
-                (&raw mut column_count_argument).cast(),
-                (&raw mut expert_input_global_scales_pointer).cast(),
-                (&raw mut tile_experts_pointer).cast(),
-                (&raw mut tile_first_rows_pointer).cast(),
-                (&raw mut tile_row_counts_pointer).cast(),
-                (&raw mut tile_count_pointer).cast(),
-                (&raw mut packed_code_rows_pointer).cast(),
-                (&raw mut block_scale_rows_pointer).cast(),
-            ],
-        )
-    }
-
     pub(crate) fn launch_quantize_nvfp4_token_rows(
         &self,
         QuantizeNvfp4TokenRows {
@@ -2226,6 +2178,74 @@ impl CudaKernels {
                 (&raw mut output_column_count_argument).cast(),
                 (&raw mut row_count_argument).cast(),
                 (&raw mut output_segments_argument).cast(),
+            ],
+        )
+    }
+
+    pub(crate) fn launch_swiglu_and_quantize_nvfp4_grouped_rows(
+        &self,
+        SwigluAndQuantizeNvfp4GroupedRows {
+            gate,
+            up,
+            column_count,
+            expert_down_input_global_scales,
+            expert_tiles:
+                ExpertTiles {
+                    experts: tile_experts,
+                    first_rows: tile_first_rows,
+                    row_counts: tile_row_counts,
+                    count: tile_count,
+                },
+            quantized_rows:
+                Nvfp4QuantizedRows {
+                    packed_code_rows,
+                    block_scale_rows,
+                },
+            ..
+        }: SwigluAndQuantizeNvfp4GroupedRows,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let mut gate_rows_pointer = gate.rows.device_pointer;
+        let mut up_rows_pointer = up.rows.device_pointer;
+        let mut counts = [
+            gate.row_column_count.get(),
+            gate.first_column,
+            up.row_column_count.get(),
+            up.first_column,
+            column_count.get(),
+        ];
+        let [
+            gate_token_row_column_count_argument,
+            first_gate_column_argument,
+            up_token_row_column_count_argument,
+            first_up_column_argument,
+            column_count_argument,
+        ] = &mut counts;
+        let mut expert_input_global_scales_pointer = expert_down_input_global_scales.device_pointer;
+        let mut tile_experts_pointer = tile_experts.device_pointer;
+        let mut tile_first_rows_pointer = tile_first_rows.device_pointer;
+        let mut tile_row_counts_pointer = tile_row_counts.device_pointer;
+        let mut tile_count_pointer = tile_count.device_pointer;
+        let mut packed_code_rows_pointer = packed_code_rows.device_pointer;
+        let mut block_scale_rows_pointer = block_scale_rows.device_pointer;
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut gate_rows_pointer).cast(),
+                ptr::from_mut(gate_token_row_column_count_argument).cast(),
+                ptr::from_mut(first_gate_column_argument).cast(),
+                (&raw mut up_rows_pointer).cast(),
+                ptr::from_mut(up_token_row_column_count_argument).cast(),
+                ptr::from_mut(first_up_column_argument).cast(),
+                ptr::from_mut(column_count_argument).cast(),
+                (&raw mut expert_input_global_scales_pointer).cast(),
+                (&raw mut tile_experts_pointer).cast(),
+                (&raw mut tile_first_rows_pointer).cast(),
+                (&raw mut tile_row_counts_pointer).cast(),
+                (&raw mut tile_count_pointer).cast(),
+                (&raw mut packed_code_rows_pointer).cast(),
+                (&raw mut block_scale_rows_pointer).cast(),
             ],
         )
     }

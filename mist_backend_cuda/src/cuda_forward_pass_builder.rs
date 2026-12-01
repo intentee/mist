@@ -52,7 +52,6 @@ use mist_cuda_kernels::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf1
 use mist_cuda_kernels::projection_output_segment::ProjectionOutputSegment;
 use mist_cuda_kernels::projection_output_segments::ProjectionOutputSegments;
 use mist_cuda_kernels::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
-use mist_cuda_kernels::quantize_nvfp4_grouped_rows::QuantizeNvfp4GroupedRows;
 use mist_cuda_kernels::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_cuda_kernels::rms_norm_rows::RmsNormRows;
@@ -63,6 +62,7 @@ use mist_cuda_kernels::sigmoid_gate_elements::SigmoidGateElements;
 use mist_cuda_kernels::slotted_sequences::SlottedSequences;
 use mist_cuda_kernels::split_output_linear_rows::SplitOutputLinearRows;
 use mist_cuda_kernels::static_kv_cache_scales::StaticKvCacheScales;
+use mist_cuda_kernels::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
 use mist_cuda_kernels::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
 use mist_cuda_kernels::swiglu_rows::SwigluRows;
 use mist_cuda_kernels::token_key_ranges::TokenKeyRanges;
@@ -1956,20 +1956,12 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             )
         })
         .and_then(|()| {
-            self.push_launch(&KernelLaunch::SwigluRows(SwigluRows {
-                gate: gate_and_up_columns(0),
-                up: gate_and_up_columns(expert_intermediate_width.get()),
-                row_count: assignment_rows,
-                column_count: *expert_intermediate_width,
-                output_rows: workspace.expert_swiglu_outputs,
-            }))
-        })
-        .and_then(|()| {
-            self.push_launch(&KernelLaunch::QuantizeNvfp4GroupedRows(
-                QuantizeNvfp4GroupedRows {
-                    input_rows: workspace.expert_swiglu_outputs,
+            self.push_launch(&KernelLaunch::SwigluAndQuantizeNvfp4GroupedRows(
+                SwigluAndQuantizeNvfp4GroupedRows {
+                    gate: gate_and_up_columns(0),
+                    up: gate_and_up_columns(expert_intermediate_width.get()),
                     column_count: *expert_intermediate_width,
-                    expert_input_global_scales: *down_input_global_scales,
+                    expert_down_input_global_scales: *down_input_global_scales,
                     routing: routing_with_shared_expert,
                     expert_tiles: self.expert_tiles(),
                     assignment_count: assignment_rows,

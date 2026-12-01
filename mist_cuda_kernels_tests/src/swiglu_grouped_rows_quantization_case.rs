@@ -1,0 +1,182 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
+use mist_cuda_kernels::swiglu_rows::SwigluRows;
+use mist_cuda_kernels::token_row_columns::TokenRowColumns;
+use mist_dtype::dtype::Dtype;
+use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
+use mist_dtype_f32::f32_dtype::F32Dtype;
+use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
+use mist_nvfp4_token_quantization::nvfp4_token_row::Nvfp4TokenRow;
+use mist_split_mix64::split_mix64::SplitMix64;
+use mist_synthetic_safetensors_shard::synthetic_value_source::SyntheticValueSource;
+
+use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
+use crate::expert_assignments_case::ExpertAssignmentsCase;
+use crate::kernel_and_emulated_outputs::KernelAndEmulatedOutputs;
+use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
+use crate::nvfp4_quantized_row_allocations::Nvfp4QuantizedRowAllocations;
+
+#[derive(Clone, Debug)]
+pub struct SwigluGroupedRowsQuantizationCase {
+    pub assignments: ExpertAssignmentsCase,
+    pub column_count: NonZeroU32,
+    pub expert_input_global_scales: Vec<Nvfp4InputGlobalScale>,
+}
+
+impl SwigluGroupedRowsQuantizationCase {
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of device memory that cannot be allocated, written or read, of rows the quantization rejects, of dimensions that do not fit, or of a kernel that does not run.
+    pub fn fused_and_unfused_quantized_rows(
+        &self,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+        kernels: &CudaKernels,
+    ) -> Result<KernelAndEmulatedOutputs, CudaKernelsTestsError> {
+        let assignment_count = u32::try_from(self.assignments.token_experts.len())
+            .map_err(CudaKernelsTestsError::CaseKeyDimensionExceedsU32)
+            .and_then(|assignment_count| {
+                NonZeroU32::new(assignment_count)
+                    .ok_or(CudaKernelsTestsError::ElementCountNotNonZeroU32)
+            })?;
+        let grouped = self
+            .assignments
+            .kernel_grouped_assignments(case_device_memory, kernels)?;
+        let rows = case_device_memory
+            .uploaded(&Bf16Dtype.encode_from_f32(&self.gate_and_up_rows(assignment_count)?))?;
+        let expert_input_global_scales = case_device_memory.uploaded(
+            &F32Dtype.encode_from_f32(
+                &self
+                    .expert_input_global_scales
+                    .iter()
+                    .flat_map(
+                        |&Nvfp4InputGlobalScale {
+                             global_scale,
+                             reciprocal_global_scale,
+                         }| [global_scale, reciprocal_global_scale],
+                    )
+                    .collect::<Vec<f32>>(),
+            ),
+        )?;
+        let row_column_count = self
+            .column_count
+            .checked_add(self.column_count.get())
+            .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?;
+        let gate_and_up_columns = |first_column: u32| TokenRowColumns {
+            rows: *rows,
+            row_column_count,
+            first_column,
+        };
+        let element_count = usize::try_from(
+            assignment_count
+                .get()
+                .saturating_mul(self.column_count.get()),
+        )
+        .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
+        let swiglu_rows =
+            case_device_memory.allocated(element_count.saturating_mul(size_of::<u16>()))?;
+        let quantized_rows = Nvfp4QuantizedRowAllocations {
+            packed_code_rows: case_device_memory.allocated(element_count / 2)?,
+            block_scale_rows: case_device_memory.allocated(element_count / 16)?,
+        };
+
+        kernels
+            .swiglu_rows(SwigluRows {
+                gate: gate_and_up_columns(0),
+                up: gate_and_up_columns(self.column_count.get()),
+                row_count: assignment_count,
+                column_count: self.column_count,
+                output_rows: *swiglu_rows,
+            })
+            .and_then(|()| {
+                kernels.swiglu_and_quantize_nvfp4_grouped_rows(SwigluAndQuantizeNvfp4GroupedRows {
+                    gate: gate_and_up_columns(0),
+                    up: gate_and_up_columns(self.column_count.get()),
+                    column_count: self.column_count,
+                    expert_down_input_global_scales: *expert_input_global_scales,
+                    routing: self.assignments.routing,
+                    expert_tiles: grouped.expert_tiles(),
+                    assignment_count,
+                    quantized_rows: quantized_rows.regions(),
+                })
+            })
+            .map_err(CudaKernelsTestsError::KernelNotRun)?;
+
+        Ok(KernelAndEmulatedOutputs {
+            kernel_output_bytes: [
+                case_device_memory.downloaded_bytes(&quantized_rows.packed_code_rows)?,
+                case_device_memory.downloaded_bytes(&quantized_rows.block_scale_rows)?,
+            ]
+            .concat(),
+            emulated_output_bytes: self
+                .host_quantized_bytes(&case_device_memory.downloaded_bytes(&swiglu_rows)?)?,
+        })
+    }
+
+    fn gate_and_up_rows(
+        &self,
+        assignment_count: NonZeroU32,
+    ) -> Result<Vec<f32>, CudaKernelsTestsError> {
+        let mut generator = SplitMix64::new(61);
+        let column_count = usize::try_from(self.column_count.get())
+            .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
+        let row_count = usize::try_from(assignment_count.get())
+            .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
+
+        Ok((0..row_count)
+            .flat_map(|_| {
+                let gate_values: Vec<f32> = (0..column_count)
+                    .map(|_| {
+                        generator.next_uniform_f32_from_minus_one_inclusive_to_one_exclusive() * 8.0
+                    })
+                    .collect();
+                let up_values: Vec<f32> = (0..column_count)
+                    .map(|_| generator.next_uniform_f32_from_minus_one_inclusive_to_one_exclusive())
+                    .collect();
+
+                [gate_values, up_values].concat()
+            })
+            .collect())
+    }
+
+    fn host_quantized_bytes(
+        &self,
+        swiglu_row_bytes: &[u8],
+    ) -> Result<Vec<u8>, CudaKernelsTestsError> {
+        let column_count = usize::try_from(self.column_count.get())
+            .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
+        let host_rows = Bf16Dtype
+            .decode_to_f32(swiglu_row_bytes)
+            .ok_or(CudaKernelsTestsError::DownloadedByteCountNotDtypeMultiple)?
+            .chunks(column_count)
+            .zip(self.assignments.reference_grouped_experts())
+            .map(|(row, expert)| {
+                usize::try_from(expert)
+                    .ok()
+                    .and_then(|expert| self.expert_input_global_scales.get(expert))
+                    .ok_or(CudaKernelsTestsError::ExpertOutsideTheCase { expert })
+                    .and_then(|&input_global_scale| {
+                        Nvfp4TokenRow::quantized(row, input_global_scale)
+                            .map_err(CudaKernelsTestsError::Nvfp4TokenQuantizationRejected)
+                    })
+            })
+            .collect::<Result<Vec<Nvfp4TokenRow>, CudaKernelsTestsError>>()?;
+
+        Ok([
+            host_rows
+                .iter()
+                .flat_map(|Nvfp4TokenRow { packed_codes, .. }| packed_codes.clone())
+                .collect::<Vec<u8>>(),
+            host_rows
+                .iter()
+                .flat_map(
+                    |Nvfp4TokenRow {
+                         block_scale_codes, ..
+                     }| block_scale_codes.clone(),
+                )
+                .collect::<Vec<u8>>(),
+        ]
+        .concat())
+    }
+}

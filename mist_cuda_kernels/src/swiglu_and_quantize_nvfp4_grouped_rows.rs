@@ -1,0 +1,180 @@
+use std::iter;
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
+
+use crate::buffer_requirement::BufferRequirement;
+use crate::constants::PROJECTION_TILE;
+use crate::count_expression::CountExpression;
+use crate::cuda_kernel::CudaKernel;
+use crate::cuda_kernels_error::CudaKernelsError;
+use crate::expert_routing::ExpertRouting;
+use crate::expert_tiles::ExpertTiles;
+use crate::fixed_launch_shape::FixedLaunchShape;
+use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
+use crate::nvfp4_row_blocks::Nvfp4RowBlocks;
+use crate::planned_kernel_launch::PlannedKernelLaunch;
+use crate::token_row_columns::TokenRowColumns;
+
+#[derive(Clone, Copy, Debug)]
+pub struct SwigluAndQuantizeNvfp4GroupedRows<TCount = NonZeroU32> {
+    pub gate: TokenRowColumns,
+    pub up: TokenRowColumns,
+    pub column_count: NonZeroU32,
+    pub expert_down_input_global_scales: CudaDeviceRegion,
+    pub routing: ExpertRouting,
+    pub expert_tiles: ExpertTiles,
+    pub assignment_count: TCount,
+    pub quantized_rows: Nvfp4QuantizedRows,
+}
+
+impl<TCount: CountExpression> SwigluAndQuantizeNvfp4GroupedRows<TCount> {
+    #[must_use]
+    pub fn resolve(self, counts: TCount::Counts) -> SwigluAndQuantizeNvfp4GroupedRows {
+        let Self {
+            gate,
+            up,
+            column_count,
+            expert_down_input_global_scales,
+            routing,
+            expert_tiles,
+            assignment_count,
+            quantized_rows,
+        } = self;
+
+        SwigluAndQuantizeNvfp4GroupedRows {
+            gate,
+            up,
+            column_count,
+            expert_down_input_global_scales,
+            routing,
+            expert_tiles,
+            assignment_count: assignment_count.resolve(counts),
+            quantized_rows,
+        }
+    }
+}
+
+impl SwigluAndQuantizeNvfp4GroupedRows {
+    pub(crate) fn fixed_launch_shape(&self) -> FixedLaunchShape {
+        FixedLaunchShape::thread_per_expert_tile_nvfp4_block_in_blocks_of_one_warp_per_scheduler(
+            self.column_count,
+        )
+    }
+
+    pub(crate) const fn planned_launch(
+        &self,
+        fixed_shape: FixedLaunchShape,
+    ) -> PlannedKernelLaunch {
+        fixed_shape.planned_launch(
+            CudaKernel::SwigluAndQuantizeNvfp4GroupedRows,
+            self.routing.max_tile_count(self.assignment_count),
+        )
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+        let &Self {
+            gate,
+            up,
+            column_count,
+            expert_down_input_global_scales,
+            routing,
+            expert_tiles,
+            assignment_count,
+            quantized_rows,
+        } = self;
+
+        routing
+            .validate()
+            .and_then(|()| Nvfp4RowBlocks::of_rows(assignment_count, column_count))
+            .and_then(|blocks| self.ensure_vector_loads().map(|()| blocks))
+            .and_then(|blocks| {
+                gate.ensure_holds(
+                    KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsGateRows,
+                    assignment_count,
+                    u64::from(column_count.get()),
+                    size_of::<u16>(),
+                )
+                .and_then(|()| {
+                    up.ensure_holds(
+                        KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsUpRows,
+                        assignment_count,
+                        u64::from(column_count.get()),
+                        size_of::<u16>(),
+                    )
+                })
+                .and_then(|()| {
+                    blocks.ensure_held_by(
+                        quantized_rows,
+                        [
+                            KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsPackedCodeRows,
+                            KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsBlockScaleRows,
+                        ],
+                    )
+                })
+            })
+            .and_then(|()| {
+                iter::once(BufferRequirement {
+                    argument:
+                        KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsExpertDownInputGlobalScales,
+                    allocation: expert_down_input_global_scales,
+                    required_byte_count: checked_region_byte_count(
+                        &[routing.expert_count.get()],
+                        size_of::<Nvfp4InputGlobalScale>(),
+                    ),
+                })
+                .chain(expert_tiles.requirements(
+                    routing.max_tile_count(assignment_count),
+                    [
+                        KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsTileExperts,
+                        KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsTileFirstRows,
+                        KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsTileRowCounts,
+                        KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsTileCount,
+                    ],
+                ))
+                .try_for_each(BufferRequirement::ensure_satisfied)
+            })
+    }
+
+    fn ensure_vector_loads(&self) -> Result<(), CudaKernelsError> {
+        let &Self {
+            gate,
+            up,
+            quantized_rows,
+            ..
+        } = self;
+
+        gate.admits_vector_loads(size_of::<u16>())
+            .then_some(())
+            .ok_or(
+                CudaKernelsError::SwigluAndQuantizeNvfp4GroupedRowsArgumentNotVectorAligned {
+                    argument: KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsGateRows,
+                },
+            )
+            .and_then(|()| {
+                up.admits_vector_loads(size_of::<u16>())
+                    .then_some(())
+                    .ok_or(
+                        CudaKernelsError::SwigluAndQuantizeNvfp4GroupedRowsArgumentNotVectorAligned {
+                            argument: KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsUpRows,
+                        },
+                    )
+            })
+            .and_then(|()| {
+                quantized_rows
+                    .packed_code_rows
+                    .device_pointer
+                    .is_multiple_of(u64::from(PROJECTION_TILE.vector_load_bytes))
+                    .then_some(())
+                    .ok_or(
+                        CudaKernelsError::SwigluAndQuantizeNvfp4GroupedRowsArgumentNotVectorAligned {
+                            argument:
+                                KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsPackedCodeRows,
+                        },
+                    )
+            })
+    }
+}
