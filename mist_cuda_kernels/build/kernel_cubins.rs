@@ -38,7 +38,9 @@ const MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP: u32 = 2;
 const MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS: u32 = 2;
 const MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS: u32 = 4;
 const MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES: u32 = 128;
-const MMA_ROW_GRID_TILE_CHUNK_BUFFERS: u32 = 2;
+const MMA_BF16_AND_FP8_ROW_GRID_TILE_CHUNK_BUFFERS: u32 = 3;
+const MMA_ROW_GRID_TILE_STAGING_WARPS: u32 = 1;
+const MMA_NVFP4_ROW_GRID_TILE_CHUNK_BUFFERS: u32 = 2;
 const NVFP4_EXPERT_TILE_WARPS_PER_BLOCK: u32 = 8;
 const NVFP4_EXPERT_TILE_K_GROUPS_PER_REGISTER_BATCH: u32 = 4;
 const NVFP4_EXPERT_TILE_ROW_FRAGMENTS: u32 = 4;
@@ -245,8 +247,16 @@ impl KernelCubins {
                 value: i64::from(MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES),
             },
             MacroDefinition {
-                name: "MIST_MMA_ROW_GRID_TILE_CHUNK_BUFFERS".to_owned(),
-                value: i64::from(MMA_ROW_GRID_TILE_CHUNK_BUFFERS),
+                name: "MIST_MMA_BF16_AND_FP8_ROW_GRID_TILE_CHUNK_BUFFERS".to_owned(),
+                value: i64::from(MMA_BF16_AND_FP8_ROW_GRID_TILE_CHUNK_BUFFERS),
+            },
+            MacroDefinition {
+                name: "MIST_MMA_NVFP4_ROW_GRID_TILE_CHUNK_BUFFERS".to_owned(),
+                value: i64::from(MMA_NVFP4_ROW_GRID_TILE_CHUNK_BUFFERS),
+            },
+            MacroDefinition {
+                name: "MIST_MMA_ROW_GRID_TILE_STAGING_WARPS".to_owned(),
+                value: i64::from(MMA_ROW_GRID_TILE_STAGING_WARPS),
             },
             MacroDefinition {
                 name: "MIST_MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS".to_owned(),
@@ -415,7 +425,8 @@ impl KernelCubins {
                             .saturating_mul(MMA_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP)
                             .saturating_mul(MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
                         MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS
-                            .saturating_mul(MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
+                            .saturating_mul(MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS)
+                            .saturating_add(MMA_ROW_GRID_TILE_STAGING_WARPS),
                         MMA_ACTIVATION_ROWS_PER_FRAGMENT
                             .saturating_mul(MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP)
                             .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS),
@@ -423,7 +434,8 @@ impl KernelCubins {
                             .saturating_mul(MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP)
                             .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
                         MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS
-                            .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
+                            .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS)
+                            .saturating_add(MMA_ROW_GRID_TILE_STAGING_WARPS),
                         MMA_ACTIVATION_ROWS_PER_FRAGMENT.saturating_mul(NVFP4_EXPERT_TILE_ROW_FRAGMENTS)
                     ),
                 )

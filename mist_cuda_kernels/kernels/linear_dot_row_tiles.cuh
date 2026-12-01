@@ -115,9 +115,31 @@ __device__ inline std::uint32_t warp_first_tile_column()
     return threadIdx.x / threads_per_warp * projection_tile_columns_per_warp;
 }
 
+struct ChunkVectorCoordinate {
+    std::uint32_t row;
+    std::uint32_t vector_in_row;
+};
+
+struct ConsecutiveVectorPlacement {
+    __device__ static std::uint32_t staged_slot_in_row(const ChunkVectorCoordinate coordinate)
+    {
+        return coordinate.vector_in_row;
+    }
+};
+
+struct RowXorSwizzledVectorPlacement {
+    static constexpr std::uint32_t vectors_per_row = 8;
+
+    __device__ static std::uint32_t staged_slot_in_row(const ChunkVectorCoordinate coordinate)
+    {
+        return coordinate.vector_in_row ^ (coordinate.row % vectors_per_row);
+    }
+};
+
 template <
     std::uint32_t Threads,
     std::uint32_t ChunkInputColumns,
+    typename StagedVectorPlacement = ConsecutiveVectorPlacement,
     typename Element,
     typename StagedWord,
     std::uint32_t RowCapacity,
@@ -127,7 +149,8 @@ __device__ inline void stage_rows_of_chunk(
     const RowCount row_count,
     const InputColumnCount input_column_count,
     const std::uint32_t chunk_first_column,
-    StagedWord (&staged)[RowCapacity][StagedRowStrideWords])
+    StagedWord (&staged)[RowCapacity][StagedRowStrideWords],
+    const std::uint32_t copying_thread_index)
 {
     constexpr std::uint32_t vector_elements = sizeof(uint4) / sizeof(Element);
     constexpr std::uint32_t chunk_input_column_vectors = ChunkInputColumns / vector_elements;
@@ -140,14 +163,14 @@ __device__ inline void stage_rows_of_chunk(
 
     const std::uint32_t staged_vector_count = lesser(RowCapacity, row_count.value) * chunk_input_column_vectors;
 
-    for (std::uint32_t vector_index = threadIdx.x; vector_index < staged_vector_count; vector_index += Threads) {
+    for (std::uint32_t vector_index = copying_thread_index; vector_index < staged_vector_count; vector_index += Threads) {
         const std::uint32_t row = vector_index / chunk_input_column_vectors;
         const std::uint32_t vector_in_chunk_row = vector_index % chunk_input_column_vectors;
         const std::uint32_t input_column = chunk_first_column + (vector_in_chunk_row * vector_elements);
         const bool holds_data = input_column < input_column_count.value;
 
         __pipeline_memcpy_async(
-            &staged[row][vector_in_chunk_row * staged_words_per_vector],
+            &staged[row][StagedVectorPlacement::staged_slot_in_row(ChunkVectorCoordinate {row, vector_in_chunk_row}) * staged_words_per_vector],
             holds_data ? rows + ((static_cast<std::uint64_t>(row) * input_column_count.value) + input_column) : rows,
             sizeof(uint4),
             holds_data ? 0 : sizeof(uint4));
@@ -163,7 +186,7 @@ __device__ inline void stage_projection_chunk(
     Element (&staged)[RowCapacity][ChunkInputColumns])
 {
     stage_rows_of_chunk<projection_tile_threads, ChunkInputColumns>(
-        rows, row_count, input_column_count, chunk_first_column, staged);
+        rows, row_count, input_column_count, chunk_first_column, staged, threadIdx.x);
 }
 
 template <std::uint32_t ChunkInputColumns, std::uint32_t ChunkBuffers, typename StageChunk, typename AccumulateChunk>
