@@ -17,7 +17,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 
 ## Status 2026-12-01: start here
 
-- `main` is `d75986a` on origin (gate 173). Since the 2026-11-30 handoff below, these landed, each gated and bit-identical (80 generations of each of the 0.8B, 35B and 27B byte-identical to `logs/identity-*-base.json`):
+- `main` is `e275829` on origin (gate 177). Since the 2026-11-30 handoff below, these landed, each gated and bit-identical (80 generations of each of the 0.8B, 35B and 27B byte-identical to `logs/identity-*-base.json`):
   - `cc03f4b` / `192d4ea`: the chunked delta rule (8-token chunks), first-fit state fragments;
   - `fe41a37`: the decode delta-rule kernel issues its loads together;
   - `7a6e21c`: residual sums in F32 instead of double precision (the RTX 5090 runs F64 at 1/64 rate; exact for every finite result, checked over all 2³² BF16 pairs);
@@ -44,14 +44,17 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   | Qwen3.6-35B-A3B | 235 / 1,189 / 2,836 / 3,992 | 202 / 1,032 / 2,667 / 3,244 | 1.16 / 1.15 / 1.06 / 1.23 | 215 / 479 / 516 / 729 |
   | Qwen3.8-27B | 67 / 461 / 1,105 / 981 | 62 / 457 / 747 / 765 | 1.08 / 1.01 / 1.48 / 1.28 | 73 / 60 / 36 / 220 |
 
+  Later the same day, mist `e275829` (`logs/bench-final-e275829.log`, same client settings): 0.8B 637 / 4,478 / 11,879 / 16,790, 35B 237 / 1,201 / 2,856 / 4,017, 27B 67 / 463 / 1,112 / 985, which is 1.06 / 1.19 / 1.05 / 1.06, 1.17 / 1.16 / 1.07 / 1.24 and 1.08 / 1.01 / 1.49 / 1.29 of the vLLM run above.
+
   mist and vLLM run the same checkpoints (0.8B BF16; 35B `RedHatAI/Qwen3.6-35B-A3B-NVFP4`; 27B `RedHatAI/Qwen3.8-27B-NVFP4`, NVFP4 and FP8). vLLM uses defaults, except `--max-model-len 32768` for the 35B and 27B, and `--max-num-seqs 135` for the 27B, which it requires. llama.cpp runs GGUFs (0.8B BF16, 35B and 27B UD-Q4_K_M, so 4-bit everywhere) with `-ngl 99 -np 64 -c 32768`.
   - Every cell of the throughput clause is at or above vLLM. The smallest margin is the 27B at c = 8 (461 against 457), inside vLLM's own run-to-run spread (its 27B c = 8 measured 456.5 and 474 on two other days).
   - The concurrency clause: the slowest 1% of requests stay above half their single-request speed up to c = 32 / 8 / 32 for mist and 32 / 8 / 8 for vLLM (0.8B / 35B / 27B; per-request P1 decode tok/s in the same JSON files). That is at least vLLM's at every measured concurrency.
 - Where the margins can grow (kernel timelines of 2026-12-01; the weekend-log entries give the per-kernel numbers):
   - 27B decode at c = 8, per step against vLLM's trace:
-    - NVFP4 gate/up short tiles: 71.4 against 65.8 µs per call. 2,176 blocks at two per SM make 6.4 waves, and the partial last wave runs below DRAM bandwidth.
+    - NVFP4 gate/up short tiles: 68.3 against 65.8 µs per call, at 86% of DRAM peak (Nsight, 2026-12-01). Section 10 lists what did not move it: persistent tiles, deeper pipelines, 64-byte chunks, narrow tiles and a tile-contiguous read order. The 27B c = 8 step is 16.2 ms of kernels, of which 13.5 ms are projections that stream their weights once.
     - The delta-rule chain: coefficients 5.4, convolution 3.9, delta rule 19 and gated norm 2.0 µs, against vLLM's 22 + 2.1 + 1.2.
     - Its down, out and q|k|v|z projections are already faster than vLLM's.
+  - Host time per step (timelines and a `perf` profile, 2026-12-01): after the one-copy metadata upload, each step still waits about 8 µs between the forward pass and the readout (the backend awaits the forward pass to attribute kernel failures to it), about 9 µs before the readout copy, 26 µs of host work before the next upload, and 14 µs for the metadata copy itself. The engine thread's own Rust code is under 2% of its samples; the rest is the CUDA driver's launch and synchronization paths. This is about 3% of a 0.8B c = 8 step and 0.4% of a 27B one. Removing it needs host work overlapped with the GPU (planning step N + 1 while step N runs) or a pinned upload buffer (14 → about 4 µs).
   - Prefill per token on the 27B is still behind vLLM's (NVFP4 and FP8 GEMMs at about 1.3× and 1.25×, the delta rule at 2.8×, the convolution at 4×). The throughput table is decode-dominated, so this costs about 1–2% per round.
   - 0.8B at c = 1 / 32 / 64 leads by 4%: the tall tiles and the short-tile chains (section 10 lists what did not help).
   - The convolution kernel's gate derivation still uses double-precision `exp`/`log1p`. An F32 stand-in measured 0.4–0.7% faster but is not exact; an exact form would use per-input tables computed at load.
