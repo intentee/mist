@@ -17,7 +17,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 
 ## Status 2026-12-01: start here
 
-- `main` is `206ce23` on origin (gate 162). Since the 2026-11-30 handoff below, these landed, each gated and bit-identical (80 generations of each of the 0.8B, 35B and 27B byte-identical to `logs/identity-*-base.json`):
+- `main` is `d75986a` on origin (gate 173). Since the 2026-11-30 handoff below, these landed, each gated and bit-identical (80 generations of each of the 0.8B, 35B and 27B byte-identical to `logs/identity-*-base.json`):
   - `cc03f4b` / `192d4ea`: the chunked delta rule (8-token chunks), first-fit state fragments;
   - `fe41a37`: the decode delta-rule kernel issues its loads together;
   - `7a6e21c`: residual sums in F32 instead of double precision (the RTX 5090 runs F64 at 1/64 rate; exact for every finite result, checked over all 2³² BF16 pairs);
@@ -33,20 +33,25 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   - the 27B's BF16 beta/decay projection runs as extra thread blocks of its FP8 q|k|v|z launch (weekend log, "Paired beta/decay projection"): 27B decode 65 / 447 / 1,083 → 67 / 458 / 1,100 at c = 1 / 8 / 32, prefill p50 506 → 497 ms.
   - the NVFP4 expert tiles are row-grid tiles fed through shared memory by a staging warp (weekend log, "Row-grid expert tiles"): 35B decode 231 / 1,123 / 2,540 / 3,605 → 235 / 1,190 / 2,855 / 4,023, prefill p50 164 → 148 ms, c = 8 prefill run 3.69 → 3.16 s. Every 35B cell is now above vLLM's (200.5 / 1,041 / 2,672 / 3,065 on 2026-11-28).
   - the chunk coefficient kernel loads every value head's decays and gates up front, and FP8 token quantization moves 16-byte vectors held in registers (weekend log, "Coefficient prefetch and vector FP8 quantization"): per call on the 27B at c = 8, coefficients 6.42 → 5.41 µs and FP8 quantization 3.17 → 2.06 µs; 27B decode 458 → 461 at c = 8.
-- Output tok/s at c = 1 / 8 / 32 / 64 (`mist_bench`, the table's workload; `logs/bench-rotary-table.log`, `logs/bench-residual-f32.log`), against vLLM in the table below:
+- Same-day comparison, 2026-12-01 (`tools/bench_table.sh`, `logs/table-2026-12-01/`; `mist_bench` closed loop, 128 input and 128 output token ids per request, 8 measured requests per unit of concurrency). Output tok/s at c = 1 / 8 / 32 / 64:
 
-  | Model | mist `206ce23` | mist / vLLM |
-  |---|---|---|
-  | Qwen3.5-0.8B | 620 / 4,353 / 11,260 / 15,119 | 1.02 / 1.15 / 0.98 / 0.95 |
-  | Qwen3.6-35B-A3B | 227 / 1,104 / 2,488 / 3,451 | 1.14 / 1.07 / 0.95 / 1.06 |
-  | Qwen3.8-27B | 62 / 428 / 1,012 / 918 | 0.98 / 0.90 / 1.36 / 1.20 |
+  | Model | mist `d75986a` | vLLM (pinned image) | mist / vLLM | llama.cpp `b1b770d` |
+  |---|---|---|---|---|
+  | Qwen3.5-0.8B | 624 / 4,393 / 11,767 / 16,539 | 600 / 3,764 / 11,338 / 15,890 | 1.04 / 1.17 / 1.04 / 1.04 | 485 / 1,097 / 1,274 / 1,739 |
+  | Qwen3.6-35B-A3B | 235 / 1,189 / 2,836 / 3,992 | 202 / 1,032 / 2,667 / 3,244 | 1.16 / 1.15 / 1.06 / 1.23 | 215 / 479 / 516 / 729 |
+  | Qwen3.8-27B | 67 / 461 / 1,105 / 981 | 62 / 457 / 747 / 765 | 1.08 / 1.01 / 1.48 / 1.28 | 73 / 60 / 36 / 220 |
 
-  vLLM itself varies by up to about 4% between runs (its 27B at c = 8 measured 474 and 456.5 on two days). Goal 1 is still open at five cells.
-- Where the remaining gaps are (profiles `logs/prof-c8-current-27b.txt`, `logs/prof-c32-current-35b.txt`, `logs/prof-c32-decode-loads-08b.txt`):
-  - 27B at c = 8, measured per round with a kernel timeline (weekend log, "Prefill tiles"): a round of 128 output tokens takes 2,423 ms against vLLM's 2,160: 126.5 decode steps of 17.48 ms (vLLM about 16.2–16.7) and about 190 ms of prefill for 1,024 prompt tokens (vLLM about 110). Against vLLM's kernel trace, a decode step loses about 0.83 ms: separate FP8 projections sharing one input (qkv and z, attention q, gate, k and v; vLLM fuses them: about 0.34 ms), the norm and quantization kernels (about 0.26 ms; vLLM's `fused_add_rmsnorm` takes 2.4 µs for 8 rows of 5,120 with 128-thread blocks, mist's 1,024-thread fused norm and FP8 quantization 5.9 µs), the delta-rule head normalization, convolution and gated norm (about 0.26 ms), and the BF16 beta/decay projection (9.1 µs per call against vLLM's split-K 5.7 µs: about 0.17 ms). Earlier notes: the FP8 and NVFP4 short tiles carry about 5 µs of fixed cost per call. The FP8 fusion has since landed (weekend log, "FP8 split-output projections"). The 5,120- and 6,144-column FP8 calls reach 70–74% of bandwidth, the 10,240- and 17,408-column ones 84–87%, the NVFP4 MLP 79–80%, the BF16 LM head 94%. Fewer, larger calls would help: an FP8 split-output projection would join `in_proj_qkv` and `in_proj_z` (and attention q, k and v), which share their quantized input. Smaller short-tile chunks (more blocks per SM) and deeper staging both measured worse (section 10).
-  - 35B at c = 32 (12.9 ms against 12.2): the experts (about 92% of bandwidth), the input projection (82%) and the delta rule are efficient. About 0.8 ms per step goes to the MoE chain's small dependent launches: router projection, `route_tokens` (8 sequential warp argmaxes), `group_expert_assignments` (one block), grouped quantization, `combine_expert_outputs`. Fusing them is the lever.
-  - 0.8B at c = 32 / 64: the tall tiles remain the largest share; section 10 lists the forms that did not help (clusters among them).
-  - The convolution kernel's gate derivation still uses double-precision `exp`/`log1p`; an F32 stand-in measured 0.4–0.7% faster but is not exact. An exact form would be per-input tables computed at load.
+  mist and vLLM run the same checkpoints (0.8B BF16; 35B `RedHatAI/Qwen3.6-35B-A3B-NVFP4`; 27B `RedHatAI/Qwen3.8-27B-NVFP4`, NVFP4 and FP8). vLLM uses defaults, except `--max-model-len 32768` for the 35B and 27B, and `--max-num-seqs 135` for the 27B, which it requires. llama.cpp runs GGUFs (0.8B BF16, 35B and 27B UD-Q4_K_M, so 4-bit everywhere) with `-ngl 99 -np 64 -c 32768`.
+  - Every cell of the throughput clause is at or above vLLM. The smallest margin is the 27B at c = 8 (461 against 457), inside vLLM's own run-to-run spread (its 27B c = 8 measured 456.5 and 474 on two other days).
+  - The concurrency clause: the slowest 1% of requests stay above half their single-request speed up to c = 32 / 8 / 32 for mist and 32 / 8 / 8 for vLLM (0.8B / 35B / 27B; per-request P1 decode tok/s in the same JSON files). That is at least vLLM's at every measured concurrency.
+- Where the margins can grow (kernel timelines of 2026-12-01; the weekend-log entries give the per-kernel numbers):
+  - 27B decode at c = 8, per step against vLLM's trace:
+    - NVFP4 gate/up short tiles: 71.4 against 65.8 µs per call. 2,176 blocks at two per SM make 6.4 waves, and the partial last wave runs below DRAM bandwidth.
+    - The delta-rule chain: coefficients 5.4, convolution 3.9, delta rule 19 and gated norm 2.0 µs, against vLLM's 22 + 2.1 + 1.2.
+    - Its down, out and q|k|v|z projections are already faster than vLLM's.
+  - Prefill per token on the 27B is still behind vLLM's (NVFP4 and FP8 GEMMs at about 1.3× and 1.25×, the delta rule at 2.8×, the convolution at 4×). The throughput table is decode-dominated, so this costs about 1–2% per round.
+  - 0.8B at c = 1 / 32 / 64 leads by 4%: the tall tiles and the short-tile chains (section 10 lists what did not help).
+  - The convolution kernel's gate derivation still uses double-precision `exp`/`log1p`. An F32 stand-in measured 0.4–0.7% faster but is not exact; an exact form would use per-input tables computed at load.
 
 ## Handoff 2026-11-30: start here
 
@@ -1448,6 +1453,7 @@ If the user approves CUDA graphs first, measure again: graphs remove most of the
 |---|---|
 | BF16 row-grid tiles of 128 × 128 (the FP8/NVFP4 shape) instead of 64 × 64, after the ldmatrix change, 2026-12-01 (`logs/bf16-large-row-grid.diff`) | Lost: 0.8B c = 64 decode 15,358 → 13,361, prefill slower; the 0.8B's 1,024-wide projections get too few blocks. Kept 64 × 64 |
 | BF16 linear and split-output row grids on 128 × 128 tiles again, now with the staging warp, 2026-12-01 (`logs/bf16-large-row-grid-specialized.diff`) | Still lost: 0.8B c = 8 prefill run 1.002 → 1.050 s and c = 64 decode 16,510 → 14,725; 35B c = 8 prefill run 3.69 → 3.64 s (−1.4%) but c = 64 3,605 → 3,496. Rows arriving in 64-row steps are what the 64 × 64 tile fits |
+| Convolution kernel loading its chunk entry, sequence metadata and state address before the dependency sync (2026-12-01, `logs/convolution-prefetch-before-sync.diff`) | 27B c = 8: 4.05 → 4.09 µs per call. The SASS issues the loads before the wait, but the kernel starts only once its predecessor finishes, so nothing leaves the critical path. Folding the state address and token range into the step's chunk list (one load instead of four dependent ones) is the remaining form |
 | Deeper attention unroll | Slower |
 | SwiGLU with one block per row | −1.5% |
 | Early PDL release | −3.7% at 32 requests |
