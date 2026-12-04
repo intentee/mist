@@ -86,14 +86,14 @@ impl DecisionCodec for KevDecisionCodec {
         request: &DecisionRequest,
     ) -> Result<RenderedRound<Self::PendingRound>, KevError> {
         self.render_decision_rows_with_memoized_tokenization(
-            &mut self.memoizing_tokenizer(),
+            &mut self.new_memoizing_tokenizer(),
             request,
         )
     }
 }
 
 impl DecisionRenderingWithMemoizedTokenization for KevDecisionCodec {
-    fn memoizing_tokenizer(&self) -> MemoizingTokenizer<'_> {
+    fn new_memoizing_tokenizer(&self) -> MemoizingTokenizer<'_> {
         MemoizingTokenizer::new(&self.tokenizer)
     }
 

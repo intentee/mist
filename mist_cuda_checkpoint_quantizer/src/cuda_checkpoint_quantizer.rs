@@ -60,12 +60,12 @@ struct QuantizationRecords {
     evaluation: Vec<LabelledDecisionRequest>,
 }
 
-struct QuantizationInputs<'variant, TDecisionCodec: DecisionRenderingWithMemoizedTokenization> {
-    variant: &'variant dyn ModelVariant,
-    quantized_checkpoint: &'variant QuantizedModelCheckpoint<'variant>,
+struct QuantizationInputs<'inputs, TDecisionCodec: DecisionRenderingWithMemoizedTokenization> {
+    variant: &'inputs dyn ModelVariant,
+    quantized_checkpoint: &'inputs QuantizedModelCheckpoint<'inputs>,
     source_checkpoint: ValidatedSafetensorsCheckpoint,
     plan: QuantizationPlan,
-    decision_codec: DecisionCodecAndQuantizerErrorVariants<TDecisionCodec>,
+    decision_codec_and_error_variants: DecisionCodecAndQuantizerErrorVariants<TDecisionCodec>,
     records: QuantizationRecords,
 }
 
@@ -134,30 +134,6 @@ impl CudaCheckpointQuantizer<'_> {
                 |source_paths, tokenizer| Self::kev_codec(*variant, source_paths, tokenizer),
             ),
         }
-    }
-
-    fn calibration_requests<TDecisionCodec: DecisionRenderingWithMemoizedTokenization>(
-        memoizing_tokenizer: &mut MemoizingTokenizer<'_>,
-        QuantizationInputs {
-            records: QuantizationRecords { calibration, .. },
-            decision_codec:
-                DecisionCodecAndQuantizerErrorVariants {
-                    codec,
-                    record_not_rendered,
-                    ..
-                },
-            ..
-        }: &QuantizationInputs<'_, TDecisionCodec>,
-    ) -> Result<Vec<DecisionRowsRequest>, CudaCheckpointQuantizerError> {
-        calibration
-            .iter()
-            .map(|LabelledDecisionRequest { request, .. }| {
-                codec
-                    .render_decision_rows_with_memoized_tokenization(memoizing_tokenizer, request)
-                    .map(|RenderedRound { rows_request, .. }| rows_request)
-                    .map_err(*record_not_rendered)
-            })
-            .collect()
     }
 
     fn compared_record<TDecisionCodec: DecisionRenderingWithMemoizedTokenization>(
@@ -301,6 +277,23 @@ impl CudaCheckpointQuantizer<'_> {
         )
     }
 
+    fn fidelity_written_to_standard_output(
+        variant: &dyn ModelVariant,
+        QuantizationFidelity {
+            quantized_minus_reference_accuracy: AccuracyDifferenceInterval { lower, upper },
+            question_count,
+            changed_answer_count,
+            largest_probability_difference,
+        }: QuantizationFidelity,
+    ) -> Result<(), CudaCheckpointQuantizerError> {
+        writeln!(
+            io::stdout(),
+            "mist quantized {}: the accuracy difference to the published weights lies in [{lower:.4}, {upper:.4}] at 95 %, {changed_answer_count} of {question_count} answers changed, and the largest probability difference is {largest_probability_difference:.4}",
+            variant.served_model_id()
+        )
+        .map_err(CudaCheckpointQuantizerError::FidelityNotReported)
+    }
+
     fn kev_codec(
         variant: &dyn KevModelVariant,
         source_paths: &CheckpointFilePaths,
@@ -337,7 +330,7 @@ impl CudaCheckpointQuantizer<'_> {
     }
 
     fn measured_fidelity<TDecisionCodec: DecisionRenderingWithMemoizedTokenization>(
-        decision_codec: &DecisionCodecAndQuantizerErrorVariants<TDecisionCodec>,
+        decision_codec_and_error_variants: &DecisionCodecAndQuantizerErrorVariants<TDecisionCodec>,
         evaluation_records: &[LabelledDecisionRequest],
         pending_rounds: &[TDecisionCodec::PendingRound],
         CudaEvaluationReadouts {
@@ -353,7 +346,7 @@ impl CudaCheckpointQuantizer<'_> {
             .map(
                 |(record_index, ((record, pending_round), (reference, quantized)))| {
                     Self::compared_record(
-                        decision_codec,
+                        decision_codec_and_error_variants,
                         record_index,
                         record,
                         pending_round,
@@ -447,36 +440,43 @@ impl CudaCheckpointQuantizer<'_> {
                     )
                     .map_err(CudaCheckpointQuantizerError::SourceCheckpointNotValidated)
                     .and_then(|source_checkpoint| {
-                        codec_of(self.source_files, self.tokenizer.clone()).map(|decision_codec| {
-                            QuantizationInputs {
+                        codec_of(self.source_files, self.tokenizer.clone()).map(
+                            |decision_codec_and_error_variants| QuantizationInputs {
                                 variant,
                                 quantized_checkpoint,
                                 source_checkpoint,
                                 plan,
-                                decision_codec,
+                                decision_codec_and_error_variants,
                                 records,
-                            }
-                        })
+                            },
+                        )
                     })
                 })
             })
     }
 
-    fn reported(
-        variant: &dyn ModelVariant,
-        QuantizationFidelity {
-            quantized_minus_reference_accuracy: AccuracyDifferenceInterval { lower, upper },
-            question_count,
-            changed_answer_count,
-            largest_probability_difference,
-        }: QuantizationFidelity,
-    ) -> Result<(), CudaCheckpointQuantizerError> {
-        writeln!(
-            io::stdout(),
-            "mist quantized {}: the accuracy difference to the published weights lies in [{lower:.4}, {upper:.4}] at 95 %, {changed_answer_count} of {question_count} answers changed, and the largest probability difference is {largest_probability_difference:.4}",
-            variant.served_model_id()
-        )
-        .map_err(CudaCheckpointQuantizerError::FidelityNotReported)
+    fn rendered_calibration_requests<TDecisionCodec: DecisionRenderingWithMemoizedTokenization>(
+        memoizing_tokenizer: &mut MemoizingTokenizer<'_>,
+        QuantizationInputs {
+            records: QuantizationRecords { calibration, .. },
+            decision_codec_and_error_variants:
+                DecisionCodecAndQuantizerErrorVariants {
+                    codec,
+                    record_not_rendered,
+                    ..
+                },
+            ..
+        }: &QuantizationInputs<'_, TDecisionCodec>,
+    ) -> Result<Vec<DecisionRowsRequest>, CudaCheckpointQuantizerError> {
+        calibration
+            .iter()
+            .map(|LabelledDecisionRequest { request, .. }| {
+                codec
+                    .render_decision_rows_with_memoized_tokenization(memoizing_tokenizer, request)
+                    .map(|RenderedRound { rows_request, .. }| rows_request)
+                    .map_err(*record_not_rendered)
+            })
+            .collect()
     }
 
     fn temporary_directory_beside(
@@ -605,11 +605,14 @@ impl CudaCheckpointQuantizer<'_> {
         inputs: &QuantizationInputs<'_, TDecisionCodec>,
         staging_directory: &TempDir,
     ) -> Result<QuantizationFidelity, CudaCheckpointQuantizerError> {
-        let mut memoizing_tokenizer = inputs.decision_codec.codec.memoizing_tokenizer();
+        let mut memoizing_tokenizer = inputs
+            .decision_codec_and_error_variants
+            .codec
+            .new_memoizing_tokenizer();
 
-        Self::calibration_requests(&mut memoizing_tokenizer, inputs).and_then(|calibration_requests| {
+        Self::rendered_calibration_requests(&mut memoizing_tokenizer, inputs).and_then(|calibration_requests| {
             Self::evaluation_requests_with_pending_rounds(
-                &inputs.decision_codec,
+                &inputs.decision_codec_and_error_variants,
                 &mut memoizing_tokenizer,
                 &inputs.records.evaluation,
             )
@@ -677,13 +680,13 @@ impl CudaCheckpointQuantizer<'_> {
                         })
                         .and_then(|readouts| {
                             Self::measured_fidelity(
-                                &inputs.decision_codec,
+                                &inputs.decision_codec_and_error_variants,
                                 &inputs.records.evaluation,
                                 &pending_rounds,
                                 &readouts,
                             )
                         })
-                        .and_then(|fidelity| Self::reported(variant, fidelity).map(|()| fidelity))
+                        .and_then(|fidelity| Self::fidelity_written_to_standard_output(variant, fidelity).map(|()| fidelity))
                 },
             )
         })

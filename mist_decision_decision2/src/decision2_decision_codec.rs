@@ -102,14 +102,14 @@ impl DecisionCodec for Decision2DecisionCodec {
         request: &DecisionRequest,
     ) -> Result<RenderedRound<Self::PendingRound>, Self::Error> {
         self.render_decision_rows_with_memoized_tokenization(
-            &mut self.memoizing_tokenizer(),
+            &mut self.new_memoizing_tokenizer(),
             request,
         )
     }
 }
 
 impl DecisionRenderingWithMemoizedTokenization for Decision2DecisionCodec {
-    fn memoizing_tokenizer(&self) -> MemoizingTokenizer<'_> {
+    fn new_memoizing_tokenizer(&self) -> MemoizingTokenizer<'_> {
         MemoizingTokenizer::new(&self.prompt_encoder.tokenizer)
     }
 
