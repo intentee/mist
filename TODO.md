@@ -62,7 +62,33 @@ Done in the working tree (uncommitted; the user commits):
   - Blind naming rounds 137–139: round 137 flagged 8 names (renamed), round 138 flagged 2 and 4 borderline (renamed), round 139 flagged the announcement-parse error and a test name (renamed); its flags on `served_model_id` in `Quantizes` (the catalogue id every subcommand takes) and on `CudaFactoredHessian` (the factor of H, not of its inverse) were checked and kept.
   - Recomputation audit of the quantization path (an independent read of every crate it uses, each finding checked against the code):
     - Fixed: each quantized layer was uploaded twice (the advance pass and a separate stream of the written checkpoint); the evaluation rows now advance beside the calibration rows, and the last layer's readouts of the evaluation requests are the quantized readouts (a tiny test shows they equal streaming the written checkpoint). The embedding was uploaded three times; one store now holds the calibration, quantized-evaluation and reference-evaluation rows. Whole-model KV page sizes are computed once per run; the single-layer runner builds its token set once; NVFP4 scales take the global maximum from the block maxima. Eos-0.8B quantizes to the same bytes and fidelity report after each change.
-    - Kept, with the reason: each source layer is still uploaded twice, for the statistics pass and the reference stream, because the statistics purpose neither advances rows nor can exclude rows from its statistics, so serving both from one backend needs per-row purposes in the forward pass. Renders tokenize each record's instructions anew (as serving does per request), schemas are derived once for the plan and once for validation, and `ValidatedSafetensorsCheckpoint::tensor` and the backend's weight upload build their name lookups per call; each costs milliseconds per run.
+    - Then fixed, the items first kept:
+      - **Each source layer is uploaded once.**
+        - `CudaBackend::repurposed` rebuilds only the launches of a loaded backend, for a purpose with the same memory layout (`ForwardPassPurposeNeedsOtherLayoutScope` otherwise).
+        - The runner runs a first pass and later passes over one upload (`CudaSingleLayerRunner::run`, `CudaSingleLayerPass`). Shard quantization runs the calibration statistics pass and the reference rows' advancing pass on each source layer's single upload, and returns both readouts (`CudaEvaluationReadouts`).
+        - The whole-checkpoint stream (`CudaStreamedDecisionRows`) had no production user left and became the streaming test crate's oracle. Tiny tests show both readouts equal streaming the source and the written checkpoint.
+      - **The validated checkpoint keeps the name index validation builds** (`tensors: BTreeMap`).
+        - The backend borrows it at load, instead of a per-layer clone of the checkpoint and a per-load index.
+        - LoRA adapters, decision heads and the reference model's adapter are joined to their backbone once (`ValidatedSafetensorsCheckpoint::joined`), rejecting a tensor both declare (`TensorInBothCheckpoints`). The reference model's `extend` had overwritten such a tensor silently.
+        - Decision-2.0's head reads its tensors by declared name (`Decision2HeadTensor`), not by checkpoint order.
+      - **Tensor schemas are derived once per quantization.** The plan keeps the consumed and ignored schemas of source and target (`ConsumedAndIgnoredTensorSchemas::derived_from`), and both validations take them.
+        - Validation itself still derives lazily in its declared order, so a checkpoint's own errors keep their precedence (`tensor_whose_byte_length_exceeds_u64_is_rejected`).
+      - **Each distinct text is tokenized once per quantization.** Kev and Decision-2.0 render through `DecisionRenderingWithMemoizedTokenization`, and the quantizer renders every calibration and evaluation record with one memoizing tokenizer.
+        - The 3,432 training records repeat their instructions and options; Banking77's choice alone has 77 options.
+        - Serving keeps one memo per request, because a memo across requests would grow without bound.
+      - `ModelMemoryFootprint`, a production crate read only by the capacity-plan test fixtures, moved into that test crate.
+  - Blind naming rounds 140–143:
+    - Round 141 found nothing misleading; its one ambiguity led to `quantize_and_read_out_evaluation_requests`.
+    - Round 142 led to `quantized` readouts and scores (in a decision engine "candidate" names options), `FactoredHessianOfProblem`, `BLOCK_SCALE_REPLACING_ZERO`, `DeltaRuleChunking::NoDeltaRuleLayers` and `Source/TargetWholeModelKvPageNotSized`.
+    - Round 143, on this batch's names, led to:
+      - `derived_from`;
+      - `ForwardPassPurposeNeedsOtherLayoutScope`;
+      - the source-layer and quantized-layer advancing passes;
+      - `DecisionRenderingWithMemoizedTokenization`;
+      - `HeadTensorCountMismatch { declared_tensor_count }`;
+      - `shard_path_in_first/second_checkpoint`;
+      - four test names.
+    - Kept after checking: `CudaEvaluationReadouts` returns the kernels beside the readouts, as `CudaDecisionRowReadouts` does. `ScalarWeight` names the checkpoint's `scalar.weight`.
 
 Findings that bind the remaining work:
 - Grid semantics verified bit for bit against `openjev/OpenJev-1.1-FP4@ad43ef8` (a compressed-tensors round-to-nearest build) and its BF16 source `openjev/OpenJev-1.1@1fd2467` on `layers.0.linear_attn.in_proj_qkv` (FP8: scale = bf16(row amax / 448), code = e4m3_satfinite(w / scale): 0 of 10,240 codes differ) and `layers.0.mlp.gate_proj` (NVFP4 with the stored global scale: block scale = e4m3(bf16(block amax / 6) x global), code = e2m1(w / (block scale / global)): 0 of 640 block scales and 0 of 10,240 codes differ). The stored global scale (6,400 for gate and up) is not 448 x 6 / amax of either tensor; ours follows NVIDIA's definition. OpenJev weights are CC-BY-NC, so no excerpt is committed; tests use synthetic values.
