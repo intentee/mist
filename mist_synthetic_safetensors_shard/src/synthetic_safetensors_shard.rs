@@ -7,6 +7,7 @@ use mist_dtype::safetensors_dtype::SafetensorsDtype;
 use mist_safetensors_checkpoint::safetensors_tensor_entry::SafetensorsTensorEntry;
 use mist_split_mix64::split_mix64::SplitMix64;
 use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
+use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
 use crate::safetensors_shard_contents::SafetensorsShardContents;
@@ -30,17 +31,14 @@ impl SyntheticSafetensorsShard {
         let mut header = Map::new();
         let mut data = Vec::new();
 
-        let consumed_schema = checkpoint_tensor_schemas
-            .checked_consumed_tensor_schema()
-            .ok_or(SyntheticSafetensorsShardError::ConsumedTensorSchemaArithmeticOverflow)?;
-        let ignored_schema = checkpoint_tensor_schemas
-            .checked_ignored_tensor_schema()
-            .ok_or(SyntheticSafetensorsShardError::IgnoredTensorSchemaArithmeticOverflow)?;
+        let ConsumedAndIgnoredTensorSchemas { consumed, ignored } =
+            ConsumedAndIgnoredTensorSchemas::of_checkpoint(checkpoint_tensor_schemas)
+                .map_err(SyntheticSafetensorsShardError::TensorSchemasNotDerived)?;
 
-        ignored_schema
+        ignored
             .entries
             .into_iter()
-            .chain(consumed_schema.entries)
+            .chain(consumed.entries)
             .try_for_each(|schema_entry| {
                 Self::append_tensor(&mut generator, &mut header, &mut data, schema_entry)
             })?;

@@ -77,7 +77,7 @@ impl CudaShardQuantization<'_> {
         self.output_shard_with_copied_tensors()
             .and_then(|mut writer| {
                 ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-                    self.target_variant.architecture(),
+                    &self.plan.target_schemas,
                     &[PathBuf::from(self.output_shard_path)],
                 )
                 .map_err(CudaShardQuantizationError::OutputCheckpointNotValidated)
@@ -195,29 +195,32 @@ impl CudaShardQuantization<'_> {
     fn output_shard_with_copied_tensors(
         &self,
     ) -> Result<SafetensorsShardWriter, CudaShardQuantizationError> {
-        SafetensorsShardWriter::create(self.output_shard_path, &self.plan.target_schema.entries)
-            .map_err(CudaShardQuantizationError::OutputShardNotCreated)
-            .and_then(|mut writer| {
-                self.plan
-                    .copied_tensors
-                    .iter()
-                    .try_for_each(|TensorSchemaEntry { name, .. }| {
-                        self.source_checkpoint
-                            .tensor(name)
-                            .map_err(CudaShardQuantizationError::SourceTensorNotLocated)
-                            .and_then(|tensor| {
-                                tensor
-                                    .read_bytes()
-                                    .map_err(CudaShardQuantizationError::SourceTensorNotRead)
-                            })
-                            .and_then(|bytes| {
-                                writer
-                                    .write_tensor(name, &bytes)
-                                    .map_err(CudaShardQuantizationError::TensorNotWritten)
-                            })
-                    })
-                    .map(|()| writer)
-            })
+        SafetensorsShardWriter::create(
+            self.output_shard_path,
+            &self.plan.target_schemas.consumed.entries,
+        )
+        .map_err(CudaShardQuantizationError::OutputShardNotCreated)
+        .and_then(|mut writer| {
+            self.plan
+                .copied_tensors
+                .iter()
+                .try_for_each(|TensorSchemaEntry { name, .. }| {
+                    self.source_checkpoint
+                        .tensor(name)
+                        .map_err(CudaShardQuantizationError::SourceTensorNotLocated)
+                        .and_then(|tensor| {
+                            tensor
+                                .read_bytes()
+                                .map_err(CudaShardQuantizationError::SourceTensorNotRead)
+                        })
+                        .and_then(|bytes| {
+                            writer
+                                .write_tensor(name, &bytes)
+                                .map_err(CudaShardQuantizationError::TensorNotWritten)
+                        })
+                })
+                .map(|()| writer)
+        })
     }
 
     fn projection_workspace_size(

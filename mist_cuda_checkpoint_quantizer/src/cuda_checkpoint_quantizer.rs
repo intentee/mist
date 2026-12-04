@@ -564,7 +564,7 @@ impl CudaCheckpointQuantizer<'_> {
                 .map_err(CudaCheckpointQuantizerError::PlanNotDerived)
                 .and_then(|plan| {
                     ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-                        checkpoint.source_architecture,
+                        &plan.source_schemas,
                         &self
                             .source_files
                             .paths_for_role(CheckpointFileRole::WeightsShard),

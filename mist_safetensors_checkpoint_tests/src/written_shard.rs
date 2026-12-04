@@ -9,6 +9,7 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use mist_synthetic_safetensors_shard::safetensors_shard_contents::SafetensorsShardContents;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
 use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
+use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 use mist_written_temporary_file::written_temporary_file::WrittenTemporaryFile;
 
@@ -53,25 +54,18 @@ impl WrittenShard {
         checkpoint_tensor_schemas: &dyn CheckpointTensorSchemas,
         tensors: &[ExplicitTensor],
     ) -> Result<Self, WrittenShardError> {
+        let schemas = ConsumedAndIgnoredTensorSchemas::of_checkpoint(checkpoint_tensor_schemas)
+            .map_err(WrittenShardError::TensorSchemasNotDerived)?;
         let mut contents = SyntheticSafetensorsShard { seed: 1 }
-            .generate_contents(checkpoint_tensor_schemas)
+            .generate_contents(&schemas)
             .map_err(WrittenShardError::ContentsNotGenerated)?;
 
-        let schema_entries: Vec<TensorSchemaEntry> = checkpoint_tensor_schemas
-            .checked_consumed_tensor_schema()
-            .zip(checkpoint_tensor_schemas.checked_ignored_tensor_schema())
-            .map(|(consumed, ignored)| {
-                consumed
-                    .entries
-                    .into_iter()
-                    .chain(ignored.entries)
-                    .collect()
-            })
-            .ok_or(WrittenShardError::ExplicitSchemaArithmeticOverflow)?;
-
         for ExplicitTensor { name, values } in tensors {
-            let encoded_values = schema_entries
+            let encoded_values = schemas
+                .consumed
+                .entries
                 .iter()
+                .chain(&schemas.ignored.entries)
                 .find(
                     |TensorSchemaEntry {
                          name: entry_name, ..

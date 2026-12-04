@@ -1,5 +1,7 @@
 use thiserror::Error;
 
+use mist_tensor_schema::tensor_schema_error::TensorSchemaError;
+
 #[derive(Debug, Error)]
 pub enum QuantizationPlanError {
     #[error("layer {layer_index} of the source is a mixture of experts, which is not quantized")]
@@ -24,16 +26,16 @@ pub enum QuantizationPlanError {
         "projection {source_name} of the source is already quantized or carries a low-rank adapter"
     )]
     SourceProjectionQuantizedOrLowRankAdapted { source_name: String },
-    #[error("the source architecture has no tensor schema")]
-    SourceSchemaNotDerivable,
+    #[error("the tensor schemas of the source architecture cannot be derived")]
+    SourceSchemasNotDerived(#[source] TensorSchemaError),
     #[error("source tensor {name} is neither quantized nor copied into the target")]
     SourceTensorUnused { name: String },
     #[error("the source and the target decoder stacks are of different kinds")]
     DecoderStackKindsDiffer,
     #[error("the target architecture has no decoder layout")]
     TargetDecoderLayoutNotDerivable,
-    #[error("the target architecture has no tensor schema")]
-    TargetSchemaNotDerivable,
+    #[error("the tensor schemas of the target architecture cannot be derived")]
+    TargetSchemasNotDerived(#[source] TensorSchemaError),
     #[error(
         "target tensor {name} is copied but differs in shape or dtype from the source tensor of that name"
     )]

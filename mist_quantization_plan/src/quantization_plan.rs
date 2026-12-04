@@ -13,6 +13,7 @@ use mist_decoder_layout::mlp_layout::MlpLayout;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
 use mist_model_architecture::model_architecture::ModelArchitecture;
+use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 use mist_tensor_schema::tensor_schema::TensorSchema;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
@@ -36,7 +37,8 @@ pub struct QuantizationPlan {
     pub target_layout: DecoderLayout,
     pub layers: Vec<LayerQuantizationPlan>,
     pub copied_tensors: Vec<TensorSchemaEntry>,
-    pub target_schema: TensorSchema,
+    pub source_schemas: ConsumedAndIgnoredTensorSchemas,
+    pub target_schemas: ConsumedAndIgnoredTensorSchemas,
 }
 
 impl QuantizationPlan {
@@ -55,14 +57,12 @@ impl QuantizationPlan {
                     .checked_decoder_layout()
                     .ok_or(QuantizationPlanError::TargetDecoderLayoutNotDerivable)
                     .and_then(|target_layout| {
-                        source
-                            .checked_consumed_tensor_schema()
-                            .ok_or(QuantizationPlanError::SourceSchemaNotDerivable)
-                            .and_then(|source_schema| {
-                                target
-                                    .checked_consumed_tensor_schema()
-                                    .ok_or(QuantizationPlanError::TargetSchemaNotDerivable)
-                                    .and_then(|target_schema| {
+                        ConsumedAndIgnoredTensorSchemas::of_checkpoint(source)
+                            .map_err(QuantizationPlanError::SourceSchemasNotDerived)
+                            .and_then(|source_schemas| {
+                                ConsumedAndIgnoredTensorSchemas::of_checkpoint(target)
+                                    .map_err(QuantizationPlanError::TargetSchemasNotDerived)
+                                    .and_then(|target_schemas| {
                                         Self::layer_plans(
                                             &source_layout.layers,
                                             &target_layout.layers,
@@ -71,15 +71,16 @@ impl QuantizationPlan {
                                             |layers| {
                                                 Self::copied_tensors(
                                                     &layers,
-                                                    &source_schema,
-                                                    &target_schema,
+                                                    &source_schemas.consumed,
+                                                    &target_schemas.consumed,
                                                 )
                                                 .map(|copied_tensors| Self {
                                                     source_layout,
                                                     target_layout,
                                                     layers,
                                                     copied_tensors,
-                                                    target_schema,
+                                                    source_schemas,
+                                                    target_schemas,
                                                 })
                                             },
                                         )

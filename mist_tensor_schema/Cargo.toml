@@ -10,6 +10,7 @@ doctest = false
 
 [dependencies]
 mist_dtype = { workspace = true }
+thiserror = { workspace = true }
 
 [lints]
 workspace = true
