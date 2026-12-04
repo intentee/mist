@@ -1,7 +1,6 @@
 use mist_dtype::dtype::Dtype;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_tensor_name::Qwen3_5TensorName;
-use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 
 use crate::clef_error::ClefError;
@@ -22,15 +21,11 @@ impl ClefOutputEmbeddings {
             checkpoint_layout,
             ..
         }: &Qwen3_5Architecture,
-        ValidatedSafetensorsCheckpoint { tensors }: &ValidatedSafetensorsCheckpoint,
+        checkpoint: &ValidatedSafetensorsCheckpoint,
     ) -> Result<Self, ClefError> {
-        let name = Qwen3_5TensorName::LmHead.checkpoint_name(checkpoint_layout);
-        let tensor_missing = ClefError::OutputEmbeddingTensorMissing { name: name.clone() };
-
-        tensors
-            .iter()
-            .find(|LocatedTensor { schema_entry, .. }| schema_entry.name == name)
-            .ok_or(tensor_missing)
+        checkpoint
+            .tensor(&Qwen3_5TensorName::LmHead.checkpoint_name(checkpoint_layout))
+            .map_err(ClefError::OutputEmbeddingTensorNotLocated)
             .and_then(|located_tensor| {
                 let dtype = located_tensor.schema_entry.dtype;
 

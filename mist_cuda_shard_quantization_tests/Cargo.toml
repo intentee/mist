@@ -18,6 +18,7 @@ cuda = [
   "dep:mist_cuda_shard_quantization",
   "dep:mist_decision_rows",
   "dep:mist_decoder_layout",
+  "dep:mist_dtype",
   "dep:mist_dtype_bf16",
   "dep:mist_model_architecture",
   "dep:mist_model_architecture_qwen3_5",
@@ -26,6 +27,7 @@ cuda = [
   "dep:mist_quantization_plan",
   "dep:mist_safetensors_checkpoint",
   "dep:mist_safetensors_checkpoint_tests",
+  "dep:mist_synthetic_safetensors_shard",
   "dep:tempfile",
   "dep:thiserror",
   "mist_backend_cuda_tests/cuda",
@@ -41,6 +43,7 @@ mist_cuda_kernels = { workspace = true, optional = true }
 mist_cuda_shard_quantization = { workspace = true, optional = true }
 mist_decision_rows = { workspace = true, optional = true }
 mist_decoder_layout = { workspace = true, optional = true }
+mist_dtype = { workspace = true, optional = true }
 mist_dtype_bf16 = { workspace = true, optional = true }
 mist_model_architecture = { workspace = true, optional = true }
 mist_model_checkpoint = { workspace = true, optional = true }
@@ -49,11 +52,13 @@ mist_model_variant = { workspace = true, optional = true }
 mist_quantization_plan = { workspace = true, optional = true }
 mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_safetensors_checkpoint_tests = { workspace = true, optional = true }
+mist_synthetic_safetensors_shard = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [dev-dependencies]
 mist_backend = { workspace = true }
+mist_gptq = { workspace = true }
 
 [[test]]
 name = "mist_cuda_shard_quantization_tests"

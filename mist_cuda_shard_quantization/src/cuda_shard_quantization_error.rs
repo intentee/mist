@@ -1,3 +1,4 @@
+use std::num::NonZeroU32;
 use std::num::TryFromIntError;
 
 use thiserror::Error;
@@ -15,14 +16,10 @@ use crate::calibration_statistic_widths::CalibrationStatisticWidths;
 
 #[derive(Debug, Error)]
 pub enum CudaShardQuantizationError {
-    #[error("a calibration activation peaks at {maximum}, which is not a positive finite maximum")]
-    ActivationMaximumNotPositiveFinite { maximum: f32 },
-    #[error("the activation store cannot be advanced through a quantized layer")]
+    #[error("the activation store cannot be advanced through the quantized layer")]
     ActivationStoreNotAdvanced(#[source] CudaSingleLayerStreamingError),
     #[error("the activation store cannot be gathered from the source embedding")]
     ActivationStoreNotGathered(#[source] CudaSingleLayerStreamingError),
-    #[error("the KV page of the whole model cannot be sized for the activation store")]
-    WholeModelKvPageNotSized(#[source] CudaSingleLayerStreamingError),
     #[error("the activation store cannot be released")]
     ActivationStoreNotReleased(#[source] CudaSingleLayerStreamingError),
     #[error(
@@ -31,46 +28,75 @@ pub enum CudaShardQuantizationError {
     BudgetCannotHoldCalibration { memory_budget_bytes: u64 },
     #[error("the calibration requests cannot be laid out as activation store rows")]
     CalibrationRequestsNotStored(#[source] CudaSingleLayerStreamingError),
-    #[error("the FP8 E4M3 scales of a projection cannot be computed")]
+    #[error("the GPTQ codes of the projection cannot be computed on the device")]
+    CodesNotComputed(#[source] CudaGptqError),
+    #[error("the embedding of the source checkpoint cannot be located")]
+    EmbeddingNotLocated(#[source] SafetensorsCheckpointError),
+    #[error("the FP8 E4M3 scales of the projection cannot be computed")]
     Fp8E4m3WeightScalesNotComputed(#[source] Fp8E4m3ChannelScalesError),
-    #[error("the GPTQ problem of a projection input cannot be posed")]
+    #[error("the GPTQ problem of the input cannot be posed")]
     GptqProblemNotPosed(#[source] GptqError),
     #[error("the GPTQ workspace cannot be reserved")]
     GptqWorkspaceNotReserved(#[source] CudaGptqError),
     #[error("the GPTQ workspace cannot be released")]
     GptqWorkspaceNotReleased(#[source] CudaGptqError),
-    #[error("the Hessian of a projection input cannot be factored")]
+    #[error("the Hessian of the input cannot be factored")]
     HessianNotFactored(#[source] CudaGptqError),
-    #[error("the Hessian of a projection input cannot be rounded to f32")]
+    #[error("the Hessian of the input cannot be rounded to f32")]
     HessianNotConvertedToFloats(#[source] CudaGptqError),
+    #[error("the input peaks at {maximum}, which is not a positive finite maximum")]
+    InputActivationMaximumNotPositiveFinite { maximum: f32 },
+    #[error("the input read by {projection_names:?} cannot be quantized")]
+    InputNotQuantized {
+        projection_names: Vec<String>,
+        #[source]
+        source: Box<Self>,
+    },
+    #[error("the input width does not fit usize")]
+    InputWidthExceedsUsize(#[source] TryFromIntError),
     #[error("the quantization is interrupted before layer {layer_index}")]
     Interrupted { layer_index: usize },
-    #[error("an input width does not fit usize")]
-    InputWidthExceedsUsize(#[source] TryFromIntError),
-    #[error("the KV-cache scale cannot be computed")]
-    KvCacheScaleNotComputed(#[source] Fp8E4m3ChannelScalesError),
+    #[error("the keys peak at {maximum}, which is not a positive finite maximum")]
+    KeyActivationMaximumNotPositiveFinite { maximum: f32 },
+    #[error("layer {layer_index} cannot be quantized")]
+    LayerNotQuantized {
+        layer_index: usize,
+        #[source]
+        source: Box<Self>,
+    },
     #[error("the plan quantizes no projection")]
     NoProjectionToQuantize,
-    #[error("the NVFP4 scales of a projection cannot be computed")]
+    #[error("{input_width} input columns are not whole NVFP4 blocks")]
+    Nvfp4ColumnsNotWholeBlocks { input_width: NonZeroU32 },
+    #[error("the NVFP4 scales of the projection cannot be computed")]
     Nvfp4WeightScalesNotComputed(#[source] Nvfp4BlockWeightScalesError),
     #[error("the output checkpoint does not validate against the target architecture")]
     OutputCheckpointNotValidated(#[source] SafetensorsCheckpointError),
-    #[error("a projection cannot be quantized on the device")]
-    ProjectionNotQuantized(#[source] CudaGptqError),
     #[error("the output shard cannot be created")]
     OutputShardNotCreated(#[source] SafetensorsShardWriterError),
     #[error("the output shard cannot be finished")]
     OutputShardNotFinished(#[source] SafetensorsShardWriterError),
-    #[error("a planned source tensor is not in the source checkpoint")]
-    SourceTensorNotLocated,
+    #[error(
+        "the GPTQ workspace of a {output_width} x {input_width} projection does not fit usize elements"
+    )]
+    ProjectionWorkspaceExceedsUsize {
+        output_width: NonZeroU32,
+        input_width: NonZeroU32,
+    },
+    #[error("projection {name} cannot be quantized")]
+    ProjectionNotQuantized {
+        name: String,
+        #[source]
+        source: Box<Self>,
+    },
+    #[error("the KV page of the whole source model cannot be sized for the activation store")]
+    SourceKvPageNotSized(#[source] CudaSingleLayerStreamingError),
+    #[error("a source tensor of the plan cannot be located in the source checkpoint")]
+    SourceTensorNotLocated(#[source] SafetensorsCheckpointError),
     #[error("a source tensor cannot be read")]
     SourceTensorNotRead(#[source] SafetensorsCheckpointError),
-    #[error("the weights of a source tensor are not whole values of their dtype")]
+    #[error("the weights of the source tensor are not whole values of their dtype")]
     SourceWeightsNotDecodable,
-    #[error("the calibration statistics pass through a source layer cannot be run")]
-    StatisticsPassNotRun(#[source] CudaSingleLayerStreamingError),
-    #[error("a calibration statistic is not whole f32 values")]
-    StatisticsNotDecodable,
     #[error("the calibration statistics of {widths:?} do not fit usize bytes")]
     StatisticsByteCountOverflow { widths: CalibrationStatisticWidths },
     #[error("the device cannot allocate the calibration statistics")]
@@ -81,10 +107,14 @@ pub enum CudaShardQuantizationError {
     StatisticsNotRead(#[source] CudaDriverError),
     #[error("the device cannot zero the calibration statistics")]
     StatisticsNotZeroed(#[source] CudaDriverError),
-    #[error("a KV-cache scale tensor is not planned in the output shard")]
-    TargetTensorNotPlanned,
+    #[error("the calibration statistics pass through the source layer cannot be run")]
+    StatisticsPassNotRun(#[source] CudaSingleLayerStreamingError),
+    #[error("the KV page of the whole target model cannot be sized for the activation store")]
+    TargetKvPageNotSized(#[source] CudaSingleLayerStreamingError),
     #[error("a tensor cannot be written into the output shard")]
     TensorNotWritten(#[source] SafetensorsShardWriterError),
-    #[error("the weights of a projection cannot be laid out by act-order position")]
+    #[error("the values peak at {maximum}, which is not a positive finite maximum")]
+    ValueActivationMaximumNotPositiveFinite { maximum: f32 },
+    #[error("the weights of the projection cannot be laid out by act-order position")]
     WeightsNotPermuted(#[source] GptqError),
 }

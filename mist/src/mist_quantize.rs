@@ -1,6 +1,5 @@
 use std::io;
 use std::io::Write;
-use std::path;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
@@ -33,7 +32,7 @@ pub struct MistQuantize<'command> {
 impl MistQuantize<'_> {
     /// # Errors
     ///
-    /// Returns the [`MistCommandError`] of a model that is not supported or not quantizable, of sources that are not cached, of a tokenizer that cannot be opened, of a checkpoint directory that cannot be made absolute, of interrupts that cannot be observed, of a quantization that cannot be announced, or of a quantization that fails or is interrupted.
+    /// Returns the [`MistCommandError`] of a model that is not supported or not quantizable, of sources that are not cached, of a tokenizer that cannot be opened, of interrupts that cannot be observed, of a quantization that cannot be announced, or of a quantization that fails or is interrupted.
     pub fn run(&self) -> Result<(), MistCommandError> {
         let supported_models = SupportedModels::default();
 
@@ -112,35 +111,31 @@ impl MistQuantize<'_> {
         source_files: &CheckpointFilePaths,
         tokenizer: &ModelTokenizer,
     ) -> Result<(), MistCommandError> {
-        path::absolute(self.checkpoint_directory)
-            .map_err(MistCommandError::CheckpointDirectoryNotMadeAbsolute)
-            .and_then(|checkpoint_directory| {
-                Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .map_err(MistCommandError::QuantizationRuntimeNotBuildable)
-                    .and_then(|runtime| {
-                        let interrupts = {
-                            let _runtime_context = runtime.enter();
+        Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(MistCommandError::QuantizationRuntimeNotBuildable)
+            .and_then(|runtime| {
+                let interrupts = {
+                    let _runtime_context = runtime.enter();
 
-                            unix::signal(SignalKind::interrupt())
-                        };
+                    unix::signal(SignalKind::interrupt())
+                };
 
-                        interrupts
-                            .map_err(MistCommandError::QuantizationInterruptHandlerNotInstalled)
-                            .and_then(|interrupts| {
-                                writeln!(io::stdout(), "mist quantizes {}", self.served_model_id)
-                                    .map_err(MistCommandError::QuantizationNotAnnounced)
-                                    .and_then(|()| {
-                                        Self::quantized_beside_interrupt_watcher(
-                                            &runtime,
-                                            interrupts,
-                                            model,
-                                            source_files,
-                                            tokenizer,
-                                            &checkpoint_directory,
-                                        )
-                                    })
+                interrupts
+                    .map_err(MistCommandError::QuantizationInterruptHandlerNotInstalled)
+                    .and_then(|interrupts| {
+                        writeln!(io::stdout(), "mist quantizes {}", self.served_model_id)
+                            .map_err(MistCommandError::QuantizationNotAnnounced)
+                            .and_then(|()| {
+                                Self::quantized_beside_interrupt_watcher(
+                                    &runtime,
+                                    interrupts,
+                                    model,
+                                    source_files,
+                                    tokenizer,
+                                    self.checkpoint_directory,
+                                )
                             })
                     })
             })

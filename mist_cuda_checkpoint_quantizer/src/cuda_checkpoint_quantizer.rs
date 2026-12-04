@@ -358,7 +358,13 @@ impl CudaCheckpointQuantizer<'_> {
         checkpoint_directory: &Path,
     ) -> Result<(), CudaCheckpointQuantizerError> {
         fs::rename(written.path(), checkpoint_directory)
-            .map_err(CudaCheckpointQuantizerError::WrittenCheckpointNotMoved)
+            .map_err(
+                |source| CudaCheckpointQuantizerError::WrittenCheckpointNotMoved {
+                    written: written.path().to_path_buf(),
+                    checkpoint_directory: checkpoint_directory.to_path_buf(),
+                    source,
+                },
+            )
             .map(|()| drop(written.keep()))
     }
 
@@ -388,24 +394,6 @@ impl CudaCheckpointQuantizer<'_> {
             })
     }
 
-    fn parent_of_new_checkpoint_directory(
-        checkpoint_directory: &Path,
-    ) -> Result<&Path, CudaCheckpointQuantizerError> {
-        checkpoint_directory
-            .try_exists()
-            .map_err(CudaCheckpointQuantizerError::CheckpointDirectoryNotInspectable)
-            .and_then(|exists| {
-                (!exists)
-                    .then_some(checkpoint_directory)
-                    .ok_or(CudaCheckpointQuantizerError::CheckpointDirectoryExists)
-            })
-            .and_then(|new_checkpoint_directory| {
-                new_checkpoint_directory
-                    .parent()
-                    .ok_or(CudaCheckpointQuantizerError::CheckpointDirectoryWithoutParent)
-            })
-    }
-
     fn quantized<TDecisionCodec: DecisionCodec>(
         &self,
         variant: &dyn ModelVariant,
@@ -417,13 +405,7 @@ impl CudaCheckpointQuantizer<'_> {
         )
             -> Result<SourceCodec<TDecisionCodec>, CudaCheckpointQuantizerError>,
     ) -> Result<MeasuredQuantizedCheckpoint, CudaCheckpointQuantizerError> {
-        Self::parent_of_new_checkpoint_directory(checkpoint_directory)
-            .and_then(|parent_directory| {
-                Builder::new()
-                    .prefix(TEMPORARY_CHECKPOINT_DIRECTORY_PREFIX)
-                    .tempdir_in(parent_directory)
-                    .map_err(CudaCheckpointQuantizerError::TemporaryDirectoryNotCreated)
-            })
+        Self::temporary_directory_beside(checkpoint_directory)
             .and_then(|directory| {
                 Self::copied_files(&checkpoint.files, self.source_files, &directory)
                     .and_then(|()| self.sources(variant, checkpoint, codec_of))
@@ -599,18 +581,57 @@ impl CudaCheckpointQuantizer<'_> {
             )
     }
 
+    fn temporary_directory_beside(
+        checkpoint_directory: &Path,
+    ) -> Result<TempDir, CudaCheckpointQuantizerError> {
+        checkpoint_directory
+            .try_exists()
+            .map_err(
+                |source| CudaCheckpointQuantizerError::CheckpointDirectoryNotInspectable {
+                    path: checkpoint_directory.to_path_buf(),
+                    source,
+                },
+            )
+            .and_then(|exists| {
+                if exists {
+                    return Err(CudaCheckpointQuantizerError::CheckpointDirectoryExists {
+                        path: checkpoint_directory.to_path_buf(),
+                    });
+                }
+
+                checkpoint_directory.parent().ok_or_else(|| {
+                    CudaCheckpointQuantizerError::CheckpointDirectoryWithoutParent {
+                        path: checkpoint_directory.to_path_buf(),
+                    }
+                })
+            })
+            .and_then(|parent| {
+                Builder::new()
+                    .prefix(TEMPORARY_CHECKPOINT_DIRECTORY_PREFIX)
+                    .tempdir_in(parent)
+                    .map_err(
+                        |source| CudaCheckpointQuantizerError::TemporaryDirectoryNotCreated {
+                            parent: parent.to_path_buf(),
+                            source,
+                        },
+                    )
+            })
+    }
+
     fn weights_shard(
         files: &[CheckpointFile],
     ) -> Result<CheckpointFile, CudaCheckpointQuantizerError> {
-        let mut weights_shards = files
+        let weights_shards: Vec<&CheckpointFile> = files
             .iter()
-            .filter(|CheckpointFile { role, .. }| *role == CheckpointFileRole::WeightsShard);
+            .filter(|CheckpointFile { role, .. }| *role == CheckpointFileRole::WeightsShard)
+            .collect();
 
-        weights_shards
-            .next()
-            .filter(|_| weights_shards.next().is_none())
-            .copied()
-            .ok_or(CudaCheckpointQuantizerError::WeightsShardNotExactlyOne)
+        match weights_shards.as_slice() {
+            [weights_shard] => Ok(**weights_shard),
+            _ => Err(CudaCheckpointQuantizerError::WeightsShardNotExactlyOne {
+                weights_shard_count: weights_shards.len(),
+            }),
+        }
     }
 
     fn written<TDecisionCodec: DecisionCodec>(
@@ -644,5 +665,102 @@ impl CudaCheckpointQuantizer<'_> {
                 .map_err(CudaCheckpointQuantizerError::QuantizationNotRun)
             },
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::fs::Permissions;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+
+    use tempfile::TempDir;
+
+    use super::CudaCheckpointQuantizer;
+    use crate::cuda_checkpoint_quantizer_error::CudaCheckpointQuantizerError;
+
+    #[test]
+    fn a_checkpoint_directory_without_a_parent_is_rejected() {
+        assert!(matches!(
+            CudaCheckpointQuantizer::temporary_directory_beside(Path::new("")),
+            Err(CudaCheckpointQuantizerError::CheckpointDirectoryWithoutParent { path })
+                if path.as_os_str().is_empty()
+        ));
+    }
+
+    #[test]
+    fn a_checkpoint_directory_in_an_unsearchable_directory_cannot_be_inspected() {
+        let parent = TempDir::new().unwrap();
+        let unsearchable = parent.path().join("unsearchable");
+        let checkpoint_directory = unsearchable.join("checkpoint");
+
+        fs::create_dir(&unsearchable).unwrap();
+        fs::set_permissions(&unsearchable, Permissions::from_mode(0o000)).unwrap();
+
+        let prepared = CudaCheckpointQuantizer::temporary_directory_beside(&checkpoint_directory);
+
+        fs::set_permissions(&unsearchable, Permissions::from_mode(0o700)).unwrap();
+
+        assert!(matches!(
+            prepared,
+            Err(CudaCheckpointQuantizerError::CheckpointDirectoryNotInspectable { path, .. })
+                if path == checkpoint_directory
+        ));
+    }
+
+    #[test]
+    fn a_checkpoint_directory_in_a_read_only_directory_gets_no_temporary_directory() {
+        let parent = TempDir::new().unwrap();
+        let read_only = parent.path().join("read_only");
+
+        fs::create_dir(&read_only).unwrap();
+        fs::set_permissions(&read_only, Permissions::from_mode(0o500)).unwrap();
+
+        let prepared =
+            CudaCheckpointQuantizer::temporary_directory_beside(&read_only.join("checkpoint"));
+
+        fs::set_permissions(&read_only, Permissions::from_mode(0o700)).unwrap();
+
+        assert!(matches!(
+            prepared,
+            Err(CudaCheckpointQuantizerError::TemporaryDirectoryNotCreated { parent, .. })
+                if parent == read_only
+        ));
+    }
+
+    #[test]
+    fn a_written_checkpoint_is_not_moved_over_a_directory_that_appeared_meanwhile() {
+        let parent = TempDir::new().unwrap();
+        let written = TempDir::new_in(parent.path()).unwrap();
+        let written_path = written.path().to_path_buf();
+        let checkpoint_directory = parent.path().join("checkpoint");
+
+        fs::create_dir(&checkpoint_directory).unwrap();
+        fs::write(checkpoint_directory.join("model.safetensors"), b"").unwrap();
+
+        let moved = CudaCheckpointQuantizer::moved(written, &checkpoint_directory);
+
+        assert!(
+            matches!(
+                &moved,
+                Err(CudaCheckpointQuantizerError::WrittenCheckpointNotMoved {
+                    written,
+                    checkpoint_directory: target,
+                    ..
+                }) if *written == written_path && *target == checkpoint_directory
+            ) && !written_path.exists(),
+            "{moved:?}"
+        );
+    }
+
+    #[test]
+    fn a_quantized_checkpoint_without_a_weights_shard_is_rejected() {
+        assert!(matches!(
+            CudaCheckpointQuantizer::weights_shard(&[]),
+            Err(CudaCheckpointQuantizerError::WeightsShardNotExactlyOne {
+                weights_shard_count: 0
+            })
+        ));
     }
 }

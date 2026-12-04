@@ -28,12 +28,16 @@ impl TinyQuantizedShard {
     ///
     /// Returns the [`CudaShardQuantizationTestsError`] of a source shard, device or quantization that cannot be set up or run.
     pub fn quantized(
+        TinyQuantizationSource {
+            architecture,
+            checkpoint,
+            ..
+        }: &TinyQuantizationSource,
         calibration_requests: &[DecisionRowsRequest],
         interrupted: &AtomicBool,
     ) -> Result<Self, CudaShardQuantizationTestsError> {
-        let source = TinyQuantizationSource::written()?;
         let target = TinyQuantizationTarget::default();
-        let plan = QuantizationPlan::of_architectures(&source.architecture, target.architecture())
+        let plan = QuantizationPlan::of_architectures(architecture, target.architecture())
             .map_err(CudaShardQuantizationTestsError::PlanNotDerived)?;
         let directory =
             TempDir::new().map_err(CudaShardQuantizationTestsError::OutputDirectoryNotCreated)?;
@@ -46,7 +50,7 @@ impl TinyQuantizedShard {
 
         CudaShardQuantization {
             plan: &plan,
-            source_checkpoint: &source.checkpoint,
+            source_checkpoint: checkpoint,
             target_variant: &target,
             calibration_requests,
             output_shard_path: &path,

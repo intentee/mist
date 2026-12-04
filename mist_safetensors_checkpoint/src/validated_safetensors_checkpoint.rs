@@ -165,6 +165,18 @@ impl ValidatedSafetensorsCheckpoint {
         )
     }
 
+    /// # Errors
+    ///
+    /// Returns [`SafetensorsCheckpointError::TensorNotConsumed`] when the checkpoint consumes no tensor of the name.
+    pub fn tensor(&self, name: &str) -> Result<&LocatedTensor, SafetensorsCheckpointError> {
+        self.tensors
+            .iter()
+            .find(|LocatedTensor { schema_entry, .. }| schema_entry.name == name)
+            .ok_or_else(|| SafetensorsCheckpointError::TensorNotConsumed {
+                name: name.to_owned(),
+            })
+    }
+
     fn take_and_validate(
         index: &mut BTreeMap<&str, TensorEntryInShard<'_>>,
         TensorSchema { entries }: TensorSchema,

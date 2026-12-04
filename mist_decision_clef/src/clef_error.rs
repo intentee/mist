@@ -47,8 +47,8 @@ pub enum ClefError {
     OptionNotSerializable(#[source] serde_json::Error),
     #[error("the output embeddings cannot be loaded")]
     OutputEmbeddingsNotLoadable(#[source] SafetensorsCheckpointError),
-    #[error("the output embedding tensor {name} is not in the checkpoint")]
-    OutputEmbeddingTensorMissing { name: String },
+    #[error("the output embedding tensor is not in the checkpoint")]
+    OutputEmbeddingTensorNotLocated(#[source] SafetensorsCheckpointError),
     #[error("the output embeddings hold no row for the token {token_id}")]
     OutputEmbeddingRowMissing { token_id: u32 },
     #[error("the byte length of an output embedding row does not fit in 64 bits")]

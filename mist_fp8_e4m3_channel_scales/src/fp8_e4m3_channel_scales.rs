@@ -30,17 +30,10 @@ impl Fp8E4m3ChannelScales {
                 column_count,
                 row_scales: rows
                     .map(|row| {
-                        let scale = Bf16Dtype::nearest_value(
+                        Self::scale_of_absolute_maximum(
                             row.iter()
-                                .fold(0.0_f32, |largest, weight| largest.max(weight.abs()))
-                                / F8E4m3Dtype::max_finite_magnitude(),
-                        );
-
-                        if scale == 0.0 {
-                            ZERO_SCALE_REPLACEMENT
-                        } else {
-                            scale
-                        }
+                                .fold(0.0_f32, |largest, weight| largest.max(weight.abs())),
+                        )
                     })
                     .collect(),
             })
@@ -65,6 +58,18 @@ impl Fp8E4m3ChannelScales {
     #[must_use]
     pub fn scale_bytes(&self) -> Vec<u8> {
         Bf16Dtype.encode_from_f32(&self.row_scales)
+    }
+
+    #[must_use]
+    pub fn scale_of_absolute_maximum(absolute_maximum: f32) -> f32 {
+        let scale =
+            Bf16Dtype::nearest_value(absolute_maximum / F8E4m3Dtype::max_finite_magnitude());
+
+        if scale == 0.0 {
+            ZERO_SCALE_REPLACEMENT
+        } else {
+            scale
+        }
     }
 }
 

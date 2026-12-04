@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::num::NonZeroUsize;
 
 use mist_affine_map::affine_map::AffineMap;
@@ -11,7 +12,6 @@ use mist_readout_program::readout_plane::ReadoutPlane;
 use mist_readout_program::readout_plane_disposition::ReadoutPlaneDisposition;
 use mist_readout_program::readout_program::ReadoutProgram;
 use mist_readout_program::readout_tensor_rows::ReadoutTensorRows;
-use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_vector_operations::layer_norm::LayerNorm;
 
@@ -147,7 +147,7 @@ impl ReferenceReadoutProgram {
     }
 
     fn rows(
-        ValidatedSafetensorsCheckpoint { tensors }: &ValidatedSafetensorsCheckpoint,
+        checkpoint: &ValidatedSafetensorsCheckpoint,
         tensor_values: &mut BTreeMap<String, TensorRows>,
         ReadoutTensorRows {
             tensor_name,
@@ -155,30 +155,24 @@ impl ReferenceReadoutProgram {
             row_count,
         }: &ReadoutTensorRows,
     ) -> Result<TensorRows, ReferenceReadoutProgramError> {
-        if !tensor_values.contains_key(tensor_name) {
-            let located_tensor = tensors
-                .iter()
-                .find(|LocatedTensor { schema_entry, .. }| &schema_entry.name == tensor_name)
-                .ok_or_else(|| ReferenceReadoutProgramError::TensorMissing {
-                    tensor_name: tensor_name.clone(),
-                })?;
-            let columns = match located_tensor.schema_entry.shape.as_slice() {
-                [_, columns] => usize::try_from(*columns)
-                    .map_err(ReferenceReadoutProgramError::DimensionExceedsUsize)?,
-                _ => 1,
-            };
-            let values = located_tensor
-                .read_values()
-                .map_err(ReferenceReadoutProgramError::TensorNotReadable)?;
+        let TensorRows { values, columns } = match tensor_values.entry(tensor_name.clone()) {
+            Entry::Occupied(cached) => cached.into_mut(),
+            Entry::Vacant(uncached) => {
+                let located_tensor = checkpoint
+                    .tensor(tensor_name)
+                    .map_err(ReferenceReadoutProgramError::TensorNotLocated)?;
+                let columns = match located_tensor.schema_entry.shape.as_slice() {
+                    [_, columns] => usize::try_from(*columns)
+                        .map_err(ReferenceReadoutProgramError::DimensionExceedsUsize)?,
+                    _ => 1,
+                };
+                let values = located_tensor
+                    .read_values()
+                    .map_err(ReferenceReadoutProgramError::TensorNotReadable)?;
 
-            tensor_values.insert(tensor_name.clone(), TensorRows { values, columns });
-        }
-
-        let TensorRows { values, columns } = tensor_values.get(tensor_name).ok_or_else(|| {
-            ReferenceReadoutProgramError::TensorMissing {
-                tensor_name: tensor_name.clone(),
+                uncached.insert(TensorRows { values, columns })
             }
-        })?;
+        };
         let first_row = usize::try_from(*first_row)
             .map_err(ReferenceReadoutProgramError::DimensionExceedsUsize)?;
         let row_count = usize::try_from(row_count.get())

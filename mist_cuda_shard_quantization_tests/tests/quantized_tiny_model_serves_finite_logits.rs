@@ -6,14 +6,18 @@ use mist_backend_cuda_tests::step_vectors::step_vectors;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend_of_shard;
 use mist_backend_cuda_tests::tiny_recurrent_state_pages::tiny_recurrent_state_pages;
 use mist_cuda_shard_quantization_tests::tiny_calibration_requests::tiny_calibration_requests;
+use mist_cuda_shard_quantization_tests::tiny_quantization_source::TinyQuantizationSource;
 use mist_cuda_shard_quantization_tests::tiny_quantization_target::TinyQuantizationTarget;
 use mist_cuda_shard_quantization_tests::tiny_quantized_shard::TinyQuantizedShard;
 
 #[test]
 fn quantized_tiny_model_serves_finite_logits() {
-    let shard =
-        TinyQuantizedShard::quantized(&tiny_calibration_requests(), &AtomicBool::new(false))
-            .unwrap();
+    let shard = TinyQuantizedShard::quantized(
+        &TinyQuantizationSource::written().unwrap(),
+        &tiny_calibration_requests(),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
     let mut backend =
         tiny_cuda_backend_of_shard(&TinyQuantizationTarget::default().architecture, &shard.path)
             .unwrap();

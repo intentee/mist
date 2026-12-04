@@ -33,13 +33,19 @@ pub enum CudaSingleLayerStreamingError {
     #[error("the embedding rows of the prompt tokens cannot be gathered")]
     EmbeddingRowsNotGathered(#[source] CudaKernelsError),
     #[error("the checkpoint holds no embedding tensor of the decoder layout")]
-    EmbeddingTensorNotLocated,
+    EmbeddingTensorNotLocated(#[source] SafetensorsCheckpointError),
     #[error("the single-layer engine cannot be created")]
     EngineNotCreated(#[source] InferenceEngineError<CudaBackendError>),
     #[error("the stream is interrupted before layer {layer_index}")]
     Interrupted { layer_index: usize },
     #[error("layer {layer_index} lies outside the decoder")]
     LayerOutsideTheDecoder { layer_index: usize },
+    #[error("layer {layer_index} cannot be streamed")]
+    LayerNotStreamed {
+        layer_index: usize,
+        #[source]
+        source: Box<Self>,
+    },
     #[error("the rendered requests hold no prompt token")]
     NoStoreRows,
     #[error("the engine rejects a request")]

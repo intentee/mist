@@ -98,24 +98,9 @@ impl QuantizationPlan {
             entries: target_schema_entries,
         }: &TensorSchema,
     ) -> Result<Vec<TensorSchemaEntry>, QuantizationPlanError> {
-        let quantized_projections = layers.iter().flat_map(
-            |LayerQuantizationPlan {
-                 token_mixer_input,
-                 token_mixer_output_projection_input,
-                 gate_and_up_projection_input,
-                 down_projection_input,
-                 ..
-             }| {
-                [
-                    token_mixer_input,
-                    token_mixer_output_projection_input,
-                    gate_and_up_projection_input,
-                    down_projection_input,
-                ]
-                .into_iter()
-                .flat_map(|ProjectionsReadingOneInput { projections, .. }| projections)
-            },
-        );
+        let quantized_projections = layers
+            .iter()
+            .flat_map(LayerQuantizationPlan::quantized_projections);
         let quantized_sources: BTreeSet<&str> = quantized_projections
             .clone()
             .map(

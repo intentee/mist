@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 
 use mist_backend_cuda::cuda_input_statistic_regions::CudaInputStatisticRegions;
@@ -6,8 +5,8 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_gptq::cuda_factored_hessian::CudaFactoredHessian;
 use mist_cuda_gptq::cuda_gptq_workspace::CudaGptqWorkspace;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_dtype::dtype::Dtype;
-use mist_dtype_f32::f32_dtype::F32Dtype;
+use mist_decoder_layout::fp8_e4m3_projection_weights::Fp8E4m3ProjectionWeights;
+use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
 use mist_fp8_e4m3_channel_scales::fp8_e4m3_channel_scales::Fp8E4m3ChannelScales;
 use mist_gptq::gptq_problem::GptqProblem;
 use mist_nvfp4_block_weight_scales::nvfp4_block_weight_scales::Nvfp4BlockWeightScales;
@@ -18,10 +17,8 @@ use mist_quantization_plan::layer_quantization_plan::LayerQuantizationPlan;
 use mist_quantization_plan::projections_reading_one_input::ProjectionsReadingOneInput;
 use mist_quantization_plan::quantized_projection::QuantizedProjection;
 use mist_quantization_plan::quantized_projection_target::QuantizedProjectionTarget;
-use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
+use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_shard_writer::safetensors_shard_writer::SafetensorsShardWriter;
-use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
-use mist_weight_quantization_grid::weight_quantization_grid::WeightQuantizationGrid;
 
 use crate::cuda_calibration_statistics::CudaCalibrationStatistics;
 use crate::cuda_shard_quantization_error::CudaShardQuantizationError;
@@ -31,17 +28,36 @@ struct ProjectionsReadingOneInputWithStatistics<'layer> {
     statistics: CudaInputStatisticRegions,
 }
 
+struct Fp8E4m3Projection<'plan> {
+    source_weight_tensor_name: &'plan str,
+    target: &'plan Fp8E4m3ProjectionWeights,
+}
+
+struct Nvfp4Projection<'plan> {
+    source_weight_tensor_name: &'plan str,
+    target: &'plan Nvfp4ProjectionWeights,
+}
+
+struct FactoredInput<'input> {
+    factored: &'input CudaFactoredHessian<'input>,
+    problem: &'input GptqProblem,
+}
+
+struct SourceWeights {
+    row_major: Vec<f32>,
+    position_major: Vec<f32>,
+}
+
 pub struct CudaLayerQuantization<'layer> {
     pub kernels: &'layer CudaKernels,
     pub statistics: &'layer CudaCalibrationStatistics,
-    pub source_tensors: &'layer BTreeMap<String, LocatedTensor>,
-    pub target_entries: &'layer BTreeMap<String, TensorSchemaEntry>,
+    pub source_checkpoint: &'layer ValidatedSafetensorsCheckpoint,
 }
 
 impl CudaLayerQuantization<'_> {
     /// # Errors
     ///
-    /// Returns the [`CudaShardQuantizationError`] of statistics, source weights or scales that cannot be read or computed, of a Hessian the device cannot factor, or of a tensor the shard does not take.
+    /// Returns the [`CudaShardQuantizationError`] of an input or projection that cannot be quantized, or of keys or values whose calibration maximum is not positive and finite.
     pub fn quantize(
         &self,
         LayerQuantizationPlan {
@@ -83,52 +99,162 @@ impl CudaLayerQuantization<'_> {
                 key_scale_tensor_name,
                 value_scale_tensor_name,
             } => self
-                .kv_cache_scale(key_scale_tensor_name, &regions.key_absolute_maximum, writer)
-                .and_then(|()| {
-                    self.kv_cache_scale(
-                        value_scale_tensor_name,
-                        &regions.value_absolute_maximum,
-                        writer,
+                .downloaded_maximum(&regions.key_absolute_maximum)
+                .and_then(|maximum| {
+                    Self::positive_finite(maximum).ok_or(
+                        CudaShardQuantizationError::KeyActivationMaximumNotPositiveFinite {
+                            maximum,
+                        },
                     )
+                })
+                .and_then(|maximum| {
+                    Self::write_kv_cache_scale(writer, key_scale_tensor_name, maximum)
+                })
+                .and_then(|()| self.downloaded_maximum(&regions.value_absolute_maximum))
+                .and_then(|maximum| {
+                    Self::positive_finite(maximum).ok_or(
+                        CudaShardQuantizationError::ValueActivationMaximumNotPositiveFinite {
+                            maximum,
+                        },
+                    )
+                })
+                .and_then(|maximum| {
+                    Self::write_kv_cache_scale(writer, value_scale_tensor_name, maximum)
                 }),
         })
     }
 
-    fn kv_cache_scale(
-        &self,
-        tensor_name: &str,
-        maximum: &CudaDeviceRegion,
-        writer: &mut SafetensorsShardWriter,
-    ) -> Result<(), CudaShardQuantizationError> {
-        self.positive_finite_maximum(maximum)
-            .and_then(|maximum| {
-                Fp8E4m3ChannelScales::of_rows(&[maximum], NonZeroUsize::MIN)
-                    .map_err(CudaShardQuantizationError::KvCacheScaleNotComputed)
-            })
-            .and_then(|scales| {
-                self.target_entries
-                    .get(tensor_name)
-                    .ok_or(CudaShardQuantizationError::TargetTensorNotPlanned)
-                    .map(|TensorSchemaEntry { dtype, .. }| {
-                        dtype.encode_from_f32(scales.grid().group_scales)
-                    })
-            })
-            .and_then(|bytes| Self::write_tensor(writer, tensor_name, &bytes))
-    }
-
-    fn positive_finite_maximum(
+    fn downloaded_maximum(
         &self,
         maximum: &CudaDeviceRegion,
     ) -> Result<f32, CudaShardQuantizationError> {
-        CudaCalibrationStatistics::downloaded_maximum(self.kernels.device(), maximum).and_then(
-            |maximum| {
-                (maximum.is_finite() && maximum > 0.0)
-                    .then_some(maximum)
-                    .ok_or(
-                        CudaShardQuantizationError::ActivationMaximumNotPositiveFinite { maximum },
+        CudaCalibrationStatistics::downloaded_maximum(self.kernels.device(), maximum)
+    }
+
+    fn input_global_scale(
+        &self,
+        CudaInputStatisticRegions {
+            absolute_maximum, ..
+        }: &CudaInputStatisticRegions,
+    ) -> Result<f32, CudaShardQuantizationError> {
+        self.downloaded_maximum(absolute_maximum)
+            .and_then(|maximum| {
+                Self::positive_finite(maximum).ok_or(
+                    CudaShardQuantizationError::InputActivationMaximumNotPositiveFinite { maximum },
+                )
+            })
+            .map(nvfp4_global_quantization_scale)
+    }
+
+    fn positive_finite(maximum: f32) -> Option<f32> {
+        (maximum.is_finite() && maximum > 0.0).then_some(maximum)
+    }
+
+    fn projection_not_quantized(
+        source_weight_tensor_name: &str,
+    ) -> impl FnOnce(CudaShardQuantizationError) -> CudaShardQuantizationError + '_ {
+        move |source| CudaShardQuantizationError::ProjectionNotQuantized {
+            name: source_weight_tensor_name.to_owned(),
+            source: Box::new(source),
+        }
+    }
+
+    fn quantize_fp8_e4m3_projection(
+        &self,
+        FactoredInput { factored, problem }: &FactoredInput<'_>,
+        Fp8E4m3Projection {
+            source_weight_tensor_name,
+            target,
+        }: &Fp8E4m3Projection<'_>,
+        writer: &mut SafetensorsShardWriter,
+    ) -> Result<(), CudaShardQuantizationError> {
+        self.source_weights(problem, source_weight_tensor_name)
+            .and_then(
+                |SourceWeights {
+                     row_major,
+                     position_major,
+                 }| {
+                    Fp8E4m3ChannelScales::of_rows(&row_major, problem.column_count)
+                        .map_err(CudaShardQuantizationError::Fp8E4m3WeightScalesNotComputed)
+                        .and_then(|scales| {
+                            factored
+                                .quantized_codes(&position_major, &scales.grid())
+                                .map_err(CudaShardQuantizationError::CodesNotComputed)
+                                .and_then(|codes| {
+                                    Self::write_tensor(writer, &target.weight_tensor_name(), &codes)
+                                })
+                                .and_then(|()| {
+                                    Self::write_tensor(
+                                        writer,
+                                        &target.weight_scale_tensor_name(),
+                                        &scales.scale_bytes(),
+                                    )
+                                })
+                        })
+                },
+            )
+            .map_err(Self::projection_not_quantized(source_weight_tensor_name))
+    }
+
+    fn quantize_nvfp4_projection(
+        &self,
+        FactoredInput { factored, problem }: &FactoredInput<'_>,
+        Nvfp4Projection {
+            source_weight_tensor_name,
+            target,
+        }: &Nvfp4Projection<'_>,
+        input_global_scale: f32,
+        writer: &mut SafetensorsShardWriter,
+    ) -> Result<(), CudaShardQuantizationError> {
+        self.source_weights(problem, source_weight_tensor_name)
+            .and_then(
+                |SourceWeights {
+                     row_major,
+                     position_major,
+                 }| {
+                    Nvfp4BlockWeightScales::of_rows(
+                        &row_major,
+                        problem.column_count,
+                        target.weight_global_scale_form,
                     )
-            },
-        )
+                    .map_err(CudaShardQuantizationError::Nvfp4WeightScalesNotComputed)
+                    .and_then(|scales| {
+                        factored
+                            .quantized_codes(&position_major, &scales.grid())
+                            .map_err(CudaShardQuantizationError::CodesNotComputed)
+                            .and_then(|codes| {
+                                Self::write_tensor(
+                                    writer,
+                                    &target.packed_tensor_name(),
+                                    &packed_e2m1_codes(&codes),
+                                )
+                            })
+                            .and_then(|()| {
+                                Self::write_tensor(
+                                    writer,
+                                    &target.block_scale_tensor_name(),
+                                    scales.block_scale_codes(),
+                                )
+                            })
+                            .and_then(|()| {
+                                Self::write_tensor(
+                                    writer,
+                                    &target.global_scale_tensor_name(),
+                                    &scales.global_scale_bytes(),
+                                )
+                            })
+                            .and_then(|()| {
+                                writer
+                                    .write_f32_values(
+                                        &target.input_global_scale_tensor_name(),
+                                        &[input_global_scale],
+                                    )
+                                    .map_err(CudaShardQuantizationError::TensorNotWritten)
+                            })
+                    })
+                },
+            )
+            .map_err(Self::projection_not_quantized(source_weight_tensor_name))
     }
 
     fn quantize_projections_reading_one_input(
@@ -144,135 +270,110 @@ impl CudaLayerQuantization<'_> {
         gptq: &mut CudaGptqWorkspace,
         writer: &mut SafetensorsShardWriter,
     ) -> Result<(), CudaShardQuantizationError> {
-        projections.first().map_or(Ok(()), |_| {
-            NonZeroUsize::try_from(*input_width)
-                .map_err(CudaShardQuantizationError::InputWidthExceedsUsize)
-                .and_then(|column_count| {
-                    gptq.f32_hessian_upper_triangle(self.kernels, &statistics.gram, *input_width)
-                        .map_err(CudaShardQuantizationError::HessianNotConvertedToFloats)
-                        .and_then(|gram| {
-                            GptqProblem::of_upper_triangle_of_square_hessian(&gram, column_count)
-                                .map_err(CudaShardQuantizationError::GptqProblemNotPosed)
+        if projections.is_empty() {
+            return Ok(());
+        }
+
+        let fp8_e4m3_projections: Vec<Fp8E4m3Projection<'_>> = projections
+            .iter()
+            .filter_map(
+                |QuantizedProjection {
+                     source_weight_tensor_name,
+                     target,
+                     ..
+                 }| match target {
+                    QuantizedProjectionTarget::Fp8E4m3PerOutputChannel(target) => {
+                        Some(Fp8E4m3Projection {
+                            source_weight_tensor_name,
+                            target,
                         })
-                })
-                .and_then(|problem| {
-                    gptq.factored(self.kernels, &problem)
-                        .map_err(CudaShardQuantizationError::HessianNotFactored)
-                        .and_then(|factored| {
-                            projections.iter().try_for_each(|projection| {
-                                self.quantized_projection(
-                                    &factored, &problem, projection, statistics, writer,
-                                )
-                            })
-                        })
-                })
-        })
-    }
-
-    fn quantized_projection(
-        &self,
-        factored: &CudaFactoredHessian<'_>,
-        problem: &GptqProblem,
-        QuantizedProjection {
-            source_weight_tensor_name: name,
-            target,
-            ..
-        }: &QuantizedProjection,
-        CudaInputStatisticRegions {
-            absolute_maximum, ..
-        }: &CudaInputStatisticRegions,
-        writer: &mut SafetensorsShardWriter,
-    ) -> Result<(), CudaShardQuantizationError> {
-        self.source_weights(name).and_then(|weights| {
-            problem
-                .position_major_weights(&weights)
-                .map_err(CudaShardQuantizationError::WeightsNotPermuted)
-                .and_then(|position_major_weights| {
-                    let codes_of = |grid: &WeightQuantizationGrid<'_>| {
-                        factored
-                            .quantized_codes(&position_major_weights, grid)
-                            .map_err(CudaShardQuantizationError::ProjectionNotQuantized)
-                    };
-
-                    match target {
-                        QuantizedProjectionTarget::Fp8E4m3PerOutputChannel(target) => {
-                            Fp8E4m3ChannelScales::of_rows(&weights, problem.column_count)
-                                .map_err(CudaShardQuantizationError::Fp8E4m3WeightScalesNotComputed)
-                                .and_then(|scales| {
-                                    codes_of(&scales.grid())
-                                        .and_then(|codes| {
-                                            Self::write_tensor(
-                                                writer,
-                                                &target.weight_tensor_name(),
-                                                &codes,
-                                            )
-                                        })
-                                        .and_then(|()| {
-                                            Self::write_tensor(
-                                                writer,
-                                                &target.weight_scale_tensor_name(),
-                                                &scales.scale_bytes(),
-                                            )
-                                        })
-                                })
-                        }
-                        QuantizedProjectionTarget::Nvfp4(target) => {
-                            let input_global_scale_name = target.input_global_scale_tensor_name();
-
-                            self.positive_finite_maximum(absolute_maximum)
-                                .map(nvfp4_global_quantization_scale)
-                                .and_then(|input_global_scale| {
-                                    Nvfp4BlockWeightScales::of_rows(
-                                        &weights,
-                                        problem.column_count,
-                                        target.weight_global_scale_form,
-                                    )
-                                    .map_err(
-                                        CudaShardQuantizationError::Nvfp4WeightScalesNotComputed,
-                                    )
-                                    .and_then(|scales| {
-                                        codes_of(&scales.grid())
-                                            .and_then(|codes| {
-                                                Self::write_tensor(
-                                                    writer,
-                                                    &target.packed_tensor_name(),
-                                                    &packed_e2m1_codes(&codes),
-                                                )
-                                            })
-                                            .and_then(|()| {
-                                                Self::write_tensor(
-                                                    writer,
-                                                    &target.block_scale_tensor_name(),
-                                                    scales.block_scale_codes(),
-                                                )
-                                            })
-                                            .and_then(|()| {
-                                                Self::write_tensor(
-                                                    writer,
-                                                    &target.global_scale_tensor_name(),
-                                                    &scales.global_scale_bytes(),
-                                                )
-                                            })
-                                            .and_then(|()| {
-                                                Self::write_tensor(
-                                                    writer,
-                                                    &input_global_scale_name,
-                                                    &F32Dtype
-                                                        .encode_from_f32(&[input_global_scale]),
-                                                )
-                                            })
-                                    })
-                                })
-                        }
                     }
-                })
-        })
+                    QuantizedProjectionTarget::Nvfp4(_) => None,
+                },
+            )
+            .collect();
+        let nvfp4_projections: Vec<Nvfp4Projection<'_>> = projections
+            .iter()
+            .filter_map(
+                |QuantizedProjection {
+                     source_weight_tensor_name,
+                     target,
+                     ..
+                 }| match target {
+                    QuantizedProjectionTarget::Nvfp4(target) => Some(Nvfp4Projection {
+                        source_weight_tensor_name,
+                        target,
+                    }),
+                    QuantizedProjectionTarget::Fp8E4m3PerOutputChannel(_) => None,
+                },
+            )
+            .collect();
+
+        NonZeroUsize::try_from(*input_width)
+            .map_err(CudaShardQuantizationError::InputWidthExceedsUsize)
+            .and_then(|column_count| {
+                gptq.f32_hessian_upper_triangle(self.kernels, &statistics.gram, *input_width)
+                    .map_err(CudaShardQuantizationError::HessianNotConvertedToFloats)
+                    .and_then(|gram| {
+                        GptqProblem::of_upper_triangle_of_square_hessian(&gram, column_count)
+                            .map_err(CudaShardQuantizationError::GptqProblemNotPosed)
+                    })
+            })
+            .and_then(|problem| {
+                gptq.factored(self.kernels, &problem)
+                    .map_err(CudaShardQuantizationError::HessianNotFactored)
+                    .and_then(|factored| {
+                        let input = FactoredInput {
+                            factored: &factored,
+                            problem: &problem,
+                        };
+
+                        fp8_e4m3_projections
+                            .iter()
+                            .try_for_each(|projection| {
+                                self.quantize_fp8_e4m3_projection(&input, projection, writer)
+                            })
+                            .and_then(|()| {
+                                if nvfp4_projections.is_empty() {
+                                    return Ok(());
+                                }
+
+                                self.input_global_scale(statistics)
+                                    .and_then(|input_global_scale| {
+                                        nvfp4_projections.iter().try_for_each(|projection| {
+                                            self.quantize_nvfp4_projection(
+                                                &input,
+                                                projection,
+                                                input_global_scale,
+                                                writer,
+                                            )
+                                        })
+                                    })
+                            })
+                    })
+            })
+            .map_err(|source| CudaShardQuantizationError::InputNotQuantized {
+                projection_names: projections
+                    .iter()
+                    .map(
+                        |QuantizedProjection {
+                             source_weight_tensor_name,
+                             ..
+                         }| source_weight_tensor_name.clone(),
+                    )
+                    .collect(),
+                source: Box::new(source),
+            })
     }
 
-    fn source_weights(&self, name: &str) -> Result<Vec<f32>, CudaShardQuantizationError> {
-        self.source_tensors
-            .get(name)
-            .ok_or(CudaShardQuantizationError::SourceTensorNotLocated)
+    fn source_weights(
+        &self,
+        problem: &GptqProblem,
+        source_weight_tensor_name: &str,
+    ) -> Result<SourceWeights, CudaShardQuantizationError> {
+        self.source_checkpoint
+            .tensor(source_weight_tensor_name)
+            .map_err(CudaShardQuantizationError::SourceTensorNotLocated)
             .and_then(|tensor| {
                 tensor
                     .read_bytes()
@@ -285,6 +386,28 @@ impl CudaLayerQuantization<'_> {
                             .ok_or(CudaShardQuantizationError::SourceWeightsNotDecodable)
                     })
             })
+            .and_then(|row_major| {
+                problem
+                    .position_major_weights(&row_major)
+                    .map_err(CudaShardQuantizationError::WeightsNotPermuted)
+                    .map(|position_major| SourceWeights {
+                        row_major,
+                        position_major,
+                    })
+            })
+    }
+
+    fn write_kv_cache_scale(
+        writer: &mut SafetensorsShardWriter,
+        tensor_name: &str,
+        maximum: f32,
+    ) -> Result<(), CudaShardQuantizationError> {
+        writer
+            .write_f32_values(
+                tensor_name,
+                &[Fp8E4m3ChannelScales::scale_of_absolute_maximum(maximum)],
+            )
+            .map_err(CudaShardQuantizationError::TensorNotWritten)
     }
 
     fn write_tensor(

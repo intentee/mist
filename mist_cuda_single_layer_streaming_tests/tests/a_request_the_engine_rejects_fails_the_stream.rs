@@ -25,10 +25,13 @@ fn a_request_the_engine_rejects_fails_the_stream() {
 
     assert!(
         matches!(
-            readouts,
+            &readouts,
             Err(CudaSingleLayerStreamingTestsError::StreamFailed(
-                CudaSingleLayerStreamingError::RequestNotSubmitted(_)
-            ))
+                CudaSingleLayerStreamingError::LayerNotStreamed {
+                    layer_index: 0,
+                    source,
+                }
+            )) if matches!(**source, CudaSingleLayerStreamingError::RequestNotSubmitted(_))
         ),
         "{readouts:?}"
     );

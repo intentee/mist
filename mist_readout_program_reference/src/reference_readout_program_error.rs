@@ -18,8 +18,8 @@ pub enum ReferenceReadoutProgramError {
     DimensionExceedsUsize(#[source] TryFromIntError),
     #[error("instruction {instruction_index} reads a plane that no earlier instruction wrote")]
     PlaneNotWritten { instruction_index: usize },
-    #[error("the readout program tensor {tensor_name} is not in the checkpoint")]
-    TensorMissing { tensor_name: String },
+    #[error("a readout program tensor is not in the checkpoint")]
+    TensorNotLocated(#[source] SafetensorsCheckpointError),
     #[error("a readout program tensor cannot be read")]
     TensorNotReadable(#[source] SafetensorsCheckpointError),
     #[error(

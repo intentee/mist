@@ -9,6 +9,7 @@ use mist_cuda_shard_quantization::cuda_shard_quantization_error::CudaShardQuanti
 use mist_quantization_plan::quantization_plan_error::QuantizationPlanError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_safetensors_checkpoint_tests::written_shard_error::WrittenShardError;
+use mist_synthetic_safetensors_shard::synthetic_safetensors_shard_error::SyntheticSafetensorsShardError;
 
 #[derive(Debug, Error)]
 pub enum CudaShardQuantizationTestsError {
@@ -28,6 +29,8 @@ pub enum CudaShardQuantizationTestsError {
     QuantizationNotRun(#[source] CudaShardQuantizationError),
     #[error("the tiny source checkpoint does not validate")]
     SourceCheckpointNotValidated(#[source] SafetensorsCheckpointError),
+    #[error("the tiny source shard cannot be edited")]
+    SourceShardContentsNotEdited(#[source] SyntheticSafetensorsShardError),
     #[error("the tiny source shard cannot be generated")]
     SourceShardContentsNotGenerated(#[source] CudaBackendTestsError),
     #[error("the tiny source shard cannot be written")]

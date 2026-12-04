@@ -6,8 +6,6 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
-use mist_dtype::dtype::Dtype;
-use mist_dtype_f32::f32_dtype::F32Dtype;
 
 use crate::calibration_statistic_widths::CalibrationStatisticWidths;
 use crate::cuda_shard_quantization_error::CudaShardQuantizationError;
@@ -125,12 +123,12 @@ impl CudaCalibrationStatistics {
         device: &CudaDevice,
         maximum: &CudaDeviceRegion,
     ) -> Result<f32, CudaShardQuantizationError> {
-        Self::downloaded(device, maximum, size_of::<f32>()).and_then(|values| {
-            values
-                .first()
-                .copied()
-                .ok_or(CudaShardQuantizationError::StatisticsNotDecodable)
-        })
+        let mut bytes = [0_u8; size_of::<f32>()];
+
+        device
+            .copy_from_device(maximum, 0, &mut bytes)
+            .map_err(CudaShardQuantizationError::StatisticsNotRead)
+            .map(|()| f32::from_le_bytes(bytes))
     }
 
     /// # Errors
@@ -149,22 +147,5 @@ impl CudaCalibrationStatistics {
         device
             .zero_memory(&self.arena)
             .map_err(CudaShardQuantizationError::StatisticsNotZeroed)
-    }
-
-    fn downloaded(
-        device: &CudaDevice,
-        region: &CudaDeviceRegion,
-        byte_count: usize,
-    ) -> Result<Vec<f32>, CudaShardQuantizationError> {
-        let mut bytes = vec![0_u8; byte_count];
-
-        device
-            .copy_from_device(region, 0, &mut bytes)
-            .map_err(CudaShardQuantizationError::StatisticsNotRead)
-            .and_then(|()| {
-                F32Dtype
-                    .decode_to_f32(&bytes)
-                    .ok_or(CudaShardQuantizationError::StatisticsNotDecodable)
-            })
     }
 }

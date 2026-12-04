@@ -18,14 +18,33 @@ use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckp
 
 #[derive(Debug, Error)]
 pub enum CudaCheckpointQuantizerError {
-    #[error("the checkpoint directory exists already; `mist quantize` writes a new one")]
-    CheckpointDirectoryExists,
-    #[error("the checkpoint directory cannot be inspected")]
-    CheckpointDirectoryNotInspectable(#[source] io::Error),
-    #[error("the checkpoint directory has no parent directory to write next to")]
-    CheckpointDirectoryWithoutParent,
-    #[error("the written checkpoint cannot be moved into the checkpoint directory")]
-    WrittenCheckpointNotMoved(#[source] io::Error),
+    #[error(
+        "the checkpoint directory {} exists already; `mist quantize` writes a new one",
+        path.display()
+    )]
+    CheckpointDirectoryExists { path: PathBuf },
+    #[error("the checkpoint directory {} cannot be inspected", path.display())]
+    CheckpointDirectoryNotInspectable {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error(
+        "the checkpoint directory {} has no parent directory to write next to",
+        path.display()
+    )]
+    CheckpointDirectoryWithoutParent { path: PathBuf },
+    #[error(
+        "the written checkpoint {} cannot be moved to {}",
+        written.display(),
+        checkpoint_directory.display()
+    )]
+    WrittenCheckpointNotMoved {
+        written: PathBuf,
+        checkpoint_directory: PathBuf,
+        #[source]
+        source: io::Error,
+    },
     #[error("the Decision-2.0 codec cannot be read")]
     Decision2CodecNotReadable(#[source] Decision2Error),
     #[error("a record cannot be rendered by the Decision-2.0 codec")]
@@ -79,8 +98,12 @@ pub enum CudaCheckpointQuantizerError {
         "the source checkpoint does not hold one file of a role the quantized checkpoint copies"
     )]
     SourceCheckpointRoleNotExactlyOneFile(#[source] CheckpointFilePathsError),
-    #[error("the temporary checkpoint directory cannot be created")]
-    TemporaryDirectoryNotCreated(#[source] io::Error),
-    #[error("the quantized checkpoint does not declare exactly one weights shard")]
-    WeightsShardNotExactlyOne,
+    #[error("no temporary checkpoint directory can be created in {}", parent.display())]
+    TemporaryDirectoryNotCreated {
+        parent: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("the quantized checkpoint declares {weights_shard_count} weights shards, not one")]
+    WeightsShardNotExactlyOne { weights_shard_count: usize },
 }

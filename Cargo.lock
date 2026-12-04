@@ -2380,8 +2380,6 @@ dependencies = [
  "mist_cuda_single_layer_streaming",
  "mist_decision_rows",
  "mist_decoder_layout",
- "mist_dtype",
- "mist_dtype_f32",
  "mist_fp8_e4m3_channel_scales",
  "mist_gptq",
  "mist_model_variant",
@@ -2392,7 +2390,6 @@ dependencies = [
  "mist_safetensors_checkpoint",
  "mist_safetensors_shard_writer",
  "mist_tensor_schema",
- "mist_weight_quantization_grid",
  "thiserror",
 ]
 
@@ -2407,7 +2404,9 @@ dependencies = [
  "mist_cuda_shard_quantization",
  "mist_decision_rows",
  "mist_decoder_layout",
+ "mist_dtype",
  "mist_dtype_bf16",
+ "mist_gptq",
  "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
  "mist_model_checkpoint",
@@ -2415,6 +2414,7 @@ dependencies = [
  "mist_quantization_plan",
  "mist_safetensors_checkpoint",
  "mist_safetensors_checkpoint_tests",
+ "mist_synthetic_safetensors_shard",
  "tempfile",
  "thiserror",
 ]
@@ -3618,6 +3618,7 @@ dependencies = [
 name = "mist_safetensors_shard_writer"
 version = "0.1.0"
 dependencies = [
+ "mist_dtype",
  "mist_dtype_bf16",
  "mist_dtype_u8",
  "mist_safetensors_checkpoint",

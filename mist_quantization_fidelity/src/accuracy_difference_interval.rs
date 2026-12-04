@@ -44,6 +44,19 @@ impl AccuracyDifferenceInterval {
             })
     }
 
+    fn percentile_interval(mut differences: Vec<f64>) -> Result<Self, QuantizationFidelityError> {
+        differences.sort_by(f64::total_cmp);
+
+        differences
+            .get(INTERVAL_LOWER_SORTED_INDEX)
+            .copied()
+            .zip(differences.get(INTERVAL_UPPER_SORTED_INDEX).copied())
+            .map(|(lower, upper)| Self { lower, upper })
+            .ok_or(QuantizationFidelityError::IntervalIndexOutsideResamples {
+                resample_count: differences.len(),
+            })
+    }
+
     fn resampled(
         tallies: &[RecordTally],
         record_count: NonZeroU32,
@@ -55,7 +68,17 @@ impl AccuracyDifferenceInterval {
                 (0..record_count.get())
                     .map(|draw| {
                         Self::resampled_record_index(philox, resample, draw, record_count)
-                            .and_then(|record_index| tallies.get(record_index))
+                            .ok_or(QuantizationFidelityError::RecordIndexNotDrawn {
+                                resample,
+                                draw,
+                            })
+                            .and_then(|record_index| {
+                                tallies.get(record_index).ok_or(
+                                    QuantizationFidelityError::ResampledRecordOutsideRecords {
+                                        record_index,
+                                    },
+                                )
+                            })
                     })
                     .try_fold(
                         RecordTally {
@@ -86,20 +109,8 @@ impl AccuracyDifferenceInterval {
                          }| correct_difference / question_count,
                     )
             })
-            .collect::<Option<Vec<f64>>>()
-            .and_then(|mut differences| {
-                differences.sort_by(f64::total_cmp);
-
-                differences
-                    .get(INTERVAL_LOWER_SORTED_INDEX)
-                    .copied()
-                    .and_then(|lower| {
-                        differences
-                            .get(INTERVAL_UPPER_SORTED_INDEX)
-                            .map(|&upper| Self { lower, upper })
-                    })
-            })
-            .ok_or(QuantizationFidelityError::ResampledRecordOutsideRecords)
+            .collect::<Result<Vec<f64>, QuantizationFidelityError>>()
+            .and_then(Self::percentile_interval)
     }
 
     fn resampled_record_index(
@@ -198,6 +209,20 @@ mod tests {
         let interval = AccuracyDifferenceInterval::of_paired_records(&records).unwrap();
 
         assert!(interval.lower < 0.0 && 0.0 < interval.upper, "{interval:?}");
+    }
+
+    #[test]
+    fn interval_ends_at_the_50th_and_1950th_of_2000_sorted_resampled_differences() {
+        assert_eq!(
+            AccuracyDifferenceInterval::percentile_interval(
+                (0..2_000).rev().map(f64::from).collect()
+            )
+            .unwrap(),
+            AccuracyDifferenceInterval {
+                lower: 49.0,
+                upper: 1_949.0
+            }
+        );
     }
 
     #[test]

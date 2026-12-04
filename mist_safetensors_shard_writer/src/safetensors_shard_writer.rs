@@ -8,23 +8,25 @@ use std::path::PathBuf;
 use serde_json::Map;
 use serde_json::Value;
 
+use mist_dtype::dtype::Dtype;
 use mist_safetensors_checkpoint::safetensors_tensor_entry::SafetensorsTensorEntry;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
 use crate::length_prefixed_safetensors_header::length_prefixed_safetensors_header;
 use crate::safetensors_shard_writer_error::SafetensorsShardWriterError;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct PlannedTensorByteRange {
+#[derive(Clone, Copy, Debug)]
+struct PlannedTensor {
     data_offset: u64,
     byte_count: u64,
+    dtype: &'static dyn Dtype,
     written: bool,
 }
 
 #[derive(Debug)]
 struct PlannedShard {
     entries: Map<String, Value>,
-    tensors: BTreeMap<String, PlannedTensorByteRange>,
+    tensors: BTreeMap<String, PlannedTensor>,
     data_byte_count: u64,
 }
 
@@ -59,9 +61,10 @@ impl PlannedShard {
                             } else {
                                 self.tensors.insert(
                                     name,
-                                    PlannedTensorByteRange {
+                                    PlannedTensor {
                                         data_offset: self.data_byte_count,
                                         byte_count,
+                                        dtype: planned_tensor.dtype,
                                         written: false,
                                     },
                                 );
@@ -86,7 +89,7 @@ pub struct SafetensorsShardWriter {
     path: PathBuf,
     file: File,
     data_section_offset: u64,
-    tensors: BTreeMap<String, PlannedTensorByteRange>,
+    tensors: BTreeMap<String, PlannedTensor>,
 }
 
 impl SafetensorsShardWriter {
@@ -153,14 +156,17 @@ impl SafetensorsShardWriter {
                                         tensors,
                                     };
 
-                                    writer
-                                        .map_shard_write_error(writer.file.write_all_at(&header, 0))
-                                        .and_then(|()| {
-                                            writer.map_shard_write_error(
-                                                writer.file.set_len(shard_byte_count),
-                                            )
-                                        })
-                                        .map(|()| writer)
+                                    Self::map_shard_write_error(
+                                        &writer.path,
+                                        writer.file.write_all_at(&header, 0),
+                                    )
+                                    .and_then(|()| {
+                                        Self::map_shard_write_error(
+                                            &writer.path,
+                                            writer.file.set_len(shard_byte_count),
+                                        )
+                                    })
+                                    .map(|()| writer)
                                 },
                             )
                     })
@@ -180,7 +186,7 @@ impl SafetensorsShardWriter {
             .collect();
 
         if unwritten_names.is_empty() {
-            self.map_shard_write_error(self.file.sync_all())
+            Self::map_shard_write_error(&self.path, self.file.sync_all())
         } else {
             Err(SafetensorsShardWriterError::TensorsNotWritten {
                 path: self.path,
@@ -191,17 +197,65 @@ impl SafetensorsShardWriter {
 
     /// # Errors
     ///
+    /// Returns the [`SafetensorsShardWriterError`] of a tensor that is not planned, already written or planned with another element count, or of bytes that cannot be written.
+    pub fn write_f32_values(
+        &mut self,
+        name: &str,
+        values: &[f32],
+    ) -> Result<(), SafetensorsShardWriterError> {
+        let planned = Self::unwritten_planned_tensor(&mut self.tensors, name)?;
+        let bytes = planned.dtype.encode_from_f32(values);
+
+        Self::write_planned_tensor(
+            &self.file,
+            &self.path,
+            self.data_section_offset,
+            planned,
+            name,
+            &bytes,
+        )
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`SafetensorsShardWriterError`] of a tensor that is not planned, already written or of another byte count than planned, or of bytes that cannot be written.
     pub fn write_tensor(
         &mut self,
         name: &str,
         bytes: &[u8],
     ) -> Result<(), SafetensorsShardWriterError> {
-        let planned = self.tensors.get_mut(name).ok_or_else(|| {
-            SafetensorsShardWriterError::TensorNotPlanned {
-                name: name.to_owned(),
-            }
-        })?;
+        let planned = Self::unwritten_planned_tensor(&mut self.tensors, name)?;
+
+        Self::write_planned_tensor(
+            &self.file,
+            &self.path,
+            self.data_section_offset,
+            planned,
+            name,
+            bytes,
+        )
+    }
+
+    fn map_shard_write_error(
+        path: &Path,
+        result: io::Result<()>,
+    ) -> Result<(), SafetensorsShardWriterError> {
+        result.map_err(|source| SafetensorsShardWriterError::ShardNotWritten {
+            path: path.to_path_buf(),
+            source,
+        })
+    }
+
+    fn unwritten_planned_tensor<'tensors>(
+        tensors: &'tensors mut BTreeMap<String, PlannedTensor>,
+        name: &str,
+    ) -> Result<&'tensors mut PlannedTensor, SafetensorsShardWriterError> {
+        let planned =
+            tensors
+                .get_mut(name)
+                .ok_or_else(|| SafetensorsShardWriterError::TensorNotPlanned {
+                    name: name.to_owned(),
+                })?;
 
         if planned.written {
             return Err(SafetensorsShardWriterError::TensorWrittenTwice {
@@ -209,31 +263,38 @@ impl SafetensorsShardWriter {
             });
         }
 
-        if u64::try_from(bytes.len()).ok() != Some(planned.byte_count) {
+        Ok(planned)
+    }
+
+    fn write_planned_tensor(
+        file: &File,
+        path: &Path,
+        data_section_offset: u64,
+        PlannedTensor {
+            data_offset,
+            byte_count,
+            written,
+            ..
+        }: &mut PlannedTensor,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<(), SafetensorsShardWriterError> {
+        if u64::try_from(bytes.len()).ok() != Some(*byte_count) {
             return Err(
                 SafetensorsShardWriterError::TensorByteCountDiffersFromPlan {
                     name: name.to_owned(),
-                    planned_byte_count: planned.byte_count,
+                    planned_byte_count: *byte_count,
                     written_byte_count: bytes.len(),
                 },
             );
         }
 
-        planned.written = true;
+        *written = true;
 
-        let file_offset = self.data_section_offset.saturating_add(planned.data_offset);
-
-        self.map_shard_write_error(self.file.write_all_at(bytes, file_offset))
-    }
-
-    fn map_shard_write_error(
-        &self,
-        result: io::Result<()>,
-    ) -> Result<(), SafetensorsShardWriterError> {
-        result.map_err(|source| SafetensorsShardWriterError::ShardNotWritten {
-            path: self.path.clone(),
-            source,
-        })
+        Self::map_shard_write_error(
+            path,
+            file.write_all_at(bytes, data_section_offset.saturating_add(*data_offset)),
+        )
     }
 }
 
@@ -245,6 +306,7 @@ mod tests {
 
     use tempfile::TempDir;
 
+    use mist_dtype::dtype::Dtype;
     use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
     use mist_dtype_u8::u8_dtype::U8Dtype;
     use mist_safetensors_checkpoint::safetensors_shard_header::SafetensorsShardHeader;
@@ -442,6 +504,31 @@ mod tests {
             writer.write_tensor("bias", &[1]),
             Err(SafetensorsShardWriterError::TensorNotPlanned { name }) if name == "bias"
         ));
+    }
+
+    #[test]
+    fn f32_values_are_written_in_the_planned_dtype() {
+        let directory = TempDir::new().unwrap();
+        let path = directory.path().join("model.safetensors");
+        let mut writer = SafetensorsShardWriter::create(&path, &planned_tensors()).unwrap();
+
+        writer
+            .write_f32_values("weight", &[1.0, -2.0, 0.5, 3.0])
+            .unwrap();
+        writer.write_tensor("codes", &[7, 8, 9]).unwrap();
+        writer.finish().unwrap();
+
+        let header = SafetensorsShardHeader::read(&path).unwrap();
+        let bytes = fs::read(&path).unwrap();
+
+        assert_eq!(
+            bytes
+                .get(usize::try_from(header.data_section_offset).unwrap()..)
+                .unwrap()
+                .get(..8)
+                .unwrap(),
+            Bf16Dtype.encode_from_f32(&[1.0, -2.0, 0.5, 3.0])
+        );
     }
 
     #[test]

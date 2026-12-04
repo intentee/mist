@@ -20,9 +20,6 @@ use mist_tokenizer::tokenizer_error::TokenizerError;
 #[derive(Debug, Error)]
 pub enum MistCommandError {
     #[cfg(feature = "cuda")]
-    #[error("the checkpoint directory cannot be made absolute")]
-    CheckpointDirectoryNotMadeAbsolute(#[source] io::Error),
-    #[cfg(feature = "cuda")]
     #[error("the checkpoint files of the model cannot be located")]
     CheckpointNotLocated(#[source] CheckpointFilePathsError),
     #[error("the model cannot be downloaded")]

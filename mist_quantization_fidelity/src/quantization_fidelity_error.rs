@@ -28,6 +28,12 @@ pub enum QuantizationFidelityError {
     RecordWithoutQuestions { record_index: usize },
     #[error("the records exceed the 32-bit counters of the resampling stream")]
     RecordCountExceedsU32(#[source] TryFromIntError),
-    #[error("a resampled record lies outside the records")]
-    ResampledRecordOutsideRecords,
+    #[error(
+        "{resample_count} resampled differences hold no interval at the sorted indices of the 95 % percentile interval"
+    )]
+    IntervalIndexOutsideResamples { resample_count: usize },
+    #[error("draw {draw} of resample {resample} draws no record index")]
+    RecordIndexNotDrawn { resample: u32, draw: u32 },
+    #[error("resampled record {record_index} lies outside the records")]
+    ResampledRecordOutsideRecords { record_index: usize },
 }
