@@ -27,11 +27,11 @@ impl CalibrationResources {
     /// Returns the [`CudaShardQuantizationError`] of device memory that does not fit u64 or that the budget cannot hold.
     pub fn single_layer_memory_budget_bytes(
         &self,
-        store: &CudaActivationStore,
+        CudaActivationStore { rows, .. }: &CudaActivationStore,
         memory_budget_bytes: u64,
     ) -> Result<u64, CudaShardQuantizationError> {
         [
-            store.rows.byte_count,
+            rows.byte_count,
             self.statistics.arena.byte_count,
             self.gptq.arena_byte_count(),
         ]

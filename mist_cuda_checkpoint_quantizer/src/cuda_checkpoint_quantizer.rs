@@ -13,7 +13,6 @@ use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
 use mist_checkpoint_file_paths::checkpoint_location::CheckpointLocation;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_serving_device::cuda_serving_device::CudaServingDevice;
-use mist_cuda_shard_quantization::cuda_quantized_shard::CudaQuantizedShard;
 use mist_cuda_shard_quantization::cuda_shard_quantization::CudaShardQuantization;
 use mist_cuda_single_layer_streaming::cuda_activation_store::CudaActivationStore;
 use mist_cuda_single_layer_streaming::cuda_activation_store_of_requests::CudaActivationStoreOfRequests;
@@ -337,10 +336,9 @@ impl CudaCheckpointQuantizer<'_> {
                                     directory,
                                 )
                                 .and_then(
-                                    |CudaQuantizedShard {
+                                    |CudaDecisionRowReadouts {
                                          kernels,
-                                         quantized_readout_vectors_of_each_evaluation_request:
-                                             candidate,
+                                         readout_vectors_of_each_request: candidate,
                                      }| {
                                         self.reference_streamed(
                                             sources,
@@ -507,7 +505,7 @@ impl CudaCheckpointQuantizer<'_> {
             ..
         }: &QuantizationSources<'_, TDecisionCodec>,
         store: &CudaActivationStore,
-        rows_requests: &[DecisionRowsRequest],
+        evaluation_requests: &[DecisionRowsRequest],
         whole_model_bytes_per_kv_page: NonZeroU64,
         memory_budget_bytes: u64,
         kernels: CudaKernels,
@@ -517,7 +515,7 @@ impl CudaCheckpointQuantizer<'_> {
             decoder_layout: &plan.source_layout,
             checkpoint: source_checkpoint,
             store,
-            requests: rows_requests,
+            requests: evaluation_requests,
             whole_model_bytes_per_kv_page,
             memory_budget_bytes,
             interrupted: self.interrupted,
@@ -721,7 +719,7 @@ impl CudaCheckpointQuantizer<'_> {
         kernels: CudaKernels,
         memory_budget_bytes: u64,
         directory: &TempDir,
-    ) -> Result<CudaQuantizedShard, CudaCheckpointQuantizerError> {
+    ) -> Result<CudaDecisionRowReadouts, CudaCheckpointQuantizerError> {
         Self::weights_shard(&checkpoint.files).and_then(
             |CheckpointFile {
                  path_in_checkpoint, ..

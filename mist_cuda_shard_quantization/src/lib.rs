@@ -7,8 +7,6 @@ pub mod cuda_calibration_statistics;
 #[cfg(feature = "cuda")]
 pub mod cuda_layer_quantization;
 #[cfg(feature = "cuda")]
-pub mod cuda_quantized_shard;
-#[cfg(feature = "cuda")]
 pub mod cuda_shard_quantization;
 #[cfg(feature = "cuda")]
 pub mod cuda_shard_quantization_error;

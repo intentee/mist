@@ -7,9 +7,9 @@ use tempfile::TempDir;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_shard_quantization::cuda_quantized_shard::CudaQuantizedShard;
 use mist_cuda_shard_quantization::cuda_shard_quantization::CudaShardQuantization;
 use mist_cuda_single_layer_streaming::cuda_activation_store_of_requests::CudaActivationStoreOfRequests;
+use mist_cuda_single_layer_streaming::cuda_decision_row_readouts::CudaDecisionRowReadouts;
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_model_variant::model_variant::ModelVariant;
@@ -24,7 +24,7 @@ use crate::tiny_quantization_target::TinyQuantizationTarget;
 pub struct TinyQuantizedShard {
     pub directory: TempDir,
     pub path: PathBuf,
-    pub quantized_readout_vectors_of_each_evaluation_request: Vec<Vec<DecisionRowReadoutVectors>>,
+    pub candidate_readout_vectors_of_each_evaluation_request: Vec<Vec<DecisionRowReadoutVectors>>,
 }
 
 impl TinyQuantizedShard {
@@ -91,9 +91,10 @@ impl TinyQuantizedShard {
         .run(kernels)
         .map_err(CudaShardQuantizationTestsError::QuantizationNotRun)
         .and_then(
-            |CudaQuantizedShard {
+            |CudaDecisionRowReadouts {
                  kernels,
-                 quantized_readout_vectors_of_each_evaluation_request,
+                 readout_vectors_of_each_request:
+                     candidate_readout_vectors_of_each_evaluation_request,
              }| {
                 store
                     .released(kernels.device())
@@ -106,7 +107,7 @@ impl TinyQuantizedShard {
                     .map(|_| Self {
                         directory,
                         path,
-                        quantized_readout_vectors_of_each_evaluation_request,
+                        candidate_readout_vectors_of_each_evaluation_request,
                     })
             },
         )

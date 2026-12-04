@@ -37,7 +37,7 @@ impl CudaStreamedDecisionRows<'_> {
     ) -> Result<CudaDecisionRowReadouts, CudaSingleLayerStreamingError> {
         let store = self.store;
         let requests = self.requests;
-        let placement = store.placement(self.whole_model_bytes_per_kv_page);
+        let placement = store.with_whole_model_kv_page_size(self.whole_model_bytes_per_kv_page);
 
         u64::try_from(store.rows.byte_count)
             .ok()

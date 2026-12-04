@@ -30,7 +30,6 @@ use crate::calibration_resources::CalibrationResources;
 use crate::calibration_statistic_widths::CalibrationStatisticWidths;
 use crate::cuda_calibration_statistics::CudaCalibrationStatistics;
 use crate::cuda_layer_quantization::CudaLayerQuantization;
-use crate::cuda_quantized_shard::CudaQuantizedShard;
 use crate::cuda_shard_quantization_error::CudaShardQuantizationError;
 
 struct SingleLayerPasses<'passes> {
@@ -63,7 +62,7 @@ impl CudaShardQuantization<'_> {
     pub fn run(
         &self,
         kernels: CudaKernels,
-    ) -> Result<CudaQuantizedShard, CudaShardQuantizationError> {
+    ) -> Result<CudaDecisionRowReadouts, CudaShardQuantizationError> {
         self.output_shard_with_copied_tensors()
             .and_then(|mut writer| {
                 ValidatedSafetensorsCheckpoint::read_headers_and_validate(
@@ -92,13 +91,12 @@ impl CudaShardQuantization<'_> {
                             |CudaDecisionRowReadouts {
                                  kernels,
                                  readout_vectors_of_each_request,
-                             }| CudaQuantizedShard {
+                             }| CudaDecisionRowReadouts {
                                 kernels,
-                                quantized_readout_vectors_of_each_evaluation_request:
-                                    readout_vectors_of_each_request
-                                        .into_iter()
-                                        .skip(self.calibration_requests.len())
-                                        .collect(),
+                                readout_vectors_of_each_request: readout_vectors_of_each_request
+                                    .into_iter()
+                                    .skip(self.calibration_requests.len())
+                                    .collect(),
                             },
                         )
                 })
@@ -351,12 +349,16 @@ impl CudaShardQuantization<'_> {
                         store.row_count,
                     ),
                     statistics_pass_purpose: CudaForwardPassPurpose::CalibrationStatistics {
-                        placement: store.placement(self.source_whole_model_bytes_per_kv_page),
+                        placement: store.with_whole_model_kv_page_size(
+                            self.source_whole_model_bytes_per_kv_page,
+                        ),
                         statistics: statistics.regions,
                     },
                     advance_pass_purpose:
                         CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
-                            placement: store.placement(self.target_whole_model_bytes_per_kv_page),
+                            placement: store.with_whole_model_kv_page_size(
+                                self.target_whole_model_bytes_per_kv_page,
+                            ),
                         },
                     advance_pass_checkpoint: output_checkpoint,
                 };

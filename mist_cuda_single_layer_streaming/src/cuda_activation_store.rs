@@ -121,7 +121,7 @@ impl CudaActivationStore {
     }
 
     #[must_use]
-    pub fn placement(
+    pub fn with_whole_model_kv_page_size(
         &self,
         whole_model_bytes_per_kv_page: NonZeroU64,
     ) -> CudaActivationStoreAndKvPageSize {

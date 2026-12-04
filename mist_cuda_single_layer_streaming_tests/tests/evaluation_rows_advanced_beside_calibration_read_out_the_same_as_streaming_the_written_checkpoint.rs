@@ -11,7 +11,8 @@ use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 
 #[test]
-fn evaluation_rows_quantized_beside_calibration_read_out_as_streaming_the_written_checkpoint() {
+fn evaluation_rows_advanced_beside_calibration_read_out_the_same_as_streaming_the_written_checkpoint()
+ {
     let evaluation_requests = vec![DecisionRowsRequest {
         shared_prefix_token_ids: (0..21_u32)
             .map(|position| (position * 5 + 2) % 32)
@@ -45,7 +46,7 @@ fn evaluation_rows_quantized_beside_calibration_read_out_as_streaming_the_writte
     .unwrap();
 
     assert_eq!(
-        shard.quantized_readout_vectors_of_each_evaluation_request,
+        shard.candidate_readout_vectors_of_each_evaluation_request,
         tiny_streamed_readouts_of_checkpoint(
             &target.architecture,
             &written,

@@ -36,7 +36,7 @@ pub struct CudaSingleLayerRunner<'run> {
     single_layer_memory_budget_bytes: u64,
     requests: &'run [DecisionRowsRequest],
     activation_row_count: NonZeroU32,
-    activation_row_token_ids: Arc<AllowedTokenIdSet>,
+    row_index_token_ids: Arc<AllowedTokenIdSet>,
 }
 
 impl<'run> CudaSingleLayerRunner<'run> {
@@ -52,9 +52,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
             single_layer_memory_budget_bytes,
             requests,
             activation_row_count,
-            activation_row_token_ids: Arc::new(Self::token_ids_of_activation_rows(
-                activation_row_count,
-            )),
+            row_index_token_ids: Arc::new(Self::row_index_token_ids(activation_row_count)),
         }
     }
 
@@ -89,7 +87,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
                     reserved_backend,
                     single_layer_weights,
                     &capacity_plan,
-                    Arc::clone(&self.activation_row_token_ids),
+                    Arc::clone(&self.row_index_token_ids),
                 )
                 .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotLoaded)
                 .and_then(|backend| {
@@ -160,6 +158,24 @@ impl<'run> CudaSingleLayerRunner<'run> {
             })
     }
 
+    fn row_index_token_ids(activation_row_count: NonZeroU32) -> AllowedTokenIdSet {
+        let row_count = activation_row_count.get();
+
+        AllowedTokenIdSet {
+            bit_words: (0..row_count.div_ceil(u32::BITS))
+                .map(|word| {
+                    let rows_in_word = row_count.saturating_sub(word.saturating_mul(u32::BITS));
+
+                    1_u32
+                        .checked_shl(rows_in_word)
+                        .map_or(u32::MAX, |bit_past_the_rows| {
+                            bit_past_the_rows.wrapping_sub(1)
+                        })
+                })
+                .collect(),
+        }
+    }
+
     fn step_collecting_decision_rows(
         engine: &mut SingleLayerEngine,
         completed: &mut ReadoutVectorsOfEachDecision,
@@ -210,24 +226,6 @@ impl<'run> CudaSingleLayerRunner<'run> {
             Err(rejection) => Err(CudaSingleLayerStreamingError::RequestNotSubmitted(
                 rejection,
             )),
-        }
-    }
-
-    fn token_ids_of_activation_rows(activation_row_count: NonZeroU32) -> AllowedTokenIdSet {
-        let row_count = activation_row_count.get();
-
-        AllowedTokenIdSet {
-            bit_words: (0..row_count.div_ceil(u32::BITS))
-                .map(|word| {
-                    let rows_in_word = row_count.saturating_sub(word.saturating_mul(u32::BITS));
-
-                    1_u32
-                        .checked_shl(rows_in_word)
-                        .map_or(u32::MAX, |bit_past_the_rows| {
-                            bit_past_the_rows.wrapping_sub(1)
-                        })
-                })
-                .collect(),
         }
     }
 }
