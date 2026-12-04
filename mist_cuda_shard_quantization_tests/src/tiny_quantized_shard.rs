@@ -88,7 +88,7 @@ impl TinyQuantizedShard {
             memory_budget_bytes: TINY_QUANTIZATION_MEMORY_BUDGET_BYTES,
             interrupted,
         }
-        .run(kernels)
+        .quantize_and_read_out_evaluation_requests(kernels)
         .map_err(CudaShardQuantizationTestsError::QuantizationNotRun)
         .and_then(
             |CudaDecisionRowReadouts {

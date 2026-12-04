@@ -737,7 +737,7 @@ impl CudaCheckpointQuantizer<'_> {
                     memory_budget_bytes,
                     interrupted: self.interrupted,
                 }
-                .run(kernels)
+                .quantize_and_read_out_evaluation_requests(kernels)
                 .map_err(CudaCheckpointQuantizerError::QuantizationNotRun)
             },
         )

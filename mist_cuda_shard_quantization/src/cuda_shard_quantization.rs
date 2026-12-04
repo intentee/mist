@@ -59,7 +59,7 @@ impl CudaShardQuantization<'_> {
     /// # Errors
     ///
     /// Returns the [`CudaShardQuantizationError`] of calibration that does not fit the device, of a layer that cannot be calibrated, quantized or advanced, or of a shard that cannot be written.
-    pub fn run(
+    pub fn quantize_and_read_out_evaluation_requests(
         &self,
         kernels: CudaKernels,
     ) -> Result<CudaDecisionRowReadouts, CudaShardQuantizationError> {
