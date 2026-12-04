@@ -6,8 +6,8 @@ use mist_philox::philox4x32_10::Philox4x32_10;
 use crate::constants::BOOTSTRAP_RESAMPLE_COUNT;
 use crate::constants::INTERVAL_LOWER_SORTED_INDEX;
 use crate::constants::INTERVAL_UPPER_SORTED_INDEX;
+use crate::constants::PHILOX_WORD_VALUE_COUNT;
 use crate::constants::RESAMPLING_PHILOX_KEY;
-use crate::constants::WORDS_PER_PHILOX_STREAM;
 use crate::paired_question_outcome::PairedQuestionOutcome;
 use crate::paired_record_outcomes::PairedRecordOutcomes;
 use crate::quantization_fidelity_error::QuantizationFidelityError;
@@ -19,9 +19,9 @@ struct RecordTally {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct UnbiasedRecordIndexBound {
+struct RecordIndexRejectionSampling {
     record_count: NonZeroU64,
-    rejected_low_words: u64,
+    smallest_accepted_word: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -70,10 +70,10 @@ impl AccuracyDifferenceInterval {
         record_count: NonZeroU32,
     ) -> Result<Self, QuantizationFidelityError> {
         let philox = Philox4x32_10::new(RESAMPLING_PHILOX_KEY);
-        let record_count_bound = NonZeroU64::from(record_count);
-        let unbiased_record_index_bound = UnbiasedRecordIndexBound {
-            record_count: record_count_bound,
-            rejected_low_words: WORDS_PER_PHILOX_STREAM % record_count_bound,
+        let record_count_in_u64 = NonZeroU64::from(record_count);
+        let record_index_rejection_sampling = RecordIndexRejectionSampling {
+            record_count: record_count_in_u64,
+            smallest_accepted_word: PHILOX_WORD_VALUE_COUNT % record_count_in_u64,
         };
 
         (0..BOOTSTRAP_RESAMPLE_COUNT)
@@ -84,7 +84,7 @@ impl AccuracyDifferenceInterval {
                             philox,
                             resample,
                             draw,
-                            &unbiased_record_index_bound,
+                            &record_index_rejection_sampling,
                         )
                         .ok_or(QuantizationFidelityError::RecordIndexDrawFailed { resample, draw })
                         .and_then(|record_index| {
@@ -133,10 +133,10 @@ impl AccuracyDifferenceInterval {
         philox: Philox4x32_10,
         resample: u32,
         draw: u32,
-        &UnbiasedRecordIndexBound {
+        &RecordIndexRejectionSampling {
             record_count,
-            rejected_low_words,
-        }: &UnbiasedRecordIndexBound,
+            smallest_accepted_word,
+        }: &RecordIndexRejectionSampling,
     ) -> Option<usize> {
         (0..=u32::MAX)
             .map(|attempt| {
@@ -146,10 +146,10 @@ impl AccuracyDifferenceInterval {
             })
             .find(|product| {
                 product
-                    .checked_rem(WORDS_PER_PHILOX_STREAM)
-                    .is_some_and(|low_word| low_word >= rejected_low_words)
+                    .checked_rem(PHILOX_WORD_VALUE_COUNT)
+                    .is_some_and(|low_word| low_word >= smallest_accepted_word)
             })
-            .and_then(|product| product.checked_div(WORDS_PER_PHILOX_STREAM))
+            .and_then(|product| product.checked_div(PHILOX_WORD_VALUE_COUNT))
             .and_then(|record_index| usize::try_from(record_index).ok())
     }
 

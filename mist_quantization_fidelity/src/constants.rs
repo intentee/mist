@@ -11,4 +11,4 @@ pub const INTERVAL_UPPER_SORTED_INDEX: usize = 1_949;
 pub const RESAMPLING_PHILOX_KEY: [u32; 2] = [0, 0];
 
 /// The number of values one 32-bit Philox4x32-10 output word takes (Salmon et al. 2011, "Parallel random numbers: as easy as 1, 2, 3"): 2^32.
-pub const WORDS_PER_PHILOX_STREAM: u64 = 4_294_967_296;
+pub const PHILOX_WORD_VALUE_COUNT: u64 = 4_294_967_296;

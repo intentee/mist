@@ -51,25 +51,30 @@ impl DecisionRowsRequest {
 
     #[must_use]
     pub fn without_final_hidden_state_readouts(&self) -> Self {
-        let without_readouts = |DecisionRow {
-                                    suffix_token_ids,
-                                    readout,
-                                }: &DecisionRow| DecisionRow {
-            suffix_token_ids: suffix_token_ids.clone(),
-            readout: match readout {
-                DecisionRowReadout::FinalHiddenStates { .. } => {
-                    DecisionRowReadout::FinalHiddenStates {
-                        row_token_offsets: Vec::new(),
+        let without_hidden_state_readouts =
+            |DecisionRow {
+                 suffix_token_ids,
+                 readout,
+             }: &DecisionRow| DecisionRow {
+                suffix_token_ids: suffix_token_ids.clone(),
+                readout: match readout {
+                    DecisionRowReadout::FinalHiddenStates { .. } => {
+                        DecisionRowReadout::FinalHiddenStates {
+                            row_token_offsets: Vec::new(),
+                        }
                     }
-                }
-                DecisionRowReadout::LastTokenLogits => DecisionRowReadout::LastTokenLogits,
-            },
-        };
+                    DecisionRowReadout::LastTokenLogits => DecisionRowReadout::LastTokenLogits,
+                },
+            };
 
         Self {
             shared_prefix_token_ids: self.shared_prefix_token_ids.clone(),
-            first_row: without_readouts(&self.first_row),
-            later_rows: self.later_rows.iter().map(without_readouts).collect(),
+            first_row: without_hidden_state_readouts(&self.first_row),
+            later_rows: self
+                .later_rows
+                .iter()
+                .map(without_hidden_state_readouts)
+                .collect(),
         }
     }
 

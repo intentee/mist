@@ -3,6 +3,7 @@ use std::num::NonZeroU64;
 use std::num::NonZeroUsize;
 use std::path::Path;
 use std::path::PathBuf;
+use std::ptr;
 use std::slice;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
@@ -380,24 +381,24 @@ impl CudaShardQuantization<'_> {
             .single_layer_memory_budget_bytes(self.store, self.memory_budget_bytes)
             .and_then(|single_layer_memory_budget_bytes| {
                 let store = self.store;
-                let without_readouts = |requests: &[DecisionRowsRequest]| -> Vec<DecisionRowsRequest> {
+                let without_hidden_state_readouts = |requests: &[DecisionRowsRequest]| -> Vec<DecisionRowsRequest> {
                     requests
                         .iter()
                         .map(DecisionRowsRequest::without_final_hidden_state_readouts)
                         .collect()
                 };
-                let calibration_requests_without_readouts = without_readouts(self.calibration_requests);
-                let reference_evaluation_requests_without_readouts =
-                    without_readouts(self.reference_evaluation_requests);
-                let quantized_evaluation_requests_without_readouts =
-                    without_readouts(self.quantized_evaluation_requests);
-                let calibration_and_quantized_evaluation_requests_without_readouts = [
-                    calibration_requests_without_readouts.as_slice(),
-                    &quantized_evaluation_requests_without_readouts,
+                let calibration_requests_without_hidden_state_readouts = without_hidden_state_readouts(self.calibration_requests);
+                let reference_evaluation_requests_without_hidden_state_readouts =
+                    without_hidden_state_readouts(self.reference_evaluation_requests);
+                let quantized_evaluation_requests_without_hidden_state_readouts =
+                    without_hidden_state_readouts(self.quantized_evaluation_requests);
+                let calibration_and_quantized_evaluation_requests_without_hidden_state_readouts = [
+                    calibration_requests_without_hidden_state_readouts.as_slice(),
+                    &quantized_evaluation_requests_without_hidden_state_readouts,
                 ]
                 .concat();
-                let calibration_requests_without_readouts_and_quantized_evaluation_requests = [
-                    calibration_requests_without_readouts.as_slice(),
+                let calibration_requests_without_hidden_state_readouts_and_quantized_evaluation_requests = [
+                    calibration_requests_without_hidden_state_readouts.as_slice(),
                     self.quantized_evaluation_requests,
                 ]
                 .concat();
@@ -408,7 +409,7 @@ impl CudaShardQuantization<'_> {
                         placement: source_placement,
                         statistics: resources.statistics.regions,
                     },
-                    requests: &calibration_requests_without_readouts,
+                    requests: &calibration_requests_without_hidden_state_readouts,
                 };
                 let source_layer_advancing_pass = |requests| CudaSingleLayerPass {
                     forward_pass_purpose: CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
@@ -432,10 +433,10 @@ impl CudaShardQuantization<'_> {
                     passes_before_the_last_layer: LayerPasses {
                         calibration_statistics: calibration_statistics_pass,
                         source_layer_advancing: source_layer_advancing_pass(
-                            &reference_evaluation_requests_without_readouts,
+                            &reference_evaluation_requests_without_hidden_state_readouts,
                         ),
                         quantized_layer_advancing: quantized_layer_advancing_pass(
-                            &calibration_and_quantized_evaluation_requests_without_readouts,
+                            &calibration_and_quantized_evaluation_requests_without_hidden_state_readouts,
                         ),
                     },
                     passes_of_the_last_layer: LayerPasses {
@@ -444,21 +445,21 @@ impl CudaShardQuantization<'_> {
                             self.reference_evaluation_requests,
                         ),
                         quantized_layer_advancing: quantized_layer_advancing_pass(
-                            &calibration_requests_without_readouts_and_quantized_evaluation_requests,
+                            &calibration_requests_without_hidden_state_readouts_and_quantized_evaluation_requests,
                         ),
                     },
                     output_checkpoint,
                 };
-                let last_layer_position = self.plan.layers.len().saturating_sub(1);
+                let last_layer = self.plan.layers.last();
 
-                self.plan.layers.iter().enumerate().try_fold(
+                self.plan.layers.iter().try_fold(
                     ReadoutsOfLayerPasses {
                         kernels,
                         source_layer_readout_vectors_of_each_request: Vec::new(),
                         quantized_layer_readout_vectors_of_each_request: Vec::new(),
                     },
-                    |ReadoutsOfLayerPasses { kernels, .. }, (layer_position, layer)| {
-                        let layer_passes = if layer_position == last_layer_position {
+                    |ReadoutsOfLayerPasses { kernels, .. }, layer| {
+                        let layer_passes = if last_layer.is_some_and(|last_layer| ptr::eq(layer, last_layer)) {
                             &passes.passes_of_the_last_layer
                         } else {
                             &passes.passes_before_the_last_layer

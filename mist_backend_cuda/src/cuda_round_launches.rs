@@ -34,31 +34,35 @@ impl CudaRoundLaunches {
             readout_rows: step_capacity.token_budget,
         });
 
-        Self::forward_pass(memory, step_capacity, forward_pass_purpose).and_then(|forward_pass| {
-            readout_gather
-                .push(KernelLaunch::GatherEmbeddingRows(GatherEmbeddingRows {
-                    embedding_rows: memory.workspace.final_hidden,
-                    embedding_row_count: ReadoutGatherCountExpression::FinalHiddenRows,
-                    column_count: memory.embedding.layout.width,
-                    token_ids: memory.workspace.metadata.readout_row_indices,
-                    token_count: ReadoutGatherCountExpression::ReadoutRows,
-                    gathered_rows: memory.workspace.readout_rows,
-                }))
-                .map_err(CudaBackendError::KernelLaunchInvalidAtStepCapacity)
-                .and_then(|()| {
-                    CudaLogitProjection::of_memory_layout(memory, step_capacity).and_then(
-                        |logit_projection| {
-                            CudaHiddenStateReadoutLaunches::of_regions(&memory.hidden_state_readout)
+        Self::forward_pass_launches(memory, step_capacity, forward_pass_purpose).and_then(
+            |forward_pass| {
+                readout_gather
+                    .push(KernelLaunch::GatherEmbeddingRows(GatherEmbeddingRows {
+                        embedding_rows: memory.workspace.final_hidden,
+                        embedding_row_count: ReadoutGatherCountExpression::FinalHiddenRows,
+                        column_count: memory.embedding.layout.width,
+                        token_ids: memory.workspace.metadata.readout_row_indices,
+                        token_count: ReadoutGatherCountExpression::ReadoutRows,
+                        gathered_rows: memory.workspace.readout_rows,
+                    }))
+                    .map_err(CudaBackendError::KernelLaunchInvalidAtStepCapacity)
+                    .and_then(|()| {
+                        CudaLogitProjection::of_memory_layout(memory, step_capacity).and_then(
+                            |logit_projection| {
+                                CudaHiddenStateReadoutLaunches::of_regions(
+                                    &memory.hidden_state_readout,
+                                )
                                 .map(|hidden_state_readout| Self {
                                     forward_pass,
                                     readout_gather: readout_gather.finish(),
                                     logit_projection,
                                     hidden_state_readout,
                                 })
-                        },
-                    )
-                })
-        })
+                            },
+                        )
+                    })
+            },
+        )
     }
 
     pub fn with_forward_pass_of_purpose(
@@ -67,13 +71,15 @@ impl CudaRoundLaunches {
         step_capacity: &CudaStepCapacity,
         forward_pass_purpose: &CudaForwardPassPurpose,
     ) -> Result<Self, CudaBackendError> {
-        Self::forward_pass(memory, step_capacity, forward_pass_purpose).map(|forward_pass| Self {
-            forward_pass,
-            ..self
-        })
+        Self::forward_pass_launches(memory, step_capacity, forward_pass_purpose).map(
+            |forward_pass| Self {
+                forward_pass,
+                ..self
+            },
+        )
     }
 
-    fn forward_pass(
+    fn forward_pass_launches(
         memory: &CudaMemoryLayout,
         &CudaStepCapacity {
             token_budget,
