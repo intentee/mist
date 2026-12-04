@@ -8,16 +8,26 @@ use mist_cuda_single_layer_streaming::cuda_single_layer_streaming_error::CudaSin
 
 #[derive(Debug, Error)]
 pub enum CudaSingleLayerStreamingTestsError {
+    #[error("the activation store cannot be gathered from the embedding")]
+    ActivationStoreNotGathered(#[source] CudaSingleLayerStreamingError),
+    #[error("the device does not release the activation store")]
+    ActivationStoreNotReleased(#[source] CudaSingleLayerStreamingError),
+    #[error("the tiny memory budget cannot hold the activation store")]
+    BudgetCannotHoldActivationStore,
     #[error("the device cannot be opened")]
     DeviceNotOpened(#[source] CudaDriverError),
     #[error("the kernels cannot be loaded")]
     KernelsNotLoaded(#[source] CudaKernelsError),
     #[error("the tiny architecture has no decoder layout")]
     DecoderLayoutNotDerivable,
+    #[error("the decision rows cannot be streamed through layer {layer_index}")]
+    LayerNotStreamed {
+        layer_index: usize,
+        #[source]
+        source: CudaSingleLayerStreamingError,
+    },
     #[error("the tiny source checkpoint cannot be written")]
     SourceNotWritten(#[source] CudaShardQuantizationTestsError),
-    #[error("the decision rows cannot be streamed")]
-    StreamFailed(#[source] CudaSingleLayerStreamingError),
     #[error("the whole model's KV page cannot be sized")]
     WholeModelKvPageNotSized(#[source] CudaBackendError),
 }

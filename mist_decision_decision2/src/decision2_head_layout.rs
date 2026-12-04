@@ -5,6 +5,9 @@ use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
 use mist_tensor_schema::tensor_schema::TensorSchema;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
+use crate::constants::DECISION2_HEAD_TENSORS;
+use crate::decision2_head_tensor::Decision2HeadTensor;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Decision2HeadLayout {
     pub hidden_dimension: NonZeroU16,
@@ -13,27 +16,39 @@ pub struct Decision2HeadLayout {
     pub dtype: &'static dyn Dtype,
 }
 
-impl CheckpointTensorSchemas for Decision2HeadLayout {
-    fn checked_consumed_tensor_schema(&self) -> Option<TensorSchema> {
+impl Decision2HeadLayout {
+    fn tensor_shape(&self, tensor: Decision2HeadTensor) -> Vec<u64> {
         let hidden = u64::from(self.hidden_dimension.get());
         let head = u64::from(self.head_dimension.get());
-        let entry = |name: &str, shape: Vec<u64>| {
-            TensorSchemaEntry::new(name.to_owned(), shape, self.dtype)
-        };
 
+        match tensor {
+            Decision2HeadTensor::CandidateMlpBias => vec![head],
+            Decision2HeadTensor::CandidateMlpWeight
+            | Decision2HeadTensor::KeyWeight
+            | Decision2HeadTensor::QueryWeight
+            | Decision2HeadTensor::QueryMlpWeight => vec![head, hidden],
+            Decision2HeadTensor::CandidateNormBias
+            | Decision2HeadTensor::CandidateNormWeight
+            | Decision2HeadTensor::QueryNormBias
+            | Decision2HeadTensor::QueryNormWeight => vec![hidden],
+            Decision2HeadTensor::ScalarWeight => vec![1, head],
+        }
+    }
+}
+
+impl CheckpointTensorSchemas for Decision2HeadLayout {
+    fn checked_consumed_tensor_schema(&self) -> Option<TensorSchema> {
         Some(TensorSchema {
-            entries: vec![
-                entry("candidate_mlp.bias", vec![head]),
-                entry("candidate_mlp.weight", vec![head, hidden]),
-                entry("candidate_norm.bias", vec![hidden]),
-                entry("candidate_norm.weight", vec![hidden]),
-                entry("key.weight", vec![head, hidden]),
-                entry("query.weight", vec![head, hidden]),
-                entry("query_mlp.weight", vec![head, hidden]),
-                entry("query_norm.bias", vec![hidden]),
-                entry("query_norm.weight", vec![hidden]),
-                entry("scalar.weight", vec![1, head]),
-            ],
+            entries: DECISION2_HEAD_TENSORS
+                .into_iter()
+                .map(|tensor| {
+                    TensorSchemaEntry::new(
+                        tensor.checkpoint_name().to_owned(),
+                        self.tensor_shape(tensor),
+                        self.dtype,
+                    )
+                })
+                .collect(),
         })
     }
 

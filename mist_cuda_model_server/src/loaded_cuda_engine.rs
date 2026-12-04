@@ -35,13 +35,16 @@ impl LoadedCudaEngine {
     pub fn load(
         variant: &dyn ModelVariant,
         device_profile: &dyn DeviceProfile,
-        model_weights: &CudaModelWeights,
+        CudaModelWeights {
+            decoder_layout,
+            checkpoint,
+        }: &CudaModelWeights,
         tokenizer_json: &TokenizerJson,
         kernels: CudaKernels,
         logit_readout: CudaLogitReadout,
         hidden_state_readout: &CudaHiddenStateReadout,
     ) -> Result<Self, CudaModelServerError> {
-        usize::try_from(model_weights.decoder_layout.embedding.row_count.get())
+        usize::try_from(decoder_layout.embedding.row_count.get())
             .map_err(CudaModelServerError::EmbeddingRowsExceedUsize)
             .and_then(|logit_count| {
                 TokenByteTable::new(tokenizer_json, logit_count)
@@ -50,7 +53,7 @@ impl LoadedCudaEngine {
             .and_then(|token_byte_table| {
                 ReservedCudaBackend::reserve(
                     kernels,
-                    &model_weights.decoder_layout,
+                    decoder_layout,
                     logit_readout,
                     hidden_state_readout,
                     device_profile.memory_budget_bytes(),
@@ -68,7 +71,7 @@ impl LoadedCudaEngine {
                      }| {
                         CudaBackend::load(
                             reserved_backend,
-                            model_weights,
+                            checkpoint,
                             &capacity_plan,
                             Arc::new(token_byte_table.vocabulary_token_ids()),
                         )

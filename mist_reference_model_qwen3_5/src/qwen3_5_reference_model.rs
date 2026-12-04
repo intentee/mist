@@ -10,6 +10,7 @@ use mist_model_architecture_qwen3_5::qwen3_5_tensor_name::Qwen3_5TensorName;
 use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
 use mist_reference_transformer::reference_tensor_values::ReferenceTensorValues;
 use mist_reference_transformer::reference_transformer::ReferenceTransformer;
+use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
 
@@ -100,19 +101,30 @@ impl Qwen3_5ReferenceModel {
         lora_adapter_tensor_schemas: &LoraAdapterTensorSchemas,
         adapter_shard_paths: &[PathBuf],
     ) -> Result<Self, Qwen3_5ReferenceModelError> {
-        let mut tensor_values = ReferenceTensorValues::read(architecture, shard_paths)
-            .map_err(Qwen3_5ReferenceModelError::ReferenceTransformer)?;
-        let ReferenceTensorValues {
-            tensors: adapter_tensors,
-        } = ReferenceTensorValues::read(lora_adapter_tensor_schemas, adapter_shard_paths)
-            .map_err(Qwen3_5ReferenceModelError::ReferenceTransformer)?;
-
-        tensor_values.tensors.extend(adapter_tensors);
-
-        Self::from_tensor_values(
-            lora_adapter_tensor_schemas.adapted_decoder_layout,
-            tensor_values,
-        )
+        ValidatedSafetensorsCheckpoint::read_headers_and_validate(architecture, shard_paths)
+            .map_err(Qwen3_5ReferenceModelError::BackboneCheckpointNotValidated)
+            .and_then(|backbone_checkpoint| {
+                ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+                    lora_adapter_tensor_schemas,
+                    adapter_shard_paths,
+                )
+                .map_err(Qwen3_5ReferenceModelError::LoraAdapterCheckpointNotValidated)
+                .and_then(|adapter_checkpoint| {
+                    backbone_checkpoint
+                        .joined(adapter_checkpoint)
+                        .map_err(Qwen3_5ReferenceModelError::LoraAdapterNotJoinedToBackbone)
+                })
+            })
+            .and_then(|adapted_checkpoint| {
+                ReferenceTensorValues::of_checkpoint(adapted_checkpoint)
+                    .map_err(Qwen3_5ReferenceModelError::ReferenceTransformer)
+            })
+            .and_then(|tensor_values| {
+                Self::from_tensor_values(
+                    lora_adapter_tensor_schemas.adapted_decoder_layout,
+                    tensor_values,
+                )
+            })
     }
 
     fn from_tensor_values(

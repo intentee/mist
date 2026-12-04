@@ -11,6 +11,7 @@ use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::projection_weights::ProjectionWeights;
 use mist_decoder_layout::rms_norm_layout::RmsNormLayout;
 use mist_decoder_layout::unquantized_projection_weights::UnquantizedProjectionWeights;
+use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
@@ -29,6 +30,30 @@ pub struct ReferenceTensorValues {
 impl ReferenceTensorValues {
     /// # Errors
     ///
+    /// Returns [`ReferenceTransformerError::CheckpointNotLoadable`] when the values of a tensor cannot be read.
+    pub fn of_checkpoint(
+        ValidatedSafetensorsCheckpoint { tensors }: ValidatedSafetensorsCheckpoint,
+    ) -> Result<Self, ReferenceTransformerError> {
+        tensors
+            .into_iter()
+            .map(|(name, located_tensor)| {
+                located_tensor.read_bytes().map(|bytes| {
+                    (
+                        name,
+                        ReferenceTensorBytes {
+                            dtype: located_tensor.schema_entry.dtype,
+                            bytes,
+                        },
+                    )
+                })
+            })
+            .collect::<Result<BTreeMap<String, ReferenceTensorBytes>, SafetensorsCheckpointError>>()
+            .map(|tensors| Self { tensors })
+            .map_err(ReferenceTransformerError::CheckpointNotLoadable)
+    }
+
+    /// # Errors
+    ///
     /// Returns [`ReferenceTransformerError::CheckpointNotLoadable`] when the shards do not hold the tensors of the schemas, or their values cannot be read.
     pub fn read(
         checkpoint_tensor_schemas: &dyn CheckpointTensorSchemas,
@@ -38,24 +63,8 @@ impl ReferenceTensorValues {
             checkpoint_tensor_schemas,
             shard_paths,
         )
-        .and_then(|ValidatedSafetensorsCheckpoint { tensors }| {
-            tensors
-                .into_iter()
-                .map(|located_tensor| {
-                    located_tensor.read_bytes().map(|bytes| {
-                        (
-                            located_tensor.schema_entry.name,
-                            ReferenceTensorBytes {
-                                dtype: located_tensor.schema_entry.dtype,
-                                bytes,
-                            },
-                        )
-                    })
-                })
-                .collect()
-        })
-        .map(|tensors| Self { tensors })
         .map_err(ReferenceTransformerError::CheckpointNotLoadable)
+        .and_then(Self::of_checkpoint)
     }
 
     /// # Errors

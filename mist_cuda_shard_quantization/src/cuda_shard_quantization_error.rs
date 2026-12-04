@@ -97,8 +97,10 @@ pub enum CudaShardQuantizationError {
     StatisticsNotRead(#[source] CudaDriverError),
     #[error("the device cannot zero the calibration statistics")]
     StatisticsNotZeroed(#[source] CudaDriverError),
-    #[error("the calibration statistics pass through the source layer cannot be run")]
-    StatisticsPassNotRun(#[source] CudaSingleLayerStreamingError),
+    #[error(
+        "the calibration statistics pass and the reference advancing pass through the source layer cannot be run"
+    )]
+    SourceLayerPassesNotRun(#[source] CudaSingleLayerStreamingError),
     #[error("a tensor cannot be written into the output shard")]
     TensorNotWritten(#[source] SafetensorsShardWriterError),
     #[error("the values peak at {maximum}, which is not a positive finite maximum")]

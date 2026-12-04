@@ -179,30 +179,46 @@ impl CudaModelServer<'_> {
                  }| {
                     CudaModelWeights::of_architecture(variant.architecture(), weights_checkpoint)
                         .map_err(CudaModelServerError::ModelWeightsNotDescribable)
-                        .map(|mut model_weights| {
-                            let hidden_state_readout = match readout {
-                                DecisionHeadReadout::FinalHiddenStates => {
-                                    CudaHiddenStateReadout::FinalHiddenStates
-                                }
-                                DecisionHeadReadout::Program {
-                                    readout_program,
-                                    head_checkpoint,
-                                } => {
-                                    model_weights.checkpoints.push(head_checkpoint);
+                        .and_then(
+                            |CudaModelWeights {
+                                 decoder_layout,
+                                 checkpoint,
+                             }| {
+                                let decision_server =
+                                    |checkpoint, hidden_state_readout| CudaDecisionServer {
+                                        variant,
+                                        device_profile,
+                                        model_weights: CudaModelWeights {
+                                            decoder_layout,
+                                            checkpoint,
+                                        },
+                                        tokenizer_json,
+                                        decision_codec,
+                                        hidden_state_readout,
+                                    };
 
-                                    CudaHiddenStateReadout::Program(readout_program)
+                                match readout {
+                                    DecisionHeadReadout::FinalHiddenStates => Ok(decision_server(
+                                        checkpoint,
+                                        CudaHiddenStateReadout::FinalHiddenStates,
+                                    )),
+                                    DecisionHeadReadout::Program {
+                                        readout_program,
+                                        head_checkpoint,
+                                    } => checkpoint
+                                        .joined(head_checkpoint)
+                                        .map_err(
+                                            CudaModelServerError::DecisionHeadNotJoinedToBackbone,
+                                        )
+                                        .map(|checkpoint| {
+                                            decision_server(
+                                                checkpoint,
+                                                CudaHiddenStateReadout::Program(readout_program),
+                                            )
+                                        }),
                                 }
-                            };
-
-                            CudaDecisionServer {
-                                variant,
-                                device_profile,
-                                model_weights,
-                                tokenizer_json,
-                                decision_codec,
-                                hidden_state_readout,
-                            }
-                        })
+                            },
+                        )
                 },
             )
         })
@@ -319,9 +335,14 @@ impl CudaModelServer<'_> {
                 &checkpoint_file_paths.paths_for_role(CheckpointFileRole::LoraAdapterShard),
             )
             .map_err(CudaModelServerError::LoraAdapterCheckpointNotValidated)
-            .map(|adapter_checkpoint| CudaModelWeights {
+            .and_then(|adapter_checkpoint| {
+                backbone_checkpoint
+                    .joined(adapter_checkpoint)
+                    .map_err(CudaModelServerError::LoraAdapterNotJoinedToBackbone)
+            })
+            .map(|checkpoint| CudaModelWeights {
                 decoder_layout: lora_adapter_tensor_schemas.adapted_decoder_layout.clone(),
-                checkpoints: vec![backbone_checkpoint, adapter_checkpoint],
+                checkpoint,
             })
         })
     }

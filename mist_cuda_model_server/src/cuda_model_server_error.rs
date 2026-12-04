@@ -38,6 +38,8 @@ pub enum CudaModelServerError {
     ClefCodecNotReadable(#[source] ClefError),
     #[error("the Decision-2.0 decision codec cannot be read from the checkpoint")]
     Decision2CodecNotReadable(#[source] Decision2Error),
+    #[error("the decision head checkpoint cannot be joined to the backbone checkpoint")]
+    DecisionHeadNotJoinedToBackbone(#[source] SafetensorsCheckpointError),
     #[error("an end-of-generation token of the model is not one token of its vocabulary")]
     EndOfGenerationTokenNotInVocabulary(#[source] TokenizerError),
     #[error("the inference engine cannot be built")]
@@ -65,6 +67,8 @@ pub enum CudaModelServerError {
     KevCodecNotReadable(#[source] KevError),
     #[error("the LoRA adapter files do not hold exactly the tensors of the adapter layout")]
     LoraAdapterCheckpointNotValidated(#[source] SafetensorsCheckpointError),
+    #[error("the LoRA adapter checkpoint cannot be joined to the backbone checkpoint")]
+    LoraAdapterNotJoinedToBackbone(#[source] SafetensorsCheckpointError),
     #[error("the weights of the model cannot be described to the CUDA backend")]
     ModelWeightsNotDescribable(#[source] CudaBackendError),
     #[error("the grammar compiler cannot be created for the vocabulary")]

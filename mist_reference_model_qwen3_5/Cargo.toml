@@ -16,6 +16,7 @@ mist_lora_adapter = { workspace = true }
 mist_model_architecture_qwen3_5 = { workspace = true }
 mist_model_architecture_qwen3_5_tests = { workspace = true }
 mist_reference_transformer = { workspace = true }
+mist_safetensors_checkpoint = { workspace = true }
 mist_safetensors_checkpoint_tests = { workspace = true }
 mist_synthetic_safetensors_shard = { workspace = true }
 thiserror = { workspace = true }

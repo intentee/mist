@@ -10,6 +10,7 @@ use mist_vector_operations::dot_product::dot_product;
 use mist_vector_operations::exact_gelu::exact_gelu;
 use mist_vector_operations::layer_norm::LayerNorm;
 
+use crate::constants::DECISION2_HEAD_TENSORS;
 use crate::decision2_error::Decision2Error;
 use crate::decision2_head_layout::Decision2HeadLayout;
 
@@ -33,19 +34,24 @@ impl Decision2Head {
         layout: &Decision2HeadLayout,
     ) -> Result<Self, Decision2Error> {
         ValidatedSafetensorsCheckpoint::read_headers_and_validate(layout, shard_paths)
-            .map_err(Decision2Error::HeadCheckpointNotLoadable)
-            .and_then(|ValidatedSafetensorsCheckpoint { tensors }| {
-                tensors
+            .and_then(|checkpoint| {
+                DECISION2_HEAD_TENSORS
                     .iter()
-                    .map(LocatedTensor::read_values)
+                    .map(|tensor| {
+                        checkpoint
+                            .tensor(tensor.checkpoint_name())
+                            .and_then(LocatedTensor::read_values)
+                    })
                     .collect::<Result<Vec<Vec<f64>>, SafetensorsCheckpointError>>()
-                    .map_err(Decision2Error::HeadCheckpointNotLoadable)
             })
+            .map_err(Decision2Error::HeadCheckpointNotLoadable)
             .and_then(|values| {
-                <[Vec<f64>; 10]>::try_from(values)
+                <[Vec<f64>; DECISION2_HEAD_TENSORS.len()]>::try_from(values)
                     .ok()
                     .map(|tensors| Self::from_tensors(tensors, layout))
-                    .ok_or(Decision2Error::HeadTensorsNotInSchemaOrder)
+                    .ok_or(Decision2Error::HeadTensorCountMismatch {
+                        tensor_count: DECISION2_HEAD_TENSORS.len(),
+                    })
             })
     }
 

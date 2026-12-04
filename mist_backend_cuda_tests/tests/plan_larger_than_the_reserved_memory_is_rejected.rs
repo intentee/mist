@@ -54,7 +54,7 @@ fn plan_larger_than_the_reserved_memory_is_rejected() {
     assert!(matches!(
         CudaBackend::load(
             reserved_backend,
-            &weights,
+            &weights.checkpoint,
             &CapacityPlan {
                 bytes_per_kv_page: profile.memory_footprint.bytes_per_kv_page.get(),
                 kv_page_count: 8_000_000,

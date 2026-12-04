@@ -1,6 +1,7 @@
 use mist_safetensors_checkpoint::safetensors_tensor_entry::SafetensorsTensorEntry;
 use mist_safetensors_checkpoint::tensor_byte_range::TensorByteRange;
 use mist_safetensors_checkpoint_tests::tiny_architecture_shard_contents::tiny_architecture_shard_contents;
+use mist_safetensors_checkpoint_tests::tiny_qwen3_5_embedding_name::tiny_qwen3_5_embedding_name;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 
 #[test]
@@ -8,7 +9,7 @@ fn located_tensor_byte_ranges_read_their_bytes_in_the_order_given() {
     let contents = tiny_architecture_shard_contents().unwrap();
     let shard = WrittenShard::write(&contents).unwrap();
     let checkpoint = shard.validate_against_tiny_qwen3_5_architecture().unwrap();
-    let embedding = checkpoint.tensors.first().unwrap();
+    let embedding = checkpoint.tensor(&tiny_qwen3_5_embedding_name()).unwrap();
     let SafetensorsTensorEntry {
         data_offsets: [begin, _],
         ..

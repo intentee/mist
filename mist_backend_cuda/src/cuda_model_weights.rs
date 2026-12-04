@@ -6,7 +6,7 @@ use crate::cuda_backend_error::CudaBackendError;
 
 pub struct CudaModelWeights {
     pub decoder_layout: DecoderLayout,
-    pub checkpoints: Vec<ValidatedSafetensorsCheckpoint>,
+    pub checkpoint: ValidatedSafetensorsCheckpoint,
 }
 
 impl CudaModelWeights {
@@ -22,7 +22,7 @@ impl CudaModelWeights {
             .ok_or(CudaBackendError::DecoderLayoutNotDerivable)
             .map(|decoder_layout| Self {
                 decoder_layout,
-                checkpoints: vec![checkpoint],
+                checkpoint,
             })
     }
 }

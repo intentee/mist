@@ -7,9 +7,9 @@ use tempfile::TempDir;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_shard_quantization::cuda_evaluation_readouts::CudaEvaluationReadouts;
 use mist_cuda_shard_quantization::cuda_shard_quantization::CudaShardQuantization;
 use mist_cuda_single_layer_streaming::cuda_activation_store_of_requests::CudaActivationStoreOfRequests;
-use mist_cuda_single_layer_streaming::cuda_decision_row_readouts::CudaDecisionRowReadouts;
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_model_variant::model_variant::ModelVariant;
@@ -24,6 +24,7 @@ use crate::tiny_quantization_target::TinyQuantizationTarget;
 pub struct TinyQuantizedShard {
     pub directory: TempDir,
     pub path: PathBuf,
+    pub reference_readout_vectors_of_each_evaluation_request: Vec<Vec<DecisionRowReadoutVectors>>,
     pub quantized_readout_vectors_of_each_evaluation_request: Vec<Vec<DecisionRowReadoutVectors>>,
 }
 
@@ -65,7 +66,12 @@ impl TinyQuantizedShard {
                 &kernels,
                 &plan.source_layout.embedding,
                 checkpoint,
-                &[calibration_requests, evaluation_requests].concat(),
+                &[
+                    calibration_requests,
+                    evaluation_requests,
+                    evaluation_requests,
+                ]
+                .concat(),
             )
             .map_err(CudaShardQuantizationTestsError::ActivationStoreNotGathered)?;
         let mut store_row_requests = requests.into_iter();
@@ -73,7 +79,12 @@ impl TinyQuantizedShard {
             .by_ref()
             .take(calibration_requests.len())
             .collect();
-        let evaluation_store_rows: Vec<DecisionRowsRequest> = store_row_requests.collect();
+        let reference_evaluation_store_rows: Vec<DecisionRowsRequest> = store_row_requests
+            .by_ref()
+            .take(evaluation_requests.len())
+            .collect();
+        let quantized_evaluation_store_rows: Vec<DecisionRowsRequest> =
+            store_row_requests.collect();
 
         CudaShardQuantization {
             plan: &plan,
@@ -81,7 +92,8 @@ impl TinyQuantizedShard {
             target_variant: target,
             store: &store,
             calibration_requests: &calibration_store_rows,
-            evaluation_requests: &evaluation_store_rows,
+            reference_evaluation_requests: &reference_evaluation_store_rows,
+            quantized_evaluation_requests: &quantized_evaluation_store_rows,
             source_whole_model_bytes_per_kv_page,
             target_whole_model_bytes_per_kv_page,
             output_shard_path: &path,
@@ -91,9 +103,11 @@ impl TinyQuantizedShard {
         .quantize_and_read_out_evaluation_requests(kernels)
         .map_err(CudaShardQuantizationTestsError::QuantizationNotRun)
         .and_then(
-            |CudaDecisionRowReadouts {
+            |CudaEvaluationReadouts {
                  kernels,
-                 readout_vectors_of_each_request:
+                 reference_readout_vectors_of_each_request:
+                     reference_readout_vectors_of_each_evaluation_request,
+                 quantized_readout_vectors_of_each_request:
                      quantized_readout_vectors_of_each_evaluation_request,
              }| {
                 store
@@ -107,6 +121,7 @@ impl TinyQuantizedShard {
                     .map(|_| Self {
                         directory,
                         path,
+                        reference_readout_vectors_of_each_evaluation_request,
                         quantized_readout_vectors_of_each_evaluation_request,
                     })
             },

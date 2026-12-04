@@ -86,7 +86,7 @@ fn tiny_cuda_backend_of_shard_and_vocabulary(
 
     CudaBackend::load(
         reserved_backend,
-        &weights,
+        &weights.checkpoint,
         &capacity_plan,
         Arc::new(vocabulary_token_ids),
     )

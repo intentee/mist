@@ -23,23 +23,19 @@ pub fn tiny_single_layer_backend(
     kernels: CudaKernels,
     CudaModelWeights {
         decoder_layout,
-        checkpoints,
+        checkpoint,
     }: &CudaModelWeights,
     layer_index: usize,
     activation_row_count: NonZeroU32,
     forward_pass_purpose: CudaForwardPassPurpose,
 ) -> Result<CudaBackend, CudaBackendTestsError> {
-    let single_layer_weights = decoder_layout
+    let single_layer_layout = decoder_layout
         .single_layer(layer_index, activation_row_count)
-        .map(|window_layout| CudaModelWeights {
-            decoder_layout: window_layout,
-            checkpoints: checkpoints.clone(),
-        })
         .ok_or(CudaBackendTestsError::LayerOutsideTheDecoder { layer_index })?;
 
     ReservedCudaBackend::reserve(
         kernels,
-        &single_layer_weights.decoder_layout,
+        &single_layer_layout,
         CudaLogitReadout::Disabled,
         &CudaHiddenStateReadout::FinalHiddenStates,
         Rtx5090.memory_budget_bytes(),
@@ -52,7 +48,7 @@ pub fn tiny_single_layer_backend(
 
         CudaBackend::load(
             reserved_backend,
-            &single_layer_weights,
+            checkpoint,
             &capacity_plan,
             Arc::new(every_token_id(activation_row_count)),
         )

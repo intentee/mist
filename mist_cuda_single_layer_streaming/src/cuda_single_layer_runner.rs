@@ -5,8 +5,6 @@ use std::sync::Arc;
 
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_backend_cuda::cuda_backend::CudaBackend;
-use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
-use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
@@ -24,17 +22,22 @@ use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 
 use crate::cuda_decision_row_readouts::CudaDecisionRowReadouts;
+use crate::cuda_single_layer_pass::CudaSingleLayerPass;
 use crate::cuda_single_layer_streaming_error::CudaSingleLayerStreamingError;
 
 type SingleLayerEngine = InferenceEngine<CudaBackend, LlguidanceTokenConstraint>;
 
 type ReadoutVectorsOfEachDecision = BTreeMap<DecisionId, Vec<DecisionRowReadoutVectors>>;
 
+struct BackendAfterPasses {
+    backend: CudaBackend,
+    readout_vectors_of_each_request: Vec<Vec<DecisionRowReadoutVectors>>,
+}
+
 #[derive(Clone)]
 pub struct CudaSingleLayerRunner<'run> {
     variant: &'run dyn ModelVariant,
     single_layer_memory_budget_bytes: u64,
-    requests: &'run [DecisionRowsRequest],
     activation_row_count: NonZeroU32,
     row_index_token_ids: Arc<AllowedTokenIdSet>,
 }
@@ -44,13 +47,11 @@ impl<'run> CudaSingleLayerRunner<'run> {
     pub fn new(
         variant: &'run dyn ModelVariant,
         single_layer_memory_budget_bytes: u64,
-        requests: &'run [DecisionRowsRequest],
         activation_row_count: NonZeroU32,
     ) -> Self {
         Self {
             variant,
             single_layer_memory_budget_bytes,
-            requests,
             activation_row_count,
             row_index_token_ids: Arc::new(Self::row_index_token_ids(activation_row_count)),
         }
@@ -58,21 +59,23 @@ impl<'run> CudaSingleLayerRunner<'run> {
 
     /// # Errors
     ///
-    /// Returns the [`CudaSingleLayerStreamingError`] of a single-layer backend the device cannot reserve, plan or load, of a request or step the engine rejects or cannot run, or of a request whose decision rows never complete.
+    /// Returns the [`CudaSingleLayerStreamingError`] of a single-layer backend the device cannot reserve, plan, load or repurpose, of a request or step the engine rejects or cannot run, or of a request whose decision rows never complete.
     pub fn run(
         &self,
         kernels: CudaKernels,
-        single_layer_weights: &CudaModelWeights,
-        forward_pass_purpose: CudaForwardPassPurpose,
+        single_layer_layout: &DecoderLayout,
+        checkpoint: &ValidatedSafetensorsCheckpoint,
+        first_pass: &CudaSingleLayerPass<'_>,
+        later_passes: &[CudaSingleLayerPass<'_>],
     ) -> Result<CudaDecisionRowReadouts, CudaSingleLayerStreamingError> {
         ReservedCudaBackend::reserve(
             kernels,
-            &single_layer_weights.decoder_layout,
+            single_layer_layout,
             CudaLogitReadout::Disabled,
             &CudaHiddenStateReadout::FinalHiddenStates,
             self.single_layer_memory_budget_bytes,
             self.variant.max_context_tokens(),
-            forward_pass_purpose,
+            first_pass.forward_pass_purpose,
         )
         .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotReserved)
         .and_then(|reserved_backend| {
@@ -85,57 +88,90 @@ impl<'run> CudaSingleLayerRunner<'run> {
             .and_then(|capacity_plan| {
                 CudaBackend::load(
                     reserved_backend,
-                    single_layer_weights,
+                    checkpoint,
                     &capacity_plan,
                     Arc::clone(&self.row_index_token_ids),
                 )
                 .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotLoaded)
                 .and_then(|backend| {
-                    SingleLayerEngine::new(backend, &capacity_plan)
-                        .map_err(CudaSingleLayerStreamingError::EngineNotCreated)
+                    iter::once(first_pass).chain(later_passes).try_fold(
+                        BackendAfterPasses {
+                            backend,
+                            readout_vectors_of_each_request: Vec::new(),
+                        },
+                        |backend_after_passes, pass| {
+                            Self::backend_after_pass(backend_after_passes, &capacity_plan, pass)
+                        },
+                    )
                 })
             })
         })
-        .and_then(|mut engine| {
-            self.completed_decision_rows(&mut engine)
-                .and_then(|readout_vectors_of_each_request| {
-                    engine
-                        .into_backend()
-                        .unload()
-                        .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotUnloaded)
-                        .map(|kernels| CudaDecisionRowReadouts {
-                            kernels,
-                            readout_vectors_of_each_request,
-                        })
-                })
-        })
+        .and_then(
+            |BackendAfterPasses {
+                 backend,
+                 readout_vectors_of_each_request,
+             }| {
+                backend
+                    .unload()
+                    .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotUnloaded)
+                    .map(|kernels| CudaDecisionRowReadouts {
+                        kernels,
+                        readout_vectors_of_each_request,
+                    })
+            },
+        )
     }
 
     /// # Errors
     ///
     /// Returns [`CudaSingleLayerStreamingError::LayerOutsideTheDecoder`] when the layout has no layer at the index.
-    pub fn single_layer_weights(
+    pub fn single_layer_layout(
         &self,
         decoder_layout: &DecoderLayout,
         layer_index: usize,
-        checkpoint: &ValidatedSafetensorsCheckpoint,
-    ) -> Result<CudaModelWeights, CudaSingleLayerStreamingError> {
+    ) -> Result<DecoderLayout, CudaSingleLayerStreamingError> {
         decoder_layout
             .single_layer(layer_index, self.activation_row_count)
-            .map(|single_layer_layout| CudaModelWeights {
-                decoder_layout: single_layer_layout,
-                checkpoints: vec![checkpoint.clone()],
-            })
             .ok_or(CudaSingleLayerStreamingError::LayerOutsideTheDecoder { layer_index })
     }
 
+    fn backend_after_pass(
+        BackendAfterPasses {
+            backend,
+            mut readout_vectors_of_each_request,
+        }: BackendAfterPasses,
+        capacity_plan: &CapacityPlan,
+        &CudaSingleLayerPass {
+            forward_pass_purpose,
+            requests,
+        }: &CudaSingleLayerPass<'_>,
+    ) -> Result<BackendAfterPasses, CudaSingleLayerStreamingError> {
+        backend
+            .repurposed(forward_pass_purpose)
+            .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotRepurposed)
+            .and_then(|backend| {
+                SingleLayerEngine::new(backend, capacity_plan)
+                    .map_err(CudaSingleLayerStreamingError::EngineNotCreated)
+            })
+            .and_then(|mut engine| {
+                Self::completed_decision_rows(&mut engine, requests).map(|pass_readouts| {
+                    readout_vectors_of_each_request.extend(pass_readouts);
+
+                    BackendAfterPasses {
+                        backend: engine.into_backend(),
+                        readout_vectors_of_each_request,
+                    }
+                })
+            })
+    }
+
     fn completed_decision_rows(
-        &self,
         engine: &mut SingleLayerEngine,
+        requests: &[DecisionRowsRequest],
     ) -> Result<Vec<Vec<DecisionRowReadoutVectors>>, CudaSingleLayerStreamingError> {
         let mut completed = ReadoutVectorsOfEachDecision::new();
 
-        self.requests
+        requests
             .iter()
             .map(|request| {
                 Self::submit_retrying_while_over_capacity(engine, request, &mut completed)

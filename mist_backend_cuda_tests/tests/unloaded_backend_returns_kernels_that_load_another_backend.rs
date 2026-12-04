@@ -55,7 +55,7 @@ fn unloaded_backend_returns_kernels_that_load_another_backend() {
     assert_eq!(
         CudaBackend::load(
             reserved_backend,
-            &weights,
+            &weights.checkpoint,
             &CapacityPlan {
                 bytes_per_kv_page: profile.memory_footprint.bytes_per_kv_page.get(),
                 kv_page_count: tiny_kv_page_count(&profile),

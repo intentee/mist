@@ -1,5 +1,4 @@
-use std::sync::atomic::AtomicBool;
-
+use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
@@ -8,7 +7,8 @@ use mist_cuda_shard_quantization_tests::tiny_quantization_source::TinyQuantizati
 use mist_cuda_shard_quantization_tests::tiny_quantization_target::TinyQuantizationTarget;
 use mist_cuda_single_layer_streaming::cuda_activation_store_of_requests::CudaActivationStoreOfRequests;
 use mist_cuda_single_layer_streaming::cuda_decision_row_readouts::CudaDecisionRowReadouts;
-use mist_cuda_single_layer_streaming::cuda_streamed_decision_rows::CudaStreamedDecisionRows;
+use mist_cuda_single_layer_streaming::cuda_single_layer_pass::CudaSingleLayerPass;
+use mist_cuda_single_layer_streaming::cuda_single_layer_runner::CudaSingleLayerRunner;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_variant::model_variant::ModelVariant;
@@ -21,27 +21,20 @@ use crate::cuda_single_layer_streaming_tests_error::CudaSingleLayerStreamingTest
 /// Returns the [`CudaSingleLayerStreamingTestsError`] of a tiny source, device or stream that cannot be set up or run.
 pub fn tiny_streamed_readouts(
     requests: &[DecisionRowsRequest],
-    interrupted: &AtomicBool,
 ) -> Result<CudaDecisionRowReadouts, CudaSingleLayerStreamingTestsError> {
     let source = TinyQuantizationSource::written()
         .map_err(CudaSingleLayerStreamingTestsError::SourceNotWritten)?;
 
-    tiny_streamed_readouts_of_checkpoint(
-        &source.architecture,
-        &source.checkpoint,
-        requests,
-        interrupted,
-    )
+    tiny_streamed_readouts_of_checkpoint(&source.architecture, &source.checkpoint, requests)
 }
 
 /// # Errors
 ///
-/// Returns the [`CudaSingleLayerStreamingTestsError`] of an architecture without a decoder layout, or of a device or stream that cannot be set up or run.
+/// Returns the [`CudaSingleLayerStreamingTestsError`] of an architecture without a decoder layout, or of a device, activation store or layer that cannot be set up or run.
 pub fn tiny_streamed_readouts_of_checkpoint(
     architecture: &dyn ModelArchitecture,
     checkpoint: &ValidatedSafetensorsCheckpoint,
     requests: &[DecisionRowsRequest],
-    interrupted: &AtomicBool,
 ) -> Result<CudaDecisionRowReadouts, CudaSingleLayerStreamingTestsError> {
     let variant = TinyQuantizationTarget::default();
     let decoder_layout = architecture
@@ -66,19 +59,51 @@ pub fn tiny_streamed_readouts_of_checkpoint(
         checkpoint,
         requests,
     )
-    .map_err(CudaSingleLayerStreamingTestsError::StreamFailed)?;
-
-    CudaStreamedDecisionRows {
-        variant: &variant,
-        decoder_layout: &decoder_layout,
-        checkpoint,
-        store: &store,
+    .map_err(CudaSingleLayerStreamingTestsError::ActivationStoreNotGathered)?;
+    let single_layer_memory_budget_bytes = u64::try_from(store.rows.byte_count)
+        .ok()
+        .and_then(|store_byte_count| {
+            TINY_QUANTIZATION_MEMORY_BUDGET_BYTES.checked_sub(store_byte_count)
+        })
+        .ok_or(CudaSingleLayerStreamingTestsError::BudgetCannotHoldActivationStore)?;
+    let runner =
+        CudaSingleLayerRunner::new(&variant, single_layer_memory_budget_bytes, store.row_count);
+    let advancing_pass = CudaSingleLayerPass {
+        forward_pass_purpose: CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
+            placement: store.with_whole_model_kv_page_size(whole_model_bytes_per_kv_page),
+        },
         requests: &store_row_requests,
-        whole_model_bytes_per_kv_page,
-        memory_budget_bytes: TINY_QUANTIZATION_MEMORY_BUDGET_BYTES,
-        interrupted,
-    }
-    .readouts(kernels)
-    .and_then(|readouts| store.released(readouts.kernels.device()).map(|()| readouts))
-    .map_err(CudaSingleLayerStreamingTestsError::StreamFailed)
+    };
+
+    (0_usize..)
+        .map_while(|layer_index| decoder_layout.single_layer(layer_index, store.row_count))
+        .enumerate()
+        .try_fold(
+            CudaDecisionRowReadouts {
+                kernels,
+                readout_vectors_of_each_request: Vec::new(),
+            },
+            |CudaDecisionRowReadouts { kernels, .. }, (layer_index, single_layer_layout)| {
+                runner
+                    .run(
+                        kernels,
+                        &single_layer_layout,
+                        checkpoint,
+                        &advancing_pass,
+                        &[],
+                    )
+                    .map_err(
+                        |source| CudaSingleLayerStreamingTestsError::LayerNotStreamed {
+                            layer_index,
+                            source,
+                        },
+                    )
+            },
+        )
+        .and_then(|readouts| {
+            store
+                .released(readouts.kernels.device())
+                .map_err(CudaSingleLayerStreamingTestsError::ActivationStoreNotReleased)
+                .map(|()| readouts)
+        })
 }

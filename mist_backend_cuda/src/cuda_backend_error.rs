@@ -7,6 +7,7 @@ use thiserror::Error;
 use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
+use mist_cuda_memory_layout::cuda_layout_scope::CudaLayoutScope;
 use mist_cuda_memory_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
 use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
 use mist_highest_vocabulary_logit_row::highest_vocabulary_logit_row_error::HighestVocabularyLogitRowError;
@@ -52,6 +53,13 @@ pub enum CudaBackendError {
     DeviceNotClosed(#[source] CudaDriverError),
     #[error("the forward pass of a step fails")]
     ForwardPassFailed(#[source] CudaKernelsError),
+    #[error(
+        "the forward pass purpose lays out memory as {requested_layout_scope:?}, but the backend is loaded as {loaded_layout_scope:?}"
+    )]
+    ForwardPassPurposeLaysOutOtherMemory {
+        loaded_layout_scope: CudaLayoutScope,
+        requested_layout_scope: CudaLayoutScope,
+    },
     #[error("the readout gather of a step fails")]
     ReadoutGatherFailed(#[source] CudaKernelsError),
     #[error("the readout program of a step fails")]
@@ -331,15 +339,8 @@ pub enum CudaBackendError {
         sequence_slot: u32,
         first_new_token_position: u32,
     },
-    #[error(
-        "the checkpoints hold {tensor_count} weight tensors but only {distinct_tensor_count} distinct names"
-    )]
-    WeightTensorsRepeatedAcrossCheckpoints {
-        tensor_count: usize,
-        distinct_tensor_count: usize,
-    },
-    #[error("the weight tensor {tensor_name} is not in the checkpoint")]
-    WeightTensorMissing { tensor_name: String },
+    #[error("a weight tensor the layout uploads is not in the checkpoint")]
+    WeightTensorMissing(#[source] SafetensorsCheckpointError),
     #[error("a weight tensor cannot be read")]
     WeightTensorNotReadable(#[source] SafetensorsCheckpointError),
     #[error("the bytes of the weight tensor {tensor_name} are not values of its dtype")]

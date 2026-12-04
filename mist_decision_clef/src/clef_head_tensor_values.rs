@@ -43,7 +43,7 @@ impl ClefHeadTensorValues {
         let device_rows = Self::device_rows(readout_program);
 
         tensors
-            .iter()
+            .values()
             .try_fold(BTreeMap::new(), |mut values, located_tensor| {
                 let name = &located_tensor.schema_entry.name;
                 let host_rows = Self::host_rows(

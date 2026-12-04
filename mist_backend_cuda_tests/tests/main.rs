@@ -1,6 +1,7 @@
 #![cfg(feature = "cuda")]
 
 mod a_backend_that_fails_to_load_returns_its_device_memory;
+mod a_single_layer_backend_repurposed_for_serving_is_rejected;
 mod backend_reports_its_embedding_rows_and_batch_rows;
 mod calibration_statistics_of_a_mixture_of_experts_are_rejected;
 mod calibration_statistics_of_an_nvfp4_down_projection_input_are_rejected;

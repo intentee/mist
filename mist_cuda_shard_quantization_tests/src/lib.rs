@@ -5,6 +5,8 @@ pub mod cuda_shard_quantization_tests_error;
 #[cfg(feature = "cuda")]
 pub mod tiny_calibration_requests;
 #[cfg(feature = "cuda")]
+pub mod tiny_evaluation_requests;
+#[cfg(feature = "cuda")]
 pub mod tiny_quantization_source;
 #[cfg(feature = "cuda")]
 pub mod tiny_quantization_source_architecture;

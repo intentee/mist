@@ -26,13 +26,13 @@ use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_memory_layout::cuda_logit_regions::CudaLogitRegions;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_recurrent_state_fragment_placement::CudaRecurrentStateFragmentPlacement;
+use mist_cuda_memory_layout::cuda_step_capacity::CudaStepCapacity;
 use mist_cuda_memory_layout::region_copy::RegionCopy;
 use mist_cuda_memory_layout::weight_upload::WeightUpload;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_highest_vocabulary_logit_row::highest_vocabulary_logit_row::HighestVocabularyLogitRow;
-use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_token_sampler::highest_logit::HighestLogit;
@@ -40,9 +40,9 @@ use mist_token_sampler::token_logit::TokenLogit;
 
 use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_fixed_memory::CudaFixedMemory;
+use crate::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use crate::cuda_hidden_state_readout_launches::CudaHiddenStateReadoutLaunches;
 use crate::cuda_logit_projection::CudaLogitProjection;
-use crate::cuda_model_weights::CudaModelWeights;
 use crate::cuda_readout_program_launches::CudaReadoutProgramLaunches;
 use crate::cuda_readout_row_sizes::CudaReadoutRowSizes;
 use crate::cuda_returned_readout_plane::CudaReturnedReadoutPlane;
@@ -73,6 +73,8 @@ pub struct CudaBackend {
     profile: BackendProfile,
     readout_row_sizes: CudaReadoutRowSizes,
     sequence_slots: CudaSequenceSlots,
+    step_capacity: CudaStepCapacity,
+    forward_pass_purpose: CudaForwardPassPurpose,
     round_launches: CudaRoundLaunches,
     vocabulary_token_ids: Arc<AllowedTokenIdSet>,
     step_metadata_bytes: Vec<u8>,
@@ -85,7 +87,7 @@ impl CudaBackend {
     /// Returns the [`CudaBackendError`] of a capacity plan that does not fit the reserved memory or 32-bit indices, or of checkpoints whose weights cannot be uploaded exactly.
     pub fn load(
         reserved_backend: ReservedCudaBackend,
-        weights: &CudaModelWeights,
+        checkpoint: &ValidatedSafetensorsCheckpoint,
         capacity_plan: &CapacityPlan,
         vocabulary_token_ids: Arc<AllowedTokenIdSet>,
     ) -> Result<Self, CudaBackendError> {
@@ -123,7 +125,7 @@ impl CudaBackend {
                                 })
                         })
                         .and_then(|memory| {
-                            Self::upload_weights(&kernels, weights, &memory.weight_uploads)
+                            Self::upload_weights(&kernels, checkpoint, &memory.weight_uploads)
                                 .and_then(|()| {
                                     Self::upload_vocabulary_token_bits(
                                         &kernels,
@@ -171,6 +173,8 @@ impl CudaBackend {
                                                     profile,
                                                     readout_row_sizes,
                                                     sequence_slots,
+                                                    step_capacity,
+                                                    forward_pass_purpose,
                                                     round_launches,
                                                     vocabulary_token_ids,
                                                 },
@@ -180,6 +184,39 @@ impl CudaBackend {
                         })
                 })
             })
+    }
+
+    /// # Errors
+    ///
+    /// Returns [`CudaBackendError::ForwardPassPurposeLaysOutOtherMemory`] when the purpose needs another memory layout than the loaded one, or the [`CudaBackendError`] of launches the step capacity cannot hold.
+    pub fn repurposed(
+        self,
+        forward_pass_purpose: CudaForwardPassPurpose,
+    ) -> Result<Self, CudaBackendError> {
+        if forward_pass_purpose == self.forward_pass_purpose {
+            return Ok(self);
+        }
+
+        let loaded_layout_scope = self.forward_pass_purpose.layout_scope();
+        let requested_layout_scope = forward_pass_purpose.layout_scope();
+
+        if requested_layout_scope != loaded_layout_scope {
+            return Err(CudaBackendError::ForwardPassPurposeLaysOutOtherMemory {
+                loaded_layout_scope,
+                requested_layout_scope,
+            });
+        }
+
+        CudaRoundLaunches::of_memory_layout(
+            &self.memory,
+            &self.step_capacity,
+            &forward_pass_purpose,
+        )
+        .map(|round_launches| Self {
+            forward_pass_purpose,
+            round_launches,
+            ..self
+        })
     }
 
     /// # Errors
@@ -969,57 +1006,37 @@ impl CudaBackend {
 
     fn upload_weights(
         kernels: &CudaKernels,
-        CudaModelWeights { checkpoints, .. }: &CudaModelWeights,
+        checkpoint: &ValidatedSafetensorsCheckpoint,
         weight_uploads: &[WeightUpload],
     ) -> Result<(), CudaBackendError> {
-        let tensor_count = checkpoints
-            .iter()
-            .map(|ValidatedSafetensorsCheckpoint { tensors }| tensors.len())
-            .sum();
-        let located_tensors = checkpoints
-            .iter()
-            .flat_map(|ValidatedSafetensorsCheckpoint { tensors }| tensors)
-            .map(|located_tensor| (located_tensor.schema_entry.name.as_str(), located_tensor))
-            .collect::<BTreeMap<&str, &LocatedTensor>>();
-        let repeated_across_checkpoints =
-            CudaBackendError::WeightTensorsRepeatedAcrossCheckpoints {
-                tensor_count,
-                distinct_tensor_count: located_tensors.len(),
-            };
+        let mut input_global_scale_by_its_tensor_name = BTreeMap::new();
 
-        (located_tensors.len() == tensor_count)
-            .then_some(located_tensors)
-            .ok_or(repeated_across_checkpoints)
-            .and_then(|located_tensors| {
-                let mut input_global_scale_by_its_tensor_name = BTreeMap::new();
+        weight_uploads
+            .iter()
+            .try_for_each(|WeightUpload { region, source }| {
+                encoded_weight_upload(
+                    source,
+                    region.byte_count,
+                    checkpoint,
+                    &mut input_global_scale_by_its_tensor_name,
+                )
+                .and_then(|bytes| {
+                    let size_mismatch = CudaBackendError::WeightUploadSizeMismatch {
+                        upload_source: source.clone(),
+                        upload_byte_count: bytes.len(),
+                        region_byte_count: region.byte_count,
+                    };
 
-                weight_uploads
-                    .iter()
-                    .try_for_each(|WeightUpload { region, source }| {
-                        encoded_weight_upload(
-                            source,
-                            region.byte_count,
-                            &located_tensors,
-                            &mut input_global_scale_by_its_tensor_name,
-                        )
+                    (bytes.len() == region.byte_count)
+                        .then_some(bytes)
+                        .ok_or(size_mismatch)
                         .and_then(|bytes| {
-                            let size_mismatch = CudaBackendError::WeightUploadSizeMismatch {
-                                upload_source: source.clone(),
-                                upload_byte_count: bytes.len(),
-                                region_byte_count: region.byte_count,
-                            };
-
-                            (bytes.len() == region.byte_count)
-                                .then_some(bytes)
-                                .ok_or(size_mismatch)
-                                .and_then(|bytes| {
-                                    kernels
-                                        .device()
-                                        .copy_to_device(region, 0, &bytes)
-                                        .map_err(CudaBackendError::WeightNotWritten)
-                                })
+                            kernels
+                                .device()
+                                .copy_to_device(region, 0, &bytes)
+                                .map_err(CudaBackendError::WeightNotWritten)
                         })
-                    })
+                })
             })
     }
     fn write_metadata_region(

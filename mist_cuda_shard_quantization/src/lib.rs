@@ -5,6 +5,8 @@ pub mod calibration_statistic_widths;
 #[cfg(feature = "cuda")]
 pub mod cuda_calibration_statistics;
 #[cfg(feature = "cuda")]
+pub mod cuda_evaluation_readouts;
+#[cfg(feature = "cuda")]
 pub mod cuda_layer_quantization;
 #[cfg(feature = "cuda")]
 pub mod cuda_shard_quantization;

@@ -93,8 +93,6 @@ pub enum CudaCheckpointQuantizerError {
     QuantizedCheckpointNotLocated(#[source] CheckpointFilePathsError),
     #[error("the model cannot be quantized")]
     QuantizationNotRun(#[source] CudaShardQuantizationError),
-    #[error("the decision rows of the published source checkpoint cannot be streamed")]
-    ReferenceDecisionRowsNotStreamed(#[source] CudaSingleLayerStreamingError),
     #[error("the KV page of the whole source model cannot be sized")]
     SourceWholeModelKvPageNotSized(#[source] CudaBackendError),
     #[error("the KV page of the whole quantized model cannot be sized")]

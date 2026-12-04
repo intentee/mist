@@ -20,8 +20,6 @@ pub enum CudaSingleLayerStreamingError {
     ActivationStoreNotAllocated(#[source] CudaDriverError),
     #[error("the device does not free the activation store")]
     ActivationStoreNotFreed(#[source] CudaDriverError),
-    #[error("the memory budget of {memory_budget_bytes} bytes cannot hold the activation store")]
-    BudgetCannotHoldActivationStore { memory_budget_bytes: u64 },
     #[error("the decision rows of request {request_index} never complete")]
     DecisionRowsNotCompleted { request_index: usize },
     #[error("the embedding cannot be read from its checkpoint")]
@@ -36,22 +34,16 @@ pub enum CudaSingleLayerStreamingError {
     EmbeddingTensorNotLocated(#[source] SafetensorsCheckpointError),
     #[error("the single-layer engine cannot be created")]
     EngineNotCreated(#[source] InferenceEngineError<CudaBackendError>),
-    #[error("the stream is interrupted before layer {layer_index}")]
-    Interrupted { layer_index: usize },
     #[error("layer {layer_index} lies outside the decoder")]
     LayerOutsideTheDecoder { layer_index: usize },
-    #[error("layer {layer_index} cannot be streamed")]
-    ActivationsNotStreamedThroughLayer {
-        layer_index: usize,
-        #[source]
-        source: Box<Self>,
-    },
     #[error("the rendered requests hold no prompt token")]
     NoStoreRows,
     #[error("the engine rejects a request")]
     RequestNotSubmitted(#[source] InferenceEngineError<CudaBackendError>),
     #[error("the single-layer backend cannot be loaded")]
     SingleLayerBackendNotLoaded(#[source] CudaBackendError),
+    #[error("the single-layer backend cannot be repurposed for a pass")]
+    SingleLayerBackendNotRepurposed(#[source] CudaBackendError),
     #[error("the single-layer backend cannot be reserved")]
     SingleLayerBackendNotReserved(#[source] CudaBackendError),
     #[error("the single-layer backend cannot be unloaded")]

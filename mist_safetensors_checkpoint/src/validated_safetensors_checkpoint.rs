@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::path::PathBuf;
 
 use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
@@ -100,10 +101,42 @@ impl TensorEntryInShard<'_> {
 
 #[derive(Clone, Debug)]
 pub struct ValidatedSafetensorsCheckpoint {
-    pub tensors: Vec<LocatedTensor>,
+    pub tensors: BTreeMap<String, LocatedTensor>,
 }
 
 impl ValidatedSafetensorsCheckpoint {
+    /// # Errors
+    ///
+    /// Returns [`SafetensorsCheckpointError::TensorInBothCheckpoints`] when both checkpoints consume a tensor of one name.
+    pub fn joined(
+        self,
+        Self {
+            tensors: other_tensors,
+        }: Self,
+    ) -> Result<Self, SafetensorsCheckpointError> {
+        other_tensors
+            .into_iter()
+            .try_fold(
+                self,
+                |Self { mut tensors }, (name, other_tensor)| match tensors.entry(name) {
+                    Entry::Vacant(vacant) => {
+                        vacant.insert(other_tensor);
+
+                        Ok(Self { tensors })
+                    }
+                    Entry::Occupied(occupied) => {
+                        let (name, tensor) = occupied.remove_entry();
+
+                        Err(SafetensorsCheckpointError::TensorInBothCheckpoints {
+                            name,
+                            first_shard_path: tensor.shard_path,
+                            second_shard_path: other_tensor.shard_path,
+                        })
+                    }
+                },
+            )
+    }
+
     /// # Errors
     ///
     /// Returns a [`SafetensorsCheckpointError`] when a shard header cannot be read, or the stored tensors are not exactly the tensors the architecture consumes and ignores.
@@ -169,19 +202,18 @@ impl ValidatedSafetensorsCheckpoint {
     ///
     /// Returns [`SafetensorsCheckpointError::TensorNotDeclaredConsumed`] when the checkpoint consumes no tensor of the name.
     pub fn tensor(&self, name: &str) -> Result<&LocatedTensor, SafetensorsCheckpointError> {
-        self.tensors
-            .iter()
-            .find(|LocatedTensor { schema_entry, .. }| schema_entry.name == name)
-            .ok_or_else(|| SafetensorsCheckpointError::TensorNotDeclaredConsumed {
+        self.tensors.get(name).ok_or_else(|| {
+            SafetensorsCheckpointError::TensorNotDeclaredConsumed {
                 name: name.to_owned(),
-            })
+            }
+        })
     }
 
     fn take_and_validate(
         index: &mut BTreeMap<&str, TensorEntryInShard<'_>>,
         TensorSchema { entries }: TensorSchema,
         missing: impl Fn(String) -> SafetensorsCheckpointError,
-    ) -> Result<Vec<LocatedTensor>, SafetensorsCheckpointError> {
+    ) -> Result<BTreeMap<String, LocatedTensor>, SafetensorsCheckpointError> {
         entries
             .into_iter()
             .map(|schema_entry| {
@@ -190,6 +222,9 @@ impl ValidatedSafetensorsCheckpoint {
                     .ok_or_else(|| missing(schema_entry.name.clone()))
                     .and_then(|tensor_entry_in_shard| {
                         tensor_entry_in_shard.validate_and_locate(schema_entry)
+                    })
+                    .map(|located_tensor| {
+                        (located_tensor.schema_entry.name.clone(), located_tensor)
                     })
             })
             .collect()
