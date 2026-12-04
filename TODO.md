@@ -105,6 +105,33 @@ Done in the working tree (uncommitted; the user commits):
     - The default (946 processes) and CUDA suites pass with full coverage, and clippy and the static check are clean.
     - kev-27b quantizes to the same fidelity report ([−0.0135, 0.0044], 10 of 672, 0.1356) in 2,496 s instead of 2,572 s, its source layers now uploaded once.
     - Eos-0.8B quantizes to the same report ([−0.0146, 0.0189], 47 of 672, 0.3313).
+    - 80 generations each of the 0.8B, 35B and 27B are byte-identical to `ed93fef`'s, which checks the backend's new weight lookup.
+  - Second recomputation audit of the quantization path (independent, read-only; each finding checked against the code):
+    - Fixed:
+      - A repurposed backend rebuilds only its forward pass. The readout, logit and hidden-state launches do not depend on the purpose (`CudaRoundLaunches::with_forward_pass_of_purpose`).
+      - Identical rendered evaluation requests are streamed once, and their records share the readouts (`DistinctRowsRequests`). The development split renders 6 records identically.
+      - The bootstrap derives its rejection bound once per interval instead of once per draw.
+    - Not recomputation, but work nobody read:
+      - Every pass of every layer read out, downloaded and decoded the final hidden states of every request, about 120,000 readouts per layer, and every layer but the last discarded them.
+      - Calibration requests now read out nothing, and evaluation requests read out only through the last layer (`DecisionRowsRequest::without_final_hidden_state_readouts`). The forward pass and the store advance do not depend on readouts.
+    - Kept, with the reason:
+      - **Repeated reads, not repeated derivations.** These raw bytes are read twice:
+        - each quantized projection, for the source upload and for GPTQ's f32 decode;
+        - the embedding, for the store gather and the verbatim copy;
+        - the small copied files (head, score bias, tokenizer).
+        - Each derived value is computed once, and the second read is a page-cache hit at worst.
+      - **Copies, not computations.**
+        - The tokenizer clone: the trials reuse the provisioned tokenizer after quantizing.
+        - The request vectors concatenated for the store.
+        - The schema clones validation takes.
+      - **A check, not a second derivation.** The written shard's header is validated against the target schemas after writing. It checks the file serving will read.
+      - **Normalization twice.** The vendored tokenizer normalizes inside `encode`, and the round-trip check normalizes once more. Avoiding it would reimplement the tokenizer's pipeline.
+      - **Per-layer schema entries derived per kind.** `Qwen3_5Architecture` derives its per-layer schema entries once for the consumed schema and once for the ignored one. Deriving both at once moves an ignored-schema overflow ahead of a checkpoint's own errors, which `tensor_whose_byte_length_exceeds_u64_is_rejected` pins.
+    - Open, needing a design decision (each is a literal recomputation on identical inputs):
+      - **Every single-layer backend repeats layer-independent work.** It allocates an arena of the same size and derives the same step capacity, the same rotary inverse frequencies and the same scaled final norm. Two backends per layer, so 128 times for kev-27b. Removing this needs one arena per run, laid out anew for each layer.
+      - **The engine validates the same requests at every pass of every layer** (row, token and worst-case checks, and the fork). Removing this needs the engine to accept requests validated once.
+      - **A copied layer-local tensor is encoded for upload twice per layer**, from the source shard and from its verbatim copy: norm scales, `exp(A_log)`, the convolution weights. Removing this needs the target load to reuse the source load's encodings.
+      - **Checkpoint tensor names are formatted from the same layout structs** by the plan, the writer calls and the layout builder.
 
 Findings that bind the remaining work:
 - Grid semantics verified bit for bit against `openjev/OpenJev-1.1-FP4@ad43ef8` (a compressed-tensors round-to-nearest build) and its BF16 source `openjev/OpenJev-1.1@1fd2467` on `layers.0.linear_attn.in_proj_qkv` (FP8: scale = bf16(row amax / 448), code = e4m3_satfinite(w / scale): 0 of 10,240 codes differ) and `layers.0.mlp.gate_proj` (NVFP4 with the stored global scale: block scale = e4m3(bf16(block amax / 6) x global), code = e2m1(w / (block scale / global)): 0 of 640 block scales and 0 of 10,240 codes differ). The stored global scale (6,400 for gate and up) is not 448 x 6 / amax of either tensor; ours follows NVIDIA's definition. OpenJev weights are CC-BY-NC, so no excerpt is committed; tests use synthetic values.
