@@ -119,6 +119,10 @@ Done in the working tree (uncommitted; the user commits):
       - Round 149, on this batch, flagged two names: `WORDS_PER_PHILOX_STREAM` (the values one word takes, now `PHILOX_WORD_VALUE_COUNT`) and requests "without readouts" that keep their logit readouts (now "without hidden-state readouts").
       - Round 150 found no misleading name.
       - The last layer is now found by identity, not by a position saturated at zero.
+    - Verified at `c40da75`:
+      - The default (947 processes) and CUDA (1,184 processes) suites pass with full coverage, and clippy and the static check are clean.
+      - kev-27b quantizes to the same fidelity report in 2,275 s, down from 2,496 s at `dc97c2c`; most of the saving is the readouts.
+      - Eos-0.8B quantizes to the same report in 104 s, down from 127 s.
     - Kept, with the reason:
       - **Repeated reads, not repeated derivations.** These raw bytes are read twice:
         - each quantized projection, for the source upload and for GPTQ's f32 decode;
