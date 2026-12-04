@@ -1,6 +1,7 @@
 use std::iter;
 use std::mem;
 use std::num::NonZeroUsize;
+use std::sync::Arc;
 
 use mist_admission_controller::admission_controller::AdmissionController;
 use mist_admission_controller::submission_outcome::SubmissionOutcome;
@@ -20,6 +21,7 @@ use mist_token_constraint::token_constraint::TokenConstraint;
 
 use crate::admitted_sequence::AdmittedSequence;
 use crate::decision_id::DecisionId;
+use crate::decision_rows_admission_context::DecisionRowsAdmissionContext;
 use crate::engine_occupancy::EngineOccupancy;
 use crate::engine_step_events::EngineStepEvents;
 use crate::finished_sequence_memory::FinishedSequenceMemory;
@@ -31,6 +33,7 @@ use crate::planned_decision_fork::PlannedDecisionFork;
 use crate::sequence_advance::SequenceAdvance;
 use crate::sequence_step_plan::SequenceStepPlan;
 use crate::step_participation::StepParticipation;
+use crate::validated_decision_rows_request::ValidatedDecisionRowsRequest;
 
 pub struct InferenceEngine<TBackend: Backend, TTokenConstraint: TokenConstraint> {
     backend: TBackend,
@@ -95,6 +98,16 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                             })
                     })
             })
+    }
+
+    #[must_use]
+    pub fn decision_rows_admission_context(&self) -> DecisionRowsAdmissionContext {
+        DecisionRowsAdmissionContext {
+            embedding_row_count: self.backend.embedding_row_count(),
+            vocabulary_token_ids: Arc::clone(self.backend.vocabulary_token_ids()),
+            tokens_per_kv_page: self.tokens_per_kv_page,
+            fork_kv_page_count: self.fork_kv_page_count,
+        }
     }
 
     #[must_use]
@@ -218,53 +231,8 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         &mut self,
         request: DecisionRowsRequest,
     ) -> Result<DecisionId, InferenceEngineError<TBackend::Error>> {
-        let DecisionRowsRequest {
-            shared_prefix_token_ids,
-            first_row,
-            later_rows,
-        } = &request;
-
-        for (row_index, row) in iter::once(first_row).chain(later_rows).enumerate() {
-            Self::validate_decision_row(row_index, shared_prefix_token_ids.len(), row)?;
-        }
-
-        self.ensure_token_ids_in_vocabulary(shared_prefix_token_ids.iter().chain(
-            iter::once(first_row).chain(later_rows).flat_map(
-                |DecisionRow {
-                     suffix_token_ids: token_ids,
-                     ..
-                 }| token_ids,
-            ),
-        ))?;
-
-        let decision_id = DecisionId {
-            arrival_index: self.next_arrival_index,
-        };
-        let fork = PlannedDecisionFork::of_request(&request, self.fork_kv_page_count);
-        let worst_case_token_count = later_rows
-            .iter()
-            .map(
-                |DecisionRow {
-                     suffix_token_ids: token_ids,
-                     ..
-                 }| token_ids.len(),
-            )
-            .fold(first_row.suffix_token_ids.len(), usize::max)
-            .saturating_add(shared_prefix_token_ids.len())
-            .saturating_add(
-                fork.fork_kv_page_count()
-                    .saturating_mul(self.tokens_per_kv_page.get()),
-            );
-
-        self.admit(
-            PendingSequence::Decision {
-                decision_id,
-                request,
-                fork,
-            },
-            worst_case_token_count,
-        )
-        .map(|()| decision_id)
+        self.validated_decision_rows(request)
+            .and_then(|validated_request| self.admitted_decision_rows(validated_request))
     }
 
     /// # Errors
@@ -303,6 +271,73 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         .map(|()| generation_id)
     }
 
+    /// # Errors
+    ///
+    /// Returns [`InferenceEngineError::DecisionRowsValidatedForAnotherAdmission`] when the request was validated for an engine of another vocabulary, embedding or page sizes, or the [`InferenceEngineError`] of a request that admission control rejects.
+    pub fn submit_validated_decision_rows(
+        &mut self,
+        validated_request: &ValidatedDecisionRowsRequest,
+    ) -> Result<DecisionId, InferenceEngineError<TBackend::Error>> {
+        if validated_request
+            .admission_context
+            .is(&self.decision_rows_admission_context())
+        {
+            self.admitted_decision_rows(validated_request.clone())
+        } else {
+            Err(InferenceEngineError::DecisionRowsValidatedForAnotherAdmission)
+        }
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`InferenceEngineError`] of a row without tokens, of a readout offset in the shared prefix, outside its row or out of order, or of a token outside the embedding.
+    pub fn validated_decision_rows(
+        &self,
+        request: DecisionRowsRequest,
+    ) -> Result<ValidatedDecisionRowsRequest, InferenceEngineError<TBackend::Error>> {
+        let DecisionRowsRequest {
+            shared_prefix_token_ids,
+            first_row,
+            later_rows,
+        } = &request;
+
+        for (row_index, row) in iter::once(first_row).chain(later_rows).enumerate() {
+            Self::validate_decision_row(row_index, shared_prefix_token_ids.len(), row)?;
+        }
+
+        self.ensure_token_ids_in_vocabulary(shared_prefix_token_ids.iter().chain(
+            iter::once(first_row).chain(later_rows).flat_map(
+                |DecisionRow {
+                     suffix_token_ids: token_ids,
+                     ..
+                 }| token_ids,
+            ),
+        ))?;
+
+        let fork = PlannedDecisionFork::of_request(&request, self.fork_kv_page_count);
+        let worst_case_token_count = later_rows
+            .iter()
+            .map(
+                |DecisionRow {
+                     suffix_token_ids: token_ids,
+                     ..
+                 }| token_ids.len(),
+            )
+            .fold(first_row.suffix_token_ids.len(), usize::max)
+            .saturating_add(shared_prefix_token_ids.len())
+            .saturating_add(
+                fork.fork_kv_page_count()
+                    .saturating_mul(self.tokens_per_kv_page.get()),
+            );
+
+        Ok(ValidatedDecisionRowsRequest {
+            admission_context: self.decision_rows_admission_context(),
+            request,
+            fork,
+            worst_case_token_count,
+        })
+    }
+
     fn admit(
         &mut self,
         pending_sequence: PendingSequence<TTokenConstraint>,
@@ -325,6 +360,30 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 
                 self.next_arrival_index = self.next_arrival_index.saturating_add(1);
             })
+    }
+
+    fn admitted_decision_rows(
+        &mut self,
+        ValidatedDecisionRowsRequest {
+            request,
+            fork,
+            worst_case_token_count,
+            ..
+        }: ValidatedDecisionRowsRequest,
+    ) -> Result<DecisionId, InferenceEngineError<TBackend::Error>> {
+        let decision_id = DecisionId {
+            arrival_index: self.next_arrival_index,
+        };
+
+        self.admit(
+            PendingSequence::Decision {
+                decision_id,
+                request,
+                fork,
+            },
+            worst_case_token_count,
+        )
+        .map(|()| decision_id)
     }
 
     fn advance_sequences(
@@ -961,6 +1020,34 @@ mod tests {
             decision_row_outputs(&mut engine, decision_id),
             two_row_decision_outputs_alone()
         );
+    }
+
+    #[test]
+    fn validated_decision_rows_read_the_final_hidden_states_of_their_prefix_and_row() {
+        let mut engine = long_context_engine();
+        let validated_request = engine
+            .validated_decision_rows(two_row_decision_request())
+            .unwrap();
+        let decision_id = engine
+            .submit_validated_decision_rows(&validated_request)
+            .unwrap();
+
+        assert_eq!(
+            decision_row_outputs(&mut engine, decision_id),
+            two_row_decision_outputs_alone()
+        );
+    }
+
+    #[test]
+    fn decision_rows_validated_for_another_engine_are_rejected() {
+        let validated_request = long_context_engine()
+            .validated_decision_rows(two_row_decision_request())
+            .unwrap();
+
+        assert!(matches!(
+            long_context_engine().submit_validated_decision_rows(&validated_request),
+            Err(InferenceEngineError::DecisionRowsValidatedForAnotherAdmission)
+        ));
     }
 
     #[test]

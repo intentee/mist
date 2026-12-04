@@ -39,16 +39,16 @@ use crate::cuda_kernels_and_evaluation_readouts::CudaKernelsAndEvaluationReadout
 use crate::cuda_layer_quantization::CudaLayerQuantization;
 use crate::cuda_shard_quantization_error::CudaShardQuantizationError;
 
-struct LayerPasses<'passes> {
-    calibration_statistics: CudaSingleLayerPass<'passes>,
-    source_layer_advancing: CudaSingleLayerPass<'passes>,
-    quantized_layer_advancing: CudaSingleLayerPass<'passes>,
+struct AdvancingPasses<'passes> {
+    through_source_layer: CudaSingleLayerPass<'passes>,
+    through_quantized_layer: CudaSingleLayerPass<'passes>,
 }
 
 struct SingleLayerPasses<'passes> {
     runner: CudaSingleLayerRunner<'passes>,
-    passes_of_each_layer_before_the_last: LayerPasses<'passes>,
-    passes_of_the_last_layer: LayerPasses<'passes>,
+    calibration_statistics_pass: CudaSingleLayerPass<'passes>,
+    advancing_passes_of_each_layer_before_the_last: AdvancingPasses<'passes>,
+    advancing_passes_of_the_last_layer: AdvancingPasses<'passes>,
     output_checkpoint: &'passes ValidatedSafetensorsCheckpoint,
 }
 
@@ -288,9 +288,10 @@ impl CudaShardQuantization<'_> {
         &self,
         SingleLayerPasses {
             runner,
+            calibration_statistics_pass,
+            advancing_passes_of_each_layer_before_the_last,
+            advancing_passes_of_the_last_layer,
             output_checkpoint,
-            passes_of_each_layer_before_the_last,
-            passes_of_the_last_layer,
         }: &mut SingleLayerPasses<'_>,
         kernels: CudaKernels,
         layer: &LayerQuantizationPlan,
@@ -298,19 +299,18 @@ impl CudaShardQuantization<'_> {
         writer: &mut SafetensorsShardWriter,
     ) -> Result<ReadoutsOfLayerPasses, CudaShardQuantizationError> {
         let layer_index = layer.layer_index;
-        let LayerPasses {
-            calibration_statistics: calibration_statistics_pass,
-            source_layer_advancing: source_layer_advancing_pass,
-            quantized_layer_advancing: quantized_layer_advancing_pass,
+        let AdvancingPasses {
+            through_source_layer: source_layer_advancing_pass,
+            through_quantized_layer: quantized_layer_advancing_pass,
         } = if self
             .plan
             .layers
             .last()
             .is_some_and(|last_layer| ptr::eq(layer, last_layer))
         {
-            passes_of_the_last_layer
+            advancing_passes_of_the_last_layer
         } else {
-            passes_of_each_layer_before_the_last
+            advancing_passes_of_each_layer_before_the_last
         };
 
         (!self.interrupted.load(Ordering::Relaxed))
@@ -328,7 +328,7 @@ impl CudaShardQuantization<'_> {
                                     &source_single_layer_layout,
                                     self.source_checkpoint,
                                     calibration_statistics_pass,
-                                    slice::from_ref(source_layer_advancing_pass),
+                                    slice::from_mut(source_layer_advancing_pass),
                                 )
                             })
                             .map_err(CudaShardQuantizationError::SourceLayerPassesNotRun)
@@ -354,7 +354,7 @@ impl CudaShardQuantization<'_> {
                                             &quantized_single_layer_layout,
                                             output_checkpoint,
                                             quantized_layer_advancing_pass,
-                                            &[],
+                                            &mut [],
                                         )
                                     })
                                     .map_err(CudaShardQuantizationError::ActivationStoreNotAdvanced)
@@ -408,25 +408,23 @@ impl CudaShardQuantization<'_> {
                 .concat();
                 let source_placement =
                     store.with_whole_model_kv_page_size(self.source_whole_model_bytes_per_kv_page);
-                let calibration_statistics_pass = CudaSingleLayerPass {
-                    forward_pass_purpose: CudaForwardPassPurpose::CalibrationStatistics {
-                        placement: source_placement,
-                        statistics: resources.statistics.regions,
-                    },
-                    requests: &calibration_requests_without_hidden_state_readouts,
+                let source_layer_advancing_pass = |requests| {
+                    CudaSingleLayerPass::new(
+                        CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
+                            placement: source_placement,
+                        },
+                        requests,
+                    )
                 };
-                let source_layer_advancing_pass = |requests| CudaSingleLayerPass {
-                    forward_pass_purpose: CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
-                        placement: source_placement,
-                    },
-                    requests,
-                };
-                let quantized_layer_advancing_pass = |requests| CudaSingleLayerPass {
-                    forward_pass_purpose: CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
-                        placement: store
-                            .with_whole_model_kv_page_size(self.target_whole_model_bytes_per_kv_page),
-                    },
-                    requests,
+                let quantized_layer_advancing_pass = |requests| {
+                    CudaSingleLayerPass::new(
+                        CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
+                            placement: store.with_whole_model_kv_page_size(
+                                self.target_whole_model_bytes_per_kv_page,
+                            ),
+                        },
+                        requests,
+                    )
                 };
                 let mut passes = SingleLayerPasses {
                     runner: CudaSingleLayerRunner::new(
@@ -440,21 +438,26 @@ impl CudaShardQuantization<'_> {
                             .map(|TensorSchemaEntry { name, .. }| name.clone())
                             .collect(),
                     ),
-                    passes_of_each_layer_before_the_last: LayerPasses {
-                        calibration_statistics: calibration_statistics_pass,
-                        source_layer_advancing: source_layer_advancing_pass(
+                    calibration_statistics_pass: CudaSingleLayerPass::new(
+                        CudaForwardPassPurpose::CalibrationStatistics {
+                            placement: source_placement,
+                            statistics: resources.statistics.regions,
+                        },
+                        &calibration_requests_without_hidden_state_readouts,
+                    ),
+                    advancing_passes_of_each_layer_before_the_last: AdvancingPasses {
+                        through_source_layer: source_layer_advancing_pass(
                             &reference_evaluation_requests_without_hidden_state_readouts,
                         ),
-                        quantized_layer_advancing: quantized_layer_advancing_pass(
+                        through_quantized_layer: quantized_layer_advancing_pass(
                             &calibration_and_quantized_evaluation_requests_without_hidden_state_readouts,
                         ),
                     },
-                    passes_of_the_last_layer: LayerPasses {
-                        calibration_statistics: calibration_statistics_pass,
-                        source_layer_advancing: source_layer_advancing_pass(
+                    advancing_passes_of_the_last_layer: AdvancingPasses {
+                        through_source_layer: source_layer_advancing_pass(
                             self.reference_evaluation_requests,
                         ),
-                        quantized_layer_advancing: quantized_layer_advancing_pass(
+                        through_quantized_layer: quantized_layer_advancing_pass(
                             self.quantized_evaluation_requests,
                         ),
                     },

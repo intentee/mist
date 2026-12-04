@@ -75,12 +75,12 @@ pub fn tiny_streamed_readouts_of_checkpoint(
         step_capacity,
         checkpoint.tensors.keys().cloned().collect(),
     );
-    let advancing_pass = CudaSingleLayerPass {
-        forward_pass_purpose: CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
+    let mut advancing_pass = CudaSingleLayerPass::new(
+        CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
             placement: store.with_whole_model_kv_page_size(whole_model_bytes_per_kv_page),
         },
-        requests: &store_row_requests,
-    };
+        &store_row_requests,
+    );
 
     (0_usize..)
         .map_while(|layer_index| decoder_layout.single_layer(layer_index, store.row_count))
@@ -96,8 +96,8 @@ pub fn tiny_streamed_readouts_of_checkpoint(
                         kernels,
                         &single_layer_layout,
                         checkpoint,
-                        &advancing_pass,
-                        &[],
+                        &mut advancing_pass,
+                        &mut [],
                     )
                     .map_err(
                         |source| CudaSingleLayerStreamingTestsError::LayerNotStreamed {

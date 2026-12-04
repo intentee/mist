@@ -1,6 +1,6 @@
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum PlannedDecisionFork {
     Forked { fork_kv_page_count: usize },
     Unforked,

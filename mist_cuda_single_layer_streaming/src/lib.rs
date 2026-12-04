@@ -12,3 +12,5 @@ pub mod cuda_single_layer_pass;
 pub mod cuda_single_layer_runner;
 #[cfg(feature = "cuda")]
 pub mod cuda_single_layer_streaming_error;
+#[cfg(feature = "cuda")]
+pub mod validated_requests_of_admission_context;

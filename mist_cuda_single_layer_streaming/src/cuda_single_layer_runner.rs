@@ -14,12 +14,12 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
-use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_inference_engine::completed_decision_rows::CompletedDecisionRows;
 use mist_inference_engine::decision_id::DecisionId;
 use mist_inference_engine::engine_step_events::EngineStepEvents;
 use mist_inference_engine::inference_engine::InferenceEngine;
+use mist_inference_engine::validated_decision_rows_request::ValidatedDecisionRowsRequest;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
@@ -28,6 +28,7 @@ use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTok
 use crate::cuda_decision_row_readouts::CudaDecisionRowReadouts;
 use crate::cuda_single_layer_pass::CudaSingleLayerPass;
 use crate::cuda_single_layer_streaming_error::CudaSingleLayerStreamingError;
+use crate::validated_requests_of_admission_context::ValidatedRequestsOfAdmissionContext;
 
 type SingleLayerEngine = InferenceEngine<CudaBackend, LlguidanceTokenConstraint>;
 
@@ -80,13 +81,13 @@ impl<'run> CudaSingleLayerRunner<'run> {
     /// # Errors
     ///
     /// Returns the [`CudaSingleLayerStreamingError`] of a single-layer backend the device cannot reserve, plan, load or repurpose, of a request or step the engine rejects or cannot run, or of a request whose decision rows never complete.
-    pub fn run(
+    pub fn run<'passes>(
         &mut self,
         kernels: CudaKernels,
         single_layer_layout: &DecoderLayout,
         checkpoint: &ValidatedSafetensorsCheckpoint,
-        first_pass: &CudaSingleLayerPass<'_>,
-        later_passes: &[CudaSingleLayerPass<'_>],
+        first_pass: &mut CudaSingleLayerPass<'passes>,
+        later_passes: &mut [CudaSingleLayerPass<'passes>],
     ) -> Result<CudaDecisionRowReadouts, CudaSingleLayerStreamingError> {
         ReservedCudaBackend::reserve(
             kernels,
@@ -110,19 +111,21 @@ impl<'run> CudaSingleLayerRunner<'run> {
                     )
                     .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotLoaded)
                     .and_then(|backend| {
-                        iter::once(first_pass).chain(later_passes).try_fold(
-                            BackendAndReadoutsAfterPasses {
-                                backend,
-                                readout_vectors_of_each_request_in_pass_order: Vec::new(),
-                            },
-                            |backend_after_passes, pass| {
-                                Self::backend_and_readouts_after_pass(
-                                    backend_after_passes,
-                                    &capacity_plan,
-                                    pass,
-                                )
-                            },
-                        )
+                        iter::once(first_pass)
+                            .chain(later_passes.iter_mut())
+                            .try_fold(
+                                BackendAndReadoutsAfterPasses {
+                                    backend,
+                                    readout_vectors_of_each_request_in_pass_order: Vec::new(),
+                                },
+                                |backend_after_passes, pass| {
+                                    Self::backend_and_readouts_after_pass(
+                                        backend_after_passes,
+                                        &capacity_plan,
+                                        pass,
+                                    )
+                                },
+                            )
                     })
                 })
         })
@@ -162,20 +165,17 @@ impl<'run> CudaSingleLayerRunner<'run> {
             mut readout_vectors_of_each_request_in_pass_order,
         }: BackendAndReadoutsAfterPasses,
         capacity_plan: &CapacityPlan,
-        &CudaSingleLayerPass {
-            forward_pass_purpose,
-            requests,
-        }: &CudaSingleLayerPass<'_>,
+        pass: &mut CudaSingleLayerPass<'_>,
     ) -> Result<BackendAndReadoutsAfterPasses, CudaSingleLayerStreamingError> {
         backend
-            .repurposed(forward_pass_purpose)
+            .repurposed(pass.forward_pass_purpose)
             .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotRepurposed)
             .and_then(|backend| {
                 SingleLayerEngine::new(backend, capacity_plan)
                     .map_err(CudaSingleLayerStreamingError::EngineNotCreated)
             })
             .and_then(|mut engine| {
-                Self::completed_decision_rows(&mut engine, requests).map(|pass_readouts| {
+                Self::completed_decision_rows(&mut engine, pass).map(|pass_readouts| {
                     readout_vectors_of_each_request_in_pass_order.extend(pass_readouts);
 
                     BackendAndReadoutsAfterPasses {
@@ -211,14 +211,52 @@ impl<'run> CudaSingleLayerRunner<'run> {
 
     fn completed_decision_rows(
         engine: &mut SingleLayerEngine,
-        requests: &[DecisionRowsRequest],
+        CudaSingleLayerPass {
+            requests,
+            validated_requests_of_each_admission_context,
+            ..
+        }: &mut CudaSingleLayerPass<'_>,
     ) -> Result<Vec<Vec<DecisionRowReadoutVectors>>, CudaSingleLayerStreamingError> {
+        let admission_context = engine.decision_rows_admission_context();
         let mut completed = ReadoutVectorsOfEachDecision::new();
+        let validated = validated_requests_of_each_admission_context.iter().any(
+            |ValidatedRequestsOfAdmissionContext {
+                 admission_context: validated_admission_context,
+                 ..
+             }| validated_admission_context.is(&admission_context),
+        );
 
-        requests
+        if !validated {
+            requests
+                .iter()
+                .map(|request| engine.validated_decision_rows(request.clone()))
+                .collect::<Result<Vec<ValidatedDecisionRowsRequest>, _>>()
+                .map_err(CudaSingleLayerStreamingError::RequestNotSubmitted)
+                .map(|validated_requests| {
+                    validated_requests_of_each_admission_context.push(
+                        ValidatedRequestsOfAdmissionContext {
+                            admission_context: admission_context.clone(),
+                            validated_requests,
+                        },
+                    );
+                })?;
+        }
+
+        validated_requests_of_each_admission_context
             .iter()
-            .map(|request| {
-                Self::submit_retrying_while_over_capacity(engine, request, &mut completed)
+            .filter(
+                |ValidatedRequestsOfAdmissionContext {
+                     admission_context: validated_admission_context,
+                     ..
+                 }| validated_admission_context.is(&admission_context),
+            )
+            .flat_map(
+                |ValidatedRequestsOfAdmissionContext {
+                     validated_requests, ..
+                 }| validated_requests,
+            )
+            .map(|validated_request| {
+                Self::submit_retrying_while_over_capacity(engine, validated_request, &mut completed)
             })
             .collect::<Result<Vec<DecisionId>, CudaSingleLayerStreamingError>>()
             .and_then(|decision_ids| {
@@ -293,14 +331,14 @@ impl<'run> CudaSingleLayerRunner<'run> {
 
     fn submit_retrying_while_over_capacity(
         engine: &mut SingleLayerEngine,
-        request: &DecisionRowsRequest,
+        validated_request: &ValidatedDecisionRowsRequest,
         completed: &mut ReadoutVectorsOfEachDecision,
     ) -> Result<DecisionId, CudaSingleLayerStreamingError> {
-        match engine.submit_decision_rows(request.clone()) {
+        match engine.submit_validated_decision_rows(validated_request) {
             Ok(decision_id) => Ok(decision_id),
             Err(rejection) if rejection.is_over_capacity() => {
                 Self::step_collecting_decision_rows(engine, completed).and_then(|()| {
-                    Self::submit_retrying_while_over_capacity(engine, request, completed)
+                    Self::submit_retrying_while_over_capacity(engine, validated_request, completed)
                 })
             }
             Err(rejection) => Err(CudaSingleLayerStreamingError::RequestNotSubmitted(
