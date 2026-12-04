@@ -5,7 +5,7 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum MistCommandAnnouncementError {
     #[error("{announcement:?} does not announce that {served_model_id} is served")]
-    NotAServingAnnouncement {
+    ModelNotAnnouncedAsServed {
         served_model_id: String,
         announcement: String,
     },

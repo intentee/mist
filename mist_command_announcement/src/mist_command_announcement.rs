@@ -29,7 +29,7 @@ impl MistCommandAnnouncement<'_> {
     ) -> Result<SocketAddr, MistCommandAnnouncementError> {
         announcement
             .strip_prefix(&Self::serving_prefix(served_model_id))
-            .ok_or_else(|| MistCommandAnnouncementError::NotAServingAnnouncement {
+            .ok_or_else(|| MistCommandAnnouncementError::ModelNotAnnouncedAsServed {
                 served_model_id: served_model_id.to_owned(),
                 announcement: announcement.to_owned(),
             })
@@ -94,7 +94,7 @@ mod tests {
     }
 
     #[test]
-    fn announcement_of_another_model_is_not_a_serving_announcement() {
+    fn loading_announcement_does_not_announce_the_model_as_served() {
         assert!(matches!(
             MistCommandAnnouncement::served_address(
                 &MistCommandAnnouncement::Loads {
@@ -103,7 +103,7 @@ mod tests {
                 .to_string(),
                 "qwen3.5-0.8b"
             ),
-            Err(MistCommandAnnouncementError::NotAServingAnnouncement { .. })
+            Err(MistCommandAnnouncementError::ModelNotAnnouncedAsServed { .. })
         ));
     }
 
