@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::iter;
 
 use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
@@ -15,6 +14,7 @@ use crate::cuda_sequence_slot::CudaSequenceSlot;
 use crate::cuda_sequence_slot_pages::CudaSequenceSlotPages;
 use crate::cuda_sequence_slot_tables::CudaSequenceSlotTables;
 use crate::cuda_sequence_slots::CudaSequenceSlots;
+use crate::delta_rule_chunking::DeltaRuleChunking;
 use crate::planned_sequence_pages::PlannedSequencePages;
 use crate::readout_kind::ReadoutKind;
 use crate::readout_request::ReadoutRequest;
@@ -43,6 +43,7 @@ impl<'step> PlannedSequence<'step> {
         max_kv_pages_per_sequence: usize,
         CudaSequenceSlots { sequence_slots }: &'step CudaSequenceSlots,
         kv_pages_per_recurrent_state: usize,
+        delta_rule_chunking: DeltaRuleChunking,
     ) -> Result<Self, CudaBackendError> {
         let sequence_slot_index = scheduled.sequence_slot;
         let outside_backend = CudaBackendError::SequenceSlotOutsideBackend {
@@ -101,6 +102,7 @@ impl<'step> PlannedSequence<'step> {
                         recurrent_state_pages,
                     },
                     new_token_count,
+                    delta_rule_chunking,
                 )
             })
     }
@@ -113,6 +115,7 @@ impl<'step> PlannedSequence<'step> {
             recurrent_state_pages,
         }: PlannedSequencePages<'step>,
         new_token_count: u32,
+        delta_rule_chunking: DeltaRuleChunking,
     ) -> Result<Self, CudaBackendError> {
         Self::tokens(scheduled)
             .and_then(|tokens| {
@@ -129,7 +132,7 @@ impl<'step> PlannedSequence<'step> {
             })
             .and_then(|tokens| {
                 Self::readout_requests(scheduled, new_token_count).and_then(|readout_requests| {
-                    Self::segments(scheduled, new_token_count, tokens).map(
+                    Self::segments(scheduled, new_token_count, tokens, delta_rule_chunking).map(
                         |SegmentedSequence {
                              initial_saves,
                              segments,
@@ -321,6 +324,7 @@ impl<'step> PlannedSequence<'step> {
         }: &'step ScheduledSequence,
         new_token_count: u32,
         tokens: Vec<SegmentToken>,
+        delta_rule_chunking: DeltaRuleChunking,
     ) -> Result<SegmentedSequence<'step>, CudaBackendError> {
         recurrent_state_snapshot_saves
             .iter()
@@ -353,16 +357,19 @@ impl<'step> PlannedSequence<'step> {
                         .map(|&SnapshotSaveAtOffset { save, .. }| save)
                         .collect()
                 };
-                let segment_ends: BTreeSet<u32> = offset_saves
-                    .iter()
-                    .map(
-                        |&SnapshotSaveAtOffset {
-                             new_token_offset, ..
-                         }| new_token_offset,
-                    )
-                    .chain([new_token_count])
-                    .filter(|&new_token_offset| new_token_offset > 0)
-                    .collect();
+                let segment_ends = delta_rule_chunking.segment_ends_within_open_chunks(
+                    *first_new_token_position,
+                    offset_saves
+                        .iter()
+                        .map(
+                            |&SnapshotSaveAtOffset {
+                                 new_token_offset, ..
+                             }| new_token_offset,
+                        )
+                        .chain([new_token_count])
+                        .filter(|&new_token_offset| new_token_offset > 0)
+                        .collect(),
+                );
                 let mut remaining_tokens = tokens.into_iter().peekable();
                 let mut segment_start = 0;
                 let segments = segment_ends

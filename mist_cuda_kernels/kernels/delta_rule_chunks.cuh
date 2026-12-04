@@ -59,11 +59,19 @@ __device__ inline DeltaRuleSequence delta_rule_sequence(
         __trap();
     }
 
+    const std::uint32_t first_token_chunk_row = token_positions.elements[first_token] % tokens_per_delta_rule_chunk;
+    const std::uint64_t chunk_rows_end = static_cast<std::uint64_t>(first_token_chunk_row) + sequence_token_count;
+
+    if (first_token_chunk_row != 0 && chunk_rows_end > tokens_per_delta_rule_chunk &&
+        chunk_rows_end % tokens_per_delta_rule_chunk != 0) {
+        __trap();
+    }
+
     return DeltaRuleSequence {
         first_token,
         sequence_token_count,
         sequence_slot,
-        token_positions.elements[first_token] % tokens_per_delta_rule_chunk,
+        first_token_chunk_row,
     };
 }
 

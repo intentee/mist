@@ -76,7 +76,7 @@ fn gated_delta_rule_heads_output_is_identical_when_a_sequence_is_split_across_la
 
         for &token_count in launch_token_counts
             .iter()
-            .chain(iter::once(&(total_tokens - 40)))
+            .chain(iter::once(&(total_tokens - 37)))
         {
             observations.extend(
                 case_of(first_token, token_count)
@@ -99,12 +99,12 @@ fn gated_delta_rule_heads_output_is_identical_when_a_sequence_is_split_across_la
 
         observations
     };
-    let whole = outputs_and_state_of_launches(&[40]);
+    let whole = outputs_and_state_of_launches(&[37]);
 
     assert_eq!(
         [
-            outputs_and_state_of_launches(&[1; 40]),
-            outputs_and_state_of_launches(&[7, 6, 16, 11]),
+            outputs_and_state_of_launches(&[1; 37]),
+            outputs_and_state_of_launches(&[13, 2, 6, 16]),
         ],
         [whole.clone(), whole]
     );

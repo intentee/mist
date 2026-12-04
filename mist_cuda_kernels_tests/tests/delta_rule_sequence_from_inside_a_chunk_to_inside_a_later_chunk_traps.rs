@@ -1,0 +1,65 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_driver_api::cuda_status::CudaStatus;
+use mist_cuda_kernels::cuda_kernel::CudaKernel;
+use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
+use mist_cuda_kernels::delta_rule_head_normalization::DeltaRuleHeadNormalization;
+use mist_cuda_kernels_tests::cuda_kernels_tests_error::CudaKernelsTestsError;
+use mist_cuda_kernels_tests::delta_rule_case_sequence::DeltaRuleCaseSequence;
+use mist_cuda_kernels_tests::gated_delta_rule_case::GatedDeltaRuleCase;
+use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
+use mist_cuda_kernels_tests::token_gate_case::TokenGateCase;
+
+#[test]
+fn delta_rule_sequence_from_inside_a_chunk_to_inside_a_later_chunk_traps() {
+    let token_count: u32 = 10;
+    let case = GatedDeltaRuleCase {
+        queries: vec![0.5; 10 * 32],
+        keys: vec![0.25; 10 * 32],
+        values: vec![1.0; 10 * 64],
+        token_gates: TokenGateCase {
+            decay_inputs: vec![0.1; 10 * 2],
+            beta_inputs: vec![0.2; 10 * 2],
+            a_logs: vec![-4.0, -3.0],
+            dt_biases: vec![0.2, -0.1],
+            value_head_count: NonZeroU32::new(2).unwrap(),
+        },
+        normalization: DeltaRuleHeadNormalization {
+            epsilon: 1e-6,
+            query_scale: 0.25,
+        },
+        sequences: vec![DeltaRuleCaseSequence {
+            first_position: 3,
+            token_start: 0,
+            token_count,
+            sequence_slot: 0,
+        }],
+        token_count: NonZeroU32::new(token_count).unwrap(),
+        sequence_slot_count: NonZeroU32::MIN,
+        query_key_head_count: NonZeroU32::MIN,
+        key_dimension: NonZeroU32::new(32).unwrap(),
+        value_dimension: NonZeroU32::new(32).unwrap(),
+    };
+    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let case_device_memory = KernelCaseDeviceMemory {
+        device: kernels.device(),
+    };
+    let states = case.zeroed_states(case_device_memory).unwrap();
+
+    let ran = case.run_kernels(case_device_memory, &kernels, &states);
+
+    assert!(
+        matches!(
+            &ran,
+            Err(CudaKernelsTestsError::KernelNotRun(
+                CudaKernelsError::KernelNotCompleted {
+                    kernel: CudaKernel::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
+                    status: CudaStatus { code: 719 }
+                }
+            ))
+        ),
+        "{ran:?}"
+    );
+}

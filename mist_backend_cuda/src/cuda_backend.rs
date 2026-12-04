@@ -49,6 +49,7 @@ use crate::cuda_returned_readout_plane::CudaReturnedReadoutPlane;
 use crate::cuda_round_launches::CudaRoundLaunches;
 use crate::cuda_sequence_slot_tables::CudaSequenceSlotTables;
 use crate::cuda_sequence_slots::CudaSequenceSlots;
+use crate::delta_rule_chunking::DeltaRuleChunking;
 use crate::encoded_weight_upload::encoded_weight_upload;
 use crate::host_step_capacity::HostStepCapacity;
 use crate::planned_sequence::PlannedSequence;
@@ -75,6 +76,7 @@ pub struct CudaBackend {
     round_launches: CudaRoundLaunches,
     vocabulary_token_ids: Arc<AllowedTokenIdSet>,
     step_metadata_bytes: Vec<u8>,
+    delta_rule_chunking: DeltaRuleChunking,
 }
 
 impl CudaBackend {
@@ -151,6 +153,10 @@ impl CudaBackend {
                                                 |round_launches| Self {
                                                     kernels,
                                                     arena,
+                                                    delta_rule_chunking:
+                                                        DeltaRuleChunking::of_decoder_stack(
+                                                            &memory.layers,
+                                                        ),
                                                     step_metadata_bytes: vec![
                                                         0;
                                                         memory
@@ -1093,6 +1099,7 @@ impl Backend for CudaBackend {
             self.memory
                 .recurrent_state_fragment_map
                 .kv_pages_per_recurrent_state,
+            self.delta_rule_chunking,
         )
         .and_then(|plan| self.execute(&plan, &mut step_metadata_bytes))
         .and_then(|output| {

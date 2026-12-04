@@ -45,6 +45,8 @@ mod cuda_sequence_slots;
 #[cfg(feature = "cuda")]
 mod delta_net_shape;
 #[cfg(feature = "cuda")]
+mod delta_rule_chunking;
+#[cfg(feature = "cuda")]
 mod encoded_weight_upload;
 #[cfg(feature = "cuda")]
 mod host_step_capacity;

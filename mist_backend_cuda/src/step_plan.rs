@@ -6,6 +6,7 @@ use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 
 use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_sequence_slots::CudaSequenceSlots;
+use crate::delta_rule_chunking::DeltaRuleChunking;
 use crate::host_step_capacity::HostStepCapacity;
 use crate::planned_sequence::PlannedSequence;
 
@@ -29,6 +30,7 @@ impl<'step> StepPlan<'step> {
         cache_capacity: CudaCacheCapacity,
         sequence_slots: &'step CudaSequenceSlots,
         kv_pages_per_recurrent_state: u32,
+        delta_rule_chunking: DeltaRuleChunking,
     ) -> Result<Self, CudaBackendError> {
         let token_count = sequences
             .iter()
@@ -74,6 +76,7 @@ impl<'step> StepPlan<'step> {
                             max_kv_pages_per_sequence,
                             sequence_slots,
                             kv_pages_per_recurrent_state,
+                            delta_rule_chunking,
                         )
                     })
                     .collect::<Result<Vec<PlannedSequence<'step>>, CudaBackendError>>()

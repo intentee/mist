@@ -19,7 +19,7 @@ fn gated_delta_rule_heads_match_the_reference_within_their_rounding_bound() {
             })
             .collect()
     };
-    let token_count: u32 = 70;
+    let token_count: u32 = 67;
     let case = GatedDeltaRuleCase {
         queries: spread(token_count * 2 * 128, 7919, 1.0),
         keys: spread(token_count * 2 * 128, 104_729, 1.0),
@@ -45,7 +45,7 @@ fn gated_delta_rule_heads_match_the_reference_within_their_rounding_bound() {
             DeltaRuleCaseSequence {
                 first_position: 5,
                 token_start: 40,
-                token_count: 30,
+                token_count: 27,
                 sequence_slot: 0,
             },
         ],
