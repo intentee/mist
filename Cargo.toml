@@ -96,7 +96,6 @@ members = [
   "mist_model_architecture_qwen3_5_tests",
   "mist_model_architecture_qwen3_tests",
   "mist_model_checkpoint",
-  "mist_model_memory_footprint",
   "mist_model_trials",
   "mist_model_trials_macros",
   "mist_model_variant",
@@ -266,7 +265,6 @@ mist_model_architecture_qwen3_5_moe_tests = { path = "mist_model_architecture_qw
 mist_model_architecture_qwen3_5_tests = { path = "mist_model_architecture_qwen3_5_tests" }
 mist_model_architecture_qwen3_tests = { path = "mist_model_architecture_qwen3_tests" }
 mist_model_checkpoint = { path = "mist_model_checkpoint" }
-mist_model_memory_footprint = { path = "mist_model_memory_footprint" }
 mist_model_trials = { path = "mist_model_trials" }
 mist_model_trials_macros = { path = "mist_model_trials_macros" }
 mist_model_variant = { path = "mist_model_variant" }
