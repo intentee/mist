@@ -114,6 +114,11 @@ Done in the working tree (uncommitted; the user commits):
     - Not recomputation, but work nobody read:
       - Every pass of every layer read out, downloaded and decoded the final hidden states of every request, about 120,000 readouts per layer, and every layer but the last discarded them.
       - Calibration requests now read out nothing, and evaluation requests read out only through the last layer (`DecisionRowsRequest::without_final_hidden_state_readouts`). The forward pass and the store advance do not depend on readouts.
+      - The last layer's quantized pass advanced every calibration row, which no later layer reads. It now advances only the quantized evaluation rows.
+    - Blind naming:
+      - Round 149, on this batch, flagged two names: `WORDS_PER_PHILOX_STREAM` (the values one word takes, now `PHILOX_WORD_VALUE_COUNT`) and requests "without readouts" that keep their logit readouts (now "without hidden-state readouts").
+      - Round 150 found no misleading name.
+      - The last layer is now found by identity, not by a position saturated at zero.
     - Kept, with the reason:
       - **Repeated reads, not repeated derivations.** These raw bytes are read twice:
         - each quantized projection, for the source upload and for GPTQ's f32 decode;
