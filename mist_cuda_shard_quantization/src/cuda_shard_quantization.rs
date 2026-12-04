@@ -37,11 +37,16 @@ use crate::cuda_kernels_and_evaluation_readouts::CudaKernelsAndEvaluationReadout
 use crate::cuda_layer_quantization::CudaLayerQuantization;
 use crate::cuda_shard_quantization_error::CudaShardQuantizationError;
 
+struct LayerPasses<'passes> {
+    calibration_statistics: CudaSingleLayerPass<'passes>,
+    source_layer_advancing: CudaSingleLayerPass<'passes>,
+    quantized_layer_advancing: CudaSingleLayerPass<'passes>,
+}
+
 struct SingleLayerPasses<'passes> {
     runner: CudaSingleLayerRunner<'passes>,
-    calibration_statistics_pass: CudaSingleLayerPass<'passes>,
-    source_layer_advancing_pass: CudaSingleLayerPass<'passes>,
-    quantized_layer_advancing_pass: CudaSingleLayerPass<'passes>,
+    passes_before_the_last_layer: LayerPasses<'passes>,
+    passes_of_the_last_layer: LayerPasses<'passes>,
     output_checkpoint: &'passes ValidatedSafetensorsCheckpoint,
 }
 
@@ -283,15 +288,17 @@ impl CudaShardQuantization<'_> {
         &self,
         SingleLayerPasses {
             runner,
-            calibration_statistics_pass,
-            source_layer_advancing_pass,
-            quantized_layer_advancing_pass,
             output_checkpoint,
+            ..
         }: &SingleLayerPasses<'_>,
+        LayerPasses {
+            calibration_statistics: calibration_statistics_pass,
+            source_layer_advancing: source_layer_advancing_pass,
+            quantized_layer_advancing: quantized_layer_advancing_pass,
+        }: &LayerPasses<'_>,
         kernels: CudaKernels,
         layer: &LayerQuantizationPlan,
-        statistics: &CudaCalibrationStatistics,
-        gptq: &mut CudaGptqWorkspace,
+        CalibrationResources { statistics, gptq }: &mut CalibrationResources,
         writer: &mut SafetensorsShardWriter,
     ) -> Result<ReadoutsOfLayerPasses, CudaShardQuantizationError> {
         let layer_index = layer.layer_index;
@@ -372,55 +379,92 @@ impl CudaShardQuantization<'_> {
         resources
             .single_layer_memory_budget_bytes(self.store, self.memory_budget_bytes)
             .and_then(|single_layer_memory_budget_bytes| {
-                let CalibrationResources { statistics, gptq } = resources;
                 let store = self.store;
-                let calibration_and_quantized_evaluation_requests = [
-                    self.calibration_requests,
+                let without_readouts = |requests: &[DecisionRowsRequest]| -> Vec<DecisionRowsRequest> {
+                    requests
+                        .iter()
+                        .map(DecisionRowsRequest::without_final_hidden_state_readouts)
+                        .collect()
+                };
+                let calibration_requests_without_readouts = without_readouts(self.calibration_requests);
+                let reference_evaluation_requests_without_readouts =
+                    without_readouts(self.reference_evaluation_requests);
+                let quantized_evaluation_requests_without_readouts =
+                    without_readouts(self.quantized_evaluation_requests);
+                let calibration_and_quantized_evaluation_requests_without_readouts = [
+                    calibration_requests_without_readouts.as_slice(),
+                    &quantized_evaluation_requests_without_readouts,
+                ]
+                .concat();
+                let calibration_requests_without_readouts_and_quantized_evaluation_requests = [
+                    calibration_requests_without_readouts.as_slice(),
                     self.quantized_evaluation_requests,
                 ]
                 .concat();
                 let source_placement =
                     store.with_whole_model_kv_page_size(self.source_whole_model_bytes_per_kv_page);
+                let calibration_statistics_pass = CudaSingleLayerPass {
+                    forward_pass_purpose: CudaForwardPassPurpose::CalibrationStatistics {
+                        placement: source_placement,
+                        statistics: resources.statistics.regions,
+                    },
+                    requests: &calibration_requests_without_readouts,
+                };
+                let source_layer_advancing_pass = |requests| CudaSingleLayerPass {
+                    forward_pass_purpose: CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
+                        placement: source_placement,
+                    },
+                    requests,
+                };
+                let quantized_layer_advancing_pass = |requests| CudaSingleLayerPass {
+                    forward_pass_purpose: CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
+                        placement: store
+                            .with_whole_model_kv_page_size(self.target_whole_model_bytes_per_kv_page),
+                    },
+                    requests,
+                };
                 let passes = SingleLayerPasses {
                     runner: CudaSingleLayerRunner::new(
                         self.target_variant,
                         single_layer_memory_budget_bytes,
                         store.row_count,
                     ),
-                    calibration_statistics_pass: CudaSingleLayerPass {
-                        forward_pass_purpose: CudaForwardPassPurpose::CalibrationStatistics {
-                            placement: source_placement,
-                            statistics: statistics.regions,
-                        },
-                        requests: self.calibration_requests,
+                    passes_before_the_last_layer: LayerPasses {
+                        calibration_statistics: calibration_statistics_pass,
+                        source_layer_advancing: source_layer_advancing_pass(
+                            &reference_evaluation_requests_without_readouts,
+                        ),
+                        quantized_layer_advancing: quantized_layer_advancing_pass(
+                            &calibration_and_quantized_evaluation_requests_without_readouts,
+                        ),
                     },
-                    source_layer_advancing_pass: CudaSingleLayerPass {
-                        forward_pass_purpose:
-                            CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
-                                placement: source_placement,
-                            },
-                        requests: self.reference_evaluation_requests,
-                    },
-                    quantized_layer_advancing_pass: CudaSingleLayerPass {
-                        forward_pass_purpose:
-                            CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
-                                placement: store.with_whole_model_kv_page_size(
-                                    self.target_whole_model_bytes_per_kv_page,
-                                ),
-                            },
-                        requests: &calibration_and_quantized_evaluation_requests,
+                    passes_of_the_last_layer: LayerPasses {
+                        calibration_statistics: calibration_statistics_pass,
+                        source_layer_advancing: source_layer_advancing_pass(
+                            self.reference_evaluation_requests,
+                        ),
+                        quantized_layer_advancing: quantized_layer_advancing_pass(
+                            &calibration_requests_without_readouts_and_quantized_evaluation_requests,
+                        ),
                     },
                     output_checkpoint,
                 };
+                let last_layer_position = self.plan.layers.len().saturating_sub(1);
 
-                self.plan.layers.iter().try_fold(
+                self.plan.layers.iter().enumerate().try_fold(
                     ReadoutsOfLayerPasses {
                         kernels,
                         source_layer_readout_vectors_of_each_request: Vec::new(),
                         quantized_layer_readout_vectors_of_each_request: Vec::new(),
                     },
-                    |ReadoutsOfLayerPasses { kernels, .. }, layer| {
-                        self.quantize_layer(&passes, kernels, layer, statistics, gptq, writer)
+                    |ReadoutsOfLayerPasses { kernels, .. }, (layer_position, layer)| {
+                        let layer_passes = if layer_position == last_layer_position {
+                            &passes.passes_of_the_last_layer
+                        } else {
+                            &passes.passes_before_the_last_layer
+                        };
+
+                        self.quantize_layer(&passes, layer_passes, kernels, layer, resources, writer)
                     },
                 )
             })

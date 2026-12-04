@@ -49,6 +49,30 @@ impl DecisionRowsRequest {
         }
     }
 
+    #[must_use]
+    pub fn without_final_hidden_state_readouts(&self) -> Self {
+        let without_readouts = |DecisionRow {
+                                    suffix_token_ids,
+                                    readout,
+                                }: &DecisionRow| DecisionRow {
+            suffix_token_ids: suffix_token_ids.clone(),
+            readout: match readout {
+                DecisionRowReadout::FinalHiddenStates { .. } => {
+                    DecisionRowReadout::FinalHiddenStates {
+                        row_token_offsets: Vec::new(),
+                    }
+                }
+                DecisionRowReadout::LastTokenLogits => DecisionRowReadout::LastTokenLogits,
+            },
+        };
+
+        Self {
+            shared_prefix_token_ids: self.shared_prefix_token_ids.clone(),
+            first_row: without_readouts(&self.first_row),
+            later_rows: self.later_rows.iter().map(without_readouts).collect(),
+        }
+    }
+
     fn shareable_prefix_length(
         WholeDecisionRow {
             token_ids,
@@ -75,6 +99,26 @@ mod tests {
     use crate::decision_row::DecisionRow;
     use crate::decision_row_readout::DecisionRowReadout;
     use crate::whole_decision_row::WholeDecisionRow;
+
+    #[test]
+    fn request_without_final_hidden_state_readouts_keeps_its_tokens_and_logit_readouts() {
+        let request = |row_token_offsets: Vec<usize>| DecisionRowsRequest {
+            shared_prefix_token_ids: vec![10],
+            first_row: DecisionRow {
+                suffix_token_ids: vec![11, 12],
+                readout: DecisionRowReadout::FinalHiddenStates { row_token_offsets },
+            },
+            later_rows: vec![DecisionRow {
+                suffix_token_ids: vec![13],
+                readout: DecisionRowReadout::LastTokenLogits,
+            }],
+        };
+
+        assert_eq!(
+            request(vec![1, 2]).without_final_hidden_state_readouts(),
+            request(Vec::new())
+        );
+    }
 
     #[test]
     fn shared_prefix_ends_before_the_first_token_a_row_reads_out() {
