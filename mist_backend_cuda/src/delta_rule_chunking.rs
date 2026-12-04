@@ -7,7 +7,7 @@ use mist_cuda_memory_layout::cuda_decoder_stack_regions::CudaDecoderStackRegions
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DeltaRuleChunking {
-    Absent,
+    NoDeltaRuleLayers,
     Chunked { tokens_per_chunk: NonZeroU32 },
 }
 
@@ -17,7 +17,7 @@ impl DeltaRuleChunking {
         layers: &CudaDecoderStackRegions<TLayerKeyOrValueSliceOfEveryKvPage>,
     ) -> Self {
         match layers {
-            CudaDecoderStackRegions::FullAttention(_) => Self::Absent,
+            CudaDecoderStackRegions::FullAttention(_) => Self::NoDeltaRuleLayers,
             CudaDecoderStackRegions::Hybrid(_) => Self::Chunked {
                 tokens_per_chunk: DeltaRuleChunkCoefficients::tokens_per_chunk(),
             },
@@ -31,7 +31,7 @@ impl DeltaRuleChunking {
         segment_ends: BTreeSet<u32>,
     ) -> BTreeSet<u32> {
         match self {
-            Self::Absent => segment_ends,
+            Self::NoDeltaRuleLayers => segment_ends,
             Self::Chunked { tokens_per_chunk } => {
                 let last_chunk_starts: Vec<u32> = iter::once(0)
                     .chain(segment_ends.iter().copied())
@@ -77,7 +77,7 @@ mod tests {
     }
 
     #[test]
-    fn segments_that_start_on_a_chunk_start_end_on_one_or_stay_in_their_chunk_are_kept_whole() {
+    fn segments_not_running_from_inside_a_chunk_into_a_later_chunk_are_kept_whole() {
         assert_eq!(
             [
                 eight_token_chunks()

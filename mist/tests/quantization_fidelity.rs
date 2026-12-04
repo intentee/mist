@@ -7,7 +7,7 @@ use mist_quantization_fidelity::quantization_fidelity::QuantizationFidelity;
 #[model_trial(models = [Decision2Eos0_8bNvfp4, Kev27bNvfp4], fixture = QuantizationFidelity)]
 fn quantized_decisions_keep_the_accuracy_of_the_published_weights(fidelity: &QuantizationFidelity) {
     let QuantizationFidelity {
-        candidate_minus_reference_accuracy: AccuracyDifferenceInterval { lower, upper },
+        quantized_minus_reference_accuracy: AccuracyDifferenceInterval { lower, upper },
         ..
     } = *fidelity;
 

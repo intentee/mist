@@ -9,8 +9,8 @@ use mist_nvfp4_token_quantization::nvfp4_global_quantization_scale::nvfp4_global
 use mist_weight_quantization_grid::weight_element_format::WeightElementFormat;
 use mist_weight_quantization_grid::weight_quantization_grid::WeightQuantizationGrid;
 
-use crate::constants::NON_FINITE_GLOBAL_SCALE_REPLACEMENT;
-use crate::constants::ZERO_BLOCK_SCALE_REPLACEMENT;
+use crate::constants::BLOCK_SCALE_REPLACING_ZERO;
+use crate::constants::GLOBAL_SCALE_REPLACING_NON_FINITE;
 use crate::nvfp4_block_weight_scales_error::Nvfp4BlockWeightScalesError;
 
 struct BlockScale {
@@ -68,7 +68,7 @@ impl Nvfp4BlockWeightScales {
         let finite_global_scale = if unclamped_global_scale.is_finite() {
             unclamped_global_scale
         } else {
-            NON_FINITE_GLOBAL_SCALE_REPLACEMENT
+            GLOBAL_SCALE_REPLACING_NON_FINITE
         };
         let global_scale = match global_scale_form {
             Nvfp4WeightGlobalScaleForm::Bf16Scalar => Bf16Dtype::nearest_value(finite_global_scale),
@@ -84,8 +84,8 @@ impl Nvfp4BlockWeightScales {
             let rounded_scale = F8E4m3Dtype::value_of_code(rounded_code);
             let BlockScale { code, value } = if rounded_scale == 0.0 {
                 BlockScale {
-                    code: F8E4m3Dtype::saturating_code_of(ZERO_BLOCK_SCALE_REPLACEMENT),
-                    value: ZERO_BLOCK_SCALE_REPLACEMENT,
+                    code: F8E4m3Dtype::saturating_code_of(BLOCK_SCALE_REPLACING_ZERO),
+                    value: BLOCK_SCALE_REPLACING_ZERO,
                 }
             } else {
                 BlockScale {

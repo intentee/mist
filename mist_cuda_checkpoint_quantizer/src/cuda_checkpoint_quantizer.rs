@@ -91,13 +91,13 @@ struct DeviceRun<TOutput> {
 
 struct StreamedReadouts {
     reference: Vec<Vec<DecisionRowReadoutVectors>>,
-    candidate: Vec<Vec<DecisionRowReadoutVectors>>,
+    quantized: Vec<Vec<DecisionRowReadoutVectors>>,
 }
 
 #[derive(Clone, Copy)]
 struct StreamedReadoutsOfRecord<'record> {
     reference: &'record [DecisionRowReadoutVectors],
-    candidate: &'record [DecisionRowReadoutVectors],
+    quantized: &'record [DecisionRowReadoutVectors],
 }
 
 pub struct CudaCheckpointQuantizer<'quantizer> {
@@ -174,7 +174,7 @@ impl CudaCheckpointQuantizer<'_> {
         pending_round: &TDecisionCodec::PendingRound,
         StreamedReadoutsOfRecord {
             reference,
-            candidate,
+            quantized,
         }: StreamedReadoutsOfRecord<'_>,
     ) -> Result<ComparedRecord, CudaCheckpointQuantizerError> {
         let question_scores_of = |readout_vectors: &[DecisionRowReadoutVectors]| {
@@ -191,11 +191,11 @@ impl CudaCheckpointQuantizer<'_> {
         };
 
         question_scores_of(reference).and_then(|reference_scores| {
-            question_scores_of(candidate).map(|candidate_scores| ComparedRecord {
+            question_scores_of(quantized).map(|quantized_scores| ComparedRecord {
                 expected_option_index_of_each_question: expected_option_index_of_each_question
                     .clone(),
                 reference_scores,
-                candidate_scores,
+                quantized_scores,
             })
         })
     }
@@ -338,7 +338,7 @@ impl CudaCheckpointQuantizer<'_> {
                                 .and_then(
                                     |CudaDecisionRowReadouts {
                                          kernels,
-                                         readout_vectors_of_each_request: candidate,
+                                         readout_vectors_of_each_request: quantized,
                                      }| {
                                         self.reference_streamed(
                                             sources,
@@ -357,7 +357,7 @@ impl CudaCheckpointQuantizer<'_> {
                                                     kernels,
                                                     output: StreamedReadouts {
                                                         reference,
-                                                        candidate,
+                                                        quantized,
                                                     },
                                                 }
                                             },
@@ -393,16 +393,16 @@ impl CudaCheckpointQuantizer<'_> {
         pending_rounds: &[TDecisionCodec::PendingRound],
         StreamedReadouts {
             reference,
-            candidate,
+            quantized,
         }: &StreamedReadouts,
     ) -> Result<QuantizationFidelity, CudaCheckpointQuantizerError> {
         evaluation_records
             .iter()
             .zip(pending_rounds)
-            .zip(reference.iter().zip(candidate))
+            .zip(reference.iter().zip(quantized))
             .enumerate()
             .map(
-                |(record_index, ((record, pending_round), (reference, candidate)))| {
+                |(record_index, ((record, pending_round), (reference, quantized)))| {
                     Self::compared_record(
                         source_codec,
                         record_index,
@@ -410,7 +410,7 @@ impl CudaCheckpointQuantizer<'_> {
                         pending_round,
                         StreamedReadoutsOfRecord {
                             reference,
-                            candidate,
+                            quantized,
                         },
                     )
                 },
@@ -567,7 +567,7 @@ impl CudaCheckpointQuantizer<'_> {
     fn reported(
         variant: &dyn ModelVariant,
         QuantizationFidelity {
-            candidate_minus_reference_accuracy: AccuracyDifferenceInterval { lower, upper },
+            quantized_minus_reference_accuracy: AccuracyDifferenceInterval { lower, upper },
             question_count,
             changed_answer_count,
             largest_probability_difference,
@@ -690,13 +690,13 @@ impl CudaCheckpointQuantizer<'_> {
         let max_context_tokens = variant.max_context_tokens();
 
         ReservedCudaBackend::whole_model_bytes_per_kv_page(&plan.source_layout, max_context_tokens)
-            .map_err(CudaCheckpointQuantizerError::SourceKvPageNotSized)
+            .map_err(CudaCheckpointQuantizerError::SourceWholeModelKvPageNotSized)
             .and_then(|source| {
                 ReservedCudaBackend::whole_model_bytes_per_kv_page(
                     &plan.target_layout,
                     max_context_tokens,
                 )
-                .map_err(CudaCheckpointQuantizerError::TargetKvPageNotSized)
+                .map_err(CudaCheckpointQuantizerError::TargetWholeModelKvPageNotSized)
                 .map(|target| WholeModelKvPageSizes { source, target })
             })
     }

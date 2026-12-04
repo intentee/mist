@@ -14,14 +14,14 @@ pub enum QuantizationFidelityError {
     #[error("the paired bootstrap has no record to resample")]
     NoRecords,
     #[error(
-        "question {question_index} of record {record_index} has different option counts in the reference and the candidate"
+        "question {question_index} of record {record_index} has different option counts in the reference and the quantized scores"
     )]
     OptionCountsDiffer {
         record_index: usize,
         question_index: usize,
     },
     #[error(
-        "record {record_index} has different question counts in its expected answers, reference and candidate"
+        "record {record_index} has different question counts in its expected answers, reference and quantized scores"
     )]
     QuestionCountsDiffer { record_index: usize },
     #[error("record {record_index} holds no question")]

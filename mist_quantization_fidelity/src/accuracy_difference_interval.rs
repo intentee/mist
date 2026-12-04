@@ -161,9 +161,9 @@ impl AccuracyDifferenceInterval {
              },
              &PairedQuestionOutcome {
                  reference_correct,
-                 candidate_correct,
+                 quantized_correct,
              }| RecordTally {
-                correct_difference: correct_difference + f64::from(u8::from(candidate_correct))
+                correct_difference: correct_difference + f64::from(u8::from(quantized_correct))
                     - f64::from(u8::from(reference_correct)),
                 question_count: question_count + 1.0,
             },
@@ -178,17 +178,17 @@ mod tests {
     use crate::paired_record_outcomes::PairedRecordOutcomes;
     use crate::quantization_fidelity_error::QuantizationFidelityError;
 
-    fn record(reference_correct: bool, candidate_correct: bool) -> PairedRecordOutcomes {
+    fn record(reference_correct: bool, quantized_correct: bool) -> PairedRecordOutcomes {
         PairedRecordOutcomes {
             questions: vec![PairedQuestionOutcome {
                 reference_correct,
-                candidate_correct,
+                quantized_correct,
             }],
         }
     }
 
     #[test]
-    fn candidate_right_on_every_question_the_reference_got_wrong_differs_by_one() {
+    fn quantized_right_on_every_question_the_reference_got_wrong_differs_by_one() {
         assert_eq!(
             AccuracyDifferenceInterval::of_paired_records(&[
                 record(false, true),

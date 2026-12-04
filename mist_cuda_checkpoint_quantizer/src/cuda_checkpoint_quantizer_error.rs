@@ -96,9 +96,9 @@ pub enum CudaCheckpointQuantizerError {
     #[error("the decision rows of the published source checkpoint cannot be streamed")]
     ReferenceDecisionRowsNotStreamed(#[source] CudaSingleLayerStreamingError),
     #[error("the KV page of the whole source model cannot be sized")]
-    SourceKvPageNotSized(#[source] CudaBackendError),
+    SourceWholeModelKvPageNotSized(#[source] CudaBackendError),
     #[error("the KV page of the whole quantized model cannot be sized")]
-    TargetKvPageNotSized(#[source] CudaBackendError),
+    TargetWholeModelKvPageNotSized(#[source] CudaBackendError),
     #[error("the source checkpoint does not validate against its architecture")]
     SourceCheckpointNotValidated(#[source] SafetensorsCheckpointError),
     #[error(

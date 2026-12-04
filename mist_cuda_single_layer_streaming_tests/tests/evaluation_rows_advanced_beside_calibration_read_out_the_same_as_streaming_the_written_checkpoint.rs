@@ -46,7 +46,7 @@ fn evaluation_rows_advanced_beside_calibration_read_out_the_same_as_streaming_th
     .unwrap();
 
     assert_eq!(
-        shard.candidate_readout_vectors_of_each_evaluation_request,
+        shard.quantized_readout_vectors_of_each_evaluation_request,
         tiny_streamed_readouts_of_checkpoint(
             &target.architecture,
             &written,

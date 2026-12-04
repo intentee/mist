@@ -38,7 +38,7 @@ struct Nvfp4Projection<'plan> {
     target: &'plan Nvfp4ProjectionWeights,
 }
 
-struct FactoredHessianWithProblem<'input> {
+struct FactoredHessianOfProblem<'input> {
     hessian: &'input CudaFactoredHessian<'input>,
     problem: &'input GptqProblem,
 }
@@ -161,7 +161,7 @@ impl CudaLayerQuantization<'_> {
 
     fn quantize_fp8_e4m3_projection(
         &self,
-        FactoredHessianWithProblem { hessian, problem }: &FactoredHessianWithProblem<'_>,
+        FactoredHessianOfProblem { hessian, problem }: &FactoredHessianOfProblem<'_>,
         Fp8E4m3Projection {
             source_weight_tensor_name,
             target,
@@ -198,7 +198,7 @@ impl CudaLayerQuantization<'_> {
 
     fn quantize_nvfp4_projection(
         &self,
-        FactoredHessianWithProblem { hessian, problem }: &FactoredHessianWithProblem<'_>,
+        FactoredHessianOfProblem { hessian, problem }: &FactoredHessianOfProblem<'_>,
         Nvfp4Projection {
             source_weight_tensor_name,
             target,
@@ -323,7 +323,7 @@ impl CudaLayerQuantization<'_> {
                 gptq.factored(self.kernels, &problem)
                     .map_err(CudaShardQuantizationError::HessianNotFactored)
                     .and_then(|factored| {
-                        let input = FactoredHessianWithProblem {
+                        let input = FactoredHessianOfProblem {
                             hessian: &factored,
                             problem: &problem,
                         };

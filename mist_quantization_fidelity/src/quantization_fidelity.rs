@@ -16,7 +16,7 @@ struct ComparedQuestion {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct QuantizationFidelity {
-    pub candidate_minus_reference_accuracy: AccuracyDifferenceInterval,
+    pub quantized_minus_reference_accuracy: AccuracyDifferenceInterval,
     pub question_count: usize,
     pub changed_answer_count: usize,
     pub largest_probability_difference: f64,
@@ -25,7 +25,7 @@ pub struct QuantizationFidelity {
 impl QuantizationFidelity {
     /// # Errors
     ///
-    /// Returns the [`QuantizationFidelityError`] of records whose expected answers, reference and candidate scores do not pair question by question and option by option, of an answer tied between options, or of records the paired bootstrap cannot resample.
+    /// Returns the [`QuantizationFidelityError`] of records whose expected answers, reference and quantized scores do not pair question by question and option by option, of an answer tied between options, or of records the paired bootstrap cannot resample.
     pub fn of_compared_records(
         records: &[ComparedRecord],
     ) -> Result<Self, QuantizationFidelityError> {
@@ -46,11 +46,11 @@ impl QuantizationFidelity {
                         })
                         .collect::<Vec<PairedRecordOutcomes>>(),
                 )
-                .map(|candidate_minus_reference_accuracy| {
+                .map(|quantized_minus_reference_accuracy| {
                     let questions = compared_records.iter().flatten();
 
                     Self {
-                        candidate_minus_reference_accuracy,
+                        quantized_minus_reference_accuracy,
                         question_count: questions.clone().count(),
                         changed_answer_count: questions
                             .clone()
@@ -99,22 +99,22 @@ impl QuantizationFidelity {
         ComparedRecord {
             expected_option_index_of_each_question,
             reference_scores,
-            candidate_scores,
+            quantized_scores,
         }: &ComparedRecord,
     ) -> Result<Vec<ComparedQuestion>, QuantizationFidelityError> {
         if reference_scores.len() != expected_option_index_of_each_question.len()
-            || candidate_scores.len() != expected_option_index_of_each_question.len()
+            || quantized_scores.len() != expected_option_index_of_each_question.len()
         {
             return Err(QuantizationFidelityError::QuestionCountsDiffer { record_index });
         }
 
         expected_option_index_of_each_question
             .iter()
-            .zip(reference_scores.iter().zip(candidate_scores))
+            .zip(reference_scores.iter().zip(quantized_scores))
             .enumerate()
             .map(
-                |(question_index, (&expected_option_index, (reference, candidate)))| {
-                    if reference.option_scores.len() != candidate.option_scores.len() {
+                |(question_index, (&expected_option_index, (reference, quantized)))| {
+                    if reference.option_scores.len() != quantized.option_scores.len() {
                         return Err(QuantizationFidelityError::OptionCountsDiffer {
                             record_index,
                             question_index,
@@ -123,22 +123,22 @@ impl QuantizationFidelity {
 
                     Self::answer(record_index, question_index, reference).and_then(
                         |reference_answer| {
-                            Self::answer(record_index, question_index, candidate).map(
-                                |candidate_answer| ComparedQuestion {
+                            Self::answer(record_index, question_index, quantized).map(
+                                |quantized_answer| ComparedQuestion {
                                     outcome: PairedQuestionOutcome {
                                         reference_correct: reference_answer
                                             == expected_option_index,
-                                        candidate_correct: candidate_answer
+                                        quantized_correct: quantized_answer
                                             == expected_option_index,
                                     },
-                                    answer_changed: reference_answer != candidate_answer,
+                                    answer_changed: reference_answer != quantized_answer,
                                     largest_probability_difference: reference
                                         .option_scores
                                         .iter()
-                                        .zip(&candidate.option_scores)
-                                        .map(|(reference_option, candidate_option)| {
+                                        .zip(&quantized.option_scores)
+                                        .map(|(reference_option, quantized_option)| {
                                             (reference_option.probability
-                                                - candidate_option.probability)
+                                                - quantized_option.probability)
                                                 .abs()
                                         })
                                         .fold(0.0, f64::max),
@@ -174,11 +174,11 @@ mod tests {
         }
     }
 
-    fn record(reference: &[f64], candidate: &[f64]) -> ComparedRecord {
+    fn record(reference: &[f64], quantized: &[f64]) -> ComparedRecord {
         ComparedRecord {
             expected_option_index_of_each_question: vec![0],
             reference_scores: vec![scores(reference)],
-            candidate_scores: vec![scores(candidate)],
+            quantized_scores: vec![scores(quantized)],
         }
     }
 

@@ -24,7 +24,7 @@ use crate::tiny_quantization_target::TinyQuantizationTarget;
 pub struct TinyQuantizedShard {
     pub directory: TempDir,
     pub path: PathBuf,
-    pub candidate_readout_vectors_of_each_evaluation_request: Vec<Vec<DecisionRowReadoutVectors>>,
+    pub quantized_readout_vectors_of_each_evaluation_request: Vec<Vec<DecisionRowReadoutVectors>>,
 }
 
 impl TinyQuantizedShard {
@@ -94,7 +94,7 @@ impl TinyQuantizedShard {
             |CudaDecisionRowReadouts {
                  kernels,
                  readout_vectors_of_each_request:
-                     candidate_readout_vectors_of_each_evaluation_request,
+                     quantized_readout_vectors_of_each_evaluation_request,
              }| {
                 store
                     .released(kernels.device())
@@ -107,7 +107,7 @@ impl TinyQuantizedShard {
                     .map(|_| Self {
                         directory,
                         path,
-                        candidate_readout_vectors_of_each_evaluation_request,
+                        quantized_readout_vectors_of_each_evaluation_request,
                     })
             },
         )
