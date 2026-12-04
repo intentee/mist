@@ -2,7 +2,7 @@ use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckp
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 
 #[test]
-fn joining_two_checkpoints_that_consume_one_tensor_is_rejected() {
+fn joining_checkpoints_that_both_consume_a_tensor_is_rejected() {
     let first_shard = WrittenShard::write_tiny_qwen3_5_synthetic_shard().unwrap();
     let second_shard = WrittenShard::write_tiny_qwen3_5_synthetic_shard().unwrap();
     let first_checkpoint = first_shard
@@ -17,10 +17,10 @@ fn joining_two_checkpoints_that_consume_one_tensor_is_rejected() {
         first_checkpoint.joined(second_checkpoint),
         Err(SafetensorsCheckpointError::TensorInBothCheckpoints {
             name,
-            first_shard_path,
-            second_shard_path,
+            shard_path_in_first_checkpoint,
+            shard_path_in_second_checkpoint,
         }) if name == first_tensor_name
-            && first_shard_path == first_shard.path
-            && second_shard_path == second_shard.path
+            && shard_path_in_first_checkpoint == first_shard.path
+            && shard_path_in_second_checkpoint == second_shard.path
     ));
 }

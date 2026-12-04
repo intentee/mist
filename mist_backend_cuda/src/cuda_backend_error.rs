@@ -56,7 +56,7 @@ pub enum CudaBackendError {
     #[error(
         "the forward pass purpose lays out memory as {requested_layout_scope:?}, but the backend is loaded as {loaded_layout_scope:?}"
     )]
-    ForwardPassPurposeLaysOutOtherMemory {
+    ForwardPassPurposeNeedsOtherLayoutScope {
         loaded_layout_scope: CudaLayoutScope,
         requested_layout_scope: CudaLayoutScope,
     },

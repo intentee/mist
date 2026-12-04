@@ -79,12 +79,12 @@ pub enum SafetensorsCheckpointError {
     #[error("the tensor {name} is stored in more than one shard")]
     TensorInMultipleShards { name: String },
     #[error(
-        "both joined checkpoints consume the tensor {name}, stored in the shards {} and {}", first_shard_path.display(), second_shard_path.display()
+        "both joined checkpoints consume the tensor {name}, stored in the shards {} and {}", shard_path_in_first_checkpoint.display(), shard_path_in_second_checkpoint.display()
     )]
     TensorInBothCheckpoints {
         name: String,
-        first_shard_path: PathBuf,
-        second_shard_path: PathBuf,
+        shard_path_in_first_checkpoint: PathBuf,
+        shard_path_in_second_checkpoint: PathBuf,
     },
     #[error(
         "the shard {} holds the tensor {name}, which the architecture neither consumes nor ignores", shard_path.display()

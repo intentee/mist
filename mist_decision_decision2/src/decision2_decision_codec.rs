@@ -4,8 +4,8 @@ use mist_decision::decision_codec::DecisionCodec;
 use mist_decision::decision_progress::DecisionProgress;
 use mist_decision::decision_question::DecisionQuestion;
 use mist_decision::decision_question_kind::DecisionQuestionKind;
+use mist_decision::decision_rendering_with_memoized_tokenization::DecisionRenderingWithMemoizedTokenization;
 use mist_decision::decision_request::DecisionRequest;
-use mist_decision::memoized_decision_rendering::MemoizedDecisionRendering;
 use mist_decision::question_scores::QuestionScores;
 use mist_decision::rendered_round::RenderedRound;
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
@@ -105,7 +105,7 @@ impl DecisionCodec for Decision2DecisionCodec {
     }
 }
 
-impl MemoizedDecisionRendering for Decision2DecisionCodec {
+impl DecisionRenderingWithMemoizedTokenization for Decision2DecisionCodec {
     fn memoizing_tokenizer(&self) -> MemoizingTokenizer<'_> {
         MemoizingTokenizer::new(&self.prompt_encoder.tokenizer)
     }

@@ -33,8 +33,10 @@ pub enum ClefError {
     },
     #[error("the head tensor {name} is missing from the head checkpoint")]
     HeadTensorMissing { name: String },
-    #[error("{tensor_count} head tensors were taken, but not as a group of that size")]
-    HeadTensorCountMismatch { tensor_count: usize },
+    #[error(
+        "the head tensors taken do not form the group of {declared_tensor_count} tensors the head declares"
+    )]
+    HeadTensorCountMismatch { declared_tensor_count: usize },
     #[error("the decision readout holds no hidden states")]
     HiddenStatesMissing,
     #[error("the hidden size of the architecture does not fit in memory")]

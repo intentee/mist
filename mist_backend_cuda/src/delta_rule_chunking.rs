@@ -77,7 +77,7 @@ mod tests {
     }
 
     #[test]
-    fn segments_not_running_from_inside_a_chunk_into_a_later_chunk_are_kept_whole() {
+    fn segments_starting_or_ending_on_a_chunk_start_or_staying_in_their_chunk_are_kept_whole() {
         assert_eq!(
             [
                 eight_token_chunks()

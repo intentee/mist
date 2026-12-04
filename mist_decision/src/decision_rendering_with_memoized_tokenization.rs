@@ -4,7 +4,7 @@ use crate::decision_codec::DecisionCodec;
 use crate::decision_request::DecisionRequest;
 use crate::rendered_round::RenderedRound;
 
-pub trait MemoizedDecisionRendering: DecisionCodec {
+pub trait DecisionRenderingWithMemoizedTokenization: DecisionCodec {
     fn memoizing_tokenizer(&self) -> MemoizingTokenizer<'_>;
 
     /// # Errors

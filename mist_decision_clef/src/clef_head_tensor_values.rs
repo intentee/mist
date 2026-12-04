@@ -272,7 +272,7 @@ impl ClefHeadTensorValues {
             .and_then(|values| {
                 <[Vec<f64>; COUNT]>::try_from(values).ok().ok_or(
                     ClefError::HeadTensorCountMismatch {
-                        tensor_count: COUNT,
+                        declared_tensor_count: COUNT,
                     },
                 )
             })

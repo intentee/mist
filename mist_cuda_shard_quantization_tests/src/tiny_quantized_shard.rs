@@ -75,15 +75,15 @@ impl TinyQuantizedShard {
             )
             .map_err(CudaShardQuantizationTestsError::ActivationStoreNotGathered)?;
         let mut store_row_requests = requests.into_iter();
-        let calibration_store_rows: Vec<DecisionRowsRequest> = store_row_requests
+        let calibration_store_requests: Vec<DecisionRowsRequest> = store_row_requests
             .by_ref()
             .take(calibration_requests.len())
             .collect();
-        let reference_evaluation_store_rows: Vec<DecisionRowsRequest> = store_row_requests
+        let reference_evaluation_store_requests: Vec<DecisionRowsRequest> = store_row_requests
             .by_ref()
             .take(evaluation_requests.len())
             .collect();
-        let quantized_evaluation_store_rows: Vec<DecisionRowsRequest> =
+        let quantized_evaluation_store_requests: Vec<DecisionRowsRequest> =
             store_row_requests.collect();
 
         CudaShardQuantization {
@@ -91,9 +91,9 @@ impl TinyQuantizedShard {
             source_checkpoint: checkpoint,
             target_variant: target,
             store: &store,
-            calibration_requests: &calibration_store_rows,
-            reference_evaluation_requests: &reference_evaluation_store_rows,
-            quantized_evaluation_requests: &quantized_evaluation_store_rows,
+            calibration_requests: &calibration_store_requests,
+            reference_evaluation_requests: &reference_evaluation_store_requests,
+            quantized_evaluation_requests: &quantized_evaluation_store_requests,
             source_whole_model_bytes_per_kv_page,
             target_whole_model_bytes_per_kv_page,
             output_shard_path: &path,

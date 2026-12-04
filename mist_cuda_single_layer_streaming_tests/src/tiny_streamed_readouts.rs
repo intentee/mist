@@ -65,7 +65,7 @@ pub fn tiny_streamed_readouts_of_checkpoint(
         .and_then(|store_byte_count| {
             TINY_QUANTIZATION_MEMORY_BUDGET_BYTES.checked_sub(store_byte_count)
         })
-        .ok_or(CudaSingleLayerStreamingTestsError::BudgetCannotHoldActivationStore)?;
+        .ok_or(CudaSingleLayerStreamingTestsError::MemoryBudgetCannotHoldActivationStore)?;
     let runner =
         CudaSingleLayerRunner::new(&variant, single_layer_memory_budget_bytes, store.row_count);
     let advancing_pass = CudaSingleLayerPass {

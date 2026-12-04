@@ -32,7 +32,7 @@ impl SyntheticSafetensorsShard {
         let mut data = Vec::new();
 
         let ConsumedAndIgnoredTensorSchemas { consumed, ignored } =
-            ConsumedAndIgnoredTensorSchemas::of_checkpoint(checkpoint_tensor_schemas)
+            ConsumedAndIgnoredTensorSchemas::derived_from(checkpoint_tensor_schemas)
                 .map_err(SyntheticSafetensorsShardError::TensorSchemasNotDerived)?;
 
         ignored

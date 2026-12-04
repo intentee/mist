@@ -188,7 +188,8 @@ mod tests {
     }
 
     #[test]
-    fn quantized_right_on_every_question_the_reference_got_wrong_differs_by_one() {
+    fn quantized_right_where_the_reference_was_wrong_on_every_question_gives_an_accuracy_difference_of_one()
+     {
         assert_eq!(
             AccuracyDifferenceInterval::of_paired_records(&[
                 record(false, true),

@@ -54,7 +54,7 @@ impl WrittenShard {
         checkpoint_tensor_schemas: &dyn CheckpointTensorSchemas,
         tensors: &[ExplicitTensor],
     ) -> Result<Self, WrittenShardError> {
-        let schemas = ConsumedAndIgnoredTensorSchemas::of_checkpoint(checkpoint_tensor_schemas)
+        let schemas = ConsumedAndIgnoredTensorSchemas::derived_from(checkpoint_tensor_schemas)
             .map_err(WrittenShardError::TensorSchemasNotDerived)?;
         let mut contents = SyntheticSafetensorsShard { seed: 1 }
             .generate_contents(&schemas)

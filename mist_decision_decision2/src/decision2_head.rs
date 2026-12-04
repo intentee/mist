@@ -50,7 +50,7 @@ impl Decision2Head {
                     .ok()
                     .map(|tensors| Self::from_tensors(tensors, layout))
                     .ok_or(Decision2Error::HeadTensorCountMismatch {
-                        tensor_count: DECISION2_HEAD_TENSORS.len(),
+                        declared_tensor_count: DECISION2_HEAD_TENSORS.len(),
                     })
             })
     }

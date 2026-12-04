@@ -129,8 +129,8 @@ impl ValidatedSafetensorsCheckpoint {
 
                         Err(SafetensorsCheckpointError::TensorInBothCheckpoints {
                             name,
-                            first_shard_path: tensor.shard_path,
-                            second_shard_path: other_tensor.shard_path,
+                            shard_path_in_first_checkpoint: tensor.shard_path,
+                            shard_path_in_second_checkpoint: other_tensor.shard_path,
                         })
                     }
                 },

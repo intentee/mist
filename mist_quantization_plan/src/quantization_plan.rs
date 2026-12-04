@@ -57,10 +57,10 @@ impl QuantizationPlan {
                     .checked_decoder_layout()
                     .ok_or(QuantizationPlanError::TargetDecoderLayoutNotDerivable)
                     .and_then(|target_layout| {
-                        ConsumedAndIgnoredTensorSchemas::of_checkpoint(source)
+                        ConsumedAndIgnoredTensorSchemas::derived_from(source)
                             .map_err(QuantizationPlanError::SourceSchemasNotDerived)
                             .and_then(|source_schemas| {
-                                ConsumedAndIgnoredTensorSchemas::of_checkpoint(target)
+                                ConsumedAndIgnoredTensorSchemas::derived_from(target)
                                     .map_err(QuantizationPlanError::TargetSchemasNotDerived)
                                     .and_then(|target_schemas| {
                                         Self::layer_plans(

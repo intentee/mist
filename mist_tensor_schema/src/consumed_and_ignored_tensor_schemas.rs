@@ -12,7 +12,7 @@ impl ConsumedAndIgnoredTensorSchemas {
     /// # Errors
     ///
     /// Returns the [`TensorSchemaError`] of a consumed or ignored schema whose sizes do not fit in 64 bits.
-    pub fn of_checkpoint(
+    pub fn derived_from(
         checkpoint_tensor_schemas: &dyn CheckpointTensorSchemas,
     ) -> Result<Self, TensorSchemaError> {
         checkpoint_tensor_schemas

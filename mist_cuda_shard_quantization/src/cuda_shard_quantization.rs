@@ -39,8 +39,8 @@ use crate::cuda_shard_quantization_error::CudaShardQuantizationError;
 struct SingleLayerPasses<'passes> {
     runner: CudaSingleLayerRunner<'passes>,
     calibration_statistics_pass: CudaSingleLayerPass<'passes>,
-    reference_advancing_pass: CudaSingleLayerPass<'passes>,
-    quantized_advancing_pass: CudaSingleLayerPass<'passes>,
+    source_layer_advancing_pass: CudaSingleLayerPass<'passes>,
+    quantized_layer_advancing_pass: CudaSingleLayerPass<'passes>,
     output_checkpoint: &'passes ValidatedSafetensorsCheckpoint,
 }
 
@@ -281,8 +281,8 @@ impl CudaShardQuantization<'_> {
         SingleLayerPasses {
             runner,
             calibration_statistics_pass,
-            reference_advancing_pass,
-            quantized_advancing_pass,
+            source_layer_advancing_pass,
+            quantized_layer_advancing_pass,
             output_checkpoint,
         }: &SingleLayerPasses<'_>,
         kernels: CudaKernels,
@@ -308,7 +308,7 @@ impl CudaShardQuantization<'_> {
                                     &source_single_layer_layout,
                                     self.source_checkpoint,
                                     calibration_statistics_pass,
-                                    slice::from_ref(reference_advancing_pass),
+                                    slice::from_ref(source_layer_advancing_pass),
                                 )
                             })
                             .map_err(CudaShardQuantizationError::SourceLayerPassesNotRun)
@@ -333,7 +333,7 @@ impl CudaShardQuantization<'_> {
                                             kernels,
                                             &quantized_single_layer_layout,
                                             output_checkpoint,
-                                            quantized_advancing_pass,
+                                            quantized_layer_advancing_pass,
                                             &[],
                                         )
                                     })
@@ -391,14 +391,14 @@ impl CudaShardQuantization<'_> {
                         },
                         requests: self.calibration_requests,
                     },
-                    reference_advancing_pass: CudaSingleLayerPass {
+                    source_layer_advancing_pass: CudaSingleLayerPass {
                         forward_pass_purpose:
                             CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
                                 placement: source_placement,
                             },
                         requests: self.reference_evaluation_requests,
                     },
-                    quantized_advancing_pass: CudaSingleLayerPass {
+                    quantized_layer_advancing_pass: CudaSingleLayerPass {
                         forward_pass_purpose:
                             CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
                                 placement: store.with_whole_model_kv_page_size(

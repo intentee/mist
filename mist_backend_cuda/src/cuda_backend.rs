@@ -188,7 +188,7 @@ impl CudaBackend {
 
     /// # Errors
     ///
-    /// Returns [`CudaBackendError::ForwardPassPurposeLaysOutOtherMemory`] when the purpose needs another memory layout than the loaded one, or the [`CudaBackendError`] of launches the step capacity cannot hold.
+    /// Returns [`CudaBackendError::ForwardPassPurposeNeedsOtherLayoutScope`] when the purpose needs another memory layout than the loaded one, or the [`CudaBackendError`] of launches the step capacity cannot hold.
     pub fn repurposed(
         self,
         forward_pass_purpose: CudaForwardPassPurpose,
@@ -201,7 +201,7 @@ impl CudaBackend {
         let requested_layout_scope = forward_pass_purpose.layout_scope();
 
         if requested_layout_scope != loaded_layout_scope {
-            return Err(CudaBackendError::ForwardPassPurposeLaysOutOtherMemory {
+            return Err(CudaBackendError::ForwardPassPurposeNeedsOtherLayoutScope {
                 loaded_layout_scope,
                 requested_layout_scope,
             });
