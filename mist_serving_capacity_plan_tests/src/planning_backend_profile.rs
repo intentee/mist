@@ -1,10 +1,11 @@
 use std::num::NonZeroU64;
 
-use crate::model_memory_footprint::ModelMemoryFootprint;
-use crate::model_memory_footprint_error::ModelMemoryFootprintError;
 use mist_backend::backend_memory_footprint::BackendMemoryFootprint;
 use mist_backend::backend_profile::BackendProfile;
 use mist_model_variant::model_variant::ModelVariant;
+
+use crate::model_memory_footprint::ModelMemoryFootprint;
+use crate::model_memory_footprint_error::ModelMemoryFootprintError;
 
 /// # Errors
 ///
