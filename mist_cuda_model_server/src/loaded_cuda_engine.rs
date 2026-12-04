@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use futures_util::TryFutureExt;
@@ -9,6 +10,7 @@ use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda::planned_cuda_backend::PlannedCudaBackend;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
+use mist_backend_cuda::weight_upload_encodings::WeightUploadEncodings;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
@@ -79,6 +81,7 @@ impl LoadedCudaEngine {
                                 checkpoint,
                                 &capacity_plan,
                                 Arc::new(token_byte_table.vocabulary_token_ids()),
+                                &mut WeightUploadEncodings::of_tensors_identical_in_every_loaded_checkpoint(BTreeSet::new()),
                             )
                             .map_err(CudaModelServerError::BackendNotLoadable)
                             .map(|backend| Self {

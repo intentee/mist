@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
@@ -6,6 +7,7 @@ use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
+use mist_backend_cuda::weight_upload_encodings::WeightUploadEncodings;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
@@ -56,6 +58,9 @@ pub fn tiny_single_layer_backend(
                 checkpoint,
                 &capacity_plan,
                 Arc::new(every_token_id(activation_row_count)),
+                &mut WeightUploadEncodings::of_tensors_identical_in_every_loaded_checkpoint(
+                    BTreeSet::new(),
+                ),
             )
             .map_err(CudaBackendTestsError::BackendNotLoaded)
         })

@@ -11,6 +11,7 @@ doctest = false
 [features]
 cuda = [
   "dep:mist_allowed_token_id_set",
+  "dep:mist_backend",
   "dep:mist_backend_cuda",
   "dep:mist_cuda_device_region",
   "dep:mist_cuda_driver_api",
@@ -32,6 +33,7 @@ cuda = [
 
 [dependencies]
 mist_allowed_token_id_set = { workspace = true, optional = true }
+mist_backend = { workspace = true, optional = true }
 mist_backend_cuda = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }

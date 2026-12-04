@@ -68,11 +68,12 @@ pub fn tiny_streamed_readouts_of_checkpoint(
             TINY_QUANTIZATION_MEMORY_BUDGET_BYTES.checked_sub(store_byte_count)
         })
         .ok_or(CudaSingleLayerStreamingTestsError::MemoryBudgetCannotHoldActivationStore)?;
-    let runner = CudaSingleLayerRunner::new(
+    let mut runner = CudaSingleLayerRunner::new(
         &variant,
         single_layer_memory_budget_bytes,
         store.row_count,
         step_capacity,
+        checkpoint.tensors.keys().cloned().collect(),
     );
     let advancing_pass = CudaSingleLayerPass {
         forward_pass_purpose: CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {

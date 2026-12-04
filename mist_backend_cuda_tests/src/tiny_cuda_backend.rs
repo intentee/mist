@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::Arc;
@@ -8,6 +9,7 @@ use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
+use mist_backend_cuda::weight_upload_encodings::WeightUploadEncodings;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
@@ -94,6 +96,7 @@ fn tiny_cuda_backend_of_shard_and_vocabulary(
         &weights.checkpoint,
         &capacity_plan,
         Arc::new(vocabulary_token_ids),
+        &mut WeightUploadEncodings::of_tensors_identical_in_every_loaded_checkpoint(BTreeSet::new()),
     )
     .map_err(CudaBackendTestsError::BackendNotLoaded)
 }

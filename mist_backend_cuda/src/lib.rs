@@ -98,3 +98,5 @@ mod snapshot_save_at_offset;
 mod step_plan;
 #[cfg(feature = "cuda")]
 mod token_mixer_steps;
+#[cfg(feature = "cuda")]
+pub mod weight_upload_encodings;

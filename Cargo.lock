@@ -2435,6 +2435,7 @@ name = "mist_cuda_single_layer_streaming"
 version = "0.1.0"
 dependencies = [
  "mist_allowed_token_id_set",
+ "mist_backend",
  "mist_backend_cuda",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",

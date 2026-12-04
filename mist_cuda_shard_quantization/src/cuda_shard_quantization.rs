@@ -289,19 +289,29 @@ impl CudaShardQuantization<'_> {
         SingleLayerPasses {
             runner,
             output_checkpoint,
-            ..
-        }: &SingleLayerPasses<'_>,
-        LayerPasses {
-            calibration_statistics: calibration_statistics_pass,
-            source_layer_advancing: source_layer_advancing_pass,
-            quantized_layer_advancing: quantized_layer_advancing_pass,
-        }: &LayerPasses<'_>,
+            passes_of_each_layer_before_the_last,
+            passes_of_the_last_layer,
+        }: &mut SingleLayerPasses<'_>,
         kernels: CudaKernels,
         layer: &LayerQuantizationPlan,
         CalibrationResources { statistics, gptq }: &mut CalibrationResources,
         writer: &mut SafetensorsShardWriter,
     ) -> Result<ReadoutsOfLayerPasses, CudaShardQuantizationError> {
         let layer_index = layer.layer_index;
+        let LayerPasses {
+            calibration_statistics: calibration_statistics_pass,
+            source_layer_advancing: source_layer_advancing_pass,
+            quantized_layer_advancing: quantized_layer_advancing_pass,
+        } = if self
+            .plan
+            .layers
+            .last()
+            .is_some_and(|last_layer| ptr::eq(layer, last_layer))
+        {
+            passes_of_the_last_layer
+        } else {
+            passes_of_each_layer_before_the_last
+        };
 
         (!self.interrupted.load(Ordering::Relaxed))
             .then_some(())
@@ -418,12 +428,17 @@ impl CudaShardQuantization<'_> {
                     },
                     requests,
                 };
-                let passes = SingleLayerPasses {
+                let mut passes = SingleLayerPasses {
                     runner: CudaSingleLayerRunner::new(
                         self.target_variant,
                         single_layer_memory_budget_bytes,
                         store.row_count,
                         self.step_capacity,
+                        self.plan
+                            .copied_tensors
+                            .iter()
+                            .map(|TensorSchemaEntry { name, .. }| name.clone())
+                            .collect(),
                     ),
                     passes_of_each_layer_before_the_last: LayerPasses {
                         calibration_statistics: calibration_statistics_pass,
@@ -445,8 +460,6 @@ impl CudaShardQuantization<'_> {
                     },
                     output_checkpoint,
                 };
-                let last_layer = self.plan.layers.last();
-
                 self.plan.layers.iter().try_fold(
                     ReadoutsOfLayerPasses {
                         kernels,
@@ -454,13 +467,7 @@ impl CudaShardQuantization<'_> {
                         quantized_layer_readout_vectors_of_each_request: Vec::new(),
                     },
                     |ReadoutsOfLayerPasses { kernels, .. }, layer| {
-                        let layer_passes = if last_layer.is_some_and(|last_layer| ptr::eq(layer, last_layer)) {
-                            &passes.passes_of_the_last_layer
-                        } else {
-                            &passes.passes_of_each_layer_before_the_last
-                        };
-
-                        self.quantize_layer(&passes, layer_passes, kernels, layer, resources, writer)
+                        self.quantize_layer(&mut passes, kernels, layer, resources, writer)
                     },
                 )
             })

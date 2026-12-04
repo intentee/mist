@@ -50,7 +50,6 @@ use crate::cuda_round_launches::CudaRoundLaunches;
 use crate::cuda_sequence_slot_tables::CudaSequenceSlotTables;
 use crate::cuda_sequence_slots::CudaSequenceSlots;
 use crate::delta_rule_chunking::DeltaRuleChunking;
-use crate::encoded_weight_upload::encoded_weight_upload;
 use crate::planned_sequence::PlannedSequence;
 use crate::readout_key::ReadoutKey;
 use crate::readout_kind::ReadoutKind;
@@ -61,6 +60,7 @@ use crate::round_readout::RoundReadout;
 use crate::round_segment::RoundSegment;
 use crate::sequence_segment::SequenceSegment;
 use crate::step_plan::StepPlan;
+use crate::weight_upload_encodings::WeightUploadEncodings;
 
 #[derive(Debug)]
 pub struct CudaBackend {
@@ -88,6 +88,7 @@ impl CudaBackend {
         checkpoint: &ValidatedSafetensorsCheckpoint,
         capacity_plan: &CapacityPlan,
         vocabulary_token_ids: Arc<AllowedTokenIdSet>,
+        weight_upload_encodings: &mut WeightUploadEncodings,
     ) -> Result<Self, CudaBackendError> {
         Self::cache_capacity(capacity_plan).and_then(|cache_capacity| {
             let ReservedCudaBackend {
@@ -121,21 +122,22 @@ impl CudaBackend {
                         })
                 })
                 .and_then(|memory| {
-                    Self::upload_weights(&kernels, checkpoint, &memory.weight_uploads)
-                        .and_then(|()| {
-                            Self::upload_vocabulary_token_bits(
-                                &kernels,
-                                &memory,
-                                &vocabulary_token_ids,
-                            )
-                        })
-                        .and_then(|()| {
-                            kernels
-                                .device()
-                                .zero_memory(&memory.workspace.attention.key_split_fold_counters)
-                                .map_err(CudaBackendError::AttentionKeySplitFoldCountersNotZeroed)
-                        })
-                        .map(|()| memory)
+                    Self::upload_weights(
+                        &kernels,
+                        checkpoint,
+                        &memory.weight_uploads,
+                        weight_upload_encodings,
+                    )
+                    .and_then(|()| {
+                        Self::upload_vocabulary_token_bits(&kernels, &memory, &vocabulary_token_ids)
+                    })
+                    .and_then(|()| {
+                        kernels
+                            .device()
+                            .zero_memory(&memory.workspace.attention.key_split_fold_counters)
+                            .map_err(CudaBackendError::AttentionKeySplitFoldCountersNotZeroed)
+                    })
+                    .map(|()| memory)
                 })
                 .and_then(|memory| {
                     CudaReadoutRowSizes::of_embedding_layout(&memory.embedding.layout).and_then(
@@ -1002,35 +1004,37 @@ impl CudaBackend {
         kernels: &CudaKernels,
         checkpoint: &ValidatedSafetensorsCheckpoint,
         weight_uploads: &[WeightUpload],
+        weight_upload_encodings: &mut WeightUploadEncodings,
     ) -> Result<(), CudaBackendError> {
         let mut input_global_scale_by_its_tensor_name = BTreeMap::new();
 
         weight_uploads
             .iter()
             .try_for_each(|WeightUpload { region, source }| {
-                encoded_weight_upload(
-                    source,
-                    region.byte_count,
-                    checkpoint,
-                    &mut input_global_scale_by_its_tensor_name,
-                )
-                .and_then(|bytes| {
-                    let size_mismatch = CudaBackendError::WeightUploadSizeMismatch {
-                        upload_source: source.clone(),
-                        upload_byte_count: bytes.len(),
-                        region_byte_count: region.byte_count,
-                    };
+                weight_upload_encodings
+                    .encoded(
+                        source,
+                        region.byte_count,
+                        checkpoint,
+                        &mut input_global_scale_by_its_tensor_name,
+                    )
+                    .and_then(|bytes| {
+                        let size_mismatch = CudaBackendError::WeightUploadSizeMismatch {
+                            upload_source: source.clone(),
+                            upload_byte_count: bytes.len(),
+                            region_byte_count: region.byte_count,
+                        };
 
-                    (bytes.len() == region.byte_count)
-                        .then_some(bytes)
-                        .ok_or(size_mismatch)
-                        .and_then(|bytes| {
-                            kernels
-                                .device()
-                                .copy_to_device(region, 0, &bytes)
-                                .map_err(CudaBackendError::WeightNotWritten)
-                        })
-                })
+                        (bytes.len() == region.byte_count)
+                            .then_some(bytes)
+                            .ok_or(size_mismatch)
+                            .and_then(|bytes| {
+                                kernels
+                                    .device()
+                                    .copy_to_device(region, 0, &bytes)
+                                    .map_err(CudaBackendError::WeightNotWritten)
+                            })
+                    })
             })
     }
     fn write_metadata_region(

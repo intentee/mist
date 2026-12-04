@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
@@ -8,6 +9,7 @@ use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
+use mist_backend_cuda::weight_upload_encodings::WeightUploadEncodings;
 use mist_backend_cuda_tests::constants::TINY_MAX_CONTEXT_TOKENS;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
@@ -68,6 +70,9 @@ fn plan_larger_than_the_reserved_memory_is_rejected() {
             Arc::new(AllowedTokenIdSet {
                 bit_words: Vec::new(),
             }),
+            &mut WeightUploadEncodings::of_tensors_identical_in_every_loaded_checkpoint(
+                BTreeSet::new()
+            ),
         ),
         Err(CudaBackendError::LaidOutMemoryExceedsReservation { .. })
     ));
