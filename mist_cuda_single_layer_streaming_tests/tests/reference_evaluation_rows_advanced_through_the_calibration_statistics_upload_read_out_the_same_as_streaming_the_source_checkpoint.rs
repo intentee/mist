@@ -8,7 +8,7 @@ use mist_cuda_shard_quantization_tests::tiny_quantized_shard::TinyQuantizedShard
 use mist_cuda_single_layer_streaming_tests::tiny_streamed_readouts::tiny_streamed_readouts_of_checkpoint;
 
 #[test]
-fn reference_rows_advanced_through_the_calibration_statistics_upload_read_out_the_same_as_streaming_the_source_checkpoint()
+fn reference_evaluation_rows_advanced_through_the_calibration_statistics_upload_read_out_the_same_as_streaming_the_source_checkpoint()
  {
     let evaluation_requests = tiny_evaluation_requests();
     let source = TinyQuantizationSource::written().unwrap();

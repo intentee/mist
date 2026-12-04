@@ -39,7 +39,7 @@ struct Nvfp4Projection<'plan> {
 }
 
 struct GptqProblemAndFactoredHessian<'input> {
-    hessian: &'input CudaFactoredHessian<'input>,
+    factored_hessian: &'input CudaFactoredHessian<'input>,
     problem: &'input GptqProblem,
 }
 
@@ -161,7 +161,10 @@ impl CudaLayerQuantization<'_> {
 
     fn quantize_fp8_e4m3_projection(
         &self,
-        GptqProblemAndFactoredHessian { hessian, problem }: &GptqProblemAndFactoredHessian<'_>,
+        GptqProblemAndFactoredHessian {
+            factored_hessian,
+            problem,
+        }: &GptqProblemAndFactoredHessian<'_>,
         Fp8E4m3Projection {
             source_weight_tensor_name,
             target,
@@ -177,7 +180,7 @@ impl CudaLayerQuantization<'_> {
                     Fp8E4m3ChannelScales::of_rows(&row_major, problem.column_count)
                         .map_err(CudaShardQuantizationError::Fp8E4m3WeightScalesNotComputed)
                         .and_then(|scales| {
-                            hessian
+                            factored_hessian
                                 .quantized_codes(&act_order_column_major, &scales.grid())
                                 .map_err(CudaShardQuantizationError::CodesNotComputed)
                                 .and_then(|codes| {
@@ -198,7 +201,10 @@ impl CudaLayerQuantization<'_> {
 
     fn quantize_nvfp4_projection(
         &self,
-        GptqProblemAndFactoredHessian { hessian, problem }: &GptqProblemAndFactoredHessian<'_>,
+        GptqProblemAndFactoredHessian {
+            factored_hessian,
+            problem,
+        }: &GptqProblemAndFactoredHessian<'_>,
         Nvfp4Projection {
             source_weight_tensor_name,
             target,
@@ -219,7 +225,7 @@ impl CudaLayerQuantization<'_> {
                     )
                     .map_err(CudaShardQuantizationError::Nvfp4WeightScalesNotComputed)
                     .and_then(|scales| {
-                        hessian
+                        factored_hessian
                             .quantized_codes(&act_order_column_major, &scales.grid())
                             .map_err(CudaShardQuantizationError::CodesNotComputed)
                             .and_then(|codes| {
@@ -324,7 +330,7 @@ impl CudaLayerQuantization<'_> {
                     .map_err(CudaShardQuantizationError::HessianNotFactored)
                     .and_then(|factored| {
                         let input = GptqProblemAndFactoredHessian {
-                            hessian: &factored,
+                            factored_hessian: &factored,
                             problem: &problem,
                         };
 
