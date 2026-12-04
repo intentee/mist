@@ -34,9 +34,12 @@ pub enum ClefError {
     #[error("the head tensor {name} is missing from the head checkpoint")]
     HeadTensorMissing { name: String },
     #[error(
-        "the head tensor values taken are not one per each of the {declared_tensor_count} tensors the head declares"
+        "{value_count} head tensor values were taken for the {declared_tensor_count} tensors the head declares"
     )]
-    HeadTensorValuesNotOnePerDeclaredTensor { declared_tensor_count: usize },
+    HeadTensorValuesNotOnePerDeclaredTensor {
+        declared_tensor_count: usize,
+        value_count: usize,
+    },
     #[error("the decision readout holds no hidden states")]
     HiddenStatesMissing,
     #[error("the hidden size of the architecture does not fit in memory")]

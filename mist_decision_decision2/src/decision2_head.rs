@@ -46,11 +46,14 @@ impl Decision2Head {
             })
             .map_err(Decision2Error::HeadCheckpointNotLoadable)
             .and_then(|values| {
+                let value_count = values.len();
+
                 <[Vec<f64>; DECISION2_HEAD_TENSORS.len()]>::try_from(values)
                     .ok()
                     .map(|tensors| Self::from_tensors(tensors, layout))
                     .ok_or(Decision2Error::HeadTensorValuesNotOnePerDeclaredTensor {
                         declared_tensor_count: DECISION2_HEAD_TENSORS.len(),
+                        value_count,
                     })
             })
     }

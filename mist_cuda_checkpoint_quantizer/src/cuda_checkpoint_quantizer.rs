@@ -58,16 +58,16 @@ struct QuantizationRecords {
     evaluation: Vec<LabelledDecisionRequest>,
 }
 
-struct QuantizationSources<'variant, TDecisionCodec: DecisionRenderingWithMemoizedTokenization> {
+struct QuantizationInputs<'variant, TDecisionCodec: DecisionRenderingWithMemoizedTokenization> {
     variant: &'variant dyn ModelVariant,
-    checkpoint: &'variant QuantizedModelCheckpoint<'variant>,
+    quantized_checkpoint: &'variant QuantizedModelCheckpoint<'variant>,
     source_checkpoint: ValidatedSafetensorsCheckpoint,
     plan: QuantizationPlan,
     decision_codec: DecisionCodecWithErrorVariants<TDecisionCodec>,
     records: QuantizationRecords,
 }
 
-struct RenderedEvaluation<TPendingRound> {
+struct EvaluationRequestsWithPendingRounds<TPendingRound> {
     rows_requests: Vec<DecisionRowsRequest>,
     pending_rounds: Vec<TPendingRound>,
 }
@@ -115,19 +115,19 @@ impl CudaCheckpointQuantizer<'_> {
         match self.model {
             QuantizableModel::Decision2 {
                 variant,
-                checkpoint,
-            } => self.measured_quantized_checkpoint(
+                checkpoint: quantized_checkpoint,
+            } => self.written_measured_and_moved_into_checkpoint_directory(
                 *variant,
-                checkpoint,
+                quantized_checkpoint,
                 checkpoint_directory,
                 |source_paths, tokenizer| Self::decision2_codec(*variant, source_paths, tokenizer),
             ),
             QuantizableModel::Kev {
                 variant,
-                checkpoint,
-            } => self.measured_quantized_checkpoint(
+                checkpoint: quantized_checkpoint,
+            } => self.written_measured_and_moved_into_checkpoint_directory(
                 *variant,
-                checkpoint,
+                quantized_checkpoint,
                 checkpoint_directory,
                 |source_paths, tokenizer| Self::kev_codec(*variant, source_paths, tokenizer),
             ),
@@ -136,7 +136,7 @@ impl CudaCheckpointQuantizer<'_> {
 
     fn calibration_requests<TDecisionCodec: DecisionRenderingWithMemoizedTokenization>(
         memoizing_tokenizer: &mut MemoizingTokenizer<'_>,
-        QuantizationSources {
+        QuantizationInputs {
             records: QuantizationRecords { calibration, .. },
             decision_codec:
                 DecisionCodecWithErrorVariants {
@@ -145,7 +145,7 @@ impl CudaCheckpointQuantizer<'_> {
                     ..
                 },
             ..
-        }: &QuantizationSources<'_, TDecisionCodec>,
+        }: &QuantizationInputs<'_, TDecisionCodec>,
     ) -> Result<Vec<DecisionRowsRequest>, CudaCheckpointQuantizerError> {
         calibration
             .iter()
@@ -252,6 +252,101 @@ impl CudaCheckpointQuantizer<'_> {
         .map_err(CudaCheckpointQuantizerError::Decision2CodecNotReadable)
     }
 
+    fn evaluation_requests_with_pending_rounds<
+        TDecisionCodec: DecisionRenderingWithMemoizedTokenization,
+    >(
+        DecisionCodecWithErrorVariants {
+            codec,
+            record_not_rendered,
+            ..
+        }: &DecisionCodecWithErrorVariants<TDecisionCodec>,
+        memoizing_tokenizer: &mut MemoizingTokenizer<'_>,
+        evaluation_records: &[LabelledDecisionRequest],
+    ) -> Result<
+        EvaluationRequestsWithPendingRounds<TDecisionCodec::PendingRound>,
+        CudaCheckpointQuantizerError,
+    > {
+        evaluation_records.iter().try_fold(
+            EvaluationRequestsWithPendingRounds {
+                rows_requests: Vec::with_capacity(evaluation_records.len()),
+                pending_rounds: Vec::with_capacity(evaluation_records.len()),
+            },
+            |EvaluationRequestsWithPendingRounds {
+                 mut rows_requests,
+                 mut pending_rounds,
+             },
+             LabelledDecisionRequest { request, .. }| {
+                codec
+                    .render_decision_rows_with_memoized_tokenization(memoizing_tokenizer, request)
+                    .map(
+                        |RenderedRound {
+                             rows_request,
+                             pending_round,
+                         }| {
+                            rows_requests.push(rows_request);
+                            pending_rounds.push(pending_round);
+
+                            EvaluationRequestsWithPendingRounds {
+                                rows_requests,
+                                pending_rounds,
+                            }
+                        },
+                    )
+                    .map_err(*record_not_rendered)
+            },
+        )
+    }
+
+    fn inputs<'inputs, TDecisionCodec: DecisionRenderingWithMemoizedTokenization>(
+        &self,
+        variant: &'inputs dyn ModelVariant,
+        quantized_checkpoint: &'inputs QuantizedModelCheckpoint<'inputs>,
+        codec_of: impl FnOnce(
+            &CheckpointFilePaths,
+            ModelTokenizer,
+        ) -> Result<
+            DecisionCodecWithErrorVariants<TDecisionCodec>,
+            CudaCheckpointQuantizerError,
+        >,
+    ) -> Result<QuantizationInputs<'inputs, TDecisionCodec>, CudaCheckpointQuantizerError> {
+        Self::labelled_records(self.source_files, CheckpointFileRole::CalibrationRecords)
+            .and_then(|calibration| {
+                Self::labelled_records(self.source_files, CheckpointFileRole::EvaluationRecords)
+                    .map(|evaluation| QuantizationRecords {
+                        calibration,
+                        evaluation,
+                    })
+            })
+            .and_then(|records| {
+                QuantizationPlan::of_architectures(
+                    quantized_checkpoint.source_architecture,
+                    variant.architecture(),
+                )
+                .map_err(CudaCheckpointQuantizerError::PlanNotDerived)
+                .and_then(|plan| {
+                    ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+                        &plan.source_schemas,
+                        &self
+                            .source_files
+                            .paths_for_role(CheckpointFileRole::WeightsShard),
+                    )
+                    .map_err(CudaCheckpointQuantizerError::SourceCheckpointNotValidated)
+                    .and_then(|source_checkpoint| {
+                        codec_of(self.source_files, self.tokenizer.clone()).map(|decision_codec| {
+                            QuantizationInputs {
+                                variant,
+                                quantized_checkpoint,
+                                source_checkpoint,
+                                plan,
+                                decision_codec,
+                                records,
+                            }
+                        })
+                    })
+                })
+            })
+    }
+
     fn kev_codec(
         variant: &dyn KevModelVariant,
         source_paths: &CheckpointFilePaths,
@@ -320,47 +415,6 @@ impl CudaCheckpointQuantizer<'_> {
             })
     }
 
-    fn measured_quantized_checkpoint<TDecisionCodec: DecisionRenderingWithMemoizedTokenization>(
-        &self,
-        variant: &dyn ModelVariant,
-        checkpoint: &QuantizedModelCheckpoint<'_>,
-        checkpoint_directory: &Path,
-        codec_of: impl FnOnce(
-            &CheckpointFilePaths,
-            ModelTokenizer,
-        ) -> Result<
-            DecisionCodecWithErrorVariants<TDecisionCodec>,
-            CudaCheckpointQuantizerError,
-        >,
-    ) -> Result<MeasuredQuantizedCheckpoint, CudaCheckpointQuantizerError> {
-        Self::temporary_directory_beside(checkpoint_directory)
-            .and_then(|staging_directory| {
-                Self::copied_files(&checkpoint.files, self.source_files, &staging_directory)
-                    .and_then(|()| self.sources(variant, checkpoint, codec_of))
-                    .and_then(|sources| {
-                        self.written_into_staging_and_measured(
-                            variant,
-                            &sources,
-                            &staging_directory,
-                        )
-                    })
-                    .and_then(|fidelity| {
-                        Self::moved(staging_directory, checkpoint_directory).map(|()| fidelity)
-                    })
-            })
-            .and_then(|fidelity| {
-                CheckpointFilePaths::locate(
-                    &ModelCheckpoint::Quantized(checkpoint.clone()),
-                    &CheckpointLocation::Directory(checkpoint_directory.to_path_buf()),
-                )
-                .map_err(CudaCheckpointQuantizerError::QuantizedCheckpointNotLocated)
-                .map(|file_paths| MeasuredQuantizedCheckpoint {
-                    file_paths,
-                    fidelity,
-                })
-            })
-    }
-
     fn moved(
         written: TempDir,
         checkpoint_directory: &Path,
@@ -402,47 +456,6 @@ impl CudaCheckpointQuantizer<'_> {
             })
     }
 
-    fn rendered_evaluation<TDecisionCodec: DecisionRenderingWithMemoizedTokenization>(
-        DecisionCodecWithErrorVariants {
-            codec,
-            record_not_rendered,
-            ..
-        }: &DecisionCodecWithErrorVariants<TDecisionCodec>,
-        memoizing_tokenizer: &mut MemoizingTokenizer<'_>,
-        evaluation_records: &[LabelledDecisionRequest],
-    ) -> Result<RenderedEvaluation<TDecisionCodec::PendingRound>, CudaCheckpointQuantizerError>
-    {
-        evaluation_records.iter().try_fold(
-            RenderedEvaluation {
-                rows_requests: Vec::with_capacity(evaluation_records.len()),
-                pending_rounds: Vec::with_capacity(evaluation_records.len()),
-            },
-            |RenderedEvaluation {
-                 mut rows_requests,
-                 mut pending_rounds,
-             },
-             LabelledDecisionRequest { request, .. }| {
-                codec
-                    .render_decision_rows_with_memoized_tokenization(memoizing_tokenizer, request)
-                    .map(
-                        |RenderedRound {
-                             rows_request,
-                             pending_round,
-                         }| {
-                            rows_requests.push(rows_request);
-                            pending_rounds.push(pending_round);
-
-                            RenderedEvaluation {
-                                rows_requests,
-                                pending_rounds,
-                            }
-                        },
-                    )
-                    .map_err(*record_not_rendered)
-            },
-        )
-    }
-
     fn reported(
         variant: &dyn ModelVariant,
         QuantizationFidelity {
@@ -458,56 +471,6 @@ impl CudaCheckpointQuantizer<'_> {
             variant.served_model_id()
         )
         .map_err(CudaCheckpointQuantizerError::FidelityNotReported)
-    }
-
-    fn sources<'sources, TDecisionCodec: DecisionRenderingWithMemoizedTokenization>(
-        &self,
-        variant: &'sources dyn ModelVariant,
-        checkpoint: &'sources QuantizedModelCheckpoint<'sources>,
-        codec_of: impl FnOnce(
-            &CheckpointFilePaths,
-            ModelTokenizer,
-        ) -> Result<
-            DecisionCodecWithErrorVariants<TDecisionCodec>,
-            CudaCheckpointQuantizerError,
-        >,
-    ) -> Result<QuantizationSources<'sources, TDecisionCodec>, CudaCheckpointQuantizerError> {
-        Self::labelled_records(self.source_files, CheckpointFileRole::CalibrationRecords)
-            .and_then(|calibration| {
-                Self::labelled_records(self.source_files, CheckpointFileRole::EvaluationRecords)
-                    .map(|evaluation| QuantizationRecords {
-                        calibration,
-                        evaluation,
-                    })
-            })
-            .and_then(|records| {
-                QuantizationPlan::of_architectures(
-                    checkpoint.source_architecture,
-                    variant.architecture(),
-                )
-                .map_err(CudaCheckpointQuantizerError::PlanNotDerived)
-                .and_then(|plan| {
-                    ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-                        &plan.source_schemas,
-                        &self
-                            .source_files
-                            .paths_for_role(CheckpointFileRole::WeightsShard),
-                    )
-                    .map_err(CudaCheckpointQuantizerError::SourceCheckpointNotValidated)
-                    .and_then(|source_checkpoint| {
-                        codec_of(self.source_files, self.tokenizer.clone()).map(|decision_codec| {
-                            QuantizationSources {
-                                variant,
-                                checkpoint,
-                                source_checkpoint,
-                                plan,
-                                decision_codec,
-                                records,
-                            }
-                        })
-                    })
-                })
-            })
     }
 
     fn temporary_directory_beside(
@@ -566,9 +529,9 @@ impl CudaCheckpointQuantizer<'_> {
     fn whole_model_bytes_per_kv_page_of_source_and_target<
         TDecisionCodec: DecisionRenderingWithMemoizedTokenization,
     >(
-        &QuantizationSources {
+        &QuantizationInputs {
             variant, ref plan, ..
-        }: &QuantizationSources<'_, TDecisionCodec>,
+        }: &QuantizationInputs<'_, TDecisionCodec>,
     ) -> Result<WholeModelBytesPerKvPageOfSourceAndTarget, CudaCheckpointQuantizerError> {
         let max_context_tokens = variant.max_context_tokens();
 
@@ -584,15 +547,15 @@ impl CudaCheckpointQuantizer<'_> {
             })
     }
 
-    fn written<TDecisionCodec: DecisionRenderingWithMemoizedTokenization>(
+    fn written_into_staging<TDecisionCodec: DecisionRenderingWithMemoizedTokenization>(
         &self,
-        QuantizationSources {
+        QuantizationInputs {
             variant,
-            checkpoint,
+            quantized_checkpoint,
             source_checkpoint,
             plan,
             ..
-        }: &QuantizationSources<'_, TDecisionCodec>,
+        }: &QuantizationInputs<'_, TDecisionCodec>,
         QuantizationRequestsInActivationStore {
             store,
             calibration_requests,
@@ -604,7 +567,7 @@ impl CudaCheckpointQuantizer<'_> {
         memory_budget_bytes: u64,
         staging_directory: &TempDir,
     ) -> Result<CudaKernelsAndEvaluationReadouts, CudaCheckpointQuantizerError> {
-        Self::weights_shard(&checkpoint.files).and_then(
+        Self::weights_shard(&quantized_checkpoint.files).and_then(
             |CheckpointFile {
                  path_in_checkpoint, ..
              }| {
@@ -633,29 +596,29 @@ impl CudaCheckpointQuantizer<'_> {
     >(
         &self,
         variant: &dyn ModelVariant,
-        sources: &QuantizationSources<'_, TDecisionCodec>,
+        inputs: &QuantizationInputs<'_, TDecisionCodec>,
         staging_directory: &TempDir,
     ) -> Result<QuantizationFidelity, CudaCheckpointQuantizerError> {
-        let mut memoizing_tokenizer = sources.decision_codec.codec.memoizing_tokenizer();
+        let mut memoizing_tokenizer = inputs.decision_codec.codec.memoizing_tokenizer();
 
-        Self::calibration_requests(&mut memoizing_tokenizer, sources).and_then(|calibration_requests| {
-            Self::rendered_evaluation(
-                &sources.decision_codec,
+        Self::calibration_requests(&mut memoizing_tokenizer, inputs).and_then(|calibration_requests| {
+            Self::evaluation_requests_with_pending_rounds(
+                &inputs.decision_codec,
                 &mut memoizing_tokenizer,
-                &sources.records.evaluation,
+                &inputs.records.evaluation,
             )
             .and_then(
-                |RenderedEvaluation {
+                |EvaluationRequestsWithPendingRounds {
                      rows_requests,
                      pending_rounds,
                  }| {
-                    Self::whole_model_bytes_per_kv_page_of_source_and_target(sources)
+                    Self::whole_model_bytes_per_kv_page_of_source_and_target(inputs)
                         .and_then(|whole_model_bytes_per_kv_page| {
                             Self::on_device(|kernels, memory_budget_bytes| {
                                 CudaActivationStoreOfRequests::gathered(
                                     &kernels,
-                                    &sources.plan.source_layout.embedding,
-                                    &sources.source_checkpoint,
+                                    &inputs.plan.source_layout.embedding,
+                                    &inputs.source_checkpoint,
                                     &[
                                         calibration_requests.as_slice(),
                                         &rows_requests,
@@ -675,8 +638,8 @@ impl CudaCheckpointQuantizer<'_> {
                                     let quantized_evaluation: Vec<DecisionRowsRequest> =
                                         store_row_requests.collect();
 
-                                self.written(
-                                    sources,
+                                self.written_into_staging(
+                                    inputs,
                                     QuantizationRequestsInActivationStore {
                                         store: &store,
                                         calibration_requests: &calibration,
@@ -708,8 +671,8 @@ impl CudaCheckpointQuantizer<'_> {
                         })
                         .and_then(|readouts| {
                             Self::measured_fidelity(
-                                &sources.decision_codec,
-                                &sources.records.evaluation,
+                                &inputs.decision_codec,
+                                &inputs.records.evaluation,
                                 &pending_rounds,
                                 &readouts,
                             )
@@ -718,6 +681,49 @@ impl CudaCheckpointQuantizer<'_> {
                 },
             )
         })
+    }
+
+    fn written_measured_and_moved_into_checkpoint_directory<
+        TDecisionCodec: DecisionRenderingWithMemoizedTokenization,
+    >(
+        &self,
+        variant: &dyn ModelVariant,
+        quantized_checkpoint: &QuantizedModelCheckpoint<'_>,
+        checkpoint_directory: &Path,
+        codec_of: impl FnOnce(
+            &CheckpointFilePaths,
+            ModelTokenizer,
+        ) -> Result<
+            DecisionCodecWithErrorVariants<TDecisionCodec>,
+            CudaCheckpointQuantizerError,
+        >,
+    ) -> Result<MeasuredQuantizedCheckpoint, CudaCheckpointQuantizerError> {
+        Self::temporary_directory_beside(checkpoint_directory)
+            .and_then(|staging_directory| {
+                Self::copied_files(
+                    &quantized_checkpoint.files,
+                    self.source_files,
+                    &staging_directory,
+                )
+                .and_then(|()| self.inputs(variant, quantized_checkpoint, codec_of))
+                .and_then(|inputs| {
+                    self.written_into_staging_and_measured(variant, &inputs, &staging_directory)
+                })
+                .and_then(|fidelity| {
+                    Self::moved(staging_directory, checkpoint_directory).map(|()| fidelity)
+                })
+            })
+            .and_then(|fidelity| {
+                CheckpointFilePaths::locate(
+                    &ModelCheckpoint::Quantized(quantized_checkpoint.clone()),
+                    &CheckpointLocation::Directory(checkpoint_directory.to_path_buf()),
+                )
+                .map_err(CudaCheckpointQuantizerError::QuantizedCheckpointNotLocated)
+                .map(|file_paths| MeasuredQuantizedCheckpoint {
+                    file_paths,
+                    fidelity,
+                })
+            })
     }
 }
 

@@ -100,7 +100,11 @@ impl<'run> CudaSingleLayerRunner<'run> {
                             readout_vectors_of_each_request_in_pass_order: Vec::new(),
                         },
                         |backend_after_passes, pass| {
-                            Self::backend_after_pass(backend_after_passes, &capacity_plan, pass)
+                            Self::backend_and_readouts_after_pass(
+                                backend_after_passes,
+                                &capacity_plan,
+                                pass,
+                            )
                         },
                     )
                 })
@@ -136,7 +140,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
             .ok_or(CudaSingleLayerStreamingError::LayerOutsideTheDecoder { layer_index })
     }
 
-    fn backend_after_pass(
+    fn backend_and_readouts_after_pass(
         BackendAndReadoutsAfterPasses {
             backend,
             mut readout_vectors_of_each_request_in_pass_order,
