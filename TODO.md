@@ -88,7 +88,23 @@ Done in the working tree (uncommitted; the user commits):
       - `HeadTensorCountMismatch { declared_tensor_count }`;
       - `shard_path_in_first/second_checkpoint`;
       - four test names.
-    - Kept after checking: `CudaEvaluationReadouts` returns the kernels beside the readouts, as `CudaDecisionRowReadouts` does. `ScalarWeight` names the checkpoint's `scalar.weight`.
+    - Kept after checking: `ScalarWeight` and `KeyWeight` name the checkpoint's `scalar.weight` and `key.weight`; `GLOBAL_SCALE_REPLACING_NON_FINITE` (a tiny or zero maximum overflows the scale; non-finite source weights fail earlier, `GptqError::NonFiniteWeight`); the "pending round" the `DecisionCodec` trait defines.
+  - Blind naming rounds 144–148:
+    - Round 144 again flagged `CudaEvaluationReadouts`, which carried the kernels. It now holds only the readouts, the kernels come back beside them (`CudaKernelsAndEvaluationReadouts`), and the quantizer reads that type instead of a copy of its own.
+    - Round 145 flagged `WholeModelBytesPerKvPage { source, target }` as one quantity (now `…OfSourceAndTarget`).
+    - Round 146 flagged `FactoredHessianOfProblem` as one matrix (now `GptqProblemAndFactoredHessian`).
+    - Their ambiguities named:
+      - the staging directory and the three nested steps (`written_into_staging`, `written_into_staging_and_measured`, `written_measured_and_moved_into_checkpoint_directory`);
+      - `QuantizationInputs`;
+      - the store's `*_requests`;
+      - `needed_layout_scope`;
+      - the runner's readouts in pass order;
+      - `HeadTensorValuesNotOnePerDeclaredTensor { declared_tensor_count, value_count }`.
+    - Rounds 147 and 148 found no misleading name; their last ambiguities led to `rendered_calibration_requests`, `new_memoizing_tokenizer` and `fidelity_written_to_standard_output`.
+  - Verified at `dc97c2c`:
+    - The default (946 processes) and CUDA suites pass with full coverage, and clippy and the static check are clean.
+    - kev-27b quantizes to the same fidelity report ([−0.0135, 0.0044], 10 of 672, 0.1356) in 2,496 s instead of 2,572 s, its source layers now uploaded once.
+    - Eos-0.8B quantizes to the same report ([−0.0146, 0.0189], 47 of 672, 0.3313).
 
 Findings that bind the remaining work:
 - Grid semantics verified bit for bit against `openjev/OpenJev-1.1-FP4@ad43ef8` (a compressed-tensors round-to-nearest build) and its BF16 source `openjev/OpenJev-1.1@1fd2467` on `layers.0.linear_attn.in_proj_qkv` (FP8: scale = bf16(row amax / 448), code = e4m3_satfinite(w / scale): 0 of 10,240 codes differ) and `layers.0.mlp.gate_proj` (NVFP4 with the stored global scale: block scale = e4m3(bf16(block amax / 6) x global), code = e2m1(w / (block scale / global)): 0 of 640 block scales and 0 of 10,240 codes differ). The stored global scale (6,400 for gate and up) is not 448 x 6 / amax of either tensor; ours follows NVIDIA's definition. OpenJev weights are CC-BY-NC, so no excerpt is committed; tests use synthetic values.
