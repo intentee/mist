@@ -18,20 +18,12 @@ use crate::calibration_statistic_widths::CalibrationStatisticWidths;
 pub enum CudaShardQuantizationError {
     #[error("the activation store cannot be advanced through the quantized layer")]
     ActivationStoreNotAdvanced(#[source] CudaSingleLayerStreamingError),
-    #[error("the activation store cannot be gathered from the source embedding")]
-    ActivationStoreNotGathered(#[source] CudaSingleLayerStreamingError),
-    #[error("the activation store cannot be released")]
-    ActivationStoreNotReleased(#[source] CudaSingleLayerStreamingError),
     #[error(
         "the device budget of {memory_budget_bytes} bytes cannot hold the activation store, statistics and GPTQ workspace"
     )]
     BudgetCannotHoldCalibration { memory_budget_bytes: u64 },
-    #[error("the calibration requests cannot be laid out as activation store rows")]
-    CalibrationRequestsNotStored(#[source] CudaSingleLayerStreamingError),
     #[error("the GPTQ codes of the projection cannot be computed on the device")]
     CodesNotComputed(#[source] CudaGptqError),
-    #[error("the embedding of the source checkpoint cannot be located")]
-    EmbeddingNotLocated(#[source] SafetensorsCheckpointError),
     #[error("the FP8 E4M3 scales of the projection cannot be computed")]
     Fp8E4m3WeightScalesNotComputed(#[source] Fp8E4m3ChannelScalesError),
     #[error("the GPTQ problem of the input cannot be posed")]

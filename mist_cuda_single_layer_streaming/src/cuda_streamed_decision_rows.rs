@@ -10,7 +10,6 @@ use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 
-use crate::activation_store_requests::ActivationStoreRequests;
 use crate::cuda_activation_store::CudaActivationStore;
 use crate::cuda_decision_row_readouts::CudaDecisionRowReadouts;
 use crate::cuda_single_layer_runner::CudaSingleLayerRunner;
@@ -21,6 +20,7 @@ pub struct CudaStreamedDecisionRows<'stream> {
     pub variant: &'stream dyn ModelVariant,
     pub decoder_layout: &'stream DecoderLayout,
     pub checkpoint: &'stream ValidatedSafetensorsCheckpoint,
+    pub store: &'stream CudaActivationStore,
     pub requests: &'stream [DecisionRowsRequest],
     pub whole_model_bytes_per_kv_page: NonZeroU64,
     pub memory_budget_bytes: u64,
@@ -30,43 +30,13 @@ pub struct CudaStreamedDecisionRows<'stream> {
 impl CudaStreamedDecisionRows<'_> {
     /// # Errors
     ///
-    /// Returns the [`CudaSingleLayerStreamingError`] of an activation store the device cannot hold or gather, of a layer whose single-layer backend or engine step fails, or of a request whose decision rows never complete.
+    /// Returns the [`CudaSingleLayerStreamingError`] of an activation store the budget cannot hold beside a single layer, of a layer whose single-layer backend or engine step fails, or of a request whose decision rows never complete.
     pub fn readouts(
         &self,
         kernels: CudaKernels,
     ) -> Result<CudaDecisionRowReadouts, CudaSingleLayerStreamingError> {
-        ActivationStoreRequests::of_rendered_requests(self.requests).and_then(
-            |ActivationStoreRequests {
-                 requests,
-                 prompt_token_id_of_each_store_row,
-             }| {
-                self.checkpoint
-                    .tensor(&self.decoder_layout.embedding.tensor_name)
-                    .map_err(CudaSingleLayerStreamingError::EmbeddingTensorNotLocated)
-                    .and_then(|embedding_tensor| {
-                        CudaActivationStore::gathered_from_embedding(
-                            &kernels,
-                            &self.decoder_layout.embedding,
-                            embedding_tensor,
-                            &prompt_token_id_of_each_store_row,
-                        )
-                    })
-                    .and_then(|store| {
-                        self.streamed_through_every_layer(kernels, &requests, &store)
-                            .and_then(|output| {
-                                store.released(output.kernels.device()).map(|()| output)
-                            })
-                    })
-            },
-        )
-    }
-
-    fn streamed_through_every_layer(
-        &self,
-        kernels: CudaKernels,
-        requests: &[DecisionRowsRequest],
-        store: &CudaActivationStore,
-    ) -> Result<CudaDecisionRowReadouts, CudaSingleLayerStreamingError> {
+        let store = self.store;
+        let requests = self.requests;
         let placement = store.placement(self.whole_model_bytes_per_kv_page);
 
         u64::try_from(store.rows.byte_count)

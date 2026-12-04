@@ -2412,6 +2412,7 @@ dependencies = [
  "mist_cuda_driver_api",
  "mist_cuda_kernels",
  "mist_cuda_shard_quantization",
+ "mist_cuda_single_layer_streaming",
  "mist_decision_rows",
  "mist_decoder_layout",
  "mist_dtype",

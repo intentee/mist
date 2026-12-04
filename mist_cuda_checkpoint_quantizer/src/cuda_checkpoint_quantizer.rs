@@ -15,6 +15,8 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_serving_device::cuda_serving_device::CudaServingDevice;
 use mist_cuda_shard_quantization::cuda_quantized_shard::CudaQuantizedShard;
 use mist_cuda_shard_quantization::cuda_shard_quantization::CudaShardQuantization;
+use mist_cuda_single_layer_streaming::cuda_activation_store::CudaActivationStore;
+use mist_cuda_single_layer_streaming::cuda_activation_store_of_requests::CudaActivationStoreOfRequests;
 use mist_cuda_single_layer_streaming::cuda_decision_row_readouts::CudaDecisionRowReadouts;
 use mist_cuda_single_layer_streaming::cuda_streamed_decision_rows::CudaStreamedDecisionRows;
 use mist_decision::decision_codec::DecisionCodec;
@@ -72,6 +74,7 @@ struct RenderedEvaluation<TPendingRound> {
 
 #[derive(Clone, Copy)]
 struct QuantizationRequests<'requests> {
+    store: &'requests CudaActivationStore,
     calibration: &'requests [DecisionRowsRequest],
     evaluation: &'requests [DecisionRowsRequest],
 }
@@ -298,11 +301,35 @@ impl CudaCheckpointQuantizer<'_> {
                     Self::whole_model_kv_page_sizes(sources)
                         .and_then(|kv_page_sizes| {
                             Self::on_device(|kernels, memory_budget_bytes| {
+                                CudaActivationStoreOfRequests::gathered(
+                                    &kernels,
+                                    &sources.plan.source_layout.embedding,
+                                    &sources.source_checkpoint,
+                                    &[
+                                        calibration_requests.as_slice(),
+                                        &rows_requests,
+                                        &rows_requests,
+                                    ]
+                                    .concat(),
+                                )
+                                .map_err(CudaCheckpointQuantizerError::ActivationStoreNotGathered)
+                                .and_then(|CudaActivationStoreOfRequests { store, requests }| {
+                                    let mut store_row_requests = requests.into_iter();
+                                    let calibration: Vec<DecisionRowsRequest> = store_row_requests
+                                        .by_ref()
+                                        .take(calibration_requests.len())
+                                        .collect();
+                                    let quantized_evaluation: Vec<DecisionRowsRequest> =
+                                        store_row_requests.by_ref().take(rows_requests.len()).collect();
+                                    let reference_evaluation: Vec<DecisionRowsRequest> =
+                                        store_row_requests.collect();
+
                                 self.written(
                                     sources,
                                     QuantizationRequests {
-                                        calibration: &calibration_requests,
-                                        evaluation: &rows_requests,
+                                        store: &store,
+                                        calibration: &calibration,
+                                        evaluation: &quantized_evaluation,
                                     },
                                     kv_page_sizes,
                                     kernels,
@@ -317,7 +344,8 @@ impl CudaCheckpointQuantizer<'_> {
                                      }| {
                                         self.reference_streamed(
                                             sources,
-                                            &rows_requests,
+                                            &store,
+                                            &reference_evaluation,
                                             kv_page_sizes.source,
                                             memory_budget_bytes,
                                             kernels,
@@ -338,6 +366,13 @@ impl CudaCheckpointQuantizer<'_> {
                                         )
                                     },
                                 )
+                                .and_then(|DeviceRun { kernels, output }| {
+                                    store
+                                        .released(kernels.device())
+                                        .map_err(CudaCheckpointQuantizerError::ActivationStoreNotReleased)
+                                        .map(|()| DeviceRun { kernels, output })
+                                })
+                                })
                             })
                         })
                         .and_then(|readouts| {
@@ -471,6 +506,7 @@ impl CudaCheckpointQuantizer<'_> {
             ref plan,
             ..
         }: &QuantizationSources<'_, TDecisionCodec>,
+        store: &CudaActivationStore,
         rows_requests: &[DecisionRowsRequest],
         whole_model_bytes_per_kv_page: NonZeroU64,
         memory_budget_bytes: u64,
@@ -480,6 +516,7 @@ impl CudaCheckpointQuantizer<'_> {
             variant,
             decoder_layout: &plan.source_layout,
             checkpoint: source_checkpoint,
+            store,
             requests: rows_requests,
             whole_model_bytes_per_kv_page,
             memory_budget_bytes,
@@ -676,6 +713,7 @@ impl CudaCheckpointQuantizer<'_> {
             ..
         }: &QuantizationSources<'_, TDecisionCodec>,
         QuantizationRequests {
+            store,
             calibration,
             evaluation,
         }: QuantizationRequests<'_>,
@@ -692,6 +730,7 @@ impl CudaCheckpointQuantizer<'_> {
                     plan,
                     source_checkpoint,
                     target_variant: *variant,
+                    store,
                     calibration_requests: calibration,
                     evaluation_requests: evaluation,
                     source_whole_model_bytes_per_kv_page: source,

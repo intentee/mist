@@ -10,7 +10,6 @@ use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_gptq::cuda_gptq_workspace::CudaGptqWorkspace;
 use mist_cuda_gptq::cuda_gptq_workspace_size::CudaGptqWorkspaceSize;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_single_layer_streaming::activation_store_requests::ActivationStoreRequests;
 use mist_cuda_single_layer_streaming::cuda_activation_store::CudaActivationStore;
 use mist_cuda_single_layer_streaming::cuda_decision_row_readouts::CudaDecisionRowReadouts;
 use mist_cuda_single_layer_streaming::cuda_single_layer_runner::CudaSingleLayerRunner;
@@ -47,6 +46,7 @@ pub struct CudaShardQuantization<'job> {
     pub plan: &'job QuantizationPlan,
     pub source_checkpoint: &'job ValidatedSafetensorsCheckpoint,
     pub target_variant: &'job dyn ModelVariant,
+    pub store: &'job CudaActivationStore,
     pub calibration_requests: &'job [DecisionRowsRequest],
     pub evaluation_requests: &'job [DecisionRowsRequest],
     pub source_whole_model_bytes_per_kv_page: NonZeroU64,
@@ -109,46 +109,16 @@ impl CudaShardQuantization<'_> {
         &self,
         kernels: &CudaKernels,
     ) -> Result<CalibrationResources, CudaShardQuantizationError> {
-        let embedding = &self.plan.source_layout.embedding;
-
-        ActivationStoreRequests::of_rendered_requests(
-            &[self.calibration_requests, self.evaluation_requests].concat(),
-        )
-        .map_err(CudaShardQuantizationError::CalibrationRequestsNotStored)
-        .and_then(|store_requests| {
-            self.source_checkpoint
-                .tensor(&embedding.tensor_name)
-                .map_err(CudaShardQuantizationError::EmbeddingNotLocated)
-                .and_then(|embedding_tensor| {
-                    CudaActivationStore::gathered_from_embedding(
-                        kernels,
-                        embedding,
-                        embedding_tensor,
-                        &store_requests.prompt_token_id_of_each_store_row,
-                    )
-                    .map_err(CudaShardQuantizationError::ActivationStoreNotGathered)
-                })
-                .and_then(|store| {
-                    self.statistic_widths()
-                        .and_then(|widths| {
-                            CudaCalibrationStatistics::reserved(kernels.device(), widths)
-                        })
-                        .and_then(|statistics| {
-                            self.gptq_workspace_size()
-                                .and_then(|size| {
-                                    CudaGptqWorkspace::reserve(kernels.device(), size).map_err(
-                                        CudaShardQuantizationError::GptqWorkspaceNotReserved,
-                                    )
-                                })
-                                .map(|gptq| CalibrationResources {
-                                    store_requests,
-                                    store,
-                                    statistics,
-                                    gptq,
-                                })
-                        })
-                })
-        })
+        self.statistic_widths()
+            .and_then(|widths| CudaCalibrationStatistics::reserved(kernels.device(), widths))
+            .and_then(|statistics| {
+                self.gptq_workspace_size()
+                    .and_then(|size| {
+                        CudaGptqWorkspace::reserve(kernels.device(), size)
+                            .map_err(CudaShardQuantizationError::GptqWorkspaceNotReserved)
+                    })
+                    .map(|gptq| CalibrationResources { statistics, gptq })
+            })
     }
 
     fn gptq_workspace_size(&self) -> Result<CudaGptqWorkspaceSize, CudaShardQuantizationError> {
@@ -361,31 +331,23 @@ impl CudaShardQuantization<'_> {
         writer: &mut SafetensorsShardWriter,
     ) -> Result<CudaDecisionRowReadouts, CudaShardQuantizationError> {
         resources
-            .single_layer_memory_budget_bytes(self.memory_budget_bytes)
+            .single_layer_memory_budget_bytes(self.store, self.memory_budget_bytes)
             .and_then(|single_layer_memory_budget_bytes| {
-                let CalibrationResources {
-                    store_requests,
-                    store,
-                    statistics,
-                    gptq,
-                } = resources;
-                let calibration_store_requests: Vec<DecisionRowsRequest> = store_requests
-                    .requests
-                    .iter()
-                    .take(self.calibration_requests.len())
-                    .cloned()
-                    .collect();
+                let CalibrationResources { statistics, gptq } = resources;
+                let store = self.store;
+                let calibration_and_evaluation_requests =
+                    [self.calibration_requests, self.evaluation_requests].concat();
                 let passes = SingleLayerPasses {
                     statistics_runner: CudaSingleLayerRunner::new(
                         self.target_variant,
                         single_layer_memory_budget_bytes,
-                        &calibration_store_requests,
+                        self.calibration_requests,
                         store.row_count,
                     ),
                     advance_runner: CudaSingleLayerRunner::new(
                         self.target_variant,
                         single_layer_memory_budget_bytes,
-                        &store_requests.requests,
+                        &calibration_and_evaluation_requests,
                         store.row_count,
                     ),
                     statistics_pass_purpose: CudaForwardPassPurpose::CalibrationStatistics {

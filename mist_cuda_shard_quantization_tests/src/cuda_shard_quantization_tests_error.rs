@@ -7,6 +7,7 @@ use mist_backend_cuda_tests::cuda_backend_tests_error::CudaBackendTestsError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_shard_quantization::cuda_shard_quantization_error::CudaShardQuantizationError;
+use mist_cuda_single_layer_streaming::cuda_single_layer_streaming_error::CudaSingleLayerStreamingError;
 use mist_quantization_plan::quantization_plan_error::QuantizationPlanError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_safetensors_checkpoint_tests::written_shard_error::WrittenShardError;
@@ -14,6 +15,10 @@ use mist_synthetic_safetensors_shard::synthetic_safetensors_shard_error::Synthet
 
 #[derive(Debug, Error)]
 pub enum CudaShardQuantizationTestsError {
+    #[error("the activation store cannot be gathered")]
+    ActivationStoreNotGathered(#[source] CudaSingleLayerStreamingError),
+    #[error("the activation store cannot be released")]
+    ActivationStoreNotReleased(#[source] CudaSingleLayerStreamingError),
     #[error("the device cannot be opened")]
     DeviceNotOpened(#[source] CudaDriverError),
     #[error("the kernels cannot be loaded")]

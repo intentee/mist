@@ -9,6 +9,7 @@ use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_shard_quantization::cuda_quantized_shard::CudaQuantizedShard;
 use mist_cuda_shard_quantization::cuda_shard_quantization::CudaShardQuantization;
+use mist_cuda_single_layer_streaming::cuda_activation_store_of_requests::CudaActivationStoreOfRequests;
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_model_variant::model_variant::ModelVariant;
@@ -59,13 +60,28 @@ impl TinyQuantizedShard {
             .and_then(|device| {
                 CudaKernels::load(device).map_err(CudaShardQuantizationTestsError::KernelsNotLoaded)
             })?;
+        let CudaActivationStoreOfRequests { store, requests } =
+            CudaActivationStoreOfRequests::gathered(
+                &kernels,
+                &plan.source_layout.embedding,
+                checkpoint,
+                &[calibration_requests, evaluation_requests].concat(),
+            )
+            .map_err(CudaShardQuantizationTestsError::ActivationStoreNotGathered)?;
+        let mut store_row_requests = requests.into_iter();
+        let calibration_store_rows: Vec<DecisionRowsRequest> = store_row_requests
+            .by_ref()
+            .take(calibration_requests.len())
+            .collect();
+        let evaluation_store_rows: Vec<DecisionRowsRequest> = store_row_requests.collect();
 
         CudaShardQuantization {
             plan: &plan,
             source_checkpoint: checkpoint,
             target_variant: target,
-            calibration_requests,
-            evaluation_requests,
+            store: &store,
+            calibration_requests: &calibration_store_rows,
+            evaluation_requests: &evaluation_store_rows,
             source_whole_model_bytes_per_kv_page,
             target_whole_model_bytes_per_kv_page,
             output_shard_path: &path,
@@ -79,9 +95,14 @@ impl TinyQuantizedShard {
                  kernels,
                  quantized_readout_vectors_of_each_evaluation_request,
              }| {
-                kernels
-                    .unload()
-                    .map_err(CudaShardQuantizationTestsError::KernelsNotUnloaded)
+                store
+                    .released(kernels.device())
+                    .map_err(CudaShardQuantizationTestsError::ActivationStoreNotReleased)
+                    .and_then(|()| {
+                        kernels
+                            .unload()
+                            .map_err(CudaShardQuantizationTestsError::KernelsNotUnloaded)
+                    })
                     .map(|_| Self {
                         directory,
                         path,

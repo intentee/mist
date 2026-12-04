@@ -46,6 +46,10 @@ pub enum CudaCheckpointQuantizerError {
         #[source]
         source: io::Error,
     },
+    #[error("the activation store of the calibration and evaluation rows cannot be gathered")]
+    ActivationStoreNotGathered(#[source] CudaSingleLayerStreamingError),
+    #[error("the activation store cannot be released")]
+    ActivationStoreNotReleased(#[source] CudaSingleLayerStreamingError),
     #[error("the Decision-2.0 codec cannot be read")]
     Decision2CodecNotReadable(#[source] Decision2Error),
     #[error("a record cannot be rendered by the Decision-2.0 codec")]

@@ -6,6 +6,7 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_shard_quantization_tests::constants::TINY_QUANTIZATION_MEMORY_BUDGET_BYTES;
 use mist_cuda_shard_quantization_tests::tiny_quantization_source::TinyQuantizationSource;
 use mist_cuda_shard_quantization_tests::tiny_quantization_target::TinyQuantizationTarget;
+use mist_cuda_single_layer_streaming::cuda_activation_store_of_requests::CudaActivationStoreOfRequests;
 use mist_cuda_single_layer_streaming::cuda_decision_row_readouts::CudaDecisionRowReadouts;
 use mist_cuda_single_layer_streaming::cuda_streamed_decision_rows::CudaStreamedDecisionRows;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
@@ -56,16 +57,28 @@ pub fn tiny_streamed_readouts_of_checkpoint(
         .and_then(|device| {
             CudaKernels::load(device).map_err(CudaSingleLayerStreamingTestsError::KernelsNotLoaded)
         })?;
+    let CudaActivationStoreOfRequests {
+        store,
+        requests: store_row_requests,
+    } = CudaActivationStoreOfRequests::gathered(
+        &kernels,
+        &decoder_layout.embedding,
+        checkpoint,
+        requests,
+    )
+    .map_err(CudaSingleLayerStreamingTestsError::StreamFailed)?;
 
     CudaStreamedDecisionRows {
         variant: &variant,
         decoder_layout: &decoder_layout,
         checkpoint,
-        requests,
+        store: &store,
+        requests: &store_row_requests,
         whole_model_bytes_per_kv_page,
         memory_budget_bytes: TINY_QUANTIZATION_MEMORY_BUDGET_BYTES,
         interrupted,
     }
     .readouts(kernels)
+    .and_then(|readouts| store.released(readouts.kernels.device()).map(|()| readouts))
     .map_err(CudaSingleLayerStreamingTestsError::StreamFailed)
 }

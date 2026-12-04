@@ -17,6 +17,7 @@ cuda = [
   "dep:mist_cuda_driver_api",
   "dep:mist_cuda_kernels",
   "dep:mist_cuda_shard_quantization",
+  "dep:mist_cuda_single_layer_streaming",
   "dep:mist_decision_rows",
   "dep:mist_decoder_layout",
   "dep:mist_dtype",
@@ -36,6 +37,7 @@ cuda = [
   "mist_cuda_driver_api/cuda",
   "mist_cuda_kernels/cuda",
   "mist_cuda_shard_quantization/cuda",
+  "mist_cuda_single_layer_streaming/cuda",
 ]
 
 [dependencies]
@@ -44,6 +46,7 @@ mist_backend_cuda_tests = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
 mist_cuda_shard_quantization = { workspace = true, optional = true }
+mist_cuda_single_layer_streaming = { workspace = true, optional = true }
 mist_decision_rows = { workspace = true, optional = true }
 mist_decoder_layout = { workspace = true, optional = true }
 mist_dtype = { workspace = true, optional = true }
