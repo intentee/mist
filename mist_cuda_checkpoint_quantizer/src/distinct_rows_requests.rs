@@ -11,7 +11,7 @@ pub struct DistinctRowsRequests {
 
 impl DistinctRowsRequests {
     #[must_use]
-    pub fn of_each_record(rows_request_of_each_record: Vec<DecisionRowsRequest>) -> Self {
+    pub fn deduplicated(rows_request_of_each_record: Vec<DecisionRowsRequest>) -> Self {
         let mut request_index_of_each_distinct_request = HashMap::new();
         let mut requests = Vec::new();
         let request_index_of_each_record = rows_request_of_each_record
@@ -62,7 +62,7 @@ mod tests {
     #[test]
     fn records_rendering_to_one_request_share_its_index() {
         assert_eq!(
-            DistinctRowsRequests::of_each_record(vec![
+            DistinctRowsRequests::deduplicated(vec![
                 rows_request(vec![1, 2]),
                 rows_request(vec![3]),
                 rows_request(vec![1, 2]),

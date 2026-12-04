@@ -635,7 +635,7 @@ impl CudaCheckpointQuantizer<'_> {
                     let DistinctRowsRequests {
                         requests: distinct_rows_requests,
                         request_index_of_each_record,
-                    } = DistinctRowsRequests::of_each_record(rows_requests);
+                    } = DistinctRowsRequests::deduplicated(rows_requests);
 
                     Self::whole_model_bytes_per_kv_page_of_source_and_target(inputs)
                         .and_then(|whole_model_bytes_per_kv_page| {

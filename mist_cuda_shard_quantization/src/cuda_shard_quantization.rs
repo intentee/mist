@@ -46,7 +46,7 @@ struct LayerPasses<'passes> {
 
 struct SingleLayerPasses<'passes> {
     runner: CudaSingleLayerRunner<'passes>,
-    passes_before_the_last_layer: LayerPasses<'passes>,
+    passes_of_each_layer_before_the_last: LayerPasses<'passes>,
     passes_of_the_last_layer: LayerPasses<'passes>,
     output_checkpoint: &'passes ValidatedSafetensorsCheckpoint,
 }
@@ -122,10 +122,7 @@ impl CudaShardQuantization<'_> {
                                                 .skip(calibration_request_count)
                                                 .collect(),
                                         quantized_readout_vectors_of_each_request:
-                                            quantized_layer_readout_vectors_of_each_request
-                                                .into_iter()
-                                                .skip(calibration_request_count)
-                                                .collect(),
+                                            quantized_layer_readout_vectors_of_each_request,
                                     },
                                 }
                             },
@@ -397,11 +394,6 @@ impl CudaShardQuantization<'_> {
                     &quantized_evaluation_requests_without_hidden_state_readouts,
                 ]
                 .concat();
-                let calibration_requests_without_hidden_state_readouts_and_quantized_evaluation_requests = [
-                    calibration_requests_without_hidden_state_readouts.as_slice(),
-                    self.quantized_evaluation_requests,
-                ]
-                .concat();
                 let source_placement =
                     store.with_whole_model_kv_page_size(self.source_whole_model_bytes_per_kv_page);
                 let calibration_statistics_pass = CudaSingleLayerPass {
@@ -430,7 +422,7 @@ impl CudaShardQuantization<'_> {
                         single_layer_memory_budget_bytes,
                         store.row_count,
                     ),
-                    passes_before_the_last_layer: LayerPasses {
+                    passes_of_each_layer_before_the_last: LayerPasses {
                         calibration_statistics: calibration_statistics_pass,
                         source_layer_advancing: source_layer_advancing_pass(
                             &reference_evaluation_requests_without_hidden_state_readouts,
@@ -445,7 +437,7 @@ impl CudaShardQuantization<'_> {
                             self.reference_evaluation_requests,
                         ),
                         quantized_layer_advancing: quantized_layer_advancing_pass(
-                            &calibration_requests_without_hidden_state_readouts_and_quantized_evaluation_requests,
+                            self.quantized_evaluation_requests,
                         ),
                     },
                     output_checkpoint,
@@ -462,7 +454,7 @@ impl CudaShardQuantization<'_> {
                         let layer_passes = if last_layer.is_some_and(|last_layer| ptr::eq(layer, last_layer)) {
                             &passes.passes_of_the_last_layer
                         } else {
-                            &passes.passes_before_the_last_layer
+                            &passes.passes_of_each_layer_before_the_last
                         };
 
                         self.quantize_layer(&passes, layer_passes, kernels, layer, resources, writer)
