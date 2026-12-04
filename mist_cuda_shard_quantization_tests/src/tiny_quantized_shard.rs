@@ -8,9 +8,9 @@ use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_shard_quantization::cuda_evaluation_readouts::CudaEvaluationReadouts;
+use mist_cuda_shard_quantization::cuda_kernels_and_evaluation_readouts::CudaKernelsAndEvaluationReadouts;
 use mist_cuda_shard_quantization::cuda_shard_quantization::CudaShardQuantization;
 use mist_cuda_single_layer_streaming::cuda_activation_store_of_requests::CudaActivationStoreOfRequests;
-use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_quantization_plan::quantization_plan::QuantizationPlan;
@@ -24,8 +24,7 @@ use crate::tiny_quantization_target::TinyQuantizationTarget;
 pub struct TinyQuantizedShard {
     pub directory: TempDir,
     pub path: PathBuf,
-    pub reference_readout_vectors_of_each_evaluation_request: Vec<Vec<DecisionRowReadoutVectors>>,
-    pub quantized_readout_vectors_of_each_evaluation_request: Vec<Vec<DecisionRowReadoutVectors>>,
+    pub evaluation_readouts: CudaEvaluationReadouts,
 }
 
 impl TinyQuantizedShard {
@@ -103,12 +102,9 @@ impl TinyQuantizedShard {
         .quantize_and_read_out_evaluation_requests(kernels)
         .map_err(CudaShardQuantizationTestsError::QuantizationNotRun)
         .and_then(
-            |CudaEvaluationReadouts {
+            |CudaKernelsAndEvaluationReadouts {
                  kernels,
-                 reference_readout_vectors_of_each_request:
-                     reference_readout_vectors_of_each_evaluation_request,
-                 quantized_readout_vectors_of_each_request:
-                     quantized_readout_vectors_of_each_evaluation_request,
+                 evaluation_readouts,
              }| {
                 store
                     .released(kernels.device())
@@ -121,8 +117,7 @@ impl TinyQuantizedShard {
                     .map(|_| Self {
                         directory,
                         path,
-                        reference_readout_vectors_of_each_evaluation_request,
-                        quantized_readout_vectors_of_each_evaluation_request,
+                        evaluation_readouts,
                     })
             },
         )

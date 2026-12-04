@@ -2,7 +2,7 @@ use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckp
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 
 #[test]
-fn joining_checkpoints_that_both_consume_a_tensor_is_rejected() {
+fn joining_checkpoints_with_a_tensor_in_both_is_rejected() {
     let first_shard = WrittenShard::write_tiny_qwen3_5_synthetic_shard().unwrap();
     let second_shard = WrittenShard::write_tiny_qwen3_5_synthetic_shard().unwrap();
     let first_checkpoint = first_shard

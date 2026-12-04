@@ -10,7 +10,7 @@ pub trait DecisionRenderingWithMemoizedTokenization: DecisionCodec {
     /// # Errors
     ///
     /// Returns the codec's error when the request cannot be rendered into decision rows.
-    fn render_decision_rows_memoized(
+    fn render_decision_rows_with_memoized_tokenization(
         &self,
         memoizing_tokenizer: &mut MemoizingTokenizer<'_>,
         request: &DecisionRequest,

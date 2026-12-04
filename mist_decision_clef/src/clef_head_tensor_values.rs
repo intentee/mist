@@ -271,7 +271,7 @@ impl ClefHeadTensorValues {
             .collect::<Result<Vec<Vec<f64>>, ClefError>>()
             .and_then(|values| {
                 <[Vec<f64>; COUNT]>::try_from(values).ok().ok_or(
-                    ClefError::HeadTensorCountMismatch {
+                    ClefError::HeadTensorValuesNotOnePerDeclaredTensor {
                         declared_tensor_count: COUNT,
                     },
                 )

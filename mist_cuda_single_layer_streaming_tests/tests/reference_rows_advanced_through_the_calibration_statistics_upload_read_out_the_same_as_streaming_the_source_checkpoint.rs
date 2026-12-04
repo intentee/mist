@@ -22,7 +22,9 @@ fn reference_rows_advanced_through_the_calibration_statistics_upload_read_out_th
     .unwrap();
 
     assert_eq!(
-        shard.reference_readout_vectors_of_each_evaluation_request,
+        shard
+            .evaluation_readouts
+            .reference_readout_vectors_of_each_request,
         tiny_streamed_readouts_of_checkpoint(
             &source.architecture,
             &source.checkpoint,

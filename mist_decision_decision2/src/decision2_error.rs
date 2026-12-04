@@ -17,9 +17,9 @@ pub enum Decision2Error {
     #[error("the decision head checkpoint cannot be loaded")]
     HeadCheckpointNotLoadable(#[source] SafetensorsCheckpointError),
     #[error(
-        "the head tensors read do not form the group of {declared_tensor_count} tensors the head declares"
+        "the head tensor values read are not one per each of the {declared_tensor_count} tensors the head declares"
     )]
-    HeadTensorCountMismatch { declared_tensor_count: usize },
+    HeadTensorValuesNotOnePerDeclaredTensor { declared_tensor_count: usize },
     #[error("the question {question_name} has empty instructions")]
     InstructionsEmpty { question_name: String },
     #[error(

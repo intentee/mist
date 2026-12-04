@@ -33,6 +33,7 @@ use crate::calibration_resources::CalibrationResources;
 use crate::calibration_statistic_widths::CalibrationStatisticWidths;
 use crate::cuda_calibration_statistics::CudaCalibrationStatistics;
 use crate::cuda_evaluation_readouts::CudaEvaluationReadouts;
+use crate::cuda_kernels_and_evaluation_readouts::CudaKernelsAndEvaluationReadouts;
 use crate::cuda_layer_quantization::CudaLayerQuantization;
 use crate::cuda_shard_quantization_error::CudaShardQuantizationError;
 
@@ -73,7 +74,7 @@ impl CudaShardQuantization<'_> {
     pub fn quantize_and_read_out_evaluation_requests(
         &self,
         kernels: CudaKernels,
-    ) -> Result<CudaEvaluationReadouts, CudaShardQuantizationError> {
+    ) -> Result<CudaKernelsAndEvaluationReadouts, CudaShardQuantizationError> {
         self.output_shard_with_copied_tensors()
             .and_then(|mut writer| {
                 ValidatedSafetensorsCheckpoint::read_headers_and_validate(
@@ -106,18 +107,20 @@ impl CudaShardQuantization<'_> {
                              }| {
                                 let calibration_request_count = self.calibration_requests.len();
 
-                                CudaEvaluationReadouts {
+                                CudaKernelsAndEvaluationReadouts {
                                     kernels,
-                                    reference_readout_vectors_of_each_request:
-                                        source_layer_readout_vectors_of_each_request
-                                            .into_iter()
-                                            .skip(calibration_request_count)
-                                            .collect(),
-                                    quantized_readout_vectors_of_each_request:
-                                        quantized_layer_readout_vectors_of_each_request
-                                            .into_iter()
-                                            .skip(calibration_request_count)
-                                            .collect(),
+                                    evaluation_readouts: CudaEvaluationReadouts {
+                                        reference_readout_vectors_of_each_request:
+                                            source_layer_readout_vectors_of_each_request
+                                                .into_iter()
+                                                .skip(calibration_request_count)
+                                                .collect(),
+                                        quantized_readout_vectors_of_each_request:
+                                            quantized_layer_readout_vectors_of_each_request
+                                                .into_iter()
+                                                .skip(calibration_request_count)
+                                                .collect(),
+                                    },
                                 }
                             },
                         )

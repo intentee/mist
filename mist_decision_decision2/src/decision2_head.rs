@@ -49,7 +49,7 @@ impl Decision2Head {
                 <[Vec<f64>; DECISION2_HEAD_TENSORS.len()]>::try_from(values)
                     .ok()
                     .map(|tensors| Self::from_tensors(tensors, layout))
-                    .ok_or(Decision2Error::HeadTensorCountMismatch {
+                    .ok_or(Decision2Error::HeadTensorValuesNotOnePerDeclaredTensor {
                         declared_tensor_count: DECISION2_HEAD_TENSORS.len(),
                     })
             })

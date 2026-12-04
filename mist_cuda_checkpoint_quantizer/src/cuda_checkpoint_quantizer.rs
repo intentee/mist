@@ -14,6 +14,7 @@ use mist_checkpoint_file_paths::checkpoint_location::CheckpointLocation;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_serving_device::cuda_serving_device::CudaServingDevice;
 use mist_cuda_shard_quantization::cuda_evaluation_readouts::CudaEvaluationReadouts;
+use mist_cuda_shard_quantization::cuda_kernels_and_evaluation_readouts::CudaKernelsAndEvaluationReadouts;
 use mist_cuda_shard_quantization::cuda_shard_quantization::CudaShardQuantization;
 use mist_cuda_single_layer_streaming::cuda_activation_store::CudaActivationStore;
 use mist_cuda_single_layer_streaming::cuda_activation_store_of_requests::CudaActivationStoreOfRequests;
@@ -80,7 +81,7 @@ struct QuantizationRequestsInActivationStore<'requests> {
 }
 
 #[derive(Clone, Copy)]
-struct WholeModelKvPageSizes {
+struct WholeModelBytesPerKvPage {
     source: NonZeroU64,
     target: NonZeroU64,
 }
@@ -88,11 +89,6 @@ struct WholeModelKvPageSizes {
 struct DeviceRun<TOutput> {
     kernels: CudaKernels,
     output: TOutput,
-}
-
-struct EvaluationReadouts {
-    reference: Vec<Vec<DecisionRowReadoutVectors>>,
-    quantized: Vec<Vec<DecisionRowReadoutVectors>>,
 }
 
 #[derive(Clone, Copy)]
@@ -155,7 +151,7 @@ impl CudaCheckpointQuantizer<'_> {
             .iter()
             .map(|LabelledDecisionRequest { request, .. }| {
                 codec
-                    .render_decision_rows_memoized(memoizing_tokenizer, request)
+                    .render_decision_rows_with_memoized_tokenization(memoizing_tokenizer, request)
                     .map(|RenderedRound { rows_request, .. }| rows_request)
                     .map_err(*record_not_rendered)
             })
@@ -291,10 +287,10 @@ impl CudaCheckpointQuantizer<'_> {
         source_codec: &SourceDecisionCodec<TDecisionCodec>,
         evaluation_records: &[LabelledDecisionRequest],
         pending_rounds: &[TDecisionCodec::PendingRound],
-        EvaluationReadouts {
-            reference,
-            quantized,
-        }: &EvaluationReadouts,
+        CudaEvaluationReadouts {
+            reference_readout_vectors_of_each_request: reference,
+            quantized_readout_vectors_of_each_request: quantized,
+        }: &CudaEvaluationReadouts,
     ) -> Result<QuantizationFidelity, CudaCheckpointQuantizerError> {
         evaluation_records
             .iter()
@@ -419,7 +415,7 @@ impl CudaCheckpointQuantizer<'_> {
              },
              LabelledDecisionRequest { request, .. }| {
                 codec
-                    .render_decision_rows_memoized(memoizing_tokenizer, request)
+                    .render_decision_rows_with_memoized_tokenization(memoizing_tokenizer, request)
                     .map(
                         |RenderedRound {
                              rows_request,
@@ -559,11 +555,13 @@ impl CudaCheckpointQuantizer<'_> {
         }
     }
 
-    fn whole_model_kv_page_sizes<TDecisionCodec: DecisionRenderingWithMemoizedTokenization>(
+    fn whole_model_bytes_per_kv_page_of_source_and_target<
+        TDecisionCodec: DecisionRenderingWithMemoizedTokenization,
+    >(
         &QuantizationSources {
             variant, ref plan, ..
         }: &QuantizationSources<'_, TDecisionCodec>,
-    ) -> Result<WholeModelKvPageSizes, CudaCheckpointQuantizerError> {
+    ) -> Result<WholeModelBytesPerKvPage, CudaCheckpointQuantizerError> {
         let max_context_tokens = variant.max_context_tokens();
 
         ReservedCudaBackend::whole_model_bytes_per_kv_page(&plan.source_layout, max_context_tokens)
@@ -574,7 +572,7 @@ impl CudaCheckpointQuantizer<'_> {
                     max_context_tokens,
                 )
                 .map_err(CudaCheckpointQuantizerError::TargetWholeModelKvPageNotSized)
-                .map(|target| WholeModelKvPageSizes { source, target })
+                .map(|target| WholeModelBytesPerKvPage { source, target })
             })
     }
 
@@ -593,11 +591,11 @@ impl CudaCheckpointQuantizer<'_> {
             reference_evaluation,
             quantized_evaluation,
         }: QuantizationRequestsInActivationStore<'_>,
-        WholeModelKvPageSizes { source, target }: WholeModelKvPageSizes,
+        WholeModelBytesPerKvPage { source, target }: WholeModelBytesPerKvPage,
         kernels: CudaKernels,
         memory_budget_bytes: u64,
         directory: &TempDir,
-    ) -> Result<CudaEvaluationReadouts, CudaCheckpointQuantizerError> {
+    ) -> Result<CudaKernelsAndEvaluationReadouts, CudaCheckpointQuantizerError> {
         Self::weights_shard(&checkpoint.files).and_then(
             |CheckpointFile {
                  path_in_checkpoint, ..
@@ -641,8 +639,8 @@ impl CudaCheckpointQuantizer<'_> {
                      rows_requests,
                      pending_rounds,
                  }| {
-                    Self::whole_model_kv_page_sizes(sources)
-                        .and_then(|kv_page_sizes| {
+                    Self::whole_model_bytes_per_kv_page_of_source_and_target(sources)
+                        .and_then(|whole_model_bytes_per_kv_page| {
                             Self::on_device(|kernels, memory_budget_bytes| {
                                 CudaActivationStoreOfRequests::gathered(
                                     &kernels,
@@ -675,22 +673,18 @@ impl CudaCheckpointQuantizer<'_> {
                                         reference_evaluation: &reference_evaluation,
                                         quantized_evaluation: &quantized_evaluation,
                                     },
-                                    kv_page_sizes,
+                                    whole_model_bytes_per_kv_page,
                                     kernels,
                                     memory_budget_bytes,
                                     directory,
                                 )
                                 .map(
-                                    |CudaEvaluationReadouts {
+                                    |CudaKernelsAndEvaluationReadouts {
                                          kernels,
-                                         reference_readout_vectors_of_each_request: reference,
-                                         quantized_readout_vectors_of_each_request: quantized,
+                                         evaluation_readouts,
                                      }| DeviceRun {
                                         kernels,
-                                        output: EvaluationReadouts {
-                                            reference,
-                                            quantized,
-                                        },
+                                        output: evaluation_readouts,
                                     },
                                 )
                                 .and_then(|DeviceRun { kernels, output }| {
