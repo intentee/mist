@@ -29,9 +29,9 @@ type SingleLayerEngine = InferenceEngine<CudaBackend, LlguidanceTokenConstraint>
 
 type ReadoutVectorsOfEachDecision = BTreeMap<DecisionId, Vec<DecisionRowReadoutVectors>>;
 
-struct BackendAfterPasses {
+struct BackendAndReadoutsAfterPasses {
     backend: CudaBackend,
-    readout_vectors_of_each_request_across_passes: Vec<Vec<DecisionRowReadoutVectors>>,
+    readout_vectors_of_each_request_in_pass_order: Vec<Vec<DecisionRowReadoutVectors>>,
 }
 
 #[derive(Clone)]
@@ -95,9 +95,9 @@ impl<'run> CudaSingleLayerRunner<'run> {
                 .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotLoaded)
                 .and_then(|backend| {
                     iter::once(first_pass).chain(later_passes).try_fold(
-                        BackendAfterPasses {
+                        BackendAndReadoutsAfterPasses {
                             backend,
-                            readout_vectors_of_each_request_across_passes: Vec::new(),
+                            readout_vectors_of_each_request_in_pass_order: Vec::new(),
                         },
                         |backend_after_passes, pass| {
                             Self::backend_after_pass(backend_after_passes, &capacity_plan, pass)
@@ -107,9 +107,9 @@ impl<'run> CudaSingleLayerRunner<'run> {
             })
         })
         .and_then(
-            |BackendAfterPasses {
+            |BackendAndReadoutsAfterPasses {
                  backend,
-                 readout_vectors_of_each_request_across_passes,
+                 readout_vectors_of_each_request_in_pass_order,
              }| {
                 backend
                     .unload()
@@ -117,7 +117,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
                     .map(|kernels| CudaDecisionRowReadouts {
                         kernels,
                         readout_vectors_of_each_request:
-                            readout_vectors_of_each_request_across_passes,
+                            readout_vectors_of_each_request_in_pass_order,
                     })
             },
         )
@@ -137,16 +137,16 @@ impl<'run> CudaSingleLayerRunner<'run> {
     }
 
     fn backend_after_pass(
-        BackendAfterPasses {
+        BackendAndReadoutsAfterPasses {
             backend,
-            mut readout_vectors_of_each_request_across_passes,
-        }: BackendAfterPasses,
+            mut readout_vectors_of_each_request_in_pass_order,
+        }: BackendAndReadoutsAfterPasses,
         capacity_plan: &CapacityPlan,
         &CudaSingleLayerPass {
             forward_pass_purpose,
             requests,
         }: &CudaSingleLayerPass<'_>,
-    ) -> Result<BackendAfterPasses, CudaSingleLayerStreamingError> {
+    ) -> Result<BackendAndReadoutsAfterPasses, CudaSingleLayerStreamingError> {
         backend
             .repurposed(forward_pass_purpose)
             .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotRepurposed)
@@ -156,11 +156,11 @@ impl<'run> CudaSingleLayerRunner<'run> {
             })
             .and_then(|mut engine| {
                 Self::completed_decision_rows(&mut engine, requests).map(|pass_readouts| {
-                    readout_vectors_of_each_request_across_passes.extend(pass_readouts);
+                    readout_vectors_of_each_request_in_pass_order.extend(pass_readouts);
 
-                    BackendAfterPasses {
+                    BackendAndReadoutsAfterPasses {
                         backend: engine.into_backend(),
-                        readout_vectors_of_each_request_across_passes,
+                        readout_vectors_of_each_request_in_pass_order,
                     }
                 })
             })

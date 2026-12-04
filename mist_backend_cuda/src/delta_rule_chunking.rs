@@ -77,7 +77,7 @@ mod tests {
     }
 
     #[test]
-    fn segments_starting_on_a_chunk_start_ending_at_a_chunk_end_or_staying_in_their_chunk_are_kept_whole()
+    fn segments_that_start_on_a_chunk_start_or_end_at_a_chunk_end_or_stay_in_their_chunk_are_kept_whole()
      {
         assert_eq!(
             [

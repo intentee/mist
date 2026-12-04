@@ -198,12 +198,12 @@ impl CudaBackend {
         }
 
         let loaded_layout_scope = self.forward_pass_purpose.layout_scope();
-        let requested_layout_scope = forward_pass_purpose.layout_scope();
+        let needed_layout_scope = forward_pass_purpose.layout_scope();
 
-        if requested_layout_scope != loaded_layout_scope {
+        if needed_layout_scope != loaded_layout_scope {
             return Err(CudaBackendError::ForwardPassPurposeNeedsOtherLayoutScope {
                 loaded_layout_scope,
-                requested_layout_scope,
+                needed_layout_scope,
             });
         }
 

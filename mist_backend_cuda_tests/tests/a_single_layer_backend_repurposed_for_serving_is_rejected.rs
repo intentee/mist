@@ -57,7 +57,7 @@ fn a_single_layer_backend_repurposed_for_serving_is_rejected() {
         backend.repurposed(CudaForwardPassPurpose::Serving),
         Err(CudaBackendError::ForwardPassPurposeNeedsOtherLayoutScope {
             loaded_layout_scope: CudaLayoutScope::SingleLayer(loaded_placement),
-            requested_layout_scope: CudaLayoutScope::WholeModel,
+            needed_layout_scope: CudaLayoutScope::WholeModel,
         }) if loaded_placement == placement
     ));
 }

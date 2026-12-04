@@ -17,10 +17,10 @@ fn joining_checkpoints_with_a_tensor_in_both_is_rejected() {
         first_checkpoint.joined(second_checkpoint),
         Err(SafetensorsCheckpointError::TensorInBothCheckpoints {
             name,
-            shard_path_in_first_checkpoint,
-            shard_path_in_second_checkpoint,
+            shard_path_in_this_checkpoint,
+            shard_path_in_other_checkpoint,
         }) if name == first_tensor_name
-            && shard_path_in_first_checkpoint == first_shard.path
-            && shard_path_in_second_checkpoint == second_shard.path
+            && shard_path_in_this_checkpoint == first_shard.path
+            && shard_path_in_other_checkpoint == second_shard.path
     ));
 }

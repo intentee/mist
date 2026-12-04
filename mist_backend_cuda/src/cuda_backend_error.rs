@@ -54,11 +54,11 @@ pub enum CudaBackendError {
     #[error("the forward pass of a step fails")]
     ForwardPassFailed(#[source] CudaKernelsError),
     #[error(
-        "the forward pass purpose lays out memory as {requested_layout_scope:?}, but the backend is loaded as {loaded_layout_scope:?}"
+        "the forward pass purpose lays out memory as {needed_layout_scope:?}, but the backend is loaded as {loaded_layout_scope:?}"
     )]
     ForwardPassPurposeNeedsOtherLayoutScope {
         loaded_layout_scope: CudaLayoutScope,
-        requested_layout_scope: CudaLayoutScope,
+        needed_layout_scope: CudaLayoutScope,
     },
     #[error("the readout gather of a step fails")]
     ReadoutGatherFailed(#[source] CudaKernelsError),
