@@ -30,15 +30,34 @@ type SingleLayerEngine = InferenceEngine<CudaBackend, LlguidanceTokenConstraint>
 
 type ReadoutVectorsOfEachDecision = BTreeMap<DecisionId, Vec<DecisionRowReadoutVectors>>;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct CudaSingleLayerRunner<'run> {
-    pub variant: &'run dyn ModelVariant,
-    pub single_layer_memory_budget_bytes: u64,
-    pub requests: &'run [DecisionRowsRequest],
-    pub activation_row_count: NonZeroU32,
+    variant: &'run dyn ModelVariant,
+    single_layer_memory_budget_bytes: u64,
+    requests: &'run [DecisionRowsRequest],
+    activation_row_count: NonZeroU32,
+    activation_row_token_ids: Arc<AllowedTokenIdSet>,
 }
 
-impl CudaSingleLayerRunner<'_> {
+impl<'run> CudaSingleLayerRunner<'run> {
+    #[must_use]
+    pub fn new(
+        variant: &'run dyn ModelVariant,
+        single_layer_memory_budget_bytes: u64,
+        requests: &'run [DecisionRowsRequest],
+        activation_row_count: NonZeroU32,
+    ) -> Self {
+        Self {
+            variant,
+            single_layer_memory_budget_bytes,
+            requests,
+            activation_row_count,
+            activation_row_token_ids: Arc::new(Self::token_ids_of_activation_rows(
+                activation_row_count,
+            )),
+        }
+    }
+
     /// # Errors
     ///
     /// Returns the [`CudaSingleLayerStreamingError`] of a single-layer backend the device cannot reserve, plan or load, of a request or step the engine rejects or cannot run, or of a request whose decision rows never complete.
@@ -70,7 +89,7 @@ impl CudaSingleLayerRunner<'_> {
                     reserved_backend,
                     single_layer_weights,
                     &capacity_plan,
-                    Arc::new(self.every_activation_row_as_token_id()),
+                    Arc::clone(&self.activation_row_token_ids),
                 )
                 .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotLoaded)
                 .and_then(|backend| {
@@ -141,24 +160,6 @@ impl CudaSingleLayerRunner<'_> {
             })
     }
 
-    fn every_activation_row_as_token_id(&self) -> AllowedTokenIdSet {
-        let row_count = self.activation_row_count.get();
-
-        AllowedTokenIdSet {
-            bit_words: (0..row_count.div_ceil(u32::BITS))
-                .map(|word| {
-                    let rows_in_word = row_count.saturating_sub(word.saturating_mul(u32::BITS));
-
-                    1_u32
-                        .checked_shl(rows_in_word)
-                        .map_or(u32::MAX, |bit_past_the_rows| {
-                            bit_past_the_rows.wrapping_sub(1)
-                        })
-                })
-                .collect(),
-        }
-    }
-
     fn step_collecting_decision_rows(
         engine: &mut SingleLayerEngine,
         completed: &mut ReadoutVectorsOfEachDecision,
@@ -209,6 +210,24 @@ impl CudaSingleLayerRunner<'_> {
             Err(rejection) => Err(CudaSingleLayerStreamingError::RequestNotSubmitted(
                 rejection,
             )),
+        }
+    }
+
+    fn token_ids_of_activation_rows(activation_row_count: NonZeroU32) -> AllowedTokenIdSet {
+        let row_count = activation_row_count.get();
+
+        AllowedTokenIdSet {
+            bit_words: (0..row_count.div_ceil(u32::BITS))
+                .map(|word| {
+                    let rows_in_word = row_count.saturating_sub(word.saturating_mul(u32::BITS));
+
+                    1_u32
+                        .checked_shl(rows_in_word)
+                        .map_or(u32::MAX, |bit_past_the_rows| {
+                            bit_past_the_rows.wrapping_sub(1)
+                        })
+                })
+                .collect(),
         }
     }
 }

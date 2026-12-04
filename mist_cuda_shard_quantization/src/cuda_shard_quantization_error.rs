@@ -89,8 +89,6 @@ pub enum CudaShardQuantizationError {
         #[source]
         source: Box<Self>,
     },
-    #[error("the KV page of the whole source model cannot be sized for the activation store")]
-    SourceKvPageNotSized(#[source] CudaSingleLayerStreamingError),
     #[error("a source tensor of the plan cannot be located in the source checkpoint")]
     SourceTensorNotLocated(#[source] SafetensorsCheckpointError),
     #[error("a source tensor cannot be read")]
@@ -109,8 +107,6 @@ pub enum CudaShardQuantizationError {
     StatisticsNotZeroed(#[source] CudaDriverError),
     #[error("the calibration statistics pass through the source layer cannot be run")]
     StatisticsPassNotRun(#[source] CudaSingleLayerStreamingError),
-    #[error("the KV page of the whole target model cannot be sized for the activation store")]
-    TargetKvPageNotSized(#[source] CudaSingleLayerStreamingError),
     #[error("a tensor cannot be written into the output shard")]
     TensorNotWritten(#[source] SafetensorsShardWriterError),
     #[error("the values peak at {maximum}, which is not a positive finite maximum")]

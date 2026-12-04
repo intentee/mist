@@ -1,5 +1,6 @@
 use thiserror::Error;
 
+use mist_backend_cuda::cuda_backend_error::CudaBackendError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_shard_quantization_tests::cuda_shard_quantization_tests_error::CudaShardQuantizationTestsError;
@@ -11,10 +12,12 @@ pub enum CudaSingleLayerStreamingTestsError {
     DeviceNotOpened(#[source] CudaDriverError),
     #[error("the kernels cannot be loaded")]
     KernelsNotLoaded(#[source] CudaKernelsError),
-    #[error("the tiny source architecture has no decoder layout")]
-    SourceDecoderLayoutNotDerivable,
+    #[error("the tiny architecture has no decoder layout")]
+    DecoderLayoutNotDerivable,
     #[error("the tiny source checkpoint cannot be written")]
     SourceNotWritten(#[source] CudaShardQuantizationTestsError),
-    #[error("the decision rows of the tiny source cannot be streamed")]
+    #[error("the decision rows cannot be streamed")]
     StreamFailed(#[source] CudaSingleLayerStreamingError),
+    #[error("the whole model's KV page cannot be sized")]
+    WholeModelKvPageNotSized(#[source] CudaBackendError),
 }

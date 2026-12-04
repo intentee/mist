@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
+use mist_backend_cuda::cuda_backend_error::CudaBackendError;
 use mist_checkpoint_file_paths::checkpoint_file_paths_error::CheckpointFilePathsError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
@@ -84,14 +85,16 @@ pub enum CudaCheckpointQuantizerError {
     ModelHasNoQuantizedCheckpoint { served_model_id: &'static str },
     #[error("the quantization plan cannot be derived from the source and quantized architectures")]
     PlanNotDerived(#[source] QuantizationPlanError),
-    #[error("the decision rows of the quantized checkpoint cannot be streamed")]
-    QuantizedDecisionRowsNotStreamed(#[source] CudaSingleLayerStreamingError),
     #[error("the files of the quantized checkpoint cannot be located in its directory")]
     QuantizedCheckpointNotLocated(#[source] CheckpointFilePathsError),
     #[error("the model cannot be quantized")]
     QuantizationNotRun(#[source] CudaShardQuantizationError),
     #[error("the decision rows of the published source checkpoint cannot be streamed")]
     ReferenceDecisionRowsNotStreamed(#[source] CudaSingleLayerStreamingError),
+    #[error("the KV page of the whole source model cannot be sized")]
+    SourceKvPageNotSized(#[source] CudaBackendError),
+    #[error("the KV page of the whole quantized model cannot be sized")]
+    TargetKvPageNotSized(#[source] CudaBackendError),
     #[error("the source checkpoint does not validate against its architecture")]
     SourceCheckpointNotValidated(#[source] SafetensorsCheckpointError),
     #[error(

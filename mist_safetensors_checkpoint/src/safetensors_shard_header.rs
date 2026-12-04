@@ -19,6 +19,12 @@ struct SafetensorsHeaderDocument {
     tensor_entries: BTreeMap<String, Value>,
 }
 
+struct OpenedShardFile {
+    file: File,
+    header_length: u64,
+    file_byte_length: u64,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SafetensorsShardHeader {
     pub shard_path: PathBuf,
@@ -38,7 +44,11 @@ impl SafetensorsShardHeader {
             source,
         };
         let length_prefix_bytes = Self::length_prefix_bytes();
-        let (file, header_length, file_byte_length) = File::open(shard_path)
+        let OpenedShardFile {
+            file,
+            header_length,
+            file_byte_length,
+        } = File::open(shard_path)
             .and_then(|file| {
                 FileByteRange {
                     offset: 0,
@@ -53,10 +63,12 @@ impl SafetensorsShardHeader {
                         .map_err(io::Error::other)
                 })
                 .and_then(|header_length| {
-                    file.metadata()
-                        .map(|metadata| (header_length, metadata.len()))
+                    file.metadata().map(|metadata| OpenedShardFile {
+                        header_length,
+                        file_byte_length: metadata.len(),
+                        file,
+                    })
                 })
-                .map(|(header_length, file_byte_length)| (file, header_length, file_byte_length))
             })
             .map_err(unreadable)?;
 

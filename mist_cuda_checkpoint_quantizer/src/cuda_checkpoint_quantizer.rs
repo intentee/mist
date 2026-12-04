@@ -1,12 +1,14 @@
 use std::fs;
 use std::io;
 use std::io::Write;
+use std::num::NonZeroU64;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use tempfile::Builder;
 use tempfile::TempDir;
 
+use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
 use mist_checkpoint_file_paths::checkpoint_location::CheckpointLocation;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
@@ -66,6 +68,18 @@ struct QuantizationSources<'variant, TDecisionCodec: DecisionCodec> {
 struct RenderedEvaluation<TPendingRound> {
     rows_requests: Vec<DecisionRowsRequest>,
     pending_rounds: Vec<TPendingRound>,
+}
+
+#[derive(Clone, Copy)]
+struct QuantizationRequests<'requests> {
+    calibration: &'requests [DecisionRowsRequest],
+    evaluation: &'requests [DecisionRowsRequest],
+}
+
+#[derive(Clone, Copy)]
+struct WholeModelKvPageSizes {
+    source: NonZeroU64,
+    target: NonZeroU64,
 }
 
 struct DeviceRun<TOutput> {
@@ -281,38 +295,60 @@ impl CudaCheckpointQuantizer<'_> {
                      rows_requests,
                      pending_rounds,
                  }| {
-                    Self::on_device(|kernels, memory_budget_bytes| {
-                        self.written(
-                            sources,
-                            &calibration_requests,
-                            kernels,
-                            memory_budget_bytes,
-                            directory,
-                        )
-                        .and_then(
-                            |CudaQuantizedShard {
-                                 kernels,
-                                 checkpoint: weights,
-                             }| {
-                                self.streamed(
+                    Self::whole_model_kv_page_sizes(sources)
+                        .and_then(|kv_page_sizes| {
+                            Self::on_device(|kernels, memory_budget_bytes| {
+                                self.written(
                                     sources,
-                                    &rows_requests,
-                                    memory_budget_bytes,
+                                    QuantizationRequests {
+                                        calibration: &calibration_requests,
+                                        evaluation: &rows_requests,
+                                    },
+                                    kv_page_sizes,
                                     kernels,
-                                    &weights,
+                                    memory_budget_bytes,
+                                    directory,
                                 )
-                            },
-                        )
-                    })
-                    .and_then(|readouts| {
-                        Self::measured_fidelity(
-                            &sources.source_codec,
-                            &sources.records.evaluation,
-                            &pending_rounds,
-                            &readouts,
-                        )
-                    })
-                    .and_then(|fidelity| Self::reported(variant, fidelity).map(|()| fidelity))
+                                .and_then(
+                                    |CudaQuantizedShard {
+                                         kernels,
+                                         quantized_readout_vectors_of_each_evaluation_request:
+                                             candidate,
+                                     }| {
+                                        self.reference_streamed(
+                                            sources,
+                                            &rows_requests,
+                                            kv_page_sizes.source,
+                                            memory_budget_bytes,
+                                            kernels,
+                                        )
+                                        .map(
+                                            |CudaDecisionRowReadouts {
+                                                 kernels,
+                                                 readout_vectors_of_each_request: reference,
+                                             }| {
+                                                DeviceRun {
+                                                    kernels,
+                                                    output: StreamedReadouts {
+                                                        reference,
+                                                        candidate,
+                                                    },
+                                                }
+                                            },
+                                        )
+                                    },
+                                )
+                            })
+                        })
+                        .and_then(|readouts| {
+                            Self::measured_fidelity(
+                                &sources.source_codec,
+                                &sources.records.evaluation,
+                                &pending_rounds,
+                                &readouts,
+                            )
+                        })
+                        .and_then(|fidelity| Self::reported(variant, fidelity).map(|()| fidelity))
                 },
             )
         })
@@ -427,6 +463,32 @@ impl CudaCheckpointQuantizer<'_> {
             })
     }
 
+    fn reference_streamed<TDecisionCodec: DecisionCodec>(
+        &self,
+        &QuantizationSources {
+            variant,
+            ref source_checkpoint,
+            ref plan,
+            ..
+        }: &QuantizationSources<'_, TDecisionCodec>,
+        rows_requests: &[DecisionRowsRequest],
+        whole_model_bytes_per_kv_page: NonZeroU64,
+        memory_budget_bytes: u64,
+        kernels: CudaKernels,
+    ) -> Result<CudaDecisionRowReadouts, CudaCheckpointQuantizerError> {
+        CudaStreamedDecisionRows {
+            variant,
+            decoder_layout: &plan.source_layout,
+            checkpoint: source_checkpoint,
+            requests: rows_requests,
+            whole_model_bytes_per_kv_page,
+            memory_budget_bytes,
+            interrupted: self.interrupted,
+        }
+        .readouts(kernels)
+        .map_err(CudaCheckpointQuantizerError::ReferenceDecisionRowsNotStreamed)
+    }
+
     fn rendered_evaluation<TDecisionCodec: DecisionCodec>(
         SourceCodec {
             codec,
@@ -532,55 +594,6 @@ impl CudaCheckpointQuantizer<'_> {
             })
     }
 
-    fn streamed<TDecisionCodec: DecisionCodec>(
-        &self,
-        &QuantizationSources {
-            variant,
-            ref source_checkpoint,
-            ref plan,
-            ..
-        }: &QuantizationSources<'_, TDecisionCodec>,
-        rows_requests: &[DecisionRowsRequest],
-        memory_budget_bytes: u64,
-        kernels: CudaKernels,
-        quantized_weights: &ValidatedSafetensorsCheckpoint,
-    ) -> Result<DeviceRun<StreamedReadouts>, CudaCheckpointQuantizerError> {
-        let streamed_through = |decoder_layout, checkpoint| CudaStreamedDecisionRows {
-            variant,
-            decoder_layout,
-            checkpoint,
-            requests: rows_requests,
-            memory_budget_bytes,
-            interrupted: self.interrupted,
-        };
-
-        streamed_through(&plan.source_layout, source_checkpoint)
-            .readouts(kernels)
-            .map_err(CudaCheckpointQuantizerError::ReferenceDecisionRowsNotStreamed)
-            .and_then(
-                |CudaDecisionRowReadouts {
-                     kernels,
-                     readout_vectors_of_each_request: reference,
-                 }| {
-                    streamed_through(&plan.target_layout, quantized_weights)
-                        .readouts(kernels)
-                        .map_err(CudaCheckpointQuantizerError::QuantizedDecisionRowsNotStreamed)
-                        .map(
-                            |CudaDecisionRowReadouts {
-                                 kernels,
-                                 readout_vectors_of_each_request: candidate,
-                             }| DeviceRun {
-                                kernels,
-                                output: StreamedReadouts {
-                                    reference,
-                                    candidate,
-                                },
-                            },
-                        )
-                },
-            )
-    }
-
     fn temporary_directory_beside(
         checkpoint_directory: &Path,
     ) -> Result<TempDir, CudaCheckpointQuantizerError> {
@@ -634,6 +647,25 @@ impl CudaCheckpointQuantizer<'_> {
         }
     }
 
+    fn whole_model_kv_page_sizes<TDecisionCodec: DecisionCodec>(
+        &QuantizationSources {
+            variant, ref plan, ..
+        }: &QuantizationSources<'_, TDecisionCodec>,
+    ) -> Result<WholeModelKvPageSizes, CudaCheckpointQuantizerError> {
+        let max_context_tokens = variant.max_context_tokens();
+
+        ReservedCudaBackend::whole_model_bytes_per_kv_page(&plan.source_layout, max_context_tokens)
+            .map_err(CudaCheckpointQuantizerError::SourceKvPageNotSized)
+            .and_then(|source| {
+                ReservedCudaBackend::whole_model_bytes_per_kv_page(
+                    &plan.target_layout,
+                    max_context_tokens,
+                )
+                .map_err(CudaCheckpointQuantizerError::TargetKvPageNotSized)
+                .map(|target| WholeModelKvPageSizes { source, target })
+            })
+    }
+
     fn written<TDecisionCodec: DecisionCodec>(
         &self,
         QuantizationSources {
@@ -643,7 +675,11 @@ impl CudaCheckpointQuantizer<'_> {
             plan,
             ..
         }: &QuantizationSources<'_, TDecisionCodec>,
-        calibration_requests: &[DecisionRowsRequest],
+        QuantizationRequests {
+            calibration,
+            evaluation,
+        }: QuantizationRequests<'_>,
+        WholeModelKvPageSizes { source, target }: WholeModelKvPageSizes,
         kernels: CudaKernels,
         memory_budget_bytes: u64,
         directory: &TempDir,
@@ -656,7 +692,10 @@ impl CudaCheckpointQuantizer<'_> {
                     plan,
                     source_checkpoint,
                     target_variant: *variant,
-                    calibration_requests,
+                    calibration_requests: calibration,
+                    evaluation_requests: evaluation,
+                    source_whole_model_bytes_per_kv_page: source,
+                    target_whole_model_bytes_per_kv_page: target,
                     output_shard_path: &directory.path().join(path_in_checkpoint),
                     memory_budget_bytes,
                     interrupted: self.interrupted,

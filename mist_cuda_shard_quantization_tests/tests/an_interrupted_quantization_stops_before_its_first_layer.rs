@@ -13,6 +13,7 @@ fn an_interrupted_quantization_stops_before_its_first_layer() {
         &TinyQuantizationSource::written().unwrap(),
         &TinyQuantizationTarget::default(),
         &tiny_calibration_requests(),
+        &[],
         &AtomicBool::new(true),
     );
 

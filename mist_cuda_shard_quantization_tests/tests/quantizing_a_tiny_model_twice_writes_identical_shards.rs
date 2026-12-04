@@ -12,11 +12,11 @@ fn quantizing_a_tiny_model_twice_writes_identical_shards() {
     let target = TinyQuantizationTarget::default();
 
     assert_eq!(
-        TinyQuantizedShard::quantized(&source, &target, &requests, &AtomicBool::new(false))
+        TinyQuantizedShard::quantized(&source, &target, &requests, &[], &AtomicBool::new(false))
             .unwrap()
             .bytes()
             .unwrap(),
-        TinyQuantizedShard::quantized(&source, &target, &requests, &AtomicBool::new(false))
+        TinyQuantizedShard::quantized(&source, &target, &requests, &[], &AtomicBool::new(false))
             .unwrap()
             .bytes()
             .unwrap()

@@ -10,6 +10,7 @@ doctest = false
 
 [features]
 cuda = [
+  "dep:mist_backend_cuda",
   "dep:mist_checkpoint_file_paths",
   "dep:mist_cuda_driver_api",
   "dep:mist_cuda_kernels",
@@ -32,6 +33,7 @@ cuda = [
   "dep:mist_tokenizer",
   "dep:tempfile",
   "dep:thiserror",
+  "mist_backend_cuda/cuda",
   "mist_cuda_kernels/cuda",
   "mist_cuda_shard_quantization/cuda",
   "mist_cuda_single_layer_streaming/cuda",
@@ -39,6 +41,7 @@ cuda = [
 ]
 
 [dependencies]
+mist_backend_cuda = { workspace = true, optional = true }
 mist_checkpoint_file_paths = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }

@@ -25,6 +25,7 @@ fn quantizing_a_source_weight_that_is_not_finite_fails_naming_its_layer_input_an
         &TinyQuantizationSource::written_with_first_weight_infinite(&down_projection).unwrap(),
         &TinyQuantizationTarget::default(),
         &tiny_calibration_requests(),
+        &[],
         &AtomicBool::new(false),
     );
 

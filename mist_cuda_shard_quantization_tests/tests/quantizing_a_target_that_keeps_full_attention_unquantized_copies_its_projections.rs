@@ -33,6 +33,7 @@ fn quantizing_a_target_that_keeps_full_attention_unquantized_copies_its_projecti
         &source,
         &target,
         &tiny_calibration_requests(),
+        &[],
         &AtomicBool::new(false),
     )
     .unwrap();

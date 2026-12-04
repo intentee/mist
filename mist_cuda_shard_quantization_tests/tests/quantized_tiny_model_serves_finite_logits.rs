@@ -16,6 +16,7 @@ fn quantized_tiny_model_serves_finite_logits() {
         &TinyQuantizationSource::written().unwrap(),
         &TinyQuantizationTarget::default(),
         &tiny_calibration_requests(),
+        &[],
         &AtomicBool::new(false),
     )
     .unwrap();

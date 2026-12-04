@@ -1,4 +1,5 @@
 use std::num::NonZeroU32;
+use std::num::NonZeroU64;
 use std::num::NonZeroUsize;
 use std::path::Path;
 use std::path::PathBuf;
@@ -34,7 +35,8 @@ use crate::cuda_quantized_shard::CudaQuantizedShard;
 use crate::cuda_shard_quantization_error::CudaShardQuantizationError;
 
 struct SingleLayerPasses<'passes> {
-    runner: CudaSingleLayerRunner<'passes>,
+    statistics_runner: CudaSingleLayerRunner<'passes>,
+    advance_runner: CudaSingleLayerRunner<'passes>,
     statistics_pass_purpose: CudaForwardPassPurpose,
     advance_pass_purpose: CudaForwardPassPurpose,
     advance_pass_checkpoint: &'passes ValidatedSafetensorsCheckpoint,
@@ -46,6 +48,9 @@ pub struct CudaShardQuantization<'job> {
     pub source_checkpoint: &'job ValidatedSafetensorsCheckpoint,
     pub target_variant: &'job dyn ModelVariant,
     pub calibration_requests: &'job [DecisionRowsRequest],
+    pub evaluation_requests: &'job [DecisionRowsRequest],
+    pub source_whole_model_bytes_per_kv_page: NonZeroU64,
+    pub target_whole_model_bytes_per_kv_page: NonZeroU64,
     pub output_shard_path: &'job Path,
     pub memory_budget_bytes: u64,
     pub interrupted: &'job AtomicBool,
@@ -75,18 +80,27 @@ impl CudaShardQuantization<'_> {
                                 &mut resources,
                                 &mut writer,
                             )
-                            .and_then(|kernels| {
+                            .and_then(|readouts| {
                                 writer
                                     .finish()
                                     .map_err(CudaShardQuantizationError::OutputShardNotFinished)
-                                    .and_then(|()| resources.released(kernels.device()))
-                                    .map(|()| kernels)
+                                    .and_then(|()| resources.released(readouts.kernels.device()))
+                                    .map(|()| readouts)
                             })
                         })
-                        .map(|kernels| CudaQuantizedShard {
-                            kernels,
-                            checkpoint: output_checkpoint,
-                        })
+                        .map(
+                            |CudaDecisionRowReadouts {
+                                 kernels,
+                                 readout_vectors_of_each_request,
+                             }| CudaQuantizedShard {
+                                kernels,
+                                quantized_readout_vectors_of_each_evaluation_request:
+                                    readout_vectors_of_each_request
+                                        .into_iter()
+                                        .skip(self.calibration_requests.len())
+                                        .collect(),
+                            },
+                        )
                 })
             })
     }
@@ -97,42 +111,44 @@ impl CudaShardQuantization<'_> {
     ) -> Result<CalibrationResources, CudaShardQuantizationError> {
         let embedding = &self.plan.source_layout.embedding;
 
-        ActivationStoreRequests::of_rendered_requests(self.calibration_requests)
-            .map_err(CudaShardQuantizationError::CalibrationRequestsNotStored)
-            .and_then(|store_requests| {
-                self.source_checkpoint
-                    .tensor(&embedding.tensor_name)
-                    .map_err(CudaShardQuantizationError::EmbeddingNotLocated)
-                    .and_then(|embedding_tensor| {
-                        CudaActivationStore::gathered_from_embedding(
-                            kernels,
-                            embedding,
-                            embedding_tensor,
-                            &store_requests.prompt_token_id_of_each_store_row,
-                        )
-                        .map_err(CudaShardQuantizationError::ActivationStoreNotGathered)
-                    })
-                    .and_then(|store| {
-                        self.statistic_widths()
-                            .and_then(|widths| {
-                                CudaCalibrationStatistics::reserved(kernels.device(), widths)
-                            })
-                            .and_then(|statistics| {
-                                self.gptq_workspace_size()
-                                    .and_then(|size| {
-                                        CudaGptqWorkspace::reserve(kernels.device(), size).map_err(
-                                            CudaShardQuantizationError::GptqWorkspaceNotReserved,
-                                        )
-                                    })
-                                    .map(|gptq| CalibrationResources {
-                                        store_requests,
-                                        store,
-                                        statistics,
-                                        gptq,
-                                    })
-                            })
-                    })
-            })
+        ActivationStoreRequests::of_rendered_requests(
+            &[self.calibration_requests, self.evaluation_requests].concat(),
+        )
+        .map_err(CudaShardQuantizationError::CalibrationRequestsNotStored)
+        .and_then(|store_requests| {
+            self.source_checkpoint
+                .tensor(&embedding.tensor_name)
+                .map_err(CudaShardQuantizationError::EmbeddingNotLocated)
+                .and_then(|embedding_tensor| {
+                    CudaActivationStore::gathered_from_embedding(
+                        kernels,
+                        embedding,
+                        embedding_tensor,
+                        &store_requests.prompt_token_id_of_each_store_row,
+                    )
+                    .map_err(CudaShardQuantizationError::ActivationStoreNotGathered)
+                })
+                .and_then(|store| {
+                    self.statistic_widths()
+                        .and_then(|widths| {
+                            CudaCalibrationStatistics::reserved(kernels.device(), widths)
+                        })
+                        .and_then(|statistics| {
+                            self.gptq_workspace_size()
+                                .and_then(|size| {
+                                    CudaGptqWorkspace::reserve(kernels.device(), size).map_err(
+                                        CudaShardQuantizationError::GptqWorkspaceNotReserved,
+                                    )
+                                })
+                                .map(|gptq| CalibrationResources {
+                                    store_requests,
+                                    store,
+                                    statistics,
+                                    gptq,
+                                })
+                        })
+                })
+        })
     }
 
     fn gptq_workspace_size(&self) -> Result<CudaGptqWorkspaceSize, CudaShardQuantizationError> {
@@ -270,7 +286,8 @@ impl CudaShardQuantization<'_> {
     fn quantize_layer(
         &self,
         SingleLayerPasses {
-            runner,
+            statistics_runner,
+            advance_runner,
             statistics_pass_purpose,
             advance_pass_purpose,
             advance_pass_checkpoint,
@@ -280,7 +297,7 @@ impl CudaShardQuantization<'_> {
         statistics: &CudaCalibrationStatistics,
         gptq: &mut CudaGptqWorkspace,
         writer: &mut SafetensorsShardWriter,
-    ) -> Result<CudaKernels, CudaShardQuantizationError> {
+    ) -> Result<CudaDecisionRowReadouts, CudaShardQuantizationError> {
         let layer_index = layer.layer_index;
 
         (!self.interrupted.load(Ordering::Relaxed))
@@ -290,14 +307,18 @@ impl CudaShardQuantization<'_> {
                 statistics
                     .zero(kernels.device())
                     .and_then(|()| {
-                        runner
+                        statistics_runner
                             .single_layer_weights(
                                 &self.plan.source_layout,
                                 layer_index,
                                 self.source_checkpoint,
                             )
                             .and_then(|single_layer_weights| {
-                                runner.run(kernels, &single_layer_weights, *statistics_pass_purpose)
+                                statistics_runner.run(
+                                    kernels,
+                                    &single_layer_weights,
+                                    *statistics_pass_purpose,
+                                )
                             })
                             .map_err(CudaShardQuantizationError::StatisticsPassNotRun)
                     })
@@ -309,20 +330,19 @@ impl CudaShardQuantization<'_> {
                         }
                         .quantize(layer, gptq, writer)
                         .and_then(|()| {
-                            runner
+                            advance_runner
                                 .single_layer_weights(
                                     &self.plan.target_layout,
                                     layer_index,
                                     advance_pass_checkpoint,
                                 )
                                 .and_then(|single_layer_weights| {
-                                    runner.run(
+                                    advance_runner.run(
                                         kernels,
                                         &single_layer_weights,
                                         *advance_pass_purpose,
                                     )
                                 })
-                                .map(|CudaDecisionRowReadouts { kernels, .. }| kernels)
                                 .map_err(CudaShardQuantizationError::ActivationStoreNotAdvanced)
                         })
                     })
@@ -339,9 +359,7 @@ impl CudaShardQuantization<'_> {
         output_checkpoint: &ValidatedSafetensorsCheckpoint,
         resources: &mut CalibrationResources,
         writer: &mut SafetensorsShardWriter,
-    ) -> Result<CudaKernels, CudaShardQuantizationError> {
-        let max_context_tokens = self.target_variant.max_context_tokens();
-
+    ) -> Result<CudaDecisionRowReadouts, CudaShardQuantizationError> {
         resources
             .single_layer_memory_budget_bytes(self.memory_budget_bytes)
             .and_then(|single_layer_memory_budget_bytes| {
@@ -351,44 +369,45 @@ impl CudaShardQuantization<'_> {
                     statistics,
                     gptq,
                 } = resources;
+                let calibration_store_requests: Vec<DecisionRowsRequest> = store_requests
+                    .requests
+                    .iter()
+                    .take(self.calibration_requests.len())
+                    .cloned()
+                    .collect();
+                let passes = SingleLayerPasses {
+                    statistics_runner: CudaSingleLayerRunner::new(
+                        self.target_variant,
+                        single_layer_memory_budget_bytes,
+                        &calibration_store_requests,
+                        store.row_count,
+                    ),
+                    advance_runner: CudaSingleLayerRunner::new(
+                        self.target_variant,
+                        single_layer_memory_budget_bytes,
+                        &store_requests.requests,
+                        store.row_count,
+                    ),
+                    statistics_pass_purpose: CudaForwardPassPurpose::CalibrationStatistics {
+                        placement: store.placement(self.source_whole_model_bytes_per_kv_page),
+                        statistics: statistics.regions,
+                    },
+                    advance_pass_purpose:
+                        CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
+                            placement: store.placement(self.target_whole_model_bytes_per_kv_page),
+                        },
+                    advance_pass_checkpoint: output_checkpoint,
+                };
 
-                store
-                    .with_whole_model_kv_page_size(&self.plan.source_layout, max_context_tokens)
-                    .map_err(CudaShardQuantizationError::SourceKvPageNotSized)
-                    .and_then(|source_placement| {
-                        store
-                            .with_whole_model_kv_page_size(
-                                &self.plan.target_layout,
-                                max_context_tokens,
-                            )
-                            .map_err(CudaShardQuantizationError::TargetKvPageNotSized)
-                            .and_then(|target_placement| {
-                                let passes = SingleLayerPasses {
-                                    runner: CudaSingleLayerRunner {
-                                        variant: self.target_variant,
-                                        single_layer_memory_budget_bytes,
-                                        requests: &store_requests.requests,
-                                        activation_row_count: store.row_count,
-                                    },
-                                    statistics_pass_purpose:
-                                        CudaForwardPassPurpose::CalibrationStatistics {
-                                            placement: source_placement,
-                                            statistics: statistics.regions,
-                                        },
-                                    advance_pass_purpose:
-                                        CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
-                                            placement: target_placement,
-                                        },
-                                    advance_pass_checkpoint: output_checkpoint,
-                                };
-
-                                self.plan.layers.iter().try_fold(kernels, |kernels, layer| {
-                                    self.quantize_layer(
-                                        &passes, kernels, layer, statistics, gptq, writer,
-                                    )
-                                })
-                            })
-                    })
+                self.plan.layers.iter().try_fold(
+                    CudaDecisionRowReadouts {
+                        kernels,
+                        readout_vectors_of_each_request: Vec::new(),
+                    },
+                    |CudaDecisionRowReadouts { kernels, .. }, layer| {
+                        self.quantize_layer(&passes, kernels, layer, statistics, gptq, writer)
+                    },
+                )
             })
     }
 

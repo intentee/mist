@@ -2,6 +2,7 @@ use std::io;
 
 use thiserror::Error;
 
+use mist_backend_cuda::cuda_backend_error::CudaBackendError;
 use mist_backend_cuda_tests::cuda_backend_tests_error::CudaBackendTestsError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
@@ -25,6 +26,8 @@ pub enum CudaShardQuantizationTestsError {
     OutputShardNotRead(#[source] io::Error),
     #[error("the tiny quantization plan cannot be derived")]
     PlanNotDerived(#[source] QuantizationPlanError),
+    #[error("the whole model's KV page cannot be sized")]
+    WholeModelKvPageNotSized(#[source] CudaBackendError),
     #[error("the tiny model cannot be quantized")]
     QuantizationNotRun(#[source] CudaShardQuantizationError),
     #[error("the tiny source checkpoint does not validate")]

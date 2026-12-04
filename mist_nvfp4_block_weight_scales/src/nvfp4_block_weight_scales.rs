@@ -13,6 +13,11 @@ use crate::constants::NON_FINITE_GLOBAL_SCALE_REPLACEMENT;
 use crate::constants::ZERO_BLOCK_SCALE_REPLACEMENT;
 use crate::nvfp4_block_weight_scales_error::Nvfp4BlockWeightScalesError;
 
+struct BlockScale {
+    code: u8,
+    value: f32,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Nvfp4BlockWeightScales {
     block_element_count: NonZeroUsize,
@@ -48,8 +53,17 @@ impl Nvfp4BlockWeightScales {
             });
         }
 
+        let block_maxima: Vec<f32> = weights
+            .chunks(block_element_count.get())
+            .map(Self::largest_magnitude)
+            .collect();
         let unclamped_global_scale = nvfp4_global_quantization_scale(
-            Self::largest_magnitude(weights).max(f32::MIN_POSITIVE),
+            block_maxima
+                .iter()
+                .fold(0.0_f32, |largest, &block_maximum| {
+                    largest.max(block_maximum)
+                })
+                .max(f32::MIN_POSITIVE),
         );
         let finite_global_scale = if unclamped_global_scale.is_finite() {
             unclamped_global_scale
@@ -63,23 +77,25 @@ impl Nvfp4BlockWeightScales {
         let mut block_scale_codes = Vec::new();
         let mut group_scales = Vec::new();
 
-        for block in weights.chunks(block_element_count.get()) {
+        for block_maximum in block_maxima {
             let rounded_code = F8E4m3Dtype::saturating_code_of(
-                Bf16Dtype::nearest_value(Self::largest_magnitude(block) / largest_e2m1_magnitude())
-                    * global_scale,
+                Bf16Dtype::nearest_value(block_maximum / largest_e2m1_magnitude()) * global_scale,
             );
             let rounded_scale = F8E4m3Dtype::value_of_code(rounded_code);
-            let (code, block_scale) = if rounded_scale == 0.0 {
-                (
-                    F8E4m3Dtype::saturating_code_of(ZERO_BLOCK_SCALE_REPLACEMENT),
-                    ZERO_BLOCK_SCALE_REPLACEMENT,
-                )
+            let BlockScale { code, value } = if rounded_scale == 0.0 {
+                BlockScale {
+                    code: F8E4m3Dtype::saturating_code_of(ZERO_BLOCK_SCALE_REPLACEMENT),
+                    value: ZERO_BLOCK_SCALE_REPLACEMENT,
+                }
             } else {
-                (rounded_code, rounded_scale)
+                BlockScale {
+                    code: rounded_code,
+                    value: rounded_scale,
+                }
             };
 
             block_scale_codes.push(code);
-            group_scales.push(block_scale / global_scale);
+            group_scales.push(value / global_scale);
         }
 
         Ok(Self {

@@ -46,7 +46,7 @@ impl ReferenceReadoutProgram {
             disposition,
         } in program.instructions()
         {
-            let (input, operation) = match operation {
+            let instruction = match operation {
                 ReadoutOperation::Affine(ReadoutAffine {
                     input,
                     input_width,
@@ -77,36 +77,34 @@ impl ReferenceReadoutProgram {
                         ],
                     };
 
-                    (
-                        *input,
-                        ReferenceReadoutOperation::Affine(AffineMap {
+                    ReferenceReadoutInstruction {
+                        input: *input,
+                        operation: ReferenceReadoutOperation::Affine(AffineMap {
                             weight: weight_rows.values,
                             bias,
                             input_width,
                         }),
-                    )
+                        disposition: *disposition,
+                    }
                 }
                 ReadoutOperation::LayerNorm(ReadoutLayerNorm {
                     input,
                     weight,
                     bias,
                     epsilon,
-                }) => (
-                    *input,
-                    ReferenceReadoutOperation::LayerNorm(LayerNorm {
+                }) => ReferenceReadoutInstruction {
+                    input: *input,
+                    operation: ReferenceReadoutOperation::LayerNorm(LayerNorm {
                         weight: Self::rows(checkpoint, &mut tensor_values, weight)?.values,
                         bias: Self::rows(checkpoint, &mut tensor_values, bias)?.values,
                         epsilon: *epsilon,
                         width: f64::from(weight.row_count.get()),
                     }),
-                ),
+                    disposition: *disposition,
+                },
             };
 
-            instructions.push(ReferenceReadoutInstruction {
-                input,
-                operation,
-                disposition: *disposition,
-            });
+            instructions.push(instruction);
         }
 
         Ok(Self { instructions })

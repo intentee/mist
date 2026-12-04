@@ -12,6 +12,7 @@ doctest = false
 
 [features]
 cuda = [
+  "dep:mist_backend_cuda",
   "dep:mist_backend_cuda_tests",
   "dep:mist_cuda_driver_api",
   "dep:mist_cuda_kernels",
@@ -30,6 +31,7 @@ cuda = [
   "dep:mist_synthetic_safetensors_shard",
   "dep:tempfile",
   "dep:thiserror",
+  "mist_backend_cuda/cuda",
   "mist_backend_cuda_tests/cuda",
   "mist_cuda_driver_api/cuda",
   "mist_cuda_kernels/cuda",
@@ -37,6 +39,7 @@ cuda = [
 ]
 
 [dependencies]
+mist_backend_cuda = { workspace = true, optional = true }
 mist_backend_cuda_tests = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }

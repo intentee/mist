@@ -12,13 +12,17 @@ doctest = false
 
 [features]
 cuda = [
+  "dep:mist_backend_cuda",
   "dep:mist_cuda_driver_api",
   "dep:mist_cuda_kernels",
   "dep:mist_cuda_shard_quantization_tests",
   "dep:mist_cuda_single_layer_streaming",
   "dep:mist_decision_rows",
   "dep:mist_model_architecture",
+  "dep:mist_model_variant",
+  "dep:mist_safetensors_checkpoint",
   "dep:thiserror",
+  "mist_backend_cuda/cuda",
   "mist_cuda_driver_api/cuda",
   "mist_cuda_kernels/cuda",
   "mist_cuda_shard_quantization_tests/cuda",
@@ -26,12 +30,15 @@ cuda = [
 ]
 
 [dependencies]
+mist_backend_cuda = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
 mist_cuda_shard_quantization_tests = { workspace = true, optional = true }
 mist_cuda_single_layer_streaming = { workspace = true, optional = true }
 mist_decision_rows = { workspace = true, optional = true }
 mist_model_architecture = { workspace = true, optional = true }
+mist_model_variant = { workspace = true, optional = true }
+mist_safetensors_checkpoint = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [[test]]

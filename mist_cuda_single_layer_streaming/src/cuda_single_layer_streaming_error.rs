@@ -64,6 +64,4 @@ pub enum CudaSingleLayerStreamingError {
     TokenIdsNotFreed(#[source] CudaDriverError),
     #[error("the prompt token ids cannot be uploaded")]
     TokenIdsNotUploaded(#[source] CudaDriverError),
-    #[error("the KV page of the whole model cannot be sized")]
-    WholeModelKvPageNotSized(#[source] CudaBackendError),
 }
