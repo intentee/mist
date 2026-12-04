@@ -29,33 +29,12 @@ impl CudaRoundLaunches {
         step_capacity: &CudaStepCapacity,
         forward_pass_purpose: &CudaForwardPassPurpose,
     ) -> Result<Self, CudaBackendError> {
-        let &CudaStepCapacity {
-            token_budget,
-            batch_row_capacity,
-            kv_page_table_entry_count,
-            attention_key_split_record_capacity,
-            ..
-        } = step_capacity;
         let mut readout_gather = KernelLaunchListBuilder::new(ReadoutGatherCounts {
-            final_hidden_state_rows: token_budget,
-            readout_rows: token_budget,
+            final_hidden_state_rows: step_capacity.token_budget,
+            readout_rows: step_capacity.token_budget,
         });
 
-        CudaForwardPassBuilder::new(
-            memory,
-            ForwardPassCounts {
-                tokens: token_budget,
-                sequences: batch_row_capacity,
-                attention_query_tiles: token_budget,
-                delta_rule_chunks: token_budget,
-                convolution_token_chunks: token_budget,
-                attention_key_split_thread_blocks_per_token: attention_key_split_record_capacity,
-            },
-            kv_page_table_entry_count,
-            forward_pass_purpose,
-        )
-        .into_launch_list()
-        .and_then(|forward_pass| {
+        Self::forward_pass(memory, step_capacity, forward_pass_purpose).and_then(|forward_pass| {
             readout_gather
                 .push(KernelLaunch::GatherEmbeddingRows(GatherEmbeddingRows {
                     embedding_rows: memory.workspace.final_hidden,
@@ -80,5 +59,44 @@ impl CudaRoundLaunches {
                     )
                 })
         })
+    }
+
+    pub fn with_forward_pass_of_purpose(
+        self,
+        memory: &CudaMemoryLayout,
+        step_capacity: &CudaStepCapacity,
+        forward_pass_purpose: &CudaForwardPassPurpose,
+    ) -> Result<Self, CudaBackendError> {
+        Self::forward_pass(memory, step_capacity, forward_pass_purpose).map(|forward_pass| Self {
+            forward_pass,
+            ..self
+        })
+    }
+
+    fn forward_pass(
+        memory: &CudaMemoryLayout,
+        &CudaStepCapacity {
+            token_budget,
+            batch_row_capacity,
+            kv_page_table_entry_count,
+            attention_key_split_record_capacity,
+            ..
+        }: &CudaStepCapacity,
+        forward_pass_purpose: &CudaForwardPassPurpose,
+    ) -> Result<KernelLaunchList<ForwardPassCountExpression>, CudaBackendError> {
+        CudaForwardPassBuilder::new(
+            memory,
+            ForwardPassCounts {
+                tokens: token_budget,
+                sequences: batch_row_capacity,
+                attention_query_tiles: token_budget,
+                delta_rule_chunks: token_budget,
+                convolution_token_chunks: token_budget,
+                attention_key_split_thread_blocks_per_token: attention_key_split_record_capacity,
+            },
+            kv_page_table_entry_count,
+            forward_pass_purpose,
+        )
+        .into_launch_list()
     }
 }

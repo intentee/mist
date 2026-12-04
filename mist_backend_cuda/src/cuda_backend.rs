@@ -207,16 +207,13 @@ impl CudaBackend {
             });
         }
 
-        CudaRoundLaunches::of_memory_layout(
-            &self.memory,
-            &self.step_capacity,
-            &forward_pass_purpose,
-        )
-        .map(|round_launches| Self {
-            forward_pass_purpose,
-            round_launches,
-            ..self
-        })
+        self.round_launches
+            .with_forward_pass_of_purpose(&self.memory, &self.step_capacity, &forward_pass_purpose)
+            .map(|round_launches| Self {
+                forward_pass_purpose,
+                round_launches,
+                ..self
+            })
     }
 
     /// # Errors

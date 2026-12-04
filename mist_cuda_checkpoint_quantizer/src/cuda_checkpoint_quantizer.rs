@@ -44,6 +44,7 @@ use mist_tokenizer::model_tokenizer::ModelTokenizer;
 
 use crate::constants::TEMPORARY_CHECKPOINT_DIRECTORY_PREFIX;
 use crate::cuda_checkpoint_quantizer_error::CudaCheckpointQuantizerError;
+use crate::distinct_rows_requests::DistinctRowsRequests;
 use crate::measured_quantized_checkpoint::MeasuredQuantizedCheckpoint;
 use crate::quantizable_model::QuantizableModel;
 
@@ -333,6 +334,7 @@ impl CudaCheckpointQuantizer<'_> {
         decision_codec_and_error_variants: &DecisionCodecAndQuantizerErrorVariants<TDecisionCodec>,
         evaluation_records: &[LabelledDecisionRequest],
         pending_rounds: &[TDecisionCodec::PendingRound],
+        request_index_of_each_record: &[usize],
         CudaEvaluationReadouts {
             reference_readout_vectors_of_each_request: reference,
             quantized_readout_vectors_of_each_request: quantized,
@@ -341,20 +343,29 @@ impl CudaCheckpointQuantizer<'_> {
         evaluation_records
             .iter()
             .zip(pending_rounds)
-            .zip(reference.iter().zip(quantized))
+            .zip(request_index_of_each_record)
             .enumerate()
             .map(
-                |(record_index, ((record, pending_round), (reference, quantized)))| {
-                    Self::compared_record(
-                        decision_codec_and_error_variants,
-                        record_index,
-                        record,
-                        pending_round,
-                        EvaluationReadoutsOfOneRecord {
-                            reference,
-                            quantized,
-                        },
-                    )
+                |(record_index, ((record, pending_round), &request_index))| {
+                    reference
+                        .get(request_index)
+                        .zip(quantized.get(request_index))
+                        .ok_or(CudaCheckpointQuantizerError::EvaluationReadoutsMissing {
+                            record_index,
+                            request_index,
+                        })
+                        .and_then(|(reference, quantized)| {
+                            Self::compared_record(
+                                decision_codec_and_error_variants,
+                                record_index,
+                                record,
+                                pending_round,
+                                EvaluationReadoutsOfOneRecord {
+                                    reference,
+                                    quantized,
+                                },
+                            )
+                        })
                 },
             )
             .collect::<Result<Vec<ComparedRecord>, CudaCheckpointQuantizerError>>()
@@ -621,6 +632,11 @@ impl CudaCheckpointQuantizer<'_> {
                      rows_requests,
                      pending_rounds,
                  }| {
+                    let DistinctRowsRequests {
+                        requests: distinct_rows_requests,
+                        request_index_of_each_record,
+                    } = DistinctRowsRequests::of_each_record(rows_requests);
+
                     Self::whole_model_bytes_per_kv_page_of_source_and_target(inputs)
                         .and_then(|whole_model_bytes_per_kv_page| {
                             Self::on_device(|kernels, memory_budget_bytes| {
@@ -630,8 +646,8 @@ impl CudaCheckpointQuantizer<'_> {
                                     &inputs.source_checkpoint,
                                     &[
                                         calibration_requests.as_slice(),
-                                        &rows_requests,
-                                        &rows_requests,
+                                        &distinct_rows_requests,
+                                        &distinct_rows_requests,
                                     ]
                                     .concat(),
                                 )
@@ -643,7 +659,7 @@ impl CudaCheckpointQuantizer<'_> {
                                         .take(calibration_requests.len())
                                         .collect();
                                     let reference_evaluation: Vec<DecisionRowsRequest> =
-                                        store_row_requests.by_ref().take(rows_requests.len()).collect();
+                                        store_row_requests.by_ref().take(distinct_rows_requests.len()).collect();
                                     let quantized_evaluation: Vec<DecisionRowsRequest> =
                                         store_row_requests.collect();
 
@@ -683,6 +699,7 @@ impl CudaCheckpointQuantizer<'_> {
                                 &inputs.decision_codec_and_error_variants,
                                 &inputs.records.evaluation,
                                 &pending_rounds,
+                                &request_index_of_each_record,
                                 &readouts,
                             )
                         })

@@ -9,3 +9,6 @@ pub const INTERVAL_UPPER_SORTED_INDEX: usize = 1_949;
 
 /// The Philox key of the resampling stream: a fixed key makes every interval reproducible bit for bit, and the bootstrap has no other input to derive one from.
 pub const RESAMPLING_PHILOX_KEY: [u32; 2] = [0, 0];
+
+/// The number of values one 32-bit Philox4x32-10 output word takes (Salmon et al. 2011, "Parallel random numbers: as easy as 1, 2, 3"): 2^32.
+pub const WORDS_PER_PHILOX_STREAM: u64 = 4_294_967_296;

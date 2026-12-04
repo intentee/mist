@@ -2,7 +2,7 @@ use crate::decision_row::DecisionRow;
 use crate::decision_row_readout::DecisionRowReadout;
 use crate::whole_decision_row::WholeDecisionRow;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct DecisionRowsRequest {
     pub shared_prefix_token_ids: Vec<u32>,
     pub first_row: DecisionRow,

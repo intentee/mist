@@ -1,4 +1,5 @@
 use std::num::NonZeroU32;
+use std::num::NonZeroU64;
 
 use mist_philox::philox4x32_10::Philox4x32_10;
 
@@ -6,6 +7,7 @@ use crate::constants::BOOTSTRAP_RESAMPLE_COUNT;
 use crate::constants::INTERVAL_LOWER_SORTED_INDEX;
 use crate::constants::INTERVAL_UPPER_SORTED_INDEX;
 use crate::constants::RESAMPLING_PHILOX_KEY;
+use crate::constants::WORDS_PER_PHILOX_STREAM;
 use crate::paired_question_outcome::PairedQuestionOutcome;
 use crate::paired_record_outcomes::PairedRecordOutcomes;
 use crate::quantization_fidelity_error::QuantizationFidelityError;
@@ -14,6 +16,12 @@ use crate::quantization_fidelity_error::QuantizationFidelityError;
 struct RecordTally {
     correct_difference: f64,
     question_count: f64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct UnbiasedRecordIndexBound {
+    record_count: NonZeroU64,
+    rejected_low_words: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -62,24 +70,31 @@ impl AccuracyDifferenceInterval {
         record_count: NonZeroU32,
     ) -> Result<Self, QuantizationFidelityError> {
         let philox = Philox4x32_10::new(RESAMPLING_PHILOX_KEY);
+        let record_count_bound = NonZeroU64::from(record_count);
+        let unbiased_record_index_bound = UnbiasedRecordIndexBound {
+            record_count: record_count_bound,
+            rejected_low_words: WORDS_PER_PHILOX_STREAM % record_count_bound,
+        };
 
         (0..BOOTSTRAP_RESAMPLE_COUNT)
             .map(|resample| {
                 (0..record_count.get())
                     .map(|draw| {
-                        Self::resampled_record_index(philox, resample, draw, record_count)
-                            .ok_or(QuantizationFidelityError::RecordIndexDrawFailed {
-                                resample,
-                                draw,
-                            })
-                            .and_then(|record_index| {
-                                tallies.get(record_index).ok_or(
-                                    QuantizationFidelityError::ResampledRecordOutsideRecords {
-                                        record_index,
-                                        record_count: tallies.len(),
-                                    },
-                                )
-                            })
+                        Self::resampled_record_index(
+                            philox,
+                            resample,
+                            draw,
+                            &unbiased_record_index_bound,
+                        )
+                        .ok_or(QuantizationFidelityError::RecordIndexDrawFailed { resample, draw })
+                        .and_then(|record_index| {
+                            tallies.get(record_index).ok_or(
+                                QuantizationFidelityError::ResampledRecordOutsideRecords {
+                                    record_index,
+                                    record_count: tallies.len(),
+                                },
+                            )
+                        })
                     })
                     .try_fold(
                         RecordTally {
@@ -118,28 +133,24 @@ impl AccuracyDifferenceInterval {
         philox: Philox4x32_10,
         resample: u32,
         draw: u32,
-        record_count: NonZeroU32,
+        &UnbiasedRecordIndexBound {
+            record_count,
+            rejected_low_words,
+        }: &UnbiasedRecordIndexBound,
     ) -> Option<usize> {
-        let bound = u64::from(record_count.get());
-        let words_per_stream = u64::from(u32::MAX).saturating_add(1);
+        (0..=u32::MAX)
+            .map(|attempt| {
+                let [word, ..] = philox.block([resample, draw, attempt, 0]);
 
-        words_per_stream
-            .checked_rem(bound)
-            .and_then(|rejected_low_words| {
-                (0..=u32::MAX)
-                    .map(|attempt| {
-                        let [word, ..] = philox.block([resample, draw, attempt, 0]);
-
-                        u64::from(word).saturating_mul(bound)
-                    })
-                    .find(|product| {
-                        product
-                            .checked_rem(words_per_stream)
-                            .is_some_and(|low_word| low_word >= rejected_low_words)
-                    })
-                    .and_then(|product| product.checked_div(words_per_stream))
-                    .and_then(|record_index| usize::try_from(record_index).ok())
+                u64::from(word).saturating_mul(record_count.get())
             })
+            .find(|product| {
+                product
+                    .checked_rem(WORDS_PER_PHILOX_STREAM)
+                    .is_some_and(|low_word| low_word >= rejected_low_words)
+            })
+            .and_then(|product| product.checked_div(WORDS_PER_PHILOX_STREAM))
+            .and_then(|record_index| usize::try_from(record_index).ok())
     }
 
     fn tally(

@@ -64,6 +64,13 @@ pub enum CudaCheckpointQuantizerError {
     DecisionNotCompletedInOneRound { record_index: usize },
     #[error("the device cannot be closed")]
     DeviceNotClosed(#[source] CudaDriverError),
+    #[error(
+        "the readouts of distinct evaluation request {request_index}, rendered from record {record_index}, are missing"
+    )]
+    EvaluationReadoutsMissing {
+        record_index: usize,
+        request_index: usize,
+    },
     #[error("the device cannot be opened to quantize on")]
     DeviceNotOpened(#[source] CudaServingDeviceError),
     #[error("the fidelity of the quantized decisions cannot be measured")]
