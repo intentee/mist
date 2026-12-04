@@ -121,9 +121,11 @@ impl CudaStreamedDecisionRows<'_> {
                     .and_then(|single_layer_weights| {
                         runner.run(kernels, &single_layer_weights, forward_pass_purpose)
                     })
-                    .map_err(|source| CudaSingleLayerStreamingError::LayerNotStreamed {
-                        layer_index,
-                        source: Box::new(source),
+                    .map_err(|source| {
+                        CudaSingleLayerStreamingError::ActivationsNotStreamedThroughLayer {
+                            layer_index,
+                            source: Box::new(source),
+                        }
                     })
             })
     }

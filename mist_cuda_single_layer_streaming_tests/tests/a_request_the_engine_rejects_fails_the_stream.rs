@@ -27,7 +27,7 @@ fn a_request_the_engine_rejects_fails_the_stream() {
         matches!(
             &readouts,
             Err(CudaSingleLayerStreamingTestsError::StreamFailed(
-                CudaSingleLayerStreamingError::LayerNotStreamed {
+                CudaSingleLayerStreamingError::ActivationsNotStreamedThroughLayer {
                     layer_index: 0,
                     source,
                 }

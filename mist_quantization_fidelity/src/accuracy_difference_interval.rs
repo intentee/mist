@@ -212,7 +212,7 @@ mod tests {
     }
 
     #[test]
-    fn interval_ends_at_the_50th_and_1950th_of_2000_sorted_resampled_differences() {
+    fn interval_ends_at_the_50th_and_1950th_smallest_of_2000_resampled_differences() {
         assert_eq!(
             AccuracyDifferenceInterval::percentile_interval(
                 (0..2_000).rev().map(f64::from).collect()

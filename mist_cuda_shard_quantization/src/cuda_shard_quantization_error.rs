@@ -46,9 +46,9 @@ pub enum CudaShardQuantizationError {
     HessianNotConvertedToFloats(#[source] CudaGptqError),
     #[error("the input peaks at {maximum}, which is not a positive finite maximum")]
     InputActivationMaximumNotPositiveFinite { maximum: f32 },
-    #[error("the input read by {projection_names:?} cannot be quantized")]
-    InputNotQuantized {
-        projection_names: Vec<String>,
+    #[error("the projections {source_weight_tensor_names:?} reading one input cannot be quantized")]
+    ProjectionsReadingOneInputNotQuantized {
+        source_weight_tensor_names: Vec<String>,
         #[source]
         source: Box<Self>,
     },
@@ -83,9 +83,9 @@ pub enum CudaShardQuantizationError {
         output_width: NonZeroU32,
         input_width: NonZeroU32,
     },
-    #[error("projection {name} cannot be quantized")]
+    #[error("projection {source_weight_tensor_name} cannot be quantized")]
     ProjectionNotQuantized {
-        name: String,
+        source_weight_tensor_name: String,
         #[source]
         source: Box<Self>,
     },

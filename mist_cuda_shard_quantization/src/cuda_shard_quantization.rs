@@ -35,9 +35,9 @@ use crate::cuda_shard_quantization_error::CudaShardQuantizationError;
 
 struct SingleLayerPasses<'passes> {
     runner: CudaSingleLayerRunner<'passes>,
-    calibration_statistics: CudaForwardPassPurpose,
-    activation_store_advance: CudaForwardPassPurpose,
-    output_checkpoint: &'passes ValidatedSafetensorsCheckpoint,
+    statistics_pass_purpose: CudaForwardPassPurpose,
+    advance_pass_purpose: CudaForwardPassPurpose,
+    advance_pass_checkpoint: &'passes ValidatedSafetensorsCheckpoint,
 }
 
 #[derive(Clone, Copy)]
@@ -271,9 +271,9 @@ impl CudaShardQuantization<'_> {
         &self,
         SingleLayerPasses {
             runner,
-            calibration_statistics,
-            activation_store_advance,
-            output_checkpoint,
+            statistics_pass_purpose,
+            advance_pass_purpose,
+            advance_pass_checkpoint,
         }: &SingleLayerPasses<'_>,
         kernels: CudaKernels,
         layer: &LayerQuantizationPlan,
@@ -297,7 +297,7 @@ impl CudaShardQuantization<'_> {
                                 self.source_checkpoint,
                             )
                             .and_then(|single_layer_weights| {
-                                runner.run(kernels, &single_layer_weights, *calibration_statistics)
+                                runner.run(kernels, &single_layer_weights, *statistics_pass_purpose)
                             })
                             .map_err(CudaShardQuantizationError::StatisticsPassNotRun)
                     })
@@ -313,13 +313,13 @@ impl CudaShardQuantization<'_> {
                                 .single_layer_weights(
                                     &self.plan.target_layout,
                                     layer_index,
-                                    output_checkpoint,
+                                    advance_pass_checkpoint,
                                 )
                                 .and_then(|single_layer_weights| {
                                     runner.run(
                                         kernels,
                                         &single_layer_weights,
-                                        *activation_store_advance,
+                                        *advance_pass_purpose,
                                     )
                                 })
                                 .map(|CudaDecisionRowReadouts { kernels, .. }| kernels)
@@ -370,16 +370,16 @@ impl CudaShardQuantization<'_> {
                                         requests: &store_requests.requests,
                                         activation_row_count: store.row_count,
                                     },
-                                    calibration_statistics:
+                                    statistics_pass_purpose:
                                         CudaForwardPassPurpose::CalibrationStatistics {
                                             placement: source_placement,
                                             statistics: statistics.regions,
                                         },
-                                    activation_store_advance:
+                                    advance_pass_purpose:
                                         CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
                                             placement: target_placement,
                                         },
-                                    output_checkpoint,
+                                    advance_pass_checkpoint: output_checkpoint,
                                 };
 
                                 self.plan.layers.iter().try_fold(kernels, |kernels, layer| {

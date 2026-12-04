@@ -167,12 +167,12 @@ impl ValidatedSafetensorsCheckpoint {
 
     /// # Errors
     ///
-    /// Returns [`SafetensorsCheckpointError::TensorNotConsumed`] when the checkpoint consumes no tensor of the name.
+    /// Returns [`SafetensorsCheckpointError::TensorNotAmongConsumed`] when the checkpoint consumes no tensor of the name.
     pub fn tensor(&self, name: &str) -> Result<&LocatedTensor, SafetensorsCheckpointError> {
         self.tensors
             .iter()
             .find(|LocatedTensor { schema_entry, .. }| schema_entry.name == name)
-            .ok_or_else(|| SafetensorsCheckpointError::TensorNotConsumed {
+            .ok_or_else(|| SafetensorsCheckpointError::TensorNotAmongConsumed {
                 name: name.to_owned(),
             })
     }

@@ -41,7 +41,7 @@ pub enum CudaSingleLayerStreamingError {
     #[error("layer {layer_index} lies outside the decoder")]
     LayerOutsideTheDecoder { layer_index: usize },
     #[error("layer {layer_index} cannot be streamed")]
-    LayerNotStreamed {
+    ActivationsNotStreamedThroughLayer {
         layer_index: usize,
         #[source]
         source: Box<Self>,

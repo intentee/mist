@@ -28,7 +28,7 @@ pub enum SafetensorsCheckpointError {
     #[error("the tensor {name} that the architecture consumes is in no shard")]
     ConsumedTensorMissing { name: String },
     #[error("the checkpoint consumes no tensor {name}")]
-    TensorNotConsumed { name: String },
+    TensorNotAmongConsumed { name: String },
     #[error("the shard {} cannot be read", shard_path.display())]
     ShardUnreadable {
         shard_path: PathBuf,

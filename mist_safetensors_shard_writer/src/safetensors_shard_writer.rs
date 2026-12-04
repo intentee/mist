@@ -197,27 +197,6 @@ impl SafetensorsShardWriter {
 
     /// # Errors
     ///
-    /// Returns the [`SafetensorsShardWriterError`] of a tensor that is not planned, already written or planned with another element count, or of bytes that cannot be written.
-    pub fn write_f32_values(
-        &mut self,
-        name: &str,
-        values: &[f32],
-    ) -> Result<(), SafetensorsShardWriterError> {
-        let planned = Self::unwritten_planned_tensor(&mut self.tensors, name)?;
-        let bytes = planned.dtype.encode_from_f32(values);
-
-        Self::write_planned_tensor(
-            &self.file,
-            &self.path,
-            self.data_section_offset,
-            planned,
-            name,
-            &bytes,
-        )
-    }
-
-    /// # Errors
-    ///
     /// Returns the [`SafetensorsShardWriterError`] of a tensor that is not planned, already written or of another byte count than planned, or of bytes that cannot be written.
     pub fn write_tensor(
         &mut self,
@@ -233,6 +212,27 @@ impl SafetensorsShardWriter {
             planned,
             name,
             bytes,
+        )
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`SafetensorsShardWriterError`] of a tensor that is not planned, already written or planned with another element count, or of bytes that cannot be written.
+    pub fn write_values_from_f32(
+        &mut self,
+        name: &str,
+        values: &[f32],
+    ) -> Result<(), SafetensorsShardWriterError> {
+        let planned = Self::unwritten_planned_tensor(&mut self.tensors, name)?;
+        let bytes = planned.dtype.encode_from_f32(values);
+
+        Self::write_planned_tensor(
+            &self.file,
+            &self.path,
+            self.data_section_offset,
+            planned,
+            name,
+            &bytes,
         )
     }
 
@@ -507,13 +507,13 @@ mod tests {
     }
 
     #[test]
-    fn f32_values_are_written_in_the_planned_dtype() {
+    fn values_from_f32_are_written_in_the_planned_dtype() {
         let directory = TempDir::new().unwrap();
         let path = directory.path().join("model.safetensors");
         let mut writer = SafetensorsShardWriter::create(&path, &planned_tensors()).unwrap();
 
         writer
-            .write_f32_values("weight", &[1.0, -2.0, 0.5, 3.0])
+            .write_values_from_f32("weight", &[1.0, -2.0, 0.5, 3.0])
             .unwrap();
         writer.write_tensor("codes", &[7, 8, 9]).unwrap();
         writer.finish().unwrap();

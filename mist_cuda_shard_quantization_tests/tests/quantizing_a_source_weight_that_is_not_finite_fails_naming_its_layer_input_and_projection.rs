@@ -36,11 +36,14 @@ fn quantizing_a_source_weight_that_is_not_finite_fails_naming_its_layer_input_an
                 }
             )) if matches!(
                 &**source,
-                CudaShardQuantizationError::InputNotQuantized { projection_names, source }
-                    if *projection_names == [down_projection.clone()] && matches!(
+                CudaShardQuantizationError::ProjectionsReadingOneInputNotQuantized { source_weight_tensor_names, source }
+                    if *source_weight_tensor_names == [down_projection.clone()] && matches!(
                         &**source,
-                        CudaShardQuantizationError::ProjectionNotQuantized { name, source }
-                            if *name == down_projection && matches!(
+                        CudaShardQuantizationError::ProjectionNotQuantized {
+                                source_weight_tensor_name,
+                                source
+                            }
+                            if *source_weight_tensor_name == down_projection && matches!(
                                 &**source,
                                 CudaShardQuantizationError::WeightsNotPermuted(
                                     GptqError::NonFiniteWeight { weight_index: 0 }
