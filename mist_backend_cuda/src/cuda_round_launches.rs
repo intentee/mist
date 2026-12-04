@@ -11,6 +11,7 @@ use mist_cuda_memory_layout::cuda_step_capacity::CudaStepCapacity;
 
 use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_forward_pass_builder::CudaForwardPassBuilder;
+use crate::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use crate::cuda_hidden_state_readout_launches::CudaHiddenStateReadoutLaunches;
 use crate::cuda_logit_projection::CudaLogitProjection;
 
@@ -26,6 +27,7 @@ impl CudaRoundLaunches {
     pub fn of_memory_layout(
         memory: &CudaMemoryLayout,
         step_capacity: &CudaStepCapacity,
+        forward_pass_purpose: &CudaForwardPassPurpose,
     ) -> Result<Self, CudaBackendError> {
         let &CudaStepCapacity {
             token_budget,
@@ -50,6 +52,7 @@ impl CudaRoundLaunches {
                 attention_key_split_thread_blocks_per_token: attention_key_split_record_capacity,
             },
             kv_page_table_entry_count,
+            forward_pass_purpose,
         )
         .into_launch_list()
         .and_then(|forward_pass| {

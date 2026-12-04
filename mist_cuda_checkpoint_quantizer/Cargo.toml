@@ -1,0 +1,66 @@
+[package]
+name = "mist_cuda_checkpoint_quantizer"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+cuda = [
+  "dep:mist_checkpoint_file_paths",
+  "dep:mist_cuda_driver_api",
+  "dep:mist_cuda_kernels",
+  "dep:mist_cuda_shard_quantization",
+  "dep:mist_cuda_single_layer_streaming",
+  "dep:mist_cuda_serving_device",
+  "dep:mist_decision",
+  "dep:mist_decision_decision2",
+  "dep:mist_decision_kev",
+  "dep:mist_decision_rows",
+  "dep:mist_huggingface_checkpoint_pin",
+  "dep:mist_kev_suite_records",
+  "dep:mist_model_checkpoint",
+  "dep:mist_model_variant",
+  "dep:mist_quantization_fidelity",
+  "dep:mist_quantization_plan",
+  "dep:mist_safetensors_checkpoint",
+  "dep:mist_supported_devices",
+  "dep:mist_supported_models",
+  "dep:mist_tokenizer",
+  "dep:tempfile",
+  "dep:thiserror",
+  "mist_cuda_kernels/cuda",
+  "mist_cuda_shard_quantization/cuda",
+  "mist_cuda_single_layer_streaming/cuda",
+  "mist_cuda_serving_device/cuda",
+]
+
+[dependencies]
+mist_checkpoint_file_paths = { workspace = true, optional = true }
+mist_cuda_driver_api = { workspace = true, optional = true }
+mist_cuda_kernels = { workspace = true, optional = true }
+mist_cuda_shard_quantization = { workspace = true, optional = true }
+mist_cuda_single_layer_streaming = { workspace = true, optional = true }
+mist_cuda_serving_device = { workspace = true, optional = true }
+mist_decision = { workspace = true, optional = true }
+mist_decision_decision2 = { workspace = true, optional = true }
+mist_decision_kev = { workspace = true, optional = true }
+mist_decision_rows = { workspace = true, optional = true }
+mist_huggingface_checkpoint_pin = { workspace = true, optional = true }
+mist_kev_suite_records = { workspace = true, optional = true }
+mist_model_checkpoint = { workspace = true, optional = true }
+mist_model_variant = { workspace = true, optional = true }
+mist_quantization_fidelity = { workspace = true, optional = true }
+mist_quantization_plan = { workspace = true, optional = true }
+mist_safetensors_checkpoint = { workspace = true, optional = true }
+mist_supported_devices = { workspace = true, optional = true }
+mist_supported_models = { workspace = true, optional = true }
+mist_tokenizer = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+
+[lints]
+workspace = true

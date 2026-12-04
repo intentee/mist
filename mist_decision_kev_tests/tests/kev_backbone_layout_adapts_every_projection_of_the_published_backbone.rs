@@ -1,5 +1,4 @@
 use mist_decision_kev::kev_backbone_layout::KevBackboneLayout;
-use mist_decision_kev::kev_model_variant::KevModelVariant;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_decoder_layout::projection_weights::ProjectionWeights;
 use mist_decoder_layout::unquantized_projection_weights::UnquantizedProjectionWeights;
@@ -12,7 +11,7 @@ fn kev_backbone_layout_adapts_every_projection_of_the_published_backbone() {
     let kev = Kev0_8b::default();
     let KevBackboneLayout {
         adapted_decoder_layout,
-    } = KevBackboneLayout::new(kev.backbone_architecture(), kev.lora_layout()).unwrap();
+    } = KevBackboneLayout::new(&kev.architecture, &kev.lora_layout).unwrap();
     let projections = adapted_decoder_layout.projections();
 
     assert_eq!(
@@ -31,7 +30,7 @@ fn kev_backbone_layout_adapts_every_projection_of_the_published_backbone() {
                 })
                 .count(),
             LoraAdapterTensorSchemas {
-                lora_adapter_layout: kev.lora_layout(),
+                lora_adapter_layout: &kev.lora_layout,
                 adapted_decoder_layout: &adapted_decoder_layout,
             }
             .checked_consumed_tensor_schema()

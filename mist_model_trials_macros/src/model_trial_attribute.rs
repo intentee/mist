@@ -72,6 +72,12 @@ impl ModelTrialAttribute {
             ModelTrialFixture::LoadingMistServeProcess => {
                 Err(ModelTrialMacroError::LoadingMistServeProcessTrialIsNotAsync)
             }
+            ModelTrialFixture::QuantizationFidelity if is_async => {
+                Err(ModelTrialMacroError::QuantizationFidelityTrialIsAsync)
+            }
+            ModelTrialFixture::QuantizationFidelity => Ok(quote! {
+                ::mist_model_trials::fixture_trial::FixtureTrial::QuantizationFidelity(#trial_name)
+            }),
         }
         .and_then(|fixture_trial| {
             if models.is_empty() {

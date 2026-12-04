@@ -1,0 +1,82 @@
+use std::num::NonZeroU32;
+
+use crate::accumulate_gram_of_rows::AccumulateGramOfRows;
+use crate::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
+use crate::constants::OFFLINE_QUANTIZATION_KERNEL_SHAPES;
+use crate::count_expression::CountExpression;
+use crate::cuda_kernel::CudaKernel;
+use crate::cuda_kernels_error::CudaKernelsError;
+use crate::fixed_launch_shape::FixedLaunchShape;
+use crate::planned_kernel_launch::PlannedKernelLaunch;
+use crate::row_tiling::RowTiling;
+use crate::scatter_rows::ScatterRows;
+
+#[derive(Clone, Copy, Debug)]
+pub enum CalibrationKernelLaunch<TCount = NonZeroU32> {
+    AccumulateGram(AccumulateGramOfRows<TCount>),
+    AccumulateRunningAbsoluteMaximum(AccumulateRunningAbsoluteMaximumOfRows<TCount>),
+    Scatter(ScatterRows<TCount>),
+}
+
+impl<TCount: CountExpression> CalibrationKernelLaunch<TCount> {
+    #[must_use]
+    pub fn resolve(self, counts: TCount::Counts) -> CalibrationKernelLaunch {
+        match self {
+            Self::AccumulateGram(arguments) => {
+                CalibrationKernelLaunch::AccumulateGram(arguments.resolve(counts))
+            }
+            Self::AccumulateRunningAbsoluteMaximum(arguments) => {
+                CalibrationKernelLaunch::AccumulateRunningAbsoluteMaximum(arguments.resolve(counts))
+            }
+            Self::Scatter(arguments) => CalibrationKernelLaunch::Scatter(arguments.resolve(counts)),
+        }
+    }
+}
+
+impl CalibrationKernelLaunch {
+    pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
+        match self {
+            Self::AccumulateGram(_) => FixedLaunchShape {
+                block_count_y: 1,
+                threads_per_block: OFFLINE_QUANTIZATION_KERNEL_SHAPES.gram_threads_per_block,
+                row_tiling: RowTiling::Unavailable,
+            },
+            Self::AccumulateRunningAbsoluteMaximum(AccumulateRunningAbsoluteMaximumOfRows {
+                column_count,
+                ..
+            }) => FixedLaunchShape::whole_warp_row(*column_count),
+            Self::Scatter(ScatterRows { column_count, .. }) => {
+                FixedLaunchShape::capped_row(*column_count)
+            }
+        }
+    }
+
+    pub(crate) const fn planned_launch(
+        &self,
+        fixed_shape: FixedLaunchShape,
+    ) -> PlannedKernelLaunch {
+        match self {
+            Self::AccumulateGram(arguments) => {
+                fixed_shape.planned_launch(CudaKernel::AccumulateGramOfRows, arguments.tile_count())
+            }
+            Self::AccumulateRunningAbsoluteMaximum(AccumulateRunningAbsoluteMaximumOfRows {
+                row_count,
+                ..
+            }) => fixed_shape.planned_launch(
+                CudaKernel::AccumulateRunningAbsoluteMaximumOfRows,
+                row_count.get(),
+            ),
+            Self::Scatter(ScatterRows { row_count, .. }) => {
+                fixed_shape.planned_launch(CudaKernel::ScatterRows, row_count.get())
+            }
+        }
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+        match self {
+            Self::AccumulateGram(arguments) => arguments.validate(),
+            Self::AccumulateRunningAbsoluteMaximum(arguments) => arguments.validate(),
+            Self::Scatter(arguments) => arguments.validate(),
+        }
+    }
+}

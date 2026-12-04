@@ -2,15 +2,18 @@ use std::num::NonZeroU16;
 use std::num::NonZeroU32;
 use std::num::NonZeroUsize;
 
+use mist_decision_kev::kev_backbone::KevBackbone;
 use mist_decision_kev::kev_model_variant::KevModelVariant;
 use mist_decision_kev::kev_pointer_head_layout::KevPointerHeadLayout;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
+use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
 use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
+use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 
@@ -30,29 +33,31 @@ impl Default for Kev0_8b {
         Self {
             served_model_id: "kev-0.8b",
             base_checkpoint_pin: HuggingFaceCheckpointPin {
+                repository_kind: HuggingFaceRepositoryKind::Model,
                 owner: "Qwen",
                 repository_name: "Qwen3.5-0.8B-Base",
                 commit_sha: "dc7cdfe2ee4154fa7e30f5b51ca41bfa40174e68",
                 files: vec![CheckpointFile {
-                    path_in_repository: "model.safetensors-00001-of-00001.safetensors",
+                    path_in_checkpoint: "model.safetensors-00001-of-00001.safetensors",
                     role: CheckpointFileRole::WeightsShard,
                 }],
             },
             kev_checkpoint_pin: HuggingFaceCheckpointPin {
+                repository_kind: HuggingFaceRepositoryKind::Model,
                 owner: "jaredpalmer",
                 repository_name: "kev-0.8b",
                 commit_sha: "788ddbdd65715bb03a56788c822f6c632c9a551d",
                 files: vec![
                     CheckpointFile {
-                        path_in_repository: "adapter_model.safetensors",
+                        path_in_checkpoint: "adapter_model.safetensors",
                         role: CheckpointFileRole::LoraAdapterShard,
                     },
                     CheckpointFile {
-                        path_in_repository: "head.pt",
+                        path_in_checkpoint: "head.pt",
                         role: CheckpointFileRole::DecisionHead,
                     },
                     CheckpointFile {
-                        path_in_repository: "tokenizer.json",
+                        path_in_checkpoint: "tokenizer.json",
                         role: CheckpointFileRole::Tokenizer,
                     },
                 ],
@@ -89,12 +94,11 @@ impl Default for Kev0_8b {
 }
 
 impl KevModelVariant for Kev0_8b {
-    fn backbone_architecture(&self) -> &Qwen3_5Architecture {
-        &self.architecture
-    }
-
-    fn lora_layout(&self) -> &LoraAdapterLayout {
-        &self.lora_layout
+    fn backbone(&self) -> KevBackbone<'_> {
+        KevBackbone::LoraAdapted {
+            base_architecture: &self.architecture,
+            lora_layout: &self.lora_layout,
+        }
     }
 
     fn max_option_count(&self) -> usize {
@@ -111,11 +115,11 @@ impl ModelVariant for Kev0_8b {
         &self.architecture
     }
 
-    fn checkpoint_pins(&self) -> Vec<HuggingFaceCheckpointPin> {
-        vec![
+    fn checkpoint(&self) -> ModelCheckpoint<'_> {
+        ModelCheckpoint::Published(vec![
             self.base_checkpoint_pin.clone(),
             self.kev_checkpoint_pin.clone(),
-        ]
+        ])
     }
 
     fn max_context_tokens(&self) -> u64 {

@@ -72,11 +72,21 @@ pub enum CudaKernel {
     SwigluRows,
     WriteBf16KvCells,
     WriteFp8E4m3KvCells,
+    AccumulateRunningAbsoluteMaximumOfRows,
+    AccumulateGptqBlockErrorsIntoPendingUpdates,
+    AccumulateGramOfRows,
+    FactorCholeskyDiagonalBlock,
+    ScatterRows,
+    SolveCholeskyPanel,
+    SweepGptqColumnBlockToFp8E4m3,
+    SweepGptqColumnBlockToNvfp4,
+    UpdateCholeskyTrailingRows,
+    RoundDoublesToFloats,
 }
 
 impl CudaKernel {
     #[must_use]
-    pub const fn all() -> [Self; 58] {
+    pub const fn all() -> [Self; 68] {
         [
             Self::AddRmsNormAndQuantizeFp8E4m3Rows,
             Self::AddRmsNormAndQuantizeNvfp4Rows,
@@ -136,6 +146,16 @@ impl CudaKernel {
             Self::SwigluRows,
             Self::WriteBf16KvCells,
             Self::WriteFp8E4m3KvCells,
+            Self::AccumulateRunningAbsoluteMaximumOfRows,
+            Self::AccumulateGptqBlockErrorsIntoPendingUpdates,
+            Self::AccumulateGramOfRows,
+            Self::FactorCholeskyDiagonalBlock,
+            Self::ScatterRows,
+            Self::SolveCholeskyPanel,
+            Self::SweepGptqColumnBlockToFp8E4m3,
+            Self::SweepGptqColumnBlockToNvfp4,
+            Self::UpdateCholeskyTrailingRows,
+            Self::RoundDoublesToFloats,
         ]
     }
 
@@ -207,6 +227,16 @@ impl CudaKernel {
                 SwigluRows => "swiglu_rows",
                 WriteBf16KvCells => "write_bf16_kv_cells",
                 WriteFp8E4m3KvCells => "write_fp8_e4m3_kv_cells",
+                AccumulateRunningAbsoluteMaximumOfRows => "accumulate_running_absolute_maximum_of_rows",
+                AccumulateGptqBlockErrorsIntoPendingUpdates => "accumulate_gptq_block_errors_into_pending_updates",
+                AccumulateGramOfRows => "accumulate_gram_of_rows",
+                FactorCholeskyDiagonalBlock => "factor_cholesky_diagonal_block",
+                ScatterRows => "scatter_rows",
+                SolveCholeskyPanel => "solve_cholesky_panel",
+                SweepGptqColumnBlockToFp8E4m3 => "sweep_gptq_column_block_to_fp8_e4m3",
+                SweepGptqColumnBlockToNvfp4 => "sweep_gptq_column_block_to_nvfp4",
+                UpdateCholeskyTrailingRows => "update_cholesky_trailing_rows",
+                RoundDoublesToFloats => "round_doubles_to_floats",
             ]
         )
     }
@@ -317,6 +347,20 @@ impl CudaKernel {
             Self::SwigluRows => c"swiglu_rows",
             Self::WriteBf16KvCells => c"write_bf16_kv_cells",
             Self::WriteFp8E4m3KvCells => c"write_fp8_e4m3_kv_cells",
+            Self::AccumulateRunningAbsoluteMaximumOfRows => {
+                c"accumulate_running_absolute_maximum_of_rows"
+            }
+            Self::AccumulateGptqBlockErrorsIntoPendingUpdates => {
+                c"accumulate_gptq_block_errors_into_pending_updates"
+            }
+            Self::AccumulateGramOfRows => c"accumulate_gram_of_rows",
+            Self::FactorCholeskyDiagonalBlock => c"factor_cholesky_diagonal_block",
+            Self::ScatterRows => c"scatter_rows",
+            Self::SolveCholeskyPanel => c"solve_cholesky_panel",
+            Self::SweepGptqColumnBlockToFp8E4m3 => c"sweep_gptq_column_block_to_fp8_e4m3",
+            Self::SweepGptqColumnBlockToNvfp4 => c"sweep_gptq_column_block_to_nvfp4",
+            Self::UpdateCholeskyTrailingRows => c"update_cholesky_trailing_rows",
+            Self::RoundDoublesToFloats => c"round_doubles_to_floats",
         }
     }
 
@@ -381,6 +425,16 @@ impl CudaKernel {
             Self::SwigluRows => 55,
             Self::WriteBf16KvCells => 56,
             Self::WriteFp8E4m3KvCells => 57,
+            Self::AccumulateRunningAbsoluteMaximumOfRows => 58,
+            Self::AccumulateGptqBlockErrorsIntoPendingUpdates => 59,
+            Self::AccumulateGramOfRows => 60,
+            Self::FactorCholeskyDiagonalBlock => 61,
+            Self::ScatterRows => 62,
+            Self::SolveCholeskyPanel => 63,
+            Self::SweepGptqColumnBlockToFp8E4m3 => 64,
+            Self::SweepGptqColumnBlockToNvfp4 => 65,
+            Self::UpdateCholeskyTrailingRows => 66,
+            Self::RoundDoublesToFloats => 67,
         }
     }
 }

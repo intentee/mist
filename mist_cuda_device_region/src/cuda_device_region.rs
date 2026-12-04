@@ -7,6 +7,25 @@ pub struct CudaDeviceRegion {
 }
 
 impl CudaDeviceRegion {
+    #[must_use]
+    pub fn consecutive_sub_regions<const REGION_COUNT: usize>(
+        &self,
+        byte_counts: [usize; REGION_COUNT],
+    ) -> [Self; REGION_COUNT] {
+        let mut next_device_pointer = self.device_pointer;
+
+        byte_counts.map(|byte_count| {
+            let region = Self {
+                device_pointer: next_device_pointer,
+                byte_count,
+            };
+
+            next_device_pointer = next_device_pointer.saturating_add(byte_count as u64);
+
+            region
+        })
+    }
+
     /// # Errors
     ///
     /// Returns the [`CudaDeviceRegionError`] of a sub-region that does not lie inside this region, whose offset does not fit a 64-bit device address, or that lies past the device address space.
@@ -50,6 +69,27 @@ mod tests {
         device_pointer: 4096,
         byte_count: 10,
     };
+
+    #[test]
+    fn consecutive_sub_regions_start_where_the_previous_one_ends() {
+        assert_eq!(
+            REGION.consecutive_sub_regions([4, 0, 6]),
+            [
+                CudaDeviceRegion {
+                    device_pointer: 4096,
+                    byte_count: 4
+                },
+                CudaDeviceRegion {
+                    device_pointer: 4100,
+                    byte_count: 0
+                },
+                CudaDeviceRegion {
+                    device_pointer: 4100,
+                    byte_count: 6
+                },
+            ]
+        );
+    }
 
     #[test]
     fn sub_region_starts_at_its_offset_into_the_region() {

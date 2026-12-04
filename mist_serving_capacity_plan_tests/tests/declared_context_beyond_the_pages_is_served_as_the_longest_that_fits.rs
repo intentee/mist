@@ -20,7 +20,7 @@ fn declared_context_beyond_the_pages_is_served_as_the_longest_that_fits() {
     assert_eq!(
         CapacityPlan::new(
             &variant,
-            &Rtx5090,
+            Rtx5090.memory_budget_bytes(),
             &BackendProfile {
                 memory_footprint: BackendMemoryFootprint {
                     weights_and_workspace_bytes: Rtx5090.memory_budget_bytes()

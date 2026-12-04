@@ -3,10 +3,10 @@ use std::num::NonZeroUsize;
 use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
-use crate::constants::E2M1_CODE_BITS;
 use crate::nearest_e2m1_code::nearest_e2m1_code;
 use crate::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use crate::nvfp4_token_quantization_error::Nvfp4TokenQuantizationError;
+use crate::packed_e2m1_codes::packed_e2m1_codes;
 use crate::reciprocal_of_largest_e2m1_magnitude::reciprocal_of_largest_e2m1_magnitude;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,15 +62,8 @@ impl Nvfp4TokenRow {
                                     .iter()
                                     .map(move |&value| nearest_e2m1_code(value * element_scale))
                             })
-                            .collect::<Vec<u8>>()
-                            .chunks(2)
-                            .map(|codes| {
-                                codes
-                                    .iter()
-                                    .rev()
-                                    .fold(0_u8, |packed, &code| (packed << E2M1_CODE_BITS) | code)
-                            })
-                            .collect();
+                            .collect::<Vec<u8>>();
+                        let packed_codes = packed_e2m1_codes(&packed_codes);
 
                         Self {
                             packed_codes,

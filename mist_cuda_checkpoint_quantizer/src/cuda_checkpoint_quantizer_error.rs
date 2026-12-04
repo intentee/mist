@@ -1,0 +1,86 @@
+use std::io;
+use std::path::PathBuf;
+
+use thiserror::Error;
+
+use mist_checkpoint_file_paths::checkpoint_file_paths_error::CheckpointFilePathsError;
+use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
+use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
+use mist_cuda_serving_device::cuda_serving_device_error::CudaServingDeviceError;
+use mist_cuda_shard_quantization::cuda_shard_quantization_error::CudaShardQuantizationError;
+use mist_cuda_single_layer_streaming::cuda_single_layer_streaming_error::CudaSingleLayerStreamingError;
+use mist_decision_decision2::decision2_error::Decision2Error;
+use mist_decision_kev::kev_error::KevError;
+use mist_kev_suite_records::kev_suite_records_error::KevSuiteRecordsError;
+use mist_quantization_fidelity::quantization_fidelity_error::QuantizationFidelityError;
+use mist_quantization_plan::quantization_plan_error::QuantizationPlanError;
+use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
+
+#[derive(Debug, Error)]
+pub enum CudaCheckpointQuantizerError {
+    #[error("the checkpoint directory exists already; `mist quantize` writes a new one")]
+    CheckpointDirectoryExists,
+    #[error("the checkpoint directory cannot be inspected")]
+    CheckpointDirectoryNotInspectable(#[source] io::Error),
+    #[error("the checkpoint directory has no parent directory to write next to")]
+    CheckpointDirectoryWithoutParent,
+    #[error("the written checkpoint cannot be moved into the checkpoint directory")]
+    WrittenCheckpointNotMoved(#[source] io::Error),
+    #[error("the Decision-2.0 codec cannot be read")]
+    Decision2CodecNotReadable(#[source] Decision2Error),
+    #[error("a record cannot be rendered by the Decision-2.0 codec")]
+    Decision2RecordNotRendered(#[source] Decision2Error),
+    #[error("the Decision-2.0 codec cannot advance a record with its readouts")]
+    Decision2ReadoutsNotAdvanced(#[source] Decision2Error),
+    #[error("the source files hold no single decision records file of a role")]
+    DecisionRecordsNotLocated(#[source] CheckpointFilePathsError),
+    #[error("the decision records cannot be read")]
+    DecisionRecordsNotReadable(#[source] KevSuiteRecordsError),
+    #[error("record {record_index} is not decided in one round")]
+    DecisionNotCompletedInOneRound { record_index: usize },
+    #[error("the device cannot be closed")]
+    DeviceNotClosed(#[source] CudaDriverError),
+    #[error("the device cannot be opened to quantize on")]
+    DeviceNotOpened(#[source] CudaServingDeviceError),
+    #[error("the fidelity of the quantized decisions cannot be measured")]
+    FidelityNotMeasured(#[source] QuantizationFidelityError),
+    #[error("the fidelity of the quantized decisions cannot be reported")]
+    FidelityNotReported(#[source] io::Error),
+    #[error("the source file {source_path} cannot be copied to {path}")]
+    FileNotCopied {
+        source_path: PathBuf,
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("the Kev codec cannot advance a record with its readouts")]
+    KevReadoutsNotAdvanced(#[source] KevError),
+    #[error("the kernels cannot be unloaded")]
+    KernelsNotUnloaded(#[source] CudaKernelsError),
+    #[error("the Kev codec cannot be read")]
+    KevCodecNotReadable(#[source] KevError),
+    #[error("a record cannot be rendered by the Kev codec")]
+    KevRecordNotRendered(#[source] KevError),
+    #[error("{served_model_id} is published, not quantized by `mist quantize`")]
+    ModelHasNoQuantizedCheckpoint { served_model_id: &'static str },
+    #[error("the quantization plan cannot be derived from the source and quantized architectures")]
+    PlanNotDerived(#[source] QuantizationPlanError),
+    #[error("the decision rows of the quantized checkpoint cannot be streamed")]
+    QuantizedDecisionRowsNotStreamed(#[source] CudaSingleLayerStreamingError),
+    #[error("the files of the quantized checkpoint cannot be located in its directory")]
+    QuantizedCheckpointNotLocated(#[source] CheckpointFilePathsError),
+    #[error("the model cannot be quantized")]
+    QuantizationNotRun(#[source] CudaShardQuantizationError),
+    #[error("the decision rows of the published source checkpoint cannot be streamed")]
+    ReferenceDecisionRowsNotStreamed(#[source] CudaSingleLayerStreamingError),
+    #[error("the source checkpoint does not validate against its architecture")]
+    SourceCheckpointNotValidated(#[source] SafetensorsCheckpointError),
+    #[error(
+        "the source checkpoint does not hold one file of a role the quantized checkpoint copies"
+    )]
+    SourceCheckpointRoleNotExactlyOneFile(#[source] CheckpointFilePathsError),
+    #[error("the temporary checkpoint directory cannot be created")]
+    TemporaryDirectoryNotCreated(#[source] io::Error),
+    #[error("the quantized checkpoint does not declare exactly one weights shard")]
+    WeightsShardNotExactlyOne,
+}

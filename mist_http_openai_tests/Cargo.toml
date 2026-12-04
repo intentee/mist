@@ -26,7 +26,6 @@ mist_serving_capacity_plan_tests = { workspace = true }
 mist_token_byte_table_tests = { workspace = true }
 mist_token_constraint_llguidance = { workspace = true }
 mist_tokenizer = { workspace = true }
-mist_tokenizer_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

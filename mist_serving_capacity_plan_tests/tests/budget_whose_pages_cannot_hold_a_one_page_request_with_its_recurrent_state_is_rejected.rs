@@ -20,7 +20,7 @@ fn budget_whose_pages_cannot_hold_a_one_page_request_with_its_recurrent_state_is
     assert!(matches!(
         CapacityPlan::new(
             &variant,
-            &Rtx5090,
+            Rtx5090.memory_budget_bytes(),
             &BackendProfile {
                 memory_footprint: BackendMemoryFootprint {
                     weights_and_workspace_bytes: Rtx5090.memory_budget_bytes()

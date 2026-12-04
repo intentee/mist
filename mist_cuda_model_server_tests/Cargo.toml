@@ -20,6 +20,7 @@ cuda = [
   "dep:mist_model_architecture_qwen3_5",
   "dep:mist_supported_devices",
   "dep:mist_supported_models",
+  "dep:mist_tokenizer",
   "dep:serde_json",
   "dep:thiserror",
   "dep:tokio",
@@ -37,6 +38,7 @@ mist_decision_clef_tests = { workspace = true, optional = true }
 mist_model_architecture_qwen3_5 = { workspace = true, optional = true }
 mist_supported_devices = { workspace = true, optional = true }
 mist_supported_models = { workspace = true, optional = true }
+mist_tokenizer = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["macros", "net", "rt", "sync"] }
@@ -44,7 +46,6 @@ tokio = { workspace = true, optional = true, features = ["macros", "net", "rt", 
 [dev-dependencies]
 mist_http_test_client = { workspace = true }
 mist_huggingface_checkpoint_pin = { workspace = true }
-mist_model_variant_qwen3_5_0_8b = { workspace = true }
 mist_token_byte_table_tests = { workspace = true }
 
 [[test]]

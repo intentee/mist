@@ -56,16 +56,20 @@ impl<'archive> Unpickler<'archive> {
         }
     }
 
-    fn appended(&mut self, opcode: u8, offset: usize) -> Result<PickleStep, TorchCheckpointError> {
-        self.pop_to_mark(opcode, offset)
-            .and_then(|items| match self.top_mut(opcode, offset)? {
-                PickleValue::List(list) => {
-                    list.extend(items);
+    fn appended(
+        &mut self,
+        items: Vec<PickleValue>,
+        opcode: u8,
+        offset: usize,
+    ) -> Result<PickleStep, TorchCheckpointError> {
+        match self.top_mut(opcode, offset)? {
+            PickleValue::List(list) => {
+                list.extend(items);
 
-                    Ok(PickleStep::Continue)
-                }
-                _ => Err(TorchCheckpointError::PickleStackValueUnexpected { opcode, offset }),
-            })
+                Ok(PickleStep::Continue)
+            }
+            _ => Err(TorchCheckpointError::PickleStackValueUnexpected { opcode, offset }),
+        }
     }
 
     fn built(&mut self, opcode: u8, offset: usize) -> Result<PickleStep, TorchCheckpointError> {
@@ -110,7 +114,12 @@ impl<'archive> Unpickler<'archive> {
         }: DecodedPickleInstruction,
     ) -> Result<PickleStep, TorchCheckpointError> {
         match instruction {
-            PickleInstruction::Appends => self.appended(opcode, offset),
+            PickleInstruction::Append => self
+                .pop_value(opcode, offset)
+                .and_then(|item| self.appended(vec![item], opcode, offset)),
+            PickleInstruction::Appends => self
+                .pop_to_mark(opcode, offset)
+                .and_then(|items| self.appended(items, opcode, offset)),
             PickleInstruction::BinFloat(value) => Ok(self.push(PickleValue::Float(value))),
             PickleInstruction::BinGet(memo_index) => self
                 .memo
@@ -154,6 +163,7 @@ impl<'archive> Unpickler<'archive> {
             }
             PickleInstruction::NewFalse => Ok(self.push(PickleValue::Bool(false))),
             PickleInstruction::NewTrue => Ok(self.push(PickleValue::Bool(true))),
+            PickleInstruction::None => Ok(self.push(PickleValue::None)),
             PickleInstruction::Proto(protocol) => {
                 if protocol == 2 {
                     Ok(PickleStep::Continue)

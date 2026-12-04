@@ -8,12 +8,13 @@ use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_memory_layout_tests::tiny_token_granularity::tiny_token_granularity;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
+use mist_model_architecture_qwen3_5::qwen3_5_lm_head::Qwen3_5LmHead;
 use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
 
 #[test]
 fn untied_lm_head_and_logits_are_not_laid_out_when_logit_readout_is_disabled() {
     let decoder_layout = Qwen3_5Architecture {
-        tied_embeddings: false,
+        lm_head: Qwen3_5LmHead::Untied,
         ..tiny_qwen3_5_architecture()
     }
     .checked_decoder_layout()

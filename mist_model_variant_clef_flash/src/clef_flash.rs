@@ -9,6 +9,7 @@ use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
+use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_layout::Qwen3_5CheckpointLayout;
@@ -16,11 +17,13 @@ use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_weight_dtypes::Qwen3_5Ch
 use mist_model_architecture_qwen3_5::qwen3_5_full_attention::Qwen3_5FullAttention;
 use mist_model_architecture_qwen3_5::qwen3_5_layer_layout::Qwen3_5LayerLayout;
 use mist_model_architecture_qwen3_5::qwen3_5_linear_attention::Qwen3_5LinearAttention;
+use mist_model_architecture_qwen3_5::qwen3_5_lm_head::Qwen3_5LmHead;
 use mist_model_architecture_qwen3_5::qwen3_5_mlp_projection_formats::Qwen3_5MlpProjectionFormats;
 use mist_model_architecture_qwen3_5::qwen3_5_projection_formats::Qwen3_5ProjectionFormats;
 use mist_model_architecture_qwen3_5::qwen3_5_rotary_position_embedding::Qwen3_5RotaryPositionEmbedding;
 use mist_model_architecture_qwen3_5::qwen3_5_swiglu_mlp::Qwen3_5SwigluMlp;
 use mist_model_architecture_qwen3_5::qwen3_5_vision_encoder::Qwen3_5VisionEncoder;
+use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 
@@ -34,14 +37,15 @@ pub struct ClefFlash {
 
 impl Default for ClefFlash {
     fn default() -> Self {
-        let weights_shard = |path_in_repository| CheckpointFile {
-            path_in_repository,
+        let weights_shard = |path_in_checkpoint| CheckpointFile {
+            path_in_checkpoint,
             role: CheckpointFileRole::WeightsShard,
         };
 
         Self {
             served_model_id: "clef-flash",
             checkpoint_pin: HuggingFaceCheckpointPin {
+                repository_kind: HuggingFaceRepositoryKind::Model,
                 owner: "Cloudflare",
                 repository_name: "clef-flash",
                 commit_sha: "22b75507981345858dd152fbd9a6f8c0c4068b0a",
@@ -51,11 +55,11 @@ impl Default for ClefFlash {
                     weights_shard("model-00003-of-00004.safetensors"),
                     weights_shard("model-00004-of-00004.safetensors"),
                     CheckpointFile {
-                        path_in_repository: "joint_head.safetensors",
+                        path_in_checkpoint: "joint_head.safetensors",
                         role: CheckpointFileRole::DecisionHead,
                     },
                     CheckpointFile {
-                        path_in_repository: "tokenizer.json",
+                        path_in_checkpoint: "tokenizer.json",
                         role: CheckpointFileRole::Tokenizer,
                     },
                 ],
@@ -67,7 +71,7 @@ impl Default for ClefFlash {
                     formats: Qwen3_5MlpProjectionFormats::Uniform(ProjectionFormat::Unquantized),
                 },
                 embedding_rows: 248_320,
-                tied_embeddings: false,
+                lm_head: Qwen3_5LmHead::Untied,
                 rms_norm_epsilon: 1e-6,
                 layer_layout: Qwen3_5LayerLayout {
                     layer_count: 32,
@@ -148,8 +152,8 @@ impl ModelVariant for ClefFlash {
         &self.architecture
     }
 
-    fn checkpoint_pins(&self) -> Vec<HuggingFaceCheckpointPin> {
-        vec![self.checkpoint_pin.clone()]
+    fn checkpoint(&self) -> ModelCheckpoint<'_> {
+        ModelCheckpoint::Published(vec![self.checkpoint_pin.clone()])
     }
 
     fn max_context_tokens(&self) -> u64 {

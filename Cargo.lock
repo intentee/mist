@@ -1874,14 +1874,52 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "futures-util",
+ "inventory",
+ "mist_chat_prompt",
+ "mist_chat_prompt_qwen",
  "mist_checkpoint_file_paths",
+ "mist_cuda_checkpoint_quantizer",
  "mist_cuda_model_server",
+ "mist_cuda_model_server_tests",
  "mist_cuda_serving_device",
+ "mist_decision",
+ "mist_decision_clef",
+ "mist_decision_clef_tests",
+ "mist_decision_decision2",
+ "mist_decision_kev",
+ "mist_decision_openjev",
+ "mist_error_chain_message",
+ "mist_http_test_client",
+ "mist_huggingface_checkpoint_pin",
  "mist_huggingface_download",
+ "mist_kev_suite_records",
+ "mist_lora_adapter",
+ "mist_model_checkpoint",
+ "mist_model_trials",
+ "mist_model_trials_macros",
  "mist_model_variant",
+ "mist_model_variant_clef_flash",
+ "mist_model_variant_decision2_eos_0_8b",
+ "mist_model_variant_decision2_kai_0_6b",
+ "mist_model_variant_kev_0_8b",
+ "mist_model_variant_kev_27b",
  "mist_model_variant_qwen3_5_0_8b",
+ "mist_model_variant_qwen3_6_35b_a3b",
+ "mist_model_variant_qwen3_8_27b",
+ "mist_quantization_fidelity",
+ "mist_quantization_plan",
+ "mist_safetensors_checkpoint",
  "mist_supported_devices",
  "mist_supported_models",
+ "mist_tensor_schema",
+ "mist_token_byte_table",
+ "mist_token_constraint",
+ "mist_token_constraint_llguidance",
+ "mist_tokenizer",
+ "mist_tool_call",
+ "rustix",
+ "serde_json",
+ "tempfile",
  "thiserror",
  "tokio",
 ]
@@ -1956,6 +1994,7 @@ dependencies = [
  "mist_allowed_token_id_set",
  "mist_backend",
  "mist_backend_cuda",
+ "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_cuda_kernels",
  "mist_cuda_kernels_tests",
@@ -1967,7 +2006,6 @@ dependencies = [
  "mist_device_profile_rtx_5090",
  "mist_dtype",
  "mist_dtype_f32",
- "mist_dtype_f8_e4m3",
  "mist_model_architecture",
  "mist_model_architecture_qwen3",
  "mist_model_architecture_qwen3_5",
@@ -2052,7 +2090,6 @@ version = "0.1.0"
 dependencies = [
  "mist_token_byte_table_tests",
  "mist_tokenizer",
- "mist_tokenizer_json",
  "mist_tool_call",
  "thiserror",
 ]
@@ -2076,7 +2113,10 @@ dependencies = [
  "mist_huggingface_checkpoint_pin",
  "mist_huggingface_download",
  "mist_huggingface_hub_client",
+ "mist_model_architecture_qwen3_5_tests",
+ "mist_model_checkpoint",
  "mist_model_variant_qwen3_5_0_8b_tests",
+ "tempfile",
  "thiserror",
 ]
 
@@ -2085,6 +2125,34 @@ name = "mist_cuda_build"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_checkpoint_quantizer"
+version = "0.1.0"
+dependencies = [
+ "mist_checkpoint_file_paths",
+ "mist_cuda_driver_api",
+ "mist_cuda_kernels",
+ "mist_cuda_serving_device",
+ "mist_cuda_shard_quantization",
+ "mist_cuda_single_layer_streaming",
+ "mist_decision",
+ "mist_decision_decision2",
+ "mist_decision_kev",
+ "mist_decision_rows",
+ "mist_huggingface_checkpoint_pin",
+ "mist_kev_suite_records",
+ "mist_model_checkpoint",
+ "mist_model_variant",
+ "mist_quantization_fidelity",
+ "mist_quantization_plan",
+ "mist_safetensors_checkpoint",
+ "mist_supported_devices",
+ "mist_supported_models",
+ "mist_tokenizer",
+ "tempfile",
  "thiserror",
 ]
 
@@ -2106,6 +2174,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_cuda_gptq"
+version = "0.1.0"
+dependencies = [
+ "mist_cuda_device_region",
+ "mist_cuda_driver_api",
+ "mist_cuda_kernels",
+ "mist_dtype",
+ "mist_dtype_f32",
+ "mist_gptq",
+ "mist_weight_quantization_grid",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_gptq_tests"
+version = "0.1.0"
+dependencies = [
+ "mist_cuda_driver_api",
+ "mist_cuda_gptq",
+ "mist_cuda_kernels",
+ "mist_decoder_layout",
+ "mist_fp8_e4m3_channel_scales",
+ "mist_gptq",
+ "mist_gptq_reference",
+ "mist_nvfp4_block_weight_scales",
+ "mist_weight_quantization_grid",
+]
+
+[[package]]
 name = "mist_cuda_kernels"
 version = "0.1.0"
 dependencies = [
@@ -2116,10 +2213,12 @@ dependencies = [
  "mist_delta_rule_token_gate",
  "mist_dtype_f8_e4m3",
  "mist_fp8_e4m3_token_quantization",
+ "mist_gptq",
  "mist_highest_vocabulary_logit_row",
  "mist_nvfp4_row_bytes",
  "mist_nvfp4_token_quantization",
  "mist_segment_chunk",
+ "mist_weight_quantization_grid",
  "serde_json",
  "thiserror",
 ]
@@ -2221,6 +2320,7 @@ dependencies = [
  "mist_huggingface_checkpoint_pin",
  "mist_inference_engine",
  "mist_lora_adapter",
+ "mist_model_architecture_qwen3_5",
  "mist_model_variant",
  "mist_readout_program",
  "mist_safetensors_checkpoint",
@@ -2248,10 +2348,10 @@ dependencies = [
  "mist_http_test_client",
  "mist_huggingface_checkpoint_pin",
  "mist_model_architecture_qwen3_5",
- "mist_model_variant_qwen3_5_0_8b",
  "mist_supported_devices",
  "mist_supported_models",
  "mist_token_byte_table_tests",
+ "mist_tokenizer",
  "serde_json",
  "thiserror",
  "tokio",
@@ -2265,6 +2365,91 @@ dependencies = [
  "mist_cuda_kernels",
  "mist_device_profile",
  "mist_supported_devices",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_shard_quantization"
+version = "0.1.0"
+dependencies = [
+ "mist_backend_cuda",
+ "mist_cuda_device_region",
+ "mist_cuda_driver_api",
+ "mist_cuda_gptq",
+ "mist_cuda_kernels",
+ "mist_cuda_single_layer_streaming",
+ "mist_decision_rows",
+ "mist_decoder_layout",
+ "mist_dtype",
+ "mist_dtype_f32",
+ "mist_fp8_e4m3_channel_scales",
+ "mist_gptq",
+ "mist_model_variant",
+ "mist_nvfp4_block_weight_scales",
+ "mist_nvfp4_row_bytes",
+ "mist_nvfp4_token_quantization",
+ "mist_quantization_plan",
+ "mist_safetensors_checkpoint",
+ "mist_safetensors_shard_writer",
+ "mist_tensor_schema",
+ "mist_weight_quantization_grid",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_shard_quantization_tests"
+version = "0.1.0"
+dependencies = [
+ "mist_backend",
+ "mist_backend_cuda_tests",
+ "mist_cuda_driver_api",
+ "mist_cuda_kernels",
+ "mist_cuda_shard_quantization",
+ "mist_decision_rows",
+ "mist_decoder_layout",
+ "mist_dtype_bf16",
+ "mist_model_architecture",
+ "mist_model_architecture_qwen3_5",
+ "mist_model_checkpoint",
+ "mist_model_variant",
+ "mist_quantization_plan",
+ "mist_safetensors_checkpoint",
+ "mist_safetensors_checkpoint_tests",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_single_layer_streaming"
+version = "0.1.0"
+dependencies = [
+ "mist_allowed_token_id_set",
+ "mist_backend_cuda",
+ "mist_cuda_device_region",
+ "mist_cuda_driver_api",
+ "mist_cuda_kernels",
+ "mist_cuda_memory_layout",
+ "mist_decision_rows",
+ "mist_decoder_layout",
+ "mist_dense_float_dtype",
+ "mist_inference_engine",
+ "mist_model_variant",
+ "mist_safetensors_checkpoint",
+ "mist_serving_capacity_plan",
+ "mist_token_constraint_llguidance",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_single_layer_streaming_tests"
+version = "0.1.0"
+dependencies = [
+ "mist_cuda_driver_api",
+ "mist_cuda_kernels",
+ "mist_cuda_shard_quantization_tests",
+ "mist_cuda_single_layer_streaming",
+ "mist_decision_rows",
+ "mist_model_architecture",
  "thiserror",
 ]
 
@@ -2295,7 +2480,6 @@ dependencies = [
  "mist_tensor_schema",
  "mist_token_byte_table_tests",
  "mist_tokenizer",
- "mist_tokenizer_json",
  "mist_vector_operations",
  "serde",
  "serde_json",
@@ -2313,10 +2497,10 @@ dependencies = [
  "mist_decision_tests",
  "mist_dtype_bf16",
  "mist_engine_thread_tests",
- "mist_huggingface_checkpoint_pin",
  "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
  "mist_model_architecture_qwen3_5_tests",
+ "mist_model_checkpoint",
  "mist_model_variant",
  "mist_readout_program_reference",
  "mist_reference_model_qwen3_5",
@@ -2328,7 +2512,6 @@ dependencies = [
  "mist_tiny_decision_engine_fixture",
  "mist_token_byte_table_tests",
  "mist_tokenizer",
- "mist_tokenizer_json",
  "mist_vector_operations",
  "thiserror",
 ]
@@ -2366,7 +2549,6 @@ dependencies = [
  "mist_tiny_decision_engine_fixture",
  "mist_token_byte_table_tests",
  "mist_tokenizer",
- "mist_tokenizer_json",
  "mist_written_temporary_file",
  "thiserror",
 ]
@@ -2448,7 +2630,6 @@ dependencies = [
  "mist_tiny_decision_engine_fixture",
  "mist_token_byte_table_tests",
  "mist_tokenizer",
- "mist_tokenizer_json",
  "mist_torch_checkpoint",
  "mist_torch_checkpoint_tests",
  "thiserror",
@@ -2622,6 +2803,17 @@ name = "mist_error_chain_message"
 version = "0.1.0"
 
 [[package]]
+name = "mist_fp8_e4m3_channel_scales"
+version = "0.1.0"
+dependencies = [
+ "mist_dtype",
+ "mist_dtype_bf16",
+ "mist_dtype_f8_e4m3",
+ "mist_weight_quantization_grid",
+ "thiserror",
+]
+
+[[package]]
 name = "mist_fp8_e4m3_token_quantization"
 version = "0.1.0"
 dependencies = [
@@ -2660,6 +2852,28 @@ dependencies = [
  "mist_token_byte_table",
  "mist_token_byte_table_tests",
  "mist_token_constraint_llguidance",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_gptq"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "mist_gptq_reference"
+version = "0.1.0"
+dependencies = [
+ "mist_dtype",
+ "mist_dtype_bf16",
+ "mist_dtype_f8_e4m3",
+ "mist_fp8_e4m3_channel_scales",
+ "mist_gptq",
+ "mist_split_mix64",
+ "mist_synthetic_safetensors_shard",
+ "mist_weight_quantization_grid",
  "thiserror",
 ]
 
@@ -2808,7 +3022,6 @@ dependencies = [
  "mist_token_byte_table_tests",
  "mist_token_constraint_llguidance",
  "mist_tokenizer",
- "mist_tokenizer_json",
  "serde_json",
  "thiserror",
  "tokio",
@@ -2894,6 +3107,23 @@ dependencies = [
  "mist_token_sampler_greedy",
  "serde",
  "thiserror",
+]
+
+[[package]]
+name = "mist_kev_suite_records"
+version = "0.1.0"
+dependencies = [
+ "mist_decision",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_kev_suites_pin"
+version = "0.1.0"
+dependencies = [
+ "mist_huggingface_checkpoint_pin",
 ]
 
 [[package]]
@@ -3002,9 +3232,18 @@ dependencies = [
 name = "mist_model_architecture_qwen3_tests"
 version = "0.1.0"
 dependencies = [
+ "mist_decoder_layout",
  "mist_model_architecture",
  "mist_model_architecture_qwen3",
  "mist_model_variant_decision2_kai_0_6b",
+]
+
+[[package]]
+name = "mist_model_checkpoint"
+version = "0.1.0"
+dependencies = [
+ "mist_huggingface_checkpoint_pin",
+ "mist_model_architecture",
 ]
 
 [[package]]
@@ -3023,46 +3262,20 @@ dependencies = [
 name = "mist_model_trials"
 version = "0.1.0"
 dependencies = [
- "clap",
  "futures-util",
  "inventory",
- "mist",
- "mist_chat_prompt",
- "mist_chat_prompt_qwen",
  "mist_checkpoint_file_paths",
+ "mist_cuda_checkpoint_quantizer",
  "mist_cuda_model_server_tests",
- "mist_decision",
- "mist_decision_clef",
- "mist_decision_clef_tests",
- "mist_decision_decision2",
- "mist_decision_kev",
- "mist_decision_openjev",
- "mist_error_chain_message",
- "mist_http_test_client",
  "mist_huggingface_checkpoint_pin",
  "mist_huggingface_download",
  "mist_huggingface_hub_client",
- "mist_lora_adapter",
- "mist_model_trials_macros",
- "mist_model_variant",
- "mist_model_variant_clef_flash",
- "mist_model_variant_decision2_eos_0_8b",
- "mist_model_variant_decision2_kai_0_6b",
- "mist_model_variant_kev_0_8b",
- "mist_model_variant_qwen3_5_0_8b",
- "mist_model_variant_qwen3_6_35b_a3b",
- "mist_model_variant_qwen3_8_27b",
- "mist_safetensors_checkpoint",
+ "mist_model_checkpoint",
+ "mist_quantization_fidelity",
  "mist_supported_models",
- "mist_tensor_schema",
- "mist_token_byte_table",
- "mist_token_constraint",
- "mist_token_constraint_llguidance",
  "mist_tokenizer",
- "mist_tokenizer_json",
- "mist_tool_call",
  "rustix",
- "serde_json",
+ "tempfile",
  "thiserror",
  "tokio",
 ]
@@ -3082,8 +3295,8 @@ name = "mist_model_variant"
 version = "0.1.0"
 dependencies = [
  "mist_chat_dialect_qwen",
- "mist_huggingface_checkpoint_pin",
  "mist_model_architecture",
+ "mist_model_checkpoint",
 ]
 
 [[package]]
@@ -3097,6 +3310,7 @@ dependencies = [
  "mist_huggingface_checkpoint_pin",
  "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
+ "mist_model_checkpoint",
  "mist_model_variant",
  "mist_model_variant_qwen3_5_0_8b",
 ]
@@ -3111,8 +3325,10 @@ dependencies = [
  "mist_dtype_bf16",
  "mist_dtype_f32",
  "mist_huggingface_checkpoint_pin",
+ "mist_kev_suites_pin",
  "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
+ "mist_model_checkpoint",
  "mist_model_variant",
  "mist_model_variant_qwen3_5_0_8b",
 ]
@@ -3128,6 +3344,7 @@ dependencies = [
  "mist_huggingface_checkpoint_pin",
  "mist_model_architecture",
  "mist_model_architecture_qwen3",
+ "mist_model_checkpoint",
  "mist_model_variant",
 ]
 
@@ -3141,8 +3358,25 @@ dependencies = [
  "mist_lora_adapter",
  "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
+ "mist_model_checkpoint",
  "mist_model_variant",
  "mist_model_variant_qwen3_5_0_8b",
+]
+
+[[package]]
+name = "mist_model_variant_kev_27b"
+version = "0.1.0"
+dependencies = [
+ "mist_decision_kev",
+ "mist_decoder_layout",
+ "mist_dtype_bf16",
+ "mist_huggingface_checkpoint_pin",
+ "mist_kev_suites_pin",
+ "mist_model_architecture",
+ "mist_model_architecture_qwen3_5",
+ "mist_model_checkpoint",
+ "mist_model_variant",
+ "mist_model_variant_qwen3_8_27b",
 ]
 
 [[package]]
@@ -3157,6 +3391,7 @@ dependencies = [
  "mist_huggingface_checkpoint_pin",
  "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
+ "mist_model_checkpoint",
  "mist_model_variant",
 ]
 
@@ -3181,6 +3416,7 @@ dependencies = [
  "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
  "mist_model_architecture_qwen3_5_moe",
+ "mist_model_checkpoint",
  "mist_model_variant",
 ]
 
@@ -3196,7 +3432,23 @@ dependencies = [
  "mist_huggingface_checkpoint_pin",
  "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
+ "mist_model_checkpoint",
  "mist_model_variant",
+]
+
+[[package]]
+name = "mist_nvfp4_block_weight_scales"
+version = "0.1.0"
+dependencies = [
+ "mist_decoder_layout",
+ "mist_dtype",
+ "mist_dtype_bf16",
+ "mist_dtype_f32",
+ "mist_dtype_f8_e4m3",
+ "mist_nvfp4_row_bytes",
+ "mist_nvfp4_token_quantization",
+ "mist_weight_quantization_grid",
+ "thiserror",
 ]
 
 [[package]]
@@ -3237,6 +3489,40 @@ version = "0.1.0"
 [[package]]
 name = "mist_prefix_cache"
 version = "0.1.0"
+
+[[package]]
+name = "mist_quantization_fidelity"
+version = "0.1.0"
+dependencies = [
+ "mist_decision",
+ "mist_philox",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_quantization_plan"
+version = "0.1.0"
+dependencies = [
+ "mist_decoder_layout",
+ "mist_model_architecture",
+ "mist_tensor_schema",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_quantization_plan_tests"
+version = "0.1.0"
+dependencies = [
+ "mist_decoder_layout",
+ "mist_dtype_f32",
+ "mist_model_architecture",
+ "mist_model_architecture_qwen3_5",
+ "mist_model_architecture_qwen3_5_moe_tests",
+ "mist_model_architecture_qwen3_5_tests",
+ "mist_model_architecture_qwen3_tests",
+ "mist_quantization_plan",
+ "mist_tensor_schema",
+]
 
 [[package]]
 name = "mist_readout_program"
@@ -3329,6 +3615,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_safetensors_shard_writer"
+version = "0.1.0"
+dependencies = [
+ "mist_dtype_bf16",
+ "mist_dtype_u8",
+ "mist_safetensors_checkpoint",
+ "mist_tensor_schema",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "mist_segment_chunk"
 version = "0.1.0"
 
@@ -3377,7 +3676,6 @@ name = "mist_serving_capacity_plan"
 version = "0.1.0"
 dependencies = [
  "mist_backend",
- "mist_device_profile",
  "mist_model_variant",
  "serde",
  "thiserror",
@@ -3396,6 +3694,7 @@ dependencies = [
  "mist_model_variant_decision2_eos_0_8b",
  "mist_model_variant_decision2_kai_0_6b",
  "mist_model_variant_kev_0_8b",
+ "mist_model_variant_kev_27b",
  "mist_model_variant_qwen3_5_0_8b",
  "mist_model_variant_qwen3_6_35b_a3b",
  "mist_model_variant_qwen3_8_27b",
@@ -3434,6 +3733,7 @@ dependencies = [
  "mist_model_variant_decision2_eos_0_8b",
  "mist_model_variant_decision2_kai_0_6b",
  "mist_model_variant_kev_0_8b",
+ "mist_model_variant_kev_27b",
  "mist_model_variant_qwen3_5_0_8b",
  "mist_model_variant_qwen3_6_35b_a3b",
  "mist_model_variant_qwen3_8_27b",
@@ -3447,6 +3747,7 @@ dependencies = [
  "mist_dtype",
  "mist_model_architecture_qwen3_5_tests",
  "mist_safetensors_checkpoint",
+ "mist_safetensors_shard_writer",
  "mist_split_mix64",
  "mist_tensor_schema",
  "serde_json",
@@ -3615,6 +3916,14 @@ name = "mist_vector_operations"
 version = "0.1.0"
 dependencies = [
  "libm",
+]
+
+[[package]]
+name = "mist_weight_quantization_grid"
+version = "0.1.0"
+dependencies = [
+ "mist_dtype_f8_e4m3",
+ "mist_nvfp4_token_quantization",
 ]
 
 [[package]]

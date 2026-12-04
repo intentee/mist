@@ -10,6 +10,14 @@ use mist_synthetic_safetensors_shard::synthetic_safetensors_shard_error::Synthet
 
 #[derive(Debug, Error)]
 pub enum CudaBackendTestsError {
+    #[error("the tiny activation rows do not count a nonzero u32")]
+    ActivationRowCountZeroOrExceedsU32,
+    #[error("the device cannot allocate the activation store")]
+    ActivationStoreNotAllocated(#[source] CudaDriverError),
+    #[error("the device cannot free the activation store")]
+    ActivationStoreNotFreed(#[source] CudaDriverError),
+    #[error("the device cannot write the activation store")]
+    ActivationStoreNotWritten(#[source] CudaDriverError),
     #[error("the tiny synthetic shard does not hold the tensors of its architecture")]
     CheckpointNotValidated(#[source] SafetensorsCheckpointError),
     #[error("the tiny model's weights cannot be described to the backend")]
@@ -32,6 +40,8 @@ pub enum CudaBackendTestsError {
     DeviceNotOpened(#[source] CudaDriverError),
     #[error("the kernels cannot be loaded")]
     KernelsNotLoaded(#[source] CudaKernelsError),
+    #[error("the kernels cannot be unloaded")]
+    KernelsNotUnloaded(#[source] CudaKernelsError),
     #[error("the reference values of the tiny synthetic shard cannot be read")]
     ReferenceValuesNotRead(#[source] ReferenceTransformerError),
     #[error("the tiny synthetic shard cannot be generated")]
@@ -40,6 +50,22 @@ pub enum CudaBackendTestsError {
     ShardNotWritten(#[source] WrittenShardError),
     #[error("a step of the tiny CUDA backend cannot be run")]
     StepNotRun(#[source] CudaBackendError),
+    #[error("the decoder layout has no LM head whose rows the logits project onto")]
+    LmHeadNotInModel,
+    #[error("layer {layer_index} lies outside the decoder")]
+    LayerOutsideTheDecoder { layer_index: usize },
+    #[error("the calibration statistics of {width} columns do not fit usize bytes")]
+    StatisticsByteCountOverflow { width: std::num::NonZeroU32 },
+    #[error("the device cannot allocate calibration statistics")]
+    StatisticsNotAllocated(#[source] CudaDriverError),
+    #[error("the device cannot free calibration statistics")]
+    StatisticsNotFreed(#[source] CudaDriverError),
+    #[error("the device cannot read calibration statistics")]
+    StatisticsNotRead(#[source] CudaDriverError),
+    #[error("the device cannot zero calibration statistics")]
+    StatisticsNotZeroed(#[source] CudaDriverError),
+    #[error("token id {token_id} lies past the embedding rows")]
+    TokenIdPastTheEmbedding { token_id: u32 },
     #[error("a recurrent state page of a tiny sequence slot does not fit 32 bits")]
     RecurrentStatePageExceedsU32(#[source] std::num::TryFromIntError),
 }

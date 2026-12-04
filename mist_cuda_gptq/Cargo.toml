@@ -1,0 +1,41 @@
+[package]
+name = "mist_cuda_gptq"
+autotests = false
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+cuda = [
+  "dep:mist_cuda_device_region",
+  "dep:mist_cuda_driver_api",
+  "dep:mist_cuda_kernels",
+  "dep:mist_dtype",
+  "dep:mist_dtype_f32",
+  "dep:mist_gptq",
+  "dep:mist_weight_quantization_grid",
+  "dep:thiserror",
+  "mist_cuda_driver_api/cuda",
+  "mist_cuda_kernels/cuda",
+]
+
+[dependencies]
+mist_cuda_device_region = { workspace = true, optional = true }
+mist_cuda_driver_api = { workspace = true, optional = true }
+mist_cuda_kernels = { workspace = true, optional = true }
+mist_dtype = { workspace = true, optional = true }
+mist_dtype_f32 = { workspace = true, optional = true }
+mist_gptq = { workspace = true, optional = true }
+mist_weight_quantization_grid = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+
+[[test]]
+name = "mist_cuda_gptq"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

@@ -1,5 +1,6 @@
 use mist_backend::backend_memory_footprint::BackendMemoryFootprint;
 use mist_backend::backend_profile::BackendProfile;
+use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
@@ -19,7 +20,7 @@ fn fixed_costs_above_the_device_budget_are_rejected() {
     };
 
     assert!(matches!(
-        CapacityPlan::new(&variant, &Rtx5090, &backend_profile),
+        CapacityPlan::new(&variant, Rtx5090.memory_budget_bytes(), &backend_profile),
         Err(CapacityPlanError::FixedCostsExceedBudget {
             weights_and_workspace_bytes: 30_000_000_000,
             ..

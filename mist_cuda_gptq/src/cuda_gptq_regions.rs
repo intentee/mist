@@ -1,0 +1,93 @@
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+
+use crate::cuda_gptq_error::CudaGptqError;
+use crate::cuda_gptq_workspace_size::CudaGptqWorkspaceSize;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CudaGptqRegions<TRegion> {
+    pub hessian_upper_cholesky_factor: TRegion,
+    pub working_weights: TRegion,
+    pub pending_updates: TRegion,
+    pub group_scales: TRegion,
+    pub column_of_each_position: TRegion,
+    pub failed_pivot_row: TRegion,
+    pub codes: TRegion,
+}
+
+impl CudaGptqRegions<usize> {
+    pub fn byte_counts_of(capacity: CudaGptqWorkspaceSize) -> Result<Self, CudaGptqError> {
+        let f32_byte_count = |element_count: usize| element_count.checked_mul(size_of::<f32>());
+
+        usize::try_from(capacity.hessian_columns.get())
+            .ok()
+            .and_then(|column_count| {
+                column_count
+                    .checked_mul(column_count)
+                    .and_then(f32_byte_count)
+                    .and_then(|hessian_upper_cholesky_factor| {
+                        f32_byte_count(capacity.tensor_weight_count.get()).and_then(|weights| {
+                            f32_byte_count(capacity.tensor_group_scale_count.get()).and_then(
+                                |group_scales| {
+                                    column_count.checked_mul(size_of::<u32>()).map(
+                                        |column_of_each_position| Self {
+                                            hessian_upper_cholesky_factor,
+                                            working_weights: weights,
+                                            pending_updates: weights,
+                                            group_scales,
+                                            column_of_each_position,
+                                            failed_pivot_row: size_of::<u32>(),
+                                            codes: capacity.tensor_weight_count.get(),
+                                        },
+                                    )
+                                },
+                            )
+                        })
+                    })
+            })
+            .ok_or(CudaGptqError::ArenaByteCountOverflow { capacity })
+    }
+
+    pub fn arena_byte_count(
+        &self,
+        capacity: CudaGptqWorkspaceSize,
+    ) -> Result<usize, CudaGptqError> {
+        self.byte_counts()
+            .into_iter()
+            .try_fold(0_usize, usize::checked_add)
+            .ok_or(CudaGptqError::ArenaByteCountOverflow { capacity })
+    }
+
+    pub fn carved(&self, arena: &CudaDeviceRegion) -> CudaGptqRegions<CudaDeviceRegion> {
+        let [
+            hessian_upper_cholesky_factor,
+            working_weights,
+            pending_updates,
+            group_scales,
+            column_of_each_position,
+            failed_pivot_row,
+            codes,
+        ] = arena.consecutive_sub_regions(self.byte_counts());
+
+        CudaGptqRegions {
+            hessian_upper_cholesky_factor,
+            working_weights,
+            pending_updates,
+            group_scales,
+            column_of_each_position,
+            failed_pivot_row,
+            codes,
+        }
+    }
+
+    const fn byte_counts(&self) -> [usize; 7] {
+        [
+            self.hessian_upper_cholesky_factor,
+            self.working_weights,
+            self.pending_updates,
+            self.group_scales,
+            self.column_of_each_position,
+            self.failed_pivot_row,
+            self.codes,
+        ]
+    }
+}

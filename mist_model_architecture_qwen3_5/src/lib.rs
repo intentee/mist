@@ -14,6 +14,7 @@ pub mod qwen3_5_layer_parameter;
 pub mod qwen3_5_layer_stack;
 pub mod qwen3_5_layer_tensor;
 pub mod qwen3_5_linear_attention;
+pub mod qwen3_5_lm_head;
 pub mod qwen3_5_mlp;
 pub mod qwen3_5_mlp_projection_formats;
 pub mod qwen3_5_multi_token_prediction;

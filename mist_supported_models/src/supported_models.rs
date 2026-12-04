@@ -1,8 +1,10 @@
 use mist_model_variant::model_variant::ModelVariant;
 use mist_model_variant_clef_flash::clef_flash::ClefFlash;
 use mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b::Decision2Eos0_8b;
+use mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b_nvfp4::Decision2Eos0_8bNvfp4;
 use mist_model_variant_decision2_kai_0_6b::decision2_kai0_6b::Decision2Kai0_6b;
 use mist_model_variant_kev_0_8b::kev0_8b::Kev0_8b;
+use mist_model_variant_kev_27b::kev27b_nvfp4::Kev27bNvfp4;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 use mist_model_variant_qwen3_6_35b_a3b::qwen3_6_35b_a3b::Qwen3_6_35bA3b;
 use mist_model_variant_qwen3_8_27b::qwen3_8_27b::Qwen3_8_27b;
@@ -23,7 +25,9 @@ impl Default for SupportedModels {
                 SupportedModel::Generation(Box::new(Qwen3_6_35bA3b::default())),
                 SupportedModel::Generation(Box::new(Qwen3_8_27b::default())),
                 SupportedModel::Kev(Box::new(Kev0_8b::default())),
+                SupportedModel::Kev(Box::new(Kev27bNvfp4::default())),
                 SupportedModel::Decision2(Box::new(Decision2Eos0_8b::default())),
+                SupportedModel::Decision2(Box::new(Decision2Eos0_8bNvfp4::default())),
                 SupportedModel::Decision2(Box::new(Decision2Kai0_6b::default())),
                 SupportedModel::Clef(Box::new(ClefFlash::default())),
             ],
@@ -76,7 +80,9 @@ mod tests {
                 "qwen3.6-35b-a3b",
                 "qwen3.8-27b",
                 "kev-0.8b",
+                "kev-27b-nvfp4",
                 "decision-2.0-eos-0.8b",
+                "decision-2.0-eos-0.8b-nvfp4",
                 "decision-2.0-kai-0.6b",
                 "clef-flash",
             ]
@@ -86,6 +92,8 @@ mod tests {
                 Ok(SupportedModel::Generation(_)),
                 Ok(SupportedModel::Generation(_)),
                 Ok(SupportedModel::Kev(_)),
+                Ok(SupportedModel::Kev(_)),
+                Ok(SupportedModel::Decision2(_)),
                 Ok(SupportedModel::Decision2(_)),
                 Ok(SupportedModel::Decision2(_)),
                 Ok(SupportedModel::Clef(_)),

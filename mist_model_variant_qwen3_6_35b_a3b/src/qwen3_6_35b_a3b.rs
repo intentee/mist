@@ -9,6 +9,7 @@ use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
+use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_layout::Qwen3_5CheckpointLayout;
@@ -17,10 +18,12 @@ use mist_model_architecture_qwen3_5::qwen3_5_full_attention::Qwen3_5FullAttentio
 use mist_model_architecture_qwen3_5::qwen3_5_kv_cache_format::Qwen3_5KvCacheFormat;
 use mist_model_architecture_qwen3_5::qwen3_5_layer_layout::Qwen3_5LayerLayout;
 use mist_model_architecture_qwen3_5::qwen3_5_linear_attention::Qwen3_5LinearAttention;
+use mist_model_architecture_qwen3_5::qwen3_5_lm_head::Qwen3_5LmHead;
 use mist_model_architecture_qwen3_5::qwen3_5_projection_formats::Qwen3_5ProjectionFormats;
 use mist_model_architecture_qwen3_5::qwen3_5_rotary_position_embedding::Qwen3_5RotaryPositionEmbedding;
 use mist_model_architecture_qwen3_5::qwen3_5_runtime_cache_dtypes::Qwen3_5RuntimeCacheDtypes;
 use mist_model_architecture_qwen3_5_moe::qwen3_5_mixture_of_experts::Qwen3_5MixtureOfExperts;
+use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
 use mist_model_variant::generation_model_variant::GenerationModelVariant;
 use mist_model_variant::model_variant::ModelVariant;
 
@@ -46,7 +49,7 @@ impl Default for Qwen3_6_35bA3b {
                     ),
                 },
                 embedding_rows: 248_320,
-                tied_embeddings: false,
+                lm_head: Qwen3_5LmHead::Untied,
                 rms_norm_epsilon: 1e-6,
                 layer_layout: Qwen3_5LayerLayout {
                     layer_count: 40,
@@ -99,16 +102,17 @@ impl Qwen3_6_35bA3b {
     #[must_use]
     pub fn checkpoint_pin() -> HuggingFaceCheckpointPin {
         HuggingFaceCheckpointPin {
+            repository_kind: HuggingFaceRepositoryKind::Model,
             owner: "RedHatAI",
             repository_name: "Qwen3.6-35B-A3B-NVFP4",
             commit_sha: "e94a930c8e9b8a7d3763e449289c261c9c7d3e5e",
             files: vec![
                 CheckpointFile {
-                    path_in_repository: "model.safetensors",
+                    path_in_checkpoint: "model.safetensors",
                     role: CheckpointFileRole::WeightsShard,
                 },
                 CheckpointFile {
-                    path_in_repository: "tokenizer.json",
+                    path_in_checkpoint: "tokenizer.json",
                     role: CheckpointFileRole::Tokenizer,
                 },
             ],
@@ -131,8 +135,8 @@ impl ModelVariant for Qwen3_6_35bA3b {
         &self.architecture
     }
 
-    fn checkpoint_pins(&self) -> Vec<HuggingFaceCheckpointPin> {
-        vec![Self::checkpoint_pin()]
+    fn checkpoint(&self) -> ModelCheckpoint<'_> {
+        ModelCheckpoint::Published(vec![Self::checkpoint_pin()])
     }
 
     fn max_context_tokens(&self) -> u64 {

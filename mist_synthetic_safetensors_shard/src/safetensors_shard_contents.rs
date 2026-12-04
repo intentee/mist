@@ -2,6 +2,7 @@ use serde_json::Map;
 use serde_json::Value;
 
 use mist_safetensors_checkpoint::safetensors_tensor_entry::SafetensorsTensorEntry;
+use mist_safetensors_shard_writer::length_prefixed_safetensors_header::length_prefixed_safetensors_header;
 
 use crate::synthetic_safetensors_shard_error::SyntheticSafetensorsShardError;
 
@@ -59,20 +60,16 @@ impl SafetensorsShardContents {
 
     /// # Errors
     ///
-    /// Returns [`SyntheticSafetensorsShardError::ByteCountExceedsU64`] when the header length does not fit in 64 bits.
+    /// Returns [`SyntheticSafetensorsShardError::HeaderNotEncoded`] when the header length does not fit in 64 bits.
     pub fn encode_header_and_data(
         header: &Value,
         data: &[u8],
     ) -> Result<Vec<u8>, SyntheticSafetensorsShardError> {
-        let header = header.to_string().into_bytes();
-
-        u64::try_from(header.len())
-            .map_err(SyntheticSafetensorsShardError::ByteCountExceedsU64)
-            .map(|header_length| {
-                header_length
-                    .to_le_bytes()
+        length_prefixed_safetensors_header(header)
+            .map_err(SyntheticSafetensorsShardError::HeaderNotEncoded)
+            .map(|encoded_header| {
+                encoded_header
                     .into_iter()
-                    .chain(header)
                     .chain(data.iter().copied())
                     .collect()
             })

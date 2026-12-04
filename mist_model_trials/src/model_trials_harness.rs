@@ -1,5 +1,5 @@
 #[cfg(feature = "cuda")]
-use clap::Parser;
+use std::path::Path;
 
 use mist_supported_models::supported_models::SupportedModels;
 
@@ -7,13 +7,15 @@ use crate::failed_trial::FailedTrial;
 use crate::fixture_trial::FixtureTrial;
 use crate::model_trial::ModelTrial;
 use crate::model_trial_plan::ModelTrialPlan;
-#[cfg(feature = "cuda")]
-use crate::model_trials_arguments::ModelTrialsArguments;
 use crate::model_trials_error::ModelTrialsError;
 use crate::named_trial::NamedTrial;
 
 pub struct ModelTrialsHarness {
     pub supported_models: SupportedModels,
+    #[cfg(feature = "cuda")]
+    pub mist_binary: &'static Path,
+    #[cfg(feature = "cuda")]
+    pub temporary_directory: &'static Path,
 }
 
 impl ModelTrialsHarness {
@@ -24,9 +26,6 @@ impl ModelTrialsHarness {
         &self,
         model_trials: impl IntoIterator<Item = &'trials ModelTrial>,
     ) -> Result<(), ModelTrialsError> {
-        #[cfg(feature = "cuda")]
-        let ModelTrialsArguments { mist_binary } =
-            ModelTrialsArguments::try_parse().map_err(ModelTrialsError::ArgumentsNotParsed)?;
         let mut plans = self
             .supported_models
             .models
@@ -41,7 +40,11 @@ impl ModelTrialsHarness {
                 #[cfg(feature = "cuda")]
                 loading_mist_serve_process_trials: Vec::new(),
                 #[cfg(feature = "cuda")]
-                mist_binary: &mist_binary,
+                quantization_fidelity_trials: Vec::new(),
+                #[cfg(feature = "cuda")]
+                mist_binary: self.mist_binary,
+                #[cfg(feature = "cuda")]
+                temporary_directory: self.temporary_directory,
             })
             .collect::<Vec<ModelTrialPlan>>();
 
@@ -76,6 +79,11 @@ impl ModelTrialsHarness {
                 #[cfg(feature = "cuda")]
                 FixtureTrial::LoadingMistServeProcess(run) => {
                     plan.loading_mist_serve_process_trials
+                        .push(NamedTrial { trial_name, run });
+                }
+                #[cfg(feature = "cuda")]
+                FixtureTrial::QuantizationFidelity(run) => {
+                    plan.quantization_fidelity_trials
                         .push(NamedTrial { trial_name, run });
                 }
             }

@@ -41,6 +41,7 @@ impl ReferenceTransformer {
         let width = reference_dimension(*width)?;
         let embed_tokens = tensor_values.take_matrix(tensor_name.clone(), width)?;
         let lm_head = match lm_head {
+            LmHeadLayout::NotInModel => return Err(ReferenceTransformerError::LmHeadNotInModel),
             LmHeadLayout::TiedToEmbedding => embed_tokens.clone(),
             LmHeadLayout::Untied { tensor_name } => {
                 tensor_values.take_matrix(tensor_name.clone(), width)?

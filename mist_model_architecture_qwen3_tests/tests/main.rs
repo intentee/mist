@@ -2,3 +2,4 @@
 
 mod decoder_layout_lists_the_projections_of_every_layer_in_order;
 mod query_heads_that_do_not_group_evenly_have_no_decoder_layout;
+mod single_layer_of_a_full_attention_decoder_holds_only_that_layer;

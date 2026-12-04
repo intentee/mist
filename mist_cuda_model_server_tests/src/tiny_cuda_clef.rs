@@ -9,7 +9,7 @@ pub fn tiny_cuda_clef() -> TinyClef {
     TinyClef {
         architecture: Qwen3_5Architecture {
             embedding_rows: tiny_clef.architecture.embedding_rows,
-            tied_embeddings: tiny_clef.architecture.tied_embeddings,
+            lm_head: tiny_clef.architecture.lm_head,
             ..tiny_cuda_qwen3_5_architecture()
         },
         ..tiny_clef

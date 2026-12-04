@@ -40,6 +40,7 @@ use crate::qwen3_5_layer_parameter::Qwen3_5LayerParameter;
 use crate::qwen3_5_layer_stack::Qwen3_5LayerStack;
 use crate::qwen3_5_layer_tensor::Qwen3_5LayerTensor;
 use crate::qwen3_5_linear_attention::Qwen3_5LinearAttention;
+use crate::qwen3_5_lm_head::Qwen3_5LmHead;
 use crate::qwen3_5_mlp::Qwen3_5Mlp;
 use crate::qwen3_5_multi_token_prediction::Qwen3_5MultiTokenPrediction;
 use crate::qwen3_5_multi_token_prediction_tensor::Qwen3_5MultiTokenPredictionTensor;
@@ -55,7 +56,7 @@ pub struct Qwen3_5Architecture {
     pub hidden_size: u64,
     pub mlp: &'static dyn Qwen3_5Mlp,
     pub embedding_rows: u64,
-    pub tied_embeddings: bool,
+    pub lm_head: Qwen3_5LmHead,
     pub rms_norm_epsilon: f64,
     pub layer_layout: Qwen3_5LayerLayout,
     pub full_attention: Qwen3_5FullAttention,
@@ -121,13 +122,13 @@ impl Qwen3_5Architecture {
                         Qwen3_5TensorName::Norm.checkpoint_name(&self.checkpoint_layout),
                         RmsNormWeightForm::ZeroCentered,
                     ),
-                    lm_head: if self.tied_embeddings {
-                        LmHeadLayout::TiedToEmbedding
-                    } else {
-                        LmHeadLayout::Untied {
+                    lm_head: match self.lm_head {
+                        Qwen3_5LmHead::NotInModel => LmHeadLayout::NotInModel,
+                        Qwen3_5LmHead::TiedToEmbedding => LmHeadLayout::TiedToEmbedding,
+                        Qwen3_5LmHead::Untied => LmHeadLayout::Untied {
                             tensor_name: Qwen3_5TensorName::LmHead
                                 .checkpoint_name(&self.checkpoint_layout),
-                        }
+                        },
                     },
                 })
         })
@@ -860,13 +861,14 @@ impl CheckpointTensorSchemas for Qwen3_5Architecture {
             vec![hidden],
             norms,
         );
-        let output_head = (!self.tied_embeddings).then(|| {
-            TensorSchemaEntry::new(
+        let output_head = match self.lm_head {
+            Qwen3_5LmHead::NotInModel | Qwen3_5LmHead::TiedToEmbedding => None,
+            Qwen3_5LmHead::Untied => Some(TensorSchemaEntry::new(
                 Qwen3_5TensorName::LmHead.checkpoint_name(&self.checkpoint_layout),
                 vec![self.embedding_rows, hidden],
                 projections,
-            )
-        });
+            )),
+        };
 
         self.language_model_layer_schema_entries()
             .map(|layers| TensorSchema {

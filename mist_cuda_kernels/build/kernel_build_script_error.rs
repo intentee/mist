@@ -6,6 +6,9 @@ use mist_cuda_build::cuda_build_error::CudaBuildError;
 #[derive(Debug, Error)]
 pub enum KernelBuildScriptError {
     #[cfg(target_os = "linux")]
+    #[error("the shapes of the quantization kernels cannot be written for the library")]
+    OfflineQuantizationKernelShapesNotWritten(#[source] std::io::Error),
+    #[cfg(target_os = "linux")]
     #[error("a CUDA kernel cannot be compiled")]
     KernelNotCompiled(#[source] CudaBuildError),
     #[cfg(target_os = "linux")]
@@ -79,6 +82,12 @@ pub enum KernelBuildScriptError {
     #[cfg(target_os = "linux")]
     #[error("the clang compile commands of the kernels cannot be written")]
     CompileCommandsNotWritten(#[source] std::io::Error),
+    #[cfg(target_os = "linux")]
+    #[error("the directory of nvcc's temporary files cannot be created before compiling")]
+    NvccTemporaryDirectoryNotCreated(#[source] std::io::Error),
+    #[cfg(target_os = "linux")]
+    #[error("the directory of nvcc's temporary files cannot be removed after compiling")]
+    NvccTemporaryDirectoryNotRemoved(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
     #[error("cargo did not set OUT_DIR for the build script")]
     OutDirNotSet,

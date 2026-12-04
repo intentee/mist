@@ -1,7 +1,10 @@
 pub mod constants;
+pub mod e2m1_value_of_code;
 pub mod largest_e2m1_magnitude;
 pub mod nearest_e2m1_code;
+pub mod nvfp4_global_quantization_scale;
 pub mod nvfp4_input_global_scale;
 pub mod nvfp4_token_quantization_error;
 pub mod nvfp4_token_row;
+pub mod packed_e2m1_codes;
 pub mod reciprocal_of_largest_e2m1_magnitude;

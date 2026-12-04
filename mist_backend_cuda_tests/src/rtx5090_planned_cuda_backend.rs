@@ -1,3 +1,4 @@
+use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::planned_cuda_backend::PlannedCudaBackend;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
@@ -38,6 +39,7 @@ pub fn rtx5090_planned_cuda_backend(
         hidden_state_readout,
         Rtx5090.memory_budget_bytes(),
         variant.max_context_tokens(),
+        CudaForwardPassPurpose::Serving,
     )
     .map_err(CudaBackendTestsError::BackendMemoryNotReserved)
     .and_then(|reserved_backend| {

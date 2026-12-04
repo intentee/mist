@@ -19,11 +19,15 @@ impl PlannedCudaBackend {
         variant: &dyn ModelVariant,
         device: &dyn DeviceProfile,
     ) -> Result<Self, CudaBackendError> {
-        CapacityPlan::new(variant, device, &reserved_backend.fixed_memory.profile)
-            .map_err(CudaBackendError::CapacityNotPlanned)
-            .map(|capacity_plan| Self {
-                reserved_backend,
-                capacity_plan,
-            })
+        CapacityPlan::new(
+            variant,
+            device.memory_budget_bytes(),
+            &reserved_backend.fixed_memory.profile,
+        )
+        .map_err(CudaBackendError::CapacityNotPlanned)
+        .map(|capacity_plan| Self {
+            reserved_backend,
+            capacity_plan,
+        })
     }
 }

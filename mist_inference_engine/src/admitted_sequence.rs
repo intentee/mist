@@ -11,7 +11,7 @@ use mist_token_constraint::token_constraint::TokenConstraint;
 
 use crate::admitted_decision::AdmittedDecision;
 use crate::admitted_generation::AdmittedGeneration;
-use crate::engine_event::EngineEvent;
+use crate::engine_step_events::EngineStepEvents;
 use crate::pending_sequence::PendingSequence;
 use crate::sequence_advance::SequenceAdvance;
 use crate::sequence_step_commit::SequenceStepCommit;
@@ -59,7 +59,10 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
         readout_output: SequenceReadoutOutput,
         kv_memory: &mut KvMemory,
         tokens_per_kv_page: NonZeroUsize,
-        events: &mut Vec<EngineEvent<TTokenConstraint::Error>>,
+        EngineStepEvents {
+            completed_decision_rows,
+            generation_events,
+        }: &mut EngineStepEvents<TTokenConstraint::Error>,
     ) -> SequenceAdvance<Self> {
         match self {
             Self::Decision(decision_rows) => decision_rows
@@ -68,7 +71,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
                     readout_output,
                     kv_memory,
                     tokens_per_kv_page,
-                    events,
+                    completed_decision_rows,
                 )
                 .continuing_as(Self::Decision),
             Self::Generation(generation) => generation
@@ -77,7 +80,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
                     readout_output,
                     kv_memory,
                     tokens_per_kv_page,
-                    events,
+                    generation_events,
                 )
                 .continuing_as(Self::Generation),
         }

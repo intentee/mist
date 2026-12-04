@@ -1,3 +1,0 @@
-[profile.default]
-slow-timeout = { period = "10s", terminate-after = 2 }
-test-threads = 1

@@ -6,6 +6,7 @@ use mist_decision_clef_tests::tiny_clef_checkpoint::TinyClefCheckpoint;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_supported_models::supported_model::SupportedModel;
 use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
+use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
 #[tokio::test]
 async fn tiny_cuda_clef_is_served_again_after_its_shutdown() {
@@ -25,26 +26,30 @@ async fn tiny_cuda_clef_is_served_again_after_its_shutdown() {
                 role: CheckpointFileRole::DecisionHead,
                 path: head_shard.path.clone(),
             },
-            CheckpointFilePath {
-                role: CheckpointFileRole::Tokenizer,
-                path: tiny_byte_level_tokenizer_path(),
-            },
         ],
     };
 
-    ServedModel::start(&supported_model, checkpoint_file_paths.clone())
+    ServedModel::start(
+        &supported_model,
+        checkpoint_file_paths.clone(),
+        OpenedTokenizer::open(&tiny_byte_level_tokenizer_path()).unwrap(),
+    )
+    .await
+    .unwrap()
+    .shut_down()
+    .await
+    .unwrap();
+
+    assert!(matches!(
+        ServedModel::start(
+            &supported_model,
+            checkpoint_file_paths,
+            OpenedTokenizer::open(&tiny_byte_level_tokenizer_path()).unwrap(),
+        )
         .await
         .unwrap()
         .shut_down()
-        .await
-        .unwrap();
-
-    assert!(matches!(
-        ServedModel::start(&supported_model, checkpoint_file_paths)
-            .await
-            .unwrap()
-            .shut_down()
-            .await,
+        .await,
         Ok(())
     ));
 }

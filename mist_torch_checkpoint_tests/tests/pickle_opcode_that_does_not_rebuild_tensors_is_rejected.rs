@@ -10,7 +10,7 @@ fn pickle_opcode_that_does_not_rebuild_tensors_is_rejected() {
         PickleBytes::default()
             .opcode(0x80)
             .raw(&[2])
-            .opcode(b'N')
+            .opcode(b'P')
             .bytes
             .unwrap(),
         Vec::new(),
@@ -20,7 +20,7 @@ fn pickle_opcode_that_does_not_rebuild_tensors_is_rejected() {
     assert!(matches!(
         TorchCheckpoint::read(&archive.path, "head"),
         Err(TorchCheckpointError::PickleOpcodeUnsupported {
-            opcode: b'N',
+            opcode: b'P',
             offset: 2
         })
     ));

@@ -12,6 +12,7 @@ use mist_cuda_build::macro_definition::MacroDefinition;
 use mist_cuda_build::nvcc_cubin_compilation::NvccCubinCompilation;
 use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
 use mist_fp8_e4m3_token_quantization::fp8_e4m3_token_row::Fp8E4m3TokenRow;
+use mist_gptq::constants::CHOLESKY_BLOCK_COLUMNS;
 use mist_nvfp4_token_quantization::reciprocal_of_largest_e2m1_magnitude::reciprocal_of_largest_e2m1_magnitude;
 
 use crate::kernel_build_script_error::KernelBuildScriptError;
@@ -64,8 +65,28 @@ const PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS: u32 = 4;
 const MAX_THREADS_PER_BLOCK: u32 = 1_024;
 const MAX_EXPERT_COUNT: u32 = 1_024;
 const MAX_EXPERTS_PER_TOKEN: u32 = 32;
+/// Columns of one Gram accumulation tile: two staged 16-row x 64-column f32 tiles take 8 KiB of the 48 KiB of static shared memory of a thread block.
+const GRAM_TILE_COLUMNS: u32 = 64;
+/// Rows of the token chunk a Gram accumulation tile stages at once.
+const GRAM_STAGED_ROWS: u32 = 16;
+/// Threads along each side of a Gram accumulation tile: 16 x 16 threads each own a 4 x 4 block of the 64 x 64 tile.
+const GRAM_THREADS_PER_TILE_SIDE: u32 = 16;
+/// Threads of a Cholesky panel block, one per panel column: 8 warps.
+const CHOLESKY_PANEL_THREADS_PER_BLOCK: u32 = 256;
+/// Columns of one trailing-update tile of the Cholesky factorization: two staged 64 x 64 f32 panel tiles take 32 KiB of the 48 KiB of static shared memory of a thread block.
+const CHOLESKY_TRAILING_TILE_COLUMNS: u32 = 64;
+/// Threads along each side of a Cholesky trailing-update tile: 16 x 16 threads each own a 4 x 4 block of the 64 x 64 tile.
+const CHOLESKY_TRAILING_THREADS_PER_TILE_SIDE: u32 = 16;
+/// Threads of a GPTQ block sweep, one per weight row: 8 warps.
+const GPTQ_SWEEP_THREADS_PER_BLOCK: u32 = 256;
+/// Positions and rows of one GPTQ pending-update tile: staged 64 x 64 f32 Cholesky-factor and working-weight tiles take 32 KiB of the 48 KiB of static shared memory of a thread block.
+const GPTQ_PENDING_UPDATE_TILE_SIDE: u32 = 64;
+/// Block positions a GPTQ pending-update tile stages at once, the side of its staged tiles.
+const GPTQ_PENDING_UPDATE_STAGED_BLOCK_POSITIONS: u32 = 64;
+/// Threads along each side of a GPTQ pending-update tile: 16 x 16 threads each own a 4 x 4 block of the 64 x 64 tile.
+const GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE: u32 = 16;
 
-const KERNEL_NAMES: [&str; 58] = [
+const KERNEL_NAMES: [&str; 68] = [
     "add_rms_norm_and_quantize_fp8_e4m3_rows",
     "add_rms_norm_and_quantize_nvfp4_rows",
     "add_rms_norm_rows",
@@ -124,6 +145,16 @@ const KERNEL_NAMES: [&str; 58] = [
     "swiglu_rows",
     "write_bf16_kv_cells",
     "write_fp8_e4m3_kv_cells",
+    "accumulate_running_absolute_maximum_of_rows",
+    "accumulate_gptq_block_errors_into_pending_updates",
+    "accumulate_gram_of_rows",
+    "factor_cholesky_diagonal_block",
+    "scatter_rows",
+    "solve_cholesky_panel",
+    "sweep_gptq_column_block_to_fp8_e4m3",
+    "sweep_gptq_column_block_to_nvfp4",
+    "update_cholesky_trailing_rows",
+    "round_doubles_to_floats",
 ];
 
 pub struct KernelCubins {
@@ -141,6 +172,8 @@ impl KernelCubins {
 
     pub fn compile(&self) -> Result<(), KernelBuildScriptError> {
         let cuda_toolkit = CudaToolkit::Cuda13_2;
+        let temporary_directory = self.out_dir.join("nvcc-temporary-files");
+
         let compilations: Vec<NvccCubinCompilation> = KERNEL_NAMES
             .into_iter()
             .map(|kernel_name| NvccCubinCompilation {
@@ -157,13 +190,22 @@ impl KernelCubins {
                         .join("include"),
                 ],
                 macro_definitions: Self::all_kernel_macro_definitions(),
+                temporary_directory: temporary_directory.clone(),
             })
             .collect();
 
-        compilations
-            .iter()
-            .try_for_each(NvccCubinCompilation::compile)
-            .map_err(KernelBuildScriptError::KernelNotCompiled)
+        fs::create_dir_all(&temporary_directory)
+            .map_err(KernelBuildScriptError::NvccTemporaryDirectoryNotCreated)
+            .and_then(|()| {
+                compilations
+                    .iter()
+                    .try_for_each(NvccCubinCompilation::compile)
+                    .map_err(KernelBuildScriptError::KernelNotCompiled)
+            })
+            .and_then(|()| {
+                fs::remove_dir_all(&temporary_directory)
+                    .map_err(KernelBuildScriptError::NvccTemporaryDirectoryNotRemoved)
+            })
             .and_then(|()| {
                 env::current_dir().map_err(KernelBuildScriptError::PackageDirectoryNotKnown)
             })
@@ -193,6 +235,7 @@ impl KernelCubins {
             Self::attention_macro_definitions(),
             Self::projection_macro_definitions(),
             Self::mma_tile_macro_definitions(),
+            Self::offline_quantization_macro_definitions(),
         ]
         .concat()
     }
@@ -228,6 +271,10 @@ impl KernelCubins {
                 value: i64::from(ATTENTION_MMA_COLUMNS),
             },
         ]
+    }
+
+    fn cholesky_block_columns() -> u32 {
+        u32::from(CHOLESKY_BLOCK_COLUMNS.get())
     }
 
     fn mma_tile_macro_definitions() -> Vec<MacroDefinition> {
@@ -321,6 +368,47 @@ impl KernelCubins {
                 value: i64::from(MMA_TALL_TILE_K_GROUPS_PER_REGISTER_BATCH),
             },
         ]
+    }
+
+    fn offline_quantization_macro_definitions() -> Vec<MacroDefinition> {
+        [
+            ("MIST_GRAM_TILE_COLUMNS", GRAM_TILE_COLUMNS),
+            ("MIST_GRAM_STAGED_ROWS", GRAM_STAGED_ROWS),
+            (
+                "MIST_GRAM_THREADS_PER_TILE_SIDE",
+                GRAM_THREADS_PER_TILE_SIDE,
+            ),
+            (
+                "MIST_CHOLESKY_BLOCK_COLUMNS",
+                Self::cholesky_block_columns(),
+            ),
+            (
+                "MIST_CHOLESKY_TRAILING_TILE_COLUMNS",
+                CHOLESKY_TRAILING_TILE_COLUMNS,
+            ),
+            (
+                "MIST_CHOLESKY_TRAILING_THREADS_PER_TILE_SIDE",
+                CHOLESKY_TRAILING_THREADS_PER_TILE_SIDE,
+            ),
+            (
+                "MIST_GPTQ_PENDING_UPDATE_TILE_SIDE",
+                GPTQ_PENDING_UPDATE_TILE_SIDE,
+            ),
+            (
+                "MIST_GPTQ_PENDING_UPDATE_STAGED_BLOCK_POSITIONS",
+                GPTQ_PENDING_UPDATE_STAGED_BLOCK_POSITIONS,
+            ),
+            (
+                "MIST_GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE",
+                GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE,
+            ),
+        ]
+        .into_iter()
+        .map(|(name, value)| MacroDefinition {
+            name: name.to_owned(),
+            value: i64::from(value),
+        })
+        .collect()
     }
 
     fn projection_macro_definitions() -> Vec<MacroDefinition> {
@@ -498,6 +586,21 @@ impl KernelCubins {
                 .map_err(KernelBuildScriptError::MmaChainSegmentCountNotWritten)
             })
             .and_then(|()| self.write_generated_rust_constants_of_row_kernels())
+            .and_then(|()| {
+                fs::write(
+                    self.out_dir.join("offline_quantization_kernel_shapes.rs"),
+                    format!(
+                        "OfflineQuantizationKernelShapes {{ gram_tile_columns: {GRAM_TILE_COLUMNS}, gram_threads_per_block: {}, cholesky_block_columns: {}, cholesky_panel_threads_per_block: {CHOLESKY_PANEL_THREADS_PER_BLOCK}, cholesky_trailing_tile_columns: {CHOLESKY_TRAILING_TILE_COLUMNS}, cholesky_trailing_threads_per_block: {}, gptq_sweep_threads_per_block: {GPTQ_SWEEP_THREADS_PER_BLOCK}, gptq_pending_update_tile_side: {GPTQ_PENDING_UPDATE_TILE_SIDE}, gptq_pending_update_threads_per_block: {} }}",
+                        GRAM_THREADS_PER_TILE_SIDE.saturating_mul(GRAM_THREADS_PER_TILE_SIDE),
+                        Self::cholesky_block_columns(),
+                        CHOLESKY_TRAILING_THREADS_PER_TILE_SIDE
+                            .saturating_mul(CHOLESKY_TRAILING_THREADS_PER_TILE_SIDE),
+                        GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE
+                            .saturating_mul(GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE)
+                    ),
+                )
+                .map_err(KernelBuildScriptError::OfflineQuantizationKernelShapesNotWritten)
+            })
     }
 
     fn write_generated_rust_constants_of_row_kernels(&self) -> Result<(), KernelBuildScriptError> {

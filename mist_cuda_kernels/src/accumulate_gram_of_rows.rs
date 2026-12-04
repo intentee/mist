@@ -1,0 +1,99 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+
+use crate::buffer_requirement::BufferRequirement;
+use crate::constants::F64_ALIGNMENT_BYTES;
+use crate::constants::OFFLINE_QUANTIZATION_KERNEL_SHAPES;
+use crate::count_expression::CountExpression;
+use crate::cuda_kernels_error::CudaKernelsError;
+use crate::kernel_buffer_argument::KernelBufferArgument;
+
+#[derive(Clone, Copy, Debug)]
+pub struct AccumulateGramOfRows<TCount = NonZeroU32> {
+    pub rows: CudaDeviceRegion,
+    pub row_count: TCount,
+    pub column_count: NonZeroU32,
+    pub gram: CudaDeviceRegion,
+}
+
+impl<TCount: CountExpression> AccumulateGramOfRows<TCount> {
+    #[must_use]
+    pub fn resolve(self, counts: TCount::Counts) -> AccumulateGramOfRows {
+        let Self {
+            rows,
+            row_count,
+            column_count,
+            gram,
+        } = self;
+
+        AccumulateGramOfRows {
+            rows,
+            row_count: row_count.resolve(counts),
+            column_count,
+            gram,
+        }
+    }
+}
+
+impl AccumulateGramOfRows {
+    pub(crate) const fn tile_count(&self) -> u32 {
+        let tiles_per_side = self
+            .column_count
+            .get()
+            .div_euclid(OFFLINE_QUANTIZATION_KERNEL_SHAPES.gram_tile_columns);
+
+        tiles_per_side.saturating_mul(tiles_per_side)
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+        let &Self {
+            rows,
+            row_count,
+            column_count,
+            gram,
+        } = self;
+
+        column_count
+            .get()
+            .is_multiple_of(OFFLINE_QUANTIZATION_KERNEL_SHAPES.gram_tile_columns)
+            .then_some(())
+            .ok_or_else(
+                || CudaKernelsError::AccumulateGramOfRowsColumnsNotWholeTiles {
+                    column_count: column_count.get(),
+                    tile_columns: OFFLINE_QUANTIZATION_KERNEL_SHAPES.gram_tile_columns,
+                },
+            )
+            .and_then(|()| {
+                gram.device_pointer
+                    .is_multiple_of(F64_ALIGNMENT_BYTES)
+                    .then_some(())
+                    .ok_or(CudaKernelsError::AccumulateGramOfRowsGramNotF64Aligned {
+                        device_pointer: gram.device_pointer,
+                    })
+            })
+            .and_then(|()| {
+                [
+                    BufferRequirement {
+                        argument: KernelBufferArgument::AccumulateGramOfRowsRows,
+                        allocation: rows,
+                        required_byte_count: checked_region_byte_count(
+                            &[row_count.get(), column_count.get()],
+                            size_of::<u16>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::AccumulateGramOfRowsGram,
+                        allocation: gram,
+                        required_byte_count: checked_region_byte_count(
+                            &[column_count.get(), column_count.get()],
+                            size_of::<f64>(),
+                        ),
+                    },
+                ]
+                .into_iter()
+                .try_for_each(BufferRequirement::ensure_satisfied)
+            })
+    }
+}

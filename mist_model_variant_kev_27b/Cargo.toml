@@ -1,0 +1,24 @@
+[package]
+name = "mist_model_variant_kev_27b"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_decision_kev = { workspace = true }
+mist_decoder_layout = { workspace = true }
+mist_dtype_bf16 = { workspace = true }
+mist_huggingface_checkpoint_pin = { workspace = true }
+mist_kev_suites_pin = { workspace = true }
+mist_model_architecture = { workspace = true }
+mist_model_architecture_qwen3_5 = { workspace = true }
+mist_model_checkpoint = { workspace = true }
+mist_model_variant = { workspace = true }
+mist_model_variant_qwen3_8_27b = { workspace = true }
+
+[lints]
+workspace = true

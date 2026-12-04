@@ -9,11 +9,17 @@ pub mod cuda_backend;
 #[cfg(feature = "cuda")]
 pub mod cuda_backend_error;
 #[cfg(feature = "cuda")]
+pub mod cuda_calibration_statistic_regions;
+#[cfg(feature = "cuda")]
 pub mod cuda_fixed_memory;
 #[cfg(feature = "cuda")]
 mod cuda_forward_pass_builder;
 #[cfg(feature = "cuda")]
+pub mod cuda_forward_pass_purpose;
+#[cfg(feature = "cuda")]
 mod cuda_hidden_state_readout_launches;
+#[cfg(feature = "cuda")]
+pub mod cuda_input_statistic_regions;
 #[cfg(feature = "cuda")]
 mod cuda_logit_projection;
 #[cfg(feature = "cuda")]

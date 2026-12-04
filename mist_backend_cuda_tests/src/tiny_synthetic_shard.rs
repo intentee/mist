@@ -8,10 +8,9 @@ use mist_decoder_layout::nvfp4_swiglu_expert::Nvfp4SwigluExpert;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_weights::ProjectionWeights;
 use mist_dtype::dtype::Dtype;
-use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_model_architecture::model_architecture::ModelArchitecture;
-use mist_nvfp4_token_quantization::largest_e2m1_magnitude::largest_e2m1_magnitude;
+use mist_nvfp4_token_quantization::nvfp4_global_quantization_scale::nvfp4_global_quantization_scale;
 use mist_synthetic_safetensors_shard::safetensors_shard_contents::SafetensorsShardContents;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
 
@@ -26,8 +25,7 @@ impl TinySyntheticShard {
     #[must_use]
     pub fn calibrated_to_unit_activation_absmax() -> Self {
         Self {
-            nvfp4_input_global_scale: F8E4m3Dtype::max_finite_magnitude()
-                * largest_e2m1_magnitude(),
+            nvfp4_input_global_scale: nvfp4_global_quantization_scale(1.0),
         }
     }
 

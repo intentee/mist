@@ -1,0 +1,23 @@
+[package]
+name = "mist_safetensors_shard_writer"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_safetensors_checkpoint = { workspace = true }
+mist_tensor_schema = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+mist_dtype_bf16 = { workspace = true }
+mist_dtype_u8 = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

@@ -24,7 +24,6 @@ mist_synthetic_safetensors_shard = { workspace = true }
 mist_tiny_decision_engine_fixture = { workspace = true }
 mist_token_byte_table_tests = { workspace = true }
 mist_tokenizer = { workspace = true }
-mist_tokenizer_json = { workspace = true }
 mist_torch_checkpoint_tests = { workspace = true }
 thiserror = { workspace = true }
 

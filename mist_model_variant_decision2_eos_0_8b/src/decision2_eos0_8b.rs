@@ -10,11 +10,13 @@ use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
+use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_layout::Qwen3_5CheckpointLayout;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_weight_dtypes::Qwen3_5CheckpointWeightDtypes;
 use mist_model_architecture_qwen3_5::qwen3_5_projection_formats::Qwen3_5ProjectionFormats;
+use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 
@@ -33,20 +35,21 @@ impl Default for Decision2Eos0_8b {
         Self {
             served_model_id: "decision-2.0-eos-0.8b",
             checkpoint_pin: HuggingFaceCheckpointPin {
+                repository_kind: HuggingFaceRepositoryKind::Model,
                 owner: "vllm-sr",
                 repository_name: "Decision-2.0-Eos-0.8B",
                 commit_sha: "52cad37ef21f598302fe964cbfa164739cb965d5",
                 files: vec![
                     CheckpointFile {
-                        path_in_repository: "backbone/model.safetensors",
+                        path_in_checkpoint: "backbone/model.safetensors",
                         role: CheckpointFileRole::WeightsShard,
                     },
                     CheckpointFile {
-                        path_in_repository: "decision_head.safetensors",
+                        path_in_checkpoint: "decision_head.safetensors",
                         role: CheckpointFileRole::DecisionHead,
                     },
                     CheckpointFile {
-                        path_in_repository: "tokenizer.json",
+                        path_in_checkpoint: "tokenizer.json",
                         role: CheckpointFileRole::Tokenizer,
                     },
                 ],
@@ -100,8 +103,8 @@ impl ModelVariant for Decision2Eos0_8b {
         &self.architecture
     }
 
-    fn checkpoint_pins(&self) -> Vec<HuggingFaceCheckpointPin> {
-        vec![self.checkpoint_pin.clone()]
+    fn checkpoint(&self) -> ModelCheckpoint<'_> {
+        ModelCheckpoint::Published(vec![self.checkpoint_pin.clone()])
     }
 
     fn max_context_tokens(&self) -> u64 {

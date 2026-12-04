@@ -1,4 +1,5 @@
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
+use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
@@ -26,6 +27,7 @@ fn memory_budget_larger_than_the_device_is_not_allocated() {
             &CudaHiddenStateReadout::FinalHiddenStates,
             memory_budget_bytes,
             128,
+            CudaForwardPassPurpose::Serving,
         ),
         Err(CudaBackendError::ArenaNotAllocated { .. })
     ));

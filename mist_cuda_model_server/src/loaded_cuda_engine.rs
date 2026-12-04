@@ -4,6 +4,7 @@ use futures_util::TryFutureExt;
 use futures_util::future;
 
 use mist_backend_cuda::cuda_backend::CudaBackend;
+use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda::planned_cuda_backend::PlannedCudaBackend;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
@@ -54,6 +55,7 @@ impl LoadedCudaEngine {
                     hidden_state_readout,
                     device_profile.memory_budget_bytes(),
                     variant.max_context_tokens(),
+                    CudaForwardPassPurpose::Serving,
                 )
                 .and_then(|reserved_backend| {
                     PlannedCudaBackend::new(reserved_backend, variant, device_profile)

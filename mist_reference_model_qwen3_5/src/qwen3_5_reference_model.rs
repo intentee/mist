@@ -5,6 +5,7 @@ use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_lora_adapter::lora_adapter_tensor_schemas::LoraAdapterTensorSchemas;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
+use mist_model_architecture_qwen3_5::qwen3_5_lm_head::Qwen3_5LmHead;
 use mist_model_architecture_qwen3_5::qwen3_5_tensor_name::Qwen3_5TensorName;
 use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
 use mist_reference_transformer::reference_tensor_values::ReferenceTensorValues;
@@ -65,7 +66,7 @@ impl Qwen3_5ReferenceModel {
         token_id: usize,
     ) -> Result<Self, Qwen3_5ReferenceModelError> {
         let architecture = Qwen3_5Architecture {
-            tied_embeddings: false,
+            lm_head: Qwen3_5LmHead::Untied,
             ..tiny_qwen3_5_architecture()
         };
         let embedding_name =

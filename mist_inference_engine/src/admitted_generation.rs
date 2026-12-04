@@ -20,10 +20,10 @@ use mist_token_sampler::token_sampler::TokenSampler;
 
 use crate::admitted_sequence_memory::AdmittedSequenceMemory;
 use crate::admitted_sequence_memory_step::AdmittedSequenceMemoryStep;
-use crate::engine_event::EngineEvent;
 use crate::generated_token::GeneratedToken;
 use crate::generated_token_log_probabilities::GeneratedTokenLogProbabilities;
 use crate::generation_ending::GenerationEnding;
+use crate::generation_event::GenerationEvent;
 use crate::generation_failure::GenerationFailure;
 use crate::generation_id::GenerationId;
 use crate::generation_outcome::GenerationOutcome;
@@ -108,7 +108,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         }: SequenceReadoutOutput,
         kv_memory: &mut KvMemory,
         tokens_per_kv_page: NonZeroUsize,
-        events: &mut Vec<EngineEvent<TTokenConstraint::Error>>,
+        generation_events: &mut Vec<GenerationEvent<TTokenConstraint::Error>>,
     ) -> SequenceAdvance<Self> {
         let generation_id = self.generation_id;
 
@@ -137,7 +137,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
 
         match self.sample_token_id(model_logits, next_token_position) {
             TokenSamplingOutcome::Failed(failure) => {
-                events.push(EngineEvent::Ended {
+                generation_events.push(GenerationEvent::Ended {
                     generation_id,
                     outcome: GenerationOutcome::Failed { failure },
                 });
@@ -147,7 +147,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             TokenSamplingOutcome::Sampled {
                 token_generation: TokenGeneration::Stop { stop_token },
             } => {
-                events.push(EngineEvent::Ended {
+                generation_events.push(GenerationEvent::Ended {
                     generation_id,
                     outcome: GenerationOutcome::Finished {
                         ending: GenerationEnding::StopTokenGenerated { stop_token },
@@ -164,13 +164,13 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
                 self.reported_grammar_capture_count = self
                     .reported_grammar_capture_count
                     .saturating_add(output_token.completed_grammar_captures.len());
-                events.push(EngineEvent::TokenGenerated {
+                generation_events.push(GenerationEvent::TokenGenerated {
                     generation_id,
                     output_token,
                 });
 
                 if self.generated_token_count() >= self.max_generated_token_count.get() {
-                    events.push(EngineEvent::Ended {
+                    generation_events.push(GenerationEvent::Ended {
                         generation_id,
                         outcome: GenerationOutcome::Finished {
                             ending: GenerationEnding::MaxGeneratedTokenCountReached,

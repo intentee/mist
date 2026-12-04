@@ -10,6 +10,7 @@ use mist_cuda_model_server::cuda_model_server_error::CudaModelServerError;
 use mist_cuda_serving_device::cuda_serving_device::CudaServingDevice;
 use mist_supported_devices::supported_devices::SupportedDevices;
 use mist_supported_models::supported_model::SupportedModel;
+use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
 use crate::served_model_error::ServedModelError;
 
@@ -26,6 +27,7 @@ impl ServedModel {
     pub async fn start(
         supported_model: &SupportedModel,
         checkpoint_file_paths: CheckpointFilePaths,
+        tokenizer: OpenedTokenizer,
     ) -> Result<Self, ServedModelError> {
         let supported_devices = SupportedDevices::default();
         let CudaServingDevice {
@@ -37,6 +39,7 @@ impl ServedModel {
             supported_model,
             device_profile,
             checkpoint_file_paths,
+            tokenizer,
         }
         .start(kernels)
         .await

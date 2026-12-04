@@ -6,8 +6,11 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::MAX_THREADS_PER_BLOCK;
 use crate::count_expression::CountExpression;
+use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
+use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::planned_kernel_launch::PlannedKernelLaunch;
 
 #[derive(Clone, Copy, Debug)]
 pub struct DeriveRotaryCosinesAndSines<TCount = NonZeroU32> {
@@ -43,6 +46,16 @@ impl<TCount: CountExpression> DeriveRotaryCosinesAndSines<TCount> {
 }
 
 impl DeriveRotaryCosinesAndSines {
+    pub(crate) const fn planned_launch(
+        &self,
+        fixed_shape: FixedLaunchShape,
+    ) -> PlannedKernelLaunch {
+        fixed_shape.planned_launch(
+            CudaKernel::DeriveRotaryCosinesAndSines,
+            self.token_count.get(),
+        )
+    }
+
     pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
         let &Self {
             positions,

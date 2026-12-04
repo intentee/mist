@@ -28,7 +28,6 @@ thiserror = { workspace = true }
 [dev-dependencies]
 mist_dtype_bf16 = { workspace = true }
 mist_token_byte_table_tests = { workspace = true }
-mist_tokenizer_json = { workspace = true }
 
 [lints]
 workspace = true

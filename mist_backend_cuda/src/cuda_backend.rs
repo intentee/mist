@@ -98,6 +98,7 @@ impl CudaBackend {
                                 fixed_layout,
                                 step_capacity,
                                 profile,
+                                forward_pass_purpose,
                             },
                     } = reserved_backend;
                     fixed_layout
@@ -144,6 +145,7 @@ impl CudaBackend {
                                             CudaRoundLaunches::of_memory_layout(
                                                 &memory,
                                                 &step_capacity,
+                                                &forward_pass_purpose,
                                             )
                                             .map(
                                                 |round_launches| Self {

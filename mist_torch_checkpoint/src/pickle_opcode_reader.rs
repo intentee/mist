@@ -32,6 +32,7 @@ impl<'pickle> PickleOpcodeReader<'pickle> {
             b'M' => self
                 .take::<2>(offset)
                 .map(|bytes| PickleInstruction::BinInt(i64::from(u16::from_le_bytes(bytes)))),
+            b'N' => Ok(PickleInstruction::None),
             b'Q' => Ok(PickleInstruction::BinPersId),
             b'R' => Ok(PickleInstruction::Reduce),
             b'X' => self
@@ -39,6 +40,7 @@ impl<'pickle> PickleOpcodeReader<'pickle> {
                 .and_then(|length| self.take_string(u32::from_le_bytes(length) as usize, offset))
                 .map(PickleInstruction::BinUnicode),
             b']' => Ok(PickleInstruction::EmptyList),
+            b'a' => Ok(PickleInstruction::Append),
             b'b' => Ok(PickleInstruction::Build),
             b'c' => self.take_line(offset).and_then(|module| {
                 self.take_line(offset)

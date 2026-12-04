@@ -2,11 +2,14 @@ use std::cell::RefCell;
 use std::num::NonZeroU32;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_kernels::accumulate_gram_of_rows::AccumulateGramOfRows;
+use mist_cuda_kernels::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
 use mist_cuda_kernels::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
 use mist_cuda_kernels::add_rms_norm_rows::AddRmsNormRows;
 use mist_cuda_kernels::attend_heads::AttendHeads;
 use mist_cuda_kernels::attention_head_normalization::AttentionHeadNormalization;
 use mist_cuda_kernels::attention_key_splits::AttentionKeySplits;
+use mist_cuda_kernels::calibration_kernel_launch::CalibrationKernelLaunch;
 use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
 use mist_cuda_kernels::combine_expert_outputs::CombineExpertOutputs;
 use mist_cuda_kernels::convolution_states::ConvolutionStates;
@@ -57,6 +60,7 @@ use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_cuda_kernels::rms_norm_rows::RmsNormRows;
 
 use mist_cuda_kernels::route_tokens::RouteTokens;
+use mist_cuda_kernels::scatter_rows::ScatterRows;
 use mist_cuda_kernels::segment_chunks::SegmentChunks;
 use mist_cuda_kernels::sigmoid_gate_elements::SigmoidGateElements;
 use mist_cuda_kernels::slotted_sequences::SlottedSequences;
@@ -128,6 +132,9 @@ use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use crate::attention_shape::AttentionShape;
 use crate::constants::TOKENS_PER_KV_PAGE;
 use crate::cuda_backend_error::CudaBackendError;
+use crate::cuda_calibration_statistic_regions::CudaCalibrationStatisticRegions;
+use crate::cuda_forward_pass_purpose::CudaForwardPassPurpose;
+use crate::cuda_input_statistic_regions::CudaInputStatisticRegions;
 use crate::delta_net_shape::DeltaNetShape;
 use crate::projection_input::ProjectionInput;
 use crate::projection_output::ProjectionOutput;
@@ -145,6 +152,7 @@ pub struct CudaForwardPassBuilder<'backend> {
     kv_page_table_entry_count: NonZeroU32,
     attention_key_split_record_capacity: NonZeroU32,
     launch_list_builder: RefCell<KernelLaunchListBuilder<ForwardPassCountExpression>>,
+    forward_pass_purpose: &'backend CudaForwardPassPurpose,
 }
 
 impl<'backend> CudaForwardPassBuilder<'backend> {
@@ -153,6 +161,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         memory: &'backend CudaMemoryLayout,
         step_capacity: ForwardPassCounts,
         kv_page_table_entry_count: NonZeroU32,
+        forward_pass_purpose: &'backend CudaForwardPassPurpose,
     ) -> Self {
         Self {
             memory,
@@ -161,6 +170,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             attention_key_split_record_capacity: step_capacity
                 .attention_key_split_thread_blocks_per_token,
             launch_list_builder: RefCell::new(KernelLaunchListBuilder::new(step_capacity)),
+            forward_pass_purpose,
         }
     }
 
@@ -209,6 +219,20 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         .and_then(|()| self.derive_rotary_cosines_and_sines(attention))
         .and_then(|()| {
             self.push_decoder_stack(layers, final_norm, *width, Self::attention_shape(attention))
+        })
+        .and_then(|()| match self.forward_pass_purpose {
+            CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer { .. } => self.push_launch(
+                &KernelLaunch::Calibration(CalibrationKernelLaunch::Scatter(ScatterRows {
+                    rows: workspace.hidden,
+                    row_count: ROUND_TOKENS,
+                    column_count: *width,
+                    destination_row_indices: workspace.metadata.token_ids,
+                    destination_rows: *rows,
+                    destination_row_count: *row_count,
+                })),
+            ),
+            CudaForwardPassPurpose::Serving
+            | CudaForwardPassPurpose::CalibrationStatistics { .. } => Ok(()),
         })
         .map(|()| self.launch_list_builder.into_inner().finish())
     }
@@ -282,6 +306,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         shape: AttentionShape,
     ) -> Result<(), CudaBackendError> {
         self.normalize_and_rotate_heads(layout, weights, ROUND_TOKENS, shape)
+            .and_then(|()| self.record_key_and_value_absolute_maxima(shape.key_value_width))
             .and_then(|()| self.write_and_attend(cache))
     }
 
@@ -664,6 +689,16 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         })
         .and_then(|()| self.attend(layout, weights, cache, attention_shape))
         .and_then(|()| {
+            self.record_input_statistics(
+                |&CudaCalibrationStatisticRegions {
+                     token_mixer_output_projection_input,
+                     ..
+                 }| token_mixer_output_projection_input,
+                &attention.attended,
+                layout.output_projection.shape.input_width,
+            )
+        })
+        .and_then(|()| {
             self.project_layout(
                 &attention.attended,
                 &weights.output,
@@ -740,6 +775,16 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         element_count: attention_shape.query_elements,
                         output: attention.gated,
                     }))
+                })
+                .and_then(|()| {
+                    self.record_input_statistics(
+                        |&CudaCalibrationStatisticRegions {
+                             token_mixer_output_projection_input,
+                             ..
+                         }| token_mixer_output_projection_input,
+                        &attention.gated,
+                        layout.output_projection.shape.input_width,
+                    )
                 })
                 .and_then(|()| {
                     self.project_layout(
@@ -1326,6 +1371,16 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             output_rows: delta_net.normalized_outputs,
         }))
         .and_then(|()| {
+            self.record_input_statistics(
+                |&CudaCalibrationStatisticRegions {
+                     token_mixer_output_projection_input,
+                     ..
+                 }| token_mixer_output_projection_input,
+                &delta_net.normalized_outputs,
+                output_projection.shape.input_width,
+            )
+        })
+        .and_then(|()| {
             self.project_layout(
                 &delta_net.normalized_outputs,
                 output,
@@ -1676,6 +1731,24 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }
     }
 
+    fn push_accumulate_running_absolute_maximum_of_rows(
+        &self,
+        rows: &CudaDeviceRegion,
+        column_count: NonZeroU32,
+        running_maximum: CudaDeviceRegion,
+    ) -> Result<(), CudaBackendError> {
+        self.push_launch(&KernelLaunch::Calibration(
+            CalibrationKernelLaunch::AccumulateRunningAbsoluteMaximum(
+                AccumulateRunningAbsoluteMaximumOfRows {
+                    rows: *rows,
+                    row_count: ROUND_TOKENS,
+                    column_count,
+                    running_maximum,
+                },
+            ),
+        ))
+    }
+
     fn push_decoder_stack(
         &self,
         layers: &CudaDecoderStackRegions,
@@ -1755,6 +1828,16 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         &workspace.normalized,
                         input_quantization(&layer.token_mixer),
                     )
+                    .and_then(|input| {
+                        self.record_input_statistics(
+                            |&CudaCalibrationStatisticRegions {
+                                 token_mixer_input, ..
+                             }| token_mixer_input,
+                            &workspace.normalized,
+                            hidden_width,
+                        )
+                        .map(|()| input)
+                    })
                     .and_then(|input| self.push_layer(layer, input, hidden_width, mix_tokens))
                     .map(|()| ResidualStreamState::MlpOutputPending)
                 },
@@ -2017,14 +2100,30 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     Self::mlp_input_quantization(mlp),
                 )
             })
+            .and_then(|mlp_input| {
+                self.record_input_statistics(
+                    |&CudaCalibrationStatisticRegions {
+                         gate_and_up_projection_input,
+                         ..
+                     }| gate_and_up_projection_input,
+                    &workspace.normalized,
+                    hidden_width,
+                )
+                .map(|()| mlp_input)
+            })
             .and_then(|mlp_input| match mlp {
                 CudaMlpRegions::MixtureOfExperts(mixture_of_experts) => self
-                    .push_mixture_of_experts(
-                        mixture_of_experts,
-                        mlp_input,
-                        hidden_width,
-                        &workspace.mixed,
-                    ),
+                    .reject_unsupported_calibration_statistics(
+                        CudaBackendError::CalibrationStatisticsUnsupportedForMixtureOfExperts,
+                    )
+                    .and_then(|()| {
+                        self.push_mixture_of_experts(
+                            mixture_of_experts,
+                            mlp_input,
+                            hidden_width,
+                            &workspace.mixed,
+                        )
+                    }),
                 CudaMlpRegions::Swiglu(swiglu) => {
                     self.push_swiglu_mlp(swiglu, mlp_input, hidden_width, &workspace.mixed)
                 }
@@ -2085,16 +2184,21 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             CudaProjectionWeights::Nvfp4(nvfp4_weights) => {
                 let quantized_rows = self.nvfp4_quantized_rows();
 
-                self.push_launch(&KernelLaunch::SwigluAndQuantizeNvfp4Rows(
-                    SwigluAndQuantizeNvfp4Rows {
-                        gate,
-                        up,
-                        row_count: ROUND_TOKENS,
-                        column_count: intermediate_width,
-                        input_global_scale: nvfp4_weights.input_global_scale,
-                        quantized_rows,
-                    },
-                ))
+                self.reject_unsupported_calibration_statistics(
+                    CudaBackendError::CalibrationStatisticsUnsupportedAtNvfp4DownProjectionInput,
+                )
+                .and_then(|()| {
+                    self.push_launch(&KernelLaunch::SwigluAndQuantizeNvfp4Rows(
+                        SwigluAndQuantizeNvfp4Rows {
+                            gate,
+                            up,
+                            row_count: ROUND_TOKENS,
+                            column_count: intermediate_width,
+                            input_global_scale: nvfp4_weights.input_global_scale,
+                            quantized_rows,
+                        },
+                    ))
+                })
                 .and_then(|()| {
                     self.project_nvfp4_quantized_rows(
                         quantized_rows,
@@ -2116,6 +2220,16 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     column_count: intermediate_width,
                     output_rows: swiglu_rows,
                 }))
+                .and_then(|()| {
+                    self.record_input_statistics(
+                        |&CudaCalibrationStatisticRegions {
+                             down_projection_input,
+                             ..
+                         }| down_projection_input,
+                        &swiglu_rows,
+                        intermediate_width,
+                    )
+                })
                 .and_then(|()| {
                     self.project_layout(
                         &swiglu_rows,
@@ -2227,6 +2341,65 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }
     }
 
+    fn record_input_statistics(
+        &self,
+        input_statistics: fn(&CudaCalibrationStatisticRegions) -> CudaInputStatisticRegions,
+        rows: &CudaDeviceRegion,
+        column_count: NonZeroU32,
+    ) -> Result<(), CudaBackendError> {
+        match self.forward_pass_purpose {
+            CudaForwardPassPurpose::CalibrationStatistics { statistics, .. } => {
+                let CudaInputStatisticRegions {
+                    gram,
+                    absolute_maximum,
+                } = input_statistics(statistics);
+
+                self.push_launch(&KernelLaunch::Calibration(
+                    CalibrationKernelLaunch::AccumulateGram(AccumulateGramOfRows {
+                        rows: *rows,
+                        row_count: ROUND_TOKENS,
+                        column_count,
+                        gram,
+                    }),
+                ))
+                .and_then(|()| {
+                    self.push_accumulate_running_absolute_maximum_of_rows(
+                        rows,
+                        column_count,
+                        absolute_maximum,
+                    )
+                })
+            }
+            CudaForwardPassPurpose::Serving
+            | CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer { .. } => Ok(()),
+        }
+    }
+
+    fn record_key_and_value_absolute_maxima(
+        &self,
+        key_value_width: NonZeroU32,
+    ) -> Result<(), CudaBackendError> {
+        let attention = &self.memory.workspace.attention;
+
+        match self.forward_pass_purpose {
+            CudaForwardPassPurpose::CalibrationStatistics { statistics, .. } => self
+                .push_accumulate_running_absolute_maximum_of_rows(
+                    &attention.normalized_keys,
+                    key_value_width,
+                    statistics.key_absolute_maximum,
+                )
+                .and_then(|()| {
+                    self.push_accumulate_running_absolute_maximum_of_rows(
+                        &attention.values,
+                        key_value_width,
+                        statistics.value_absolute_maximum,
+                    )
+                }),
+            CudaForwardPassPurpose::Serving
+            | CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer { .. } => Ok(()),
+        }
+    }
+
     fn recurrent_state_fragments(
         &self,
         first_fragment: u32,
@@ -2243,6 +2416,17 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 fragments_per_sequence_slot,
                 first_fragment,
             })
+    }
+
+    fn reject_unsupported_calibration_statistics(
+        &self,
+        rejection: CudaBackendError,
+    ) -> Result<(), CudaBackendError> {
+        match self.forward_pass_purpose {
+            CudaForwardPassPurpose::CalibrationStatistics { .. } => Err(rejection),
+            CudaForwardPassPurpose::Serving
+            | CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer { .. } => Ok(()),
+        }
     }
 
     fn rms_norm(

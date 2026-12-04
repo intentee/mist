@@ -1,0 +1,16 @@
+[package]
+name = "mist_weight_quantization_grid"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_dtype_f8_e4m3 = { workspace = true }
+mist_nvfp4_token_quantization = { workspace = true }
+
+[lints]
+workspace = true

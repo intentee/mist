@@ -1,0 +1,84 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+
+use crate::buffer_requirement::BufferRequirement;
+use crate::count_expression::CountExpression;
+use crate::cuda_kernels_error::CudaKernelsError;
+use crate::kernel_buffer_argument::KernelBufferArgument;
+
+#[derive(Clone, Copy, Debug)]
+pub struct ScatterRows<TCount = NonZeroU32> {
+    pub rows: CudaDeviceRegion,
+    pub row_count: TCount,
+    pub column_count: NonZeroU32,
+    pub destination_row_indices: CudaDeviceRegion,
+    pub destination_rows: CudaDeviceRegion,
+    pub destination_row_count: NonZeroU32,
+}
+
+impl<TCount: CountExpression> ScatterRows<TCount> {
+    #[must_use]
+    pub fn resolve(self, counts: TCount::Counts) -> ScatterRows {
+        let Self {
+            rows,
+            row_count,
+            column_count,
+            destination_row_indices,
+            destination_rows,
+            destination_row_count,
+        } = self;
+
+        ScatterRows {
+            rows,
+            row_count: row_count.resolve(counts),
+            column_count,
+            destination_row_indices,
+            destination_rows,
+            destination_row_count,
+        }
+    }
+}
+
+impl ScatterRows {
+    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+        let &Self {
+            rows,
+            row_count,
+            column_count,
+            destination_row_indices,
+            destination_rows,
+            destination_row_count,
+        } = self;
+
+        [
+            BufferRequirement {
+                argument: KernelBufferArgument::ScatterRowsRows,
+                allocation: rows,
+                required_byte_count: checked_region_byte_count(
+                    &[row_count.get(), column_count.get()],
+                    size_of::<u16>(),
+                ),
+            },
+            BufferRequirement {
+                argument: KernelBufferArgument::ScatterRowsDestinationRowIndices,
+                allocation: destination_row_indices,
+                required_byte_count: checked_region_byte_count(
+                    &[row_count.get()],
+                    size_of::<u32>(),
+                ),
+            },
+            BufferRequirement {
+                argument: KernelBufferArgument::ScatterRowsDestinationRows,
+                allocation: destination_rows,
+                required_byte_count: checked_region_byte_count(
+                    &[destination_row_count.get(), column_count.get()],
+                    size_of::<u16>(),
+                ),
+            },
+        ]
+        .into_iter()
+        .try_for_each(BufferRequirement::ensure_satisfied)
+    }
+}

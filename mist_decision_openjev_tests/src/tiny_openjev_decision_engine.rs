@@ -3,8 +3,7 @@ use mist_decision_openjev::openjev_decision_codec::OpenJevDecisionCodec;
 use mist_engine_thread_tests::tiny_engine_thread_parts::TinyEngineThreadParts;
 use mist_tiny_decision_engine_fixture::tiny_decision_engine::TinyDecisionEngine;
 use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
-use mist_tokenizer::model_tokenizer::ModelTokenizer;
-use mist_tokenizer_json::tokenizer_json::TokenizerJson;
+use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
 use crate::tiny_openjev_error::TinyOpenJevError;
 
@@ -13,11 +12,13 @@ use crate::tiny_openjev_error::TinyOpenJevError;
 /// Returns the [`TinyOpenJevError`] of a tiny engine, tokenizer or codec that cannot be built.
 pub fn tiny_openjev_decision_engine()
 -> Result<TinyDecisionEngine<OpenJevDecisionCodec>, TinyOpenJevError> {
-    let tokenizer = TokenizerJson::read(&tiny_byte_level_tokenizer_path())
-        .map_err(TinyOpenJevError::TokenizerFixtureNotReadable)
-        .and_then(|tokenizer_json| {
-            ModelTokenizer::new(&tokenizer_json).map_err(TinyOpenJevError::TokenizerNotOpenable)
-        })?;
+    let tokenizer = OpenedTokenizer::open(&tiny_byte_level_tokenizer_path())
+        .map(
+            |OpenedTokenizer {
+                 model_tokenizer, ..
+             }| model_tokenizer,
+        )
+        .map_err(TinyOpenJevError::TokenizerNotOpenable)?;
 
     Ok(TinyDecisionEngine {
         engine: TinyEngineThreadParts::load_byte_level()

@@ -3,6 +3,8 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
+use mist_tokenizer_json::tokenizer_json_error::TokenizerJsonError;
+
 #[derive(Debug, Error)]
 pub enum TokenizerError {
     #[error(
@@ -21,6 +23,8 @@ pub enum TokenizerError {
     TokenIdNotInVocabulary { id: u32 },
     #[error("{token} is not one token of the vocabulary")]
     TokenStringNotInVocabulary { token: String },
+    #[error("the tokenizer file cannot be read")]
+    TokenizerJsonNotRead(#[source] TokenizerJsonError),
     #[error("the tokenizer {} is not a tokenizer definition", tokenizer_path.display())]
     TokenizerNotDeserializable {
         tokenizer_path: PathBuf,

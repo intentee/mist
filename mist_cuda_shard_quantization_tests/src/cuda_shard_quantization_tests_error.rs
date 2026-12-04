@@ -1,0 +1,35 @@
+use std::io;
+
+use thiserror::Error;
+
+use mist_backend_cuda_tests::cuda_backend_tests_error::CudaBackendTestsError;
+use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
+use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
+use mist_cuda_shard_quantization::cuda_shard_quantization_error::CudaShardQuantizationError;
+use mist_quantization_plan::quantization_plan_error::QuantizationPlanError;
+use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
+use mist_safetensors_checkpoint_tests::written_shard_error::WrittenShardError;
+
+#[derive(Debug, Error)]
+pub enum CudaShardQuantizationTestsError {
+    #[error("the device cannot be opened")]
+    DeviceNotOpened(#[source] CudaDriverError),
+    #[error("the kernels cannot be loaded")]
+    KernelsNotLoaded(#[source] CudaKernelsError),
+    #[error("the kernels cannot be unloaded")]
+    KernelsNotUnloaded(#[source] CudaKernelsError),
+    #[error("the output directory cannot be created")]
+    OutputDirectoryNotCreated(#[source] io::Error),
+    #[error("the output shard cannot be read")]
+    OutputShardNotRead(#[source] io::Error),
+    #[error("the tiny quantization plan cannot be derived")]
+    PlanNotDerived(#[source] QuantizationPlanError),
+    #[error("the tiny model cannot be quantized")]
+    QuantizationNotRun(#[source] CudaShardQuantizationError),
+    #[error("the tiny source checkpoint does not validate")]
+    SourceCheckpointNotValidated(#[source] SafetensorsCheckpointError),
+    #[error("the tiny source shard cannot be generated")]
+    SourceShardContentsNotGenerated(#[source] CudaBackendTestsError),
+    #[error("the tiny source shard cannot be written")]
+    SourceShardNotWritten(#[source] WrittenShardError),
+}

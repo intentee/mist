@@ -15,6 +15,7 @@ pub enum PickleValue {
     Global(PickleGlobal),
     Int(i64),
     List(Vec<Self>),
+    None,
     OrderedDict(Vec<PickleDictEntry<Self>>),
     Storage(TorchStorage),
     String(String),

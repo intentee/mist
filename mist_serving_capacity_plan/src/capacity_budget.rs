@@ -1,6 +1,5 @@
 use mist_backend::backend_memory_footprint::BackendMemoryFootprint;
 use mist_backend::backend_profile::BackendProfile;
-use mist_device_profile::device_profile::DeviceProfile;
 use mist_model_variant::model_variant::ModelVariant;
 
 use crate::capacity_plan_error::CapacityPlanError;
@@ -14,13 +13,12 @@ pub struct CapacityBudget {
 impl CapacityBudget {
     pub fn new(
         variant: &dyn ModelVariant,
-        device: &dyn DeviceProfile,
+        memory_budget_bytes: u64,
         &BackendProfile {
             memory_footprint, ..
         }: &BackendProfile,
     ) -> Result<Self, CapacityPlanError> {
         let served_model_id = variant.served_model_id();
-        let memory_budget_bytes = device.memory_budget_bytes();
         let BackendMemoryFootprint {
             weights_and_workspace_bytes,
             graph_pool_bytes,

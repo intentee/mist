@@ -20,6 +20,7 @@ pub struct NvccCubinCompilation {
     pub pre_include_header_path: PathBuf,
     pub system_include_directories: Vec<PathBuf>,
     pub macro_definitions: Vec<MacroDefinition>,
+    pub temporary_directory: PathBuf,
 }
 
 impl NvccCubinCompilation {
@@ -93,6 +94,7 @@ impl NvccCubinCompilation {
         let source_path = self.source_path.clone();
 
         Command::new("nvcc")
+            .env("TMPDIR", &self.temporary_directory)
             .arg("--cubin")
             .arg(format!(
                 "--gpu-architecture={}",

@@ -1,6 +1,10 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
+use std::path::PathBuf;
 use std::sync::Arc;
+
+use futures_util::TryFutureExt;
+use futures_util::future;
 
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
@@ -25,93 +29,100 @@ use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTok
 use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
 use mist_token_sampler_greedy::greedy_sampler::GreedySampler;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
+use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
 use crate::cuda_model_server_error::CudaModelServerError;
-use crate::engine_checkpoint_files::EngineCheckpointFiles;
 use crate::generation_vocabulary::GenerationVocabulary;
 use crate::loaded_cuda_engine::LoadedCudaEngine;
-use crate::opened_tokenizer::OpenedTokenizer;
 use crate::prepared_generation_server::PreparedGenerationServer;
 use crate::ready_cuda_engine::ReadyCudaEngine;
 
 pub struct CudaGenerationServer<'variant> {
     pub variant: &'variant dyn GenerationModelVariant,
     pub device_profile: &'variant dyn DeviceProfile,
-    pub checkpoint_files: EngineCheckpointFiles,
+    pub weight_shard_paths: Vec<PathBuf>,
+    pub tokenizer: OpenedTokenizer,
 }
 
 impl CudaGenerationServer<'_> {
     /// # Errors
     ///
-    /// Returns the [`CudaModelServerError`] of a tokenizer, vocabulary, capacity plan, backend, engine or grammar compiler that cannot be set up, or of an engine that does not become ready.
+    /// Returns the [`CudaModelServerError`] of a vocabulary, checkpoint, capacity plan, backend, engine or grammar compiler that cannot be set up, or of an engine that does not become ready.
     pub async fn start(
         self,
         kernels: CudaKernels,
     ) -> Result<MistServer<CudaBackend, LlguidanceTokenConstraint>, CudaModelServerError> {
         let served_model_id = self.variant.served_model_id();
         let chat_dialect = self.variant.chat_dialect();
-        let PreparedGenerationServer {
-            loaded_engine,
-            model_tokenizer,
-            end_of_generation_token_ids,
-            chat_marker_token_ids,
-            chat_output_marker_token_ids,
-            warmup_token_id,
-            token_constraint_compiler,
-        } = self.prepared(kernels)?;
 
-        loaded_engine
-            .start(EngineWarmup::Generation(GenerationRequest {
-                prompt_token_ids: vec![warmup_token_id],
-                max_generated_token_count: NonZeroUsize::MIN,
-                stop_token_ids: BTreeSet::new(),
-                sampler: Box::new(GreedySampler),
-                output_constraint: OutputConstraint::Unconstrained,
-                log_probability_request: LogProbabilityRequest::Omitted,
-            }))
-            .await
+        future::ready(self.prepared(kernels))
             .and_then(
-                |ReadyCudaEngine {
-                     status_router,
-                     engine_thread,
-                     token_byte_table,
-                 }| {
-                    GenerationGateway::new(
-                        engine_thread.client(),
-                        token_constraint_compiler,
-                        Arc::new(token_byte_table),
-                    )
-                    .map_err(CudaModelServerError::GenerationGatewayNotCreatable)
-                    .map(|generation_gateway| {
-                        let generation_gateway = Arc::new(generation_gateway);
-
-                        MistServer {
-                            router: status_router
-                                .merge(
-                                    NativeGenerationApi {
-                                        generation_gateway: Arc::clone(&generation_gateway),
-                                    }
-                                    .into_router(),
+                |PreparedGenerationServer {
+                     loaded_engine,
+                     model_tokenizer,
+                     end_of_generation_token_ids,
+                     chat_marker_token_ids,
+                     chat_output_marker_token_ids,
+                     warmup_token_id,
+                     token_constraint_compiler,
+                 }| async move {
+                    loaded_engine
+                        .start(EngineWarmup::Generation(GenerationRequest {
+                            prompt_token_ids: vec![warmup_token_id],
+                            max_generated_token_count: NonZeroUsize::MIN,
+                            stop_token_ids: BTreeSet::new(),
+                            sampler: Box::new(GreedySampler),
+                            output_constraint: OutputConstraint::Unconstrained,
+                            log_probability_request: LogProbabilityRequest::Omitted,
+                        }))
+                        .await
+                        .and_then(
+                            |ReadyCudaEngine {
+                                 status_router,
+                                 engine_thread,
+                                 token_byte_table,
+                             }| {
+                                GenerationGateway::new(
+                                    engine_thread.client(),
+                                    token_constraint_compiler,
+                                    Arc::new(token_byte_table),
                                 )
-                                .merge(
-                                    OpenAiApi {
-                                        generation_gateway,
-                                        served_model_id: served_model_id.to_owned(),
-                                        end_of_generation_token_ids,
-                                        chat_prompt_renderer: QwenChatPromptRenderer {
-                                            dialect: chat_dialect,
-                                        },
-                                        model_tokenizer,
-                                        chat_marker_token_ids,
-                                        chat_output_marker_token_ids,
+                                .map_err(CudaModelServerError::GenerationGatewayNotCreatable)
+                                .map(|generation_gateway| {
+                                    let generation_gateway = Arc::new(generation_gateway);
+
+                                    MistServer {
+                                        router: status_router
+                                            .merge(
+                                                NativeGenerationApi {
+                                                    generation_gateway: Arc::clone(
+                                                        &generation_gateway,
+                                                    ),
+                                                }
+                                                .into_router(),
+                                            )
+                                            .merge(
+                                                OpenAiApi {
+                                                    generation_gateway,
+                                                    served_model_id: served_model_id.to_owned(),
+                                                    end_of_generation_token_ids,
+                                                    chat_prompt_renderer: QwenChatPromptRenderer {
+                                                        dialect: chat_dialect,
+                                                    },
+                                                    model_tokenizer,
+                                                    chat_marker_token_ids,
+                                                    chat_output_marker_token_ids,
+                                                }
+                                                .into_router(),
+                                            ),
+                                        engine_thread,
                                     }
-                                    .into_router(),
-                                ),
-                            engine_thread,
-                        }
-                    })
+                                })
+                            },
+                        )
                 },
             )
+            .await
     }
 
     fn prepared(
@@ -121,13 +132,13 @@ impl CudaGenerationServer<'_> {
         let Self {
             variant,
             device_profile,
-            checkpoint_files,
+            weight_shard_paths,
+            tokenizer:
+                OpenedTokenizer {
+                    tokenizer_json,
+                    model_tokenizer,
+                },
         } = self;
-
-        let OpenedTokenizer {
-            tokenizer_json,
-            model_tokenizer,
-        } = OpenedTokenizer::open(&checkpoint_files.tokenizer_path)?;
 
         Self::vocabulary(variant, model_tokenizer).and_then(
             |GenerationVocabulary {
@@ -143,7 +154,7 @@ impl CudaGenerationServer<'_> {
                     .and_then(|warmup_token_id| {
                         ValidatedSafetensorsCheckpoint::read_headers_and_validate(
                             variant.architecture(),
-                            &checkpoint_files.weight_shard_paths,
+                            &weight_shard_paths,
                         )
                         .map_err(CudaModelServerError::WeightsCheckpointNotValidated)
                         .and_then(|weights_checkpoint| {

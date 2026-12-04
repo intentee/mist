@@ -10,62 +10,35 @@ version.workspace = true
 [lib]
 doctest = false
 
-[[bin]]
-name = "model_trials"
-path = "trials/main.rs"
-
 [features]
 cuda = [
-  "dep:clap",
   "dep:futures-util",
+  "dep:mist_cuda_checkpoint_quantizer",
   "dep:mist_cuda_model_server_tests",
-  "dep:mist_http_test_client",
+  "dep:mist_model_checkpoint",
+  "dep:mist_quantization_fidelity",
   "dep:rustix",
+  "dep:tempfile",
   "dep:tokio",
+  "mist_cuda_checkpoint_quantizer/cuda",
   "mist_cuda_model_server_tests/cuda",
 ]
 
 [dependencies]
-clap = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true, features = ["std"] }
 inventory = { workspace = true }
-mist = { workspace = true }
-mist_chat_prompt = { workspace = true }
-mist_chat_prompt_qwen = { workspace = true }
 mist_checkpoint_file_paths = { workspace = true }
+mist_cuda_checkpoint_quantizer = { workspace = true, optional = true }
 mist_cuda_model_server_tests = { workspace = true, optional = true }
-mist_decision = { workspace = true }
-mist_decision_clef = { workspace = true }
-mist_decision_clef_tests = { workspace = true }
-mist_decision_decision2 = { workspace = true }
-mist_decision_kev = { workspace = true }
-mist_decision_openjev = { workspace = true }
-mist_error_chain_message = { workspace = true }
-mist_http_test_client = { workspace = true, optional = true }
 mist_huggingface_checkpoint_pin = { workspace = true }
 mist_huggingface_download = { workspace = true }
 mist_huggingface_hub_client = { workspace = true }
-mist_lora_adapter = { workspace = true }
-mist_model_trials_macros = { workspace = true }
-mist_model_variant = { workspace = true }
-mist_model_variant_clef_flash = { workspace = true }
-mist_model_variant_decision2_eos_0_8b = { workspace = true }
-mist_model_variant_decision2_kai_0_6b = { workspace = true }
-mist_model_variant_kev_0_8b = { workspace = true }
-mist_model_variant_qwen3_5_0_8b = { workspace = true }
-mist_model_variant_qwen3_6_35b_a3b = { workspace = true }
-mist_model_variant_qwen3_8_27b = { workspace = true }
-mist_safetensors_checkpoint = { workspace = true }
+mist_model_checkpoint = { workspace = true, optional = true }
+mist_quantization_fidelity = { workspace = true, optional = true }
 mist_supported_models = { workspace = true }
-mist_tensor_schema = { workspace = true }
-mist_token_byte_table = { workspace = true }
-mist_token_constraint = { workspace = true }
-mist_token_constraint_llguidance = { workspace = true }
 mist_tokenizer = { workspace = true }
-mist_tokenizer_json = { workspace = true }
-mist_tool_call = { workspace = true }
 rustix = { workspace = true, optional = true, features = ["process", "std"] }
-serde_json = { workspace = true }
+tempfile = { workspace = true, optional = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, optional = true, features = ["io-util", "process", "rt-multi-thread", "time"] }
 

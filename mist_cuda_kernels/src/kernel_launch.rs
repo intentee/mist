@@ -4,6 +4,7 @@ use crate::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
 use crate::add_rms_norm_rows::AddRmsNormRows;
 use crate::affine_rows::AffineRows;
 use crate::attend_heads::AttendHeads;
+use crate::calibration_kernel_launch::CalibrationKernelLaunch;
 use crate::causal_convolve_channels::CausalConvolveChannels;
 use crate::combine_expert_outputs::CombineExpertOutputs;
 use crate::constants::F32_AFFINE_ROWS_KERNEL;
@@ -50,6 +51,7 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
     AddRmsNormAndQuantizeRows(AddRmsNormAndQuantizeRows<TCount>),
     AddRmsNormRows(AddRmsNormRows<TCount>),
     AttendHeads(AttendHeads<TCount>),
+    Calibration(CalibrationKernelLaunch<TCount>),
     CombineExpertOutputs(CombineExpertOutputs<TCount>),
     ConvolveChannelsAndDeriveTokenGates(ConvolveChannelsAndDeriveTokenGates<TCount>),
     DeriveRotaryCosinesAndSines(DeriveRotaryCosinesAndSines<TCount>),
@@ -161,6 +163,7 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             Self::Nvfp4LinearRows(arguments) => {
                 KernelLaunch::Nvfp4LinearRows(arguments.resolve(counts))
             }
+            Self::Calibration(launch) => KernelLaunch::Calibration(launch.resolve(counts)),
             Self::QuantizeFp8E4m3TokenRows(arguments) => {
                 KernelLaunch::QuantizeFp8E4m3TokenRows(arguments.resolve(counts))
             }
@@ -239,6 +242,7 @@ impl KernelLaunch {
             Self::Nvfp4LinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::Fp8E4m3LinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::Fp8E4m3SplitOutputLinearRows(arguments) => arguments.fixed_launch_shape(),
+            Self::Calibration(launch) => launch.fixed_launch_shape(),
             Self::QuantizeFp8E4m3TokenRows(arguments) => arguments.fixed_launch_shape(),
             Self::PairedFp8E4m3AndBf16Projections(arguments) => arguments.fixed_launch_shape(),
             Self::AddRmsNormAndQuantizeRows(AddRmsNormAndQuantizeRows {
@@ -301,10 +305,7 @@ impl KernelLaunch {
                 CudaKernel::ConvolveChannelsAndDeriveTokenGates,
                 arguments.saturating_block_count_x(fixed_shape),
             ),
-            Self::DeriveRotaryCosinesAndSines(DeriveRotaryCosinesAndSines {
-                token_count, ..
-            }) => fixed_shape
-                .planned_launch(CudaKernel::DeriveRotaryCosinesAndSines, token_count.get()),
+            Self::DeriveRotaryCosinesAndSines(arguments) => arguments.planned_launch(fixed_shape),
             Self::CombineExpertOutputs(CombineExpertOutputs { token_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::CombineExpertOutputs, token_count.get())
             }
@@ -366,6 +367,7 @@ impl KernelLaunch {
                 CudaKernel::LowRankUpdatedLinearRowTiles,
             ),
             Self::Nvfp4LinearRows(arguments) => arguments.planned_launch(fixed_shape),
+            Self::Calibration(launch) => launch.planned_launch(fixed_shape),
             Self::QuantizeFp8E4m3TokenRows(QuantizeFp8E4m3TokenRows { row_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::QuantizeFp8E4m3TokenRows, row_count.get())
             }
@@ -430,6 +432,7 @@ impl KernelLaunch {
                 arguments.validate()
             }
             Self::Nvfp4LinearRows(arguments) => arguments.validate(fixed_shape),
+            Self::Calibration(launch) => launch.validate(),
             Self::QuantizeFp8E4m3TokenRows(arguments) => arguments.validate(),
             Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => arguments.validate(),
             Self::QuantizeNvfp4TokenRows(arguments) => arguments.validate(),

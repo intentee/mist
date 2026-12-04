@@ -7,6 +7,7 @@ pub enum ModelTrialFixture {
     Served,
     MistServeProcess,
     LoadingMistServeProcess,
+    QuantizationFidelity,
 }
 
 impl Parse for ModelTrialFixture {
@@ -27,6 +28,10 @@ impl Parse for ModelTrialFixture {
             input
                 .parse::<keyword::LoadingMistServeProcess>()
                 .map(|_loading_mist_serve_process| Self::LoadingMistServeProcess)
+        } else if lookahead.peek(keyword::QuantizationFidelity) {
+            input
+                .parse::<keyword::QuantizationFidelity>()
+                .map(|_quantization_fidelity| Self::QuantizationFidelity)
         } else {
             Err(lookahead.error())
         }
@@ -38,4 +43,5 @@ mod keyword {
     syn::custom_keyword!(Served);
     syn::custom_keyword!(MistServeProcess);
     syn::custom_keyword!(LoadingMistServeProcess);
+    syn::custom_keyword!(QuantizationFidelity);
 }

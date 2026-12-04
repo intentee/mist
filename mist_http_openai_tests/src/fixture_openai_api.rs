@@ -10,8 +10,7 @@ use mist_chat_prompt_qwen::qwen_chat_prompt_renderer::QwenChatPromptRenderer;
 use mist_generation_gateway::generation_gateway::GenerationGateway;
 use mist_http_openai::openai_api::OpenAiApi;
 use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
-use mist_tokenizer::model_tokenizer::ModelTokenizer;
-use mist_tokenizer_json::tokenizer_json::TokenizerJson;
+use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
 use crate::tiny_openai_api_router_error::TinyOpenAiApiRouterError;
 use crate::tiny_served_model_id::tiny_served_model_id;
@@ -27,12 +26,13 @@ pub fn fixture_openai_api(
     OpenAiApi<ReferenceBackend, LlguidanceTokenConstraintFactory, QwenChatPromptRenderer>,
     TinyOpenAiApiRouterError,
 > {
-    TokenizerJson::read(tokenizer_path)
-        .map_err(TinyOpenAiApiRouterError::TokenizerJsonNotReadable)
-        .and_then(|tokenizer_json| {
-            ModelTokenizer::new(&tokenizer_json)
-                .map_err(TinyOpenAiApiRouterError::TokenizerNotOpenable)
-        })
+    OpenedTokenizer::open(tokenizer_path)
+        .map(
+            |OpenedTokenizer {
+                 model_tokenizer, ..
+             }| model_tokenizer,
+        )
+        .map_err(TinyOpenAiApiRouterError::TokenizerNotOpenable)
         .and_then(|model_tokenizer| {
             let chat_marker_token_ids = ChatMarkerTokenIds::new(&model_tokenizer);
 

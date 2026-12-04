@@ -17,9 +17,9 @@ use mist_step_scheduler::sequence_token_counts::SequenceTokenCounts;
 
 use crate::admitted_sequence_memory::AdmittedSequenceMemory;
 use crate::admitted_sequence_memory_step::AdmittedSequenceMemoryStep;
+use crate::completed_decision_rows::CompletedDecisionRows;
 use crate::decision_fork::DecisionFork;
 use crate::decision_id::DecisionId;
-use crate::engine_event::EngineEvent;
 use crate::finished_sequence_memory::FinishedSequenceMemory;
 use crate::planned_decision_fork::PlannedDecisionFork;
 use crate::sequence_advance::SequenceAdvance;
@@ -88,7 +88,7 @@ impl AdmittedDecision {
         }
     }
 
-    pub fn advance<TTokenConstraintError>(
+    pub fn advance(
         mut self,
         SequenceStepCommit {
             next_cached_token_count,
@@ -98,7 +98,7 @@ impl AdmittedDecision {
         SequenceReadoutOutput { vectors, .. }: SequenceReadoutOutput,
         kv_memory: &mut KvMemory,
         tokens_per_kv_page: NonZeroUsize,
-        events: &mut Vec<EngineEvent<TTokenConstraintError>>,
+        completed_decision_rows: &mut Vec<CompletedDecisionRows>,
     ) -> SequenceAdvance<Self> {
         self.admitted_sequence_memory.advance(
             next_cached_token_count,
@@ -134,7 +134,7 @@ impl AdmittedDecision {
 
             SequenceAdvance::Continuing(self)
         } else {
-            events.push(EngineEvent::DecisionRowsCompleted {
+            completed_decision_rows.push(CompletedDecisionRows {
                 decision_id: self.decision_id,
                 row_readout_vectors: mem::take(&mut self.row_readout_vectors),
             });

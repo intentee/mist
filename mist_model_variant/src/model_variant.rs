@@ -1,12 +1,12 @@
 use std::fmt::Debug;
 
-use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
 use mist_model_architecture::model_architecture::ModelArchitecture;
+use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
 
 pub trait ModelVariant: Debug + Send + Sync {
     fn architecture(&self) -> &dyn ModelArchitecture;
 
-    fn checkpoint_pins(&self) -> Vec<HuggingFaceCheckpointPin>;
+    fn checkpoint(&self) -> ModelCheckpoint<'_>;
 
     fn max_context_tokens(&self) -> u64;
 

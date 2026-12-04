@@ -12,11 +12,15 @@ use crate::layer_norm_kernel::LayerNormKernel;
 use crate::mixture_of_experts_limits::MixtureOfExpertsLimits;
 use crate::mma_row_grid_tile::MmaRowGridTile;
 use crate::mma_tall_tiles_call_rows::MmaTallTilesCallRows;
+use crate::offline_quantization_kernel_shapes::OfflineQuantizationKernelShapes;
 use crate::projection_kernel::ProjectionKernel;
 use crate::projection_kernels::ProjectionKernels;
 use crate::projection_tile::ProjectionTile;
 
 pub(crate) const MAX_GRID_BLOCK_COUNT_Y: c_uint = 65_535;
+pub(crate) const OFFLINE_QUANTIZATION_KERNEL_SHAPES: OfflineQuantizationKernelShapes = include!(
+    concat!(env!("OUT_DIR"), "/offline_quantization_kernel_shapes.rs")
+);
 pub(crate) const MAX_THREADS_PER_BLOCK: c_uint =
     include!(concat!(env!("OUT_DIR"), "/max_threads_per_block.rs"));
 pub(crate) const ADD_RMS_NORM_MAX_COLUMNS_PER_THREAD: c_uint = include!(concat!(
@@ -223,3 +227,5 @@ pub(crate) const BF16_ELEMENTS_PER_VECTOR_LOAD: NonZeroU32 = include!(concat!(
     env!("OUT_DIR"),
     "/bf16_elements_per_vector_load.rs"
 ));
+/// The alignment of the f64 values a kernel loads and stores: CUDA accesses an 8-byte word only at an address that is a multiple of its size (CUDA C++ Programming Guide, "Device Memory Accesses"), and a misaligned one fails the kernel.
+pub(crate) const F64_ALIGNMENT_BYTES: u64 = 8;

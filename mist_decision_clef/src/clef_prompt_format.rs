@@ -429,9 +429,8 @@ impl ClefPromptFormat {
 #[cfg(test)]
 mod tests {
     use mist_token_byte_table_tests::tiny_tokenizer_path::tiny_tokenizer_path;
-    use mist_tokenizer::model_tokenizer::ModelTokenizer;
+    use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
     use mist_tokenizer::tokenizer_error::TokenizerError;
-    use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
     use super::ClefPromptFormat;
     use crate::clef_error::ClefError;
@@ -440,8 +439,9 @@ mod tests {
     fn clef_prompt_format_with_a_tokenizer_that_cannot_encode_its_fixed_text_fails() {
         assert!(matches!(
             ClefPromptFormat::new(
-                &ModelTokenizer::new(&TokenizerJson::read(&tiny_tokenizer_path()).unwrap())
+                &OpenedTokenizer::open(&tiny_tokenizer_path())
                     .unwrap()
+                    .model_tokenizer
             ),
             Err(ClefError::FixedPromptTextNotEncodable(
                 TokenizerError::TextNotRepresentable { .. }

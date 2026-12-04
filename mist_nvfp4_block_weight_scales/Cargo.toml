@@ -1,0 +1,25 @@
+[package]
+name = "mist_nvfp4_block_weight_scales"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_decoder_layout = { workspace = true }
+mist_dtype_bf16 = { workspace = true }
+mist_dtype_f8_e4m3 = { workspace = true }
+mist_nvfp4_row_bytes = { workspace = true }
+mist_nvfp4_token_quantization = { workspace = true }
+mist_weight_quantization_grid = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+mist_dtype = { workspace = true }
+mist_dtype_f32 = { workspace = true }
+
+[lints]
+workspace = true

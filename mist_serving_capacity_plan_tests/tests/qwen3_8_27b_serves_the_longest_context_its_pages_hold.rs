@@ -1,3 +1,4 @@
+use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
 use mist_model_variant_qwen3_8_27b::qwen3_8_27b::Qwen3_8_27b;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
@@ -8,7 +9,7 @@ fn qwen3_8_27b_serves_the_longest_context_its_pages_hold() {
     assert_eq!(
         CapacityPlan::new(
             &Qwen3_8_27b::default(),
-            &Rtx5090,
+            Rtx5090.memory_budget_bytes(),
             &planning_backend_profile(&Qwen3_8_27b::default()).unwrap()
         )
         .unwrap(),

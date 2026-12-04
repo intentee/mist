@@ -1,3 +1,4 @@
+use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
 use mist_model_variant_clef_flash::clef_flash::ClefFlash;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
@@ -8,7 +9,7 @@ fn clef_flash_plans_sequences_of_its_full_serving_context() {
     assert_eq!(
         CapacityPlan::new(
             &ClefFlash::default(),
-            &Rtx5090,
+            Rtx5090.memory_budget_bytes(),
             &planning_backend_profile(&ClefFlash::default()).unwrap()
         )
         .unwrap(),

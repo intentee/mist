@@ -52,6 +52,7 @@ use crate::attention_widths::AttentionWidths;
 use crate::concatenated_rows_region::ConcatenatedRowsRegion;
 use crate::constants::FIXED_REGION_ALIGNMENT;
 use crate::constants::KERNEL_RECURRENT_STATE_DTYPE;
+use crate::cuda_activation_store_and_kv_page_size::CudaActivationStoreAndKvPageSize;
 use crate::cuda_attention_norm_and_output_weight_regions::CudaAttentionNormAndOutputWeightRegions;
 use crate::cuda_attention_regions::CudaAttentionRegions;
 use crate::cuda_attention_workspace_regions::CudaAttentionWorkspaceRegions;
@@ -78,6 +79,7 @@ use crate::cuda_key_value_regions::CudaKeyValueRegions;
 use crate::cuda_kv_cache_element::CudaKvCacheElement;
 use crate::cuda_kv_cache_scale_regions::CudaKvCacheScaleRegions;
 use crate::cuda_layer_regions::CudaLayerRegions;
+use crate::cuda_layout_scope::CudaLayoutScope;
 use crate::cuda_lm_head_weight::CudaLmHeadWeight;
 use crate::cuda_logit_readout::CudaLogitReadout;
 use crate::cuda_logit_regions::CudaLogitRegions;
@@ -270,22 +272,53 @@ impl MemoryLayoutBuilder {
         }
     }
 
-    pub fn embedding_regions(&mut self, embedding: &EmbeddingLayout) -> CudaEmbeddingRegions {
+    pub fn embedding_regions(
+        &mut self,
+        embedding: &EmbeddingLayout,
+        scope: CudaLayoutScope,
+    ) -> CudaEmbeddingRegions {
+        let device_format = DeviceWeightFormat::of_checkpoint_dtype(embedding.dtype);
+
         CudaEmbeddingRegions {
             layout: embedding.clone(),
-            rows: self.tensor_rows(
-                &embedding.tensor_name,
-                embedding.width,
-                vec![RowRange {
-                    first_row: 0,
-                    row_count: embedding.row_count.get(),
-                }],
-                DeviceWeightFormat::of_checkpoint_dtype(embedding.dtype),
-            ),
+            rows: match scope {
+                CudaLayoutScope::WholeModel => self.tensor_rows(
+                    &embedding.tensor_name,
+                    embedding.width,
+                    vec![RowRange {
+                        first_row: 0,
+                        row_count: embedding.row_count.get(),
+                    }],
+                    device_format,
+                ),
+                CudaLayoutScope::SingleLayer(CudaActivationStoreAndKvPageSize {
+                    activation_store,
+                    ..
+                }) => {
+                    let required_byte_count = self.fixed_cursor.checked_byte_count_of_elements(
+                        &[embedding.row_count.get(), embedding.width.get()],
+                        device_format.element_byte_count(),
+                    );
+
+                    if required_byte_count != activation_store.byte_count {
+                        self.fixed_cursor.reject(
+                            CudaMemoryLayoutError::ActivationStoreByteCountMismatch {
+                                required_byte_count,
+                                region_byte_count: activation_store.byte_count,
+                            },
+                        );
+                    }
+
+                    activation_store
+                }
+            },
         }
     }
 
-    pub fn finish(self) -> Result<FinishedMemoryLayout, CudaMemoryLayoutError> {
+    pub fn finish(
+        self,
+        scope: CudaLayoutScope,
+    ) -> Result<FinishedMemoryLayout, CudaMemoryLayoutError> {
         let Self {
             fixed_cursor,
             weight_uploads,
@@ -297,27 +330,40 @@ impl MemoryLayoutBuilder {
         fixed_cursor
             .end_device_pointer()
             .and_then(|fixed_end_device_pointer| {
-                NonZeroU64::new(bytes_per_kv_page)
-                    .ok_or(CudaMemoryLayoutError::DecoderWithoutFullAttentionLayers)
-                    .and_then(|bytes_per_kv_page| {
-                        u64::try_from(FIXED_REGION_ALIGNMENT)
-                            .ok()
-                            .and_then(NonZeroU64::new)
-                            .ok_or(CudaMemoryLayoutError::ArenaByteCountOverflow)
-                            .and_then(|fragment_alignment| {
-                                CudaRecurrentStateFragmentMap::packed(
-                                    &recurrent_state_fragment_byte_counts,
-                                    bytes_per_kv_page,
-                                    fragment_alignment,
-                                )
-                            })
-                            .map(|recurrent_state_fragment_map| FinishedMemoryLayout {
-                                weight_uploads,
-                                fixed_end_device_pointer,
-                                kv_page_pool: UnplacedKvPagePool { bytes_per_kv_page },
-                                recurrent_state_fragment_map,
-                            })
-                    })
+                match scope {
+                    CudaLayoutScope::WholeModel => NonZeroU64::new(bytes_per_kv_page)
+                        .ok_or(CudaMemoryLayoutError::DecoderWithoutFullAttentionLayers),
+                    CudaLayoutScope::SingleLayer(CudaActivationStoreAndKvPageSize {
+                        whole_model_bytes_per_kv_page,
+                        ..
+                    }) => (bytes_per_kv_page <= whole_model_bytes_per_kv_page.get())
+                        .then_some(whole_model_bytes_per_kv_page)
+                        .ok_or(
+                            CudaMemoryLayoutError::SingleLayerKvSlicesExceedWholeModelKvPage {
+                                single_layer_bytes_per_kv_page: bytes_per_kv_page,
+                                whole_model_bytes_per_kv_page,
+                            },
+                        ),
+                }
+                .and_then(|bytes_per_kv_page| {
+                    u64::try_from(FIXED_REGION_ALIGNMENT)
+                        .ok()
+                        .and_then(NonZeroU64::new)
+                        .ok_or(CudaMemoryLayoutError::ArenaByteCountOverflow)
+                        .and_then(|fragment_alignment| {
+                            CudaRecurrentStateFragmentMap::packed(
+                                &recurrent_state_fragment_byte_counts,
+                                bytes_per_kv_page,
+                                fragment_alignment,
+                            )
+                        })
+                        .map(|recurrent_state_fragment_map| FinishedMemoryLayout {
+                            weight_uploads,
+                            fixed_end_device_pointer,
+                            kv_page_pool: UnplacedKvPagePool { bytes_per_kv_page },
+                            recurrent_state_fragment_map,
+                        })
+                })
             })
     }
 
@@ -382,42 +428,50 @@ impl MemoryLayoutBuilder {
         }: &CudaEmbeddingRegions,
         batch_row_capacity: NonZeroU32,
     ) -> CudaLogitRegions {
-        match logit_readout {
-            CudaLogitReadout::Enabled => CudaLogitRegions::LaidOut {
-                lm_head: match lm_head {
-                    LmHeadLayout::TiedToEmbedding => CudaLmHeadWeight {
-                        rows: *rows,
-                        dtype: *dtype,
-                    },
-                    LmHeadLayout::Untied { tensor_name } => CudaLmHeadWeight {
-                        rows: self.bf16_rows(
-                            tensor_name,
-                            *width,
-                            vec![RowRange {
-                                first_row: 0,
-                                row_count: row_count.get(),
-                            }],
-                        ),
-                        dtype: DenseFloatDtype::Bf16,
-                    },
+        let lm_head = match logit_readout {
+            CudaLogitReadout::Enabled => match lm_head {
+                LmHeadLayout::NotInModel => {
+                    self.fixed_cursor
+                        .reject(CudaMemoryLayoutError::LogitReadoutWithoutLmHead);
+
+                    return CudaLogitRegions::NotLaidOut;
+                }
+                LmHeadLayout::TiedToEmbedding => CudaLmHeadWeight {
+                    rows: *rows,
+                    dtype: *dtype,
                 },
-                logits: self.fixed_cursor.region_of_elements(
-                    &[batch_row_capacity.get(), row_count.get()],
-                    size_of::<f32>(),
-                    FIXED_REGION_ALIGNMENT,
-                ),
-                vocabulary_token_bits: self.fixed_cursor.region_of_elements(
-                    &[row_count.get().div_ceil(u32::BITS)],
-                    size_of::<u32>(),
-                    FIXED_REGION_ALIGNMENT,
-                ),
-                highest_logits: self.fixed_cursor.region_of_elements(
-                    &[batch_row_capacity.get()],
-                    HighestVocabularyLogitRow::row_byte_count(),
-                    FIXED_REGION_ALIGNMENT,
-                ),
+                LmHeadLayout::Untied { tensor_name } => CudaLmHeadWeight {
+                    rows: self.bf16_rows(
+                        tensor_name,
+                        *width,
+                        vec![RowRange {
+                            first_row: 0,
+                            row_count: row_count.get(),
+                        }],
+                    ),
+                    dtype: DenseFloatDtype::Bf16,
+                },
             },
-            CudaLogitReadout::Disabled => CudaLogitRegions::NotLaidOut,
+            CudaLogitReadout::Disabled => return CudaLogitRegions::NotLaidOut,
+        };
+
+        CudaLogitRegions::LaidOut {
+            lm_head,
+            logits: self.fixed_cursor.region_of_elements(
+                &[batch_row_capacity.get(), row_count.get()],
+                size_of::<f32>(),
+                FIXED_REGION_ALIGNMENT,
+            ),
+            vocabulary_token_bits: self.fixed_cursor.region_of_elements(
+                &[row_count.get().div_ceil(u32::BITS)],
+                size_of::<u32>(),
+                FIXED_REGION_ALIGNMENT,
+            ),
+            highest_logits: self.fixed_cursor.region_of_elements(
+                &[batch_row_capacity.get()],
+                HighestVocabularyLogitRow::row_byte_count(),
+                FIXED_REGION_ALIGNMENT,
+            ),
         }
     }
 

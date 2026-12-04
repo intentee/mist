@@ -77,6 +77,12 @@ fn checkpoint_pickle_bytes() -> Vec<u8> {
         .bin_unicode("bias_shape")
         .bin_int1(7)
         .opcode(0x85)
+        .bin_unicode("init_source")
+        .opcode(b'N')
+        .bin_unicode("holdout")
+        .opcode(b']')
+        .bin_unicode("mmlu")
+        .opcode(b'a')
         .opcode(b'u')
         .opcode(b'.')
         .bytes
@@ -107,6 +113,11 @@ fn expected_checkpoint() -> TorchCheckpoint {
                 PickleValue::List(vec![PickleValue::Bool(true), PickleValue::Bool(false)]),
             ),
             entry("bias_shape", PickleValue::Tuple(vec![PickleValue::Int(7)])),
+            entry("init_source", PickleValue::None),
+            entry(
+                "holdout",
+                PickleValue::List(vec![PickleValue::String("mmlu".to_owned())]),
+            ),
         ]),
     }
 }

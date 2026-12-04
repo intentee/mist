@@ -1,0 +1,31 @@
+[package]
+name = "mist_quantization_plan_tests"
+autotests = false
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_decoder_layout = { workspace = true }
+mist_model_architecture_qwen3_5 = { workspace = true }
+mist_model_architecture_qwen3_5_tests = { workspace = true }
+
+[dev-dependencies]
+mist_model_architecture = { workspace = true }
+mist_dtype_f32 = { workspace = true }
+mist_model_architecture_qwen3_5_moe_tests = { workspace = true }
+mist_model_architecture_qwen3_tests = { workspace = true }
+mist_quantization_plan = { workspace = true }
+mist_tensor_schema = { workspace = true }
+
+[[test]]
+name = "mist_quantization_plan_tests"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

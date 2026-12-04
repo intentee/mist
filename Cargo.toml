@@ -20,10 +20,17 @@ members = [
   "mist_cuda_build",
   "mist_cuda_device_region",
   "mist_cuda_driver_api",
+  "mist_cuda_gptq",
+  "mist_cuda_gptq_tests",
   "mist_cuda_kernels",
   "mist_cuda_kernels_tests",
   "mist_cuda_memory_layout",
   "mist_cuda_memory_layout_tests",
+  "mist_cuda_shard_quantization",
+  "mist_cuda_shard_quantization_tests",
+  "mist_cuda_single_layer_streaming",
+  "mist_cuda_single_layer_streaming_tests",
+  "mist_cuda_checkpoint_quantizer",
   "mist_cuda_model_server",
   "mist_cuda_model_server_tests",
   "mist_cuda_serving_device",
@@ -54,9 +61,12 @@ members = [
   "mist_engine_thread",
   "mist_engine_thread_tests",
   "mist_error_chain_message",
+  "mist_fp8_e4m3_channel_scales",
   "mist_fp8_e4m3_token_quantization",
   "mist_generation_gateway",
   "mist_generation_gateway_tests",
+  "mist_gptq",
+  "mist_gptq_reference",
   "mist_highest_vocabulary_logit_row",
   "mist_http_native",
   "mist_http_native_decision",
@@ -72,6 +82,8 @@ members = [
   "mist_huggingface_hub_client",
   "mist_incremental_text_decoder",
   "mist_inference_engine",
+  "mist_kev_suite_records",
+  "mist_kev_suites_pin",
   "mist_kv_memory",
   "mist_lora_adapter",
   "mist_mma_reference",
@@ -82,6 +94,7 @@ members = [
   "mist_model_architecture_qwen3_5_moe_tests",
   "mist_model_architecture_qwen3_5_tests",
   "mist_model_architecture_qwen3_tests",
+  "mist_model_checkpoint",
   "mist_model_memory_footprint",
   "mist_model_trials",
   "mist_model_trials_macros",
@@ -90,16 +103,21 @@ members = [
   "mist_model_variant_decision2_eos_0_8b",
   "mist_model_variant_decision2_kai_0_6b",
   "mist_model_variant_kev_0_8b",
+  "mist_model_variant_kev_27b",
   "mist_model_variant_qwen3_5_0_8b",
   "mist_model_variant_qwen3_5_0_8b_tests",
   "mist_model_variant_qwen3_6_35b_a3b",
   "mist_model_variant_qwen3_8_27b",
+  "mist_nvfp4_block_weight_scales",
   "mist_nvfp4_reference",
   "mist_nvfp4_row_bytes",
   "mist_nvfp4_token_quantization",
   "mist_output_validator_json_schema",
   "mist_philox",
   "mist_prefix_cache",
+  "mist_quantization_fidelity",
+  "mist_quantization_plan",
+  "mist_quantization_plan_tests",
   "mist_readout_program",
   "mist_readout_program_reference",
   "mist_reference_model_qwen3",
@@ -108,6 +126,7 @@ members = [
   "mist_rotary_inverse_frequencies",
   "mist_safetensors_checkpoint",
   "mist_safetensors_checkpoint_tests",
+  "mist_safetensors_shard_writer",
   "mist_segment_chunk",
   "mist_sequence_memory_reservations",
   "mist_server",
@@ -136,6 +155,7 @@ members = [
   "mist_torch_checkpoint",
   "mist_torch_checkpoint_tests",
   "mist_vector_operations",
+  "mist_weight_quantization_grid",
   "mist_written_temporary_file",
 ]
 
@@ -157,7 +177,6 @@ inventory = "0.3"
 jsonschema = { version = "0.61", default-features = false }
 libm = "0.2"
 llguidance = { version = "1.9", default-features = false, features = ["lark", "referencing"] }
-mist = { path = "mist" }
 mist_admission_controller = { path = "mist_admission_controller" }
 mist_affine_map = { path = "mist_affine_map" }
 mist_allowed_token_id_set = { path = "mist_allowed_token_id_set" }
@@ -167,17 +186,22 @@ mist_backend_cuda = { path = "mist_backend_cuda" }
 mist_backend_cuda_tests = { path = "mist_backend_cuda_tests" }
 mist_backend_reference = { path = "mist_backend_reference" }
 mist_bench = { path = "mist_bench" }
-mist_chat_output = { path = "mist_chat_output" }
 mist_chat_dialect_qwen = { path = "mist_chat_dialect_qwen" }
+mist_chat_output = { path = "mist_chat_output" }
 mist_chat_prompt = { path = "mist_chat_prompt" }
 mist_chat_prompt_qwen = { path = "mist_chat_prompt_qwen" }
 mist_checkpoint_file_paths = { path = "mist_checkpoint_file_paths" }
 mist_cuda_build = { path = "mist_cuda_build" }
 mist_cuda_device_region = { path = "mist_cuda_device_region" }
 mist_cuda_driver_api = { path = "mist_cuda_driver_api" }
+mist_cuda_gptq = { path = "mist_cuda_gptq" }
 mist_cuda_kernels = { path = "mist_cuda_kernels" }
 mist_cuda_kernels_tests = { path = "mist_cuda_kernels_tests" }
 mist_cuda_memory_layout = { path = "mist_cuda_memory_layout" }
+mist_cuda_shard_quantization = { path = "mist_cuda_shard_quantization" }
+mist_cuda_shard_quantization_tests = { path = "mist_cuda_shard_quantization_tests" }
+mist_cuda_single_layer_streaming = { path = "mist_cuda_single_layer_streaming" }
+mist_cuda_checkpoint_quantizer = { path = "mist_cuda_checkpoint_quantizer" }
 mist_cuda_model_server = { path = "mist_cuda_model_server" }
 mist_cuda_model_server_tests = { path = "mist_cuda_model_server_tests" }
 mist_cuda_serving_device = { path = "mist_cuda_serving_device" }
@@ -207,9 +231,12 @@ mist_engine_client = { path = "mist_engine_client" }
 mist_engine_thread = { path = "mist_engine_thread" }
 mist_engine_thread_tests = { path = "mist_engine_thread_tests" }
 mist_error_chain_message = { path = "mist_error_chain_message" }
+mist_fp8_e4m3_channel_scales = { path = "mist_fp8_e4m3_channel_scales" }
 mist_fp8_e4m3_token_quantization = { path = "mist_fp8_e4m3_token_quantization" }
 mist_generation_gateway = { path = "mist_generation_gateway" }
 mist_generation_gateway_tests = { path = "mist_generation_gateway_tests" }
+mist_gptq = { path = "mist_gptq" }
+mist_gptq_reference = { path = "mist_gptq_reference" }
 mist_highest_vocabulary_logit_row = { path = "mist_highest_vocabulary_logit_row" }
 mist_http_native = { path = "mist_http_native" }
 mist_http_native_decision = { path = "mist_http_native_decision" }
@@ -224,6 +251,8 @@ mist_huggingface_download = { path = "mist_huggingface_download" }
 mist_huggingface_hub_client = { path = "mist_huggingface_hub_client" }
 mist_incremental_text_decoder = { path = "mist_incremental_text_decoder" }
 mist_inference_engine = { path = "mist_inference_engine" }
+mist_kev_suite_records = { path = "mist_kev_suite_records" }
+mist_kev_suites_pin = { path = "mist_kev_suites_pin" }
 mist_kv_memory = { path = "mist_kv_memory" }
 mist_lora_adapter = { path = "mist_lora_adapter" }
 mist_mma_reference = { path = "mist_mma_reference" }
@@ -234,23 +263,29 @@ mist_model_architecture_qwen3_5_moe = { path = "mist_model_architecture_qwen3_5_
 mist_model_architecture_qwen3_5_moe_tests = { path = "mist_model_architecture_qwen3_5_moe_tests" }
 mist_model_architecture_qwen3_5_tests = { path = "mist_model_architecture_qwen3_5_tests" }
 mist_model_architecture_qwen3_tests = { path = "mist_model_architecture_qwen3_tests" }
+mist_model_checkpoint = { path = "mist_model_checkpoint" }
 mist_model_memory_footprint = { path = "mist_model_memory_footprint" }
+mist_model_trials = { path = "mist_model_trials" }
 mist_model_trials_macros = { path = "mist_model_trials_macros" }
 mist_model_variant = { path = "mist_model_variant" }
 mist_model_variant_clef_flash = { path = "mist_model_variant_clef_flash" }
 mist_model_variant_decision2_eos_0_8b = { path = "mist_model_variant_decision2_eos_0_8b" }
 mist_model_variant_decision2_kai_0_6b = { path = "mist_model_variant_decision2_kai_0_6b" }
 mist_model_variant_kev_0_8b = { path = "mist_model_variant_kev_0_8b" }
+mist_model_variant_kev_27b = { path = "mist_model_variant_kev_27b" }
 mist_model_variant_qwen3_5_0_8b = { path = "mist_model_variant_qwen3_5_0_8b" }
+mist_model_variant_qwen3_5_0_8b_tests = { path = "mist_model_variant_qwen3_5_0_8b_tests" }
 mist_model_variant_qwen3_6_35b_a3b = { path = "mist_model_variant_qwen3_6_35b_a3b" }
 mist_model_variant_qwen3_8_27b = { path = "mist_model_variant_qwen3_8_27b" }
-mist_model_variant_qwen3_5_0_8b_tests = { path = "mist_model_variant_qwen3_5_0_8b_tests" }
+mist_nvfp4_block_weight_scales = { path = "mist_nvfp4_block_weight_scales" }
 mist_nvfp4_reference = { path = "mist_nvfp4_reference" }
 mist_nvfp4_row_bytes = { path = "mist_nvfp4_row_bytes" }
 mist_nvfp4_token_quantization = { path = "mist_nvfp4_token_quantization" }
 mist_output_validator_json_schema = { path = "mist_output_validator_json_schema" }
 mist_philox = { path = "mist_philox" }
 mist_prefix_cache = { path = "mist_prefix_cache" }
+mist_quantization_fidelity = { path = "mist_quantization_fidelity" }
+mist_quantization_plan = { path = "mist_quantization_plan" }
 mist_readout_program = { path = "mist_readout_program" }
 mist_readout_program_reference = { path = "mist_readout_program_reference" }
 mist_reference_model_qwen3 = { path = "mist_reference_model_qwen3" }
@@ -259,6 +294,7 @@ mist_reference_transformer = { path = "mist_reference_transformer" }
 mist_rotary_inverse_frequencies = { path = "mist_rotary_inverse_frequencies" }
 mist_safetensors_checkpoint = { path = "mist_safetensors_checkpoint" }
 mist_safetensors_checkpoint_tests = { path = "mist_safetensors_checkpoint_tests" }
+mist_safetensors_shard_writer = { path = "mist_safetensors_shard_writer" }
 mist_segment_chunk = { path = "mist_segment_chunk" }
 mist_sequence_memory_reservations = { path = "mist_sequence_memory_reservations" }
 mist_server = { path = "mist_server" }
@@ -286,6 +322,7 @@ mist_tool_call_format_qwen_xml = { path = "mist_tool_call_format_qwen_xml" }
 mist_torch_checkpoint = { path = "mist_torch_checkpoint" }
 mist_torch_checkpoint_tests = { path = "mist_torch_checkpoint_tests" }
 mist_vector_operations = { path = "mist_vector_operations" }
+mist_weight_quantization_grid = { path = "mist_weight_quantization_grid" }
 mist_written_temporary_file = { path = "mist_written_temporary_file" }
 proc-macro2 = "1.0"
 quote = "1.0"
@@ -306,7 +343,22 @@ opt-level = 3
 [profile.dev.package.mist_decision_clef]
 opt-level = 3
 
+[profile.dev.package.mist_dtype_bf16]
+opt-level = 3
+
+[profile.dev.package.mist_dtype_f32]
+opt-level = 3
+
+[profile.dev.package.mist_dtype_f8_e4m3]
+opt-level = 3
+
+[profile.dev.package.mist_gptq]
+opt-level = 3
+
 [profile.dev.package.mist_mma_reference]
+opt-level = 3
+
+[profile.dev.package.mist_nvfp4_block_weight_scales]
 opt-level = 3
 
 [profile.dev.package.mist_vector_operations]
@@ -336,8 +388,11 @@ test_crates = [
   "mist_backend_cuda_tests",
   "mist_backend_reference",
   "mist_bench_tests",
+  "mist_cuda_gptq_tests",
   "mist_cuda_kernels_tests",
   "mist_cuda_memory_layout_tests",
+  "mist_cuda_shard_quantization_tests",
+  "mist_cuda_single_layer_streaming_tests",
   "mist_cuda_model_server_tests",
   "mist_decision_clef_tests",
   "mist_decision_decision2_tests",
@@ -350,6 +405,7 @@ test_crates = [
   "mist_http_native_decision_tests",
   "mist_http_native_tests",
   "mist_http_openai_tests",
+  "mist_gptq_reference",
   "mist_http_test_client",
   "mist_mma_reference",
   "mist_model_architecture_qwen3_5_moe_tests",
@@ -359,6 +415,7 @@ test_crates = [
   "mist_model_trials_macros",
   "mist_model_variant_qwen3_5_0_8b_tests",
   "mist_nvfp4_reference",
+  "mist_quantization_plan_tests",
   "mist_readout_program_reference",
   "mist_reference_model_qwen3",
   "mist_reference_model_qwen3_5",
@@ -375,7 +432,9 @@ test_crates = [
 ]
 
 [workspace.metadata.heisenberg.confined_packages]
-mist_huggingface_hub_client = ["mist", "mist_checkpoint_file_paths", "mist_cuda_model_server", "mist_cuda_model_server_tests", "mist_huggingface_cache_lookup", "mist_huggingface_download", "mist_model_trials"]
+mist_huggingface_hub_client = ["mist", "mist_checkpoint_file_paths", "mist_cuda_checkpoint_quantizer", "mist_cuda_model_server", "mist_cuda_model_server_tests", "mist_huggingface_cache_lookup", "mist_huggingface_download", "mist_model_trials"]
+
+[workspace.metadata.heisenberg.out_dirs]
 
 [[workspace.metadata.heisenberg.configurations]]
 name = "default"

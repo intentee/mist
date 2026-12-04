@@ -1,0 +1,33 @@
+use std::num::TryFromIntError;
+
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum QuantizationFidelityError {
+    #[error(
+        "question {question_index} of record {record_index} has no unique most probable option"
+    )]
+    AnswerNotUnique {
+        record_index: usize,
+        question_index: usize,
+    },
+    #[error("the paired bootstrap has no record to resample")]
+    NoRecords,
+    #[error(
+        "question {question_index} of record {record_index} has different option counts in the reference and the candidate"
+    )]
+    OptionCountsDiffer {
+        record_index: usize,
+        question_index: usize,
+    },
+    #[error(
+        "record {record_index} has different question counts in its expected answers, reference and candidate"
+    )]
+    QuestionCountsDiffer { record_index: usize },
+    #[error("record {record_index} holds no question")]
+    RecordWithoutQuestions { record_index: usize },
+    #[error("the records exceed the 32-bit counters of the resampling stream")]
+    RecordCountExceedsU32(#[source] TryFromIntError),
+    #[error("a resampled record lies outside the records")]
+    ResampledRecordOutsideRecords,
+}

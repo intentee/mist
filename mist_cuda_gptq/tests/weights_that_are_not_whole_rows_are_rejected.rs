@@ -1,0 +1,52 @@
+use std::num::NonZeroU32;
+use std::num::NonZeroUsize;
+
+use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_gptq::cuda_gptq_error::CudaGptqError;
+use mist_cuda_gptq::cuda_gptq_workspace::CudaGptqWorkspace;
+use mist_cuda_gptq::cuda_gptq_workspace_size::CudaGptqWorkspaceSize;
+use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_gptq::gptq_problem::GptqProblem;
+use mist_weight_quantization_grid::weight_element_format::WeightElementFormat;
+use mist_weight_quantization_grid::weight_quantization_grid::WeightQuantizationGrid;
+
+#[test]
+fn weights_that_are_not_whole_rows_are_rejected() {
+    let problem = GptqProblem::of_upper_triangle_of_square_hessian(
+        &[1.0, 0.0, 0.0, 1.0],
+        NonZeroUsize::new(2).unwrap(),
+    )
+    .unwrap();
+    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let mut workspace = CudaGptqWorkspace::reserve(
+        kernels.device(),
+        CudaGptqWorkspaceSize {
+            hessian_columns: NonZeroU32::new(2).unwrap(),
+            tensor_weight_count: NonZeroUsize::new(4).unwrap(),
+            tensor_group_scale_count: NonZeroUsize::new(2).unwrap(),
+        },
+    )
+    .unwrap();
+    let codes = workspace.factored(&kernels, &problem).and_then(|factored| {
+        factored.quantized_codes(
+            &[1.0; 3],
+            &WeightQuantizationGrid {
+                group_scales: &[1.0, 1.0],
+                scales_per_row: NonZeroUsize::MIN,
+                columns_per_scale: NonZeroUsize::new(2).unwrap(),
+                element_format: WeightElementFormat::Fp8E4m3,
+            },
+        )
+    });
+
+    workspace.released(kernels.device()).unwrap();
+    kernels.unload().unwrap();
+
+    assert!(matches!(
+        codes,
+        Err(CudaGptqError::WeightsNotWholeRows {
+            weight_count: 3,
+            column_count: 2
+        })
+    ));
+}

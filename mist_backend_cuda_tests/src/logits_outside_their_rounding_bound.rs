@@ -32,6 +32,7 @@ pub fn logits_outside_their_rounding_bound(
         .checked_decoder_layout()
         .ok_or(CudaBackendTestsError::DecoderLayoutNotDerivable)?;
     let lm_head_tensor_name = match lm_head {
+        LmHeadLayout::NotInModel => return Err(CudaBackendTestsError::LmHeadNotInModel),
         LmHeadLayout::TiedToEmbedding => tensor_name,
         LmHeadLayout::Untied { tensor_name } => tensor_name,
     };

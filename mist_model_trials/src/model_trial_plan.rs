@@ -26,9 +26,12 @@ use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_huggingface_download::huggingface_download_error::HuggingFaceDownloadError;
 use mist_huggingface_download::huggingface_downloader::HuggingFaceDownloader;
 use mist_huggingface_hub_client::local_checkpoint_files::LocalCheckpointFiles;
+#[cfg(feature = "cuda")]
+use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
+#[cfg(feature = "cuda")]
+use mist_quantization_fidelity::quantization_fidelity::QuantizationFidelity;
 use mist_supported_models::supported_model::SupportedModel;
-use mist_tokenizer::model_tokenizer::ModelTokenizer;
-use mist_tokenizer_json::tokenizer_json::TokenizerJson;
+use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
 use crate::failed_trial::FailedTrial;
 #[cfg(feature = "cuda")]
@@ -40,6 +43,8 @@ use crate::mist_serve_process_trial_fn::MistServeProcessTrialFn;
 use crate::model_trials_error::ModelTrialsError;
 use crate::named_trial::NamedTrial;
 use crate::provisioned_checkpoint::ProvisionedCheckpoint;
+#[cfg(feature = "cuda")]
+use crate::quantized_trial_checkpoint::QuantizedTrialCheckpoint;
 #[cfg(feature = "cuda")]
 use crate::served_trial_fn::ServedTrialFn;
 use crate::trial_outcome::TrialOutcome;
@@ -56,7 +61,11 @@ pub struct ModelTrialPlan<'models> {
     #[cfg(feature = "cuda")]
     pub loading_mist_serve_process_trials: Vec<NamedTrial<LoadingMistServeProcessTrialFn>>,
     #[cfg(feature = "cuda")]
+    pub quantization_fidelity_trials: Vec<NamedTrial<fn(&QuantizationFidelity)>>,
+    #[cfg(feature = "cuda")]
     pub mist_binary: &'models Path,
+    #[cfg(feature = "cuda")]
+    pub temporary_directory: &'models Path,
 }
 
 impl ModelTrialPlan<'_> {
@@ -69,6 +78,18 @@ impl ModelTrialPlan<'_> {
         #[cfg(feature = "cuda")]
         if self.served_trials.is_empty() {
             return Err(ModelTrialsError::SupportedModelWithoutServedTrial { served_model_id });
+        }
+        #[cfg(feature = "cuda")]
+        if matches!(
+            self.supported_model.variant().checkpoint(),
+            ModelCheckpoint::Quantized(_)
+        ) && self.quantization_fidelity_trials.is_empty()
+        {
+            return Err(
+                ModelTrialsError::QuantizedModelWithoutQuantizationFidelityTrial {
+                    served_model_id,
+                },
+            );
         }
 
         Ok(())
@@ -84,7 +105,7 @@ impl ModelTrialPlan<'_> {
             .checkpoint_trials
             .iter()
             .map(|&NamedTrial { trial_name, run }| {
-                self.checkpoint_trial_failure(trial_name, run, &provisioned_checkpoint)
+                self.synchronous_trial_failure(trial_name, run, &provisioned_checkpoint)
             })
             .filter_map(Result::transpose)
             .collect::<Result<Vec<FailedTrial>, ModelTrialsError>>()?;
@@ -97,10 +118,18 @@ impl ModelTrialPlan<'_> {
                 .sort_by_key(|&NamedTrial { trial_name, .. }| trial_name);
             self.loading_mist_serve_process_trials
                 .sort_by_key(|&NamedTrial { trial_name, .. }| trial_name);
+            self.quantization_fidelity_trials
+                .sort_by_key(|&NamedTrial { trial_name, .. }| trial_name);
 
             [
                 checkpoint_failures,
-                self.run_device_trials(provisioned_checkpoint.file_paths.clone())?,
+                Arc::into_inner(provisioned_checkpoint)
+                    .ok_or(ModelTrialsError::ProvisionedCheckpointStillShared {
+                        served_model_id: self.served_model_id(),
+                    })
+                    .and_then(|provisioned_checkpoint| {
+                        self.run_device_trials(provisioned_checkpoint)
+                    })?,
             ]
             .concat()
         };
@@ -127,46 +156,14 @@ impl ModelTrialPlan<'_> {
         }
     }
 
-    fn checkpoint_trial_failure(
-        &self,
-        trial_name: &'static str,
-        run: fn(&ProvisionedCheckpoint),
-        provisioned_checkpoint: &Arc<ProvisionedCheckpoint>,
-    ) -> Result<Option<FailedTrial>, ModelTrialsError> {
-        let trial_provisioned_checkpoint = Arc::clone(provisioned_checkpoint);
-        let (finished_sender, finished_receiver) = mpsc::channel::<Infallible>();
-        let started = Instant::now();
-        let trial_thread = thread::Builder::new()
-            .name(trial_name.to_owned())
-            .spawn(move || {
-                run(&trial_provisioned_checkpoint);
-                drop(finished_sender);
-            })
-            .map_err(|source| ModelTrialsError::TrialThreadNotSpawned { trial_name, source })?;
-        let outcome = match finished_receiver.recv_timeout(TRIAL_TIME_LIMIT) {
-            Ok(never) => match never {},
-            Err(RecvTimeoutError::Disconnected) => {
-                let elapsed = started.elapsed();
-
-                if trial_thread.join().is_ok() {
-                    TrialOutcome::Passed { elapsed }
-                } else {
-                    TrialOutcome::Panicked { elapsed }
-                }
-            }
-            Err(RecvTimeoutError::Timeout) => TrialOutcome::OverTimeLimit,
-        };
-
-        self.reported_failure(trial_name, &outcome)
-    }
-
     fn provisioned_checkpoint(&self) -> Result<ProvisionedCheckpoint, ModelTrialsError> {
         let served_model_id = self.served_model_id();
         let started = Instant::now();
         let file_paths = self
             .supported_model
             .variant()
-            .checkpoint_pins()
+            .checkpoint()
+            .pins_to_download()
             .iter()
             .map(|checkpoint_pin| {
                 HuggingFaceDownloader::default().download_into_cache(checkpoint_pin)
@@ -177,26 +174,20 @@ impl ModelTrialPlan<'_> {
                 served_model_id,
                 source,
             })?;
-        let tokenizer_json = file_paths
+        let tokenizer = file_paths
             .single_path_for_role(CheckpointFileRole::Tokenizer)
             .map_err(|source| ModelTrialsError::TokenizerNotExactlyOneFile {
                 served_model_id,
                 source,
             })
             .and_then(|tokenizer_path| {
-                TokenizerJson::read(&tokenizer_path).map_err(|source| {
-                    ModelTrialsError::TokenizerJsonNotRead {
+                OpenedTokenizer::open(&tokenizer_path).map_err(|source| {
+                    ModelTrialsError::TokenizerNotOpened {
                         served_model_id,
                         source,
                     }
                 })
             })?;
-        let tokenizer = ModelTokenizer::new(&tokenizer_json).map_err(|source| {
-            ModelTrialsError::TokenizerNotOpened {
-                served_model_id,
-                source,
-            }
-        })?;
 
         println!(
             "{served_model_id}: provisioned in {:.2?}",
@@ -206,9 +197,24 @@ impl ModelTrialPlan<'_> {
         Ok(ProvisionedCheckpoint {
             served_model_id,
             file_paths,
-            tokenizer_json,
             tokenizer,
         })
+    }
+
+    #[cfg(feature = "cuda")]
+    fn quantization_fidelity_trial_failures(
+        &self,
+        fidelity: QuantizationFidelity,
+    ) -> Result<Vec<FailedTrial>, ModelTrialsError> {
+        let fixture = Arc::new(fidelity);
+
+        self.quantization_fidelity_trials
+            .iter()
+            .map(|&NamedTrial { trial_name, run }| {
+                self.synchronous_trial_failure(trial_name, run, &fixture)
+            })
+            .filter_map(Result::transpose)
+            .collect()
     }
 
     fn reported_failure(
@@ -243,7 +249,56 @@ impl ModelTrialPlan<'_> {
     #[cfg(feature = "cuda")]
     fn run_device_trials(
         &self,
+        ProvisionedCheckpoint {
+            file_paths,
+            tokenizer,
+            ..
+        }: ProvisionedCheckpoint,
+    ) -> Result<Vec<FailedTrial>, ModelTrialsError> {
+        let served_model_id = self.served_model_id();
+
+        match self.supported_model.variant().checkpoint() {
+            ModelCheckpoint::Published(_) => self.run_device_trials_on(file_paths, tokenizer),
+            ModelCheckpoint::Quantized(_) => QuantizedTrialCheckpoint::written(
+                self.supported_model,
+                &file_paths,
+                &tokenizer.model_tokenizer,
+                self.temporary_directory,
+            )
+            .and_then(|quantized| {
+                let trial_failures = self
+                    .quantization_fidelity_trial_failures(quantized.checkpoint.fidelity)
+                    .and_then(|fidelity_failures| {
+                        self.run_device_trials_on(
+                            quantized.checkpoint.file_paths.clone(),
+                            tokenizer,
+                        )
+                        .map(|device_failures| [fidelity_failures, device_failures].concat())
+                    });
+                let removal = quantized.removed(served_model_id);
+
+                match trial_failures {
+                    Ok(failed_trials) => removal.map(|()| failed_trials),
+                    Err(trials_error) => match removal {
+                        Ok(()) => Err(trials_error),
+                        Err(removal_error) => Err(
+                            ModelTrialsError::TrialsErroredAndQuantizedCheckpointNotRemoved {
+                                served_model_id,
+                                trials_error: Box::new(trials_error),
+                                removal_error: Box::new(removal_error),
+                            },
+                        ),
+                    },
+                }
+            }),
+        }
+    }
+
+    #[cfg(feature = "cuda")]
+    fn run_device_trials_on(
+        &self,
         checkpoint_file_paths: CheckpointFilePaths,
+        tokenizer: OpenedTokenizer,
     ) -> Result<Vec<FailedTrial>, ModelTrialsError> {
         let served_model_id = self.served_model_id();
 
@@ -256,7 +311,8 @@ impl ModelTrialPlan<'_> {
             })?
             .block_on(async {
                 let served_model_failures =
-                    self.run_served_model_trials(checkpoint_file_paths).await?;
+                    Box::pin(self.run_served_model_trials(checkpoint_file_paths, tokenizer))
+                        .await?;
                 let mist_serve_process_failures = self.run_mist_serve_process_trials().await?;
                 let loading_mist_serve_process_failures =
                     self.run_loading_mist_serve_process_trials().await?;
@@ -325,15 +381,17 @@ impl ModelTrialPlan<'_> {
     async fn run_served_model_trials(
         &self,
         checkpoint_file_paths: CheckpointFilePaths,
+        tokenizer: OpenedTokenizer,
     ) -> Result<Vec<FailedTrial>, ModelTrialsError> {
         let served_model_id = self.served_model_id();
         let started = Instant::now();
-        let served_model = ServedModel::start(self.supported_model, checkpoint_file_paths)
-            .await
-            .map_err(|source| ModelTrialsError::ServedModelNotStarted {
-                served_model_id,
-                source: Box::new(source),
-            })?;
+        let served_model =
+            ServedModel::start(self.supported_model, checkpoint_file_paths, tokenizer)
+                .await
+                .map_err(|source| ModelTrialsError::ServedModelNotStarted {
+                    served_model_id,
+                    source: Box::new(source),
+                })?;
 
         println!("{served_model_id}: served in {:.2?}", started.elapsed());
 
@@ -372,5 +430,38 @@ impl ModelTrialPlan<'_> {
         }
 
         Ok(failed_trials)
+    }
+
+    fn synchronous_trial_failure<TFixture: Send + Sync + 'static>(
+        &self,
+        trial_name: &'static str,
+        run: fn(&TFixture),
+        fixture: &Arc<TFixture>,
+    ) -> Result<Option<FailedTrial>, ModelTrialsError> {
+        let trial_fixture = Arc::clone(fixture);
+        let (finished_sender, finished_receiver) = mpsc::channel::<Infallible>();
+        let started = Instant::now();
+        let trial_thread = thread::Builder::new()
+            .name(trial_name.to_owned())
+            .spawn(move || {
+                run(&trial_fixture);
+                drop(finished_sender);
+            })
+            .map_err(|source| ModelTrialsError::TrialThreadNotSpawned { trial_name, source })?;
+        let outcome = match finished_receiver.recv_timeout(TRIAL_TIME_LIMIT) {
+            Ok(never) => match never {},
+            Err(RecvTimeoutError::Disconnected) => {
+                let elapsed = started.elapsed();
+
+                if trial_thread.join().is_ok() {
+                    TrialOutcome::Passed { elapsed }
+                } else {
+                    TrialOutcome::Panicked { elapsed }
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => TrialOutcome::OverTimeLimit,
+        };
+
+        self.reported_failure(trial_name, &outcome)
     }
 }

@@ -1,10 +1,10 @@
 use std::num::NonZeroU32;
+use std::path::Path;
 use std::sync::Arc;
 
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
-use mist_backend::backend_memory_footprint::BackendMemoryFootprint;
-use mist_backend::backend_profile::BackendProfile;
 use mist_backend_cuda::cuda_backend::CudaBackend;
+use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
@@ -17,23 +17,15 @@ use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_tensor_name::Qwen3_5TensorName;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
-use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_synthetic_safetensors_shard::safetensors_shard_contents::SafetensorsShardContents;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
 
-use crate::constants::TINY_SEQUENCE_SLOT_COUNT;
+use crate::constants::TINY_MAX_CONTEXT_TOKENS;
 use crate::cuda_backend_tests_error::CudaBackendTestsError;
+use crate::every_token_id::every_token_id;
+use crate::tiny_capacity_plan::tiny_capacity_plan;
 use crate::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
-use crate::tiny_kv_page_count::tiny_kv_page_count;
 use crate::tiny_synthetic_shard::TinySyntheticShard;
-
-fn every_token_id(embedding_row_count: NonZeroU32) -> AllowedTokenIdSet {
-    AllowedTokenIdSet {
-        bit_words: (0..embedding_row_count.get().div_ceil(u32::BITS))
-            .map(|_| u32::MAX)
-            .collect(),
-    }
-}
 
 fn tiny_cuda_backend_of_vocabulary(
     architecture: &dyn ModelArchitecture,
@@ -42,47 +34,52 @@ fn tiny_cuda_backend_of_vocabulary(
     contents: &SafetensorsShardContents,
     vocabulary_of_embedding_rows: impl FnOnce(NonZeroU32) -> AllowedTokenIdSet,
 ) -> Result<CudaBackend, CudaBackendTestsError> {
-    let max_context_tokens: u64 = 128;
-    let shard = WrittenShard::write(contents).map_err(CudaBackendTestsError::ShardNotWritten)?;
+    WrittenShard::write(contents)
+        .map_err(CudaBackendTestsError::ShardNotWritten)
+        .and_then(|WrittenShard { path, .. }| {
+            tiny_cuda_backend_of_shard_and_vocabulary(
+                architecture,
+                logit_readout,
+                hidden_state_readout,
+                &path,
+                vocabulary_of_embedding_rows,
+            )
+        })
+}
+
+fn tiny_cuda_backend_of_shard_and_vocabulary(
+    architecture: &dyn ModelArchitecture,
+    logit_readout: CudaLogitReadout,
+    hidden_state_readout: &CudaHiddenStateReadout,
+    shard_path: &Path,
+    vocabulary_of_embedding_rows: impl FnOnce(NonZeroU32) -> AllowedTokenIdSet,
+) -> Result<CudaBackend, CudaBackendTestsError> {
     let kernels = CudaDevice::open(0)
         .map_err(CudaBackendTestsError::DeviceNotOpened)
         .and_then(|device| {
             CudaKernels::load(device).map_err(CudaBackendTestsError::KernelsNotLoaded)
         })?;
 
-    let weights =
-        ValidatedSafetensorsCheckpoint::read_headers_and_validate(architecture, &[shard.path])
-            .map_err(CudaBackendTestsError::CheckpointNotValidated)
-            .and_then(|checkpoint| {
-                CudaModelWeights::of_architecture(architecture, checkpoint)
-                    .map_err(CudaBackendTestsError::ModelWeightsNotDescribable)
-            })?;
+    let weights = ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+        architecture,
+        &[shard_path.to_path_buf()],
+    )
+    .map_err(CudaBackendTestsError::CheckpointNotValidated)
+    .and_then(|checkpoint| {
+        CudaModelWeights::of_architecture(architecture, checkpoint)
+            .map_err(CudaBackendTestsError::ModelWeightsNotDescribable)
+    })?;
     let reserved_backend = ReservedCudaBackend::reserve(
         kernels,
         &weights.decoder_layout,
         logit_readout,
         hidden_state_readout,
         Rtx5090.memory_budget_bytes(),
-        max_context_tokens,
+        TINY_MAX_CONTEXT_TOKENS,
+        CudaForwardPassPurpose::Serving,
     )
     .map_err(CudaBackendTestsError::BackendMemoryNotReserved)?;
-    let profile = reserved_backend.fixed_memory.profile;
-    let BackendProfile {
-        tokens_per_kv_page,
-        kv_pages_per_recurrent_state,
-        memory_footprint: BackendMemoryFootprint {
-            bytes_per_kv_page, ..
-        },
-        ..
-    } = profile;
-    let capacity_plan = CapacityPlan {
-        bytes_per_kv_page: bytes_per_kv_page.get(),
-        kv_page_count: tiny_kv_page_count(&profile),
-        batch_row_capacity: u64::from(TINY_SEQUENCE_SLOT_COUNT),
-        kv_pages_per_recurrent_state,
-        max_kv_pages_per_sequence: max_context_tokens.div_ceil(tokens_per_kv_page.get()),
-        served_context_tokens: max_context_tokens,
-    };
+    let capacity_plan = tiny_capacity_plan(&reserved_backend.fixed_memory.profile);
 
     let vocabulary_token_ids =
         vocabulary_of_embedding_rows(weights.decoder_layout.embedding.row_count);
@@ -109,6 +106,22 @@ pub fn tiny_cuda_backend(
         logit_readout,
         hidden_state_readout,
         &TinySyntheticShard::calibrated_to_unit_activation_absmax().contents(architecture)?,
+        every_token_id,
+    )
+}
+
+/// # Errors
+///
+/// Returns the [`CudaBackendTestsError`] of a shard, device, kernels or backend that cannot be set up.
+pub fn tiny_cuda_backend_of_shard(
+    architecture: &dyn ModelArchitecture,
+    shard_path: &Path,
+) -> Result<CudaBackend, CudaBackendTestsError> {
+    tiny_cuda_backend_of_shard_and_vocabulary(
+        architecture,
+        CudaLogitReadout::Enabled,
+        &CudaHiddenStateReadout::FinalHiddenStates,
+        shard_path,
         every_token_id,
     )
 }

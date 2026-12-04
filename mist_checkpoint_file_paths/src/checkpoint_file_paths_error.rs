@@ -1,3 +1,6 @@
+use std::io;
+use std::path::PathBuf;
+
 use thiserror::Error;
 
 use mist_huggingface_cache_lookup::huggingface_cache_lookup_error::HuggingFaceCacheLookupError;
@@ -5,8 +8,22 @@ use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 
 #[derive(Debug, Error)]
 pub enum CheckpointFilePathsError {
+    #[error("{path} is declared by the checkpoint but cannot be read in its directory")]
+    CheckpointFileNotReadable {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
     #[error("the checkpoint of the model is not in the Hugging Face cache; run `mist fetch` first")]
     CheckpointNotCached(#[source] HuggingFaceCacheLookupError),
+    #[error("{path} is declared by the checkpoint as a file but is not a file")]
+    CheckpointPathNotAFile { path: PathBuf },
+    #[error("{path_in_checkpoint} is declared by two files of the checkpoint")]
+    PathInCheckpointDeclaredTwice { path_in_checkpoint: &'static str },
+    #[error(
+        "a quantized checkpoint is not in the Hugging Face cache; serve it from the directory `mist quantize` writes"
+    )]
+    QuantizedCheckpointNotOnHub,
     #[error("the checkpoint holds {file_count} files of role {role:?}, not exactly one")]
     RoleNotExactlyOneFile {
         role: CheckpointFileRole,

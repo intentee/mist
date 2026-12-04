@@ -4,7 +4,7 @@ kind: spec
 
 # Decision models
 
-- mist serves the decision families OpenJev, Kev, Clef and Decision-2.0, each as its authors publish it.
+- mist serves the decision families OpenJev, Kev, Clef and Decision-2.0, each as its authors publish it, or quantized by `mist quantize` from the weights its authors publish.
 - A decision request holds a state and questions; each question is a choice, a score or a yes-or-no question with its options.
 - A decision returns, for every option, a finite score and a probability; the probabilities of a question sum to 1.
 - OpenJev scores options by the logits of their single-token labels at the last prompt token.

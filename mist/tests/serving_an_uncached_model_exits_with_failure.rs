@@ -1,25 +1,26 @@
-use std::path::Path;
 use std::process::Command;
 
-use mist_model_variant::model_variant::ModelVariant;
+use tempfile::TempDir;
+
+use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
+use mist_model_trials_macros::model_trial;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 
-#[test]
-fn serving_an_uncached_model_exits_with_failure() {
-    assert_eq!(
+#[model_trial(models = [Qwen3_5_0_8b], fixture = Checkpoint)]
+fn serving_an_uncached_model_exits_with_failure(
+    ProvisionedCheckpoint {
+        served_model_id, ..
+    }: &ProvisionedCheckpoint,
+) {
+    let status = TempDir::new().and_then(|empty_cache| {
         Command::new(env!("CARGO_BIN_EXE_mist"))
-            .args([
-                "serve",
-                Qwen3_5_0_8b::default().served_model_id(),
-                "127.0.0.1:0"
-            ])
-            .env(
-                "HF_HUB_CACHE",
-                Path::new(env!("CARGO_TARGET_TMPDIR")).join("empty_serving_cache"),
-            )
+            .args(["serve", served_model_id, "127.0.0.1:0"])
+            .env("HF_HUB_CACHE", empty_cache.path())
             .status()
-            .unwrap()
-            .code(),
-        Some(1)
+    });
+
+    assert!(
+        matches!(&status, Ok(status) if status.code() == Some(1)),
+        "{status:?}"
     );
 }

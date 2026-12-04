@@ -23,4 +23,21 @@ impl DecoderStackLayout {
                 .collect(),
         }
     }
+
+    #[must_use]
+    pub fn single_layer(&self, layer_index: usize) -> Option<Self> {
+        match self {
+            Self::FullAttention(layers) => layers
+                .get(layer_index)
+                .map(|layer| Self::FullAttention(vec![layer.clone()])),
+            Self::Hybrid(HybridStackLayout { delta_net, layers }) => {
+                layers.get(layer_index).map(|layer| {
+                    Self::Hybrid(HybridStackLayout {
+                        delta_net: *delta_net,
+                        layers: vec![layer.clone()],
+                    })
+                })
+            }
+        }
+    }
 }

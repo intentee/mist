@@ -34,15 +34,15 @@ impl<'tokenizer> MemoizingTokenizer<'tokenizer> {
 #[cfg(test)]
 mod tests {
     use mist_token_byte_table_tests::tiny_tokenizer_path::tiny_tokenizer_path;
-    use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
     use super::MemoizingTokenizer;
-    use crate::model_tokenizer::ModelTokenizer;
+    use crate::opened_tokenizer::OpenedTokenizer;
 
     #[test]
     fn memoized_encoding_of_repeated_text_matches_the_tokenizer() {
-        let tokenizer =
-            ModelTokenizer::new(&TokenizerJson::read(&tiny_tokenizer_path()).unwrap()).unwrap();
+        let tokenizer = OpenedTokenizer::open(&tiny_tokenizer_path())
+            .unwrap()
+            .model_tokenizer;
         let mut memoizing_tokenizer = MemoizingTokenizer::new(&tokenizer);
         let expected = tokenizer.encode("ab").unwrap();
 

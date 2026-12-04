@@ -10,6 +10,7 @@ use mist_http_test_client::socket_json_response::SocketJsonResponse;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_supported_models::supported_model::SupportedModel;
 use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
+use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
 #[tokio::test]
 async fn tiny_cuda_clef_served_on_cuda_scores_choice_options_independently_of_their_order() {
@@ -30,12 +31,9 @@ async fn tiny_cuda_clef_served_on_cuda_scores_choice_options_independently_of_th
                     role: CheckpointFileRole::DecisionHead,
                     path: head_shard.path.clone(),
                 },
-                CheckpointFilePath {
-                    role: CheckpointFileRole::Tokenizer,
-                    path: tiny_byte_level_tokenizer_path(),
-                },
             ],
         },
+        OpenedTokenizer::open(&tiny_byte_level_tokenizer_path()).unwrap(),
     )
     .await
     .unwrap();

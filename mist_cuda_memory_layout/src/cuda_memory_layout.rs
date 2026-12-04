@@ -12,6 +12,7 @@ use crate::cuda_embedding_regions::CudaEmbeddingRegions;
 use crate::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use crate::cuda_hidden_state_readout_regions::CudaHiddenStateReadoutRegions;
 use crate::cuda_kv_page_pool::CudaKvPagePool;
+use crate::cuda_layout_scope::CudaLayoutScope;
 use crate::cuda_logit_readout::CudaLogitReadout;
 use crate::cuda_logit_regions::CudaLogitRegions;
 use crate::cuda_memory_layout_error::CudaMemoryLayoutError;
@@ -57,6 +58,7 @@ impl CudaMemoryLayout<UnplacedLayerKeyOrValueSliceOfEveryKvPage, UnplacedKvPageP
         token_granularity: CudaTokenGranularity,
         logit_readout: CudaLogitReadout,
         hidden_state_readout: &CudaHiddenStateReadout,
+        scope: CudaLayoutScope,
         base_device_pointer: u64,
     ) -> Result<Self, CudaMemoryLayoutError> {
         let mut builder = MemoryLayoutBuilder::starting_at(base_device_pointer, token_granularity);
@@ -67,7 +69,7 @@ impl CudaMemoryLayout<UnplacedLayerKeyOrValueSliceOfEveryKvPage, UnplacedKvPageP
             final_norm,
             lm_head,
         } = decoder_layout;
-        let embedding_regions = builder.embedding_regions(embedding);
+        let embedding_regions = builder.embedding_regions(embedding, scope);
         let attention_regions = builder.attention_regions(attention);
         let decoder_stack_regions = builder.decoder_stack_regions(
             layers,
@@ -94,7 +96,7 @@ impl CudaMemoryLayout<UnplacedLayerKeyOrValueSliceOfEveryKvPage, UnplacedKvPageP
             step_capacity,
         );
 
-        builder.finish().map(
+        builder.finish(scope).map(
             |FinishedMemoryLayout {
                  weight_uploads,
                  fixed_end_device_pointer,
@@ -207,6 +209,7 @@ impl CudaMemoryLayout {
             token_granularity,
             logit_readout,
             hidden_state_readout,
+            CudaLayoutScope::WholeModel,
             base_device_pointer,
         )
         .and_then(|fixed_layout| fixed_layout.place_kv_page_pool(cache_capacity))

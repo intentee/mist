@@ -129,9 +129,25 @@ pub enum CudaMemoryLayoutError {
     #[error("a decoder without full attention layers has no KV pages to size the pool by")]
     DecoderWithoutFullAttentionLayers,
     #[error(
+        "the external embedding rows hold {region_byte_count} bytes, not the {required_byte_count} of their rows"
+    )]
+    ActivationStoreByteCountMismatch {
+        required_byte_count: usize,
+        region_byte_count: usize,
+    },
+    #[error(
+        "the single layer needs {single_layer_bytes_per_kv_page} bytes of every KV page, more than the model's {whole_model_bytes_per_kv_page}"
+    )]
+    SingleLayerKvSlicesExceedWholeModelKvPage {
+        single_layer_bytes_per_kv_page: u64,
+        whole_model_bytes_per_kv_page: NonZeroU64,
+    },
+    #[error(
         "the slice of every KV page that holds a layer's keys or values cannot be carved out of the KV page pool"
     )]
     LayerKeyOrValueSliceOfEveryKvPageNotCarved(#[source] CudaDeviceRegionError),
+    #[error("logits are read out of a model that has no LM head")]
+    LogitReadoutWithoutLmHead,
     #[error("the remainder of a region copied in fragments cannot be carved from its region")]
     RegionCopyRemainderNotCarved(#[source] CudaDeviceRegionError),
     #[error("a width of the decoder does not fit in 32 bits")]

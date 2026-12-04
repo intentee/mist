@@ -17,7 +17,6 @@ use mist_server::mist_server_error::MistServerError;
 use mist_token_byte_table::token_byte_table_error::TokenByteTableError;
 use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
-use mist_tokenizer_json::tokenizer_json_error::TokenizerJsonError;
 
 #[derive(Debug, Error)]
 pub enum CudaModelServerError {
@@ -74,10 +73,6 @@ pub enum CudaModelServerError {
     NoEndOfGenerationToken,
     #[error("the token byte table cannot be read from the tokenizer")]
     TokenByteTableNotReadable(#[source] TokenByteTableError),
-    #[error("the tokenizer file cannot be read")]
-    TokenizerJsonNotReadable(#[source] TokenizerJsonError),
-    #[error("the tokenizer cannot be opened")]
-    TokenizerNotOpenable(#[source] TokenizerError),
     #[error("the vocabulary holds no token to warm the engine up with")]
     VocabularyHoldsNoToken,
     #[error("the weight shards do not hold exactly the tensors of the model's architecture")]

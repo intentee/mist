@@ -49,8 +49,7 @@ impl ChatPrompt {
 #[cfg(test)]
 mod tests {
     use mist_token_byte_table_tests::tiny_tokenizer_path::tiny_tokenizer_path;
-    use mist_tokenizer::model_tokenizer::ModelTokenizer;
-    use mist_tokenizer_json::tokenizer_json::TokenizerJson;
+    use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
     use super::ChatPrompt;
     use crate::chat_marker::ChatMarker;
@@ -59,8 +58,9 @@ mod tests {
 
     #[test]
     fn prompt_with_a_marker_the_vocabulary_lacks_is_rejected() {
-        let tokenizer =
-            ModelTokenizer::new(&TokenizerJson::read(&tiny_tokenizer_path()).unwrap()).unwrap();
+        let tokenizer = OpenedTokenizer::open(&tiny_tokenizer_path())
+            .unwrap()
+            .model_tokenizer;
         let mut prompt = ChatPrompt::default();
 
         prompt.push_marker(ChatMarker::ToolResponseStart);

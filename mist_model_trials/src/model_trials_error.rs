@@ -9,10 +9,11 @@ use thiserror::Error;
 
 use mist_checkpoint_file_paths::checkpoint_file_paths_error::CheckpointFilePathsError;
 #[cfg(feature = "cuda")]
+use mist_cuda_checkpoint_quantizer::cuda_checkpoint_quantizer_error::CudaCheckpointQuantizerError;
+#[cfg(feature = "cuda")]
 use mist_cuda_model_server_tests::served_model_error::ServedModelError;
 use mist_huggingface_download::huggingface_download_error::HuggingFaceDownloadError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
-use mist_tokenizer_json::tokenizer_json_error::TokenizerJsonError;
 
 use crate::failed_trial::FailedTrial;
 
@@ -24,6 +25,16 @@ pub enum ModelTrialsError {
         #[source]
         source: HuggingFaceDownloadError,
     },
+    #[cfg(feature = "cuda")]
+    #[error("the checkpoint of {served_model_id} cannot be quantized")]
+    CheckpointQuantizationFailed {
+        served_model_id: &'static str,
+        #[source]
+        source: Box<CudaCheckpointQuantizerError>,
+    },
+    #[cfg(feature = "cuda")]
+    #[error("quantized model {served_model_id} has no quantization fidelity trial")]
+    QuantizedModelWithoutQuantizationFidelityTrial { served_model_id: &'static str },
     #[cfg(feature = "cuda")]
     #[error("{served_model_id} cannot be served")]
     ServedModelNotStarted {
@@ -37,15 +48,26 @@ pub enum ModelTrialsError {
         served_model_id: &'static str,
     },
     #[cfg(feature = "cuda")]
+    #[error("the temporary directory to quantize {served_model_id} into cannot be created")]
+    QuantizationDirectoryNotCreated {
+        served_model_id: &'static str,
+        #[source]
+        source: io::Error,
+    },
+    #[cfg(feature = "cuda")]
+    #[error("the temporary directory {served_model_id} was quantized into cannot be removed")]
+    QuantizationDirectoryNotRemoved {
+        served_model_id: &'static str,
+        #[source]
+        source: io::Error,
+    },
+    #[cfg(feature = "cuda")]
     #[error("the asynchronous runtime of the served trials of {served_model_id} cannot be built")]
     RuntimeNotBuildable {
         served_model_id: &'static str,
         #[source]
         source: io::Error,
     },
-    #[cfg(feature = "cuda")]
-    #[error("the arguments of the model trials cannot be parsed")]
-    ArgumentsNotParsed(#[source] clap::Error),
     #[cfg(feature = "cuda")]
     #[error(
         "the served trials of {served_model_id} failed, and so did shutting down its served model afterwards: {shutdown_error}"
@@ -55,6 +77,16 @@ pub enum ModelTrialsError {
         #[source]
         trials_error: Box<Self>,
         shutdown_error: Box<Self>,
+    },
+    #[cfg(feature = "cuda")]
+    #[error(
+        "the device trials of {served_model_id} failed, and so did removing its quantized checkpoint afterwards: {removal_error}"
+    )]
+    TrialsErroredAndQuantizedCheckpointNotRemoved {
+        served_model_id: &'static str,
+        #[source]
+        trials_error: Box<Self>,
+        removal_error: Box<Self>,
     },
     #[cfg(feature = "cuda")]
     #[error("the served model of {served_model_id} cannot be shut down")]
@@ -150,12 +182,11 @@ pub enum ModelTrialsError {
     #[cfg(feature = "cuda")]
     #[error("supported model {served_model_id} has no served trial")]
     SupportedModelWithoutServedTrial { served_model_id: &'static str },
-    #[error("the tokenizer file of {served_model_id} cannot be read")]
-    TokenizerJsonNotRead {
-        served_model_id: &'static str,
-        #[source]
-        source: TokenizerJsonError,
-    },
+    #[cfg(feature = "cuda")]
+    #[error(
+        "the provisioned checkpoint of {served_model_id} is still shared with a checkpoint trial"
+    )]
+    ProvisionedCheckpointStillShared { served_model_id: &'static str },
     #[error("the tokenizer of {served_model_id} cannot be opened")]
     TokenizerNotOpened {
         served_model_id: &'static str,

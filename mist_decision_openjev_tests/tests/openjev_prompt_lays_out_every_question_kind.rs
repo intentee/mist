@@ -9,7 +9,7 @@ use mist_decision_rows::decision_row_readout::DecisionRowReadout;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
-use mist_tokenizer_json::tokenizer_json::TokenizerJson;
+use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
 fn chat_tokens(tokenizer: &ModelTokenizer, content: &str) -> Vec<u32> {
     let marker = |token: &str| tokenizer.token_id(token).unwrap();
@@ -57,9 +57,9 @@ fn whole_rows(
 #[test]
 fn openjev_prompt_lays_out_every_question_kind() {
     let tiny_openjev = tiny_openjev_decision_engine().unwrap();
-    let tokenizer =
-        &ModelTokenizer::new(&TokenizerJson::read(&tiny_byte_level_tokenizer_path()).unwrap())
-            .unwrap();
+    let tokenizer = &OpenedTokenizer::open(&tiny_byte_level_tokenizer_path())
+        .unwrap()
+        .model_tokenizer;
 
     assert_eq!(
         whole_rows(

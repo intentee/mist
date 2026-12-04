@@ -6,7 +6,7 @@ use mist_decision::question_scores::QuestionScores;
 use mist_decision::rendered_round::RenderedRound;
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
-use mist_inference_engine::engine_event::EngineEvent;
+use mist_inference_engine::completed_decision_rows::CompletedDecisionRows;
 use mist_inference_engine::inference_engine::InferenceEngine;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 
@@ -59,17 +59,16 @@ impl<TDecisionCodec: DecisionCodec> TinyDecisionEngine<TDecisionCodec> {
             .map_err(TinyDecisionEngineError::SubmissionRejected)?;
 
         loop {
-            for event in self
+            for CompletedDecisionRows {
+                decision_id: completed_decision_id,
+                row_readout_vectors,
+            } in self
                 .engine
                 .step()
                 .map_err(TinyDecisionEngineError::EngineStepFailed)?
+                .completed_decision_rows
             {
-                if let EngineEvent::DecisionRowsCompleted {
-                    decision_id: completed_decision_id,
-                    row_readout_vectors,
-                } = event
-                    && completed_decision_id == decision_id
-                {
+                if completed_decision_id == decision_id {
                     return Ok(row_readout_vectors);
                 }
             }

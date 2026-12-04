@@ -5,6 +5,27 @@ use mist_dtype::safetensors_dtype::SafetensorsDtype;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Bf16Dtype;
 
+impl Bf16Dtype {
+    #[must_use]
+    pub const fn nearest_bits(value: f32) -> u16 {
+        let bits = value.to_bits();
+        let rounding = 0x7fff_u32.wrapping_add((bits >> 16) & 1);
+        let [_, _, low, high] = bits.wrapping_add(rounding).to_le_bytes();
+
+        u16::from_le_bytes([low, high])
+    }
+
+    #[must_use]
+    pub const fn nearest_value(value: f32) -> f32 {
+        Self::value_of_bits(Self::nearest_bits(value))
+    }
+
+    #[must_use]
+    pub const fn value_of_bits(bits: u16) -> f32 {
+        f32::from_bits((bits as u32) << 16)
+    }
+}
+
 impl Dtype for Bf16Dtype {
     fn checked_storage_bytes(&self, element_count: u64) -> Option<u64> {
         element_count.checked_mul(u64::from(u16::BITS / u8::BITS))
@@ -12,20 +33,14 @@ impl Dtype for Bf16Dtype {
 
     fn decode_to_f32(&self, bytes: &[u8]) -> Option<Vec<f32>> {
         decode_fixed_width_elements(bytes, |element| {
-            f32::from_bits(u32::from(u16::from_le_bytes(element)) << 16)
+            Self::value_of_bits(u16::from_le_bytes(element))
         })
     }
 
     fn encode_from_f32(&self, values: &[f32]) -> Vec<u8> {
         values
             .iter()
-            .flat_map(|value| {
-                let bits = value.to_bits();
-                let rounding = 0x7fff_u32.wrapping_add((bits >> 16) & 1);
-                let [_, _, low, high] = bits.wrapping_add(rounding).to_le_bytes();
-
-                [low, high]
-            })
+            .flat_map(|&value| Self::nearest_bits(value).to_le_bytes())
             .collect()
     }
 

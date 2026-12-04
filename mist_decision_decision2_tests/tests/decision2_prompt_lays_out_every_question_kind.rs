@@ -8,17 +8,16 @@ use mist_decision_rows::decision_row::DecisionRow;
 use mist_decision_rows::decision_row_readout::DecisionRowReadout;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
-use mist_tokenizer::model_tokenizer::ModelTokenizer;
-use mist_tokenizer_json::tokenizer_json::TokenizerJson;
+use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
 const SUFFIX: &str =
     "\n\nSelect the single option best supported by the context and instructions.\nDecision:";
 
 #[test]
 fn decision2_prompt_lays_out_every_question_kind() {
-    let tokenizer =
-        ModelTokenizer::new(&TokenizerJson::read(&tiny_byte_level_tokenizer_path()).unwrap())
-            .unwrap();
+    let tokenizer = OpenedTokenizer::open(&tiny_byte_level_tokenizer_path())
+        .unwrap()
+        .model_tokenizer;
     let encode = |text: &str| tokenizer.encode(text).unwrap();
     let shared_prefix = encode("Context:\nlate\n\nTask type: ");
     let row = |task_type: &str, instructions: &str, options: &[&str]| {

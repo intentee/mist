@@ -6,15 +6,22 @@ use thiserror::Error;
 #[cfg(feature = "cuda")]
 use mist_checkpoint_file_paths::checkpoint_file_paths_error::CheckpointFilePathsError;
 #[cfg(feature = "cuda")]
+use mist_cuda_checkpoint_quantizer::cuda_checkpoint_quantizer_error::CudaCheckpointQuantizerError;
+#[cfg(feature = "cuda")]
 use mist_cuda_model_server::cuda_model_server_error::CudaModelServerError;
 #[cfg(feature = "cuda")]
 use mist_cuda_serving_device::cuda_serving_device_error::CudaServingDeviceError;
 
 use mist_huggingface_download::huggingface_download_error::HuggingFaceDownloadError;
 use mist_supported_models::supported_models_error::SupportedModelsError;
+#[cfg(feature = "cuda")]
+use mist_tokenizer::tokenizer_error::TokenizerError;
 
 #[derive(Debug, Error)]
 pub enum MistCommandError {
+    #[cfg(feature = "cuda")]
+    #[error("the checkpoint directory cannot be made absolute")]
+    CheckpointDirectoryNotMadeAbsolute(#[source] io::Error),
     #[cfg(feature = "cuda")]
     #[error("the checkpoint files of the model cannot be located")]
     CheckpointNotLocated(#[source] CheckpointFilePathsError),
@@ -41,8 +48,42 @@ pub enum MistCommandError {
     #[error("the server cannot listen at its address")]
     ListenerNotBound(#[source] io::Error),
     #[cfg(feature = "cuda")]
+    #[error("the model is not quantized by `mist quantize`")]
+    ModelNotQuantizable(#[source] Box<CudaCheckpointQuantizerError>),
+    #[cfg(feature = "cuda")]
+    #[error("the model cannot be quantized")]
+    QuantizationFailed(#[source] Box<CudaCheckpointQuantizerError>),
+    #[cfg(feature = "cuda")]
+    #[error(
+        "the source checkpoint and decision records are not in the Hugging Face cache; run `mist fetch` first"
+    )]
+    QuantizationSourcesNotCached(#[source] CheckpointFilePathsError),
+    #[cfg(feature = "cuda")]
+    #[error("the source checkpoint holds no single tokenizer to quantize with")]
+    QuantizationTokenizerNotLocated(#[source] CheckpointFilePathsError),
+    #[cfg(feature = "cuda")]
+    #[error("the tokenizer of the source checkpoint cannot be opened")]
+    QuantizationTokenizerNotOpened(#[source] TokenizerError),
+    #[cfg(feature = "cuda")]
+    #[error("interrupts of the quantization cannot be observed")]
+    QuantizationInterruptHandlerNotInstalled(#[source] io::Error),
+    #[cfg(feature = "cuda")]
+    #[error("that the model is being quantized cannot be reported")]
+    QuantizationNotAnnounced(#[source] io::Error),
+    #[cfg(feature = "cuda")]
+    #[error(
+        "the asynchronous runtime that observes interrupts of the quantization cannot be built"
+    )]
+    QuantizationRuntimeNotBuildable(#[source] io::Error),
+    #[cfg(feature = "cuda")]
     #[error("the asynchronous runtime cannot be built")]
     RuntimeNotBuildable(#[source] io::Error),
+    #[cfg(feature = "cuda")]
+    #[error("the checkpoint holds no single tokenizer to serve with")]
+    ServedTokenizerNotLocated(#[source] CheckpointFilePathsError),
+    #[cfg(feature = "cuda")]
+    #[error("the tokenizer of the served checkpoint cannot be opened")]
+    ServedTokenizerNotOpened(#[source] TokenizerError),
     #[cfg(feature = "cuda")]
     #[error("the server cannot be started")]
     ServerNotStartable(#[source] CudaModelServerError),

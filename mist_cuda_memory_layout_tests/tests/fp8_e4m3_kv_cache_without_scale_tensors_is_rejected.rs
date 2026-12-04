@@ -1,4 +1,5 @@
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
+use mist_cuda_memory_layout::cuda_layout_scope::CudaLayoutScope;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
@@ -23,6 +24,7 @@ fn fp8_e4m3_kv_cache_without_scale_tensors_is_rejected() {
             tiny_token_granularity(),
             CudaLogitReadout::Enabled,
             &CudaHiddenStateReadout::FinalHiddenStates,
+            CudaLayoutScope::WholeModel,
             0
         ),
         Err(CudaMemoryLayoutError::Fp8E4m3KvCacheWithoutScaleTensors {

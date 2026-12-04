@@ -20,8 +20,8 @@ use mist_token_constraint::token_constraint::TokenConstraint;
 
 use crate::admitted_sequence::AdmittedSequence;
 use crate::decision_id::DecisionId;
-use crate::engine_event::EngineEvent;
 use crate::engine_occupancy::EngineOccupancy;
+use crate::engine_step_events::EngineStepEvents;
 use crate::finished_sequence_memory::FinishedSequenceMemory;
 use crate::generation_id::GenerationId;
 use crate::generation_request::GenerationRequest;
@@ -131,7 +131,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
     /// Returns the [`InferenceEngineError`] of the backend when the step cannot be run, or of a sequence position the backend cannot address.
     pub fn step(
         &mut self,
-    ) -> Result<Vec<EngineEvent<TTokenConstraint::Error>>, InferenceEngineError<TBackend::Error>>
+    ) -> Result<EngineStepEvents<TTokenConstraint::Error>, InferenceEngineError<TBackend::Error>>
     {
         let token_counts = self.step_scheduler.token_counts_to_compute(
             &self
@@ -331,8 +331,11 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         &mut self,
         assignments: Vec<StepParticipation>,
         BackendStepOutput { sequences }: BackendStepOutput,
-    ) -> Vec<EngineEvent<TTokenConstraint::Error>> {
-        let mut events = Vec::new();
+    ) -> EngineStepEvents<TTokenConstraint::Error> {
+        let mut events = EngineStepEvents {
+            completed_decision_rows: Vec::new(),
+            generation_events: Vec::new(),
+        };
         let mut finished_sequence_memories = Vec::new();
         let mut output_rows = sequences.into_iter();
         let kv_memory = &mut self.admission_controller.kv_memory;
@@ -493,11 +496,12 @@ mod tests {
     use mist_token_sampler_greedy::greedy_sampler::GreedySampler;
 
     use super::InferenceEngine;
+    use crate::completed_decision_rows::CompletedDecisionRows;
     use crate::decision_id::DecisionId;
-    use crate::engine_event::EngineEvent;
     use crate::generated_token::GeneratedToken;
     use crate::generated_token_log_probabilities::GeneratedTokenLogProbabilities;
     use crate::generation_ending::GenerationEnding;
+    use crate::generation_event::GenerationEvent;
     use crate::generation_failure::GenerationFailure;
     use crate::generation_id::GenerationId;
     use crate::generation_outcome::GenerationOutcome;
@@ -567,15 +571,16 @@ mod tests {
         engine: &mut InferenceEngine<ReferenceBackend, LlguidanceTokenConstraint>,
         decision_id: DecisionId,
     ) -> Vec<DecisionRowReadoutVectors> {
-        iter::repeat_with(|| engine.step().unwrap())
+        iter::repeat_with(|| engine.step().unwrap().completed_decision_rows)
             .flatten()
-            .find_map(|event| match event {
-                EngineEvent::DecisionRowsCompleted {
-                    decision_id: event_decision_id,
-                    row_readout_vectors,
-                } if event_decision_id == decision_id => Some(row_readout_vectors),
-                _ => None,
-            })
+            .find_map(
+                |CompletedDecisionRows {
+                     decision_id: completed_decision_id,
+                     row_readout_vectors,
+                 }| {
+                    (completed_decision_id == decision_id).then_some(row_readout_vectors)
+                },
+            )
             .unwrap()
     }
 
@@ -663,29 +668,29 @@ mod tests {
     fn events_until_generations_end(
         engine: &mut InferenceEngine<ReferenceBackend, LlguidanceTokenConstraint>,
         generation_count: usize,
-    ) -> Vec<EngineEvent<LlguidanceTokenConstraintError>> {
+    ) -> Vec<GenerationEvent<LlguidanceTokenConstraintError>> {
         let mut events = Vec::new();
 
         while events
             .iter()
-            .filter(|event| matches!(event, EngineEvent::Ended { .. }))
+            .filter(|event| matches!(event, GenerationEvent::Ended { .. }))
             .count()
             < generation_count
         {
-            events.extend(engine.step().unwrap());
+            events.extend(engine.step().unwrap().generation_events);
         }
 
         events
     }
 
     fn generated_token_ids(
-        events: &[EngineEvent<LlguidanceTokenConstraintError>],
+        events: &[GenerationEvent<LlguidanceTokenConstraintError>],
         generation_id: GenerationId,
     ) -> Vec<u32> {
         events
             .iter()
             .filter_map(|event| match event {
-                EngineEvent::TokenGenerated {
+                GenerationEvent::TokenGenerated {
                     generation_id: event_generation_id,
                     output_token,
                 } if *event_generation_id == generation_id => {
@@ -735,7 +740,7 @@ mod tests {
             ),
             (
                 2,
-                Some(EngineEvent::Ended {
+                Some(GenerationEvent::Ended {
                     outcome: GenerationOutcome::Finished {
                         ending: GenerationEnding::MaxGeneratedTokenCountReached
                     },
@@ -766,7 +771,7 @@ mod tests {
 
         assert!(matches!(
             events_until_generations_end(&mut engine, 1).as_slice(),
-            [EngineEvent::Ended {
+            [GenerationEvent::Ended {
                 outcome: GenerationOutcome::Finished {
                     ending: GenerationEnding::StopTokenGenerated {
                         stop_token: GeneratedToken { token_id, .. },
@@ -792,7 +797,7 @@ mod tests {
                 .iter()
                 .filter(|event| matches!(
                     event,
-                    EngineEvent::Ended {
+                    GenerationEvent::Ended {
                         outcome: GenerationOutcome::Finished { .. },
                         ..
                     }
@@ -821,7 +826,7 @@ mod tests {
         assert_eq!(
             [failing_id, finishing_id].map(|generation_id| {
                 events.iter().any(|event| match event {
-                    EngineEvent::Ended {
+                    GenerationEvent::Ended {
                         generation_id: event_generation_id,
                         outcome:
                             GenerationOutcome::Failed {
@@ -1205,7 +1210,7 @@ mod tests {
             ),
             (
                 [0, 1],
-                Some(EngineEvent::Ended {
+                Some(GenerationEvent::Ended {
                     outcome: GenerationOutcome::Finished {
                         ending: GenerationEnding::StopTokenGenerated {
                             stop_token: GeneratedToken { token_id: 31, .. },
@@ -1238,7 +1243,7 @@ mod tests {
 
         assert!(matches!(
             events_until_generations_end(&mut engine, 1).as_slice(),
-            [EngineEvent::Ended {
+            [GenerationEvent::Ended {
                 outcome: GenerationOutcome::Failed {
                     failure: GenerationFailure::Sampling(FiniteLogitsError::NoAllowedTokenId)
                 },
@@ -1260,7 +1265,7 @@ mod tests {
 
         assert!(matches!(
             events_until_generations_end(&mut engine, 1).first(),
-            Some(EngineEvent::TokenGenerated {
+            Some(GenerationEvent::TokenGenerated {
                 output_token:
                     OutputToken {
                         generated_token:

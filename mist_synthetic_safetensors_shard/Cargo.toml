@@ -12,6 +12,7 @@ doctest = false
 [dependencies]
 mist_dtype = { workspace = true }
 mist_safetensors_checkpoint = { workspace = true }
+mist_safetensors_shard_writer = { workspace = true }
 mist_split_mix64 = { workspace = true }
 mist_tensor_schema = { workspace = true }
 serde_json = { workspace = true }

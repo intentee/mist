@@ -1,3 +1,4 @@
+use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
 use mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b::Decision2Eos0_8b;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
@@ -8,7 +9,7 @@ fn decision2_eos_0_8b_plans_sequences_of_its_full_serving_context() {
     assert_eq!(
         CapacityPlan::new(
             &Decision2Eos0_8b::default(),
-            &Rtx5090,
+            Rtx5090.memory_budget_bytes(),
             &planning_backend_profile(&Decision2Eos0_8b::default()).unwrap()
         )
         .unwrap(),

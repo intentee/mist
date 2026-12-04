@@ -12,6 +12,8 @@ pub enum ReferenceTransformerError {
     DimensionExceedsUsize(#[source] TryFromIntError),
     #[error("the query-key width of a gated delta net does not fit in 32 bits")]
     QueryKeyWidthOverflow,
+    #[error("the decoder layout has no LM head to compute logits with")]
+    LmHeadNotInModel,
     #[error("the checkpoint cannot be loaded")]
     CheckpointNotLoadable(#[source] SafetensorsCheckpointError),
     #[error("the synthetic shard contents cannot be generated")]

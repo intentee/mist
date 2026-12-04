@@ -1,4 +1,7 @@
 #[cfg(feature = "cuda")]
+use mist_quantization_fidelity::quantization_fidelity::QuantizationFidelity;
+
+#[cfg(feature = "cuda")]
 use crate::loading_mist_serve_process_trial_fn::LoadingMistServeProcessTrialFn;
 #[cfg(feature = "cuda")]
 use crate::mist_serve_process_trial_fn::MistServeProcessTrialFn;
@@ -14,4 +17,6 @@ pub enum FixtureTrial {
     MistServeProcess(MistServeProcessTrialFn),
     #[cfg(feature = "cuda")]
     LoadingMistServeProcess(LoadingMistServeProcessTrialFn),
+    #[cfg(feature = "cuda")]
+    QuantizationFidelity(fn(&QuantizationFidelity)),
 }

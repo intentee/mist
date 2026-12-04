@@ -1,5 +1,4 @@
 #![cfg(feature = "cuda")]
 
-mod cuda_generation_server_refuses_a_tokenizer_it_cannot_open;
 mod tiny_cuda_clef_is_served_again_after_its_shutdown;
 mod tiny_cuda_clef_served_on_cuda_scores_choice_options_independently_of_their_order;

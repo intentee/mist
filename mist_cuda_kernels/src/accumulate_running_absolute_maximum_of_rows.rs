@@ -1,0 +1,65 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+
+use crate::buffer_requirement::BufferRequirement;
+use crate::count_expression::CountExpression;
+use crate::cuda_kernels_error::CudaKernelsError;
+use crate::kernel_buffer_argument::KernelBufferArgument;
+
+#[derive(Clone, Copy, Debug)]
+pub struct AccumulateRunningAbsoluteMaximumOfRows<TCount = NonZeroU32> {
+    pub rows: CudaDeviceRegion,
+    pub row_count: TCount,
+    pub column_count: NonZeroU32,
+    pub running_maximum: CudaDeviceRegion,
+}
+
+impl<TCount: CountExpression> AccumulateRunningAbsoluteMaximumOfRows<TCount> {
+    #[must_use]
+    pub fn resolve(self, counts: TCount::Counts) -> AccumulateRunningAbsoluteMaximumOfRows {
+        let Self {
+            rows,
+            row_count,
+            column_count,
+            running_maximum,
+        } = self;
+
+        AccumulateRunningAbsoluteMaximumOfRows {
+            rows,
+            row_count: row_count.resolve(counts),
+            column_count,
+            running_maximum,
+        }
+    }
+}
+
+impl AccumulateRunningAbsoluteMaximumOfRows {
+    pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
+        let &Self {
+            rows,
+            row_count,
+            column_count,
+            running_maximum,
+        } = self;
+
+        [
+            BufferRequirement {
+                argument: KernelBufferArgument::AccumulateRunningAbsoluteMaximumOfRowsRows,
+                allocation: rows,
+                required_byte_count: checked_region_byte_count(
+                    &[row_count.get(), column_count.get()],
+                    size_of::<u16>(),
+                ),
+            },
+            BufferRequirement {
+                argument: KernelBufferArgument::AccumulateRunningAbsoluteMaximumOfRowsMaximum,
+                allocation: running_maximum,
+                required_byte_count: checked_region_byte_count(&[1], size_of::<f32>()),
+            },
+        ]
+        .into_iter()
+        .try_for_each(BufferRequirement::ensure_satisfied)
+    }
+}

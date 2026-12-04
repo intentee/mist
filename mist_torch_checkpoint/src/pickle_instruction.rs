@@ -1,4 +1,5 @@
 pub enum PickleInstruction {
+    Append,
     Appends,
     BinFloat(f64),
     BinGet(u8),
@@ -14,6 +15,7 @@ pub enum PickleInstruction {
     Mark,
     NewFalse,
     NewTrue,
+    None,
     Proto(u8),
     Reduce,
     SetItem,

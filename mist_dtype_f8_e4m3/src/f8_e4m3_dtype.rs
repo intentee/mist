@@ -1,10 +1,10 @@
-use std::cmp::Ordering;
-
 use mist_dtype::decode_fixed_width_elements::decode_fixed_width_elements;
 use mist_dtype::dtype::Dtype;
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
 
+use crate::constants::EXPONENT_BIAS;
 use crate::constants::IMPLICIT_LEADING_BIT;
+use crate::constants::LARGEST_BIASED_EXPONENT;
 use crate::constants::MANTISSA_BITS;
 use crate::constants::MANTISSA_MASK;
 use crate::constants::MAX_FINITE_MAGNITUDE_CODE;
@@ -54,12 +54,8 @@ impl F8E4m3Dtype {
         } else {
             0
         };
-        let magnitude = value.abs();
-        let magnitude_bits = (0..NAN_MAGNITUDE_CODE)
-            .find(|&magnitude_bits| Self::rounds_to(magnitude_bits, magnitude))
-            .unwrap_or(NAN_MAGNITUDE_CODE);
 
-        sign_bit | magnitude_bits
+        sign_bit | Self::magnitude_code(value.abs())
     }
 
     fn finite_magnitude(magnitude_bits: u8) -> f32 {
@@ -74,15 +70,49 @@ impl F8E4m3Dtype {
         f32::from(significand) * Self::significand_unit(magnitude_bits)
     }
 
-    fn rounds_to(magnitude_bits: u8, magnitude: f32) -> bool {
-        let upper_rounding_boundary =
-            Self::finite_magnitude(magnitude_bits) + Self::significand_unit(magnitude_bits) / 2.0;
+    fn magnitude_code(magnitude: f32) -> u8 {
+        let f32_stored_mantissa_bits = f32::MANTISSA_DIGITS.saturating_sub(1);
+        let f32_exponent_bias = f32::MAX_EXP.unsigned_abs().saturating_sub(1);
+        let bits = magnitude.to_bits();
+        let f32_biased_exponent = bits >> f32_stored_mantissa_bits;
+        let exponent_bits = f32_biased_exponent
+            .saturating_sub(f32_exponent_bias.saturating_sub(EXPONENT_BIAS))
+            .max(1);
 
-        match magnitude.total_cmp(&upper_rounding_boundary) {
-            Ordering::Less => true,
-            Ordering::Equal => magnitude_bits & 1 == 0,
-            Ordering::Greater => false,
+        if exponent_bits > LARGEST_BIASED_EXPONENT {
+            return NAN_MAGNITUDE_CODE;
         }
+
+        let implicit_bit = 1_u32 << f32_stored_mantissa_bits;
+        let stored_mantissa = bits & implicit_bit.saturating_sub(1);
+        let significand = if f32_biased_exponent == 0 {
+            stored_mantissa
+        } else {
+            stored_mantissa | implicit_bit
+        };
+        let dropped_bits = exponent_bits
+            .saturating_add(f32_exponent_bias)
+            .saturating_add(f32_stored_mantissa_bits)
+            .saturating_sub(
+                f32_biased_exponent
+                    .saturating_add(EXPONENT_BIAS)
+                    .saturating_add(MANTISSA_BITS),
+            )
+            .min(f32::MANTISSA_DIGITS.saturating_add(1));
+        let step = 1_u32 << dropped_bits;
+        let kept = significand >> dropped_bits;
+        let remainder = significand & step.saturating_sub(1);
+        let half_step = step >> 1;
+        let rounded = if remainder > half_step || (remainder == half_step && kept & 1 == 1) {
+            kept.saturating_add(1)
+        } else {
+            kept
+        };
+        let code = (exponent_bits << MANTISSA_BITS)
+            .saturating_add(rounded)
+            .saturating_sub(u32::from(IMPLICIT_LEADING_BIT));
+
+        u8::try_from(code.min(u32::from(NAN_MAGNITUDE_CODE))).unwrap_or(NAN_MAGNITUDE_CODE)
     }
 
     fn significand_unit(magnitude_bits: u8) -> f32 {
@@ -174,6 +204,43 @@ mod tests {
                 -0.5
             ]),
             [0x38, 0x38, 0x3a, 0x7e, 0x7e, 0x7e, 0x7f, 0x7f, 0xb0]
+        );
+    }
+
+    #[test]
+    fn values_around_every_midpoint_between_neighbouring_codes_round_to_the_nearer_code_and_ties_to_the_even_one()
+     {
+        let misrounded: Vec<u8> = (0..0x7e_u8)
+            .filter(|&code| {
+                let lower = F8E4m3Dtype::value_of_code(code);
+                let midpoint = f32::midpoint(lower, F8E4m3Dtype::value_of_code(code + 1));
+                let even_neighbour = if code % 2 == 0 { code } else { code + 1 };
+
+                F8E4m3Dtype.encode_from_f32(&[
+                    lower,
+                    midpoint.next_down(),
+                    midpoint,
+                    midpoint.next_up(),
+                    -lower,
+                ]) != [code, code, even_neighbour, code + 1, code | 0x80]
+            })
+            .collect();
+
+        assert_eq!(misrounded, []);
+    }
+
+    #[test]
+    fn magnitudes_past_the_rounding_boundary_of_the_largest_code_and_below_the_smallest_step_encode_to_nan_and_zero()
+     {
+        assert_eq!(
+            F8E4m3Dtype.encode_from_f32(&[
+                464.0_f32.next_up(),
+                1.0e9,
+                f32::INFINITY,
+                f32::from_bits(1),
+                0.0
+            ]),
+            [0x7f, 0x7f, 0x7f, 0x00, 0x00]
         );
     }
 

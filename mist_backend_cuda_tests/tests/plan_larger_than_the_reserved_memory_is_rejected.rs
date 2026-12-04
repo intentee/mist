@@ -4,6 +4,7 @@ use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_backend::backend::Backend;
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
+use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
@@ -46,6 +47,7 @@ fn plan_larger_than_the_reserved_memory_is_rejected() {
         &CudaHiddenStateReadout::FinalHiddenStates,
         Rtx5090.memory_budget_bytes(),
         128,
+        CudaForwardPassPurpose::Serving,
     )
     .unwrap();
 

@@ -1,0 +1,223 @@
+use std::num::NonZeroU32;
+
+use mist_philox::philox4x32_10::Philox4x32_10;
+
+use crate::constants::BOOTSTRAP_RESAMPLE_COUNT;
+use crate::constants::INTERVAL_LOWER_SORTED_INDEX;
+use crate::constants::INTERVAL_UPPER_SORTED_INDEX;
+use crate::constants::RESAMPLING_PHILOX_KEY;
+use crate::paired_question_outcome::PairedQuestionOutcome;
+use crate::paired_record_outcomes::PairedRecordOutcomes;
+use crate::quantization_fidelity_error::QuantizationFidelityError;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct RecordTally {
+    correct_difference: f64,
+    question_count: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AccuracyDifferenceInterval {
+    pub lower: f64,
+    pub upper: f64,
+}
+
+impl AccuracyDifferenceInterval {
+    /// # Errors
+    ///
+    /// Returns the [`QuantizationFidelityError`] of no records, of a record without questions, or of more records than the resampling stream counts.
+    pub fn of_paired_records(
+        records: &[PairedRecordOutcomes],
+    ) -> Result<Self, QuantizationFidelityError> {
+        u32::try_from(records.len())
+            .map_err(QuantizationFidelityError::RecordCountExceedsU32)
+            .and_then(|record_count| {
+                NonZeroU32::new(record_count).ok_or(QuantizationFidelityError::NoRecords)
+            })
+            .and_then(|record_count| {
+                records
+                    .iter()
+                    .enumerate()
+                    .map(|(record_index, record)| Self::tally(record_index, record))
+                    .collect::<Result<Vec<RecordTally>, QuantizationFidelityError>>()
+                    .and_then(|tallies| Self::resampled(&tallies, record_count))
+            })
+    }
+
+    fn resampled(
+        tallies: &[RecordTally],
+        record_count: NonZeroU32,
+    ) -> Result<Self, QuantizationFidelityError> {
+        let philox = Philox4x32_10::new(RESAMPLING_PHILOX_KEY);
+
+        (0..BOOTSTRAP_RESAMPLE_COUNT)
+            .map(|resample| {
+                (0..record_count.get())
+                    .map(|draw| {
+                        Self::resampled_record_index(philox, resample, draw, record_count)
+                            .and_then(|record_index| tallies.get(record_index))
+                    })
+                    .try_fold(
+                        RecordTally {
+                            correct_difference: 0.0,
+                            question_count: 0.0,
+                        },
+                        |RecordTally {
+                             correct_difference: total_correct_difference,
+                             question_count: total_question_count,
+                         },
+                         tally| {
+                            tally.map(
+                                |&RecordTally {
+                                     correct_difference,
+                                     question_count,
+                                 }| RecordTally {
+                                    correct_difference: total_correct_difference
+                                        + correct_difference,
+                                    question_count: total_question_count + question_count,
+                                },
+                            )
+                        },
+                    )
+                    .map(
+                        |RecordTally {
+                             correct_difference,
+                             question_count,
+                         }| correct_difference / question_count,
+                    )
+            })
+            .collect::<Option<Vec<f64>>>()
+            .and_then(|mut differences| {
+                differences.sort_by(f64::total_cmp);
+
+                differences
+                    .get(INTERVAL_LOWER_SORTED_INDEX)
+                    .copied()
+                    .and_then(|lower| {
+                        differences
+                            .get(INTERVAL_UPPER_SORTED_INDEX)
+                            .map(|&upper| Self { lower, upper })
+                    })
+            })
+            .ok_or(QuantizationFidelityError::ResampledRecordOutsideRecords)
+    }
+
+    fn resampled_record_index(
+        philox: Philox4x32_10,
+        resample: u32,
+        draw: u32,
+        record_count: NonZeroU32,
+    ) -> Option<usize> {
+        let bound = u64::from(record_count.get());
+        let words_per_stream = u64::from(u32::MAX).saturating_add(1);
+
+        words_per_stream
+            .checked_rem(bound)
+            .and_then(|rejected_low_words| {
+                (0..=u32::MAX)
+                    .map(|attempt| {
+                        let [word, ..] = philox.block([resample, draw, attempt, 0]);
+
+                        u64::from(word).saturating_mul(bound)
+                    })
+                    .find(|product| {
+                        product
+                            .checked_rem(words_per_stream)
+                            .is_some_and(|low_word| low_word >= rejected_low_words)
+                    })
+                    .and_then(|product| product.checked_div(words_per_stream))
+                    .and_then(|record_index| usize::try_from(record_index).ok())
+            })
+    }
+
+    fn tally(
+        record_index: usize,
+        PairedRecordOutcomes { questions }: &PairedRecordOutcomes,
+    ) -> Result<RecordTally, QuantizationFidelityError> {
+        if questions.is_empty() {
+            return Err(QuantizationFidelityError::RecordWithoutQuestions { record_index });
+        }
+
+        Ok(questions.iter().fold(
+            RecordTally {
+                correct_difference: 0.0,
+                question_count: 0.0,
+            },
+            |RecordTally {
+                 correct_difference,
+                 question_count,
+             },
+             &PairedQuestionOutcome {
+                 reference_correct,
+                 candidate_correct,
+             }| RecordTally {
+                correct_difference: correct_difference + f64::from(u8::from(candidate_correct))
+                    - f64::from(u8::from(reference_correct)),
+                question_count: question_count + 1.0,
+            },
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AccuracyDifferenceInterval;
+    use crate::paired_question_outcome::PairedQuestionOutcome;
+    use crate::paired_record_outcomes::PairedRecordOutcomes;
+    use crate::quantization_fidelity_error::QuantizationFidelityError;
+
+    fn record(reference_correct: bool, candidate_correct: bool) -> PairedRecordOutcomes {
+        PairedRecordOutcomes {
+            questions: vec![PairedQuestionOutcome {
+                reference_correct,
+                candidate_correct,
+            }],
+        }
+    }
+
+    #[test]
+    fn candidate_right_on_every_question_the_reference_got_wrong_differs_by_one() {
+        assert_eq!(
+            AccuracyDifferenceInterval::of_paired_records(&[
+                record(false, true),
+                record(false, true)
+            ])
+            .unwrap(),
+            AccuracyDifferenceInterval {
+                lower: 1.0,
+                upper: 1.0
+            }
+        );
+    }
+
+    #[test]
+    fn balanced_gains_and_losses_give_an_interval_around_zero() {
+        let records: Vec<PairedRecordOutcomes> = (0..40)
+            .map(|index| record(index % 2 == 0, index % 2 == 1))
+            .collect();
+        let interval = AccuracyDifferenceInterval::of_paired_records(&records).unwrap();
+
+        assert!(interval.lower < 0.0 && 0.0 < interval.upper, "{interval:?}");
+    }
+
+    #[test]
+    fn no_records_are_rejected() {
+        assert!(matches!(
+            AccuracyDifferenceInterval::of_paired_records(&[]),
+            Err(QuantizationFidelityError::NoRecords)
+        ));
+    }
+
+    #[test]
+    fn record_without_questions_is_rejected() {
+        assert!(matches!(
+            AccuracyDifferenceInterval::of_paired_records(&[
+                record(true, true),
+                PairedRecordOutcomes {
+                    questions: Vec::new()
+                }
+            ]),
+            Err(QuantizationFidelityError::RecordWithoutQuestions { record_index: 1 })
+        ));
+    }
+}

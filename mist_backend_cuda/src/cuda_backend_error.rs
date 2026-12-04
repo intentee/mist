@@ -30,6 +30,14 @@ pub enum CudaBackendError {
     ArenaByteCountExceedsU64(#[source] TryFromIntError),
     #[error("the batch rows of a step do not fit usize")]
     BatchRowCapacityExceedsUsize(#[source] TryFromIntError),
+    #[error(
+        "calibration statistics need the BF16 rows of every projection input, but an NVFP4 down projection reads its input quantized"
+    )]
+    CalibrationStatisticsUnsupportedAtNvfp4DownProjectionInput,
+    #[error(
+        "calibration statistics of a mixture of experts are not collected: its experts read token rows grouped by expert"
+    )]
+    CalibrationStatisticsUnsupportedForMixtureOfExperts,
     #[error("the device budget cannot hold the backend's fixed costs and one page-long request")]
     CapacityNotPlanned(#[source] CapacityPlanError),
     #[error("the KV pages of the capacity plan do not fit 32 bits")]
