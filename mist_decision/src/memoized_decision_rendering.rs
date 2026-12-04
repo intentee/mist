@@ -1,0 +1,18 @@
+use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
+
+use crate::decision_codec::DecisionCodec;
+use crate::decision_request::DecisionRequest;
+use crate::rendered_round::RenderedRound;
+
+pub trait MemoizedDecisionRendering: DecisionCodec {
+    fn memoizing_tokenizer(&self) -> MemoizingTokenizer<'_>;
+
+    /// # Errors
+    ///
+    /// Returns the codec's error when the request cannot be rendered into decision rows.
+    fn render_decision_rows_memoized(
+        &self,
+        memoizing_tokenizer: &mut MemoizingTokenizer<'_>,
+        request: &DecisionRequest,
+    ) -> Result<RenderedRound<Self::PendingRound>, Self::Error>;
+}

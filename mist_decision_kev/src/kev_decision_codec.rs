@@ -4,9 +4,11 @@ use mist_decision::decision_codec::DecisionCodec;
 use mist_decision::decision_progress::DecisionProgress;
 use mist_decision::decision_question::DecisionQuestion;
 use mist_decision::decision_request::DecisionRequest;
+use mist_decision::memoized_decision_rendering::MemoizedDecisionRendering;
 use mist_decision::question_scores::QuestionScores;
 use mist_decision::rendered_round::RenderedRound;
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
+use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 
 use crate::kev_error::KevError;
@@ -83,8 +85,22 @@ impl DecisionCodec for KevDecisionCodec {
         &self,
         request: &DecisionRequest,
     ) -> Result<RenderedRound<Self::PendingRound>, KevError> {
+        self.render_decision_rows_memoized(&mut self.memoizing_tokenizer(), request)
+    }
+}
+
+impl MemoizedDecisionRendering for KevDecisionCodec {
+    fn memoizing_tokenizer(&self) -> MemoizingTokenizer<'_> {
+        MemoizingTokenizer::new(&self.tokenizer)
+    }
+
+    fn render_decision_rows_memoized(
+        &self,
+        memoizing_tokenizer: &mut MemoizingTokenizer<'_>,
+        request: &DecisionRequest,
+    ) -> Result<RenderedRound<Self::PendingRound>, KevError> {
         self.prompt
-            .render_decision_rows(&self.tokenizer, request)
+            .render_decision_rows(memoizing_tokenizer, request)
             .map(|rows_request| RenderedRound {
                 rows_request,
                 pending_round: (),

@@ -9,6 +9,7 @@ use mist_decision_rows::decision_row::DecisionRow;
 use mist_decision_rows::decision_row_readout::DecisionRowReadout;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
+use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
 #[test]
@@ -61,7 +62,7 @@ fn kev_prompt_lays_out_the_options_of_every_question_kind() {
     assert_eq!(
         tiny_kev_prompt(&tokenizer)
             .unwrap()
-            .render_decision_rows(&tokenizer, &request)
+            .render_decision_rows(&mut MemoizingTokenizer::new(&tokenizer), &request)
             .unwrap(),
         DecisionRowsRequest {
             shared_prefix_token_ids: iter::once(256).chain(encode("ticket")).collect(),

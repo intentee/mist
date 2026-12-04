@@ -8,6 +8,7 @@ use mist_decision_rows::decision_row::DecisionRow;
 use mist_decision_rows::decision_row_readout::DecisionRowReadout;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
+use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
 const SUFFIX: &str =
@@ -18,6 +19,7 @@ fn decision2_prompt_lays_out_every_question_kind() {
     let tokenizer = OpenedTokenizer::open(&tiny_byte_level_tokenizer_path())
         .unwrap()
         .model_tokenizer;
+    let prompt_encoder = Decision2PromptEncoder::new(tokenizer.clone()).unwrap();
     let encode = |text: &str| tokenizer.encode(text).unwrap();
     let shared_prefix = encode("Context:\nlate\n\nTask type: ");
     let row = |task_type: &str, instructions: &str, options: &[&str]| {
@@ -42,7 +44,8 @@ fn decision2_prompt_lays_out_every_question_kind() {
     assert_eq!(
         tiny_decision2_prompt_format()
             .render_decision_rows(
-                &Decision2PromptEncoder::new(tokenizer.clone()).unwrap(),
+                &prompt_encoder,
+                &mut MemoizingTokenizer::new(&prompt_encoder.tokenizer),
                 &DecisionRequest {
                     state: "late".to_owned(),
                     questions: vec![

@@ -4,14 +4,18 @@ use mist_decision::decision_request::DecisionRequest;
 use mist_decision_decision2_tests::tiny_decision2_prompt_encoder::tiny_decision2_prompt_encoder;
 use mist_decision_decision2_tests::tiny_decision2_prompt_format::tiny_decision2_prompt_format;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
+use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 
 fn rendered_yes_or_no(
     no_description: Option<String>,
     yes_description: Option<String>,
 ) -> DecisionRowsRequest {
+    let prompt_encoder = tiny_decision2_prompt_encoder().unwrap();
+
     tiny_decision2_prompt_format()
         .render_decision_rows(
-            &tiny_decision2_prompt_encoder().unwrap(),
+            &prompt_encoder,
+            &mut MemoizingTokenizer::new(&prompt_encoder.tokenizer),
             &DecisionRequest {
                 state: "s".to_owned(),
                 questions: vec![DecisionQuestion {

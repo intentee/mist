@@ -5,6 +5,7 @@ pub mod decision_progress;
 pub mod decision_question;
 pub mod decision_question_kind;
 pub mod decision_request;
+pub mod memoized_decision_rendering;
 pub mod option_score;
 pub mod question_scores;
 pub mod rendered_round;

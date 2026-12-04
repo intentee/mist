@@ -48,11 +48,9 @@ impl KevPromptFormat {
     /// Returns the [`KevError`] of a request that is invalid, that holds a question with more options than Kev scores, or whose text cannot be encoded.
     pub fn render_decision_rows(
         &self,
-        tokenizer: &ModelTokenizer,
+        memoizing_tokenizer: &mut MemoizingTokenizer<'_>,
         request: &DecisionRequest,
     ) -> Result<DecisionRowsRequest, KevError> {
-        let mut memoizing_tokenizer = MemoizingTokenizer::new(tokenizer);
-
         request
             .validated_questions()
             .map_err(KevError::DecisionRequestInvalid)
@@ -67,28 +65,24 @@ impl KevPromptFormat {
                                 .collect();
                         let shared_prefix_token_count = shared_prefix_token_ids.len();
 
-                        self.question_row(
-                            &mut memoizing_tokenizer,
-                            shared_prefix_token_count,
-                            first,
-                        )
-                        .and_then(|first_row| {
-                            later
-                                .iter()
-                                .map(|question| {
-                                    self.question_row(
-                                        &mut memoizing_tokenizer,
-                                        shared_prefix_token_count,
-                                        question,
-                                    )
-                                })
-                                .collect::<Result<Vec<DecisionRow>, KevError>>()
-                                .map(|later_rows| DecisionRowsRequest {
-                                    shared_prefix_token_ids,
-                                    first_row,
-                                    later_rows,
-                                })
-                        })
+                        self.question_row(memoizing_tokenizer, shared_prefix_token_count, first)
+                            .and_then(|first_row| {
+                                later
+                                    .iter()
+                                    .map(|question| {
+                                        self.question_row(
+                                            memoizing_tokenizer,
+                                            shared_prefix_token_count,
+                                            question,
+                                        )
+                                    })
+                                    .collect::<Result<Vec<DecisionRow>, KevError>>()
+                                    .map(|later_rows| DecisionRowsRequest {
+                                        shared_prefix_token_ids,
+                                        first_row,
+                                        later_rows,
+                                    })
+                            })
                     })
             })
     }

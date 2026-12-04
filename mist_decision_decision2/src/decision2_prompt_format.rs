@@ -39,36 +39,30 @@ impl Decision2PromptFormat {
     pub fn render_decision_rows(
         &self,
         prompt_encoder: &Decision2PromptEncoder,
+        memoizing_tokenizer: &mut MemoizingTokenizer<'_>,
         request: &DecisionRequest,
     ) -> Result<DecisionRowsRequest, Decision2Error> {
-        let mut memoizing_tokenizer = MemoizingTokenizer::new(&prompt_encoder.tokenizer);
-
         request
             .validated_questions()
             .map_err(Decision2Error::DecisionRequestInvalid)
             .and_then(|ValidatedQuestions { first, later }| {
-                self.question_row(
-                    prompt_encoder,
-                    &mut memoizing_tokenizer,
-                    &request.state,
-                    first,
-                )
-                .and_then(|first_row| {
-                    later
-                        .iter()
-                        .map(|question| {
-                            self.question_row(
-                                prompt_encoder,
-                                &mut memoizing_tokenizer,
-                                &request.state,
-                                question,
-                            )
-                        })
-                        .collect::<Result<Vec<WholeDecisionRow>, Decision2Error>>()
-                        .map(|later_rows| {
-                            DecisionRowsRequest::sharing_common_prefix(first_row, later_rows)
-                        })
-                })
+                self.question_row(prompt_encoder, memoizing_tokenizer, &request.state, first)
+                    .and_then(|first_row| {
+                        later
+                            .iter()
+                            .map(|question| {
+                                self.question_row(
+                                    prompt_encoder,
+                                    memoizing_tokenizer,
+                                    &request.state,
+                                    question,
+                                )
+                            })
+                            .collect::<Result<Vec<WholeDecisionRow>, Decision2Error>>()
+                            .map(|later_rows| {
+                                DecisionRowsRequest::sharing_common_prefix(first_row, later_rows)
+                            })
+                    })
             })
     }
 

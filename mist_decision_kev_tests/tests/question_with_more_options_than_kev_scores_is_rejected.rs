@@ -5,6 +5,7 @@ use mist_decision::decision_request::DecisionRequest;
 use mist_decision_kev::kev_error::KevError;
 use mist_decision_kev_tests::tiny_kev_prompt::tiny_kev_prompt;
 use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level_tokenizer_path;
+use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
 #[test]
@@ -14,7 +15,7 @@ fn question_with_more_options_than_kev_scores_is_rejected() {
         .model_tokenizer;
 
     assert!(matches!(
-        tiny_kev_prompt(&tokenizer).unwrap().render_decision_rows(&tokenizer, &DecisionRequest {
+        tiny_kev_prompt(&tokenizer).unwrap().render_decision_rows(&mut MemoizingTokenizer::new(&tokenizer), &DecisionRequest {
             state: "s".to_owned(),
             questions: vec![DecisionQuestion {
                 name: "team".to_owned(),

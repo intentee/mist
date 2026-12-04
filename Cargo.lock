@@ -2472,6 +2472,7 @@ name = "mist_decision"
 version = "0.1.0"
 dependencies = [
  "mist_decision_rows",
+ "mist_tokenizer",
  "mist_vector_operations",
  "serde",
  "thiserror",
