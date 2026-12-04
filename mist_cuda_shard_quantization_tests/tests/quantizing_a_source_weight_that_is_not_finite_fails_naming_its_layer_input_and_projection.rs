@@ -5,6 +5,7 @@ use mist_cuda_shard_quantization_tests::cuda_shard_quantization_tests_error::Cud
 use mist_cuda_shard_quantization_tests::tiny_calibration_requests::tiny_calibration_requests;
 use mist_cuda_shard_quantization_tests::tiny_quantization_source::TinyQuantizationSource;
 use mist_cuda_shard_quantization_tests::tiny_quantization_source_architecture::tiny_quantization_source_architecture;
+use mist_cuda_shard_quantization_tests::tiny_quantization_target::TinyQuantizationTarget;
 use mist_cuda_shard_quantization_tests::tiny_quantized_shard::TinyQuantizedShard;
 use mist_gptq::gptq_error::GptqError;
 use mist_model_architecture_qwen3_5::qwen3_5_layer_stack::Qwen3_5LayerStack;
@@ -22,6 +23,7 @@ fn quantizing_a_source_weight_that_is_not_finite_fails_naming_its_layer_input_an
     .checkpoint_name(&architecture.checkpoint_layout);
     let quantized = TinyQuantizedShard::quantized(
         &TinyQuantizationSource::written_with_first_weight_infinite(&down_projection).unwrap(),
+        &TinyQuantizationTarget::default(),
         &tiny_calibration_requests(),
         &AtomicBool::new(false),
     );

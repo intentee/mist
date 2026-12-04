@@ -14,6 +14,7 @@ use mist_cuda_shard_quantization_tests::tiny_quantized_shard::TinyQuantizedShard
 fn quantized_tiny_model_serves_finite_logits() {
     let shard = TinyQuantizedShard::quantized(
         &TinyQuantizationSource::written().unwrap(),
+        &TinyQuantizationTarget::default(),
         &tiny_calibration_requests(),
         &AtomicBool::new(false),
     )

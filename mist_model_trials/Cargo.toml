@@ -21,6 +21,7 @@ cuda = [
   "dep:rustix",
   "dep:tempfile",
   "dep:tokio",
+  "mist_command_announcement/cuda",
   "mist_cuda_checkpoint_quantizer/cuda",
   "mist_cuda_model_server_tests/cuda",
 ]

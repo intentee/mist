@@ -30,6 +30,7 @@ cuda = [
   "dep:mist_supported_devices",
   "dep:mist_tokenizer",
   "dep:tokio",
+  "mist_command_announcement/cuda",
   "mist_cuda_checkpoint_quantizer/cuda",
   "mist_cuda_model_server/cuda",
   "mist_cuda_model_server_tests/cuda",

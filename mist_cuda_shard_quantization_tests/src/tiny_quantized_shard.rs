@@ -33,10 +33,10 @@ impl TinyQuantizedShard {
             checkpoint,
             ..
         }: &TinyQuantizationSource,
+        target: &TinyQuantizationTarget,
         calibration_requests: &[DecisionRowsRequest],
         interrupted: &AtomicBool,
     ) -> Result<Self, CudaShardQuantizationTestsError> {
-        let target = TinyQuantizationTarget::default();
         let plan = QuantizationPlan::of_architectures(architecture, target.architecture())
             .map_err(CudaShardQuantizationTestsError::PlanNotDerived)?;
         let directory =
@@ -51,7 +51,7 @@ impl TinyQuantizedShard {
         CudaShardQuantization {
             plan: &plan,
             source_checkpoint: checkpoint,
-            target_variant: &target,
+            target_variant: target,
             calibration_requests,
             output_shard_path: &path,
             memory_budget_bytes: TINY_QUANTIZATION_MEMORY_BUDGET_BYTES,

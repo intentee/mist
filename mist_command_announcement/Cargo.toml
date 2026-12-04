@@ -8,8 +8,13 @@ version.workspace = true
 [lib]
 doctest = false
 
+[features]
+cuda = [
+  "dep:thiserror",
+]
+
 [dependencies]
-thiserror = { workspace = true }
+thiserror = { workspace = true, optional = true }
 
 [lints]
 workspace = true
