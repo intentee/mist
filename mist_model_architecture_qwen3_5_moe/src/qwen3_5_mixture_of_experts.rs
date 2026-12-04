@@ -11,10 +11,11 @@ use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
+use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
+
 use mist_model_architecture_qwen3_5::qwen3_5_layer_modules::Qwen3_5LayerModules;
 use mist_model_architecture_qwen3_5::qwen3_5_layer_tensor::Qwen3_5LayerTensor;
 use mist_model_architecture_qwen3_5::qwen3_5_mlp::Qwen3_5Mlp;
-use mist_model_architecture_qwen3_5::qwen3_5_schema_entries::Qwen3_5SchemaEntries;
 
 use crate::constants::DOWN_PROJECTION_NAME;
 use crate::constants::EXPERTS_MODULE_PATH;
@@ -54,7 +55,7 @@ impl Qwen3_5MixtureOfExperts {
         format: ProjectionFormat,
         hidden_size: u64,
         intermediate_size: u64,
-    ) -> Option<Qwen3_5SchemaEntries> {
+    ) -> Option<Vec<TensorSchemaEntry>> {
         let [gate, up, down] = Self::swiglu_projection_paths(module_path);
 
         [
@@ -73,8 +74,8 @@ impl Qwen3_5MixtureOfExperts {
             ),
         ]
         .into_iter()
-        .collect::<Option<Vec<Qwen3_5SchemaEntries>>>()
-        .map(Qwen3_5SchemaEntries::concatenated)
+        .collect::<Option<Vec<Vec<TensorSchemaEntry>>>>()
+        .map(|parts| parts.into_iter().flatten().collect())
     }
 }
 
@@ -124,10 +125,11 @@ impl Qwen3_5Mlp for Qwen3_5MixtureOfExperts {
                             let [gate, up, down] = Self::swiglu_projection_paths(
                                 &Self::expert_module_path(expert_index),
                             )
-                            .map(|path| Nvfp4ProjectionWeights {
-                                module_name: modules.module_name(&path),
-                                weight_global_scale_form: self
-                                    .expert_nvfp4_weight_global_scale_form,
+                            .map(|path| {
+                                Nvfp4ProjectionWeights::of_module(
+                                    modules.module_name(&path),
+                                    self.expert_nvfp4_weight_global_scale_form,
+                                )
                             });
 
                             Nvfp4SwigluExpert { gate, up, down }
@@ -161,7 +163,7 @@ impl Qwen3_5Mlp for Qwen3_5MixtureOfExperts {
         &self,
         modules: &Qwen3_5LayerModules<'_>,
         hidden_size: u64,
-    ) -> Option<Qwen3_5SchemaEntries> {
+    ) -> Option<Vec<TensorSchemaEntry>> {
         let unquantized_entries = |module_path: &str, output_width: u64| {
             modules.checked_projection_schema_entries(
                 module_path,
@@ -191,7 +193,7 @@ impl Qwen3_5Mlp for Qwen3_5MixtureOfExperts {
                 ),
                 unquantized_entries(SHARED_EXPERT_GATE_MODULE_PATH, 1),
             ])
-            .collect::<Option<Vec<Qwen3_5SchemaEntries>>>()
-            .map(Qwen3_5SchemaEntries::concatenated)
+            .collect::<Option<Vec<Vec<TensorSchemaEntry>>>>()
+            .map(|parts| parts.into_iter().flatten().collect())
     }
 }

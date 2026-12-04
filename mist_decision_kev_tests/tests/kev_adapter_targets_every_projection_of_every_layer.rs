@@ -41,6 +41,7 @@ fn kev_adapter_targets_every_projection_of_every_layer() {
             }) => [tensor_name.as_str(), "unadapted"],
             ProjectionWeights::Fp8E4m3PerOutputChannel(Fp8E4m3ProjectionWeights {
                 module_name,
+                ..
             }) => [module_name.as_str(), "fp8_e4m3"],
             ProjectionWeights::Nvfp4(Nvfp4ProjectionWeights { module_name, .. }) => {
                 [module_name.as_str(), "nvfp4"]

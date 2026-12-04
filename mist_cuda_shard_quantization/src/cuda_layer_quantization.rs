@@ -184,12 +184,12 @@ impl CudaLayerQuantization<'_> {
                                 .quantized_codes(&act_order_column_major, &scales.grid())
                                 .map_err(CudaShardQuantizationError::CodesNotComputed)
                                 .and_then(|codes| {
-                                    Self::write_tensor(writer, &target.weight_tensor_name(), &codes)
+                                    Self::write_tensor(writer, &target.tensor_names.weight, &codes)
                                 })
                                 .and_then(|()| {
                                     Self::write_tensor(
                                         writer,
-                                        &target.weight_scale_tensor_name(),
+                                        &target.tensor_names.weight_scale,
                                         &scales.scale_bytes(),
                                     )
                                 })
@@ -231,28 +231,28 @@ impl CudaLayerQuantization<'_> {
                             .and_then(|codes| {
                                 Self::write_tensor(
                                     writer,
-                                    &target.packed_tensor_name(),
+                                    &target.tensor_names.packed,
                                     &packed_e2m1_codes(&codes),
                                 )
                             })
                             .and_then(|()| {
                                 Self::write_tensor(
                                     writer,
-                                    &target.block_scale_tensor_name(),
+                                    &target.tensor_names.block_scale,
                                     scales.block_scale_codes(),
                                 )
                             })
                             .and_then(|()| {
                                 Self::write_tensor(
                                     writer,
-                                    &target.global_scale_tensor_name(),
+                                    &target.tensor_names.global_scale,
                                     &scales.global_scale_bytes(),
                                 )
                             })
                             .and_then(|()| {
                                 writer
                                     .write_values_from_f32(
-                                        &target.input_global_scale_tensor_name(),
+                                        &target.tensor_names.input_global_scale,
                                         &[input_global_scale],
                                     )
                                     .map_err(CudaShardQuantizationError::TensorNotWritten)

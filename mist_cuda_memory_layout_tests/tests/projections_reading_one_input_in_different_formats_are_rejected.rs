@@ -27,9 +27,9 @@ fn projections_reading_one_input_in_different_formats_are_rejected() {
             ..
         }) = layers.first_mut()
     {
-        mlp.up.weights = ProjectionWeights::Fp8E4m3PerOutputChannel(Fp8E4m3ProjectionWeights {
-            module_name: "layers.0.mlp.up_proj".to_owned(),
-        });
+        mlp.up.weights = ProjectionWeights::Fp8E4m3PerOutputChannel(
+            Fp8E4m3ProjectionWeights::of_module("layers.0.mlp.up_proj".to_owned()),
+        );
     }
 
     assert!(matches!(

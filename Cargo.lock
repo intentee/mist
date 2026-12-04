@@ -3215,6 +3215,7 @@ version = "0.1.0"
 dependencies = [
  "mist_decoder_layout",
  "mist_model_architecture_qwen3_5",
+ "mist_tensor_schema",
 ]
 
 [[package]]

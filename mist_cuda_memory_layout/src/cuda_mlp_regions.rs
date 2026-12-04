@@ -4,5 +4,5 @@ use crate::cuda_swiglu_mlp_regions::CudaSwigluMlpRegions;
 #[derive(Clone, Debug, PartialEq)]
 pub enum CudaMlpRegions {
     MixtureOfExperts(CudaMixtureOfExpertsRegions),
-    Swiglu(CudaSwigluMlpRegions),
+    Swiglu(Box<CudaSwigluMlpRegions>),
 }

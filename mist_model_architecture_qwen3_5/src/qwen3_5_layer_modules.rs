@@ -11,7 +11,6 @@ use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 use crate::constants::UNQUANTIZED_PROJECTION_PARAMETER_NAME;
 use crate::qwen3_5_checkpoint_layout::Qwen3_5CheckpointLayout;
 use crate::qwen3_5_layer_stack::Qwen3_5LayerStack;
-use crate::qwen3_5_schema_entries::Qwen3_5SchemaEntries;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Qwen3_5LayerModules<'layout> {
@@ -29,34 +28,30 @@ impl Qwen3_5LayerModules<'_> {
         format: ProjectionFormat,
         output_width: u64,
         input_width: u64,
-    ) -> Option<Qwen3_5SchemaEntries> {
+    ) -> Option<Vec<TensorSchemaEntry>> {
         match format {
-            ProjectionFormat::Fp8E4m3PerOutputChannel => Some(Qwen3_5SchemaEntries::consumed(
+            ProjectionFormat::Fp8E4m3PerOutputChannel => Some(
                 self.fp8_e4m3_weights(module_path_in_layer)
                     .consumed_schema_entries(output_width, input_width)
                     .into(),
-            )),
+            ),
             ProjectionFormat::Nvfp4(weight_global_scale_form) => {
                 let weights = self.nvfp4_weights(module_path_in_layer, weight_global_scale_form);
 
                 weights
                     .checked_weight_schema_entries(output_width, input_width)
                     .map(|weight_entries| {
-                        Qwen3_5SchemaEntries::consumed(
-                            weight_entries
-                                .into_iter()
-                                .chain([weights.input_global_scale_schema_entry()])
-                                .collect(),
-                        )
+                        weight_entries
+                            .into_iter()
+                            .chain([weights.input_global_scale_schema_entry()])
+                            .collect()
                     })
             }
-            ProjectionFormat::Unquantized => Some(Qwen3_5SchemaEntries::consumed(vec![
-                TensorSchemaEntry::new(
-                    self.unquantized_tensor_name(module_path_in_layer),
-                    vec![output_width, input_width],
-                    self.unquantized_projection_dtype,
-                ),
-            ])),
+            ProjectionFormat::Unquantized => Some(vec![TensorSchemaEntry::new(
+                self.unquantized_tensor_name(module_path_in_layer),
+                vec![output_width, input_width],
+                self.unquantized_projection_dtype,
+            )]),
         }
     }
 
@@ -99,9 +94,7 @@ impl Qwen3_5LayerModules<'_> {
     }
 
     fn fp8_e4m3_weights(&self, module_path_in_layer: &str) -> Fp8E4m3ProjectionWeights {
-        Fp8E4m3ProjectionWeights {
-            module_name: self.module_name(module_path_in_layer),
-        }
+        Fp8E4m3ProjectionWeights::of_module(self.module_name(module_path_in_layer))
     }
 
     fn nvfp4_weights(
@@ -109,9 +102,9 @@ impl Qwen3_5LayerModules<'_> {
         module_path_in_layer: &str,
         weight_global_scale_form: Nvfp4WeightGlobalScaleForm,
     ) -> Nvfp4ProjectionWeights {
-        Nvfp4ProjectionWeights {
-            module_name: self.module_name(module_path_in_layer),
+        Nvfp4ProjectionWeights::of_module(
+            self.module_name(module_path_in_layer),
             weight_global_scale_form,
-        }
+        )
     }
 }

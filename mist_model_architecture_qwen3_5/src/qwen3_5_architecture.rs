@@ -45,7 +45,6 @@ use crate::qwen3_5_mlp::Qwen3_5Mlp;
 use crate::qwen3_5_multi_token_prediction::Qwen3_5MultiTokenPrediction;
 use crate::qwen3_5_multi_token_prediction_tensor::Qwen3_5MultiTokenPredictionTensor;
 use crate::qwen3_5_runtime_cache_dtypes::Qwen3_5RuntimeCacheDtypes;
-use crate::qwen3_5_schema_entries::Qwen3_5SchemaEntries;
 use crate::qwen3_5_tensor_name::Qwen3_5TensorName;
 use crate::qwen3_5_vision_encoder::Qwen3_5VisionEncoder;
 use crate::qwen3_5_vision_encoder_block_tensor::Qwen3_5VisionEncoderBlockTensor;
@@ -208,7 +207,7 @@ impl Qwen3_5Architecture {
         &self,
         stack: Qwen3_5LayerStack,
         layer_index: usize,
-    ) -> Option<Qwen3_5SchemaEntries> {
+    ) -> Option<Vec<TensorSchemaEntry>> {
         let hidden = self.hidden_size;
         let attention = self.full_attention;
         let format = self
@@ -249,7 +248,7 @@ impl Qwen3_5Architecture {
                             hidden,
                         ),
                         projection_entries(Qwen3_5LayerTensor::SelfAttnOProj, hidden, query_width),
-                        Some(Qwen3_5SchemaEntries::consumed(vec![
+                        Some(vec![
                             self.layer_entry(
                                 stack,
                                 layer_index,
@@ -262,14 +261,12 @@ impl Qwen3_5Architecture {
                                 Qwen3_5LayerParameter::SelfAttnKNorm,
                                 vec![attention.head_dimension],
                             ),
-                        ])),
-                        Some(Qwen3_5SchemaEntries::consumed(
-                            self.kv_cache_scale_schema_entries(stack, layer_index),
-                        )),
+                        ]),
+                        Some(self.kv_cache_scale_schema_entries(stack, layer_index)),
                     ]
                     .into_iter()
-                    .collect::<Option<Vec<Qwen3_5SchemaEntries>>>()
-                    .map(Qwen3_5SchemaEntries::concatenated)
+                    .collect::<Option<Vec<Vec<TensorSchemaEntry>>>>()
+                    .map(|parts| parts.into_iter().flatten().collect())
                 },
             )
     }
@@ -429,7 +426,7 @@ impl Qwen3_5Architecture {
         }
     }
 
-    fn language_model_layer_schema_entries(&self) -> Option<Vec<Qwen3_5SchemaEntries>> {
+    fn language_model_layer_schema_entries(&self) -> Option<Vec<Vec<TensorSchemaEntry>>> {
         self.layer_layout
             .layer_kinds()
             .enumerate()
@@ -471,29 +468,29 @@ impl Qwen3_5Architecture {
         &self,
         stack: Qwen3_5LayerStack,
         layer_index: usize,
-    ) -> Option<Qwen3_5SchemaEntries> {
+    ) -> Option<Vec<TensorSchemaEntry>> {
         let hidden = self.hidden_size;
 
         self.mlp
             .checked_schema_entries(&self.layer_modules(stack, layer_index), hidden)
             .map(|mlp| {
-                Qwen3_5SchemaEntries::concatenated(vec![
-                    Qwen3_5SchemaEntries::consumed(vec![
-                        self.layer_entry(
-                            stack,
-                            layer_index,
-                            Qwen3_5LayerParameter::InputLayernorm,
-                            vec![hidden],
-                        ),
-                        self.layer_entry(
-                            stack,
-                            layer_index,
-                            Qwen3_5LayerParameter::PostAttentionLayernorm,
-                            vec![hidden],
-                        ),
-                    ]),
-                    mlp,
-                ])
+                vec![
+                    self.layer_entry(
+                        stack,
+                        layer_index,
+                        Qwen3_5LayerParameter::InputLayernorm,
+                        vec![hidden],
+                    ),
+                    self.layer_entry(
+                        stack,
+                        layer_index,
+                        Qwen3_5LayerParameter::PostAttentionLayernorm,
+                        vec![hidden],
+                    ),
+                ]
+                .into_iter()
+                .chain(mlp)
+                .collect()
             })
     }
 
@@ -505,7 +502,7 @@ impl Qwen3_5Architecture {
         format: ProjectionFormat,
         output_width: u64,
         input_width: u64,
-    ) -> Option<Qwen3_5SchemaEntries> {
+    ) -> Option<Vec<TensorSchemaEntry>> {
         self.layer_modules(stack, layer_index)
             .checked_projection_schema_entries(
                 tensor.module_path_in_layer(),
@@ -532,7 +529,7 @@ impl Qwen3_5Architecture {
         stack: Qwen3_5LayerStack,
         index: usize,
         layer_kind: Qwen3_5LayerKind,
-    ) -> Option<Qwen3_5SchemaEntries> {
+    ) -> Option<Vec<TensorSchemaEntry>> {
         let mixer = match layer_kind {
             Qwen3_5LayerKind::FullAttention => self.full_attention_schema_entries(stack, index),
             Qwen3_5LayerKind::LinearAttention => self.linear_attention_schema_entries(stack, index),
@@ -540,9 +537,7 @@ impl Qwen3_5Architecture {
 
         mixer
             .zip(self.layer_norms_and_mlp_schema_entries(stack, index))
-            .map(|(mixer, norms_and_mlp)| {
-                Qwen3_5SchemaEntries::concatenated(vec![norms_and_mlp, mixer])
-            })
+            .map(|(mixer, norms_and_mlp)| norms_and_mlp.into_iter().chain(mixer).collect())
     }
 
     fn layer_tensor_name(
@@ -563,7 +558,7 @@ impl Qwen3_5Architecture {
         &self,
         stack: Qwen3_5LayerStack,
         layer_index: usize,
-    ) -> Option<Qwen3_5SchemaEntries> {
+    ) -> Option<Vec<TensorSchemaEntry>> {
         let hidden = self.hidden_size;
         let linear = self.linear_attention;
         let formats = self.checkpoint_weight_dtypes.projection_formats;
@@ -577,14 +572,7 @@ impl Qwen3_5Architecture {
                 input_width,
             )
         };
-        let entry = |tensor, shape| {
-            Some(Qwen3_5SchemaEntries::consumed(vec![self.layer_entry(
-                stack,
-                layer_index,
-                tensor,
-                shape,
-            )]))
-        };
+        let entry = |tensor, shape| Some(vec![self.layer_entry(stack, layer_index, tensor, shape)]);
 
         linear
             .checked_convolution_channels()
@@ -639,8 +627,8 @@ impl Qwen3_5Architecture {
                     ),
                 ]
                 .into_iter()
-                .collect::<Option<Vec<Qwen3_5SchemaEntries>>>()
-                .map(Qwen3_5SchemaEntries::concatenated)
+                .collect::<Option<Vec<Vec<TensorSchemaEntry>>>>()
+                .map(|parts| parts.into_iter().flatten().collect())
             })
     }
 
@@ -680,7 +668,7 @@ impl Qwen3_5Architecture {
                     Qwen3_5LayerKind::FullAttention,
                 )
             })
-            .collect::<Option<Vec<Qwen3_5SchemaEntries>>>()
+            .collect::<Option<Vec<Vec<TensorSchemaEntry>>>>()
             .zip(hidden.checked_mul(2))
             .zip(self.vision_encoder_schema_entries(vision_encoder, dtype))
             .map(|((layers, concatenated_width), vision)| TensorSchema {
@@ -704,11 +692,7 @@ impl Qwen3_5Architecture {
                             vec![hidden],
                         ),
                     ])
-                    .chain(layers.into_iter().flat_map(
-                        |Qwen3_5SchemaEntries { consumed, ignored }| {
-                            consumed.into_iter().chain(ignored)
-                        },
-                    ))
+                    .chain(layers.into_iter().flatten())
                     .collect(),
             })
     }
@@ -873,11 +857,7 @@ impl CheckpointTensorSchemas for Qwen3_5Architecture {
         self.language_model_layer_schema_entries()
             .map(|layers| TensorSchema {
                 entries: iter::once(embedding)
-                    .chain(
-                        layers
-                            .into_iter()
-                            .flat_map(|Qwen3_5SchemaEntries { consumed, .. }| consumed),
-                    )
+                    .chain(layers.into_iter().flatten())
                     .chain(iter::once(final_norm))
                     .chain(output_head)
                     .collect(),
@@ -885,7 +865,7 @@ impl CheckpointTensorSchemas for Qwen3_5Architecture {
     }
 
     fn checked_ignored_tensor_schema(&self) -> Option<TensorSchema> {
-        let checkpoint_layout_schema = match self.checkpoint_layout {
+        match self.checkpoint_layout {
             Qwen3_5CheckpointLayout::ConditionalGeneration {
                 vision_encoder,
                 multi_token_prediction,
@@ -905,21 +885,7 @@ impl CheckpointTensorSchemas for Qwen3_5Architecture {
             | Qwen3_5CheckpointLayout::TextModel => Some(TensorSchema {
                 entries: Vec::new(),
             }),
-        };
-
-        checkpoint_layout_schema
-            .zip(self.language_model_layer_schema_entries())
-            .map(|(checkpoint_layout_schema, layers)| TensorSchema {
-                entries: checkpoint_layout_schema
-                    .entries
-                    .into_iter()
-                    .chain(
-                        layers
-                            .into_iter()
-                            .flat_map(|Qwen3_5SchemaEntries { ignored, .. }| ignored),
-                    )
-                    .collect(),
-            })
+        }
     }
 }
 

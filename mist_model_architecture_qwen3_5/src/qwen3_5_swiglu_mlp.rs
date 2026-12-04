@@ -5,11 +5,12 @@ use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
 
+use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
+
 use crate::qwen3_5_layer_modules::Qwen3_5LayerModules;
 use crate::qwen3_5_layer_tensor::Qwen3_5LayerTensor;
 use crate::qwen3_5_mlp::Qwen3_5Mlp;
 use crate::qwen3_5_mlp_projection_formats::Qwen3_5MlpProjectionFormats;
-use crate::qwen3_5_schema_entries::Qwen3_5SchemaEntries;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Qwen3_5SwigluMlp {
@@ -58,7 +59,7 @@ impl Qwen3_5Mlp for Qwen3_5SwigluMlp {
         &self,
         modules: &Qwen3_5LayerModules<'_>,
         hidden_size: u64,
-    ) -> Option<Qwen3_5SchemaEntries> {
+    ) -> Option<Vec<TensorSchemaEntry>> {
         let intermediate_size = self.intermediate_size;
         let entries = |tensor: Qwen3_5LayerTensor, output_width, input_width| {
             modules.checked_projection_schema_entries(
@@ -87,7 +88,7 @@ impl Qwen3_5Mlp for Qwen3_5SwigluMlp {
             ),
         ]
         .into_iter()
-        .collect::<Option<Vec<Qwen3_5SchemaEntries>>>()
-        .map(Qwen3_5SchemaEntries::concatenated)
+        .collect::<Option<Vec<Vec<TensorSchemaEntry>>>>()
+        .map(|parts| parts.into_iter().flatten().collect())
     }
 }

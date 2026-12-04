@@ -375,15 +375,15 @@ impl QuantizationPlan {
             .flat_map(|QuantizedProjection { target, .. }| match target {
                 QuantizedProjectionTarget::Fp8E4m3PerOutputChannel(weights) => {
                     vec![
-                        weights.weight_tensor_name(),
-                        weights.weight_scale_tensor_name(),
+                        weights.tensor_names.weight.clone(),
+                        weights.tensor_names.weight_scale.clone(),
                     ]
                 }
                 QuantizedProjectionTarget::Nvfp4(weights) => vec![
-                    weights.packed_tensor_name(),
-                    weights.block_scale_tensor_name(),
-                    weights.global_scale_tensor_name(),
-                    weights.input_global_scale_tensor_name(),
+                    weights.tensor_names.packed.clone(),
+                    weights.tensor_names.block_scale.clone(),
+                    weights.tensor_names.global_scale.clone(),
+                    weights.tensor_names.input_global_scale.clone(),
                 ],
             })
             .chain(layers.iter().flat_map(

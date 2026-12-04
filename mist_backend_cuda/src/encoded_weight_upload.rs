@@ -5,6 +5,7 @@ use mist_cuda_memory_layout::device_weight_format::DeviceWeightFormat;
 use mist_cuda_memory_layout::row_range::RowRange;
 use mist_cuda_memory_layout::tensor_row_ranges::TensorRowRanges;
 use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
+use mist_decoder_layout::nvfp4_projection_tensor_names::Nvfp4ProjectionTensorNames;
 use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
 use mist_decoder_layout::rotary_position_embedding_layout::RotaryPositionEmbeddingLayout;
 use mist_dtype::dtype::Dtype;
@@ -58,7 +59,15 @@ fn nvfp4_shared_input_global_scale(
 ) -> Result<Nvfp4InputGlobalScale, CudaBackendError> {
     let tensor_names = projections_sharing_the_input
         .iter()
-        .map(Nvfp4ProjectionWeights::input_global_scale_tensor_name)
+        .map(
+            |Nvfp4ProjectionWeights {
+                 tensor_names:
+                     Nvfp4ProjectionTensorNames {
+                         input_global_scale, ..
+                     },
+                 ..
+             }| input_global_scale.clone(),
+        )
         .collect::<Vec<String>>();
 
     tensor_names
@@ -108,12 +117,18 @@ fn nvfp4_input_global_scale_bytes(
             nvfp4_shared_input_global_scale(projections_sharing_the_input, checkpoint).map(
                 |input_global_scale| {
                     input_global_scale_by_its_tensor_name.extend(
-                        projections_sharing_the_input.iter().map(|projection| {
-                            (
-                                projection.input_global_scale_tensor_name(),
-                                input_global_scale,
-                            )
-                        }),
+                        projections_sharing_the_input.iter().map(
+                            |Nvfp4ProjectionWeights {
+                                 tensor_names:
+                                     Nvfp4ProjectionTensorNames {
+                                         input_global_scale: input_global_scale_tensor_name,
+                                         ..
+                                     },
+                                 ..
+                             }| {
+                                (input_global_scale_tensor_name.clone(), input_global_scale)
+                            },
+                        ),
                     );
 
                     let Nvfp4InputGlobalScale {
@@ -136,9 +151,18 @@ fn nvfp4_accumulator_scale_bytes(
 ) -> Result<Vec<u8>, CudaBackendError> {
     projections
         .iter()
-        .map(|projection| {
-            let input_global_scale_tensor_name = projection.input_global_scale_tensor_name();
-            let weight_global_scale_tensor_name = projection.global_scale_tensor_name();
+        .map(
+            |Nvfp4ProjectionWeights {
+                 tensor_names:
+                     Nvfp4ProjectionTensorNames {
+                         global_scale: weight_global_scale_tensor_name,
+                         input_global_scale: input_global_scale_tensor_name,
+                         ..
+                     },
+                 ..
+             }| {
+            let input_global_scale_tensor_name = input_global_scale_tensor_name.clone();
+            let weight_global_scale_tensor_name = weight_global_scale_tensor_name.clone();
 
             decoded_tensor_values(&weight_global_scale_tensor_name, checkpoint).and_then(
                 move |weight_global_scales| {

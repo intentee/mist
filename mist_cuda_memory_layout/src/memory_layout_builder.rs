@@ -735,7 +735,7 @@ impl MemoryLayoutBuilder {
         pieces: &[Fp8E4m3WeightRowRanges<'_>],
         input_width: NonZeroU32,
     ) -> CudaFp8E4m3WeightRows {
-        let tensor_row_ranges_of = |tensor_name_of: fn(&Fp8E4m3ProjectionWeights) -> String| {
+        let tensor_row_ranges_of = |tensor_name_of: fn(&Fp8E4m3ProjectionWeights) -> &String| {
             pieces
                 .iter()
                 .map(
@@ -743,15 +743,20 @@ impl MemoryLayoutBuilder {
                          weights,
                          row_ranges,
                      }| TensorRowRanges {
-                        tensor_name: tensor_name_of(weights),
+                        tensor_name: tensor_name_of(weights).clone(),
                         row_ranges: row_ranges.clone(),
                     },
                 )
                 .collect()
         };
-        let code_row_ranges = tensor_row_ranges_of(Fp8E4m3ProjectionWeights::weight_tensor_name);
+        let code_row_ranges =
+            tensor_row_ranges_of(|Fp8E4m3ProjectionWeights { tensor_names, .. }| {
+                &tensor_names.weight
+            });
         let scale_row_ranges =
-            tensor_row_ranges_of(Fp8E4m3ProjectionWeights::weight_scale_tensor_name);
+            tensor_row_ranges_of(|Fp8E4m3ProjectionWeights { tensor_names, .. }| {
+                &tensor_names.weight_scale
+            });
 
         self.widest_fp8_e4m3_input_column_count = self
             .widest_fp8_e4m3_input_column_count
@@ -1196,13 +1201,10 @@ impl MemoryLayoutBuilder {
 
     fn fp8_e4m3_projection_pieces<const PIECE_COUNT: usize>(
         &mut self,
-        fp8_e4m3_weights: &Fp8E4m3ProjectionWeights,
+        Fp8E4m3ProjectionWeights { tensor_names, .. }: &Fp8E4m3ProjectionWeights,
         input_width: NonZeroU32,
         piece_row_ranges: [Vec<RowRange>; PIECE_COUNT],
     ) -> CudaFp8E4m3ProjectionWeights<PIECE_COUNT> {
-        let weight_tensor_name = fp8_e4m3_weights.weight_tensor_name();
-        let weight_scale_tensor_name = fp8_e4m3_weights.weight_scale_tensor_name();
-
         self.widest_fp8_e4m3_input_column_count = self
             .widest_fp8_e4m3_input_column_count
             .max(input_width.get());
@@ -1210,13 +1212,13 @@ impl MemoryLayoutBuilder {
         CudaFp8E4m3ProjectionWeights {
             pieces: piece_row_ranges.map(|row_ranges| CudaFp8E4m3WeightRows {
                 code_rows: self.tensor_rows(
-                    &weight_tensor_name,
+                    &tensor_names.weight,
                     input_width,
                     row_ranges.clone(),
                     DeviceWeightFormat::StoredBytes,
                 ),
                 output_channel_scales: self.tensor_rows(
-                    &weight_scale_tensor_name,
+                    &tensor_names.weight_scale,
                     NonZeroU32::MIN,
                     row_ranges,
                     DeviceWeightFormat::F32,
@@ -1522,7 +1524,7 @@ impl MemoryLayoutBuilder {
                     )
                 }
                 MlpLayout::Swiglu(swiglu) => {
-                    CudaMlpRegions::Swiglu(self.swiglu_mlp_regions(swiglu))
+                    CudaMlpRegions::Swiglu(Box::new(self.swiglu_mlp_regions(swiglu)))
                 }
             },
         }
@@ -1895,10 +1897,12 @@ impl MemoryLayoutBuilder {
                 .concatenated_tensor_rows(
                     projections
                         .iter()
-                        .map(|projection| TensorRowRanges {
-                            tensor_name: projection.packed_tensor_name(),
-                            row_ranges: rows.clone(),
-                        })
+                        .map(
+                            |Nvfp4ProjectionWeights { tensor_names, .. }| TensorRowRanges {
+                                tensor_name: tensor_names.packed.clone(),
+                                row_ranges: rows.clone(),
+                            },
+                        )
                         .collect(),
                     packed_byte_count,
                     DeviceWeightFormat::StoredBytes,
@@ -1908,10 +1912,12 @@ impl MemoryLayoutBuilder {
                 .concatenated_tensor_rows(
                     projections
                         .iter()
-                        .map(|projection| TensorRowRanges {
-                            tensor_name: projection.block_scale_tensor_name(),
-                            row_ranges: rows.clone(),
-                        })
+                        .map(
+                            |Nvfp4ProjectionWeights { tensor_names, .. }| TensorRowRanges {
+                                tensor_name: tensor_names.block_scale.clone(),
+                                row_ranges: rows.clone(),
+                            },
+                        )
                         .collect(),
                     block_scale_byte_count,
                     DeviceWeightFormat::StoredBytes,
@@ -1940,17 +1946,17 @@ impl MemoryLayoutBuilder {
         input_global_scale: CudaDeviceRegion,
     ) -> CudaMlpGateAndUpWeights {
         let row_bytes = self.nvfp4_projection_row_bytes(gate_weights, input_width);
-        let row_ranges_of = |tensor_name_of: fn(&Nvfp4ProjectionWeights) -> String| {
+        let row_ranges_of = |tensor_name_of: fn(&Nvfp4ProjectionWeights) -> &String| {
             vec![
                 TensorRowRanges {
-                    tensor_name: tensor_name_of(gate_weights),
+                    tensor_name: tensor_name_of(gate_weights).clone(),
                     row_ranges: vec![RowRange {
                         first_row: 0,
                         row_count: gate_width.get(),
                     }],
                 },
                 TensorRowRanges {
-                    tensor_name: tensor_name_of(up_weights),
+                    tensor_name: tensor_name_of(up_weights).clone(),
                     row_ranges: vec![RowRange {
                         first_row: 0,
                         row_count: up_width.get(),
@@ -1966,14 +1972,18 @@ impl MemoryLayoutBuilder {
                 rows: CudaNvfp4WeightRows {
                     packed_rows: self
                         .concatenated_tensor_rows(
-                            row_ranges_of(Nvfp4ProjectionWeights::packed_tensor_name),
+                            row_ranges_of(|Nvfp4ProjectionWeights { tensor_names, .. }| {
+                                &tensor_names.packed
+                            }),
                             row_bytes.packed_byte_count,
                             DeviceWeightFormat::StoredBytes,
                         )
                         .region,
                     block_scale_rows: self
                         .concatenated_tensor_rows(
-                            row_ranges_of(Nvfp4ProjectionWeights::block_scale_tensor_name),
+                            row_ranges_of(|Nvfp4ProjectionWeights { tensor_names, .. }| {
+                                &tensor_names.block_scale
+                            }),
                             row_bytes.block_scale_byte_count,
                             DeviceWeightFormat::StoredBytes,
                         )
@@ -2004,7 +2014,9 @@ impl MemoryLayoutBuilder {
             .collect::<Vec<Nvfp4ProjectionWeights>>();
         let input_global_scale_tensor_names = nvfp4_projections
             .iter()
-            .map(Nvfp4ProjectionWeights::input_global_scale_tensor_name)
+            .map(|Nvfp4ProjectionWeights { tensor_names, .. }| {
+                tensor_names.input_global_scale.clone()
+            })
             .collect::<Vec<String>>();
 
         if let Some(&region) = self
@@ -2053,8 +2065,6 @@ impl MemoryLayoutBuilder {
         input_global_scale: CudaDeviceRegion,
     ) -> CudaNvfp4ProjectionWeights<PIECE_COUNT> {
         let row_bytes = self.nvfp4_projection_row_bytes(nvfp4_weights, input_width);
-        let packed_tensor_name = nvfp4_weights.packed_tensor_name();
-        let block_scale_tensor_name = nvfp4_weights.block_scale_tensor_name();
         let accumulator_scale = self.nvfp4_accumulator_scales(vec![nvfp4_weights.clone()]);
 
         self.reserve_nvfp4_input_row_bytes(row_bytes);
@@ -2062,13 +2072,13 @@ impl MemoryLayoutBuilder {
         CudaNvfp4ProjectionWeights {
             pieces: piece_row_ranges.map(|row_ranges| CudaNvfp4WeightRows {
                 packed_rows: self.tensor_rows(
-                    &packed_tensor_name,
+                    &nvfp4_weights.tensor_names.packed,
                     row_bytes.packed_byte_count,
                     row_ranges.clone(),
                     DeviceWeightFormat::StoredBytes,
                 ),
                 block_scale_rows: self.tensor_rows(
-                    &block_scale_tensor_name,
+                    &nvfp4_weights.tensor_names.block_scale,
                     row_bytes.block_scale_byte_count,
                     row_ranges,
                     DeviceWeightFormat::StoredBytes,
@@ -2146,10 +2156,10 @@ impl MemoryLayoutBuilder {
                         projection_name: projection_name.clone(),
                     });
 
-                Nvfp4ProjectionWeights {
-                    module_name: projection_name,
-                    weight_global_scale_form: Nvfp4WeightGlobalScaleForm::F32OneElement,
-                }
+                Nvfp4ProjectionWeights::of_module(
+                    projection_name,
+                    Nvfp4WeightGlobalScaleForm::F32OneElement,
+                )
             }
         }
     }

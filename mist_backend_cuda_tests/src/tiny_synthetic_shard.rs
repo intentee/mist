@@ -55,7 +55,7 @@ impl TinySyntheticShard {
             .into_iter()
             .filter_map(|ProjectionLayout { weights, .. }| match weights {
                 ProjectionWeights::Nvfp4(nvfp4_weights) => {
-                    Some(nvfp4_weights.input_global_scale_tensor_name())
+                    Some(nvfp4_weights.tensor_names.input_global_scale.clone())
                 }
                 ProjectionWeights::Fp8E4m3PerOutputChannel(_)
                 | ProjectionWeights::Unquantized(_) => None,
@@ -82,7 +82,9 @@ impl TinySyntheticShard {
                 MlpLayout::MixtureOfExperts(MixtureOfExpertsLayout { experts, .. }) => experts
                     .iter()
                     .flat_map(|Nvfp4SwigluExpert { gate, up, down }| {
-                        [gate, up, down].map(Nvfp4ProjectionWeights::input_global_scale_tensor_name)
+                        [gate, up, down].map(|Nvfp4ProjectionWeights { tensor_names, .. }| {
+                            tensor_names.input_global_scale.clone()
+                        })
                     })
                     .collect(),
                 MlpLayout::Swiglu(_) => Vec::new(),

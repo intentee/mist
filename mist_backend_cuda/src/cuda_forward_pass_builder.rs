@@ -807,10 +807,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             }) => ProjectionInputQuantization::Nvfp4 {
                 input_global_scale: *gate_and_up,
             },
-            CudaMlpRegions::Swiglu(CudaSwigluMlpRegions {
-                weights: CudaMlpWeightRegions { gate_and_up, .. },
-                ..
-            }) => match gate_and_up {
+            CudaMlpRegions::Swiglu(swiglu) => match &swiglu.weights.gate_and_up {
                 CudaMlpGateAndUpWeights::Fused {
                     weights: CudaMlpFusedGateAndUpWeights::Bf16 { .. },
                     ..
