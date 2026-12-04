@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_backend_cuda::cuda_backend::CudaBackend;
+use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
@@ -69,16 +70,20 @@ fn tiny_cuda_backend_of_shard_and_vocabulary(
         CudaModelWeights::of_architecture(architecture, checkpoint)
             .map_err(CudaBackendTestsError::ModelWeightsNotDescribable)
     })?;
-    let reserved_backend = ReservedCudaBackend::reserve(
-        kernels,
-        &weights.decoder_layout,
-        logit_readout,
-        hidden_state_readout,
-        Rtx5090.memory_budget_bytes(),
-        TINY_MAX_CONTEXT_TOKENS,
-        CudaForwardPassPurpose::Serving,
-    )
-    .map_err(CudaBackendTestsError::BackendMemoryNotReserved)?;
+    let reserved_backend = CudaBackendStepCapacity::of_max_context_tokens(TINY_MAX_CONTEXT_TOKENS)
+        .map_err(CudaBackendTestsError::StepCapacityNotDerived)
+        .and_then(|step_capacity| {
+            ReservedCudaBackend::reserve(
+                kernels,
+                &weights.decoder_layout,
+                logit_readout,
+                hidden_state_readout,
+                Rtx5090.memory_budget_bytes(),
+                &step_capacity,
+                CudaForwardPassPurpose::Serving,
+            )
+            .map_err(CudaBackendTestsError::BackendMemoryNotReserved)
+        })?;
     let capacity_plan = tiny_capacity_plan(&reserved_backend.fixed_memory.profile);
 
     let vocabulary_token_ids =

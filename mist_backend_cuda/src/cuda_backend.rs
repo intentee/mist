@@ -26,7 +26,6 @@ use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_memory_layout::cuda_logit_regions::CudaLogitRegions;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_recurrent_state_fragment_placement::CudaRecurrentStateFragmentPlacement;
-use mist_cuda_memory_layout::cuda_step_capacity::CudaStepCapacity;
 use mist_cuda_memory_layout::region_copy::RegionCopy;
 use mist_cuda_memory_layout::weight_upload::WeightUpload;
 use mist_dtype::dtype::Dtype;
@@ -39,6 +38,7 @@ use mist_token_sampler::highest_logit::HighestLogit;
 use mist_token_sampler::token_logit::TokenLogit;
 
 use crate::cuda_backend_error::CudaBackendError;
+use crate::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use crate::cuda_fixed_memory::CudaFixedMemory;
 use crate::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use crate::cuda_hidden_state_readout_launches::CudaHiddenStateReadoutLaunches;
@@ -51,7 +51,6 @@ use crate::cuda_sequence_slot_tables::CudaSequenceSlotTables;
 use crate::cuda_sequence_slots::CudaSequenceSlots;
 use crate::delta_rule_chunking::DeltaRuleChunking;
 use crate::encoded_weight_upload::encoded_weight_upload;
-use crate::host_step_capacity::HostStepCapacity;
 use crate::planned_sequence::PlannedSequence;
 use crate::readout_key::ReadoutKey;
 use crate::readout_kind::ReadoutKind;
@@ -68,12 +67,11 @@ pub struct CudaBackend {
     kernels: CudaKernels,
     arena: CudaDeviceAllocation,
     memory: CudaMemoryLayout,
-    host_step_capacity: HostStepCapacity,
     cache_capacity: CudaCacheCapacity,
     profile: BackendProfile,
     readout_row_sizes: CudaReadoutRowSizes,
     sequence_slots: CudaSequenceSlots,
-    step_capacity: CudaStepCapacity,
+    step_capacity: CudaBackendStepCapacity,
     forward_pass_purpose: CudaForwardPassPurpose,
     round_launches: CudaRoundLaunches,
     vocabulary_token_ids: Arc<AllowedTokenIdSet>,
@@ -91,99 +89,94 @@ impl CudaBackend {
         capacity_plan: &CapacityPlan,
         vocabulary_token_ids: Arc<AllowedTokenIdSet>,
     ) -> Result<Self, CudaBackendError> {
-        HostStepCapacity::of_cuda_step_capacity(&reserved_backend.fixed_memory.step_capacity)
-            .and_then(|host_step_capacity| {
-                Self::cache_capacity(capacity_plan).and_then(|cache_capacity| {
-                    let ReservedCudaBackend {
-                        kernels,
-                        arena,
-                        fixed_memory:
-                            CudaFixedMemory {
-                                fixed_layout,
-                                step_capacity,
-                                profile,
-                                forward_pass_purpose,
-                            },
-                    } = reserved_backend;
-                    fixed_layout
-                        .place_kv_page_pool(cache_capacity)
-                        .map_err(CudaBackendError::DeviceMemoryNotLaidOut)
-                        .and_then(|memory| {
-                            let laid_out_byte_count = memory
-                                .end_device_pointer
-                                .saturating_sub(arena.device_pointer);
+        Self::cache_capacity(capacity_plan).and_then(|cache_capacity| {
+            let ReservedCudaBackend {
+                kernels,
+                arena,
+                fixed_memory:
+                    CudaFixedMemory {
+                        fixed_layout,
+                        step_capacity,
+                        profile,
+                        forward_pass_purpose,
+                    },
+            } = reserved_backend;
+            fixed_layout
+                .place_kv_page_pool(cache_capacity)
+                .map_err(CudaBackendError::DeviceMemoryNotLaidOut)
+                .and_then(|memory| {
+                    let laid_out_byte_count = memory
+                        .end_device_pointer
+                        .saturating_sub(arena.device_pointer);
 
-                            u64::try_from(arena.byte_count)
-                                .map_err(CudaBackendError::ArenaByteCountExceedsU64)
-                                .and_then(|reserved_byte_count| {
-                                    (laid_out_byte_count <= reserved_byte_count)
-                                        .then_some(memory)
-                                        .ok_or(CudaBackendError::LaidOutMemoryExceedsReservation {
-                                            laid_out_byte_count,
-                                            reserved_byte_count,
-                                        })
-                                })
-                        })
-                        .and_then(|memory| {
-                            Self::upload_weights(&kernels, checkpoint, &memory.weight_uploads)
-                                .and_then(|()| {
-                                    Self::upload_vocabulary_token_bits(
-                                        &kernels,
-                                        &memory,
-                                        &vocabulary_token_ids,
-                                    )
-                                })
-                                .and_then(|()| {
-                                    kernels
-                                        .device()
-                                        .zero_memory(&memory.workspace.attention.key_split_fold_counters)
-                                        .map_err(CudaBackendError::AttentionKeySplitFoldCountersNotZeroed)
-                                })
-                                .map(|()| memory)
-                        })
-                        .and_then(|memory| {
-                            CudaReadoutRowSizes::of_embedding_layout(&memory.embedding.layout)
-                                .and_then(|readout_row_sizes| {
-                                    CudaSequenceSlots::of_memory_layout(&memory, &step_capacity)
-                                        .and_then(|sequence_slots| {
-                                            CudaRoundLaunches::of_memory_layout(
-                                                &memory,
-                                                &step_capacity,
-                                                &forward_pass_purpose,
-                                            )
-                                            .map(
-                                                |round_launches| Self {
-                                                    kernels,
-                                                    arena,
-                                                    delta_rule_chunking:
-                                                        DeltaRuleChunking::of_decoder_stack(
-                                                            &memory.layers,
-                                                        ),
-                                                    step_metadata_bytes: vec![
-                                                        0;
-                                                        memory
-                                                            .workspace
-                                                            .metadata
-                                                            .span
-                                                            .byte_count
-                                                    ],
-                                                    memory,
-                                                    host_step_capacity,
-                                                    cache_capacity,
-                                                    profile,
-                                                    readout_row_sizes,
-                                                    sequence_slots,
-                                                    step_capacity,
-                                                    forward_pass_purpose,
-                                                    round_launches,
-                                                    vocabulary_token_ids,
-                                                },
-                                            )
-                                        })
+                    u64::try_from(arena.byte_count)
+                        .map_err(CudaBackendError::ArenaByteCountExceedsU64)
+                        .and_then(|reserved_byte_count| {
+                            (laid_out_byte_count <= reserved_byte_count)
+                                .then_some(memory)
+                                .ok_or(CudaBackendError::LaidOutMemoryExceedsReservation {
+                                    laid_out_byte_count,
+                                    reserved_byte_count,
                                 })
                         })
                 })
-            })
+                .and_then(|memory| {
+                    Self::upload_weights(&kernels, checkpoint, &memory.weight_uploads)
+                        .and_then(|()| {
+                            Self::upload_vocabulary_token_bits(
+                                &kernels,
+                                &memory,
+                                &vocabulary_token_ids,
+                            )
+                        })
+                        .and_then(|()| {
+                            kernels
+                                .device()
+                                .zero_memory(&memory.workspace.attention.key_split_fold_counters)
+                                .map_err(CudaBackendError::AttentionKeySplitFoldCountersNotZeroed)
+                        })
+                        .map(|()| memory)
+                })
+                .and_then(|memory| {
+                    CudaReadoutRowSizes::of_embedding_layout(&memory.embedding.layout).and_then(
+                        |readout_row_sizes| {
+                            CudaSequenceSlots::of_memory_layout(&memory, &step_capacity.device)
+                                .and_then(|sequence_slots| {
+                                    CudaRoundLaunches::of_memory_layout(
+                                        &memory,
+                                        &step_capacity.device,
+                                        &forward_pass_purpose,
+                                    )
+                                    .map(|round_launches| {
+                                        Self {
+                                            kernels,
+                                            arena,
+                                            delta_rule_chunking:
+                                                DeltaRuleChunking::of_decoder_stack(&memory.layers),
+                                            step_metadata_bytes: vec![
+                                                0;
+                                                memory
+                                                    .workspace
+                                                    .metadata
+                                                    .span
+                                                    .byte_count
+                                            ],
+                                            memory,
+                                            cache_capacity,
+                                            profile,
+                                            readout_row_sizes,
+                                            sequence_slots,
+                                            step_capacity,
+                                            forward_pass_purpose,
+                                            round_launches,
+                                            vocabulary_token_ids,
+                                        }
+                                    })
+                                })
+                        },
+                    )
+                })
+        })
     }
 
     /// # Errors
@@ -208,7 +201,11 @@ impl CudaBackend {
         }
 
         self.round_launches
-            .with_forward_pass_of_purpose(&self.memory, &self.step_capacity, &forward_pass_purpose)
+            .with_forward_pass_of_purpose(
+                &self.memory,
+                &self.step_capacity.device,
+                &forward_pass_purpose,
+            )
             .map(|round_launches| Self {
                 forward_pass_purpose,
                 round_launches,
@@ -328,7 +325,7 @@ impl CudaBackend {
                     RoundBatch::new(
                         plan,
                         round_index,
-                        self.host_step_capacity.attention_key_split_record_capacity,
+                        self.step_capacity.host.attention_key_split_record_capacity,
                     )
                     .and_then(|round| {
                         self.upload_metadata(&round, step_metadata_bytes)
@@ -676,7 +673,7 @@ impl CudaBackend {
     ) -> Result<(), CudaBackendError> {
         match self.round_launches.logit_projection {
             CudaLogitProjection::Enabled(logit_projection) => logit_readouts
-                .chunks(self.host_step_capacity.batch_row_capacity.get())
+                .chunks(self.step_capacity.host.batch_row_capacity.get())
                 .try_fold(0_usize, |first_input_row, chunk| {
                     u32::try_from(chunk.len())
                         .map_err(CudaBackendError::ReadoutChunkRowsExceedU32)
@@ -1107,7 +1104,7 @@ impl Backend for CudaBackend {
         let mut step_metadata_bytes = mem::take(&mut self.step_metadata_bytes);
         let output = StepPlan::new(
             step,
-            &self.host_step_capacity,
+            &self.step_capacity.host,
             self.cache_capacity,
             &self.sequence_slots,
             self.memory

@@ -9,6 +9,8 @@ pub mod cuda_backend;
 #[cfg(feature = "cuda")]
 pub mod cuda_backend_error;
 #[cfg(feature = "cuda")]
+pub mod cuda_backend_step_capacity;
+#[cfg(feature = "cuda")]
 pub mod cuda_calibration_statistic_regions;
 #[cfg(feature = "cuda")]
 pub mod cuda_fixed_memory;

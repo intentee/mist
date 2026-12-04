@@ -4,6 +4,7 @@ use futures_util::TryFutureExt;
 use futures_util::future;
 
 use mist_backend_cuda::cuda_backend::CudaBackend;
+use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda::planned_cuda_backend::PlannedCudaBackend;
@@ -51,38 +52,42 @@ impl LoadedCudaEngine {
                     .map_err(CudaModelServerError::TokenByteTableNotReadable)
             })
             .and_then(|token_byte_table| {
-                ReservedCudaBackend::reserve(
-                    kernels,
-                    decoder_layout,
-                    logit_readout,
-                    hidden_state_readout,
-                    device_profile.memory_budget_bytes(),
-                    variant.max_context_tokens(),
-                    CudaForwardPassPurpose::Serving,
-                )
-                .and_then(|reserved_backend| {
-                    PlannedCudaBackend::new(reserved_backend, variant, device_profile)
-                })
-                .map_err(CudaModelServerError::BackendMemoryNotReserved)
-                .and_then(
-                    |PlannedCudaBackend {
-                         reserved_backend,
-                         capacity_plan,
-                     }| {
-                        CudaBackend::load(
-                            reserved_backend,
-                            checkpoint,
-                            &capacity_plan,
-                            Arc::new(token_byte_table.vocabulary_token_ids()),
+                CudaBackendStepCapacity::of_max_context_tokens(variant.max_context_tokens())
+                    .map_err(CudaModelServerError::StepCapacityNotDerived)
+                    .and_then(|step_capacity| {
+                        ReservedCudaBackend::reserve(
+                            kernels,
+                            decoder_layout,
+                            logit_readout,
+                            hidden_state_readout,
+                            device_profile.memory_budget_bytes(),
+                            &step_capacity,
+                            CudaForwardPassPurpose::Serving,
                         )
-                        .map_err(CudaModelServerError::BackendNotLoadable)
-                        .map(|backend| Self {
-                            backend,
-                            capacity_plan,
-                            token_byte_table,
+                        .and_then(|reserved_backend| {
+                            PlannedCudaBackend::new(reserved_backend, variant, device_profile)
                         })
-                    },
-                )
+                        .map_err(CudaModelServerError::BackendMemoryNotReserved)
+                    })
+                    .and_then(
+                        |PlannedCudaBackend {
+                             reserved_backend,
+                             capacity_plan,
+                         }| {
+                            CudaBackend::load(
+                                reserved_backend,
+                                checkpoint,
+                                &capacity_plan,
+                                Arc::new(token_byte_table.vocabulary_token_ids()),
+                            )
+                            .map_err(CudaModelServerError::BackendNotLoadable)
+                            .map(|backend| Self {
+                                backend,
+                                capacity_plan,
+                                token_byte_table,
+                            })
+                        },
+                    )
             })
     }
 

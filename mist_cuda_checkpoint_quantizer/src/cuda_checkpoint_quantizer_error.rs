@@ -100,6 +100,10 @@ pub enum CudaCheckpointQuantizerError {
     QuantizedCheckpointNotLocated(#[source] CheckpointFilePathsError),
     #[error("the model cannot be quantized")]
     QuantizationNotRun(#[source] CudaShardQuantizationError),
+    #[error(
+        "the step capacity of the single-layer backends cannot be derived from the served context"
+    )]
+    StepCapacityNotDerived(#[source] CudaBackendError),
     #[error("the KV page of the whole source model cannot be sized")]
     SourceWholeModelKvPageNotSized(#[source] CudaBackendError),
     #[error("the KV page of the whole quantized model cannot be sized")]

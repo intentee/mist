@@ -1,3 +1,4 @@
+use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
@@ -40,11 +41,12 @@ pub fn tiny_streamed_readouts_of_checkpoint(
     let decoder_layout = architecture
         .checked_decoder_layout()
         .ok_or(CudaSingleLayerStreamingTestsError::DecoderLayoutNotDerivable)?;
-    let whole_model_bytes_per_kv_page = ReservedCudaBackend::whole_model_bytes_per_kv_page(
-        &decoder_layout,
-        variant.max_context_tokens(),
-    )
-    .map_err(CudaSingleLayerStreamingTestsError::WholeModelKvPageNotSized)?;
+    let step_capacity =
+        CudaBackendStepCapacity::of_max_context_tokens(variant.max_context_tokens())
+            .map_err(CudaSingleLayerStreamingTestsError::StepCapacityNotDerived)?;
+    let whole_model_bytes_per_kv_page =
+        ReservedCudaBackend::whole_model_bytes_per_kv_page(&decoder_layout, step_capacity.device)
+            .map_err(CudaSingleLayerStreamingTestsError::WholeModelKvPageNotSized)?;
     let kernels = CudaDevice::open(0)
         .map_err(CudaSingleLayerStreamingTestsError::DeviceNotOpened)
         .and_then(|device| {
@@ -66,8 +68,12 @@ pub fn tiny_streamed_readouts_of_checkpoint(
             TINY_QUANTIZATION_MEMORY_BUDGET_BYTES.checked_sub(store_byte_count)
         })
         .ok_or(CudaSingleLayerStreamingTestsError::MemoryBudgetCannotHoldActivationStore)?;
-    let runner =
-        CudaSingleLayerRunner::new(&variant, single_layer_memory_budget_bytes, store.row_count);
+    let runner = CudaSingleLayerRunner::new(
+        &variant,
+        single_layer_memory_budget_bytes,
+        store.row_count,
+        step_capacity,
+    );
     let advancing_pass = CudaSingleLayerPass {
         forward_pass_purpose: CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
             placement: store.with_whole_model_kv_page_size(whole_model_bytes_per_kv_page),

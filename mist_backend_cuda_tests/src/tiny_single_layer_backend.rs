@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use mist_backend_cuda::cuda_backend::CudaBackend;
+use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
@@ -33,25 +34,29 @@ pub fn tiny_single_layer_backend(
         .single_layer(layer_index, activation_row_count)
         .ok_or(CudaBackendTestsError::LayerOutsideTheDecoder { layer_index })?;
 
-    ReservedCudaBackend::reserve(
-        kernels,
-        &single_layer_layout,
-        CudaLogitReadout::Disabled,
-        &CudaHiddenStateReadout::FinalHiddenStates,
-        Rtx5090.memory_budget_bytes(),
-        TINY_MAX_CONTEXT_TOKENS,
-        forward_pass_purpose,
-    )
-    .map_err(CudaBackendTestsError::BackendMemoryNotReserved)
-    .and_then(|reserved_backend| {
-        let capacity_plan = tiny_capacity_plan(&reserved_backend.fixed_memory.profile);
+    CudaBackendStepCapacity::of_max_context_tokens(TINY_MAX_CONTEXT_TOKENS)
+        .map_err(CudaBackendTestsError::StepCapacityNotDerived)
+        .and_then(|step_capacity| {
+            ReservedCudaBackend::reserve(
+                kernels,
+                &single_layer_layout,
+                CudaLogitReadout::Disabled,
+                &CudaHiddenStateReadout::FinalHiddenStates,
+                Rtx5090.memory_budget_bytes(),
+                &step_capacity,
+                forward_pass_purpose,
+            )
+            .map_err(CudaBackendTestsError::BackendMemoryNotReserved)
+        })
+        .and_then(|reserved_backend| {
+            let capacity_plan = tiny_capacity_plan(&reserved_backend.fixed_memory.profile);
 
-        CudaBackend::load(
-            reserved_backend,
-            checkpoint,
-            &capacity_plan,
-            Arc::new(every_token_id(activation_row_count)),
-        )
-        .map_err(CudaBackendTestsError::BackendNotLoaded)
-    })
+            CudaBackend::load(
+                reserved_backend,
+                checkpoint,
+                &capacity_plan,
+                Arc::new(every_token_id(activation_row_count)),
+            )
+            .map_err(CudaBackendTestsError::BackendNotLoaded)
+        })
 }

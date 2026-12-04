@@ -26,6 +26,8 @@ pub enum CudaSingleLayerStreamingTestsError {
         #[source]
         source: CudaSingleLayerStreamingError,
     },
+    #[error("the step capacity of the tiny target cannot be derived")]
+    StepCapacityNotDerived(#[source] CudaBackendError),
     #[error("the tiny source checkpoint cannot be written")]
     SourceNotWritten(#[source] CudaShardQuantizationTestsError),
     #[error("the whole model's KV page cannot be sized")]

@@ -4,6 +4,7 @@ use std::sync::atomic::AtomicBool;
 
 use tempfile::TempDir;
 
+use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
@@ -44,8 +45,11 @@ impl TinyQuantizedShard {
     ) -> Result<Self, CudaShardQuantizationTestsError> {
         let plan = QuantizationPlan::of_architectures(architecture, target.architecture())
             .map_err(CudaShardQuantizationTestsError::PlanNotDerived)?;
+        let step_capacity =
+            CudaBackendStepCapacity::of_max_context_tokens(target.max_context_tokens())
+                .map_err(CudaShardQuantizationTestsError::StepCapacityNotDerived)?;
         let whole_model_bytes_per_kv_page = |layout| {
-            ReservedCudaBackend::whole_model_bytes_per_kv_page(layout, target.max_context_tokens())
+            ReservedCudaBackend::whole_model_bytes_per_kv_page(layout, step_capacity.device)
                 .map_err(CudaShardQuantizationTestsError::WholeModelKvPageNotSized)
         };
         let source_whole_model_bytes_per_kv_page =
@@ -95,6 +99,7 @@ impl TinyQuantizedShard {
             quantized_evaluation_requests: &quantized_evaluation_store_requests,
             source_whole_model_bytes_per_kv_page,
             target_whole_model_bytes_per_kv_page,
+            step_capacity,
             output_shard_path: &path,
             memory_budget_bytes: TINY_QUANTIZATION_MEMORY_BUDGET_BYTES,
             interrupted,

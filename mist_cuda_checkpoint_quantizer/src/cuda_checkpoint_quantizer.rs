@@ -8,6 +8,7 @@ use std::sync::atomic::AtomicBool;
 use tempfile::Builder;
 use tempfile::TempDir;
 
+use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
 use mist_checkpoint_file_paths::checkpoint_location::CheckpointLocation;
@@ -66,6 +67,7 @@ struct QuantizationInputs<'inputs, TDecisionCodec: DecisionRenderingWithMemoized
     quantized_checkpoint: &'inputs QuantizedModelCheckpoint<'inputs>,
     source_checkpoint: ValidatedSafetensorsCheckpoint,
     plan: QuantizationPlan,
+    step_capacity: CudaBackendStepCapacity,
     decision_codec_and_error_variants: DecisionCodecAndQuantizerErrorVariants<TDecisionCodec>,
     records: QuantizationRecords,
 }
@@ -443,25 +445,30 @@ impl CudaCheckpointQuantizer<'_> {
                 )
                 .map_err(CudaCheckpointQuantizerError::PlanNotDerived)
                 .and_then(|plan| {
-                    ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-                        &plan.source_schemas,
-                        &self
-                            .source_files
-                            .paths_for_role(CheckpointFileRole::WeightsShard),
-                    )
-                    .map_err(CudaCheckpointQuantizerError::SourceCheckpointNotValidated)
-                    .and_then(|source_checkpoint| {
-                        codec_of(self.source_files, self.tokenizer.clone()).map(
-                            |decision_codec_and_error_variants| QuantizationInputs {
-                                variant,
-                                quantized_checkpoint,
-                                source_checkpoint,
-                                plan,
-                                decision_codec_and_error_variants,
-                                records,
-                            },
-                        )
-                    })
+                    CudaBackendStepCapacity::of_max_context_tokens(variant.max_context_tokens())
+                        .map_err(CudaCheckpointQuantizerError::StepCapacityNotDerived)
+                        .and_then(|step_capacity| {
+                            ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+                                &plan.source_schemas,
+                                &self
+                                    .source_files
+                                    .paths_for_role(CheckpointFileRole::WeightsShard),
+                            )
+                            .map_err(CudaCheckpointQuantizerError::SourceCheckpointNotValidated)
+                            .and_then(|source_checkpoint| {
+                                codec_of(self.source_files, self.tokenizer.clone()).map(
+                                    |decision_codec_and_error_variants| QuantizationInputs {
+                                        variant,
+                                        quantized_checkpoint,
+                                        source_checkpoint,
+                                        plan,
+                                        step_capacity,
+                                        decision_codec_and_error_variants,
+                                        records,
+                                    },
+                                )
+                            })
+                        })
                 })
             })
     }
@@ -546,22 +553,25 @@ impl CudaCheckpointQuantizer<'_> {
     fn whole_model_bytes_per_kv_page_of_source_and_target<
         TDecisionCodec: DecisionRenderingWithMemoizedTokenization,
     >(
-        &QuantizationInputs {
-            variant, ref plan, ..
+        QuantizationInputs {
+            plan,
+            step_capacity,
+            ..
         }: &QuantizationInputs<'_, TDecisionCodec>,
     ) -> Result<WholeModelBytesPerKvPageOfSourceAndTarget, CudaCheckpointQuantizerError> {
-        let max_context_tokens = variant.max_context_tokens();
-
-        ReservedCudaBackend::whole_model_bytes_per_kv_page(&plan.source_layout, max_context_tokens)
-            .map_err(CudaCheckpointQuantizerError::SourceWholeModelKvPageNotSized)
-            .and_then(|source| {
-                ReservedCudaBackend::whole_model_bytes_per_kv_page(
-                    &plan.target_layout,
-                    max_context_tokens,
-                )
-                .map_err(CudaCheckpointQuantizerError::TargetWholeModelKvPageNotSized)
-                .map(|target| WholeModelBytesPerKvPageOfSourceAndTarget { source, target })
-            })
+        ReservedCudaBackend::whole_model_bytes_per_kv_page(
+            &plan.source_layout,
+            step_capacity.device,
+        )
+        .map_err(CudaCheckpointQuantizerError::SourceWholeModelKvPageNotSized)
+        .and_then(|source| {
+            ReservedCudaBackend::whole_model_bytes_per_kv_page(
+                &plan.target_layout,
+                step_capacity.device,
+            )
+            .map_err(CudaCheckpointQuantizerError::TargetWholeModelKvPageNotSized)
+            .map(|target| WholeModelBytesPerKvPageOfSourceAndTarget { source, target })
+        })
     }
 
     fn written_into_staging<TDecisionCodec: DecisionRenderingWithMemoizedTokenization>(
@@ -571,6 +581,7 @@ impl CudaCheckpointQuantizer<'_> {
             quantized_checkpoint,
             source_checkpoint,
             plan,
+            step_capacity,
             ..
         }: &QuantizationInputs<'_, TDecisionCodec>,
         QuantizationRequestsInActivationStore {
@@ -598,6 +609,7 @@ impl CudaCheckpointQuantizer<'_> {
                     quantized_evaluation_requests,
                     source_whole_model_bytes_per_kv_page: source,
                     target_whole_model_bytes_per_kv_page: target,
+                    step_capacity: *step_capacity,
                     output_shard_path: &staging_directory.path().join(path_in_checkpoint),
                     memory_budget_bytes,
                     interrupted: self.interrupted,

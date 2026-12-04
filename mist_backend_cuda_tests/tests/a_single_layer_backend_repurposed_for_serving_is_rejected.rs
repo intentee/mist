@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
+use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
@@ -40,7 +41,9 @@ fn a_single_layer_backend_repurposed_for_serving_is_rejected() {
         activation_store: *store,
         whole_model_bytes_per_kv_page: ReservedCudaBackend::whole_model_bytes_per_kv_page(
             &model_weights.decoder_layout,
-            TINY_MAX_CONTEXT_TOKENS,
+            CudaBackendStepCapacity::of_max_context_tokens(TINY_MAX_CONTEXT_TOKENS)
+                .unwrap()
+                .device,
         )
         .unwrap(),
     };

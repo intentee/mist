@@ -28,6 +28,8 @@ pub enum CudaModelServerError {
     ChatOutputMarkersNotInVocabulary(#[source] ChatOutputError),
     #[error("the CUDA backend cannot reserve and plan its device memory")]
     BackendMemoryNotReserved(#[source] CudaBackendError),
+    #[error("the step capacity of the CUDA backend cannot be derived from the served context")]
+    StepCapacityNotDerived(#[source] CudaBackendError),
     #[error("the CUDA backend cannot load the model")]
     BackendNotLoadable(#[source] CudaBackendError),
     #[error("a checkpoint file role the server reads is not held by exactly one file")]

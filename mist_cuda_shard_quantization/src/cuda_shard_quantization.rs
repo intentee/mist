@@ -8,6 +8,7 @@ use std::slice;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
+use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_gptq::cuda_gptq_workspace::CudaGptqWorkspace;
 use mist_cuda_gptq::cuda_gptq_workspace_size::CudaGptqWorkspaceSize;
@@ -68,6 +69,7 @@ pub struct CudaShardQuantization<'job> {
     pub quantized_evaluation_requests: &'job [DecisionRowsRequest],
     pub source_whole_model_bytes_per_kv_page: NonZeroU64,
     pub target_whole_model_bytes_per_kv_page: NonZeroU64,
+    pub step_capacity: CudaBackendStepCapacity,
     pub output_shard_path: &'job Path,
     pub memory_budget_bytes: u64,
     pub interrupted: &'job AtomicBool,
@@ -421,6 +423,7 @@ impl CudaShardQuantization<'_> {
                         self.target_variant,
                         single_layer_memory_budget_bytes,
                         store.row_count,
+                        self.step_capacity,
                     ),
                     passes_of_each_layer_before_the_last: LayerPasses {
                         calibration_statistics: calibration_statistics_pass,

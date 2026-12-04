@@ -1,3 +1,4 @@
+use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::planned_cuda_backend::PlannedCudaBackend;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
@@ -32,18 +33,22 @@ pub fn rtx5090_planned_cuda_backend(
             CudaKernels::load(device).map_err(CudaBackendTestsError::KernelsNotLoaded)
         })?;
 
-    ReservedCudaBackend::reserve(
-        kernels,
-        &decoder_layout,
-        logit_readout,
-        hidden_state_readout,
-        Rtx5090.memory_budget_bytes(),
-        variant.max_context_tokens(),
-        CudaForwardPassPurpose::Serving,
-    )
-    .map_err(CudaBackendTestsError::BackendMemoryNotReserved)
-    .and_then(|reserved_backend| {
-        PlannedCudaBackend::new(reserved_backend, variant, &Rtx5090)
-            .map_err(CudaBackendTestsError::BackendCapacityNotPlanned)
-    })
+    CudaBackendStepCapacity::of_max_context_tokens(variant.max_context_tokens())
+        .map_err(CudaBackendTestsError::StepCapacityNotDerived)
+        .and_then(|step_capacity| {
+            ReservedCudaBackend::reserve(
+                kernels,
+                &decoder_layout,
+                logit_readout,
+                hidden_state_readout,
+                Rtx5090.memory_budget_bytes(),
+                &step_capacity,
+                CudaForwardPassPurpose::Serving,
+            )
+            .map_err(CudaBackendTestsError::BackendMemoryNotReserved)
+        })
+        .and_then(|reserved_backend| {
+            PlannedCudaBackend::new(reserved_backend, variant, &Rtx5090)
+                .map_err(CudaBackendTestsError::BackendCapacityNotPlanned)
+        })
 }

@@ -28,6 +28,8 @@ pub enum CudaBackendTestsError {
     BackendNotLoaded(#[source] CudaBackendError),
     #[error("the device memory of a CUDA backend cannot be reserved")]
     BackendMemoryNotReserved(#[source] CudaBackendError),
+    #[error("the step capacity of the tiny backend cannot be derived")]
+    StepCapacityNotDerived(#[source] CudaBackendError),
     #[error("the capacity of a CUDA backend cannot be planned")]
     BackendCapacityNotPlanned(#[source] CudaBackendError),
     #[error("the architecture of {served_model_id} has no decoder layout")]

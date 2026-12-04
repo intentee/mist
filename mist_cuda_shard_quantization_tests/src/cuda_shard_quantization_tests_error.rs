@@ -31,6 +31,8 @@ pub enum CudaShardQuantizationTestsError {
     OutputShardNotRead(#[source] io::Error),
     #[error("the tiny quantization plan cannot be derived")]
     PlanNotDerived(#[source] QuantizationPlanError),
+    #[error("the step capacity of the tiny target cannot be derived")]
+    StepCapacityNotDerived(#[source] CudaBackendError),
     #[error("the whole model's KV page cannot be sized")]
     WholeModelKvPageNotSized(#[source] CudaBackendError),
     #[error("the tiny model cannot be quantized")]

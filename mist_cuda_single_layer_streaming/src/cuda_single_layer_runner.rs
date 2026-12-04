@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_backend_cuda::cuda_backend::CudaBackend;
+use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
@@ -39,6 +40,7 @@ pub struct CudaSingleLayerRunner<'run> {
     variant: &'run dyn ModelVariant,
     single_layer_memory_budget_bytes: u64,
     activation_row_count: NonZeroU32,
+    step_capacity: CudaBackendStepCapacity,
     row_index_token_ids: Arc<AllowedTokenIdSet>,
 }
 
@@ -48,11 +50,13 @@ impl<'run> CudaSingleLayerRunner<'run> {
         variant: &'run dyn ModelVariant,
         single_layer_memory_budget_bytes: u64,
         activation_row_count: NonZeroU32,
+        step_capacity: CudaBackendStepCapacity,
     ) -> Self {
         Self {
             variant,
             single_layer_memory_budget_bytes,
             activation_row_count,
+            step_capacity,
             row_index_token_ids: Arc::new(Self::row_index_token_ids(activation_row_count)),
         }
     }
@@ -74,7 +78,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
             CudaLogitReadout::Disabled,
             &CudaHiddenStateReadout::FinalHiddenStates,
             self.single_layer_memory_budget_bytes,
-            self.variant.max_context_tokens(),
+            &self.step_capacity,
             first_pass.forward_pass_purpose,
         )
         .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotReserved)
