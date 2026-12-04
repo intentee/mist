@@ -1,12 +1,14 @@
-use std::net::SocketAddr;
 use std::path::Path;
 use std::process::ExitStatus;
 use std::process::Stdio;
 
 use tokio::io::AsyncBufReadExt;
 use tokio::io::BufReader;
+use tokio::io::Lines;
 use tokio::process::ChildStdout;
 use tokio::process::Command;
+
+use mist_command_announcement::mist_command_announcement::MistCommandAnnouncement;
 
 use crate::mist_serve_child::MistServeChild;
 use crate::mist_serve_process::MistServeProcess;
@@ -14,7 +16,7 @@ use crate::model_trials_error::ModelTrialsError;
 
 pub struct LoadingMistServeProcess {
     child: MistServeChild,
-    announcements: BufReader<ChildStdout>,
+    announcements: Lines<BufReader<ChildStdout>>,
 }
 
 impl LoadingMistServeProcess {
@@ -41,18 +43,18 @@ impl LoadingMistServeProcess {
                 .stdout
                 .take()
                 .ok_or(ModelTrialsError::ServingProcessStdoutNotPiped { served_model_id })?,
-        );
-        let mut announcement = String::new();
-
-        announcements
-            .read_line(&mut announcement)
+        )
+        .lines();
+        let announcement = announcements
+            .next_line()
             .await
             .map_err(|source| ModelTrialsError::LoadingAnnouncementNotRead {
                 served_model_id,
                 source,
-            })?;
+            })?
+            .ok_or(ModelTrialsError::LoadingAnnouncementMissing { served_model_id })?;
 
-        if announcement == format!("mist loads {served_model_id}\n") {
+        if announcement == (MistCommandAnnouncement::Loads { served_model_id }).to_string() {
             Ok(Self {
                 child: MistServeChild {
                     served_model_id,
@@ -80,30 +82,20 @@ impl LoadingMistServeProcess {
     /// Returns the [`ModelTrialsError`] of a `mist serve` process that does not announce the address it serves the model at.
     pub async fn serving(mut self) -> Result<MistServeProcess, ModelTrialsError> {
         let served_model_id = self.child.served_model_id;
-        let mut announcement = String::new();
-
-        self.announcements
-            .read_line(&mut announcement)
+        let announcement = self
+            .announcements
+            .next_line()
             .await
             .map_err(|source| ModelTrialsError::ServingAnnouncementNotRead {
                 served_model_id,
                 source,
-            })?;
-
-        let announced_address = announcement
-            .strip_prefix(&format!("mist serves {served_model_id} at "))
-            .and_then(|announced_address| announced_address.strip_suffix('\n'))
-            .ok_or_else(|| ModelTrialsError::UnexpectedServingAnnouncement {
+            })?
+            .ok_or(ModelTrialsError::ServingAnnouncementMissing { served_model_id })?;
+        let address = MistCommandAnnouncement::served_address(&announcement, served_model_id)
+            .map_err(|source| ModelTrialsError::ServingAnnouncementNotParsed {
                 served_model_id,
-                announcement: announcement.clone(),
-            })?;
-        let address = announced_address.parse::<SocketAddr>().map_err(|source| {
-            ModelTrialsError::ServingAddressNotParsed {
-                served_model_id,
-                announced_address: announced_address.to_owned(),
                 source,
-            }
-        })?;
+            })?;
 
         Ok(MistServeProcess {
             address,

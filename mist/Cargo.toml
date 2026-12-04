@@ -22,6 +22,7 @@ harness = false
 cuda = [
   "dep:futures-util",
   "dep:mist_checkpoint_file_paths",
+  "dep:mist_command_announcement",
   "dep:mist_cuda_checkpoint_quantizer",
   "dep:mist_cuda_model_server",
   "dep:mist_cuda_serving_device",
@@ -40,6 +41,7 @@ cuda = [
 clap = { workspace = true }
 futures-util = { workspace = true, optional = true }
 mist_checkpoint_file_paths = { workspace = true, optional = true }
+mist_command_announcement = { workspace = true, optional = true }
 mist_cuda_checkpoint_quantizer = { workspace = true, optional = true }
 mist_cuda_model_server = { workspace = true, optional = true }
 mist_cuda_serving_device = { workspace = true, optional = true }

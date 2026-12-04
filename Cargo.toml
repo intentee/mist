@@ -17,6 +17,7 @@ members = [
   "mist_chat_prompt",
   "mist_chat_prompt_qwen",
   "mist_checkpoint_file_paths",
+  "mist_command_announcement",
   "mist_cuda_build",
   "mist_cuda_device_region",
   "mist_cuda_driver_api",
@@ -191,6 +192,7 @@ mist_chat_output = { path = "mist_chat_output" }
 mist_chat_prompt = { path = "mist_chat_prompt" }
 mist_chat_prompt_qwen = { path = "mist_chat_prompt_qwen" }
 mist_checkpoint_file_paths = { path = "mist_checkpoint_file_paths" }
+mist_command_announcement = { path = "mist_command_announcement" }
 mist_cuda_build = { path = "mist_cuda_build" }
 mist_cuda_device_region = { path = "mist_cuda_device_region" }
 mist_cuda_driver_api = { path = "mist_cuda_driver_api" }

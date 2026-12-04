@@ -18,7 +18,7 @@ fn output_embeddings_of_another_checkpoint_are_rejected() {
     assert!(matches!(
         ClefOutputEmbeddings::read(&tiny_untied_byte_level_architecture(), &tied_checkpoint),
         Err(ClefError::OutputEmbeddingTensorNotLocated(
-            SafetensorsCheckpointError::TensorNotAmongConsumed { name }
+            SafetensorsCheckpointError::TensorNotDeclaredConsumed { name }
         )) if name == "lm_head.weight"
     ));
 }

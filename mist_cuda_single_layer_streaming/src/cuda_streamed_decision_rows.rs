@@ -2,6 +2,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
 use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
+use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
@@ -87,20 +88,27 @@ impl CudaStreamedDecisionRows<'_> {
                         let forward_pass_purpose =
                             CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer { placement };
 
-                        (0..self.decoder_layout.layers.layer_count()).try_fold(
-                            CudaDecisionRowReadouts {
-                                kernels,
-                                readout_vectors_of_each_request: Vec::new(),
-                            },
-                            |CudaDecisionRowReadouts { kernels, .. }, layer_index| {
-                                self.streamed_through_layer(
-                                    &runner,
+                        (0_usize..)
+                            .map_while(|layer_index| {
+                                self.decoder_layout.single_layer(layer_index, store.row_count)
+                            })
+                            .enumerate()
+                            .try_fold(
+                                CudaDecisionRowReadouts {
                                     kernels,
-                                    layer_index,
-                                    forward_pass_purpose,
-                                )
-                            },
-                        )
+                                    readout_vectors_of_each_request: Vec::new(),
+                                },
+                                |CudaDecisionRowReadouts { kernels, .. },
+                                 (layer_index, single_layer_layout)| {
+                                    self.streamed_through_layer(
+                                        &runner,
+                                        kernels,
+                                        layer_index,
+                                        single_layer_layout,
+                                        forward_pass_purpose,
+                                    )
+                                },
+                            )
                     })
             })
     }
@@ -110,6 +118,7 @@ impl CudaStreamedDecisionRows<'_> {
         runner: &CudaSingleLayerRunner<'_>,
         kernels: CudaKernels,
         layer_index: usize,
+        single_layer_layout: DecoderLayout,
         forward_pass_purpose: CudaForwardPassPurpose,
     ) -> Result<CudaDecisionRowReadouts, CudaSingleLayerStreamingError> {
         (!self.interrupted.load(Ordering::Relaxed))
@@ -117,10 +126,14 @@ impl CudaStreamedDecisionRows<'_> {
             .ok_or(CudaSingleLayerStreamingError::Interrupted { layer_index })
             .and_then(|()| {
                 runner
-                    .single_layer_weights(self.decoder_layout, layer_index, self.checkpoint)
-                    .and_then(|single_layer_weights| {
-                        runner.run(kernels, &single_layer_weights, forward_pass_purpose)
-                    })
+                    .run(
+                        kernels,
+                        &CudaModelWeights {
+                            decoder_layout: single_layer_layout,
+                            checkpoints: vec![self.checkpoint.clone()],
+                        },
+                        forward_pass_purpose,
+                    )
                     .map_err(|source| {
                         CudaSingleLayerStreamingError::ActivationsNotStreamedThroughLayer {
                             layer_index,

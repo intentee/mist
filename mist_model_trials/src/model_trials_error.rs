@@ -1,13 +1,13 @@
 use std::io;
 #[cfg(feature = "cuda")]
-use std::net::AddrParseError;
-#[cfg(feature = "cuda")]
 use std::num::TryFromIntError;
 use std::time::Duration;
 
 use thiserror::Error;
 
 use mist_checkpoint_file_paths::checkpoint_file_paths_error::CheckpointFilePathsError;
+#[cfg(feature = "cuda")]
+use mist_command_announcement::mist_command_announcement_error::MistCommandAnnouncementError;
 #[cfg(feature = "cuda")]
 use mist_cuda_checkpoint_quantizer::cuda_checkpoint_quantizer_error::CudaCheckpointQuantizerError;
 #[cfg(feature = "cuda")]
@@ -96,16 +96,6 @@ pub enum ModelTrialsError {
         source: Box<ServedModelError>,
     },
     #[cfg(feature = "cuda")]
-    #[error(
-        "the mist serve process of {served_model_id} announced {announced_address:?}, which is not a socket address"
-    )]
-    ServingAddressNotParsed {
-        served_model_id: &'static str,
-        announced_address: String,
-        #[source]
-        source: AddrParseError,
-    },
-    #[cfg(feature = "cuda")]
     #[error("the interrupt of the mist serve process of {served_model_id} cannot be sent")]
     ServingInterruptNotSent {
         served_model_id: &'static str,
@@ -138,12 +128,23 @@ pub enum ModelTrialsError {
     },
     #[cfg(feature = "cuda")]
     #[error(
-        "the mist serve process of {served_model_id} announced {announcement:?} instead of serving it"
+        "the serving announcement of the mist serve process of {served_model_id} cannot be parsed"
     )]
-    UnexpectedServingAnnouncement {
+    ServingAnnouncementNotParsed {
         served_model_id: &'static str,
-        announcement: String,
+        #[source]
+        source: MistCommandAnnouncementError,
     },
+    #[cfg(feature = "cuda")]
+    #[error(
+        "the mist serve process of {served_model_id} ended before announcing that it serves the model"
+    )]
+    ServingAnnouncementMissing { served_model_id: &'static str },
+    #[cfg(feature = "cuda")]
+    #[error(
+        "the mist serve process of {served_model_id} ended before announcing that it loads the model"
+    )]
+    LoadingAnnouncementMissing { served_model_id: &'static str },
     #[cfg(feature = "cuda")]
     #[error("the mist serve process of {served_model_id} was already awaited")]
     ServingProcessAlreadyAwaited { served_model_id: &'static str },

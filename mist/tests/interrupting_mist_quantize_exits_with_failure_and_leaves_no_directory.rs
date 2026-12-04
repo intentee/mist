@@ -10,6 +10,7 @@ use rustix::process::Pid;
 use rustix::process::Signal;
 use tempfile::TempDir;
 
+use mist_command_announcement::mist_command_announcement::MistCommandAnnouncement;
 use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
 use mist_model_trials_macros::model_trial;
 use mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b_nvfp4::Decision2Eos0_8bNvfp4;
@@ -61,7 +62,10 @@ fn interrupting_mist_quantize_exits_with_failure_and_leaves_no_directory(
                 announcement,
                 exit_code: Some(1),
                 entries_left: 0,
-            }) if *announcement == format!("mist quantizes {served_model_id}\n")
+            }) if *announcement == format!(
+                "{}\n",
+                MistCommandAnnouncement::Quantizes { served_model_id }
+            )
         ),
         "{interrupted:?}"
     );

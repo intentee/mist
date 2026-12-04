@@ -33,7 +33,10 @@ pub enum QuantizationFidelityError {
     )]
     IntervalIndexOutsideResamples { resample_count: usize },
     #[error("draw {draw} of resample {resample} draws no record index")]
-    RecordIndexNotDrawn { resample: u32, draw: u32 },
-    #[error("resampled record {record_index} lies outside the records")]
-    ResampledRecordOutsideRecords { record_index: usize },
+    RecordIndexDrawFailed { resample: u32, draw: u32 },
+    #[error("resampled record {record_index} lies outside the {record_count} records")]
+    ResampledRecordOutsideRecords {
+        record_index: usize,
+        record_count: usize,
+    },
 }

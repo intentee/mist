@@ -25,7 +25,7 @@ impl DeltaRuleChunking {
     }
 
     #[must_use]
-    pub fn segment_ends_within_open_chunks(
+    pub fn segment_ends_split_at_last_chunk_starts(
         self,
         first_new_token_position: u32,
         segment_ends: BTreeSet<u32>,
@@ -33,7 +33,7 @@ impl DeltaRuleChunking {
         match self {
             Self::Absent => segment_ends,
             Self::Chunked { tokens_per_chunk } => {
-                let open_chunk_ends: Vec<u32> = iter::once(0)
+                let last_chunk_starts: Vec<u32> = iter::once(0)
                     .chain(segment_ends.iter().copied())
                     .zip(segment_ends.iter().copied())
                     .filter_map(|(segment_start, segment_end)| {
@@ -49,7 +49,7 @@ impl DeltaRuleChunking {
                     })
                     .collect();
 
-                segment_ends.into_iter().chain(open_chunk_ends).collect()
+                segment_ends.into_iter().chain(last_chunk_starts).collect()
             }
         }
     }
@@ -69,9 +69,9 @@ mod tests {
     }
 
     #[test]
-    fn segment_from_inside_a_chunk_to_inside_a_later_chunk_ends_at_the_last_chunk_start() {
+    fn segment_from_inside_a_chunk_to_inside_a_later_chunk_is_split_at_the_last_chunk_start() {
         assert_eq!(
-            eight_token_chunks().segment_ends_within_open_chunks(301, BTreeSet::from([10])),
+            eight_token_chunks().segment_ends_split_at_last_chunk_starts(301, BTreeSet::from([10])),
             BTreeSet::from([3, 10])
         );
     }
@@ -80,9 +80,12 @@ mod tests {
     fn segments_that_start_on_a_chunk_start_end_on_one_or_stay_in_their_chunk_are_kept_whole() {
         assert_eq!(
             [
-                eight_token_chunks().segment_ends_within_open_chunks(296, BTreeSet::from([15])),
-                eight_token_chunks().segment_ends_within_open_chunks(301, BTreeSet::from([11])),
-                eight_token_chunks().segment_ends_within_open_chunks(301, BTreeSet::from([2])),
+                eight_token_chunks()
+                    .segment_ends_split_at_last_chunk_starts(296, BTreeSet::from([15])),
+                eight_token_chunks()
+                    .segment_ends_split_at_last_chunk_starts(301, BTreeSet::from([11])),
+                eight_token_chunks()
+                    .segment_ends_split_at_last_chunk_starts(301, BTreeSet::from([2])),
             ],
             [
                 BTreeSet::from([15]),

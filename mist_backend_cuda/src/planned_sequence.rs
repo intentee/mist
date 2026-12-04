@@ -357,7 +357,7 @@ impl<'step> PlannedSequence<'step> {
                         .map(|&SnapshotSaveAtOffset { save, .. }| save)
                         .collect()
                 };
-                let segment_ends = delta_rule_chunking.segment_ends_within_open_chunks(
+                let segment_ends = delta_rule_chunking.segment_ends_split_at_last_chunk_starts(
                     *first_new_token_position,
                     offset_saves
                         .iter()

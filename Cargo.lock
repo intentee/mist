@@ -1878,6 +1878,7 @@ dependencies = [
  "mist_chat_prompt",
  "mist_chat_prompt_qwen",
  "mist_checkpoint_file_paths",
+ "mist_command_announcement",
  "mist_cuda_checkpoint_quantizer",
  "mist_cuda_model_server",
  "mist_cuda_model_server_tests",
@@ -2117,6 +2118,13 @@ dependencies = [
  "mist_model_checkpoint",
  "mist_model_variant_qwen3_5_0_8b_tests",
  "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_command_announcement"
+version = "0.1.0"
+dependencies = [
  "thiserror",
 ]
 
@@ -3265,6 +3273,7 @@ dependencies = [
  "futures-util",
  "inventory",
  "mist_checkpoint_file_paths",
+ "mist_command_announcement",
  "mist_cuda_checkpoint_quantizer",
  "mist_cuda_model_server_tests",
  "mist_huggingface_checkpoint_pin",

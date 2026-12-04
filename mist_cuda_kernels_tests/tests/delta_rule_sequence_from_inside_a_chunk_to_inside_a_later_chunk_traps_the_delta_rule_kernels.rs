@@ -13,7 +13,7 @@ use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::token_gate_case::TokenGateCase;
 
 #[test]
-fn delta_rule_sequence_from_inside_a_chunk_to_inside_a_later_chunk_traps() {
+fn delta_rule_sequence_from_inside_a_chunk_to_inside_a_later_chunk_traps_the_delta_rule_kernels() {
     let token_count: u32 = 10;
     let case = GatedDeltaRuleCase {
         queries: vec![0.5; 10 * 32],

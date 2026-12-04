@@ -38,14 +38,14 @@ struct Nvfp4Projection<'plan> {
     target: &'plan Nvfp4ProjectionWeights,
 }
 
-struct FactoredInputHessian<'input> {
+struct FactoredHessianWithProblem<'input> {
     hessian: &'input CudaFactoredHessian<'input>,
     problem: &'input GptqProblem,
 }
 
 struct SourceWeights {
     row_major: Vec<f32>,
-    act_order_position_major: Vec<f32>,
+    act_order_column_major: Vec<f32>,
 }
 
 pub struct CudaLayerQuantization<'layer> {
@@ -161,7 +161,7 @@ impl CudaLayerQuantization<'_> {
 
     fn quantize_fp8_e4m3_projection(
         &self,
-        FactoredInputHessian { hessian, problem }: &FactoredInputHessian<'_>,
+        FactoredHessianWithProblem { hessian, problem }: &FactoredHessianWithProblem<'_>,
         Fp8E4m3Projection {
             source_weight_tensor_name,
             target,
@@ -172,13 +172,13 @@ impl CudaLayerQuantization<'_> {
             .and_then(
                 |SourceWeights {
                      row_major,
-                     act_order_position_major,
+                     act_order_column_major,
                  }| {
                     Fp8E4m3ChannelScales::of_rows(&row_major, problem.column_count)
                         .map_err(CudaShardQuantizationError::Fp8E4m3WeightScalesNotComputed)
                         .and_then(|scales| {
                             hessian
-                                .quantized_codes(&act_order_position_major, &scales.grid())
+                                .quantized_codes(&act_order_column_major, &scales.grid())
                                 .map_err(CudaShardQuantizationError::CodesNotComputed)
                                 .and_then(|codes| {
                                     Self::write_tensor(writer, &target.weight_tensor_name(), &codes)
@@ -198,7 +198,7 @@ impl CudaLayerQuantization<'_> {
 
     fn quantize_nvfp4_projection(
         &self,
-        FactoredInputHessian { hessian, problem }: &FactoredInputHessian<'_>,
+        FactoredHessianWithProblem { hessian, problem }: &FactoredHessianWithProblem<'_>,
         Nvfp4Projection {
             source_weight_tensor_name,
             target,
@@ -210,7 +210,7 @@ impl CudaLayerQuantization<'_> {
             .and_then(
                 |SourceWeights {
                      row_major,
-                     act_order_position_major,
+                     act_order_column_major,
                  }| {
                     Nvfp4BlockWeightScales::of_rows(
                         &row_major,
@@ -220,7 +220,7 @@ impl CudaLayerQuantization<'_> {
                     .map_err(CudaShardQuantizationError::Nvfp4WeightScalesNotComputed)
                     .and_then(|scales| {
                         hessian
-                            .quantized_codes(&act_order_position_major, &scales.grid())
+                            .quantized_codes(&act_order_column_major, &scales.grid())
                             .map_err(CudaShardQuantizationError::CodesNotComputed)
                             .and_then(|codes| {
                                 Self::write_tensor(
@@ -323,7 +323,7 @@ impl CudaLayerQuantization<'_> {
                 gptq.factored(self.kernels, &problem)
                     .map_err(CudaShardQuantizationError::HessianNotFactored)
                     .and_then(|factored| {
-                        let input = FactoredInputHessian {
+                        let input = FactoredHessianWithProblem {
                             hessian: &factored,
                             problem: &problem,
                         };
@@ -392,9 +392,9 @@ impl CudaLayerQuantization<'_> {
                 problem
                     .position_major_weights(&row_major)
                     .map_err(CudaShardQuantizationError::WeightsNotPermuted)
-                    .map(|act_order_position_major| SourceWeights {
+                    .map(|act_order_column_major| SourceWeights {
                         row_major,
-                        act_order_position_major,
+                        act_order_column_major,
                     })
             })
     }

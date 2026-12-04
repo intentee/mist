@@ -13,6 +13,7 @@ doctest = false
 [features]
 cuda = [
   "dep:futures-util",
+  "dep:mist_command_announcement",
   "dep:mist_cuda_checkpoint_quantizer",
   "dep:mist_cuda_model_server_tests",
   "dep:mist_model_checkpoint",
@@ -28,6 +29,7 @@ cuda = [
 futures-util = { workspace = true, optional = true, features = ["std"] }
 inventory = { workspace = true }
 mist_checkpoint_file_paths = { workspace = true }
+mist_command_announcement = { workspace = true, optional = true }
 mist_cuda_checkpoint_quantizer = { workspace = true, optional = true }
 mist_cuda_model_server_tests = { workspace = true, optional = true }
 mist_huggingface_checkpoint_pin = { workspace = true }

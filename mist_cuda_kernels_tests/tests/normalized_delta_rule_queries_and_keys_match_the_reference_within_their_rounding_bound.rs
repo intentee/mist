@@ -33,7 +33,7 @@ fn normalized_delta_rule_queries_and_keys_match_the_reference_within_their_round
             query_scale: 0.125,
         },
         sequences: vec![DeltaRuleCaseSequence {
-            first_position: 9,
+            first_position: 12,
             token_start: 0,
             token_count: 20,
             sequence_slot: 0,

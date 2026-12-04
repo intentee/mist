@@ -9,6 +9,6 @@ fn looking_up_a_tensor_the_checkpoint_does_not_consume_fails() {
 
     assert!(matches!(
         checkpoint.tensor("mtp.norm.weight"),
-        Err(SafetensorsCheckpointError::TensorNotAmongConsumed { name }) if name == "mtp.norm.weight"
+        Err(SafetensorsCheckpointError::TensorNotDeclaredConsumed { name }) if name == "mtp.norm.weight"
     ));
 }

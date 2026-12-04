@@ -14,6 +14,7 @@ use tokio::signal::unix::SignalKind;
 use tokio::sync::Notify;
 
 use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
+use mist_command_announcement::mist_command_announcement::MistCommandAnnouncement;
 use mist_cuda_checkpoint_quantizer::cuda_checkpoint_quantizer::CudaCheckpointQuantizer;
 use mist_cuda_checkpoint_quantizer::quantizable_model::QuantizableModel;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
@@ -125,18 +126,24 @@ impl MistQuantize<'_> {
                 interrupts
                     .map_err(MistCommandError::QuantizationInterruptHandlerNotInstalled)
                     .and_then(|interrupts| {
-                        writeln!(io::stdout(), "mist quantizes {}", self.served_model_id)
-                            .map_err(MistCommandError::QuantizationNotAnnounced)
-                            .and_then(|()| {
-                                Self::quantized_beside_interrupt_watcher(
-                                    &runtime,
-                                    interrupts,
-                                    model,
-                                    source_files,
-                                    tokenizer,
-                                    self.checkpoint_directory,
-                                )
-                            })
+                        writeln!(
+                            io::stdout(),
+                            "{}",
+                            MistCommandAnnouncement::Quantizes {
+                                served_model_id: self.served_model_id,
+                            }
+                        )
+                        .map_err(MistCommandError::QuantizationNotAnnounced)
+                        .and_then(|()| {
+                            Self::quantized_beside_interrupt_watcher(
+                                &runtime,
+                                interrupts,
+                                model,
+                                source_files,
+                                tokenizer,
+                                self.checkpoint_directory,
+                            )
+                        })
                     })
             })
     }

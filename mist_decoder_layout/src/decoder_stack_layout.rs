@@ -11,14 +11,6 @@ pub enum DecoderStackLayout {
 
 impl DecoderStackLayout {
     #[must_use]
-    pub const fn layer_count(&self) -> usize {
-        match self {
-            Self::FullAttention(layers) => layers.len(),
-            Self::Hybrid(HybridStackLayout { layers, .. }) => layers.len(),
-        }
-    }
-
-    #[must_use]
     pub fn projections(&self) -> Vec<&ProjectionLayout> {
         match self {
             Self::FullAttention(layers) => layers

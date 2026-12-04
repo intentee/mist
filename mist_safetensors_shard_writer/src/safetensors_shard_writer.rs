@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io;
@@ -203,16 +204,7 @@ impl SafetensorsShardWriter {
         name: &str,
         bytes: &[u8],
     ) -> Result<(), SafetensorsShardWriterError> {
-        let planned = Self::unwritten_planned_tensor(&mut self.tensors, name)?;
-
-        Self::write_planned_tensor(
-            &self.file,
-            &self.path,
-            self.data_section_offset,
-            planned,
-            name,
-            bytes,
-        )
+        self.write_encoded(name, |_| Cow::Borrowed(bytes))
     }
 
     /// # Errors
@@ -223,17 +215,7 @@ impl SafetensorsShardWriter {
         name: &str,
         values: &[f32],
     ) -> Result<(), SafetensorsShardWriterError> {
-        let planned = Self::unwritten_planned_tensor(&mut self.tensors, name)?;
-        let bytes = planned.dtype.encode_from_f32(values);
-
-        Self::write_planned_tensor(
-            &self.file,
-            &self.path,
-            self.data_section_offset,
-            planned,
-            name,
-            &bytes,
-        )
+        self.write_encoded(name, |dtype| Cow::Owned(dtype.encode_from_f32(values)))
     }
 
     fn map_shard_write_error(
@@ -264,6 +246,24 @@ impl SafetensorsShardWriter {
         }
 
         Ok(planned)
+    }
+
+    fn write_encoded<'bytes>(
+        &mut self,
+        name: &str,
+        encoded: impl FnOnce(&'static dyn Dtype) -> Cow<'bytes, [u8]>,
+    ) -> Result<(), SafetensorsShardWriterError> {
+        let planned = Self::unwritten_planned_tensor(&mut self.tensors, name)?;
+        let bytes = encoded(planned.dtype);
+
+        Self::write_planned_tensor(
+            &self.file,
+            &self.path,
+            self.data_section_offset,
+            planned,
+            name,
+            &bytes,
+        )
     }
 
     fn write_planned_tensor(

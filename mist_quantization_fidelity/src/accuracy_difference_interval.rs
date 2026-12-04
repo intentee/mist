@@ -68,7 +68,7 @@ impl AccuracyDifferenceInterval {
                 (0..record_count.get())
                     .map(|draw| {
                         Self::resampled_record_index(philox, resample, draw, record_count)
-                            .ok_or(QuantizationFidelityError::RecordIndexNotDrawn {
+                            .ok_or(QuantizationFidelityError::RecordIndexDrawFailed {
                                 resample,
                                 draw,
                             })
@@ -76,6 +76,7 @@ impl AccuracyDifferenceInterval {
                                 tallies.get(record_index).ok_or(
                                     QuantizationFidelityError::ResampledRecordOutsideRecords {
                                         record_index,
+                                        record_count: tallies.len(),
                                     },
                                 )
                             })

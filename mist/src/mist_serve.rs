@@ -11,6 +11,7 @@ use tokio::signal::unix::SignalKind;
 
 use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
 use mist_checkpoint_file_paths::checkpoint_location::CheckpointLocation;
+use mist_command_announcement::mist_command_announcement::MistCommandAnnouncement;
 use mist_cuda_model_server::cuda_model_server::CudaModelServer;
 use mist_cuda_serving_device::cuda_serving_device::CudaServingDevice;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
@@ -90,8 +91,10 @@ impl MistServe<'_> {
             .and_then(|interrupts| {
                 writeln!(
                     io::stdout(),
-                    "mist loads {}",
-                    supported_model.variant().served_model_id()
+                    "{}",
+                    MistCommandAnnouncement::Loads {
+                        served_model_id: supported_model.variant().served_model_id(),
+                    }
                 )
                 .map_err(MistCommandError::LoadingNotReported)
                 .map(|()| interrupts)
@@ -117,8 +120,13 @@ impl MistServe<'_> {
                                     .and_then(|local_address| {
                                         writeln!(
                                             io::stdout(),
-                                            "mist serves {} at {local_address}",
-                                            supported_model.variant().served_model_id()
+                                            "{}",
+                                            MistCommandAnnouncement::Serves {
+                                                served_model_id: supported_model
+                                                    .variant()
+                                                    .served_model_id(),
+                                                address: local_address,
+                                            }
                                         )
                                     })
                                     .map_err(MistCommandError::ListeningAddressNotReported),
