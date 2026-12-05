@@ -21,6 +21,7 @@ use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use crate::cuda_fixed_memory::CudaFixedMemory;
 use crate::cuda_forward_pass_purpose::CudaForwardPassPurpose;
+use crate::cuda_kernels_and_arena::CudaKernelsAndArena;
 
 const GRAPH_POOL_BYTES: u64 = 0;
 
@@ -31,6 +32,32 @@ pub struct ReservedCudaBackend {
 }
 
 impl ReservedCudaBackend {
+    /// # Errors
+    ///
+    /// Returns the [`CudaBackendError`] of a layout that overflows or of a decoder whose KV pages hold no bytes.
+    pub fn in_arena(
+        CudaKernelsAndArena { kernels, arena }: CudaKernelsAndArena,
+        decoder_layout: &DecoderLayout,
+        logit_readout: CudaLogitReadout,
+        hidden_state_readout: &CudaHiddenStateReadout,
+        step_capacity: &CudaBackendStepCapacity,
+        forward_pass_purpose: CudaForwardPassPurpose,
+    ) -> Result<Self, CudaBackendError> {
+        Self::laid_out_fixed_memory(
+            decoder_layout,
+            logit_readout,
+            hidden_state_readout,
+            arena.device_pointer,
+            step_capacity,
+            forward_pass_purpose,
+        )
+        .map(|fixed_memory| Self {
+            kernels,
+            arena,
+            fixed_memory,
+        })
+    }
+
     /// # Errors
     ///
     /// Returns the [`CudaBackendError`] of a memory budget the device cannot allocate, of a layout that overflows, or of a decoder whose KV pages hold no bytes.
@@ -55,19 +82,14 @@ impl ReservedCudaBackend {
                     })
             })
             .and_then(|arena| {
-                Self::laid_out_fixed_memory(
+                Self::in_arena(
+                    CudaKernelsAndArena { kernels, arena },
                     decoder_layout,
                     logit_readout,
                     hidden_state_readout,
-                    arena.device_pointer,
                     step_capacity,
                     forward_pass_purpose,
                 )
-                .map(|fixed_memory| Self {
-                    kernels,
-                    arena,
-                    fixed_memory,
-                })
             })
     }
 

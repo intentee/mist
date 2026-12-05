@@ -1,7 +1,6 @@
 use std::collections::VecDeque;
 use std::num::NonZeroUsize;
 
-use mist_backend::backend_profile::BackendProfile;
 use mist_kv_memory::kv_memory::KvMemory;
 use mist_kv_memory::sequence_memory_reservation_outcome::SequenceMemoryReservationOutcome;
 use mist_prefix_cache::prefix_node_id::PrefixNodeId;
@@ -31,25 +30,21 @@ pub struct AdmissionController<TRequest> {
 }
 
 impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
-    /// # Errors
-    ///
-    /// Returns [`AdmissionControllerError::SequenceMemoryReservationsNotCreatable`] when the capacity plan does not fit the reservation indices.
+    #[must_use]
     pub fn new(
+        unreserved_sequence_memory: SequenceMemoryReservations,
         capacity_plan: &CapacityPlan,
-        backend_profile: &BackendProfile,
         tokens_per_kv_page: NonZeroUsize,
-    ) -> Result<Self, AdmissionControllerError> {
-        SequenceMemoryReservations::new(capacity_plan, backend_profile)
-            .map_err(AdmissionControllerError::SequenceMemoryReservationsNotCreatable)
-            .map(|queue_reservations| Self {
-                kv_memory: KvMemory::new(
-                    queue_reservations.clone(),
-                    capacity_plan,
-                    tokens_per_kv_page,
-                ),
-                queue_reservations,
-                queued_requests: VecDeque::new(),
-            })
+    ) -> Self {
+        Self {
+            kv_memory: KvMemory::new(
+                unreserved_sequence_memory.clone(),
+                capacity_plan,
+                tokens_per_kv_page,
+            ),
+            queue_reservations: unreserved_sequence_memory,
+            queued_requests: VecDeque::new(),
+        }
     }
 
     pub fn finish_sequence(
@@ -150,8 +145,8 @@ mod tests {
 
     use mist_kv_memory::sequence_memory::SequenceMemory;
     use mist_prefix_cache::resumable_prefix::ResumablePrefix;
+    use mist_sequence_memory_reservations::sequence_memory_reservations::SequenceMemoryReservations;
     use mist_sequence_memory_reservations::sequence_reservation::SequenceReservation;
-    use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
     use mist_serving_capacity_plan_tests::tiny_backend_profile::tiny_backend_profile;
     use mist_serving_capacity_plan_tests::tiny_capacity_plan::tiny_capacity_plan;
 
@@ -163,11 +158,11 @@ mod tests {
 
     fn controller() -> AdmissionController<&'static str> {
         AdmissionController::new(
+            SequenceMemoryReservations::new(&tiny_capacity_plan(), &tiny_backend_profile())
+                .unwrap(),
             &tiny_capacity_plan(),
-            &tiny_backend_profile(),
             NonZeroUsize::try_from(tiny_backend_profile().tokens_per_kv_page).unwrap(),
         )
-        .unwrap()
     }
 
     fn admitted_reservation(submission: SubmissionOutcome<&'static str>) -> SequenceReservation {
@@ -285,22 +280,5 @@ mod tests {
         let after_second = admitted_requests(controller.finish_sequence(second, &[]));
 
         assert_eq!([after_first, after_second].concat(), ["third", "fourth"]);
-    }
-
-    #[test]
-    fn capacity_plan_too_large_for_the_32_bit_reservation_indices_fails_construction() {
-        let capacity_plan = CapacityPlan {
-            kv_page_count: u64::MAX,
-            ..tiny_capacity_plan()
-        };
-
-        assert!(matches!(
-            AdmissionController::<&'static str>::new(
-                &capacity_plan,
-                &tiny_backend_profile(),
-                NonZeroUsize::try_from(tiny_backend_profile().tokens_per_kv_page).unwrap(),
-            ),
-            Err(AdmissionControllerError::SequenceMemoryReservationsNotCreatable(_))
-        ));
     }
 }

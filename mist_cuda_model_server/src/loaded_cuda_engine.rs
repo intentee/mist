@@ -4,6 +4,7 @@ use std::sync::Arc;
 use futures_util::TryFutureExt;
 use futures_util::future;
 
+use mist_backend::backend::Backend;
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
@@ -19,6 +20,7 @@ use mist_engine_thread::engine_thread::EngineThread;
 use mist_engine_thread::engine_warmup::EngineWarmup;
 use mist_http_native::native_status_api::NativeStatusApi;
 use mist_inference_engine::inference_engine::InferenceEngine;
+use mist_inference_engine::inference_engine_plan::InferenceEnginePlan;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_token_byte_table::token_byte_table::TokenByteTable;
@@ -109,8 +111,12 @@ impl LoadedCudaEngine {
         } = self;
 
         future::ready(
-            InferenceEngine::new(backend, &capacity_plan)
-                .map_err(CudaModelServerError::EngineNotBuildable)
+            InferenceEnginePlan::new(&capacity_plan, &backend.profile())
+                .map_err(CudaModelServerError::EngineNotPlanned)
+                .and_then(|engine_plan| {
+                    InferenceEngine::new(backend, &engine_plan)
+                        .map_err(CudaModelServerError::EngineNotBuildable)
+                })
                 .and_then(|engine| {
                     EngineThread::start(engine, warmup)
                         .map_err(CudaModelServerError::EngineNotStartable)

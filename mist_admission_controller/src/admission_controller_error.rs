@@ -15,6 +15,4 @@ pub enum AdmissionControllerError {
     QueueOverCapacityBatchRows,
     #[error("the request can never start on this device")]
     RequestCanNeverStart(#[source] SequenceMemoryReservationsError),
-    #[error("the sequence memory reservations cannot be created from the capacity plan")]
-    SequenceMemoryReservationsNotCreatable(#[source] SequenceMemoryReservationsError),
 }

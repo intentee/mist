@@ -12,6 +12,8 @@ pub enum CudaSingleLayerStreamingTestsError {
     ActivationStoreNotGathered(#[source] CudaSingleLayerStreamingError),
     #[error("the device does not release the activation store")]
     ActivationStoreNotReleased(#[source] CudaSingleLayerStreamingError),
+    #[error("the device does not release the arena the single-layer backends shared")]
+    SingleLayerArenaNotReleased(#[source] CudaSingleLayerStreamingError),
     #[error("the tiny memory budget cannot hold the activation store")]
     MemoryBudgetCannotHoldActivationStore,
     #[error("the device cannot be opened")]

@@ -21,6 +21,7 @@ pub mod generation_outcome;
 pub mod generation_request;
 pub mod inference_engine;
 pub mod inference_engine_error;
+pub mod inference_engine_plan;
 pub mod log_probability_request;
 pub mod output_constraint;
 pub mod output_token;

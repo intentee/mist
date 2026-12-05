@@ -42,6 +42,7 @@ use crate::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use crate::cuda_fixed_memory::CudaFixedMemory;
 use crate::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use crate::cuda_hidden_state_readout_launches::CudaHiddenStateReadoutLaunches;
+use crate::cuda_kernels_and_arena::CudaKernelsAndArena;
 use crate::cuda_logit_projection::CudaLogitProjection;
 use crate::cuda_readout_program_launches::CudaReadoutProgramLaunches;
 use crate::cuda_readout_row_sizes::CudaReadoutRowSizes;
@@ -239,11 +240,18 @@ impl CudaBackend {
         })
     }
 
+    #[must_use]
+    pub fn into_kernels_and_arena(self) -> CudaKernelsAndArena {
+        let Self { kernels, arena, .. } = self;
+
+        CudaKernelsAndArena { kernels, arena }
+    }
+
     /// # Errors
     ///
     /// Returns the [`CudaBackendError`] of an arena the device does not free.
     pub fn unload(self) -> Result<CudaKernels, CudaBackendError> {
-        let Self { kernels, arena, .. } = self;
+        let CudaKernelsAndArena { kernels, arena } = self.into_kernels_and_arena();
 
         kernels
             .device()

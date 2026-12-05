@@ -35,13 +35,15 @@ impl ServedModel {
             device_profile,
         } = CudaServingDevice::open(&supported_devices)
             .map_err(ServedModelError::DeviceNotOpenable)?;
-        let started_server = CudaModelServer {
-            supported_model,
-            device_profile,
-            checkpoint_file_paths,
-            tokenizer,
-        }
-        .start(kernels)
+        let started_server = Box::pin(
+            CudaModelServer {
+                supported_model,
+                device_profile,
+                checkpoint_file_paths,
+                tokenizer,
+            }
+            .start(kernels),
+        )
         .await
         .map_err(ServedModelError::ServerNotStartable)?;
         let listener = TcpListener::bind("127.0.0.1:0")

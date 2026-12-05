@@ -3,17 +3,24 @@ use std::num::TryFromIntError;
 
 use thiserror::Error;
 
+use mist_backend::backend_profile::BackendProfile;
 use mist_backend::sequence_readout_shape::SequenceReadoutShape;
 
 use mist_admission_controller::admission_controller_error::AdmissionControllerError;
+use mist_sequence_memory_reservations::sequence_memory_reservations_error::SequenceMemoryReservationsError;
 use mist_step_scheduler::step_scheduler_error::StepSchedulerError;
 
 use crate::decision_rows_validation_context::DecisionRowsValidationContext;
 
 #[derive(Debug, Error)]
 pub enum InferenceEngineError<TBackendError> {
-    #[error("the admission controller cannot be created from the capacity plan")]
-    AdmissionControllerNotCreatable(#[source] AdmissionControllerError),
+    #[error(
+        "the backend's profile {backend_profile:?} differs from the profile {planned_backend_profile:?} the engine was planned for"
+    )]
+    BackendProfileDiffersFromPlan {
+        backend_profile: Box<BackendProfile>,
+        planned_backend_profile: Box<BackendProfile>,
+    },
     #[error(
         "the backend returned {output_sequence_count} sequence outputs for {scheduled_sequence_count} scheduled sequences"
     )]
@@ -72,6 +79,8 @@ pub enum InferenceEngineError<TBackendError> {
     KvPagesPerRecurrentStateExceedsUsize(#[source] TryFromIntError),
     #[error("a sequence position does not fit the backend's 32-bit positions")]
     SequencePositionExceedsU32(#[source] TryFromIntError),
+    #[error("the sequence memory reservations cannot be created from the capacity plan")]
+    SequenceMemoryReservationsNotCreatable(#[source] SequenceMemoryReservationsError),
     #[error("the state snapshot interval in tokens overflows memory-sized integers")]
     StateSnapshotIntervalOverflow,
     #[error("the state snapshot interval in KV pages does not fit in memory-sized integers")]

@@ -8,6 +8,7 @@ use mist_backend_reference::reference_hidden_state_readout::ReferenceHiddenState
 use mist_engine_thread::engine_thread::EngineThread;
 use mist_engine_thread::engine_warmup::EngineWarmup;
 use mist_inference_engine::inference_engine::InferenceEngine;
+use mist_inference_engine::inference_engine_plan::InferenceEnginePlan;
 use mist_model_architecture_qwen3_5_tests::tiny_byte_level_qwen3_5_architecture::tiny_byte_level_qwen3_5_architecture;
 use mist_model_architecture_qwen3_tests::tiny_byte_level_qwen3_architecture::tiny_byte_level_qwen3_architecture;
 use mist_reference_model_qwen3::qwen3_reference_model::Qwen3ReferenceModel;
@@ -191,14 +192,18 @@ impl TinyEngineThreadParts {
         vocabulary_token_ids: AllowedTokenIdSet,
     ) -> Result<InferenceEngine<ReferenceBackend, LlguidanceTokenConstraint>, TinyEngineThreadError>
     {
-        ReferenceBackend::new(transformer, backend_profile, Arc::new(vocabulary_token_ids))
-            .map_err(TinyEngineThreadError::BackendNotCreatable)
-            .and_then(|backend| {
-                InferenceEngine::new(
-                    backend.with_hidden_state_readout(hidden_state_readout),
-                    capacity_plan,
-                )
-                .map_err(TinyEngineThreadError::EngineNotCreatable)
+        InferenceEnginePlan::new(capacity_plan, &backend_profile)
+            .map_err(TinyEngineThreadError::EngineNotPlanned)
+            .and_then(|engine_plan| {
+                ReferenceBackend::new(transformer, backend_profile, Arc::new(vocabulary_token_ids))
+                    .map_err(TinyEngineThreadError::BackendNotCreatable)
+                    .and_then(|backend| {
+                        InferenceEngine::new(
+                            backend.with_hidden_state_readout(hidden_state_readout),
+                            &engine_plan,
+                        )
+                        .map_err(TinyEngineThreadError::EngineNotCreatable)
+                    })
             })
     }
 }

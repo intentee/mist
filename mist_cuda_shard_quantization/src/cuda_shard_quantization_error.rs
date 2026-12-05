@@ -101,6 +101,8 @@ pub enum CudaShardQuantizationError {
         "the calibration statistics pass and the reference advancing pass through the source layer cannot be run"
     )]
     SourceLayerPassesNotRun(#[source] CudaSingleLayerStreamingError),
+    #[error("the arena the single-layer backends shared cannot be released")]
+    SingleLayerArenaNotReleased(#[source] CudaSingleLayerStreamingError),
     #[error("a tensor cannot be written into the output shard")]
     TensorNotWritten(#[source] SafetensorsShardWriterError),
     #[error("the values peak at {maximum}, which is not a positive finite maximum")]

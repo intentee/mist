@@ -19,6 +19,8 @@ pub enum TinyEngineThreadError {
     ),
     #[error("the tiny generation engine cannot be created")]
     EngineNotCreatable(#[source] InferenceEngineError<ReferenceBackendError>),
+    #[error("the tiny generation engine cannot be planned")]
+    EngineNotPlanned(#[source] InferenceEngineError<ReferenceBackendError>),
     #[error("the tiny Qwen3.5 reference model cannot be loaded")]
     ModelNotLoadable(#[source] Qwen3_5ReferenceModelError),
     #[error("the tiny Qwen3 reference model cannot be loaded")]

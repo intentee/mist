@@ -50,18 +50,20 @@ pub enum CudaSingleLayerStreamingError {
         #[source]
         source: Box<InferenceEngineError<CudaBackendError>>,
     },
+    #[error("the arena the single-layer backends shared cannot be freed")]
+    SingleLayerArenaNotFreed(#[source] CudaDriverError),
     #[error("the single-layer backend cannot be loaded")]
     SingleLayerBackendNotLoaded(#[source] CudaBackendError),
     #[error(
         "the single-layer capacity plan's KV page count is zero or exceeds 32-bit page indices"
     )]
     SingleLayerCacheCapacityNotDerived(#[source] CudaBackendError),
+    #[error("the engine of a single-layer backend cannot be planned from its capacity plan")]
+    SingleLayerEngineNotPlanned(#[source] Box<InferenceEngineError<CudaBackendError>>),
     #[error("the single-layer backend cannot be repurposed for a pass")]
     SingleLayerBackendNotRepurposed(#[source] CudaBackendError),
     #[error("the single-layer backend cannot be reserved")]
     SingleLayerBackendNotReserved(#[source] CudaBackendError),
-    #[error("the single-layer backend cannot be unloaded")]
-    SingleLayerBackendNotUnloaded(#[source] CudaBackendError),
     #[error("the capacity of the single-layer backend cannot be planned")]
     SingleLayerCapacityNotPlanned(#[source] CapacityPlanError),
     #[error("a single-layer engine step cannot be run")]

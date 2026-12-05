@@ -23,6 +23,8 @@ mod cuda_hidden_state_readout_launches;
 #[cfg(feature = "cuda")]
 pub mod cuda_input_statistic_regions;
 #[cfg(feature = "cuda")]
+pub mod cuda_kernels_and_arena;
+#[cfg(feature = "cuda")]
 mod cuda_logit_projection;
 #[cfg(feature = "cuda")]
 pub mod cuda_model_weights;

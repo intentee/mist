@@ -12,6 +12,7 @@ doctest = false
 cuda = [
   "dep:axum",
   "dep:futures-util",
+  "dep:mist_backend",
   "dep:mist_backend_cuda",
   "dep:mist_chat_output",
   "dep:mist_chat_prompt",
@@ -56,6 +57,7 @@ cuda = [
 [dependencies]
 axum = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
+mist_backend = { workspace = true, optional = true }
 mist_backend_cuda = { workspace = true, optional = true }
 mist_chat_output = { workspace = true, optional = true }
 mist_chat_prompt = { workspace = true, optional = true }

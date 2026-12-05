@@ -135,6 +135,43 @@ impl CudaShardQuantization<'_> {
             })
     }
 
+    fn every_layer_quantized(
+        &self,
+        mut passes: RunnerAndSingleLayerPasses<'_>,
+        kernels: CudaKernels,
+        statistics_and_gptq_workspace: &mut CalibrationStatisticsAndGptqWorkspace,
+        writer: &mut SafetensorsShardWriter,
+        output_checkpoint: &ValidatedSafetensorsCheckpoint,
+    ) -> Result<ReadoutsOfLayerPasses, CudaShardQuantizationError> {
+        self.plan
+            .layers
+            .iter()
+            .try_fold(
+                ReadoutsOfLayerPasses {
+                    kernels,
+                    source_layer_readout_vectors_of_each_request: Vec::new(),
+                    quantized_layer_readout_vectors_of_each_request: Vec::new(),
+                },
+                |ReadoutsOfLayerPasses { kernels, .. }, layer| {
+                    self.quantize_layer(
+                        &mut passes,
+                        kernels,
+                        layer,
+                        statistics_and_gptq_workspace,
+                        writer,
+                        output_checkpoint,
+                    )
+                },
+            )
+            .and_then(|readouts| {
+                passes
+                    .runner
+                    .released(readouts.kernels.device())
+                    .map_err(CudaShardQuantizationError::SingleLayerArenaNotReleased)
+                    .map(|()| readouts)
+            })
+    }
+
     fn gptq_workspace_size(&self) -> Result<CudaGptqWorkspaceSize, CudaShardQuantizationError> {
         self.plan
             .layers
@@ -415,7 +452,7 @@ impl CudaShardQuantization<'_> {
                         requests,
                     )
                 };
-                let mut passes = RunnerAndSingleLayerPasses {
+                let passes = RunnerAndSingleLayerPasses {
                     runner: CudaSingleLayerRunner::new(
                         self.target_variant,
                         single_layer_memory_budget_bytes,
@@ -451,22 +488,12 @@ impl CudaShardQuantization<'_> {
                         ),
                     },
                 };
-                self.plan.layers.iter().try_fold(
-                    ReadoutsOfLayerPasses {
-                        kernels,
-                        source_layer_readout_vectors_of_each_request: Vec::new(),
-                        quantized_layer_readout_vectors_of_each_request: Vec::new(),
-                    },
-                    |ReadoutsOfLayerPasses { kernels, .. }, layer| {
-                        self.quantize_layer(
-                            &mut passes,
-                            kernels,
-                            layer,
-                            statistics_and_gptq_workspace,
-                            writer,
-                            output_checkpoint,
-                        )
-                    },
+                self.every_layer_quantized(
+                    passes,
+                    kernels,
+                    statistics_and_gptq_workspace,
+                    writer,
+                    output_checkpoint,
                 )
             })
     }

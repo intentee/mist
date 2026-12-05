@@ -14,7 +14,6 @@ use mist_backend::sequence_readout_shape::SequenceReadoutShape;
 use mist_decision_rows::decision_row::DecisionRow;
 use mist_decision_rows::decision_row_readout::DecisionRowReadout;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
-use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_step_scheduler::sequence_token_counts::SequenceTokenCounts;
 use mist_step_scheduler::step_scheduler::StepScheduler;
 use mist_token_constraint::token_constraint::TokenConstraint;
@@ -28,6 +27,7 @@ use crate::finished_sequence_memory::FinishedSequenceMemory;
 use crate::generation_id::GenerationId;
 use crate::generation_request::GenerationRequest;
 use crate::inference_engine_error::InferenceEngineError;
+use crate::inference_engine_plan::InferenceEnginePlan;
 use crate::pending_sequence::PendingSequence;
 use crate::planned_decision_fork::PlannedDecisionFork;
 use crate::sequence_advance::SequenceAdvance;
@@ -51,53 +51,42 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 {
     /// # Errors
     ///
-    /// Returns the [`InferenceEngineError`] of a capacity plan or backend profile the engine cannot serve with.
+    /// Returns [`InferenceEngineError::BackendProfileDiffersFromPlan`] when the backend reports another profile than the one the engine was planned for.
     pub fn new(
         backend: TBackend,
-        capacity_plan: &CapacityPlan,
+        InferenceEnginePlan {
+            capacity_plan,
+            backend_profile: planned_backend_profile,
+            unreserved_sequence_memory,
+            step_scheduler,
+            tokens_per_kv_page,
+            state_snapshot_interval_tokens,
+            snapshot_kv_pages_per_fork,
+        }: &InferenceEnginePlan,
     ) -> Result<Self, InferenceEngineError<TBackend::Error>> {
         let backend_profile = backend.profile();
 
-        NonZeroUsize::try_from(backend_profile.tokens_per_kv_page)
-            .map_err(InferenceEngineError::TokensPerKvPageExceedsUsize)
-            .and_then(|tokens_per_kv_page| {
-                NonZeroUsize::try_from(capacity_plan.state_snapshot_interval_in_kv_pages())
-                    .map_err(InferenceEngineError::StateSnapshotIntervalExceedsUsize)
-                    .and_then(|state_snapshot_interval_in_kv_pages| {
-                        state_snapshot_interval_in_kv_pages
-                            .checked_mul(tokens_per_kv_page)
-                            .ok_or(InferenceEngineError::StateSnapshotIntervalOverflow)
-                    })
-                    .and_then(|state_snapshot_interval_tokens| {
-                        usize::try_from(capacity_plan.kv_pages_per_recurrent_state)
-                            .map_err(InferenceEngineError::KvPagesPerRecurrentStateExceedsUsize)
-                            .and_then(|snapshot_kv_pages_per_fork| {
-                                AdmissionController::new(
-                                    capacity_plan,
-                                    &backend_profile,
-                                    tokens_per_kv_page,
-                                )
-                                .map_err(InferenceEngineError::AdmissionControllerNotCreatable)
-                                .and_then(|admission_controller| {
-                                    StepScheduler::new(
-                                        backend_profile.step_token_budget,
-                                        tokens_per_kv_page,
-                                    )
-                                    .map(|step_scheduler| Self {
-                                        backend,
-                                        admission_controller,
-                                        step_scheduler,
-                                        tokens_per_kv_page,
-                                        state_snapshot_interval_tokens,
-                                        snapshot_kv_pages_per_fork,
-                                        admitted_sequences: Vec::new(),
-                                        next_arrival_index: 0,
-                                    })
-                                    .map_err(InferenceEngineError::StepSchedulerNotCreatable)
-                                })
-                            })
-                    })
-            })
+        if backend_profile != *planned_backend_profile {
+            return Err(InferenceEngineError::BackendProfileDiffersFromPlan {
+                backend_profile: Box::new(backend_profile),
+                planned_backend_profile: Box::new(*planned_backend_profile),
+            });
+        }
+
+        Ok(Self {
+            backend,
+            admission_controller: AdmissionController::new(
+                unreserved_sequence_memory.clone(),
+                capacity_plan,
+                *tokens_per_kv_page,
+            ),
+            step_scheduler: *step_scheduler,
+            tokens_per_kv_page: *tokens_per_kv_page,
+            state_snapshot_interval_tokens: *state_snapshot_interval_tokens,
+            snapshot_kv_pages_per_fork: *snapshot_kv_pages_per_fork,
+            admitted_sequences: Vec::new(),
+            next_arrival_index: 0,
+        })
     }
 
     #[must_use]
@@ -541,6 +530,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
+    use std::convert::Infallible;
     use std::iter;
     use std::num::NonZeroUsize;
     use std::sync::Arc;
@@ -553,6 +543,7 @@ mod tests {
     use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
     use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
     use mist_reference_model_qwen3_5::qwen3_5_reference_model::Qwen3_5ReferenceModel;
+    use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
     use mist_serving_capacity_plan_tests::tiny_backend_profile::tiny_backend_profile;
     use mist_serving_capacity_plan_tests::tiny_capacity_plan::tiny_capacity_plan;
     use mist_serving_capacity_plan_tests::tiny_long_context_capacity_plan::tiny_long_context_capacity_plan;
@@ -579,9 +570,17 @@ mod tests {
     use crate::generation_outcome::GenerationOutcome;
     use crate::generation_request::GenerationRequest;
     use crate::inference_engine_error::InferenceEngineError;
+    use crate::inference_engine_plan::InferenceEnginePlan;
     use crate::log_probability_request::LogProbabilityRequest;
     use crate::output_constraint::OutputConstraint;
     use crate::output_token::OutputToken;
+
+    fn planned(
+        capacity_plan: &CapacityPlan,
+        backend_profile: &BackendProfile,
+    ) -> InferenceEnginePlan {
+        InferenceEnginePlan::new::<Infallible>(capacity_plan, backend_profile).unwrap()
+    }
 
     fn engine(
         model: Qwen3_5ReferenceModel,
@@ -600,7 +599,7 @@ mod tests {
                 Arc::new(vocabulary_token_ids),
             )
             .unwrap(),
-            &tiny_capacity_plan(),
+            &planned(&tiny_capacity_plan(), &tiny_backend_profile()),
         )
         .unwrap()
     }
@@ -615,7 +614,7 @@ mod tests {
                 Arc::new(tiny_vocabulary_token_ids()),
             )
             .unwrap(),
-            &tiny_long_context_capacity_plan(),
+            &planned(&tiny_long_context_capacity_plan(), &tiny_backend_profile()),
         )
         .unwrap()
     }
@@ -939,20 +938,45 @@ mod tests {
     }
 
     #[test]
+    fn backend_of_another_profile_than_its_plan_is_rejected() {
+        assert!(matches!(
+            InferenceEngine::<_, LlguidanceTokenConstraint>::new(
+                ReferenceBackend::new(
+                    Qwen3_5ReferenceModel::load_tiny_synthetic_shard()
+                        .unwrap()
+                        .transformer,
+                    tiny_backend_profile(),
+                    Arc::new(tiny_vocabulary_token_ids()),
+                )
+                .unwrap(),
+                &planned(
+                    &tiny_capacity_plan(),
+                    &BackendProfile {
+                        batch_row_capacity: 1,
+                        ..tiny_backend_profile()
+                    },
+                ),
+            ),
+            Err(InferenceEngineError::BackendProfileDiffersFromPlan { .. })
+        ));
+    }
+
+    #[test]
     fn backend_without_the_planned_batch_rows_fails_the_step() {
+        let backend_profile = BackendProfile {
+            batch_row_capacity: 0,
+            ..tiny_backend_profile()
+        };
         let mut engine = InferenceEngine::<_, LlguidanceTokenConstraint>::new(
             ReferenceBackend::new(
                 Qwen3_5ReferenceModel::load_tiny_synthetic_shard()
                     .unwrap()
                     .transformer,
-                BackendProfile {
-                    batch_row_capacity: 0,
-                    ..tiny_backend_profile()
-                },
+                backend_profile,
                 Arc::new(tiny_vocabulary_token_ids()),
             )
             .unwrap(),
-            &tiny_capacity_plan(),
+            &planned(&tiny_capacity_plan(), &backend_profile),
         )
         .unwrap();
 

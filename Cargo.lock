@@ -1929,7 +1929,6 @@ dependencies = [
 name = "mist_admission_controller"
 version = "0.1.0"
 dependencies = [
- "mist_backend",
  "mist_kv_memory",
  "mist_prefix_cache",
  "mist_sequence_memory_reservations",
@@ -2306,6 +2305,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "futures-util",
+ "mist_backend",
  "mist_backend_cuda",
  "mist_chat_output",
  "mist_chat_prompt",

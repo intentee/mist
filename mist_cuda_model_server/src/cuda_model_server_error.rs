@@ -52,6 +52,8 @@ pub enum CudaModelServerError {
     EndOfGenerationTokenNotInVocabulary(#[source] TokenizerError),
     #[error("the inference engine cannot be built")]
     EngineNotBuildable(#[source] InferenceEngineError<CudaBackendError>),
+    #[error("the inference engine cannot be planned from the capacity plan")]
+    EngineNotPlanned(#[source] InferenceEngineError<CudaBackendError>),
     #[error("the engine stopped while warming up")]
     EngineStoppedWhileWarmingUp(
         #[source] EngineThreadError<CudaBackend, LlguidanceTokenConstraintError>,

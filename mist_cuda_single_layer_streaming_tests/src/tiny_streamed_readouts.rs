@@ -108,6 +108,12 @@ pub fn tiny_streamed_readouts_of_checkpoint(
             },
         )
         .and_then(|readouts| {
+            runner
+                .released(readouts.kernels.device())
+                .map_err(CudaSingleLayerStreamingTestsError::SingleLayerArenaNotReleased)
+                .map(|()| readouts)
+        })
+        .and_then(|readouts| {
             store
                 .released(readouts.kernels.device())
                 .map_err(CudaSingleLayerStreamingTestsError::ActivationStoreNotReleased)
