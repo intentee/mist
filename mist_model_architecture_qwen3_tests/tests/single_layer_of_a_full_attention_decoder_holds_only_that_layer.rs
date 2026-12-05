@@ -6,7 +6,10 @@ use mist_model_architecture_qwen3_tests::tiny_qwen3_architecture::tiny_qwen3_arc
 
 #[test]
 fn single_layer_of_a_full_attention_decoder_holds_only_that_layer() {
-    let decoder_layout = tiny_qwen3_architecture().checked_decoder_layout().unwrap();
+    let decoder_layout = tiny_qwen3_architecture()
+        .checked_decoder_layout_and_tensor_schemas()
+        .unwrap()
+        .decoder_layout;
     let expected_layers = match &decoder_layout.layers {
         DecoderStackLayout::FullAttention(layers) => layers.get(1..2),
         DecoderStackLayout::Hybrid(_) => None,

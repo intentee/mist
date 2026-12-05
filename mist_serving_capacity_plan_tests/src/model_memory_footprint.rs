@@ -1,6 +1,8 @@
 use std::num::NonZeroU64;
 
+use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_model_architecture::model_architecture::ModelArchitecture;
+use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 
 use crate::model_memory_footprint_error::ModelMemoryFootprintError;
 
@@ -20,8 +22,13 @@ impl ModelMemoryFootprint {
         tokens_per_kv_page: NonZeroU64,
     ) -> Result<Self, ModelMemoryFootprintError> {
         architecture
-            .checked_consumed_tensor_schema()
-            .and_then(|schema| schema.checked_total_storage_bytes())
+            .checked_decoder_layout_and_tensor_schemas()
+            .and_then(
+                |DecoderLayoutAndTensorSchemas {
+                     tensor_schemas: ConsumedAndIgnoredTensorSchemas { consumed, .. },
+                     ..
+                 }| consumed.checked_total_storage_bytes(),
+            )
             .zip(
                 architecture
                     .checked_kv_cache_bytes_per_token()

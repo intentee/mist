@@ -11,6 +11,7 @@ doctest = false
 [dependencies]
 mist_decoder_layout = { workspace = true }
 mist_model_architecture_qwen3_5 = { workspace = true }
+mist_nvfp4_row_bytes = { workspace = true }
 mist_tensor_schema = { workspace = true }
 
 [lints]

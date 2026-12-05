@@ -14,6 +14,7 @@ mist_model_architecture = { workspace = true }
 mist_model_architecture_qwen3 = { workspace = true }
 mist_model_architecture_qwen3_tests = { workspace = true }
 mist_reference_transformer = { workspace = true }
+mist_tensor_schema = { workspace = true }
 thiserror = { workspace = true }
 
 [lints]

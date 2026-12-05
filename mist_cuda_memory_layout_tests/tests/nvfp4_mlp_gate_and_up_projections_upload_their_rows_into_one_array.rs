@@ -18,8 +18,9 @@ use mist_model_architecture_qwen3_5_tests::tiny_nvfp4_qwen3_5_architecture::tiny
 fn nvfp4_mlp_gate_and_up_projections_upload_their_rows_into_one_array() {
     let layout = CudaMemoryLayout::new(
         &tiny_nvfp4_qwen3_5_architecture()
-            .checked_decoder_layout()
-            .unwrap(),
+            .checked_decoder_layout_and_tensor_schemas()
+            .unwrap()
+            .decoder_layout,
         tiny_step_capacity(),
         tiny_token_granularity(),
         CudaLogitReadout::Enabled,

@@ -8,6 +8,7 @@ use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
+use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_model_variant::model_variant::ModelVariant;
 
 use crate::cuda_backend_tests_error::CudaBackendTestsError;
@@ -20,12 +21,12 @@ pub fn rtx5090_planned_cuda_backend(
     logit_readout: CudaLogitReadout,
     hidden_state_readout: &CudaHiddenStateReadout,
 ) -> Result<PlannedCudaBackend, CudaBackendTestsError> {
-    let layout_not_derivable = CudaBackendTestsError::ModelDecoderLayoutNotDerivable {
+    let layout_not_derivable = CudaBackendTestsError::ModelLayoutAndSchemasNotDerivable {
         served_model_id: variant.served_model_id(),
     };
-    let decoder_layout = variant
+    let DecoderLayoutAndTensorSchemas { decoder_layout, .. } = variant
         .architecture()
-        .checked_decoder_layout()
+        .checked_decoder_layout_and_tensor_schemas()
         .ok_or(layout_not_derivable)?;
     let kernels = CudaDevice::open(0)
         .map_err(CudaBackendTestsError::DeviceNotOpened)

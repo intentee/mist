@@ -15,6 +15,7 @@ mist_backend = { workspace = true }
 mist_model_architecture = { workspace = true }
 mist_model_variant = { workspace = true }
 mist_serving_capacity_plan = { workspace = true }
+mist_tensor_schema = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

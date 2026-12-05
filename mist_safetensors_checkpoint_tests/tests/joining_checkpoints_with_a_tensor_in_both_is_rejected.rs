@@ -7,9 +7,11 @@ fn joining_checkpoints_with_a_tensor_in_both_is_rejected() {
     let second_shard = WrittenShard::write_tiny_qwen3_5_synthetic_shard().unwrap();
     let first_checkpoint = first_shard
         .validate_against_tiny_qwen3_5_architecture()
+        .unwrap()
         .unwrap();
     let second_checkpoint = second_shard
         .validate_against_tiny_qwen3_5_architecture()
+        .unwrap()
         .unwrap();
     let first_tensor_name_of_the_second_checkpoint =
         second_checkpoint.tensors.keys().next().unwrap().clone();

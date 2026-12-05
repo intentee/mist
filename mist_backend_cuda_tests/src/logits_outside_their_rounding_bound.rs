@@ -7,13 +7,15 @@ use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
 use mist_decoder_layout::lm_head_layout::LmHeadLayout;
+use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_reference_transformer::reference_tensor_values::ReferenceTensorValues;
 
 use crate::cuda_backend_tests_error::CudaBackendTestsError;
 use crate::prefill_sequence::prefill_sequence;
 use crate::step_vectors::step_vectors;
-use crate::tiny_cuda_backend::tiny_cuda_backend;
+use crate::tiny_cuda_backend::tiny_cuda_backend_of_decoder;
+use crate::tiny_decoder_layout_and_tensor_schemas::tiny_decoder_layout_and_tensor_schemas;
 use crate::tiny_recurrent_state_pages::tiny_recurrent_state_pages;
 
 /// # Errors
@@ -22,22 +24,26 @@ use crate::tiny_recurrent_state_pages::tiny_recurrent_state_pages;
 pub fn logits_outside_their_rounding_bound(
     architecture: &dyn ModelArchitecture,
 ) -> Result<Vec<usize>, CudaBackendTestsError> {
-    let DecoderLayout {
-        embedding: EmbeddingLayout {
-            tensor_name, width, ..
-        },
-        lm_head,
-        ..
-    } = architecture
-        .checked_decoder_layout()
-        .ok_or(CudaBackendTestsError::DecoderLayoutNotDerivable)?;
+    let decoder_layout_and_tensor_schemas = tiny_decoder_layout_and_tensor_schemas(architecture)?;
+    let DecoderLayoutAndTensorSchemas {
+        decoder_layout:
+            DecoderLayout {
+                embedding:
+                    EmbeddingLayout {
+                        tensor_name, width, ..
+                    },
+                lm_head,
+                ..
+            },
+        tensor_schemas,
+    } = &decoder_layout_and_tensor_schemas;
     let lm_head_tensor_name = match lm_head {
         LmHeadLayout::NotInModel => return Err(CudaBackendTestsError::LmHeadNotInModel),
         LmHeadLayout::TiedToEmbedding => tensor_name,
         LmHeadLayout::Untied { tensor_name } => tensor_name,
     };
-    let mut backend = tiny_cuda_backend(
-        architecture,
+    let mut backend = tiny_cuda_backend_of_decoder(
+        &decoder_layout_and_tensor_schemas,
         CudaLogitReadout::Enabled,
         &CudaHiddenStateReadout::FinalHiddenStates,
     )?;
@@ -65,9 +71,9 @@ pub fn logits_outside_their_rounding_bound(
     .map_err(CudaBackendTestsError::StepNotRun)?
     .concat()
     .concat();
-    let lm_head_rows = ReferenceTensorValues::read_synthetic_shard(architecture)
+    let lm_head_rows = ReferenceTensorValues::read_synthetic_shard(tensor_schemas)
         .map_err(CudaBackendTestsError::ReferenceValuesNotRead)?
-        .take(lm_head_tensor_name)
+        .take(lm_head_tensor_name.clone())
         .map_err(CudaBackendTestsError::ReferenceValuesNotRead)?;
     let bound = RoundingErrorBound {
         rounded_operation_count: width.get(),

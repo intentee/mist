@@ -19,12 +19,8 @@ pub enum SafetensorsCheckpointError {
         #[source]
         source: serde_json::Error,
     },
-    #[error("the sizes of the tensors the architecture ignores do not fit in 64 bits")]
-    IgnoredTensorSchemaArithmeticOverflow,
     #[error("the tensor {name} that the architecture ignores is in no shard")]
     IgnoredTensorMissing { name: String },
-    #[error("the sizes of the tensors the architecture consumes do not fit in 64 bits")]
-    ConsumedTensorSchemaArithmeticOverflow,
     #[error("the tensor {name} that the architecture consumes is in no shard")]
     ConsumedTensorMissing { name: String },
     #[error("the checkpoint consumes no tensor {name}")]

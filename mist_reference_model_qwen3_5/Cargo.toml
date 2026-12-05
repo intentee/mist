@@ -19,6 +19,7 @@ mist_reference_transformer = { workspace = true }
 mist_safetensors_checkpoint = { workspace = true }
 mist_safetensors_checkpoint_tests = { workspace = true }
 mist_synthetic_safetensors_shard = { workspace = true }
+mist_tensor_schema = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

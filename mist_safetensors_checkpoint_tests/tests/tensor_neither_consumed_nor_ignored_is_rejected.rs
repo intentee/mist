@@ -16,7 +16,7 @@ fn tensor_neither_consumed_nor_ignored_is_rejected() {
     assert!(matches!(
         WrittenShard::write(&contents)
             .unwrap()
-            .validate_against_tiny_qwen3_5_architecture(),
+            .validate_against_tiny_qwen3_5_architecture().unwrap(),
         Err(SafetensorsCheckpointError::TensorNeitherConsumedNorIgnored { name, .. }) if name == "model.language_model.unknown.weight"
     ));
 }

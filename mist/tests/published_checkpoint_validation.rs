@@ -4,6 +4,8 @@ use mist_decision_kev::kev_backbone_layout::KevBackboneLayout;
 use mist_decision_kev::kev_model_variant::KevModelVariant;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_lora_adapter::lora_adapter_tensor_schemas::LoraAdapterTensorSchemas;
+use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
+use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
 use mist_model_trials_macros::model_trial;
 use mist_model_variant::model_variant::ModelVariant;
@@ -16,22 +18,32 @@ use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 use mist_model_variant_qwen3_6_35b_a3b::qwen3_6_35b_a3b::Qwen3_6_35bA3b;
 use mist_model_variant_qwen3_8_27b::qwen3_8_27b::Qwen3_8_27b;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
-use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
+use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
+
+fn tensor_schemas_of(
+    architecture: &dyn ModelArchitecture,
+) -> Option<ConsumedAndIgnoredTensorSchemas> {
+    architecture
+        .checked_decoder_layout_and_tensor_schemas()
+        .map(|DecoderLayoutAndTensorSchemas { tensor_schemas, .. }| tensor_schemas)
+}
 
 fn assert_validated_tensor_count(
-    tensor_schemas: &dyn CheckpointTensorSchemas,
+    tensor_schemas: Option<ConsumedAndIgnoredTensorSchemas>,
     ProvisionedCheckpoint { file_paths, .. }: &ProvisionedCheckpoint,
     role: CheckpointFileRole,
     expected_tensor_count: usize,
 ) {
-    let tensor_count = ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-        tensor_schemas,
-        &file_paths.paths_for_role(role),
-    )
-    .map(|ValidatedSafetensorsCheckpoint { tensors, .. }| tensors.len());
+    let tensor_count = tensor_schemas.map(|tensor_schemas| {
+        ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+            &tensor_schemas,
+            &file_paths.paths_for_role(role),
+        )
+        .map(|ValidatedSafetensorsCheckpoint { tensors, .. }| tensors.len())
+    });
 
     assert!(
-        matches!(&tensor_count, Ok(count) if *count == expected_tensor_count),
+        matches!(&tensor_count, Some(Ok(count)) if *count == expected_tensor_count),
         "{tensor_count:?}"
     );
 }
@@ -41,7 +53,7 @@ fn published_clef_flash_backbone_validates_against_the_architecture(
     provisioned_checkpoint: &ProvisionedCheckpoint,
 ) {
     assert_validated_tensor_count(
-        ClefFlash::default().backbone_architecture(),
+        tensor_schemas_of(ClefFlash::default().backbone_architecture()),
         provisioned_checkpoint,
         CheckpointFileRole::WeightsShard,
         427,
@@ -53,7 +65,7 @@ fn published_clef_flash_head_validates_against_its_layout(
     provisioned_checkpoint: &ProvisionedCheckpoint,
 ) {
     assert_validated_tensor_count(
-        ClefFlash::default().head_layout(),
+        ClefFlash::default().head_layout().checked_tensor_schemas(),
         provisioned_checkpoint,
         CheckpointFileRole::DecisionHead,
         122,
@@ -65,7 +77,7 @@ fn published_eos_backbone_validates_against_the_architecture(
     provisioned_checkpoint: &ProvisionedCheckpoint,
 ) {
     assert_validated_tensor_count(
-        &Decision2Eos0_8b::default().architecture,
+        tensor_schemas_of(&Decision2Eos0_8b::default().architecture),
         provisioned_checkpoint,
         CheckpointFileRole::WeightsShard,
         320,
@@ -75,7 +87,7 @@ fn published_eos_backbone_validates_against_the_architecture(
 #[model_trial(models = [Decision2Eos0_8b], fixture = Checkpoint)]
 fn published_eos_head_validates_against_its_layout(provisioned_checkpoint: &ProvisionedCheckpoint) {
     assert_validated_tensor_count(
-        &Decision2Eos0_8b::default().head_layout,
+        Some(Decision2Eos0_8b::default().head_layout.tensor_schemas()),
         provisioned_checkpoint,
         CheckpointFileRole::DecisionHead,
         10,
@@ -87,7 +99,7 @@ fn published_kai_backbone_validates_against_the_architecture(
     provisioned_checkpoint: &ProvisionedCheckpoint,
 ) {
     assert_validated_tensor_count(
-        &Decision2Kai0_6b::default().architecture,
+        tensor_schemas_of(&Decision2Kai0_6b::default().architecture),
         provisioned_checkpoint,
         CheckpointFileRole::WeightsShard,
         310,
@@ -97,7 +109,7 @@ fn published_kai_backbone_validates_against_the_architecture(
 #[model_trial(models = [Decision2Kai0_6b], fixture = Checkpoint)]
 fn published_kai_head_validates_against_its_layout(provisioned_checkpoint: &ProvisionedCheckpoint) {
     assert_validated_tensor_count(
-        &Decision2Kai0_6b::default().head_layout,
+        Some(Decision2Kai0_6b::default().head_layout.tensor_schemas()),
         provisioned_checkpoint,
         CheckpointFileRole::DecisionHead,
         10,
@@ -127,13 +139,17 @@ fn published_kev_adapter_validates_against_its_layout(
 
         if let Ok(KevBackboneLayout {
             adapted_decoder_layout,
+            ..
         }) = kev_backbone_layout
         {
             assert_validated_tensor_count(
-                &LoraAdapterTensorSchemas {
-                    lora_adapter_layout: lora_layout,
-                    adapted_decoder_layout: &adapted_decoder_layout,
-                },
+                Some(
+                    LoraAdapterTensorSchemas {
+                        lora_adapter_layout: lora_layout,
+                        adapted_decoder_layout: &adapted_decoder_layout,
+                    }
+                    .tensor_schemas(),
+                ),
                 provisioned_checkpoint,
                 CheckpointFileRole::LoraAdapterShard,
                 372,
@@ -147,7 +163,7 @@ fn published_kev_base_checkpoint_validates_against_the_architecture(
     provisioned_checkpoint: &ProvisionedCheckpoint,
 ) {
     assert_validated_tensor_count(
-        &Kev0_8b::default().architecture,
+        tensor_schemas_of(&Kev0_8b::default().architecture),
         provisioned_checkpoint,
         CheckpointFileRole::WeightsShard,
         320,
@@ -163,7 +179,7 @@ fn published_kev_27b_full_weight_backbone_validates_against_the_source_architect
 
     assert!(matches!(backbone, KevBackbone::FullWeights), "{backbone:?}");
     assert_validated_tensor_count(
-        &kev.source_architecture,
+        tensor_schemas_of(&kev.source_architecture),
         provisioned_checkpoint,
         CheckpointFileRole::WeightsShard,
         850,
@@ -175,7 +191,7 @@ fn published_qwen3_5_0_8b_shards_validate_against_the_architecture(
     provisioned_checkpoint: &ProvisionedCheckpoint,
 ) {
     assert_validated_tensor_count(
-        Qwen3_5_0_8b::default().architecture(),
+        tensor_schemas_of(Qwen3_5_0_8b::default().architecture()),
         provisioned_checkpoint,
         CheckpointFileRole::WeightsShard,
         320,
@@ -187,7 +203,7 @@ fn published_qwen3_6_35b_a3b_shard_validates_against_the_architecture(
     provisioned_checkpoint: &ProvisionedCheckpoint,
 ) {
     assert_validated_tensor_count(
-        Qwen3_6_35bA3b::default().architecture(),
+        tensor_schemas_of(Qwen3_6_35bA3b::default().architecture()),
         provisioned_checkpoint,
         CheckpointFileRole::WeightsShard,
         123_973,
@@ -199,7 +215,7 @@ fn published_qwen3_8_27b_shards_validate_against_the_architecture(
     provisioned_checkpoint: &ProvisionedCheckpoint,
 ) {
     assert_validated_tensor_count(
-        Qwen3_8_27b::default().architecture(),
+        tensor_schemas_of(Qwen3_8_27b::default().architecture()),
         provisioned_checkpoint,
         CheckpointFileRole::WeightsShard,
         1_619,

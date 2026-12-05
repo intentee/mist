@@ -18,8 +18,9 @@ use mist_model_architecture_qwen3_5_tests::tiny_nvfp4_qwen3_5_architecture::tiny
 #[test]
 fn projections_reading_one_input_in_different_formats_are_rejected() {
     let mut decoder_layout = tiny_nvfp4_qwen3_5_architecture()
-        .checked_decoder_layout()
-        .unwrap();
+        .checked_decoder_layout_and_tensor_schemas()
+        .unwrap()
+        .decoder_layout;
 
     if let DecoderStackLayout::Hybrid(HybridStackLayout { layers, .. }) = &mut decoder_layout.layers
         && let Some(DecoderLayerLayout {

@@ -21,8 +21,9 @@ fn untied_lm_head_is_uploaded_from_its_own_rows() {
         lm_head: Qwen3_5LmHead::Untied,
         ..tiny_qwen3_5_architecture()
     }
-    .checked_decoder_layout()
-    .unwrap();
+    .checked_decoder_layout_and_tensor_schemas()
+    .unwrap()
+    .decoder_layout;
 
     assert_eq!(
         tensor_row_sources(

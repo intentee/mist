@@ -13,7 +13,7 @@ fn head_checkpoint_that_cannot_be_loaded_is_reported() {
         let TinyClefCheckpoint { head_shard, .. } = TinyClefCheckpoint::write(&tiny_clef).unwrap();
 
         ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-            &tiny_clef.head_layout,
+            &tiny_clef.head_layout.checked_tensor_schemas().unwrap(),
             slice::from_ref(&head_shard.path),
         )
         .unwrap()

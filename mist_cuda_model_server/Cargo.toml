@@ -37,6 +37,7 @@ cuda = [
   "dep:mist_huggingface_checkpoint_pin",
   "dep:mist_inference_engine",
   "dep:mist_lora_adapter",
+  "dep:mist_model_architecture",
   "dep:mist_model_architecture_qwen3_5",
   "dep:mist_model_variant",
   "dep:mist_readout_program",
@@ -44,6 +45,7 @@ cuda = [
   "dep:mist_server",
   "dep:mist_serving_capacity_plan",
   "dep:mist_supported_models",
+  "dep:mist_tensor_schema",
   "dep:mist_token_byte_table",
   "dep:mist_token_constraint_compiler_with_json_object_format",
   "dep:mist_token_constraint_llguidance",
@@ -84,12 +86,14 @@ mist_http_openai = { workspace = true, optional = true }
 mist_huggingface_checkpoint_pin = { workspace = true, optional = true }
 mist_inference_engine = { workspace = true, optional = true }
 mist_lora_adapter = { workspace = true, optional = true }
+mist_model_architecture = { workspace = true, optional = true }
 mist_model_architecture_qwen3_5 = { workspace = true, optional = true }
 mist_model_variant = { workspace = true, optional = true }
 mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_server = { workspace = true, optional = true }
 mist_serving_capacity_plan = { workspace = true, optional = true }
 mist_supported_models = { workspace = true, optional = true }
+mist_tensor_schema = { workspace = true, optional = true }
 mist_token_byte_table = { workspace = true, optional = true }
 mist_token_constraint_compiler_with_json_object_format = { workspace = true, optional = true }
 mist_token_constraint_llguidance = { workspace = true, optional = true }

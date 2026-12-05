@@ -1,21 +1,16 @@
 use std::num::NonZeroU32;
 
-use mist_backend::backend::Backend;
-use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_cuda_memory_layout::cuda_activation_store_and_kv_page_size::CudaActivationStoreAndKvPageSize;
 use mist_model_architecture::model_architecture::ModelArchitecture;
-use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
-use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 
 use crate::constants::TINY_CALIBRATION_TOKEN_IDS;
 use crate::cuda_backend_tests_error::CudaBackendTestsError;
 use crate::tiny_activation_rows::tiny_activation_rows;
-use crate::tiny_cuda_backend::tiny_cuda_backend_of_contents;
 use crate::tiny_downloaded_statistics::TinyDownloadedStatistics;
 use crate::tiny_downloaded_statistics_and_returned_kernels::TinyDownloadedStatisticsAndReturnedKernels;
+use crate::tiny_model_after_serving::TinyModelAfterServing;
 use crate::tiny_single_layer_statistics_setup::TinySingleLayerStatisticsSetup;
 use crate::tiny_statistic_widths::TinyStatisticWidths;
-use crate::tiny_synthetic_shard::TinySyntheticShard;
 
 #[derive(Debug)]
 pub struct TinyStatisticsOfTwoRuns {
@@ -29,33 +24,23 @@ impl TinyStatisticsOfTwoRuns {
     /// Returns the [`CudaBackendTestsError`] of a shard, device, single-layer backend or step that cannot be set up or run.
     pub fn measured(
         architecture: &dyn ModelArchitecture,
-        embedding_tensor_name: &str,
         widths: TinyStatisticWidths,
         layer_count: usize,
     ) -> Result<Self, CudaBackendTestsError> {
-        let contents =
-            TinySyntheticShard::calibrated_to_unit_activation_absmax().contents(architecture)?;
-        let shard =
-            WrittenShard::write(&contents).map_err(CudaBackendTestsError::ShardNotWritten)?;
-        let model_weights =
-            ValidatedSafetensorsCheckpoint::read_headers_and_validate(architecture, &[shard.path])
-                .map_err(CudaBackendTestsError::CheckpointNotValidated)
-                .and_then(|checkpoint| {
-                    CudaModelWeights::of_architecture(architecture, checkpoint)
-                        .map_err(CudaBackendTestsError::ModelWeightsNotDescribable)
-                })?;
-        let serving = tiny_cuda_backend_of_contents(architecture, &contents)?;
-        let whole_model_bytes_per_kv_page = serving.profile().memory_footprint.bytes_per_kv_page;
-        let kernels = serving
-            .unload()
-            .map_err(CudaBackendTestsError::BackendNotClosed)?;
+        let TinyModelAfterServing {
+            contents,
+            shard: _shard,
+            model_weights,
+            whole_model_bytes_per_kv_page,
+            kernels,
+        } = TinyModelAfterServing::served_and_unloaded(architecture)?;
         let token_ids: Vec<u32> = TINY_CALIBRATION_TOKEN_IDS.concat();
         let activation_rows = usize::try_from(widths.hidden.get())
             .map_err(CudaBackendTestsError::EmbeddingWidthExceedsUsize)
             .and_then(|hidden| {
                 tiny_activation_rows(
                     &contents,
-                    embedding_tensor_name,
+                    &model_weights.decoder_layout.embedding.tensor_name,
                     hidden.saturating_mul(size_of::<u16>()),
                     &token_ids,
                 )

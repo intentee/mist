@@ -27,6 +27,8 @@ pub mod tiny_cuda_qwen3_5_architecture;
 #[cfg(feature = "cuda")]
 pub mod tiny_cuda_qwen3_architecture;
 #[cfg(feature = "cuda")]
+pub mod tiny_decoder_layout_and_tensor_schemas;
+#[cfg(feature = "cuda")]
 pub mod tiny_downloaded_statistics;
 #[cfg(feature = "cuda")]
 pub mod tiny_downloaded_statistics_and_returned_kernels;
@@ -36,6 +38,8 @@ pub mod tiny_input_statistics;
 pub mod tiny_kv_page_count;
 #[cfg(feature = "cuda")]
 pub mod tiny_kv_pages_past_the_pool;
+#[cfg(feature = "cuda")]
+pub mod tiny_model_after_serving;
 #[cfg(feature = "cuda")]
 pub mod tiny_prefill_sequences;
 #[cfg(feature = "cuda")]

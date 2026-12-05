@@ -17,8 +17,9 @@ fn untied_lm_head_and_logits_are_not_laid_out_when_logit_readout_is_disabled() {
         lm_head: Qwen3_5LmHead::Untied,
         ..tiny_qwen3_5_architecture()
     }
-    .checked_decoder_layout()
-    .unwrap();
+    .checked_decoder_layout_and_tensor_schemas()
+    .unwrap()
+    .decoder_layout;
     let layout = CudaMemoryLayout::new(
         &decoder_layout,
         tiny_step_capacity(),

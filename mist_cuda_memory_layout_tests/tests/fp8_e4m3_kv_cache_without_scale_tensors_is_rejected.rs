@@ -12,8 +12,9 @@ use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3
 #[test]
 fn fp8_e4m3_kv_cache_without_scale_tensors_is_rejected() {
     let mut decoder_layout = tiny_qwen3_5_architecture()
-        .checked_decoder_layout()
-        .unwrap();
+        .checked_decoder_layout_and_tensor_schemas()
+        .unwrap()
+        .decoder_layout;
 
     decoder_layout.attention.kv_cache_dtype = SafetensorsDtype::F8E4m3;
 

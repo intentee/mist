@@ -22,8 +22,9 @@ fn convolution_state_declared_in_a_dtype_the_kernels_do_not_store_is_rejected() 
         },
         ..tiny
     }
-    .checked_decoder_layout()
-    .unwrap();
+    .checked_decoder_layout_and_tensor_schemas()
+    .unwrap()
+    .decoder_layout;
 
     assert_eq!(
         CudaMemoryLayout::of_weights_and_workspace(

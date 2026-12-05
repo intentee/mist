@@ -1,24 +1,18 @@
 use std::fmt::Debug;
+use std::num::NonZeroU32;
 
+use mist_decoder_layout::layout_with_schema_entries::LayoutWithSchemaEntries;
 use mist_decoder_layout::mlp_layout::MlpLayout;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
-
-use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
 use crate::qwen3_5_layer_modules::Qwen3_5LayerModules;
 use crate::qwen3_5_layer_tensor::Qwen3_5LayerTensor;
 
 pub trait Qwen3_5Mlp: Debug + Sync {
-    fn checked_layout(
+    fn checked_layers(
         &self,
-        modules: &Qwen3_5LayerModules<'_>,
-        hidden_size: u64,
-        adaptation_of_projection: &dyn Fn(Qwen3_5LayerTensor) -> ProjectionAdaptation,
-    ) -> Option<MlpLayout>;
-
-    fn checked_schema_entries(
-        &self,
-        modules: &Qwen3_5LayerModules<'_>,
-        hidden_size: u64,
-    ) -> Option<Vec<TensorSchemaEntry>>;
+        modules_of_each_layer: &[Qwen3_5LayerModules<'_>],
+        hidden_width: NonZeroU32,
+        adaptation_of_projection: &dyn Fn(usize, Qwen3_5LayerTensor) -> ProjectionAdaptation,
+    ) -> Option<Vec<LayoutWithSchemaEntries<MlpLayout>>>;
 }

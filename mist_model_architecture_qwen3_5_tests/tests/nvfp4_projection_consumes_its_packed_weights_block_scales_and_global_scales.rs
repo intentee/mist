@@ -1,12 +1,14 @@
+use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5_tests::tiny_nvfp4_qwen3_5_architecture::tiny_nvfp4_qwen3_5_architecture;
-use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
 #[test]
 fn nvfp4_projection_consumes_its_packed_weights_block_scales_and_global_scales() {
     let schema = tiny_nvfp4_qwen3_5_architecture()
-        .checked_consumed_tensor_schema()
-        .unwrap();
+        .checked_decoder_layout_and_tensor_schemas()
+        .unwrap()
+        .tensor_schemas
+        .consumed;
 
     assert_eq!(
         [

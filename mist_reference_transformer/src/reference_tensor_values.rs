@@ -15,7 +15,7 @@ use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckp
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
-use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
+use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 
 use crate::dense_matrix::DenseMatrix;
 use crate::reference_dimension::reference_dimension;
@@ -56,32 +56,29 @@ impl ReferenceTensorValues {
     ///
     /// Returns [`ReferenceTransformerError::CheckpointNotLoadable`] when the shards do not hold the tensors of the schemas, or their values cannot be read.
     pub fn read(
-        checkpoint_tensor_schemas: &dyn CheckpointTensorSchemas,
+        tensor_schemas: &ConsumedAndIgnoredTensorSchemas,
         shard_paths: &[PathBuf],
     ) -> Result<Self, ReferenceTransformerError> {
-        ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-            checkpoint_tensor_schemas,
-            shard_paths,
-        )
-        .map_err(ReferenceTransformerError::CheckpointNotLoadable)
-        .and_then(Self::of_checkpoint)
+        ValidatedSafetensorsCheckpoint::read_headers_and_validate(tensor_schemas, shard_paths)
+            .map_err(ReferenceTransformerError::CheckpointNotLoadable)
+            .and_then(Self::of_checkpoint)
     }
 
     /// # Errors
     ///
     /// Returns the [`ReferenceTransformerError`] of a synthetic shard of the schemas that cannot be generated, written or read.
     pub fn read_synthetic_shard(
-        checkpoint_tensor_schemas: &dyn CheckpointTensorSchemas,
+        tensor_schemas: &ConsumedAndIgnoredTensorSchemas,
     ) -> Result<Self, ReferenceTransformerError> {
         SyntheticSafetensorsShard { seed: 1 }
-            .generate_contents(checkpoint_tensor_schemas)
+            .generate_contents(tensor_schemas)
             .map_err(ReferenceTransformerError::SyntheticShardNotGenerated)
             .and_then(|contents| {
                 WrittenShard::write(&contents)
                     .map_err(ReferenceTransformerError::SyntheticShardNotWritten)
             })
             .and_then(|WrittenShard { path, .. }| {
-                Self::read(checkpoint_tensor_schemas, slice::from_ref(&path))
+                Self::read(tensor_schemas, slice::from_ref(&path))
             })
     }
 

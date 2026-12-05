@@ -54,8 +54,9 @@ fn fp8_e4m3_attention_projections_take_fp8_e4m3_input() {
         [
             attention_projections_taking_fp8_e4m3_input(
                 &tiny_fp8_qwen3_5_architecture()
-                    .checked_decoder_layout()
+                    .checked_decoder_layout_and_tensor_schemas()
                     .unwrap()
+                    .decoder_layout
             ),
             attention_projections_taking_fp8_e4m3_input(&tiny_qwen3_5_decoder_layout().unwrap())
         ],

@@ -20,11 +20,13 @@ use mist_device_profile::device_profile::DeviceProfile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
 use mist_lora_adapter::lora_adapter_tensor_schemas::LoraAdapterTensorSchemas;
+use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_server::mist_server::MistServer;
 use mist_supported_models::supported_model::SupportedModel;
+use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
@@ -170,66 +172,70 @@ impl CudaModelServer<'_> {
             .token_id(variant.warmup_token_text())
             .map_err(CudaModelServerError::WarmupTokenNotInVocabulary)
             .and_then(|warmup_token_id| {
-                ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-                    variant.architecture(),
-                    &checkpoint_file_paths.paths_for_role(CheckpointFileRole::WeightsShard),
-                )
-                .map_err(CudaModelServerError::WeightsCheckpointNotValidated)
-                .and_then(|weights_checkpoint| {
-                    decision_head_of(&weights_checkpoint, model_tokenizer).and_then(
-                        |DecisionHead {
-                             decision_codec,
-                             readout,
+                variant
+                    .architecture()
+                    .checked_decoder_layout_and_tensor_schemas()
+                    .ok_or(CudaModelServerError::ModelLayoutAndSchemasNotDerivable)
+                    .and_then(
+                        |DecoderLayoutAndTensorSchemas {
+                             decoder_layout,
+                             tensor_schemas,
                          }| {
-                            CudaModelWeights::of_architecture(
-                                variant.architecture(),
-                                weights_checkpoint,
+                            ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+                                &tensor_schemas,
+                                &checkpoint_file_paths
+                                    .paths_for_role(CheckpointFileRole::WeightsShard),
                             )
-                            .map_err(CudaModelServerError::ModelWeightsNotDescribable)
-                            .and_then(
-                                |CudaModelWeights {
-                                     decoder_layout,
-                                     checkpoint,
-                                 }| {
-                                    let decision_server =
-                                        |checkpoint, hidden_state_readout| CudaDecisionServer {
-                                            variant,
-                                            device_profile,
-                                            model_weights: CudaModelWeights {
-                                                decoder_layout,
-                                                checkpoint,
-                                            },
-                                            tokenizer_json,
-                                            decision_codec,
-                                            hidden_state_readout,
-                                            warmup_token_id,
-                                        };
+                            .map_err(CudaModelServerError::WeightsCheckpointNotValidated)
+                            .and_then(|weights_checkpoint| {
+                                decision_head_of(&weights_checkpoint, model_tokenizer).and_then(
+                                    |DecisionHead {
+                                         decision_codec,
+                                         readout,
+                                     }| {
+                                        let decision_server =
+                                            |checkpoint, hidden_state_readout| CudaDecisionServer {
+                                                variant,
+                                                device_profile,
+                                                model_weights: CudaModelWeights {
+                                                    decoder_layout,
+                                                    checkpoint,
+                                                },
+                                                tokenizer_json,
+                                                decision_codec,
+                                                hidden_state_readout,
+                                                warmup_token_id,
+                                            };
 
-                                    match readout {
-                                    DecisionHeadReadout::FinalHiddenStates => Ok(decision_server(
-                                        checkpoint,
-                                        CudaHiddenStateReadout::FinalHiddenStates,
-                                    )),
-                                    DecisionHeadReadout::Program {
-                                        readout_program,
-                                        head_checkpoint,
-                                    } => checkpoint
-                                        .joined(head_checkpoint)
-                                        .map_err(
-                                            CudaModelServerError::DecisionHeadNotJoinedToBackbone,
-                                        )
-                                        .map(|checkpoint| {
-                                            decision_server(
-                                                checkpoint,
-                                                CudaHiddenStateReadout::Program(readout_program),
-                                            )
-                                        }),
-                                }
-                                },
-                            )
+                                        match readout {
+                                            DecisionHeadReadout::FinalHiddenStates => {
+                                                Ok(decision_server(
+                                                    weights_checkpoint,
+                                                    CudaHiddenStateReadout::FinalHiddenStates,
+                                                ))
+                                            }
+                                            DecisionHeadReadout::Program {
+                                                readout_program,
+                                                head_checkpoint,
+                                            } => weights_checkpoint
+                                                .joined(head_checkpoint)
+                                                .map_err(
+                                                    CudaModelServerError::DecisionHeadNotJoinedToBackbone,
+                                                )
+                                                .map(|checkpoint| {
+                                                    decision_server(
+                                                        checkpoint,
+                                                        CudaHiddenStateReadout::Program(
+                                                            readout_program,
+                                                        ),
+                                                    )
+                                                }),
+                                        }
+                                    },
+                                )
+                            })
                         },
                     )
-                })
             })
     }
 
@@ -239,33 +245,39 @@ impl CudaModelServer<'_> {
         backbone_checkpoint: &ValidatedSafetensorsCheckpoint,
         model_tokenizer: ModelTokenizer,
     ) -> Result<DecisionHead<ClefDecisionCodec>, CudaModelServerError> {
-        ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-            variant.head_layout(),
-            &checkpoint_file_paths.paths_for_role(CheckpointFileRole::DecisionHead),
-        )
-        .map_err(CudaModelServerError::ClefHeadCheckpointNotValidated)
-        .and_then(|head_checkpoint| {
-            variant
-                .head_layout()
-                .readout_program()
-                .and_then(|readout_program| {
-                    ClefDecisionCodec::read(
-                        variant,
-                        backbone_checkpoint,
-                        &head_checkpoint,
-                        &readout_program,
-                        model_tokenizer,
-                    )
-                    .map(|decision_codec| DecisionHead {
-                        decision_codec,
-                        readout: DecisionHeadReadout::Program {
-                            readout_program,
-                            head_checkpoint,
-                        },
+        variant
+            .head_layout()
+            .checked_tensor_schemas()
+            .ok_or(CudaModelServerError::ClefHeadSchemasNotDerivable)
+            .and_then(|head_tensor_schemas| {
+                ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+                    &head_tensor_schemas,
+                    &checkpoint_file_paths.paths_for_role(CheckpointFileRole::DecisionHead),
+                )
+                .map_err(CudaModelServerError::ClefHeadCheckpointNotValidated)
+            })
+            .and_then(|head_checkpoint| {
+                variant
+                    .head_layout()
+                    .readout_program()
+                    .and_then(|readout_program| {
+                        ClefDecisionCodec::read(
+                            variant,
+                            backbone_checkpoint,
+                            &head_checkpoint,
+                            &readout_program,
+                            model_tokenizer,
+                        )
+                        .map(|decision_codec| DecisionHead {
+                            decision_codec,
+                            readout: DecisionHeadReadout::Program {
+                                readout_program,
+                                head_checkpoint,
+                            },
+                        })
                     })
-                })
-                .map_err(CudaModelServerError::ClefCodecNotReadable)
-        })
+                    .map_err(CudaModelServerError::ClefCodecNotReadable)
+            })
     }
 
     fn decision2_codec(
@@ -298,7 +310,7 @@ impl CudaModelServer<'_> {
 
     fn lora_adapted_kev_decision_server<'variant>(
         variant: &'variant dyn KevModelVariant,
-        base_architecture: &Qwen3_5Architecture,
+        backbone_tensor_schemas: &ConsumedAndIgnoredTensorSchemas,
         device_profile: &'variant dyn DeviceProfile,
         checkpoint_file_paths: &CheckpointFilePaths,
         OpenedTokenizer {
@@ -314,7 +326,7 @@ impl CudaModelServer<'_> {
                 Self::kev_codec(variant, checkpoint_file_paths, model_tokenizer).and_then(
                     |decision_codec| {
                         Self::lora_adapted_kev_model_weights(
-                            base_architecture,
+                            backbone_tensor_schemas,
                             checkpoint_file_paths,
                             &checkpoint_file_paths.paths_for_role(CheckpointFileRole::WeightsShard),
                             lora_adapter_tensor_schemas,
@@ -334,19 +346,19 @@ impl CudaModelServer<'_> {
     }
 
     fn lora_adapted_kev_model_weights(
-        base_architecture: &Qwen3_5Architecture,
+        backbone_tensor_schemas: &ConsumedAndIgnoredTensorSchemas,
         checkpoint_file_paths: &CheckpointFilePaths,
         weight_shard_paths: &[PathBuf],
         lora_adapter_tensor_schemas: &LoraAdapterTensorSchemas<'_>,
     ) -> Result<CudaModelWeights, CudaModelServerError> {
         ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-            base_architecture,
+            backbone_tensor_schemas,
             weight_shard_paths,
         )
         .map_err(CudaModelServerError::WeightsCheckpointNotValidated)
         .and_then(|backbone_checkpoint| {
             ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-                lora_adapter_tensor_schemas,
+                &lora_adapter_tensor_schemas.tensor_schemas(),
                 &checkpoint_file_paths.paths_for_role(CheckpointFileRole::LoraAdapterShard),
             )
             .map_err(CudaModelServerError::LoraAdapterCheckpointNotValidated)
@@ -378,6 +390,7 @@ impl CudaModelServer<'_> {
         .and_then(
             |KevBackboneLayout {
                  adapted_decoder_layout,
+                 backbone_tensor_schemas,
              }| async move {
                 let lora_adapter_tensor_schemas = LoraAdapterTensorSchemas {
                     lora_adapter_layout: lora_layout,
@@ -386,7 +399,7 @@ impl CudaModelServer<'_> {
 
                 future::ready(Self::lora_adapted_kev_decision_server(
                     variant,
-                    base_architecture,
+                    &backbone_tensor_schemas,
                     device_profile,
                     checkpoint_file_paths,
                     tokenizer,

@@ -11,7 +11,7 @@ use mist_readout_program::readout_plane::ReadoutPlane;
 use mist_readout_program::readout_plane_disposition::ReadoutPlaneDisposition;
 use mist_readout_program::readout_program::ReadoutProgram;
 use mist_readout_program::readout_tensor_rows::ReadoutTensorRows;
-use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
+use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 use mist_tensor_schema::tensor_schema::TensorSchema;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
@@ -39,6 +39,29 @@ pub struct ClefHeadLayout {
 }
 
 impl ClefHeadLayout {
+    #[must_use]
+    pub fn checked_tensor_schemas(&self) -> Option<ConsumedAndIgnoredTensorSchemas> {
+        self.checked_tensor_widths()
+            .map(|tensor_widths| ConsumedAndIgnoredTensorSchemas {
+                consumed: TensorSchema {
+                    entries: self
+                        .tensors()
+                        .into_iter()
+                        .map(|tensor| {
+                            TensorSchemaEntry::new(
+                                tensor.checkpoint_name(),
+                                Self::tensor_shape(tensor_widths, tensor),
+                                self.dtype,
+                            )
+                        })
+                        .collect(),
+                },
+                ignored: TensorSchema {
+                    entries: Vec::new(),
+                },
+            })
+    }
+
     /// # Errors
     ///
     /// Returns [`ClefError::ReadoutProgramNotValid`] when the layout's widths do not form a valid readout program.
@@ -342,30 +365,5 @@ impl ClefHeadLayout {
             first_row: 0,
             row_count,
         }
-    }
-}
-
-impl CheckpointTensorSchemas for ClefHeadLayout {
-    fn checked_consumed_tensor_schema(&self) -> Option<TensorSchema> {
-        self.checked_tensor_widths()
-            .map(|tensor_widths| TensorSchema {
-                entries: self
-                    .tensors()
-                    .into_iter()
-                    .map(|tensor| {
-                        TensorSchemaEntry::new(
-                            tensor.checkpoint_name(),
-                            Self::tensor_shape(tensor_widths, tensor),
-                            self.dtype,
-                        )
-                    })
-                    .collect(),
-            })
-    }
-
-    fn checked_ignored_tensor_schema(&self) -> Option<TensorSchema> {
-        Some(TensorSchema {
-            entries: Vec::new(),
-        })
     }
 }

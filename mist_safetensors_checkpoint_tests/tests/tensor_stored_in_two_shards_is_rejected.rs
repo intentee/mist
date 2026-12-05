@@ -10,7 +10,7 @@ fn tensor_stored_in_two_shards_is_rejected() {
     let second = WrittenShard::write(&contents).unwrap();
 
     assert!(matches!(
-        validate_shards_against_tiny_qwen3_5_architecture(&[first.path, second.path]),
+        validate_shards_against_tiny_qwen3_5_architecture(&[first.path, second.path]).unwrap(),
         Err(SafetensorsCheckpointError::TensorInMultipleShards { .. })
     ));
 }

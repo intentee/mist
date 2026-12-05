@@ -34,6 +34,7 @@ pub fn tiny_kev_decision_engine() -> Result<TinyDecisionEngine<KevDecisionCodec>
         LoraAdapterLayout::new(NonZeroU32::MIN.saturating_add(1), 4.0, &F32Dtype);
     let KevBackboneLayout {
         adapted_decoder_layout,
+        backbone_tensor_schemas,
     } = KevBackboneLayout::new(&architecture, &lora_adapter_layout).map_err(TinyKevError::Kev)?;
     let lora_adapter_tensor_schemas = LoraAdapterTensorSchemas {
         lora_adapter_layout: &lora_adapter_layout,
@@ -41,18 +42,18 @@ pub fn tiny_kev_decision_engine() -> Result<TinyDecisionEngine<KevDecisionCodec>
     };
     let base_shard = WrittenShard::write(
         &SyntheticSafetensorsShard { seed: 1 }
-            .generate_contents(&architecture)
+            .generate_contents(&backbone_tensor_schemas)
             .map_err(TinyKevError::ShardNotGenerated)?,
     )
     .map_err(TinyKevError::ShardNotWritten)?;
     let adapter_shard = WrittenShard::write(
         &SyntheticSafetensorsShard { seed: 2 }
-            .generate_contents(&lora_adapter_tensor_schemas)
+            .generate_contents(&lora_adapter_tensor_schemas.tensor_schemas())
             .map_err(TinyKevError::ShardNotGenerated)?,
     )
     .map_err(TinyKevError::ShardNotWritten)?;
     let model = Qwen3_5ReferenceModel::load_with_lora_adapter(
-        &architecture,
+        &backbone_tensor_schemas,
         slice::from_ref(&base_shard.path),
         &lora_adapter_tensor_schemas,
         slice::from_ref(&adapter_shard.path),

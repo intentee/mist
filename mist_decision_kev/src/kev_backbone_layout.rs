@@ -1,25 +1,28 @@
 use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
+use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
+use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 
 use crate::kev_error::KevError;
 
 #[derive(Debug)]
 pub struct KevBackboneLayout {
     pub adapted_decoder_layout: DecoderLayout,
+    pub backbone_tensor_schemas: ConsumedAndIgnoredTensorSchemas,
 }
 
 impl KevBackboneLayout {
     /// # Errors
     ///
-    /// Returns [`KevError::DecoderLayoutNotDerivable`] when the backbone architecture has no decoder layout.
+    /// Returns [`KevError::BackboneLayoutAndSchemasNotDerivable`] when the backbone architecture has no decoder layout and tensor schemas.
     pub fn new(
         architecture: &Qwen3_5Architecture,
         lora_adapter_layout: &LoraAdapterLayout,
     ) -> Result<Self, KevError> {
         architecture
-            .checked_adapted_decoder_layout(&|layer_index, tensor| {
+            .checked_adapted_decoder_layout_and_tensor_schemas(&|layer_index, tensor| {
                 ProjectionAdaptation::LowRank(Box::new(
                     lora_adapter_layout.low_rank_adaptation_of_module(&format!(
                         "base_model.model.layers.{layer_index}.{}",
@@ -27,9 +30,15 @@ impl KevBackboneLayout {
                     )),
                 ))
             })
-            .ok_or(KevError::DecoderLayoutNotDerivable)
-            .map(|adapted_decoder_layout| Self {
-                adapted_decoder_layout,
-            })
+            .ok_or(KevError::BackboneLayoutAndSchemasNotDerivable)
+            .map(
+                |DecoderLayoutAndTensorSchemas {
+                     decoder_layout,
+                     tensor_schemas,
+                 }| Self {
+                    adapted_decoder_layout: decoder_layout,
+                    backbone_tensor_schemas: tensor_schemas,
+                },
+            )
     }
 }

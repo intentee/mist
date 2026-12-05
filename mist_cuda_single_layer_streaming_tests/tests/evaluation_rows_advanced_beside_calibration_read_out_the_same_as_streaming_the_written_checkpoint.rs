@@ -7,6 +7,7 @@ use mist_cuda_shard_quantization_tests::tiny_quantization_source::TinyQuantizati
 use mist_cuda_shard_quantization_tests::tiny_quantization_target::TinyQuantizationTarget;
 use mist_cuda_shard_quantization_tests::tiny_quantized_shard::TinyQuantizedShard;
 use mist_cuda_single_layer_streaming_tests::tiny_streamed_readouts::tiny_streamed_readouts_of_checkpoint;
+use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 
 #[test]
@@ -23,7 +24,11 @@ fn evaluation_rows_advanced_beside_calibration_read_out_the_same_as_streaming_th
     )
     .unwrap();
     let written = ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-        &target.architecture,
+        &target
+            .architecture
+            .checked_decoder_layout_and_tensor_schemas()
+            .unwrap()
+            .tensor_schemas,
         slice::from_ref(&shard.path),
     )
     .unwrap();

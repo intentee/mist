@@ -3,16 +3,17 @@ use std::slice;
 
 use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_lora_adapter::lora_adapter_tensor_schemas::LoraAdapterTensorSchemas;
+use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_lm_head::Qwen3_5LmHead;
-use mist_model_architecture_qwen3_5::qwen3_5_tensor_name::Qwen3_5TensorName;
 use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
 use mist_reference_transformer::reference_tensor_values::ReferenceTensorValues;
 use mist_reference_transformer::reference_transformer::ReferenceTransformer;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
+use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 
 use crate::qwen3_5_reference_model_error::Qwen3_5ReferenceModelError;
 
@@ -24,33 +25,33 @@ pub struct Qwen3_5ReferenceModel {
 impl Qwen3_5ReferenceModel {
     /// # Errors
     ///
-    /// Returns the [`Qwen3_5ReferenceModelError`] of a checkpoint that cannot be loaded for the architecture.
+    /// Returns the [`Qwen3_5ReferenceModelError`] of an architecture without a decoder layout and tensor schemas, or of a checkpoint that cannot be loaded for it.
     pub fn load(
         architecture: &Qwen3_5Architecture,
         shard_paths: &[PathBuf],
     ) -> Result<Self, Qwen3_5ReferenceModelError> {
-        ReferenceTensorValues::read(architecture, shard_paths)
-            .map_err(Qwen3_5ReferenceModelError::ReferenceTransformer)
-            .and_then(|tensor_values| {
-                Self::decoder_layout(architecture).and_then(|decoder_layout| {
-                    Self::from_tensor_values(&decoder_layout, tensor_values)
-                })
-            })
+        Self::decoder_layout_and_tensor_schemas(architecture)
+            .and_then(|derived| Self::load_derived(&derived, shard_paths))
     }
 
     /// # Errors
     ///
-    /// Returns the [`Qwen3_5ReferenceModelError`] of a synthetic checkpoint of the architecture that cannot be generated, written or loaded.
+    /// Returns the [`Qwen3_5ReferenceModelError`] of a synthetic checkpoint of the architecture that cannot be derived, generated, written or loaded.
     pub fn load_synthetic_shard(
         architecture: &Qwen3_5Architecture,
     ) -> Result<Self, Qwen3_5ReferenceModelError> {
-        ReferenceTensorValues::read_synthetic_shard(architecture)
-            .map_err(Qwen3_5ReferenceModelError::ReferenceTransformer)
-            .and_then(|tensor_values| {
-                Self::decoder_layout(architecture).and_then(|decoder_layout| {
-                    Self::from_tensor_values(&decoder_layout, tensor_values)
-                })
-            })
+        Self::decoder_layout_and_tensor_schemas(architecture).and_then(
+            |DecoderLayoutAndTensorSchemas {
+                 decoder_layout,
+                 tensor_schemas,
+             }| {
+                ReferenceTensorValues::read_synthetic_shard(&tensor_schemas)
+                    .map_err(Qwen3_5ReferenceModelError::ReferenceTransformer)
+                    .and_then(|tensor_values| {
+                        Self::from_tensor_values(&decoder_layout, tensor_values)
+                    })
+            },
+        )
     }
 
     /// # Errors
@@ -62,7 +63,7 @@ impl Qwen3_5ReferenceModel {
 
     /// # Errors
     ///
-    /// Returns the [`Qwen3_5ReferenceModelError`] of a tiny untied synthetic checkpoint that cannot be generated, altered, written or loaded.
+    /// Returns the [`Qwen3_5ReferenceModelError`] of a tiny untied synthetic checkpoint that cannot be derived, generated, altered, written or loaded.
     pub fn load_tiny_untied_synthetic_shard_with_non_finite_embedding_row(
         token_id: usize,
     ) -> Result<Self, Qwen3_5ReferenceModelError> {
@@ -70,61 +71,70 @@ impl Qwen3_5ReferenceModel {
             lm_head: Qwen3_5LmHead::Untied,
             ..tiny_qwen3_5_architecture()
         };
-        let embedding_name =
-            Qwen3_5TensorName::EmbedTokens.checkpoint_name(&architecture.checkpoint_layout);
-        let non_finite_row = architecture
-            .checkpoint_weight_dtypes
+        let derived = Self::decoder_layout_and_tensor_schemas(&architecture)?;
+        let non_finite_row = derived
+            .decoder_layout
             .embedding
+            .dtype
             .dtype()
             .encode_from_f32(&vec![
                 f32::NAN;
                 Self::usize_dimension(architecture.hidden_size)?
             ]);
         let contents = SyntheticSafetensorsShard { seed: 1 }
-            .generate_contents(&architecture)
+            .generate_contents(&derived.tensor_schemas)
             .and_then(|contents| {
-                contents.with_row_replaced(&embedding_name, token_id, &non_finite_row)
+                contents.with_row_replaced(
+                    &derived.decoder_layout.embedding.tensor_name,
+                    token_id,
+                    &non_finite_row,
+                )
             })
             .map_err(Qwen3_5ReferenceModelError::SyntheticShardNotGenerated)?;
 
         WrittenShard::write(&contents)
             .map_err(Qwen3_5ReferenceModelError::SyntheticShardNotWritten)
-            .and_then(|WrittenShard { path, .. }| Self::load(&architecture, slice::from_ref(&path)))
+            .and_then(|WrittenShard { path, .. }| {
+                Self::load_derived(&derived, slice::from_ref(&path))
+            })
     }
 
     /// # Errors
     ///
     /// Returns the [`Qwen3_5ReferenceModelError`] of a base checkpoint or adapter that cannot be loaded for the adapted decoder.
     pub fn load_with_lora_adapter(
-        architecture: &Qwen3_5Architecture,
+        backbone_tensor_schemas: &ConsumedAndIgnoredTensorSchemas,
         shard_paths: &[PathBuf],
         lora_adapter_tensor_schemas: &LoraAdapterTensorSchemas,
         adapter_shard_paths: &[PathBuf],
     ) -> Result<Self, Qwen3_5ReferenceModelError> {
-        ValidatedSafetensorsCheckpoint::read_headers_and_validate(architecture, shard_paths)
-            .map_err(Qwen3_5ReferenceModelError::BackboneCheckpointNotValidated)
-            .and_then(|backbone_checkpoint| {
-                ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-                    lora_adapter_tensor_schemas,
-                    adapter_shard_paths,
-                )
-                .map_err(Qwen3_5ReferenceModelError::LoraAdapterCheckpointNotValidated)
-                .and_then(|adapter_checkpoint| {
-                    backbone_checkpoint
-                        .joined(adapter_checkpoint)
-                        .map_err(Qwen3_5ReferenceModelError::LoraAdapterNotJoinedToBackbone)
-                })
+        ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+            backbone_tensor_schemas,
+            shard_paths,
+        )
+        .map_err(Qwen3_5ReferenceModelError::BackboneCheckpointNotValidated)
+        .and_then(|backbone_checkpoint| {
+            ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+                &lora_adapter_tensor_schemas.tensor_schemas(),
+                adapter_shard_paths,
+            )
+            .map_err(Qwen3_5ReferenceModelError::LoraAdapterCheckpointNotValidated)
+            .and_then(|adapter_checkpoint| {
+                backbone_checkpoint
+                    .joined(adapter_checkpoint)
+                    .map_err(Qwen3_5ReferenceModelError::LoraAdapterNotJoinedToBackbone)
             })
-            .and_then(|adapted_checkpoint| {
-                ReferenceTensorValues::of_checkpoint(adapted_checkpoint)
-                    .map_err(Qwen3_5ReferenceModelError::ReferenceTransformer)
-            })
-            .and_then(|tensor_values| {
-                Self::from_tensor_values(
-                    lora_adapter_tensor_schemas.adapted_decoder_layout,
-                    tensor_values,
-                )
-            })
+        })
+        .and_then(|adapted_checkpoint| {
+            ReferenceTensorValues::of_checkpoint(adapted_checkpoint)
+                .map_err(Qwen3_5ReferenceModelError::ReferenceTransformer)
+        })
+        .and_then(|tensor_values| {
+            Self::from_tensor_values(
+                lora_adapter_tensor_schemas.adapted_decoder_layout,
+                tensor_values,
+            )
+        })
     }
 
     fn from_tensor_values(
@@ -136,12 +146,24 @@ impl Qwen3_5ReferenceModel {
             .map(|transformer| Self { transformer })
     }
 
-    fn decoder_layout(
+    fn load_derived(
+        DecoderLayoutAndTensorSchemas {
+            decoder_layout,
+            tensor_schemas,
+        }: &DecoderLayoutAndTensorSchemas,
+        shard_paths: &[PathBuf],
+    ) -> Result<Self, Qwen3_5ReferenceModelError> {
+        ReferenceTensorValues::read(tensor_schemas, shard_paths)
+            .map_err(Qwen3_5ReferenceModelError::ReferenceTransformer)
+            .and_then(|tensor_values| Self::from_tensor_values(decoder_layout, tensor_values))
+    }
+
+    fn decoder_layout_and_tensor_schemas(
         architecture: &Qwen3_5Architecture,
-    ) -> Result<DecoderLayout, Qwen3_5ReferenceModelError> {
+    ) -> Result<DecoderLayoutAndTensorSchemas, Qwen3_5ReferenceModelError> {
         architecture
-            .checked_decoder_layout()
-            .ok_or(Qwen3_5ReferenceModelError::DecoderLayoutNotDerivable)
+            .checked_decoder_layout_and_tensor_schemas()
+            .ok_or(Qwen3_5ReferenceModelError::LayoutAndSchemasNotDerivable)
     }
 
     fn usize_dimension(dimension: u64) -> Result<usize, Qwen3_5ReferenceModelError> {
@@ -154,11 +176,11 @@ mod tests {
     use std::num::NonZeroU32;
     use std::slice;
 
-    use mist_decoder_layout::decoder_layout::DecoderLayout;
     use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
     use mist_dtype_f32::f32_dtype::F32Dtype;
     use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
     use mist_lora_adapter::lora_adapter_tensor_schemas::LoraAdapterTensorSchemas;
+    use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
     use mist_model_architecture_qwen3_5::qwen3_5_layer_tensor::Qwen3_5LayerTensor;
     use mist_model_architecture_qwen3_5_tests::tiny_fp8_qwen3_5_architecture::tiny_fp8_qwen3_5_architecture;
     use mist_model_architecture_qwen3_5_tests::tiny_nvfp4_qwen3_5_architecture::tiny_nvfp4_qwen3_5_architecture;
@@ -170,11 +192,11 @@ mod tests {
     use super::Qwen3_5ReferenceModel;
     use crate::qwen3_5_reference_model_error::Qwen3_5ReferenceModelError;
 
-    fn decoder_layout_with_its_first_gate_adapted(
+    fn layout_and_schemas_with_the_first_gate_adapted(
         lora_adapter_layout: &LoraAdapterLayout,
-    ) -> DecoderLayout {
+    ) -> DecoderLayoutAndTensorSchemas {
         tiny_qwen3_5_architecture()
-            .checked_adapted_decoder_layout(&|layer_index, tensor| {
+            .checked_adapted_decoder_layout_and_tensor_schemas(&|layer_index, tensor| {
                 if layer_index == 0 && tensor == Qwen3_5LayerTensor::MlpGateProj {
                     ProjectionAdaptation::LowRank(Box::new(
                         lora_adapter_layout.low_rank_adaptation_of_module("layers.0.mlp.gate_proj"),
@@ -187,30 +209,31 @@ mod tests {
     }
 
     fn load_with_adapter(alpha: f64) -> Result<Qwen3_5ReferenceModel, Qwen3_5ReferenceModelError> {
-        let architecture = tiny_qwen3_5_architecture();
         let lora_adapter_layout =
             LoraAdapterLayout::new(NonZeroU32::MIN.saturating_add(1), alpha, &F32Dtype);
+        let DecoderLayoutAndTensorSchemas {
+            decoder_layout: adapted_decoder_layout,
+            tensor_schemas: backbone_tensor_schemas,
+        } = layout_and_schemas_with_the_first_gate_adapted(&lora_adapter_layout);
         let lora_adapter_tensor_schemas = LoraAdapterTensorSchemas {
             lora_adapter_layout: &lora_adapter_layout,
-            adapted_decoder_layout: &decoder_layout_with_its_first_gate_adapted(
-                &lora_adapter_layout,
-            ),
+            adapted_decoder_layout: &adapted_decoder_layout,
         };
         let base_shard = WrittenShard::write(
             &SyntheticSafetensorsShard { seed: 1 }
-                .generate_contents(&architecture)
+                .generate_contents(&backbone_tensor_schemas)
                 .unwrap(),
         )
         .unwrap();
         let adapter_shard = WrittenShard::write(
             &SyntheticSafetensorsShard { seed: 2 }
-                .generate_contents(&lora_adapter_tensor_schemas)
+                .generate_contents(&lora_adapter_tensor_schemas.tensor_schemas())
                 .unwrap(),
         )
         .unwrap();
 
         Qwen3_5ReferenceModel::load_with_lora_adapter(
-            &architecture,
+            &backbone_tensor_schemas,
             slice::from_ref(&base_shard.path),
             &lora_adapter_tensor_schemas,
             slice::from_ref(&adapter_shard.path),

@@ -22,8 +22,9 @@ fn mixture_of_experts_lists_the_projections_of_its_shared_expert() {
         },
         ..tiny_qwen3_5_moe_architecture()
     }
-    .checked_decoder_layout()
-    .unwrap();
+    .checked_decoder_layout_and_tensor_schemas()
+    .unwrap()
+    .decoder_layout;
 
     assert!(matches!(
         &decoder_layout.layers,

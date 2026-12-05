@@ -74,6 +74,7 @@ mist_http_test_client = { workspace = true }
 mist_huggingface_checkpoint_pin = { workspace = true }
 mist_kev_suite_records = { workspace = true }
 mist_lora_adapter = { workspace = true }
+mist_model_architecture = { workspace = true }
 mist_model_checkpoint = { workspace = true }
 mist_model_trials = { workspace = true }
 mist_model_trials_macros = { workspace = true }

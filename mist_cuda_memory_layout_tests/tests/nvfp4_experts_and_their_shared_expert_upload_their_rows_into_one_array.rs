@@ -22,8 +22,9 @@ fn nvfp4_experts_and_their_shared_expert_upload_their_rows_into_one_array() {
         .collect();
     let layout = CudaMemoryLayout::new(
         &tiny_qwen3_5_moe_architecture()
-            .checked_decoder_layout()
-            .unwrap(),
+            .checked_decoder_layout_and_tensor_schemas()
+            .unwrap()
+            .decoder_layout,
         tiny_step_capacity(),
         tiny_token_granularity(),
         CudaLogitReadout::Enabled,

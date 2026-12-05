@@ -6,8 +6,9 @@ use mist_model_architecture_qwen3_5_tests::tiny_nvfp4_qwen3_5_architecture::tiny
 fn projections_of_each_group_follow_its_declared_format() {
     assert_eq!(
         tiny_nvfp4_qwen3_5_architecture()
-            .checked_decoder_layout()
+            .checked_decoder_layout_and_tensor_schemas()
             .unwrap()
+            .decoder_layout
             .projections()
             .iter()
             .map(|ProjectionLayout { weights, .. }| weights.checkpoint_name().to_owned())

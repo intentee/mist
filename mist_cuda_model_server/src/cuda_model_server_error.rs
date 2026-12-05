@@ -47,6 +47,8 @@ pub enum CudaModelServerError {
     CheckpointRoleNotExactlyOneFile(#[source] CheckpointFilePathsError),
     #[error("the Clef joint head shards do not hold exactly the tensors of its layout")]
     ClefHeadCheckpointNotValidated(#[source] SafetensorsCheckpointError),
+    #[error("the Clef joint head's tensor widths do not fit in 64 bits")]
+    ClefHeadSchemasNotDerivable,
     #[error("the Clef decision codec cannot be read from the checkpoint")]
     ClefCodecNotReadable(#[source] ClefError),
     #[error("the Decision-2.0 decision codec cannot be read from the checkpoint")]
@@ -79,8 +81,8 @@ pub enum CudaModelServerError {
     LoraAdapterCheckpointNotValidated(#[source] SafetensorsCheckpointError),
     #[error("the LoRA adapter checkpoint cannot be joined to the backbone checkpoint")]
     LoraAdapterNotJoinedToBackbone(#[source] SafetensorsCheckpointError),
-    #[error("the weights of the model cannot be described to the CUDA backend")]
-    ModelWeightsNotDescribable(#[source] CudaBackendError),
+    #[error("the model's architecture has no decoder layout and tensor schemas")]
+    ModelLayoutAndSchemasNotDerivable,
     #[error("the grammar compiler cannot be created for the vocabulary")]
     GrammarCompilerNotCreatable(#[source] LlguidanceTokenConstraintError),
     #[error("the token byte table cannot be read from the tokenizer")]

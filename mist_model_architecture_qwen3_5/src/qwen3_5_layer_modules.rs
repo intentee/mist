@@ -1,8 +1,8 @@
 use mist_decoder_layout::fp8_e4m3_projection_weights::Fp8E4m3ProjectionWeights;
 use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
-use mist_decoder_layout::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_decoder_layout::projection_format::ProjectionFormat;
+use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_weights::ProjectionWeights;
 use mist_decoder_layout::unquantized_projection_weights::UnquantizedProjectionWeights;
 use mist_dtype::dtype::Dtype;
@@ -22,37 +22,19 @@ pub struct Qwen3_5LayerModules<'layout> {
 
 impl Qwen3_5LayerModules<'_> {
     #[must_use]
-    pub fn checked_projection_schema_entries(
+    pub fn checked_schema_entries_of_projections(
         &self,
-        module_path_in_layer: &str,
-        format: ProjectionFormat,
-        output_width: u64,
-        input_width: u64,
+        projections: &[&ProjectionLayout],
     ) -> Option<Vec<TensorSchemaEntry>> {
-        match format {
-            ProjectionFormat::Fp8E4m3PerOutputChannel => Some(
-                self.fp8_e4m3_weights(module_path_in_layer)
-                    .consumed_schema_entries(output_width, input_width)
-                    .into(),
-            ),
-            ProjectionFormat::Nvfp4(weight_global_scale_form) => {
-                let weights = self.nvfp4_weights(module_path_in_layer, weight_global_scale_form);
-
-                weights
-                    .checked_weight_schema_entries(output_width, input_width)
-                    .map(|weight_entries| {
-                        weight_entries
-                            .into_iter()
-                            .chain([weights.input_global_scale_schema_entry()])
-                            .collect()
-                    })
-            }
-            ProjectionFormat::Unquantized => Some(vec![TensorSchemaEntry::new(
-                self.unquantized_tensor_name(module_path_in_layer),
-                vec![output_width, input_width],
-                self.unquantized_projection_dtype,
-            )]),
-        }
+        projections
+            .iter()
+            .map(|projection| {
+                projection.checked_consumed_schema_entries(self.unquantized_projection_dtype)
+            })
+            .collect::<Option<Vec<Vec<TensorSchemaEntry>>>>()
+            .map(|entries_of_each_projection| {
+                entries_of_each_projection.into_iter().flatten().collect()
+            })
     }
 
     #[must_use]
@@ -69,13 +51,16 @@ impl Qwen3_5LayerModules<'_> {
     ) -> ProjectionWeights {
         match format {
             ProjectionFormat::Fp8E4m3PerOutputChannel => {
-                ProjectionWeights::Fp8E4m3PerOutputChannel(
-                    self.fp8_e4m3_weights(module_path_in_layer),
-                )
+                ProjectionWeights::Fp8E4m3PerOutputChannel(Fp8E4m3ProjectionWeights::of_module(
+                    self.module_name(module_path_in_layer),
+                ))
             }
-            ProjectionFormat::Nvfp4(weight_global_scale_form) => ProjectionWeights::Nvfp4(
-                self.nvfp4_weights(module_path_in_layer, weight_global_scale_form),
-            ),
+            ProjectionFormat::Nvfp4(weight_global_scale_form) => {
+                ProjectionWeights::Nvfp4(Nvfp4ProjectionWeights::of_module(
+                    self.module_name(module_path_in_layer),
+                    weight_global_scale_form,
+                ))
+            }
             ProjectionFormat::Unquantized => {
                 ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
                     tensor_name: self.unquantized_tensor_name(module_path_in_layer),
@@ -90,21 +75,6 @@ impl Qwen3_5LayerModules<'_> {
         format!(
             "{}.{UNQUANTIZED_PROJECTION_PARAMETER_NAME}",
             self.module_name(module_path_in_layer)
-        )
-    }
-
-    fn fp8_e4m3_weights(&self, module_path_in_layer: &str) -> Fp8E4m3ProjectionWeights {
-        Fp8E4m3ProjectionWeights::of_module(self.module_name(module_path_in_layer))
-    }
-
-    fn nvfp4_weights(
-        &self,
-        module_path_in_layer: &str,
-        weight_global_scale_form: Nvfp4WeightGlobalScaleForm,
-    ) -> Nvfp4ProjectionWeights {
-        Nvfp4ProjectionWeights::of_module(
-            self.module_name(module_path_in_layer),
-            weight_global_scale_form,
         )
     }
 }

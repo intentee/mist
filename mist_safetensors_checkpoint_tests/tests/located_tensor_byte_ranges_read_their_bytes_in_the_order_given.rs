@@ -8,7 +8,10 @@ use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 fn located_tensor_byte_ranges_read_their_bytes_in_the_order_given() {
     let contents = tiny_architecture_shard_contents().unwrap();
     let shard = WrittenShard::write(&contents).unwrap();
-    let checkpoint = shard.validate_against_tiny_qwen3_5_architecture().unwrap();
+    let checkpoint = shard
+        .validate_against_tiny_qwen3_5_architecture()
+        .unwrap()
+        .unwrap();
     let embedding = checkpoint.tensor(&tiny_qwen3_5_embedding_name()).unwrap();
     let SafetensorsTensorEntry {
         data_offsets: [begin, _],

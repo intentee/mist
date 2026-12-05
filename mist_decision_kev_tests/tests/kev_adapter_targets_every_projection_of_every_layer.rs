@@ -16,6 +16,7 @@ use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3
 fn kev_adapter_targets_every_projection_of_every_layer() {
     let KevBackboneLayout {
         adapted_decoder_layout,
+        ..
     } = KevBackboneLayout::new(
         &tiny_qwen3_5_architecture(),
         &LoraAdapterLayout::new(NonZeroU32::MIN, 2.0, &F32Dtype),

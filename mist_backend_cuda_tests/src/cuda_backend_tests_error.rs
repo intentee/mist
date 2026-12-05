@@ -20,8 +20,6 @@ pub enum CudaBackendTestsError {
     ActivationStoreNotWritten(#[source] CudaDriverError),
     #[error("the tiny synthetic shard does not hold the tensors of its architecture")]
     CheckpointNotValidated(#[source] SafetensorsCheckpointError),
-    #[error("the tiny model's weights cannot be described to the backend")]
-    ModelWeightsNotDescribable(#[source] CudaBackendError),
     #[error("the tiny CUDA backend cannot be closed")]
     BackendNotClosed(#[source] CudaBackendError),
     #[error("the tiny CUDA backend cannot be loaded")]
@@ -34,10 +32,10 @@ pub enum CudaBackendTestsError {
     StepCapacityNotDerived(#[source] CudaBackendError),
     #[error("the capacity of a CUDA backend cannot be planned")]
     BackendCapacityNotPlanned(#[source] CudaBackendError),
-    #[error("the architecture of {served_model_id} has no decoder layout")]
-    ModelDecoderLayoutNotDerivable { served_model_id: &'static str },
-    #[error("the tiny architecture has no decoder layout")]
-    DecoderLayoutNotDerivable,
+    #[error("the architecture of {served_model_id} has no decoder layout and tensor schemas")]
+    ModelLayoutAndSchemasNotDerivable { served_model_id: &'static str },
+    #[error("the tiny architecture has no decoder layout and tensor schemas")]
+    LayoutAndSchemasNotDerivable,
     #[error("the embedding width of the tiny architecture does not fit usize")]
     EmbeddingWidthExceedsUsize(#[source] std::num::TryFromIntError),
     #[error("the device cannot be opened")]

@@ -1,11 +1,10 @@
+use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_full_attention::Qwen3_5FullAttention;
 use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
-use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
-use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 
 #[test]
-fn architecture_whose_tensor_shapes_exceed_u64_is_rejected() {
+fn attention_widths_past_u64_have_no_decoder_layout_and_tensor_schemas() {
     let tiny = tiny_qwen3_5_architecture();
     let architecture = Qwen3_5Architecture {
         full_attention: Qwen3_5FullAttention {
@@ -15,8 +14,9 @@ fn architecture_whose_tensor_shapes_exceed_u64_is_rejected() {
         ..tiny
     };
 
-    assert!(matches!(
-        ValidatedSafetensorsCheckpoint::read_headers_and_validate(&architecture, &[]),
-        Err(SafetensorsCheckpointError::ConsumedTensorSchemaArithmeticOverflow)
-    ));
+    assert!(
+        architecture
+            .checked_decoder_layout_and_tensor_schemas()
+            .is_none()
+    );
 }

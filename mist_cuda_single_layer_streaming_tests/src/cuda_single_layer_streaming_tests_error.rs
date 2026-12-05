@@ -20,8 +20,8 @@ pub enum CudaSingleLayerStreamingTestsError {
     DeviceNotOpened(#[source] CudaDriverError),
     #[error("the kernels cannot be loaded")]
     KernelsNotLoaded(#[source] CudaKernelsError),
-    #[error("the tiny architecture has no decoder layout")]
-    DecoderLayoutNotDerivable,
+    #[error("the tiny architecture has no decoder layout and tensor schemas")]
+    LayoutAndSchemasNotDerivable,
     #[error("the decision rows cannot be streamed through layer {layer_index}")]
     LayerNotStreamed {
         layer_index: usize,

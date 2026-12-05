@@ -30,7 +30,12 @@ fn tiny_plan_quantizes_every_projection_but_beta_and_decay_and_copies_the_rest()
     let plan =
         QuantizationPlan::of_architectures(&source, &tiny_fp8_qwen3_5_architecture()).unwrap();
     let beta_and_decay_names =
-        match source.checked_decoder_layout().unwrap().layers {
+        match source
+            .checked_decoder_layout_and_tensor_schemas()
+            .unwrap()
+            .decoder_layout
+            .layers
+        {
             DecoderStackLayout::Hybrid(HybridStackLayout { layers, .. }) => layers
                 .first()
                 .and_then(|DecoderLayerLayout { token_mixer, .. }| match token_mixer {

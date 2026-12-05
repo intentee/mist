@@ -19,8 +19,9 @@ fn delta_net_beta_and_decay_projections_upload_into_one_region_when_the_other_in
  {
     let layout = CudaMemoryLayout::new(
         &tiny_fp8_qwen3_5_architecture()
-            .checked_decoder_layout()
-            .unwrap(),
+            .checked_decoder_layout_and_tensor_schemas()
+            .unwrap()
+            .decoder_layout,
         tiny_step_capacity(),
         tiny_token_granularity(),
         CudaLogitReadout::Enabled,

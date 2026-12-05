@@ -11,6 +11,8 @@ use mist_tokenizer::tokenizer_error::TokenizerError;
 
 #[derive(Debug, Error)]
 pub enum TinyClefError {
+    #[error("the tiny Clef backbone has no decoder layout and tensor schemas")]
+    BackboneLayoutAndSchemasNotDerivable,
     #[error("the tiny Clef backbone shard does not hold the tensors of its architecture")]
     BackboneNotValidated(#[source] SafetensorsCheckpointError),
     #[error("the tiny Clef head shard does not hold the tensors of its layout")]

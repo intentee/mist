@@ -23,8 +23,9 @@ fn memory_budget_larger_than_the_device_is_not_allocated() {
         ReservedCudaBackend::reserve(
             kernels,
             &tiny_cuda_qwen3_5_architecture()
-                .checked_decoder_layout()
-                .unwrap(),
+                .checked_decoder_layout_and_tensor_schemas()
+                .unwrap()
+                .decoder_layout,
             CudaLogitReadout::Enabled,
             &CudaHiddenStateReadout::FinalHiddenStates,
             memory_budget_bytes,

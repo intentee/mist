@@ -1,7 +1,7 @@
 use std::num::NonZeroU16;
 
 use mist_dtype::dtype::Dtype;
-use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
+use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 use mist_tensor_schema::tensor_schema::TensorSchema;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
@@ -17,6 +17,27 @@ pub struct Decision2HeadLayout {
 }
 
 impl Decision2HeadLayout {
+    #[must_use]
+    pub fn tensor_schemas(&self) -> ConsumedAndIgnoredTensorSchemas {
+        ConsumedAndIgnoredTensorSchemas {
+            consumed: TensorSchema {
+                entries: DECISION2_HEAD_TENSORS
+                    .into_iter()
+                    .map(|tensor| {
+                        TensorSchemaEntry::new(
+                            tensor.checkpoint_name().to_owned(),
+                            self.tensor_shape(tensor),
+                            self.dtype,
+                        )
+                    })
+                    .collect(),
+            },
+            ignored: TensorSchema {
+                entries: Vec::new(),
+            },
+        }
+    }
+
     fn tensor_shape(&self, tensor: Decision2HeadTensor) -> Vec<u64> {
         let hidden = u64::from(self.hidden_dimension.get());
         let head = u64::from(self.head_dimension.get());
@@ -33,28 +54,5 @@ impl Decision2HeadLayout {
             | Decision2HeadTensor::QueryNormWeight => vec![hidden],
             Decision2HeadTensor::ScalarWeight => vec![1, head],
         }
-    }
-}
-
-impl CheckpointTensorSchemas for Decision2HeadLayout {
-    fn checked_consumed_tensor_schema(&self) -> Option<TensorSchema> {
-        Some(TensorSchema {
-            entries: DECISION2_HEAD_TENSORS
-                .into_iter()
-                .map(|tensor| {
-                    TensorSchemaEntry::new(
-                        tensor.checkpoint_name().to_owned(),
-                        self.tensor_shape(tensor),
-                        self.dtype,
-                    )
-                })
-                .collect(),
-        })
-    }
-
-    fn checked_ignored_tensor_schema(&self) -> Option<TensorSchema> {
-        Some(TensorSchema {
-            entries: Vec::new(),
-        })
     }
 }

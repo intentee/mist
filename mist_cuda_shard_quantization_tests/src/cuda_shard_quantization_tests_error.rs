@@ -41,6 +41,8 @@ pub enum CudaShardQuantizationTestsError {
     SourceCheckpointNotValidated(#[source] SafetensorsCheckpointError),
     #[error("the tiny source shard cannot be edited")]
     SourceShardContentsNotEdited(#[source] SyntheticSafetensorsShardError),
+    #[error("the tiny source architecture has no decoder layout and tensor schemas")]
+    SourceLayoutAndSchemasNotDerivable,
     #[error("the tiny source shard cannot be generated")]
     SourceShardContentsNotGenerated(#[source] CudaBackendTestsError),
     #[error("the tiny source shard cannot be written")]

@@ -21,7 +21,7 @@ fn low_rank_adapted_projection_uploads_its_down_factor_once_and_its_up_factor_pe
     let lora_adapter_layout =
         LoraAdapterLayout::new(NonZeroU32::MIN.saturating_add(1), 4.0, &F32Dtype);
     let adapted_layout = tiny_qwen3_5_architecture()
-        .checked_adapted_decoder_layout(&|layer_index, tensor| {
+        .checked_adapted_decoder_layout_and_tensor_schemas(&|layer_index, tensor| {
             if layer_index == 3 && tensor == Qwen3_5LayerTensor::SelfAttnQProj {
                 ProjectionAdaptation::LowRank(Box::new(
                     lora_adapter_layout.low_rank_adaptation_of_module("layers.3.self_attn.q_proj"),
@@ -30,7 +30,8 @@ fn low_rank_adapted_projection_uploads_its_down_factor_once_and_its_up_factor_pe
                 ProjectionAdaptation::Unadapted
             }
         })
-        .unwrap();
+        .unwrap()
+        .decoder_layout;
     let layout = CudaMemoryLayout::new(
         &adapted_layout,
         tiny_step_capacity(),

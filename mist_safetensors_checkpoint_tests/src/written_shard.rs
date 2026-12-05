@@ -8,7 +8,6 @@ use mist_safetensors_checkpoint::safetensors_tensor_entry::SafetensorsTensorEntr
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_synthetic_safetensors_shard::safetensors_shard_contents::SafetensorsShardContents;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
-use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
 use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 use mist_written_temporary_file::written_temporary_file::WrittenTemporaryFile;
@@ -51,13 +50,11 @@ impl WrittenShard {
     ///
     /// Returns the [`WrittenShardError`] of a synthetic shard of the schemas that cannot be generated, given the explicit values encoded in each tensor's dtype, or written.
     pub fn write_explicit(
-        checkpoint_tensor_schemas: &dyn CheckpointTensorSchemas,
+        schemas: &ConsumedAndIgnoredTensorSchemas,
         tensors: &[ExplicitTensor],
     ) -> Result<Self, WrittenShardError> {
-        let schemas = ConsumedAndIgnoredTensorSchemas::derived_from(checkpoint_tensor_schemas)
-            .map_err(WrittenShardError::TensorSchemasNotDerived)?;
         let mut contents = SyntheticSafetensorsShard { seed: 1 }
-            .generate_contents(&schemas)
+            .generate_contents(schemas)
             .map_err(WrittenShardError::ContentsNotGenerated)?;
 
         for ExplicitTensor { name, values } in tensors {
@@ -102,17 +99,16 @@ impl WrittenShard {
     ///
     /// Returns the [`WrittenShardError`] of tiny Qwen3.5 contents that cannot be generated, encoded or written.
     pub fn write_tiny_qwen3_5_synthetic_shard() -> Result<Self, WrittenShardError> {
-        tiny_architecture_shard_contents()
-            .map_err(WrittenShardError::ContentsNotGenerated)
-            .and_then(|contents| Self::write(&contents))
+        tiny_architecture_shard_contents().and_then(|contents| Self::write(&contents))
     }
 
     /// # Errors
     ///
-    /// Returns the [`SafetensorsCheckpointError`] of a shard that is not a valid checkpoint of the tiny Qwen3.5 architecture.
+    /// Returns [`WrittenShardError::TinyArchitectureNotDerivable`] when the tiny architecture has no tensor schemas. Otherwise returns, inside it, the [`SafetensorsCheckpointError`] of a shard that is not a valid checkpoint of the tiny Qwen3.5 architecture.
     pub fn validate_against_tiny_qwen3_5_architecture(
         &self,
-    ) -> Result<ValidatedSafetensorsCheckpoint, SafetensorsCheckpointError> {
+    ) -> Result<Result<ValidatedSafetensorsCheckpoint, SafetensorsCheckpointError>, WrittenShardError>
+    {
         validate_shards_against_tiny_qwen3_5_architecture(slice::from_ref(&self.path))
     }
 }

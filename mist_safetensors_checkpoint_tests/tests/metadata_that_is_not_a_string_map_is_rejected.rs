@@ -14,7 +14,8 @@ fn metadata_that_is_not_a_string_map_is_rejected() {
     assert!(matches!(
         WrittenShard::write(&contents)
             .unwrap()
-            .validate_against_tiny_qwen3_5_architecture(),
+            .validate_against_tiny_qwen3_5_architecture()
+            .unwrap(),
         Err(SafetensorsCheckpointError::HeaderUnparsable { .. })
     ));
 }

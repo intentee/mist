@@ -45,8 +45,6 @@ pub enum CudaBackendError {
     CapacityPlanKvPagesExceedU32(#[source] TryFromIntError),
     #[error("the capacity plan holds no KV pages")]
     CapacityPlanWithoutKvPages,
-    #[error("the architecture has no decoder layout")]
-    DecoderLayoutNotDerivable,
     #[error("the device memory of the backend cannot be laid out")]
     DeviceMemoryNotLaidOut(#[source] CudaMemoryLayoutError),
     #[error("the device of the backend cannot be closed")]

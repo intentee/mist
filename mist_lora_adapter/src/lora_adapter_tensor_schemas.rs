@@ -5,7 +5,7 @@ use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::projection_weights::ProjectionWeights;
 use mist_decoder_layout::unquantized_projection_weights::UnquantizedProjectionWeights;
-use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
+use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 use mist_tensor_schema::tensor_schema::TensorSchema;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
@@ -16,63 +16,63 @@ pub struct LoraAdapterTensorSchemas<'layout> {
     pub adapted_decoder_layout: &'layout DecoderLayout,
 }
 
-impl CheckpointTensorSchemas for LoraAdapterTensorSchemas<'_> {
-    fn checked_consumed_tensor_schema(&self) -> Option<TensorSchema> {
-        Some(TensorSchema {
-            entries: self
-                .adapted_decoder_layout
-                .projections()
-                .into_iter()
-                .flat_map(
-                    |ProjectionLayout {
-                         shape:
-                             ProjectionShape {
-                                 input_width,
-                                 output_width,
-                             },
-                         weights,
-                     }| match weights {
-                        ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
-                            adaptation: ProjectionAdaptation::LowRank(low_rank_adaptation),
-                            ..
-                        }) => {
-                            let LowRankAdaptation {
-                                down_tensor_name,
-                                up_tensor_name,
-                                rank,
+impl LoraAdapterTensorSchemas<'_> {
+    #[must_use]
+    pub fn tensor_schemas(&self) -> ConsumedAndIgnoredTensorSchemas {
+        ConsumedAndIgnoredTensorSchemas {
+            consumed: TensorSchema {
+                entries: self
+                    .adapted_decoder_layout
+                    .projections()
+                    .into_iter()
+                    .flat_map(
+                        |ProjectionLayout {
+                             shape:
+                                 ProjectionShape {
+                                     input_width,
+                                     output_width,
+                                 },
+                             weights,
+                         }| match weights {
+                            ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
+                                adaptation: ProjectionAdaptation::LowRank(low_rank_adaptation),
                                 ..
-                            } = low_rank_adaptation.as_ref();
-                            let rank = u64::from(rank.get());
+                            }) => {
+                                let LowRankAdaptation {
+                                    down_tensor_name,
+                                    up_tensor_name,
+                                    rank,
+                                    ..
+                                } = low_rank_adaptation.as_ref();
+                                let rank = u64::from(rank.get());
 
-                            vec![
-                                TensorSchemaEntry::new(
-                                    down_tensor_name.clone(),
-                                    vec![rank, u64::from(input_width.get())],
-                                    self.lora_adapter_layout.dtype,
-                                ),
-                                TensorSchemaEntry::new(
-                                    up_tensor_name.clone(),
-                                    vec![u64::from(output_width.get()), rank],
-                                    self.lora_adapter_layout.dtype,
-                                ),
-                            ]
-                        }
-                        ProjectionWeights::Fp8E4m3PerOutputChannel(_)
-                        | ProjectionWeights::Nvfp4(_)
-                        | ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
-                            adaptation: ProjectionAdaptation::Unadapted,
-                            ..
-                        }) => Vec::new(),
-                    },
-                )
-                .collect(),
-        })
-    }
-
-    fn checked_ignored_tensor_schema(&self) -> Option<TensorSchema> {
-        Some(TensorSchema {
-            entries: Vec::new(),
-        })
+                                vec![
+                                    TensorSchemaEntry::new(
+                                        down_tensor_name.clone(),
+                                        vec![rank, u64::from(input_width.get())],
+                                        self.lora_adapter_layout.dtype,
+                                    ),
+                                    TensorSchemaEntry::new(
+                                        up_tensor_name.clone(),
+                                        vec![u64::from(output_width.get()), rank],
+                                        self.lora_adapter_layout.dtype,
+                                    ),
+                                ]
+                            }
+                            ProjectionWeights::Fp8E4m3PerOutputChannel(_)
+                            | ProjectionWeights::Nvfp4(_)
+                            | ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
+                                adaptation: ProjectionAdaptation::Unadapted,
+                                ..
+                            }) => Vec::new(),
+                        },
+                    )
+                    .collect(),
+            },
+            ignored: TensorSchema {
+                entries: Vec::new(),
+            },
+        }
     }
 }
 
@@ -85,7 +85,6 @@ mod tests {
     use mist_dtype_f32::f32_dtype::F32Dtype;
     use mist_model_architecture_qwen3_5::qwen3_5_layer_tensor::Qwen3_5LayerTensor;
     use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
-    use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
     use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
     use super::LoraAdapterTensorSchemas;
@@ -99,7 +98,7 @@ mod tests {
 
     fn decoder_layout_with_its_first_gate_adapted() -> DecoderLayout {
         tiny_qwen3_5_architecture()
-            .checked_adapted_decoder_layout(&|layer_index, tensor| {
+            .checked_adapted_decoder_layout_and_tensor_schemas(&|layer_index, tensor| {
                 if layer_index == 0 && tensor == Qwen3_5LayerTensor::MlpGateProj {
                     ProjectionAdaptation::LowRank(Box::new(
                         LORA_ADAPTER_LAYOUT.low_rank_adaptation_of_module("layers.0.mlp.gate_proj"),
@@ -109,6 +108,7 @@ mod tests {
                 }
             })
             .unwrap()
+            .decoder_layout
     }
 
     #[test]
@@ -118,8 +118,8 @@ mod tests {
                 lora_adapter_layout: &LORA_ADAPTER_LAYOUT,
                 adapted_decoder_layout: &decoder_layout_with_its_first_gate_adapted(),
             }
-            .checked_consumed_tensor_schema()
-            .unwrap()
+            .tensor_schemas()
+            .consumed
             .entries
             .into_iter()
             .map(|TensorSchemaEntry { name, shape, .. }| [name, format!("{shape:?}")])
@@ -144,8 +144,8 @@ mod tests {
                 lora_adapter_layout: &LORA_ADAPTER_LAYOUT,
                 adapted_decoder_layout: &decoder_layout_with_its_first_gate_adapted(),
             }
-            .checked_ignored_tensor_schema()
-            .unwrap()
+            .tensor_schemas()
+            .ignored
             .entries
             .is_empty()
         );

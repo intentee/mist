@@ -16,7 +16,7 @@ fn tensor_stored_in_another_shape_is_rejected() {
     assert!(matches!(
         WrittenShard::write(&contents)
             .unwrap()
-            .validate_against_tiny_qwen3_5_architecture(),
+            .validate_against_tiny_qwen3_5_architecture().unwrap(),
         Err(SafetensorsCheckpointError::TensorShapeMismatch { found, .. }) if found == [3]
     ));
 }

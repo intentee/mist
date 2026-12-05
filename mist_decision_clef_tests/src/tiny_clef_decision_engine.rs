@@ -3,6 +3,8 @@ use std::slice;
 use mist_backend_reference::reference_hidden_state_readout::ReferenceHiddenStateReadout;
 use mist_decision_clef::clef_decision_codec::ClefDecisionCodec;
 use mist_engine_thread_tests::tiny_engine_thread_parts::TinyEngineThreadParts;
+use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
+use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_readout_program_reference::reference_readout_program::ReferenceReadoutProgram;
 use mist_reference_model_qwen3_5::qwen3_5_reference_model::Qwen3_5ReferenceModel;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
@@ -28,13 +30,24 @@ pub fn tiny_clef_decision_engine() -> Result<TinyDecisionEngine<ClefDecisionCode
     let Qwen3_5ReferenceModel { transformer } =
         Qwen3_5ReferenceModel::load(&tiny_clef.architecture, backbone_shard_paths)
             .map_err(TinyClefError::ModelNotLoadable)?;
+    let DecoderLayoutAndTensorSchemas {
+        tensor_schemas: backbone_tensor_schemas,
+        ..
+    } = tiny_clef
+        .architecture
+        .checked_decoder_layout_and_tensor_schemas()
+        .ok_or(TinyClefError::BackboneLayoutAndSchemasNotDerivable)?;
     let backbone_checkpoint = ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-        &tiny_clef.architecture,
+        &backbone_tensor_schemas,
         backbone_shard_paths,
     )
     .map_err(TinyClefError::BackboneNotValidated)?;
+    let head_tensor_schemas = tiny_clef
+        .head_layout
+        .checked_tensor_schemas()
+        .ok_or(TinyClefError::HeadSchemaArithmeticOverflow)?;
     let head_checkpoint = ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-        &tiny_clef.head_layout,
+        &head_tensor_schemas,
         slice::from_ref(&head_shard.path),
     )
     .map_err(TinyClefError::HeadNotValidated)?;

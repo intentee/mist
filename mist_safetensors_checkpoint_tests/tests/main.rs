@@ -1,6 +1,4 @@
 #![cfg(test)]
-mod architecture_whose_ignored_tensor_shapes_exceed_u64_is_rejected;
-mod architecture_whose_tensor_shapes_exceed_u64_is_rejected;
 mod byte_range_reaching_past_the_end_of_its_tensor_is_rejected;
 mod consumed_tensor_absent_from_every_shard_is_reported_missing;
 mod header_beyond_the_safetensors_limit_is_rejected;

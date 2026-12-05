@@ -20,7 +20,10 @@ fn ungated_attention_query_rows_are_uploaded_whole() {
     assert_eq!(
         tensor_row_sources(
             &CudaMemoryLayout::new(
-                &tiny_qwen3_architecture().checked_decoder_layout().unwrap(),
+                &tiny_qwen3_architecture()
+                    .checked_decoder_layout_and_tensor_schemas()
+                    .unwrap()
+                    .decoder_layout,
                 tiny_step_capacity(),
                 tiny_token_granularity(),
                 CudaLogitReadout::Enabled,

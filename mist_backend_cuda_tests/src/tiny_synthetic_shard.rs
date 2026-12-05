@@ -9,12 +9,14 @@ use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_weights::ProjectionWeights;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
+use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_nvfp4_token_quantization::nvfp4_global_quantization_scale::nvfp4_global_quantization_scale;
 use mist_synthetic_safetensors_shard::safetensors_shard_contents::SafetensorsShardContents;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
 
 use crate::cuda_backend_tests_error::CudaBackendTestsError;
+use crate::tiny_decoder_layout_and_tensor_schemas::tiny_decoder_layout_and_tensor_schemas;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TinySyntheticShard {
@@ -31,16 +33,29 @@ impl TinySyntheticShard {
 
     /// # Errors
     ///
-    /// Returns the [`CudaBackendTestsError`] of an architecture without a decoder layout, or of a shard that cannot be generated or edited.
+    /// Returns the [`CudaBackendTestsError`] of an architecture without a decoder layout and tensor schemas, or of a shard that cannot be generated or edited.
     pub fn contents(
         self,
         architecture: &dyn ModelArchitecture,
     ) -> Result<SafetensorsShardContents, CudaBackendTestsError> {
-        let input_global_scale_bytes = F32Dtype.encode_from_f32(&[self.nvfp4_input_global_scale]);
+        tiny_decoder_layout_and_tensor_schemas(architecture).and_then(
+            |decoder_layout_and_tensor_schemas| {
+                self.contents_of(&decoder_layout_and_tensor_schemas)
+            },
+        )
+    }
 
-        let decoder_layout = architecture
-            .checked_decoder_layout()
-            .ok_or(CudaBackendTestsError::DecoderLayoutNotDerivable)?;
+    /// # Errors
+    ///
+    /// Returns the [`CudaBackendTestsError`] of a shard that cannot be generated or edited.
+    pub fn contents_of(
+        self,
+        DecoderLayoutAndTensorSchemas {
+            decoder_layout,
+            tensor_schemas,
+        }: &DecoderLayoutAndTensorSchemas,
+    ) -> Result<SafetensorsShardContents, CudaBackendTestsError> {
+        let input_global_scale_bytes = F32Dtype.encode_from_f32(&[self.nvfp4_input_global_scale]);
         let routed_expert_tensor_names = match &decoder_layout.layers {
             DecoderStackLayout::FullAttention(layers) => {
                 Self::routed_expert_input_global_scale_tensor_names(layers)
@@ -63,7 +78,7 @@ impl TinySyntheticShard {
             .chain(routed_expert_tensor_names)
             .try_fold(
                 SyntheticSafetensorsShard { seed: 1 }
-                    .generate_contents(architecture)
+                    .generate_contents(tensor_schemas)
                     .map_err(CudaBackendTestsError::ShardNotGenerated)?,
                 |contents, tensor_name| {
                     contents

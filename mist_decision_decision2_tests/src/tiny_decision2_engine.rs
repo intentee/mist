@@ -31,7 +31,7 @@ pub fn tiny_decision2_engine(
     };
     let head_shard = WrittenShard::write(
         &SyntheticSafetensorsShard { seed: 3 }
-            .generate_contents(&head_layout)
+            .generate_contents(&head_layout.tensor_schemas())
             .map_err(TinyDecision2Error::ShardNotGenerated)?,
     )
     .map_err(TinyDecision2Error::ShardNotWritten)?;

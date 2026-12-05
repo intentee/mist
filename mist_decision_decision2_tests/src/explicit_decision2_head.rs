@@ -21,7 +21,7 @@ pub fn explicit_decision2_head() -> Result<Decision2Head, TinyDecision2Error> {
     };
 
     WrittenShard::write_explicit(
-        &layout,
+        &layout.tensor_schemas(),
         &[
             ExplicitTensor {
                 name: "candidate_mlp.bias".to_owned(),

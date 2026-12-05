@@ -12,7 +12,10 @@ use mist_model_architecture_qwen3_tests::tiny_qwen3_architecture::tiny_qwen3_arc
 fn full_attention_decoder_carries_no_recurrent_state_in_its_kv_pages() {
     let architecture = tiny_qwen3_architecture();
     let layout = CudaMemoryLayout::new(
-        &architecture.checked_decoder_layout().unwrap(),
+        &architecture
+            .checked_decoder_layout_and_tensor_schemas()
+            .unwrap()
+            .decoder_layout,
         tiny_step_capacity(),
         tiny_token_granularity(),
         CudaLogitReadout::Enabled,

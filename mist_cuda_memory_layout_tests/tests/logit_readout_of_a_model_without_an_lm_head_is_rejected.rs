@@ -16,8 +16,9 @@ fn logit_readout_of_a_model_without_an_lm_head_is_rejected() {
         lm_head: Qwen3_5LmHead::NotInModel,
         ..tiny_qwen3_5_architecture()
     }
-    .checked_decoder_layout()
-    .unwrap();
+    .checked_decoder_layout_and_tensor_schemas()
+    .unwrap()
+    .decoder_layout;
 
     assert!(matches!(
         CudaMemoryLayout::new(

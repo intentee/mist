@@ -33,29 +33,32 @@ impl Decision2Head {
         shard_paths: &[PathBuf],
         layout: &Decision2HeadLayout,
     ) -> Result<Self, Decision2Error> {
-        ValidatedSafetensorsCheckpoint::read_headers_and_validate(layout, shard_paths)
-            .and_then(|checkpoint| {
-                DECISION2_HEAD_TENSORS
-                    .iter()
-                    .map(|tensor| {
-                        checkpoint
-                            .tensor(tensor.checkpoint_name())
-                            .and_then(LocatedTensor::read_values)
-                    })
-                    .collect::<Result<Vec<Vec<f64>>, SafetensorsCheckpointError>>()
-            })
-            .map_err(Decision2Error::HeadCheckpointNotLoadable)
-            .and_then(|values| {
-                let value_count = values.len();
+        ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+            &layout.tensor_schemas(),
+            shard_paths,
+        )
+        .and_then(|checkpoint| {
+            DECISION2_HEAD_TENSORS
+                .iter()
+                .map(|tensor| {
+                    checkpoint
+                        .tensor(tensor.checkpoint_name())
+                        .and_then(LocatedTensor::read_values)
+                })
+                .collect::<Result<Vec<Vec<f64>>, SafetensorsCheckpointError>>()
+        })
+        .map_err(Decision2Error::HeadCheckpointNotLoadable)
+        .and_then(|values| {
+            let value_count = values.len();
 
-                <[Vec<f64>; DECISION2_HEAD_TENSORS.len()]>::try_from(values)
-                    .ok()
-                    .map(|tensors| Self::from_tensors(tensors, layout))
-                    .ok_or(Decision2Error::HeadTensorValuesNotOnePerDeclaredTensor {
-                        declared_tensor_count: DECISION2_HEAD_TENSORS.len(),
-                        value_count,
-                    })
-            })
+            <[Vec<f64>; DECISION2_HEAD_TENSORS.len()]>::try_from(values)
+                .ok()
+                .map(|tensors| Self::from_tensors(tensors, layout))
+                .ok_or(Decision2Error::HeadTensorValuesNotOnePerDeclaredTensor {
+                    declared_tensor_count: DECISION2_HEAD_TENSORS.len(),
+                    value_count,
+                })
+        })
     }
 
     fn from_tensors(

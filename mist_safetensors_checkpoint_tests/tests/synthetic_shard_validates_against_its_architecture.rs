@@ -7,6 +7,7 @@ fn synthetic_shard_validates_against_its_architecture() {
             .unwrap()
             .validate_against_tiny_qwen3_5_architecture()
             .unwrap()
+            .unwrap()
             .tensors
             .len(),
         55

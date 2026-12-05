@@ -19,6 +19,7 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+mist_model_architecture = { workspace = true }
 mist_model_architecture_qwen3_5_tests = { workspace = true }
 
 [lints]

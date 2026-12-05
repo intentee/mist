@@ -1,4 +1,5 @@
 #![cfg(test)]
+mod attention_widths_past_u64_have_no_decoder_layout_and_tensor_schemas;
 mod nvfp4_projection_consumes_its_packed_weights_block_scales_and_global_scales;
 mod projections_of_each_group_follow_its_declared_format;
 mod query_heads_that_do_not_group_evenly_have_no_decoder_layout;
@@ -7,3 +8,4 @@ mod text_model_checkpoint_names_tensors_without_the_language_model_prefix;
 mod untied_lm_head_requires_an_output_head_tensor;
 mod value_heads_that_do_not_group_evenly_have_no_decoder_layout;
 mod vision_and_multi_token_prediction_tensors_are_ignored;
+mod vision_encoder_widths_past_u64_have_no_tensor_schemas;

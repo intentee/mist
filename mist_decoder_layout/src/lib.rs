@@ -14,6 +14,7 @@ pub mod gated_delta_net_layout;
 pub mod hybrid_stack_layout;
 pub mod hybrid_token_mixer_layout;
 pub mod kv_cache_scale_tensors;
+pub mod layout_with_schema_entries;
 pub mod lm_head_layout;
 pub mod low_rank_adaptation;
 pub mod mixture_of_experts_layout;

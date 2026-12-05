@@ -7,7 +7,7 @@ use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3
 fn value_heads_that_do_not_group_evenly_have_no_decoder_layout() {
     let architecture = tiny_qwen3_5_architecture();
 
-    assert_eq!(
+    assert!(
         Qwen3_5Architecture {
             linear_attention: Qwen3_5LinearAttention {
                 query_key_heads: 2,
@@ -16,7 +16,7 @@ fn value_heads_that_do_not_group_evenly_have_no_decoder_layout() {
             },
             ..architecture
         }
-        .checked_decoder_layout(),
-        None
+        .checked_decoder_layout_and_tensor_schemas()
+        .is_none()
     );
 }

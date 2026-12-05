@@ -15,9 +15,10 @@ fn head_width_not_divisible_by_its_heads_is_rejected() {
         attention_head_count: NonZeroU16::MIN.saturating_add(2),
         ..tiny_clef_head_layout()
     };
+    let tensor_schemas = layout.checked_tensor_schemas().unwrap();
     let shard = WrittenShard::write(
         &SyntheticSafetensorsShard { seed: 3 }
-            .generate_contents(&layout)
+            .generate_contents(&tensor_schemas)
             .unwrap(),
     )
     .unwrap();
@@ -25,7 +26,7 @@ fn head_width_not_divisible_by_its_heads_is_rejected() {
     assert!(matches!(
         ClefJointHead::read(
             &ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-                &layout,
+                &tensor_schemas,
                 slice::from_ref(&shard.path)
             )
             .unwrap(),

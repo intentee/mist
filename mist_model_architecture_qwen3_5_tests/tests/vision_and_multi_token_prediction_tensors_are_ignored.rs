@@ -1,12 +1,14 @@
+use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
-use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
 #[test]
 fn vision_and_multi_token_prediction_tensors_are_ignored() {
     let ignored_schema = tiny_qwen3_5_architecture()
-        .checked_ignored_tensor_schema()
-        .unwrap();
+        .checked_decoder_layout_and_tensor_schemas()
+        .unwrap()
+        .tensor_schemas
+        .ignored;
     let ignored_shape = |name: &str| {
         ignored_schema
             .entries

@@ -1897,6 +1897,7 @@ dependencies = [
  "mist_huggingface_download",
  "mist_kev_suite_records",
  "mist_lora_adapter",
+ "mist_model_architecture",
  "mist_model_checkpoint",
  "mist_model_trials",
  "mist_model_trials_macros",
@@ -1977,7 +1978,6 @@ dependencies = [
  "mist_dtype_bf16",
  "mist_dtype_f32",
  "mist_highest_vocabulary_logit_row",
- "mist_model_architecture",
  "mist_model_variant",
  "mist_nvfp4_token_quantization",
  "mist_readout_program",
@@ -2350,6 +2350,7 @@ dependencies = [
  "mist_huggingface_checkpoint_pin",
  "mist_inference_engine",
  "mist_lora_adapter",
+ "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
  "mist_model_variant",
  "mist_readout_program",
@@ -2357,6 +2358,7 @@ dependencies = [
  "mist_server",
  "mist_serving_capacity_plan",
  "mist_supported_models",
+ "mist_tensor_schema",
  "mist_token_byte_table",
  "mist_token_constraint_compiler_with_json_object_format",
  "mist_token_constraint_llguidance",
@@ -2642,8 +2644,10 @@ dependencies = [
  "mist_decision_rows",
  "mist_decoder_layout",
  "mist_lora_adapter",
+ "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
  "mist_model_variant",
+ "mist_tensor_schema",
  "mist_tokenizer",
  "mist_torch_checkpoint",
  "mist_vector_operations",
@@ -2669,7 +2673,6 @@ dependencies = [
  "mist_safetensors_checkpoint_tests",
  "mist_serving_capacity_plan_tests",
  "mist_synthetic_safetensors_shard",
- "mist_tensor_schema",
  "mist_tiny_decision_engine_fixture",
  "mist_token_byte_table_tests",
  "mist_tokenizer",
@@ -3254,6 +3257,7 @@ version = "0.1.0"
 dependencies = [
  "mist_decoder_layout",
  "mist_model_architecture_qwen3_5",
+ "mist_nvfp4_row_bytes",
  "mist_tensor_schema",
 ]
 
@@ -3598,6 +3602,7 @@ dependencies = [
  "mist_model_architecture_qwen3",
  "mist_model_architecture_qwen3_tests",
  "mist_reference_transformer",
+ "mist_tensor_schema",
  "thiserror",
 ]
 
@@ -3615,6 +3620,7 @@ dependencies = [
  "mist_safetensors_checkpoint",
  "mist_safetensors_checkpoint_tests",
  "mist_synthetic_safetensors_shard",
+ "mist_tensor_schema",
  "thiserror",
 ]
 
@@ -3651,9 +3657,10 @@ dependencies = [
 name = "mist_safetensors_checkpoint_tests"
 version = "0.1.0"
 dependencies = [
+ "mist_dtype_bf16",
+ "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
  "mist_model_architecture_qwen3_5_tests",
- "mist_model_variant_qwen3_5_0_8b",
  "mist_safetensors_checkpoint",
  "mist_synthetic_safetensors_shard",
  "mist_tensor_schema",
@@ -3754,6 +3761,7 @@ dependencies = [
  "mist_model_variant_qwen3_6_35b_a3b",
  "mist_model_variant_qwen3_8_27b",
  "mist_serving_capacity_plan",
+ "mist_tensor_schema",
  "thiserror",
 ]
 
@@ -3801,6 +3809,7 @@ name = "mist_synthetic_safetensors_shard"
 version = "0.1.0"
 dependencies = [
  "mist_dtype",
+ "mist_model_architecture",
  "mist_model_architecture_qwen3_5_tests",
  "mist_safetensors_checkpoint",
  "mist_safetensors_shard_writer",
@@ -3815,7 +3824,6 @@ name = "mist_tensor_schema"
 version = "0.1.0"
 dependencies = [
  "mist_dtype",
- "thiserror",
 ]
 
 [[package]]

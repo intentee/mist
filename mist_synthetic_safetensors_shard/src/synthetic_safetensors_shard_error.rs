@@ -3,7 +3,6 @@ use std::num::TryFromIntError;
 use thiserror::Error;
 
 use mist_safetensors_shard_writer::safetensors_shard_writer_error::SafetensorsShardWriterError;
-use mist_tensor_schema::tensor_schema_error::TensorSchemaError;
 
 #[derive(Debug, Error)]
 pub enum SyntheticSafetensorsShardError {
@@ -13,8 +12,6 @@ pub enum SyntheticSafetensorsShardError {
     ElementCountExceedsUsize(#[source] TryFromIntError),
     #[error("the header of the synthetic shard cannot be encoded")]
     HeaderNotEncoded(#[source] SafetensorsShardWriterError),
-    #[error("the tensor schemas of the synthetic shard cannot be derived")]
-    TensorSchemasNotDerived(#[source] TensorSchemaError),
     #[error("the data of the synthetic shard exceeds 64-bit offsets at the tensor {name}")]
     TensorDataOffsetOverflow { name: String },
     #[error("the element count of the tensor {name} does not fit in 64 bits")]

@@ -21,7 +21,7 @@ fn delta_net_beta_and_decay_projections_upload_separately_when_one_is_low_rank_a
     let lora_adapter_layout =
         LoraAdapterLayout::new(NonZeroU32::MIN.saturating_add(1), 4.0, &F32Dtype);
     let adapted_layout = tiny_qwen3_5_architecture()
-        .checked_adapted_decoder_layout(&|layer_index, tensor| {
+        .checked_adapted_decoder_layout_and_tensor_schemas(&|layer_index, tensor| {
             if layer_index == 0 && tensor == Qwen3_5LayerTensor::LinearAttnInProjB {
                 ProjectionAdaptation::LowRank(Box::new(
                     lora_adapter_layout
@@ -31,7 +31,8 @@ fn delta_net_beta_and_decay_projections_upload_separately_when_one_is_low_rank_a
                 ProjectionAdaptation::Unadapted
             }
         })
-        .unwrap();
+        .unwrap()
+        .decoder_layout;
     let layout = CudaMemoryLayout::new(
         &adapted_layout,
         tiny_step_capacity(),

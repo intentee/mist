@@ -11,6 +11,7 @@ version.workspace = true
 doctest = false
 
 [dependencies]
+mist_model_architecture = { workspace = true }
 mist_model_architecture_qwen3_5 = { workspace = true }
 mist_model_architecture_qwen3_5_tests = { workspace = true }
 mist_safetensors_checkpoint = { workspace = true }
@@ -22,7 +23,7 @@ tempfile = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
-mist_model_variant_qwen3_5_0_8b = { workspace = true }
+mist_dtype_bf16 = { workspace = true }
 
 [[test]]
 name = "mist_safetensors_checkpoint_tests"

@@ -6,7 +6,8 @@ use mist_safetensors_checkpoint_tests::validate_shards_against_tiny_qwen3_5_arch
 #[test]
 fn nonexistent_shard_is_unreadable() {
     assert!(matches!(
-        validate_shards_against_tiny_qwen3_5_architecture(&[PathBuf::from("/nonexistent/shard")]),
+        validate_shards_against_tiny_qwen3_5_architecture(&[PathBuf::from("/nonexistent/shard")])
+            .unwrap(),
         Err(SafetensorsCheckpointError::ShardUnreadable { .. })
     ));
 }

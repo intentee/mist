@@ -1,8 +1,49 @@
+use mist_dtype::dtype::Dtype;
+use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
+use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
+
 use crate::projection_shape::ProjectionShape;
 use crate::projection_weights::ProjectionWeights;
+use crate::unquantized_projection_weights::UnquantizedProjectionWeights;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProjectionLayout {
     pub weights: ProjectionWeights,
     pub shape: ProjectionShape,
+}
+
+impl ProjectionLayout {
+    #[must_use]
+    pub fn checked_consumed_schema_entries(
+        &self,
+        unquantized_dtype: &'static dyn Dtype,
+    ) -> Option<Vec<TensorSchemaEntry>> {
+        let ProjectionShape {
+            input_width,
+            output_width,
+        } = self.shape;
+        let output_width = u64::from(output_width.get());
+
+        match &self.weights {
+            ProjectionWeights::Fp8E4m3PerOutputChannel(weights) => Some(
+                weights
+                    .consumed_schema_entries(output_width, u64::from(input_width.get()))
+                    .into(),
+            ),
+            ProjectionWeights::Nvfp4(weights) => {
+                Nvfp4RowBytes::of_input_columns(input_width).map(|row_bytes| {
+                    weights
+                        .consumed_schema_entries(output_width, row_bytes)
+                        .into()
+                })
+            }
+            ProjectionWeights::Unquantized(UnquantizedProjectionWeights {
+                tensor_name, ..
+            }) => Some(vec![TensorSchemaEntry::new(
+                tensor_name.clone(),
+                vec![output_width, u64::from(input_width.get())],
+                unquantized_dtype,
+            )]),
+        }
+    }
 }

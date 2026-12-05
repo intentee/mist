@@ -18,9 +18,9 @@ pub enum Qwen3_5ReferenceModelError {
     #[error("a dimension of the architecture does not fit in memory")]
     DimensionExceedsUsize(#[source] TryFromIntError),
     #[error(
-        "the architecture has no decoder layout: a dimension is zero or past 32 bits, or its heads do not group evenly"
+        "the architecture has no decoder layout and tensor schemas: a dimension is zero or past 32 bits, or its heads do not group evenly"
     )]
-    DecoderLayoutNotDerivable,
+    LayoutAndSchemasNotDerivable,
     #[error("the reference transformer cannot be built from the checkpoint")]
     ReferenceTransformer(#[source] ReferenceTransformerError),
     #[error("the synthetic shard contents cannot be generated")]

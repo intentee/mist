@@ -6,7 +6,6 @@ use serde_json::Value;
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
 use mist_safetensors_checkpoint::safetensors_tensor_entry::SafetensorsTensorEntry;
 use mist_split_mix64::split_mix64::SplitMix64;
-use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
 use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
@@ -25,22 +24,18 @@ impl SyntheticSafetensorsShard {
     /// Returns the [`SyntheticSafetensorsShardError`] of consumed or ignored tensors whose sizes do not fit in 64 bits or in memory.
     pub fn generate_contents(
         self,
-        checkpoint_tensor_schemas: &dyn CheckpointTensorSchemas,
+        ConsumedAndIgnoredTensorSchemas { consumed, ignored }: &ConsumedAndIgnoredTensorSchemas,
     ) -> Result<SafetensorsShardContents, SyntheticSafetensorsShardError> {
         let mut generator = SplitMix64::new(self.seed);
         let mut header = Map::new();
         let mut data = Vec::new();
 
-        let ConsumedAndIgnoredTensorSchemas { consumed, ignored } =
-            ConsumedAndIgnoredTensorSchemas::derived_from(checkpoint_tensor_schemas)
-                .map_err(SyntheticSafetensorsShardError::TensorSchemasNotDerived)?;
-
         ignored
             .entries
-            .into_iter()
-            .chain(consumed.entries)
+            .iter()
+            .chain(&consumed.entries)
             .try_for_each(|schema_entry| {
-                Self::append_tensor(&mut generator, &mut header, &mut data, schema_entry)
+                Self::append_tensor(&mut generator, &mut header, &mut data, schema_entry.clone())
             })?;
 
         Ok(SafetensorsShardContents { header, data })
@@ -99,18 +94,22 @@ impl SyntheticSafetensorsShard {
 
 #[cfg(test)]
 mod tests {
+    use mist_model_architecture::model_architecture::ModelArchitecture;
     use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
 
     use super::SyntheticSafetensorsShard;
 
     #[test]
     fn same_seed_generates_identical_contents() {
-        let architecture = tiny_qwen3_5_architecture();
+        let tensor_schemas = tiny_qwen3_5_architecture()
+            .checked_decoder_layout_and_tensor_schemas()
+            .unwrap()
+            .tensor_schemas;
         let shard = SyntheticSafetensorsShard { seed: 9 };
 
         assert_eq!(
-            shard.generate_contents(&architecture).unwrap(),
-            shard.generate_contents(&architecture).unwrap()
+            shard.generate_contents(&tensor_schemas).unwrap(),
+            shard.generate_contents(&tensor_schemas).unwrap()
         );
     }
 }

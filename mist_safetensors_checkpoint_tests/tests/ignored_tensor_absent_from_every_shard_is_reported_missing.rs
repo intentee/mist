@@ -11,7 +11,7 @@ fn ignored_tensor_absent_from_every_shard_is_reported_missing() {
     assert!(matches!(
         WrittenShard::write(&contents)
             .unwrap()
-            .validate_against_tiny_qwen3_5_architecture(),
+            .validate_against_tiny_qwen3_5_architecture().unwrap(),
         Err(SafetensorsCheckpointError::IgnoredTensorMissing { name }) if name == "mtp.norm.weight"
     ));
 }

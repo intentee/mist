@@ -18,8 +18,9 @@ use mist_model_architecture_qwen3_5_tests::tiny_fp8_qwen3_5_architecture::tiny_f
 fn fp8_e4m3_delta_net_query_key_value_and_output_gate_projections_upload_into_one_region() {
     let layout = CudaMemoryLayout::new(
         &tiny_fp8_qwen3_5_architecture()
-            .checked_decoder_layout()
-            .unwrap(),
+            .checked_decoder_layout_and_tensor_schemas()
+            .unwrap()
+            .decoder_layout,
         tiny_step_capacity(),
         tiny_token_granularity(),
         CudaLogitReadout::Enabled,

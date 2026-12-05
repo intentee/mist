@@ -6,8 +6,8 @@ use mist_torch_checkpoint::torch_checkpoint_error::TorchCheckpointError;
 
 #[derive(Debug, Error)]
 pub enum KevError {
-    #[error("the Kev backbone has no decoder layout")]
-    DecoderLayoutNotDerivable,
+    #[error("the Kev backbone has no decoder layout and tensor schemas")]
+    BackboneLayoutAndSchemasNotDerivable,
     #[error("a fixed text of the Kev prompt cannot be encoded")]
     FixedPromptTextNotEncodable(#[source] TokenizerError),
     #[error("the answer to a question is invalid")]

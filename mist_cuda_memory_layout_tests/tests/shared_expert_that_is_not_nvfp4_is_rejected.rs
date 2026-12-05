@@ -18,8 +18,9 @@ use mist_model_architecture_qwen3_5_moe_tests::tiny_qwen3_5_moe_architecture::ti
 #[test]
 fn shared_expert_that_is_not_nvfp4_is_rejected() {
     let mut decoder_layout = tiny_qwen3_5_moe_architecture()
-        .checked_decoder_layout()
-        .unwrap();
+        .checked_decoder_layout_and_tensor_schemas()
+        .unwrap()
+        .decoder_layout;
 
     if let DecoderStackLayout::Hybrid(HybridStackLayout { layers, .. }) = &mut decoder_layout.layers
         && let Some(DecoderLayerLayout {

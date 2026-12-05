@@ -4,7 +4,7 @@ use mist_backend::backend::Backend;
 use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda_tests::step_vectors::step_vectors;
-use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend_of_contents;
+use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend_of_decoder_and_contents;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
 use mist_backend_cuda_tests::tiny_prefill_sequences::final_hidden_state_of_every_token;
 use mist_backend_cuda_tests::tiny_prefill_sequences::no_readout;
@@ -12,6 +12,7 @@ use mist_backend_cuda_tests::tiny_prefill_sequences::tiny_prefill_sequences;
 use mist_backend_cuda_tests::tiny_single_layer_backend::tiny_single_layer_backend;
 use mist_backend_cuda_tests::tiny_synthetic_shard::TinySyntheticShard;
 use mist_cuda_memory_layout::cuda_activation_store_and_kv_page_size::CudaActivationStoreAndKvPageSize;
+use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_tensor_name::Qwen3_5TensorName;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
@@ -20,17 +21,24 @@ use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 fn single_layers_advanced_in_turn_reproduce_the_final_hidden_states_of_serving() {
     let token_ids_of_sequences = vec![vec![3, 7, 1, 9, 4], vec![2, 5, 8]];
     let architecture = tiny_cuda_qwen3_5_architecture();
+    let decoder_layout_and_tensor_schemas = architecture
+        .checked_decoder_layout_and_tensor_schemas()
+        .unwrap();
     let contents = TinySyntheticShard::calibrated_to_unit_activation_absmax()
-        .contents(&architecture)
+        .contents_of(&decoder_layout_and_tensor_schemas)
         .unwrap();
     let shard = WrittenShard::write(&contents).unwrap();
-    let model_weights = CudaModelWeights::of_architecture(
-        &architecture,
-        ValidatedSafetensorsCheckpoint::read_headers_and_validate(&architecture, &[shard.path])
-            .unwrap(),
-    )
-    .unwrap();
-    let mut serving = tiny_cuda_backend_of_contents(&architecture, &contents).unwrap();
+    let model_weights = CudaModelWeights {
+        decoder_layout: decoder_layout_and_tensor_schemas.decoder_layout.clone(),
+        checkpoint: ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+            &decoder_layout_and_tensor_schemas.tensor_schemas,
+            &[shard.path],
+        )
+        .unwrap(),
+    };
+    let mut serving =
+        tiny_cuda_backend_of_decoder_and_contents(&decoder_layout_and_tensor_schemas, &contents)
+            .unwrap();
     let serving_sequences = tiny_prefill_sequences(
         &serving.profile(),
         token_ids_of_sequences.clone(),

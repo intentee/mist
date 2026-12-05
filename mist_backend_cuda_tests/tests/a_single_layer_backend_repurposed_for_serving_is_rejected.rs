@@ -13,24 +13,30 @@ use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_memory_layout::cuda_activation_store_and_kv_page_size::CudaActivationStoreAndKvPageSize;
 use mist_cuda_memory_layout::cuda_layout_scope::CudaLayoutScope;
+use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 
 #[test]
 fn a_single_layer_backend_repurposed_for_serving_is_rejected() {
     let architecture = tiny_cuda_qwen3_5_architecture();
+    let decoder_layout_and_tensor_schemas = architecture
+        .checked_decoder_layout_and_tensor_schemas()
+        .unwrap();
     let shard = WrittenShard::write(
         &TinySyntheticShard::calibrated_to_unit_activation_absmax()
-            .contents(&architecture)
+            .contents_of(&decoder_layout_and_tensor_schemas)
             .unwrap(),
     )
     .unwrap();
-    let model_weights = CudaModelWeights::of_architecture(
-        &architecture,
-        ValidatedSafetensorsCheckpoint::read_headers_and_validate(&architecture, &[shard.path])
-            .unwrap(),
-    )
-    .unwrap();
+    let model_weights = CudaModelWeights {
+        decoder_layout: decoder_layout_and_tensor_schemas.decoder_layout.clone(),
+        checkpoint: ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+            &decoder_layout_and_tensor_schemas.tensor_schemas,
+            &[shard.path],
+        )
+        .unwrap(),
+    };
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let activation_row_count = NonZeroU32::new(8).unwrap();
     let store = kernels

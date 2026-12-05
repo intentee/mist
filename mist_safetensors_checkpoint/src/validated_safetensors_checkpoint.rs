@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::path::PathBuf;
 
-use mist_tensor_schema::checkpoint_tensor_schemas::CheckpointTensorSchemas;
+use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 use mist_tensor_schema::tensor_schema::TensorSchema;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
@@ -141,7 +141,7 @@ impl ValidatedSafetensorsCheckpoint {
     ///
     /// Returns a [`SafetensorsCheckpointError`] when a shard header cannot be read, or the stored tensors are not exactly the tensors the architecture consumes and ignores.
     pub fn read_headers_and_validate(
-        checkpoint_tensor_schemas: &dyn CheckpointTensorSchemas,
+        ConsumedAndIgnoredTensorSchemas { consumed, ignored }: &ConsumedAndIgnoredTensorSchemas,
         shard_paths: &[PathBuf],
     ) -> Result<Self, SafetensorsCheckpointError> {
         let shard_headers = shard_paths
@@ -171,17 +171,10 @@ impl ValidatedSafetensorsCheckpoint {
                 })
         })?;
 
-        let consumed_schema = checkpoint_tensor_schemas
-            .checked_consumed_tensor_schema()
-            .ok_or(SafetensorsCheckpointError::ConsumedTensorSchemaArithmeticOverflow)?;
-        let tensors = Self::take_and_validate(&mut index, consumed_schema, |name| {
+        let tensors = Self::take_and_validate(&mut index, consumed, |name| {
             SafetensorsCheckpointError::ConsumedTensorMissing { name }
         })?;
-        let ignored_schema = checkpoint_tensor_schemas
-            .checked_ignored_tensor_schema()
-            .ok_or(SafetensorsCheckpointError::IgnoredTensorSchemaArithmeticOverflow)?;
-
-        Self::take_and_validate(&mut index, ignored_schema, |name| {
+        Self::take_and_validate(&mut index, ignored, |name| {
             SafetensorsCheckpointError::IgnoredTensorMissing { name }
         })?;
 
@@ -211,17 +204,17 @@ impl ValidatedSafetensorsCheckpoint {
 
     fn take_and_validate(
         index: &mut BTreeMap<&str, TensorEntryInShard<'_>>,
-        TensorSchema { entries }: TensorSchema,
+        TensorSchema { entries }: &TensorSchema,
         missing: impl Fn(String) -> SafetensorsCheckpointError,
     ) -> Result<BTreeMap<String, LocatedTensor>, SafetensorsCheckpointError> {
         entries
-            .into_iter()
+            .iter()
             .map(|schema_entry| {
                 index
                     .remove(schema_entry.name.as_str())
                     .ok_or_else(|| missing(schema_entry.name.clone()))
                     .and_then(|tensor_entry_in_shard| {
-                        tensor_entry_in_shard.validate_and_locate(schema_entry)
+                        tensor_entry_in_shard.validate_and_locate(schema_entry.clone())
                     })
                     .map(|located_tensor| {
                         (located_tensor.schema_entry.name.clone(), located_tensor)
