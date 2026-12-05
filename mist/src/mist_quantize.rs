@@ -23,6 +23,7 @@ use mist_tokenizer::model_tokenizer::ModelTokenizer;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
 use crate::mist_command_error::MistCommandError;
+use crate::quantization_end_notice::QuantizationEndNotice;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MistQuantize<'command> {
@@ -90,7 +91,11 @@ impl MistQuantize<'_> {
                 ));
             });
 
-            let quantized = CudaCheckpointQuantizer {
+            let _quantization_end_notice = QuantizationEndNotice {
+                quantization_ended: &quantization_ended,
+            };
+
+            CudaCheckpointQuantizer {
                 model,
                 source_files,
                 tokenizer,
@@ -98,11 +103,7 @@ impl MistQuantize<'_> {
             }
             .quantize(checkpoint_directory)
             .map(drop)
-            .map_err(|source| MistCommandError::QuantizationFailed(Box::new(source)));
-
-            quantization_ended.notify_one();
-
-            quantized
+            .map_err(|source| MistCommandError::QuantizationFailed(Box::new(source)))
         })
     }
 

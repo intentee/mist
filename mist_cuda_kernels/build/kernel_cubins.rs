@@ -197,14 +197,14 @@ impl KernelCubins {
         fs::create_dir_all(&temporary_directory)
             .map_err(KernelBuildScriptError::NvccTemporaryDirectoryNotCreated)
             .and_then(|()| {
-                compilations
+                let compiled = compilations
                     .iter()
                     .try_for_each(NvccCubinCompilation::compile)
-                    .map_err(KernelBuildScriptError::KernelNotCompiled)
-            })
-            .and_then(|()| {
-                fs::remove_dir_all(&temporary_directory)
-                    .map_err(KernelBuildScriptError::NvccTemporaryDirectoryNotRemoved)
+                    .map_err(KernelBuildScriptError::KernelNotCompiled);
+                let temporary_directory_removed = fs::remove_dir_all(&temporary_directory)
+                    .map_err(KernelBuildScriptError::NvccTemporaryDirectoryNotRemoved);
+
+                compiled.and(temporary_directory_removed)
             })
             .and_then(|()| {
                 env::current_dir().map_err(KernelBuildScriptError::PackageDirectoryNotKnown)

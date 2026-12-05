@@ -1,4 +1,3 @@
-use std::convert::Infallible;
 #[cfg(feature = "cuda")]
 use std::future::Future;
 #[cfg(feature = "cuda")]
@@ -6,8 +5,6 @@ use std::panic::AssertUnwindSafe;
 #[cfg(feature = "cuda")]
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::mpsc;
-use std::sync::mpsc::RecvTimeoutError;
 use std::thread;
 use std::time::Duration;
 use std::time::Instant;
@@ -439,27 +436,19 @@ impl ModelTrialPlan<'_> {
         fixture: &Arc<TFixture>,
     ) -> Result<Option<FailedTrial>, ModelTrialsError> {
         let trial_fixture = Arc::clone(fixture);
-        let (finished_sender, finished_receiver) = mpsc::channel::<Infallible>();
         let started = Instant::now();
         let trial_thread = thread::Builder::new()
             .name(trial_name.to_owned())
-            .spawn(move || {
-                run(&trial_fixture);
-                drop(finished_sender);
-            })
+            .spawn(move || run(&trial_fixture))
             .map_err(|source| ModelTrialsError::TrialThreadNotSpawned { trial_name, source })?;
-        let outcome = match finished_receiver.recv_timeout(TRIAL_TIME_LIMIT) {
-            Ok(never) => match never {},
-            Err(RecvTimeoutError::Disconnected) => {
-                let elapsed = started.elapsed();
-
-                if trial_thread.join().is_ok() {
-                    TrialOutcome::Passed { elapsed }
-                } else {
-                    TrialOutcome::Panicked { elapsed }
-                }
-            }
-            Err(RecvTimeoutError::Timeout) => TrialOutcome::OverTimeLimit,
+        let joined = trial_thread.join();
+        let elapsed = started.elapsed();
+        let outcome = if joined.is_err() {
+            TrialOutcome::Panicked { elapsed }
+        } else if elapsed > TRIAL_TIME_LIMIT {
+            TrialOutcome::OverTimeLimit
+        } else {
+            TrialOutcome::Passed { elapsed }
         };
 
         self.reported_failure(trial_name, &outcome)

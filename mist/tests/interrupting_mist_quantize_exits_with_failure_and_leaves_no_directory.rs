@@ -42,6 +42,12 @@ fn interrupting_mist_quantize_exits_with_failure_and_leaves_no_directory(
                         process::kill_process(Pid::from_child(&quantization), Signal::INT)
                             .map_err(io::Error::from)
                     })
+                    .or_else(|interrupt_error| {
+                        quantization
+                            .kill()
+                            .and_then(|()| quantization.wait())
+                            .and(Err(interrupt_error))
+                    })
                     .and_then(|()| quantization.wait())
                     .and_then(|status| {
                         fs::read_dir(parent_directory.path()).map(|entries| {
