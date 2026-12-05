@@ -68,7 +68,7 @@ impl CudaLayerQuantization<'_> {
             kv_cache_scales,
             ..
         }: &LayerQuantizationPlan,
-        gptq: &mut CudaGptqWorkspace,
+        gptq_workspace: &mut CudaGptqWorkspace,
         writer: &mut SafetensorsShardWriter,
     ) -> Result<(), CudaShardQuantizationError> {
         let regions = &self.statistics.regions;
@@ -92,7 +92,9 @@ impl CudaLayerQuantization<'_> {
             },
         ]
         .iter()
-        .try_for_each(|input| self.quantize_projections_reading_one_input(input, gptq, writer))
+        .try_for_each(|input| {
+            self.quantize_projections_reading_one_input(input, gptq_workspace, writer)
+        })
         .and_then(|()| match kv_cache_scales {
             KvCacheScales::Absent => Ok(()),
             KvCacheScales::Static {
@@ -273,7 +275,7 @@ impl CudaLayerQuantization<'_> {
                 },
             statistics,
         }: &ProjectionsReadingOneInputWithStatistics<'_>,
-        gptq: &mut CudaGptqWorkspace,
+        gptq_workspace: &mut CudaGptqWorkspace,
         writer: &mut SafetensorsShardWriter,
     ) -> Result<(), CudaShardQuantizationError> {
         if projections.is_empty() {
@@ -318,7 +320,8 @@ impl CudaLayerQuantization<'_> {
         NonZeroUsize::try_from(*input_width)
             .map_err(CudaShardQuantizationError::InputWidthExceedsUsize)
             .and_then(|column_count| {
-                gptq.f32_hessian_upper_triangle(self.kernels, &statistics.gram, *input_width)
+                gptq_workspace
+                    .f32_hessian_upper_triangle(self.kernels, &statistics.gram, *input_width)
                     .map_err(CudaShardQuantizationError::HessianNotConvertedToFloats)
                     .and_then(|gram| {
                         GptqProblem::of_upper_triangle_of_square_hessian(&gram, column_count)
@@ -326,7 +329,8 @@ impl CudaLayerQuantization<'_> {
                     })
             })
             .and_then(|problem| {
-                gptq.factored(self.kernels, &problem)
+                gptq_workspace
+                    .factored(self.kernels, &problem)
                     .map_err(CudaShardQuantizationError::HessianNotFactored)
                     .and_then(|factored| {
                         let input = GptqProblemAndFactoredHessian {

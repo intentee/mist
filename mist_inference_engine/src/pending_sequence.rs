@@ -10,7 +10,7 @@ pub enum PendingSequence<TTokenConstraint> {
     Decision {
         decision_id: DecisionId,
         request: DecisionRowsRequest,
-        fork: PlannedDecisionFork,
+        planned_fork: PlannedDecisionFork,
     },
     Generation {
         generation_id: GenerationId,

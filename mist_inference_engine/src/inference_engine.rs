@@ -41,7 +41,7 @@ pub struct InferenceEngine<TBackend: Backend, TTokenConstraint: TokenConstraint>
     step_scheduler: StepScheduler,
     tokens_per_kv_page: NonZeroUsize,
     state_snapshot_interval_tokens: NonZeroUsize,
-    fork_kv_page_count: usize,
+    kv_pages_per_fork: usize,
     admitted_sequences: Vec<AdmittedSequence<TTokenConstraint>>,
     next_arrival_index: u64,
 }
@@ -71,7 +71,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                     .and_then(|state_snapshot_interval_tokens| {
                         usize::try_from(capacity_plan.kv_pages_per_recurrent_state)
                             .map_err(InferenceEngineError::KvPagesPerRecurrentStateExceedsUsize)
-                            .and_then(|fork_kv_page_count| {
+                            .and_then(|kv_pages_per_fork| {
                                 AdmissionController::new(
                                     capacity_plan,
                                     &backend_profile,
@@ -89,7 +89,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                                         step_scheduler,
                                         tokens_per_kv_page,
                                         state_snapshot_interval_tokens,
-                                        fork_kv_page_count,
+                                        kv_pages_per_fork,
                                         admitted_sequences: Vec::new(),
                                         next_arrival_index: 0,
                                     })
@@ -106,7 +106,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             embedding_row_count: self.backend.embedding_row_count(),
             vocabulary_token_ids: Arc::clone(self.backend.vocabulary_token_ids()),
             tokens_per_kv_page: self.tokens_per_kv_page,
-            fork_kv_page_count: self.fork_kv_page_count,
+            kv_pages_per_fork: self.kv_pages_per_fork,
         }
     }
 
@@ -232,7 +232,9 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         request: DecisionRowsRequest,
     ) -> Result<DecisionId, InferenceEngineError<TBackend::Error>> {
         self.validated_decision_rows(request)
-            .and_then(|validated_request| self.admit_validated_decision_rows(validated_request))
+            .and_then(|validated_request| {
+                self.submit_validated_decision_rows_for_admission(validated_request)
+            })
     }
 
     /// # Errors
@@ -261,7 +263,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 max_generated_token_count,
             })?;
 
-        self.admit(
+        self.submit_for_admission(
             PendingSequence::Generation {
                 generation_id,
                 request,
@@ -273,15 +275,22 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 
     /// # Errors
     ///
-    /// Returns [`InferenceEngineError::DecisionRowsValidationContextDiffers`] when the request was validated for another vocabulary, embedding row count, KV page size or fork page count than the engine's, or the [`InferenceEngineError`] of a request that admission control rejects.
+    /// Returns [`InferenceEngineError::DecisionRowsValidationContextDiffers`] when the request was validated for another vocabulary, embedding row count, KV page size or KV pages per fork than the engine's, or the [`InferenceEngineError`] of a request that admission control rejects.
     pub fn submit_validated_decision_rows(
         &mut self,
         validated_request: &ValidatedDecisionRowsRequest,
     ) -> Result<DecisionId, InferenceEngineError<TBackend::Error>> {
-        if validated_request.validation_context == self.decision_rows_validation_context() {
-            self.admit_validated_decision_rows(validated_request.clone())
+        let validation_context_of_engine = self.decision_rows_validation_context();
+
+        if validated_request.validation_context == validation_context_of_engine {
+            self.submit_validated_decision_rows_for_admission(validated_request.clone())
         } else {
-            Err(InferenceEngineError::DecisionRowsValidationContextDiffers)
+            Err(InferenceEngineError::DecisionRowsValidationContextDiffers {
+                validation_context_of_request: Box::new(
+                    validated_request.validation_context.clone(),
+                ),
+                validation_context_of_engine: Box::new(validation_context_of_engine),
+            })
         }
     }
 
@@ -311,7 +320,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             ),
         ))?;
 
-        let fork = PlannedDecisionFork::of_request(&request, self.fork_kv_page_count);
+        let planned_fork = PlannedDecisionFork::of_request(&request, self.kv_pages_per_fork);
         let worst_case_token_count = later_rows
             .iter()
             .map(
@@ -323,64 +332,17 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             .fold(first_row.suffix_token_ids.len(), usize::max)
             .saturating_add(shared_prefix_token_ids.len())
             .saturating_add(
-                fork.fork_kv_page_count()
+                planned_fork
+                    .fork_kv_page_count()
                     .saturating_mul(self.tokens_per_kv_page.get()),
             );
 
         Ok(ValidatedDecisionRowsRequest {
             validation_context: self.decision_rows_validation_context(),
             request,
-            fork,
+            planned_fork,
             worst_case_token_count,
         })
-    }
-
-    fn admit(
-        &mut self,
-        pending_sequence: PendingSequence<TTokenConstraint>,
-        worst_case_token_count: usize,
-    ) -> Result<(), InferenceEngineError<TBackend::Error>> {
-        u64::try_from(worst_case_token_count)
-            .map_err(InferenceEngineError::WorstCaseTokenCountExceedsU64)
-            .and_then(|worst_case_token_count| {
-                self.admission_controller
-                    .submit(pending_sequence, worst_case_token_count)
-                    .map_err(InferenceEngineError::SubmissionRejected)
-            })
-            .map(|submission_outcome| {
-                if let SubmissionOutcome::Admitted(admitted_request) = submission_outcome {
-                    self.admitted_sequences.push(AdmittedSequence::new(
-                        admitted_request,
-                        self.backend.vocabulary_token_ids(),
-                    ));
-                }
-
-                self.next_arrival_index = self.next_arrival_index.saturating_add(1);
-            })
-    }
-
-    fn admit_validated_decision_rows(
-        &mut self,
-        ValidatedDecisionRowsRequest {
-            request,
-            fork,
-            worst_case_token_count,
-            ..
-        }: ValidatedDecisionRowsRequest,
-    ) -> Result<DecisionId, InferenceEngineError<TBackend::Error>> {
-        let decision_id = DecisionId {
-            arrival_index: self.next_arrival_index,
-        };
-
-        self.admit(
-            PendingSequence::Decision {
-                decision_id,
-                request,
-                fork,
-            },
-            worst_case_token_count,
-        )
-        .map(|()| decision_id)
     }
 
     fn advance_sequences(
@@ -461,6 +423,54 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 Err(InferenceEngineError::PromptTokenIdUnassigned { token_id })
             }
         })
+    }
+
+    fn submit_for_admission(
+        &mut self,
+        pending_sequence: PendingSequence<TTokenConstraint>,
+        worst_case_token_count: usize,
+    ) -> Result<(), InferenceEngineError<TBackend::Error>> {
+        u64::try_from(worst_case_token_count)
+            .map_err(InferenceEngineError::WorstCaseTokenCountExceedsU64)
+            .and_then(|worst_case_token_count| {
+                self.admission_controller
+                    .submit(pending_sequence, worst_case_token_count)
+                    .map_err(InferenceEngineError::SubmissionRejected)
+            })
+            .map(|submission_outcome| {
+                if let SubmissionOutcome::Admitted(admitted_request) = submission_outcome {
+                    self.admitted_sequences.push(AdmittedSequence::new(
+                        admitted_request,
+                        self.backend.vocabulary_token_ids(),
+                    ));
+                }
+
+                self.next_arrival_index = self.next_arrival_index.saturating_add(1);
+            })
+    }
+
+    fn submit_validated_decision_rows_for_admission(
+        &mut self,
+        ValidatedDecisionRowsRequest {
+            request,
+            planned_fork,
+            worst_case_token_count,
+            ..
+        }: ValidatedDecisionRowsRequest,
+    ) -> Result<DecisionId, InferenceEngineError<TBackend::Error>> {
+        let decision_id = DecisionId {
+            arrival_index: self.next_arrival_index,
+        };
+
+        self.submit_for_admission(
+            PendingSequence::Decision {
+                decision_id,
+                request,
+                planned_fork,
+            },
+            worst_case_token_count,
+        )
+        .map(|()| decision_id)
     }
 
     fn validate_decision_row(
@@ -1049,7 +1059,7 @@ mod tests {
 
         assert!(matches!(
             engine_of_another_vocabulary.submit_validated_decision_rows(&validated_request),
-            Err(InferenceEngineError::DecisionRowsValidationContextDiffers)
+            Err(InferenceEngineError::DecisionRowsValidationContextDiffers { .. })
         ));
     }
 

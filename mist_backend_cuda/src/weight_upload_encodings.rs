@@ -107,7 +107,7 @@ mod tests {
     use super::WeightUploadEncodings;
 
     #[test]
-    fn a_reused_encoding_is_reused_only_for_a_region_of_its_size() {
+    fn a_reusable_encoding_is_reused_only_for_a_region_of_its_size() {
         let mut encodings =
             WeightUploadEncodings::of_tensors_identical_in_every_loaded_checkpoint(BTreeSet::new());
         let checkpoint = ValidatedSafetensorsCheckpoint {

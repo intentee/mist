@@ -8,7 +8,7 @@ use crate::cuda_shard_quantization_error::CudaShardQuantizationError;
 #[derive(Debug)]
 pub struct CalibrationStatisticsAndGptqWorkspace {
     pub statistics: CudaCalibrationStatistics,
-    pub gptq: CudaGptqWorkspace,
+    pub gptq_workspace: CudaGptqWorkspace,
 }
 
 impl CalibrationStatisticsAndGptqWorkspace {
@@ -16,7 +16,7 @@ impl CalibrationStatisticsAndGptqWorkspace {
     ///
     /// Returns the [`CudaShardQuantizationError`] of device memory the device does not free.
     pub fn released(self, device: &CudaDevice) -> Result<(), CudaShardQuantizationError> {
-        self.gptq
+        self.gptq_workspace
             .released(device)
             .map_err(CudaShardQuantizationError::GptqWorkspaceNotReleased)
             .and_then(|()| self.statistics.released(device))
@@ -33,7 +33,7 @@ impl CalibrationStatisticsAndGptqWorkspace {
         [
             rows.byte_count,
             self.statistics.arena.byte_count,
-            self.gptq.arena_byte_count(),
+            self.gptq_workspace.arena_byte_count(),
         ]
         .into_iter()
         .try_fold(0_u64, |total, byte_count| {

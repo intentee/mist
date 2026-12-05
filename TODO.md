@@ -146,7 +146,7 @@ Done in the working tree (uncommitted; the user commits):
       - **One engine per pass.** `InferenceEngine` owns its backend and the admission state of that backend's page pool. A repurposed backend gets a new engine with fresh, empty admission state. The constructor's conversions of the plan (tokens per page as `usize`, the snapshot interval, the step-budget check) are part of building that state.
       - **The consumed schema and the decoder layout each format their tensor names.** They are different data derived from one architecture: the schema holds the checkpoint's u64 shapes, and the layout holds the device's u32 widths. Deriving the schema from the layout would reject an architecture whose shapes do not fit u32 before the checkpoint's own errors. `tensor_whose_byte_length_exceeds_u64_is_rejected` pins that precedence, so changing it is a spec decision for the user.
     - Blind naming round 151, on this batch (`d5c23a9`):
-      - It found a defect I introduced in `cabb7b1`. An upload encoding was reused by its source alone, but the zero upload is encoded at its region's size, so two zero regions of different sizes would have shared one encoding. A failing test came first (`a_reused_encoding_is_reused_only_for_a_region_of_its_size`); the key now includes the region size. Production has one zero upload (Clef's memory projection bias), and serving starts each load with an empty cache, so nothing served was affected.
+      - It found a defect I introduced in `cabb7b1`. An upload encoding was reused by its source alone, but the zero upload is encoded at its region's size, so two zero regions of different sizes would have shared one encoding. A failing test came first (`a_reusable_encoding_is_reused_only_for_a_region_of_its_size`); the key now includes the region size. Production has one zero upload (Clef's memory projection bias), and serving starts each load with an empty cache, so nothing served was affected.
       - Renamed:
         - `admitted_decision_rows` submits to admission control, so it is now `admit_validated_decision_rows`.
         - `DecisionRowsAdmissionContext` holds validation's inputs, not admission state, so it is now `DecisionRowsValidationContext`. It is compared by value, not by allocation, and its error is `DecisionRowsValidationContextDiffers`.
@@ -156,6 +156,21 @@ Done in the working tree (uncommitted; the user commits):
         - `SingleLayerPasses` is now `RunnerAndSingleLayerPasses`, with the output checkpoint passed beside it.
       - Its test for "another engine" had passed only because two identical engines held separate allocations of one vocabulary. It now submits to an engine of another vocabulary.
       - Two error messages were wrong. The step capacity comes from the declared context, not the served one. The cache-capacity check counts pages; it lays nothing out.
+    - Blind naming round 152, on round 151's renames:
+      - Renamed:
+        - `admit` and `admit_validated_decision_rows` only submit to admission control, which may queue the request. They are now `submit_for_admission` and `submit_validated_decision_rows_for_admission`.
+        - The engine's and the context's `fork_kv_page_count` is a per-fork constant, while `PlannedDecisionFork::fork_kv_page_count()` is one request's count and is 0 when the request is not forked. The constant is now `kv_pages_per_fork`.
+        - A planned fork is `planned_fork`, as in `AdmittedDecision`.
+        - `gptq` is now `gptq_workspace`.
+        - The function that allocates the calibration workspace is now `reserved_calibration_statistics_and_gptq_workspace`.
+        - `NVFP4_GLOBAL_SCALE_PARAMETER_NAME` is now `NVFP4_WEIGHT_GLOBAL_SCALE_PARAMETER_NAME`.
+        - The test `a_reused_…` is now `a_reusable_encoding_is_reused_only_for_a_region_of_its_size`.
+      - Fixed:
+        - `DecisionRowsValidationContextDiffers` carries both contexts, the request's and the engine's.
+        - The runner reports a request it cannot validate as `RequestNotValidated { request_index }`, apart from `RequestNotSubmitted { request_index }`.
+        - The runner kept each validation context twice, once per group and once per request. A pass now keeps one list of validated requests and submits those validated in the engine's context.
+        - Validating up front left admission control's own rejection in the runner without a test. `a_request_longer_than_a_sequence_fails_its_single_layer_run_naming_the_request` covers it: a prefix of the tiny model's whole declared context plus one row token can never start.
+      - Kept: `CalibrationStatisticsAndGptqWorkspace::released` stops at the first free that fails, and a failed quantization drops its workspace unreleased. Both allocations go back to the driver when the last `CudaDevice` drops and releases the primary context, as `a_backend_that_fails_to_load_returns_its_device_memory` shows for the serving arena. A failed `cuMemFree` leaves a context that crash-fast does not try to keep using.
 
 Findings that bind the remaining work:
 - Grid semantics verified bit for bit against `openjev/OpenJev-1.1-FP4@ad43ef8` (a compressed-tensors round-to-nearest build) and its BF16 source `openjev/OpenJev-1.1@1fd2467` on `layers.0.linear_attn.in_proj_qkv` (FP8: scale = bf16(row amax / 448), code = e4m3_satfinite(w / scale): 0 of 10,240 codes differ) and `layers.0.mlp.gate_proj` (NVFP4 with the stored global scale: block scale = e4m3(bf16(block amax / 6) x global), code = e2m1(w / (block scale / global)): 0 of 640 block scales and 0 of 10,240 codes differ). The stored global scale (6,400 for gate and up) is not 448 x 6 / amax of either tensor; ours follows NVIDIA's definition. OpenJev weights are CC-BY-NC, so no excerpt is committed; tests use synthetic values.

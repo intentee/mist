@@ -6,7 +6,7 @@ use mist_decision_rows::decision_row_readout::DecisionRowReadout;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 
 #[test]
-fn a_request_the_engine_rejects_fails_its_single_layer_run() {
+fn a_request_the_engine_cannot_validate_fails_its_single_layer_run() {
     let readouts = tiny_streamed_readouts(&[DecisionRowsRequest {
         shared_prefix_token_ids: vec![3, 7, 1, 9],
         first_row: DecisionRow {
@@ -23,7 +23,10 @@ fn a_request_the_engine_rejects_fails_its_single_layer_run() {
             &readouts,
             Err(CudaSingleLayerStreamingTestsError::LayerNotStreamed {
                 layer_index: 0,
-                source: CudaSingleLayerStreamingError::RequestNotSubmitted(_),
+                source: CudaSingleLayerStreamingError::RequestNotValidated {
+                    request_index: 0,
+                    ..
+                },
             })
         ),
         "{readouts:?}"

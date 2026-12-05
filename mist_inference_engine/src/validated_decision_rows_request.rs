@@ -5,8 +5,8 @@ use crate::planned_decision_fork::PlannedDecisionFork;
 
 #[derive(Clone, Debug)]
 pub struct ValidatedDecisionRowsRequest {
-    pub(crate) validation_context: DecisionRowsValidationContext,
+    pub validation_context: DecisionRowsValidationContext,
     pub(crate) request: DecisionRowsRequest,
-    pub(crate) fork: PlannedDecisionFork,
+    pub(crate) planned_fork: PlannedDecisionFork,
     pub(crate) worst_case_token_count: usize,
 }

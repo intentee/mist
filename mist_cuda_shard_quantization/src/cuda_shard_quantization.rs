@@ -90,7 +90,7 @@ impl CudaShardQuantization<'_> {
                 )
                 .map_err(CudaShardQuantizationError::OutputCheckpointNotValidated)
                 .and_then(|output_checkpoint| {
-                    self.calibration_statistics_and_gptq_workspace(&kernels)
+                    self.reserved_calibration_statistics_and_gptq_workspace(&kernels)
                         .and_then(|mut statistics_and_gptq_workspace| {
                             self.quantize_layer_by_layer(
                                 kernels,
@@ -132,22 +132,6 @@ impl CudaShardQuantization<'_> {
                             },
                         )
                 })
-            })
-    }
-
-    fn calibration_statistics_and_gptq_workspace(
-        &self,
-        kernels: &CudaKernels,
-    ) -> Result<CalibrationStatisticsAndGptqWorkspace, CudaShardQuantizationError> {
-        self.statistic_widths()
-            .and_then(|widths| CudaCalibrationStatistics::reserved(kernels.device(), widths))
-            .and_then(|statistics| {
-                self.gptq_workspace_size()
-                    .and_then(|size| {
-                        CudaGptqWorkspace::reserve(kernels.device(), size)
-                            .map_err(CudaShardQuantizationError::GptqWorkspaceNotReserved)
-                    })
-                    .map(|gptq| CalibrationStatisticsAndGptqWorkspace { statistics, gptq })
             })
     }
 
@@ -296,7 +280,10 @@ impl CudaShardQuantization<'_> {
         }: &mut RunnerAndSingleLayerPasses<'_>,
         kernels: CudaKernels,
         layer: &LayerQuantizationPlan,
-        CalibrationStatisticsAndGptqWorkspace { statistics, gptq }: &mut CalibrationStatisticsAndGptqWorkspace,
+        CalibrationStatisticsAndGptqWorkspace {
+            statistics,
+            gptq_workspace,
+        }: &mut CalibrationStatisticsAndGptqWorkspace,
         writer: &mut SafetensorsShardWriter,
         output_checkpoint: &ValidatedSafetensorsCheckpoint,
     ) -> Result<ReadoutsOfLayerPasses, CudaShardQuantizationError> {
@@ -346,7 +333,7 @@ impl CudaShardQuantization<'_> {
                                 statistics,
                                 source_checkpoint: self.source_checkpoint,
                             }
-                            .quantize(layer, gptq, writer)
+                            .quantize(layer, gptq_workspace, writer)
                             .and_then(|()| {
                                 runner
                                     .single_layer_layout(&self.plan.target_layout, layer_index)
@@ -481,6 +468,25 @@ impl CudaShardQuantization<'_> {
                         )
                     },
                 )
+            })
+    }
+
+    fn reserved_calibration_statistics_and_gptq_workspace(
+        &self,
+        kernels: &CudaKernels,
+    ) -> Result<CalibrationStatisticsAndGptqWorkspace, CudaShardQuantizationError> {
+        self.statistic_widths()
+            .and_then(|widths| CudaCalibrationStatistics::reserved(kernels.device(), widths))
+            .and_then(|statistics| {
+                self.gptq_workspace_size()
+                    .and_then(|size| {
+                        CudaGptqWorkspace::reserve(kernels.device(), size)
+                            .map_err(CudaShardQuantizationError::GptqWorkspaceNotReserved)
+                    })
+                    .map(|gptq_workspace| CalibrationStatisticsAndGptqWorkspace {
+                        statistics,
+                        gptq_workspace,
+                    })
             })
     }
 

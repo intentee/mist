@@ -38,8 +38,18 @@ pub enum CudaSingleLayerStreamingError {
     LayerOutsideTheDecoder { layer_index: usize },
     #[error("the rendered requests hold no prompt token")]
     NoStoreRows,
-    #[error("the engine rejects a request")]
-    RequestNotSubmitted(#[source] InferenceEngineError<CudaBackendError>),
+    #[error("the engine does not submit request {request_index}")]
+    RequestNotSubmitted {
+        request_index: usize,
+        #[source]
+        source: Box<InferenceEngineError<CudaBackendError>>,
+    },
+    #[error("the engine does not validate request {request_index}")]
+    RequestNotValidated {
+        request_index: usize,
+        #[source]
+        source: Box<InferenceEngineError<CudaBackendError>>,
+    },
     #[error("the single-layer backend cannot be loaded")]
     SingleLayerBackendNotLoaded(#[source] CudaBackendError),
     #[error(

@@ -8,6 +8,8 @@ use mist_backend::sequence_readout_shape::SequenceReadoutShape;
 use mist_admission_controller::admission_controller_error::AdmissionControllerError;
 use mist_step_scheduler::step_scheduler_error::StepSchedulerError;
 
+use crate::decision_rows_validation_context::DecisionRowsValidationContext;
+
 #[derive(Debug, Error)]
 pub enum InferenceEngineError<TBackendError> {
     #[error("the admission controller cannot be created from the capacity plan")]
@@ -60,9 +62,12 @@ pub enum InferenceEngineError<TBackendError> {
     #[error("the prompt token id {token_id} is logit padding the vocabulary assigns no token to")]
     PromptTokenIdUnassigned { token_id: u32 },
     #[error(
-        "the decision rows were validated for another vocabulary, embedding row count, KV page size or fork page count than the engine's"
+        "the decision rows were validated for another vocabulary, embedding row count, KV page size or KV pages per fork than the engine's"
     )]
-    DecisionRowsValidationContextDiffers,
+    DecisionRowsValidationContextDiffers {
+        validation_context_of_request: Box<DecisionRowsValidationContext>,
+        validation_context_of_engine: Box<DecisionRowsValidationContext>,
+    },
     #[error("the KV pages of one recurrent state do not fit in memory-sized integers")]
     KvPagesPerRecurrentStateExceedsUsize(#[source] TryFromIntError),
     #[error("a sequence position does not fit the backend's 32-bit positions")]

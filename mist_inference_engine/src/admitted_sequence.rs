@@ -34,12 +34,12 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
             PendingSequence::Decision {
                 decision_id,
                 request,
-                fork,
+                planned_fork,
             } => Self::Decision(AdmittedDecision::new(
                 decision_id,
                 request,
                 sequence_memory,
-                fork,
+                planned_fork,
             )),
             PendingSequence::Generation {
                 generation_id,

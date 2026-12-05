@@ -8,5 +8,5 @@ pub struct DecisionRowsValidationContext {
     pub(crate) embedding_row_count: u32,
     pub(crate) vocabulary_token_ids: Arc<AllowedTokenIdSet>,
     pub(crate) tokens_per_kv_page: NonZeroUsize,
-    pub(crate) fork_kv_page_count: usize,
+    pub(crate) kv_pages_per_fork: usize,
 }
