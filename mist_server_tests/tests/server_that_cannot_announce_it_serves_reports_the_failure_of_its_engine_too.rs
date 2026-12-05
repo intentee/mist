@@ -9,7 +9,7 @@ use mist_server::mist_server_error::MistServerError;
 use mist_server_tests::tiny_mist_server::tiny_mist_server;
 
 #[tokio::test]
-async fn server_that_cannot_announce_its_address_reports_the_failure_of_its_engine_too() {
+async fn server_that_cannot_announce_it_serves_reports_the_failure_of_its_engine_too() {
     let (pipe_reader, mut pipe_writer_without_a_reader) = io::pipe().unwrap();
     drop(pipe_reader);
     let mist_server = tiny_mist_server(

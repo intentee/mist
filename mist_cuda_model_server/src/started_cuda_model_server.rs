@@ -22,7 +22,7 @@ impl StartedCudaModelServer {
 
     /// # Errors
     ///
-    /// Returns [`CudaModelServerError::ServerEndedWithFailure`] when the serving address cannot be announced, the HTTP server fails while serving, the engine thread ended with a failure or the task that shuts it down cannot be joined, with every failure the server saw, or [`CudaModelServerError::BackendNotClosed`] when the server ended cleanly but its backend cannot be closed.
+    /// Returns [`CudaModelServerError::ServerEndedWithFailure`] when the announcement that the server serves cannot be written, the HTTP server fails while serving, the engine thread ended with a failure or the task that shuts it down cannot be joined, with every failure the server saw, or [`CudaModelServerError::BackendNotClosed`] when the server ended cleanly but its backend cannot be closed.
     pub async fn serve_until(
         self,
         listener: TcpListener,

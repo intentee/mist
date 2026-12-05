@@ -308,6 +308,10 @@ Done in the working tree (uncommitted; the user commits):
       - `mist serve`'s `ServerNotShutDownCleanly`, matching the fixture, since it also carries a backend that cannot close after a clean serve.
       - `LoadingNotAnnounced`, like `QuantizationNotAnnounced`.
       - The combined message says the engine thread "ended with a failure or could not be joined". `serve_until`'s doc names the join failure, and `MistServe::run`'s doc lists every error it returns.
+    - **Blind naming round 166**, on `7c6507a`, found no misleading name. With round 165 that is two rounds in a row, which ends the naming loop for this batch. Its last findings, applied:
+      - `MistServer` only calls an announcement callback and never knows an address. `ServingNotAnnounced`'s message, the docs and the two test names now say the server cannot announce "that it serves", not "its address".
+      - It is the shutdown task, not the engine thread, that could not be joined. The combined message says so, and the variant is `EngineThreadShutdownTaskNotJoined`.
+      - `mist serve` also ends without any shutdown when its announcement fails, so its error is `ServingOrShutdownFailed`.
     - **Blind naming round 159**, on round 158's names (`107a3e9`). It found no misleading name; I checked each finding against the code:
       - Ambiguous, renamed:
         - `QuantizedCheckpointGivenHuggingFaceCacheLocation`. No search runs: `locate` rejects the pairing of a quantized checkpoint with the cache location, which the old name hid.

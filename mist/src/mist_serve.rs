@@ -32,7 +32,7 @@ pub struct MistServe<'command> {
 impl MistServe<'_> {
     /// # Errors
     ///
-    /// Returns the [`MistCommandError`] of a model that is not supported, of a checkpoint that cannot be located, of a served tokenizer that cannot be located or opened, of a serving device that cannot be opened, of a runtime that cannot be built, of a listener that cannot be bound or whose address cannot be read, of interrupts that cannot be observed, of a loading announcement that cannot be written, of a server that cannot start, or of a server that does not shut down cleanly.
+    /// Returns the [`MistCommandError`] of a model that is not supported, of a checkpoint that cannot be located, of a served tokenizer that cannot be located or opened, of a serving device that cannot be opened, of a runtime that cannot be built, of a listener that cannot be bound or whose address cannot be read, of interrupts that cannot be observed, of a loading announcement that cannot be written, of a server that cannot start, or of a server that fails while serving or shutting down.
     pub fn run(&self) -> Result<(), MistCommandError> {
         let supported_models = SupportedModels::default();
         let supported_devices = SupportedDevices::default();
@@ -144,7 +144,7 @@ impl MistServe<'_> {
                                         interrupts.recv().await;
                                     },
                                 )
-                                .map_err(MistCommandError::ServerNotShutDownCleanly)
+                                .map_err(MistCommandError::ServingOrShutdownFailed)
                         })
                     })
                 })

@@ -29,7 +29,7 @@ where
 {
     /// # Errors
     ///
-    /// Returns the [`MistServerError`] of a serving address that cannot be announced, of an engine thread that ended with a failure or whose shutdown task cannot be joined, of a serving failure together with such an engine thread failure, or of an HTTP server that fails while serving, which axum documents it never does.
+    /// Returns the [`MistServerError`] of an announcement that the server serves which cannot be written, of an engine thread that ended with a failure or whose shutdown task cannot be joined, of a serving failure together with such an engine thread failure, or of an HTTP server that fails while serving, which axum documents it never does.
     pub async fn serve(
         self,
         listener: TcpListener,
@@ -51,7 +51,7 @@ where
                 .await;
         let engine_thread_outcome = task::spawn_blocking(move || engine_thread.shutdown())
             .await
-            .map_err(MistServerError::EngineShutdownTaskNotJoined)
+            .map_err(MistServerError::EngineThreadShutdownTaskNotJoined)
             .and_then(|joined_engine_thread_outcome| {
                 joined_engine_thread_outcome.map_err(MistServerError::EngineThreadEndedWithFailure)
             });

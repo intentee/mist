@@ -86,12 +86,12 @@ pub enum MistCommandError {
     #[error("the tokenizer of the served checkpoint cannot be opened")]
     ServedTokenizerNotOpened(#[source] TokenizerError),
     #[cfg(feature = "cuda")]
-    #[error("the server did not shut down cleanly")]
-    ServerNotShutDownCleanly(#[source] CudaModelServerError),
-    #[cfg(feature = "cuda")]
     #[error("the server cannot be started")]
     ServerNotStartable(#[source] CudaModelServerError),
     #[cfg(feature = "cuda")]
     #[error("the serving device cannot be opened")]
     ServingDeviceNotOpenable(#[source] CudaServingDeviceError),
+    #[cfg(feature = "cuda")]
+    #[error("the server failed while serving or shutting down")]
+    ServingOrShutdownFailed(#[source] CudaModelServerError),
 }
