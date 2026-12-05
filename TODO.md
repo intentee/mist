@@ -123,6 +123,12 @@ Done in the working tree (uncommitted; the user commits):
       - The default (947 processes) and CUDA (1,184 processes) suites pass with full coverage, and clippy and the static check are clean.
       - kev-27b quantizes to the same fidelity report in 2,275 s, down from 2,496 s at `dc97c2c`; most of the saving is the readouts.
       - Eos-0.8B quantizes to the same report in 104 s, down from 127 s.
+    - Fixed after the audit (the four literal recomputations it left open):
+      - **Layer-independent work of every single-layer backend.** The step capacity is derived once per run (`CudaBackendStepCapacity`, `5fa47dc`). The rotary inverse frequencies and the scaled final norm are encoded once per run (`WeightUploadEncodings`, `cabb7b1`). The cache capacity is derived once per capacity plan, and the runner keeps it with the plan of each backend profile (`CudaBackend::cache_capacity_of_plan`, `6444a09`).
+      - **The engine validated the same requests at every pass of every layer.** A pass now validates each request once per admission context (`validated_decision_rows`, `submit_validated_decision_rows`, `DecisionRowsAdmissionContext`, `d54349a`). An engine of another vocabulary, embedding or page size rejects a request validated for a different one (`decision_rows_validated_for_another_engine_are_rejected`).
+      - **Copied layer-local tensors were encoded for upload twice per layer.** Uploads that read only tensors identical in every loaded checkpoint (the plan's copied tensors) are encoded once per run (`cabb7b1`).
+      - **Tensor names were formatted from the same layout structs** by the plan, the writer, the upload encoder and the layout builder. `Fp8E4m3ProjectionWeights` and `Nvfp4ProjectionWeights` now carry their tensor names, formatted once when the layout is derived (`d566c5a`).
+      - **Per-layer schema entries derived per kind** (kept in the first audit). No language-model layer had ignored entries, so `Qwen3_5SchemaEntries` is gone, and the ignored schema no longer re-derives every layer (`d566c5a`).
     - Kept, with the reason:
       - **Repeated reads, not repeated derivations.** These raw bytes are read twice:
         - each quantized projection, for the source upload and for GPTQ's f32 decode;
@@ -133,14 +139,12 @@ Done in the working tree (uncommitted; the user commits):
         - The tokenizer clone: the trials reuse the provisioned tokenizer after quantizing.
         - The request vectors concatenated for the store.
         - The schema clones validation takes.
+        - Tensor names cloned into schema entries and upload sources.
       - **A check, not a second derivation.** The written shard's header is validated against the target schemas after writing. It checks the file serving will read.
       - **Normalization twice.** The vendored tokenizer normalizes inside `encode`, and the round-trip check normalizes once more. Avoiding it would reimplement the tokenizer's pipeline.
-      - **Per-layer schema entries derived per kind.** `Qwen3_5Architecture` derives its per-layer schema entries once for the consumed schema and once for the ignored one. Deriving both at once moves an ignored-schema overflow ahead of a checkpoint's own errors, which `tensor_whose_byte_length_exceeds_u64_is_rejected` pins.
-    - Open, needing a design decision (each is a literal recomputation on identical inputs):
-      - **Every single-layer backend repeats layer-independent work.** It allocates an arena of the same size and derives the same step capacity, the same rotary inverse frequencies and the same scaled final norm. Two backends per layer, so 128 times for kev-27b. Removing this needs one arena per run, laid out anew for each layer.
-      - **The engine validates the same requests at every pass of every layer** (row, token and worst-case checks, and the fork). Removing this needs the engine to accept requests validated once.
-      - **A copied layer-local tensor is encoded for upload twice per layer**, from the source shard and from its verbatim copy: norm scales, `exp(A_log)`, the convolution weights. Removing this needs the target load to reuse the source load's encodings.
-      - **Checkpoint tensor names are formatted from the same layout structs** by the plan, the writer calls and the layout builder.
+      - **One device arena per single-layer backend.** Allocation acquires memory and computes nothing. Each layer's layout differs (its weights, its workspace widths, its caches), so the same-sized allocation is the only part two layers share. The first audit listed it with the layer-independent work; that was my mistake in classifying it.
+      - **One engine per pass.** `InferenceEngine` owns its backend and the admission state of that backend's page pool. A repurposed backend gets a new engine with fresh, empty admission state. The constructor's conversions of the plan (tokens per page as `usize`, the snapshot interval, the step-budget check) are part of building that state.
+      - **The consumed schema and the decoder layout each format their tensor names.** They are different data derived from one architecture: the schema holds the checkpoint's u64 shapes, and the layout holds the device's u32 widths. Deriving the schema from the layout would reject an architecture whose shapes do not fit u32 before the checkpoint's own errors. `tensor_whose_byte_length_exceeds_u64_is_rejected` pins that precedence, so changing it is a spec decision for the user.
 
 Findings that bind the remaining work:
 - Grid semantics verified bit for bit against `openjev/OpenJev-1.1-FP4@ad43ef8` (a compressed-tensors round-to-nearest build) and its BF16 source `openjev/OpenJev-1.1@1fd2467` on `layers.0.linear_attn.in_proj_qkv` (FP8: scale = bf16(row amax / 448), code = e4m3_satfinite(w / scale): 0 of 10,240 codes differ) and `layers.0.mlp.gate_proj` (NVFP4 with the stored global scale: block scale = e4m3(bf16(block amax / 6) x global), code = e2m1(w / (block scale / global)): 0 of 640 block scales and 0 of 10,240 codes differ). The stored global scale (6,400 for gate and up) is not 448 x 6 / amax of either tensor; ours follows NVIDIA's definition. OpenJev weights are CC-BY-NC, so no excerpt is committed; tests use synthetic values.
