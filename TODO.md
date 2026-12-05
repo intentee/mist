@@ -336,6 +336,10 @@ Done in the working tree (uncommitted; the user commits):
         - Misleading: `StoppedBeforeReady` named a clean stop before readiness, which the engine cannot reach. The only way to join a clean engine without having observed Ready is a shutdown request that races the readiness read. It is now `ShutDownBeforeReadinessObserved`, and `until_ready`'s doc says the backend it drops is the one the joined thread returned.
         - A gap at the deepest layer: `CudaDevice::retained` made the context current after retaining it, and a failure there dropped the fresh handle unchecked. Every driver call that needs a current context already makes it current first: allocation, copies, kernel loading, launches and synchronization. So opening no longer does, and nothing can fail after the retain.
         - `MistServe::run`'s doc names the release that cannot be verified, and the failure-only test's name says which function it checks.
+      - **Blind naming round 170**, on `20a1794`, found no misleading item name. It confirmed two things: no non-test path drops a device without the release check, and no driver call that needs a current context runs without making it current. It found one misleading doc and one misleading test name, both now fixed:
+        - `MistServe::run`'s doc now also names a release that cannot be verified after a clean serve.
+        - The failure-only test that returns a successful use unchecked is now named for the function it tests.
+        - `until_ready`'s doc says "before its readiness was observed". `open_only_visible`'s doc names the device that cannot be obtained. The failure-only test pins the still-retained context.
     - **Verified at `c913cec`**, after naming rounds 165, 166 and 167 found no misleading name:
       - **Gates.** fmt, clang-tidy, clippy in both configurations and the static check are clean. The default suite (957 processes) and the CUDA suite (1,199 processes) pass with full coverage and no finding.
       - **Model trials.** All 9 models are served and pass their trials, with loading timed apart from the trials:

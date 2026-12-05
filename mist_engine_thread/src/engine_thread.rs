@@ -62,7 +62,7 @@ where
 
     /// # Errors
     ///
-    /// Returns the [`EngineThreadError`] the engine stopped with before it became ready, or [`EngineThreadError::ShutDownBeforeReadinessObserved`] when a shutdown request stopped it cleanly before its readiness was observed, after joining the engine thread and dropping the backend it returned.
+    /// Returns the [`EngineThreadError`] the engine thread stopped with before its readiness was observed, or [`EngineThreadError::ShutDownBeforeReadinessObserved`] when a shutdown request stopped it cleanly before its readiness was observed, after joining the engine thread and dropping the backend it returned.
     pub async fn until_ready(
         self,
     ) -> Result<Self, EngineThreadError<TBackend, TTokenConstraint::Error>> {
