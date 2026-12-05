@@ -340,6 +340,9 @@ Done in the working tree (uncommitted; the user commits):
         - `MistServe::run`'s doc now also names a release that cannot be verified after a clean serve.
         - The failure-only test that returns a successful use unchecked is now named for the function it tests.
         - `until_ready`'s doc says "before its readiness was observed". `open_only_visible`'s doc names the device that cannot be obtained. The failure-only test pins the still-retained context.
+      - **Blind naming round 171**, over every name of the device-release redesign at `2ca118c`, found no misleading name. Its two ambiguities, applied:
+        - The successful-use arm is `UseSucceededAndReleaseNotVerified`, matching `UseFailedAndReleaseNotVerified`, so it cannot be mistaken for the callers' wrappers that cover both arms.
+        - The failure-only test of a failed use asserts both the use and the unverified release, and is named for both.
     - **Verified at `c913cec`**, after naming rounds 165, 166 and 167 found no misleading name:
       - **Gates.** fmt, clang-tidy, clippy in both configurations and the static check are clean. The default suite (957 processes) and the CUDA suite (1,199 processes) pass with full coverage and no finding.
       - **Model trials.** All 9 models are served and pass their trials, with loading timed apart from the trials:

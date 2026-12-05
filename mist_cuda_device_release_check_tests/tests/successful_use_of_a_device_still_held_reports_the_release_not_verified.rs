@@ -15,7 +15,7 @@ fn successful_use_of_a_device_still_held_reports_the_release_not_verified() {
             UseOfTheDeviceFailure::ReleaseNotVerified
         ),
         Err(UseOfTheDeviceFailure::ReleaseNotVerified(
-            CudaDeviceReleaseCheckError::ReleaseNotVerified(
+            CudaDeviceReleaseCheckError::UseSucceededAndReleaseNotVerified(
                 CudaDriverError::PrimaryContextStillRetained { ordinal: 0 }
             )
         ))
