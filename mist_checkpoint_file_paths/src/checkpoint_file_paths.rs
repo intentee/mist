@@ -44,7 +44,7 @@ impl From<Vec<LocalCheckpointFiles>> for CheckpointFilePaths {
 impl CheckpointFilePaths {
     /// # Errors
     ///
-    /// Returns [`CheckpointFilePathsError::CheckpointNotCached`] when a pinned file is not in the Hugging Face cache.
+    /// Returns [`CheckpointFilePathsError::CheckpointNotReadFromHuggingFaceCache`] when a pinned file cannot be read from the Hugging Face cache: it is not cached, or the Hugging Face client cannot be initialized or cannot retrieve it.
     pub fn cached(
         repository_pins: &[HuggingFaceRepositoryPin],
     ) -> Result<Self, CheckpointFilePathsError> {
@@ -55,12 +55,12 @@ impl CheckpointFilePaths {
             })
             .collect::<Result<Vec<LocalCheckpointFiles>, HuggingFaceCacheLookupError>>()
             .map(Self::from)
-            .map_err(CheckpointFilePathsError::CheckpointNotCached)
+            .map_err(CheckpointFilePathsError::CheckpointNotReadFromHuggingFaceCache)
     }
 
     /// # Errors
     ///
-    /// Returns the [`CheckpointFilePathsError`] of a pinned file that is not in the Hugging Face cache, of a quantized checkpoint looked for there, or, in a directory, of a declared path that two files share, that cannot be read or that is not a file.
+    /// Returns the [`CheckpointFilePathsError`] of a pinned file that cannot be read from the Hugging Face cache, of a quantized checkpoint paired with the Hugging Face cache location, or, in a directory, of a declared path that two files share, that cannot be read or that is not a file.
     pub fn locate(
         checkpoint: &ModelCheckpoint<'_>,
         checkpoint_location: &CheckpointLocation,
@@ -383,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn uncached_pin_is_not_found() {
+    fn uncached_pin_is_not_read_from_the_huggingface_cache() {
         assert!(matches!(
             CheckpointFilePaths::locate(
                 &ModelCheckpoint::Published(vec![qwen3_5_0_8b_pin_restricted_to_file(
@@ -391,7 +391,7 @@ mod tests {
                 )]),
                 &CheckpointLocation::HuggingFaceCache
             ),
-            Err(CheckpointFilePathsError::CheckpointNotCached(_))
+            Err(CheckpointFilePathsError::CheckpointNotReadFromHuggingFaceCache(_))
         ));
     }
 }

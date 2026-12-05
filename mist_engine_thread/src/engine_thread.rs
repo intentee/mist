@@ -83,7 +83,7 @@ where
 
     /// # Errors
     ///
-    /// Returns [`EngineThreadError::InferenceEngineFailed`] when the engine stopped on a failure, or [`EngineThreadError::ThreadPanicked`] when its thread panicked.
+    /// Returns the [`EngineThreadError`] the engine thread stopped with: [`EngineThreadError::InferenceEngineFailed`] when the engine failed, [`EngineThreadError::WarmupGenerationFailed`] when its warm-up generation failed, [`EngineThreadError::EventOfUnsubmittedDecision`] or [`EngineThreadError::EventOfUnsubmittedGeneration`] when the engine reported a request no command submitted, or [`EngineThreadError::ThreadPanicked`] when the thread panicked.
     pub fn shutdown(
         mut self,
     ) -> Result<TBackend, EngineThreadError<TBackend, TTokenConstraint::Error>> {

@@ -20,8 +20,12 @@ use mist_tokenizer::tokenizer_error::TokenizerError;
 #[derive(Debug, Error)]
 pub enum MistCommandError {
     #[cfg(feature = "cuda")]
-    #[error("the checkpoint files of the model cannot be located")]
-    CheckpointNotLocated(#[source] CheckpointFilePathsError),
+    #[error("the checkpoint files of {served_model_id} cannot be located")]
+    CheckpointNotLocated {
+        served_model_id: String,
+        #[source]
+        source: CheckpointFilePathsError,
+    },
     #[error("the model cannot be downloaded")]
     Download {
         #[source]

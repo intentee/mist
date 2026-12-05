@@ -45,7 +45,10 @@ impl MistServe<'_> {
                     &supported_model.variant().checkpoint(),
                     &self.checkpoint_location,
                 )
-                .map_err(MistCommandError::CheckpointNotLocated)
+                .map_err(|source| MistCommandError::CheckpointNotLocated {
+                    served_model_id: self.served_model_id.to_owned(),
+                    source,
+                })
                 .and_then(|checkpoint_file_paths| {
                     checkpoint_file_paths
                         .single_path_for_role(CheckpointFileRole::Tokenizer)

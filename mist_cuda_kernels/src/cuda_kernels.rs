@@ -158,7 +158,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of an empty block, of a block outside the columns, of a buffer too small for its Cholesky factor, unswept weights and swept errors or pending updates, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of an empty block, of a block outside the columns, of a buffer too small for its Cholesky factor, its unswept-weights-and-swept-errors buffer or its pending updates, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn accumulate_gptq_block_errors_into_pending_updates(
         &self,
         accumulate_gptq_block_errors_into_pending_updates: AccumulateGptqBlockErrorsIntoPendingUpdates,
@@ -172,7 +172,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows or running maximum, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows or running maximum, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn accumulate_running_absolute_maximum_of_rows(
         &self,
         accumulate_running_absolute_maximum_of_rows: AccumulateRunningAbsoluteMaximumOfRows,
@@ -186,7 +186,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of columns that are not whole tiles, of a buffer too small for its rows or Gram matrix, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of columns that are not whole tiles, of a buffer too small for its rows or Gram matrix, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn accumulate_upper_triangle_of_column_gram(
         &self,
         accumulate_upper_triangle_of_column_gram: AccumulateUpperTriangleOfColumnGram,
@@ -198,7 +198,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, scale or quantized rows, of NVFP4 rows that are not whole blocks, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, scale or quantized rows, of NVFP4 rows that are not whole blocks, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn add_rms_norm_and_quantize_rows(
         &self,
         add_rms_norm_and_quantize_rows: AddRmsNormAndQuantizeRows,
@@ -210,7 +210,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows or scale, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows or scale, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn add_rms_norm_rows(
         &self,
         add_rms_norm_rows: AddRmsNormRows,
@@ -220,7 +220,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a head shape the launch cannot take, of query heads that do not divide among the key-value heads, of a buffer too small for its tokens, slots or page table, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a page table entry or slot past its buffer.
+    /// Returns the [`CudaKernelsError`] of a head shape the launch cannot take, of query heads that do not divide among the key-value heads, of a buffer too small for its tokens, slots or page table, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete, which includes a page table entry or slot past its buffer.
     pub fn attend_heads(&self, attend_heads: &AttendHeads) -> Result<(), CudaKernelsError> {
         self.validated_launch(&KernelLaunch::AttendHeads(*attend_heads))
     }
@@ -246,7 +246,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its weights, rows or gates, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its weights, rows or gates, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn combine_expert_outputs(
         &self,
         combine_expert_outputs: CombineExpertOutputs,
@@ -256,7 +256,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of channel blocks past the grid limit, of tokens and heads past `u32`, of a buffer too small for its inputs, channel kernels, sequences, states, outputs or gates, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of channel blocks past the grid limit, of tokens and heads past `u32`, of a buffer too small for its inputs, channel kernels, sequences, states, outputs or gates, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn convolve_channels_and_derive_token_gates(
         &self,
         convolve_channels_and_derive_token_gates: &ConvolveChannelsAndDeriveTokenGates,
@@ -273,7 +273,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of rotated pairs past the block limit, of a buffer too small for its positions, frequencies, cosines or sines, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of rotated pairs past the block limit, of a buffer too small for its positions, frequencies, cosines or sines, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn derive_rotary_cosines_and_sines(
         &self,
         derive_rotary_cosines_and_sines: DeriveRotaryCosinesAndSines,
@@ -290,14 +290,14 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its F32 rows, weight, F32 bias or F32 output, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its F32 rows, weight, F32 bias or F32 output, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn f32_affine_rows(&self, f32_affine_rows: AffineRows) -> Result<(), CudaKernelsError> {
         self.validated_launch(&KernelLaunch::F32AffineRows(f32_affine_rows))
     }
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its F32 rows, F32 weight, F32 bias or F32 output, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its F32 rows, F32 weight, F32 bias or F32 output, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn f32_layer_norm_rows(
         &self,
         f32_layer_norm_rows: LayerNormRows,
@@ -307,7 +307,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its rows, F32 weight or F32 logits, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its rows, F32 weight or F32 logits, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn f32_weight_logit_rows(
         &self,
         f32_weight_logit_rows: LinearRows,
@@ -317,7 +317,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a block outside the matrix, of a buffer too small for its matrix or failed pivot row, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of a block outside the matrix, of a buffer too small for its matrix or failed pivot row, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn factor_cholesky_diagonal_block(
         &self,
         factor_cholesky_diagonal_block: FactorCholeskyDiagonalBlock,
@@ -329,7 +329,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of output columns past the grid limit, of a buffer too small for its code rows, token scales, weight code rows, output channel scales or output rows, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of output columns past the grid limit, of a buffer too small for its code rows, token scales, weight code rows, output channel scales or output rows, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn fp8_e4m3_linear_rows(
         &self,
         fp8_e4m3_linear_rows: Fp8E4m3LinearRows,
@@ -339,7 +339,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its code rows, scales, weight or output segments, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its code rows, scales, weight or output segments, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn fp8_e4m3_split_output_linear_rows(
         &self,
         fp8_e4m3_split_output_linear_rows: Fp8E4m3SplitOutputLinearRows,
@@ -351,7 +351,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a head shape the launch cannot take, of value heads that do not divide among the query-key heads, of a buffer too small for its tokens, heads, sequences or states, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a sequence's tokens or recurrent state fragments past their buffers.
+    /// Returns the [`CudaKernelsError`] of a head shape the launch cannot take, of value heads that do not divide among the query-key heads, of a buffer too small for its tokens, heads, sequences or states, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete, which includes a sequence's tokens or recurrent state fragments past their buffers.
     pub fn gated_delta_rule_heads(
         &self,
         gated_delta_rule_heads: &GatedDeltaRuleHeads,
@@ -361,7 +361,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, gates or scale, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, gates or scale, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn gated_rms_norm_rows(
         &self,
         gated_rms_norm_rows: GatedRmsNormRows,
@@ -371,7 +371,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows or token ids, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a token id past the embedding rows.
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows or token ids, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete, which includes a token id past the embedding rows.
     pub fn gather_embedding_rows(
         &self,
         gather_embedding_rows: GatherEmbeddingRows,
@@ -381,7 +381,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its F32 rows or token ids, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a token id past the embedding rows.
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its F32 rows or token ids, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete, which includes a token id past the embedding rows.
     pub fn gather_f32_embedding_rows(
         &self,
         gather_f32_embedding_rows: GatherEmbeddingRows,
@@ -393,7 +393,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of routing past the kernels' limits, of a buffer too small for its assignments or expert tiles, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of routing past the kernels' limits, of a buffer too small for its assignments or expert tiles, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn group_expert_assignments(
         &self,
         group_expert_assignments: GroupExpertAssignments,
@@ -405,7 +405,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its logit rows, vocabulary token bits or highest logits, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its logit rows, vocabulary token bits or highest logits, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn highest_vocabulary_logit_rows(
         &self,
         highest_vocabulary_logit_rows: HighestVocabularyLogitRows,
@@ -425,28 +425,28 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, F32 weight, F32 bias or F32 output, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, F32 weight, F32 bias or F32 output, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn layer_norm_rows(&self, layer_norm_rows: LayerNormRows) -> Result<(), CudaKernelsError> {
         self.validated_launch(&KernelLaunch::LayerNormRows(layer_norm_rows))
     }
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its rows or weight, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its rows or weight, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn linear_rows(&self, linear_rows: LinearRows) -> Result<(), CudaKernelsError> {
         self.validated_launch(&KernelLaunch::LinearRows(linear_rows))
     }
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its rows, weight or F32 logits, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its rows, weight or F32 logits, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn logit_rows(&self, logit_rows: LinearRows) -> Result<(), CudaKernelsError> {
         self.validated_launch(&KernelLaunch::LogitRows(logit_rows))
     }
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of output columns past the grid limit, of a buffer smaller than its rows, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of output columns past the grid limit, of a buffer too small for its rows, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn low_rank_updated_linear_rows(
         &self,
         low_rank_updated_linear_rows: LowRankUpdatedLinearRows,
@@ -458,7 +458,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of head columns or rotated pairs past the launch limits, of rotated columns past a head, of head counts past u32, of a buffer too small for its heads, norm scales, positions or frequencies, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of head columns or rotated pairs past the launch limits, of rotated columns past a head, of head counts past u32, of a buffer too small for its heads, norm scales, positions or frequencies, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn normalize_and_rotate_attention_heads(
         &self,
         normalize_and_rotate_attention_heads: NormalizeAndRotateAttentionHeads,
@@ -470,7 +470,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a head shape the launch cannot take, of value heads that do not divide among the query-key heads, of a buffer too small for its tokens, heads, sequences, chunk coefficients or states, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a sequence's tokens past their buffers or a sequence of more chunks than the launch holds.
+    /// Returns the [`CudaKernelsError`] of a head shape the launch cannot take, of value heads that do not divide among the query-key heads, of a buffer too small for its tokens, heads, sequences, chunk coefficients or states, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete, which includes a sequence's tokens past their buffers or a sequence of more chunks than the launch holds.
     pub fn normalize_delta_rule_heads_and_derive_chunk_coefficients(
         &self,
         normalize_delta_rule_heads_and_derive_chunk_coefficients: &NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
@@ -484,7 +484,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of routing past the kernels' limits, of input columns that are not whole k groups, of accumulator scales shared by partial tiles, of output columns past the grid limit, of operands that are not 16-byte aligned, of a buffer too small for its rows, expert weights or tiles, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of routing past the kernels' limits, of input columns that are not whole k groups, of accumulator scales shared by partial tiles, of output columns past the grid limit, of operands that are not 16-byte aligned, of a buffer too small for its rows, expert weights or tiles, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn nvfp4_expert_linear_rows(
         &self,
         nvfp4_expert_linear_rows: Nvfp4ExpertLinearRows,
@@ -496,7 +496,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of input columns that are not whole NVFP4 blocks, of output columns past the grid limit, of a buffer too small for its rows, packed weight rows, block scales or global scale, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of input columns that are not whole NVFP4 blocks, of output columns past the grid limit, of a buffer too small for its rows, packed weight rows, block scales or global scale, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn nvfp4_linear_rows(
         &self,
         nvfp4_linear_rows: Nvfp4LinearRows,
@@ -506,7 +506,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of output columns past the grid limit, of unaligned operands, of a buffer too small for its code rows, scales, weights, output segments or BF16 output rows, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of output columns past the grid limit, of unaligned operands, of a buffer too small for its code rows, scales, weights, output segments or BF16 output rows, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn paired_fp8_e4m3_and_bf16_projections(
         &self,
         paired_fp8_e4m3_and_bf16_projections: PairedFp8E4m3AndBf16Projections,
@@ -518,7 +518,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its input rows, code rows or token scales, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its input rows, code rows or token scales, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn quantize_fp8_e4m3_token_rows(
         &self,
         quantize_fp8_e4m3_token_rows: QuantizeFp8E4m3TokenRows,
@@ -530,7 +530,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of columns that are not whole NVFP4 blocks, of rows that are not 16-byte aligned, of a buffer too small for its operands, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of columns that are not whole NVFP4 blocks, of rows that are not 16-byte aligned, of a buffer too small for its operands, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn quantize_nvfp4_token_rows(
         &self,
         quantize_nvfp4_token_rows: QuantizeNvfp4TokenRows,
@@ -542,14 +542,14 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows or weight, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows or weight, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn rms_norm_rows(&self, rms_norm_rows: RmsNormRows) -> Result<(), CudaKernelsError> {
         self.validated_launch(&KernelLaunch::RmsNormRows(rms_norm_rows))
     }
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its doubles or floats, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its doubles or floats, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn round_doubles_to_floats(
         &self,
         round_doubles_to_floats: RoundDoublesToFloats,
@@ -561,14 +561,14 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of routing past the kernels' limits, of a buffer too small for its logits, experts or weights, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of routing past the kernels' limits, of a buffer too small for its logits, experts or weights, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn route_tokens(&self, route_tokens: RouteTokens) -> Result<(), CudaKernelsError> {
         self.validated_launch(&KernelLaunch::RouteTokens(route_tokens))
     }
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, row indices or destination rows, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a row index past the destination rows.
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, row indices or destination rows, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete, which includes a row index past the destination rows.
     pub fn scatter_rows(&self, scatter_rows: ScatterRows) -> Result<(), CudaKernelsError> {
         self.validated_launch(&KernelLaunch::Calibration(
             CalibrationKernelLaunch::Scatter(scatter_rows),
@@ -577,7 +577,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its elements, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its elements, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn sigmoid_gate_elements(
         &self,
         sigmoid_gate_elements: SigmoidGateElements,
@@ -587,14 +587,14 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a block outside the matrix or without trailing columns, of a buffer too small for its matrix, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of a block outside the matrix or without trailing columns, of a buffer too small for its matrix, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn solve_cholesky_panel(&self, block: CholeskyBlock) -> Result<(), CudaKernelsError> {
         self.validated_gptq_launch(GptqKernelLaunch::SolveCholeskyPanel(block))
     }
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, weight or output segments, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, weight or output segments, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn split_output_linear_rows(
         &self,
         split_output_linear_rows: SplitOutputLinearRows,
@@ -606,7 +606,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of an empty block, of a block outside the columns, of scales that do not cover the columns, of a buffer too small for its operands, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of an empty block, of a block outside the columns, of scales that do not cover the columns, of a buffer too small for its operands, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn sweep_gptq_column_block(
         &self,
         sweep_gptq_column_block: SweepGptqColumnBlock,
@@ -618,7 +618,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of routing past the kernels' limits, of columns that are not whole NVFP4 blocks, of gate, up or code rows that are not vector aligned, of a buffer too small for its operands, expert input global scales or tiles, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of routing past the kernels' limits, of columns that are not whole NVFP4 blocks, of gate, up or code rows that are not vector aligned, of a buffer too small for its operands, expert input global scales or tiles, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn swiglu_and_quantize_nvfp4_grouped_rows(
         &self,
         swiglu_and_quantize_nvfp4_grouped_rows: SwigluAndQuantizeNvfp4GroupedRows,
@@ -630,7 +630,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of columns that are not whole NVFP4 blocks, of rows or codes that are not vector aligned, of a buffer too small for its operands or input global scale, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of columns that are not whole NVFP4 blocks, of rows or codes that are not vector aligned, of a buffer too small for its operands or input global scale, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn swiglu_and_quantize_nvfp4_rows(
         &self,
         swiglu_and_quantize_nvfp4_rows: SwigluAndQuantizeNvfp4Rows,
@@ -642,7 +642,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its elements, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its elements, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn swiglu_rows(&self, swiglu_rows: SwigluRows) -> Result<(), CudaKernelsError> {
         self.validated_launch(&KernelLaunch::SwigluRows(swiglu_rows))
     }
@@ -660,7 +660,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a block outside the matrix or without trailing columns, of a buffer too small for its matrix, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of a block outside the matrix or without trailing columns, of a buffer too small for its matrix, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn update_cholesky_trailing_rows(
         &self,
         block: CholeskyBlock,
@@ -670,7 +670,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its tokens or slots, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete, which includes a token slot past the slots.
+    /// Returns the [`CudaKernelsError`] of a buffer too small for its tokens or slots, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete, which includes a token slot past the slots.
     pub fn write_kv_cells(&self, write_kv_cells: WriteKvCells) -> Result<(), CudaKernelsError> {
         self.validated_launch(&KernelLaunch::WriteKvCells(write_kv_cells))
     }
@@ -1626,7 +1626,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub(crate) fn launch_highest_vocabulary_logit_rows(
         &self,
         HighestVocabularyLogitRows {
