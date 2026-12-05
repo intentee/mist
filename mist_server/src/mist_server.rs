@@ -29,7 +29,7 @@ where
 {
     /// # Errors
     ///
-    /// Returns the [`MistServerError`] of a serving address that cannot be announced, of an engine that fails while it shuts down or whose shutdown task is aborted, of a serving failure followed by such an engine failure, or of an HTTP server that fails while serving, which axum documents it never does.
+    /// Returns the [`MistServerError`] of a serving address that cannot be announced, of an engine thread that ended with a failure or whose shutdown task is aborted, of a serving failure together with such an engine thread failure, or of an HTTP server that fails while serving, which axum documents it never does.
     pub async fn serve(
         self,
         listener: TcpListener,
@@ -49,20 +49,20 @@ where
                         .map_err(MistServerError::ServingFailed)
                 })
                 .await;
-        let engine_shutdown = task::spawn_blocking(move || engine_thread.shutdown())
+        let engine_thread_outcome = task::spawn_blocking(move || engine_thread.shutdown())
             .await
             .map_err(MistServerError::EngineShutdownTaskAborted)
-            .and_then(|engine_shutdown_outcome| {
-                engine_shutdown_outcome.map_err(MistServerError::EngineShutdownFailed)
+            .and_then(|joined_engine_thread_outcome| {
+                joined_engine_thread_outcome.map_err(MistServerError::EngineThreadEndedWithFailure)
             });
 
         match serving {
-            Ok(()) => engine_shutdown,
-            Err(serving_failure) => Err(match engine_shutdown {
+            Ok(()) => engine_thread_outcome,
+            Err(serving_failure) => Err(match engine_thread_outcome {
                 Ok(_backend_of_a_server_that_failed) => serving_failure,
-                Err(engine_shutdown_failure) => MistServerError::ServingAndEngineShutdownFailed {
+                Err(engine_thread_failure) => MistServerError::ServingAndEngineThreadFailed {
                     serving_failure: Box::new(serving_failure),
-                    engine_shutdown_failure: Box::new(engine_shutdown_failure),
+                    engine_thread_failure: Box::new(engine_thread_failure),
                 },
             }),
         }

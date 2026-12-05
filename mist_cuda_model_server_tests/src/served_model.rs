@@ -24,7 +24,7 @@ pub struct ServedModel {
 impl ServedModel {
     /// # Errors
     ///
-    /// Returns the [`ServedModelError`] of a device that cannot be opened, or a server that cannot start or listen.
+    /// Returns the [`ServedModelError`] of a local port that cannot be bound or whose address cannot be read, of a device that cannot be opened, or of a server that cannot start.
     pub async fn start(
         supported_model: &SupportedModel,
         checkpoint_file_paths: CheckpointFilePaths,

@@ -25,7 +25,7 @@ async fn server_reports_an_engine_that_failed_when_it_shuts_down() {
                 async {}
             )
             .await,
-        Err(MistServerError::EngineShutdownFailed(
+        Err(MistServerError::EngineThreadEndedWithFailure(
             EngineThreadError::InferenceEngineFailed(_)
         ))
     ));
