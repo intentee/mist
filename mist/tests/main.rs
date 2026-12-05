@@ -4,6 +4,7 @@ mod decision_codecs;
 #[cfg(feature = "cuda")]
 mod interrupting_mist_quantize_exits_with_failure_and_leaves_no_directory;
 mod llguidance_token_constraint;
+mod main_exits_with_failure_when_fetching_from_a_hub_nothing_listens_on;
 #[cfg(feature = "cuda")]
 mod main_exits_with_failure_when_serving_an_uncached_model;
 mod mist_fetch;

@@ -226,7 +226,7 @@ Done in the working tree (uncommitted; the user commits):
     - **Spawned binaries (goal 9).**
       - Refusing an existing directory now runs `MistQuantize` in process.
       - The unreachable-hub case is tested on the hub client, which now takes a declared hub; production keeps hf-hub's environment.
-      - The one remaining spawned failure test is `main_exits_with_failure_when_serving_an_uncached_model`, the test of `main`'s exit code. The signal tests stay spawned.
+      - The spawned failure tests are the tests of `main`'s exit code, one per configuration: `main_exits_with_failure_when_fetching_from_a_hub_nothing_listens_on` (default, where `fetch` is the only subcommand) and `main_exits_with_failure_when_serving_an_uncached_model` (CUDA). The signal tests stay spawned. Removing the fetch test in `29930c3` was a mistake: it was the only test of `main` without CUDA, and `make test` at `107a3e9` reported `main`, `MistCommand::run` and the fetch download error uncovered. It was restored with the same bound-then-released address as the hub client's test, instead of port 1.
     - **Defects found by the naming passes**, each with a failing test first where one could be written:
       - bfloat16 rounding turned NaNs with a payload into −0 or infinity;
       - `consecutive_sub_regions` did not check its region;
@@ -266,6 +266,7 @@ Done in the working tree (uncommitted; the user commits):
       - Defect, found by `make test` at `1c2d059`: the decision HTTP fixture discarded its engine thread, which since `ee66595` stops its engine, so two decision tests saw a stopped node. The fixture returns its router with its engine thread, like the other HTTP fixtures.
       - The stopped-engine tests hold their engine thread and now also assert the engine's failure through `shutdown()`.
       - Kept: `ThreadAlreadyJoined`, since Drop needs the handle in an `Option`, and `shutdown` turns its absence into a typed error instead of an `expect`.
+      - mist's own code cannot panic in an engine thread: the workspace denies panics, unwraps, indexing and unchecked arithmetic. Only a vendored library could panic there, and no test can make one do so without a mock. So Drop re-raises a thread panic through `map_err(panic::resume_unwind)`, as `shutdown` reports one through `map_err(ThreadPanicked)`, and no test can reach either.
       - **Open, for the user (section 8, item 8):** an engine failure that reaches `EngineThread`'s Drop, because nobody called `shutdown()`, is discarded; only a thread panic is re-raised. Raising the failure means panicking in a destructor. The workspace denies `clippy::panic`, and `resume_unwind` with a fresh payload would only get around that lint. In production an engine thread is dropped unjoined only after another failure, whose error is returned: a generation gateway that cannot be built, a listener that cannot be bound, or a listening address that cannot be announced. `MistServer::serve` likewise returns a serving failure ahead of the engine's. A panic in Drop would replace that returned error.
 
 Findings that bind the remaining work:

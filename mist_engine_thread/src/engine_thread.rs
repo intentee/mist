@@ -110,9 +110,7 @@ where
         if let Some(UnjoinedEngineThread { join_handle }) = self.unjoined_engine_thread.take() {
             self.engine_client.request_shutdown();
 
-            if let Err(panic) = join_handle.join() {
-                panic::resume_unwind(panic);
-            }
+            let Ok(_unobserved_engine_outcome) = join_handle.join().map_err(panic::resume_unwind);
         }
     }
 }
