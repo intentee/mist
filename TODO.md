@@ -318,12 +318,15 @@ Done in the working tree (uncommitted; the user commits):
         - Clef's `joint_head_hidden`, `attention_in_projection_output` and `residual_scorer_input`.
         - `QwenFixedText::LineEndAndParameterClosingTagLine`: the text starts with `\n`.
       - Kept: the admission-controller variants, `KeyIndexedNodeNotCached` (like its `…NotCached` siblings), `QueuedRequestAdmission`, and `EndOfGenerationTokenIds`. Each was read as the code means it.
-      - To fix, recomputation:
-        - calibration requests validated again in the quantized pass (Q2);
-        - the single-layer layout recomputed for every layer (Q3);
-        - names and descriptors built for the schema and again for the layout (S2);
-        - Qwen3.5 model-wide widths derived per layer (S3);
-        - trivial repeats: R5, Q5.
+      - Fixed in the sixth batch:
+        - **S2, layout and schemas derived once.** `ModelArchitecture::checked_decoder_layout_and_tensor_schemas` derives both in one pass. Each tensor name is formatted once and fed to both, and callers keep the pair: the servers, the quantization plan, the Kev backbone and the reference models. Checkpoint validation and synthetic shards take the derived `ConsumedAndIgnoredTensorSchemas`. The `CheckpointTensorSchemas` trait is gone: the Clef head, the Decision-2.0 head and the LoRA adapter each return their schemas directly.
+        - **S3, model-wide values once per model.** Attention and delta-net widths come from the decoder shapes. MLP dimensions, expert in-layer paths and the expert NVFP4 row bytes are computed once per derivation, not per layer or expert.
+        - **Q5, whole rows once per tensor.** `WeightRows` checks a decoded source tensor once. GPTQ, the FP8 and NVFP4 scales and the device sweep read its counts instead of re-checking them. GPTQ's `PositionMajorWeights` carries the counts to the sweep, which still checks that the weights and the Hessian have one column count.
+        - **Q2, calibration requests validated once.** Request sets (`CudaSingleLayerRequests`) are shared by the passes that advance them. `InferenceEngine::revalidated_decision_rows` re-plans a request validated for one engine for another engine with the same vocabulary and embedding, without repeating the row and token checks.
+      - Decisions for the user, recomputation:
+        - **Q3, single-layer geometry per layer.** Layers of one kind and format get identical device geometry and launch lists, which are rebuilt for each layer's source and target pass. Sharing them would need the memory-layout builder to split tensor names from geometry, so a layer's uploads can be renamed into a cached layout. The cost is host time per layer, not measured, in a run that takes 2,256 s for kev-27b.
+        - **R5, launch grids per round.** Each launch resolves its grid every round, so layers of one shape compute equal grids. Sharing them needs a per-round grid table indexed from each launch, a lookup per launch in place of the few integer operations it saves.
+        - **NVFP4 row bytes across stages.** The schema, the CUDA memory layout, the kernels' launch checks and the quantizer's workspace sizing each derive a projection's row bytes from its input width with the same function. Computing them once would store a derived value beside its width in the layout.
       - Kept, with reasons:
         - Clef's empty device-row lookup: a tensor the readout program does not read on the device has no device rows.
         - The UTF-8 prefix validated twice (R8): `unsafe` is denied.
