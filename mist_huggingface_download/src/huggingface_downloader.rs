@@ -6,23 +6,24 @@ use mist_huggingface_hub_client::local_checkpoint_files::LocalCheckpointFiles;
 
 use crate::huggingface_download_error::HuggingFaceDownloadError;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct HuggingFaceDownloader {
     client: HuggingFaceHubClient,
 }
 
-impl Default for HuggingFaceDownloader {
-    fn default() -> Self {
-        Self {
-            client: HuggingFaceHubClient {
-                cache_miss_policy: HuggingFaceCacheMissPolicy::Download,
-                hub_and_cache: HuggingFaceHubAndCache::Environment,
-            },
-        }
-    }
-}
-
 impl HuggingFaceDownloader {
+    /// # Errors
+    ///
+    /// Returns [`HuggingFaceDownloadError::ClientNotCreated`] when the Hugging Face client cannot be built from the environment.
+    pub fn new() -> Result<Self, HuggingFaceDownloadError> {
+        HuggingFaceHubClient::new(
+            HuggingFaceCacheMissPolicy::Download,
+            &HuggingFaceHubAndCache::Environment,
+        )
+        .map_err(HuggingFaceDownloadError::ClientNotCreated)
+        .map(|client| Self { client })
+    }
+
     /// # Errors
     ///
     /// Returns [`HuggingFaceDownloadError::CheckpointDownloadFailed`] when a pinned file cannot be downloaded into the shared Hugging Face cache.
@@ -48,7 +49,8 @@ mod tests {
     #[test]
     fn downloading_a_pinned_file_missing_from_the_repository_fails() {
         assert!(matches!(
-            HuggingFaceDownloader::default()
+            HuggingFaceDownloader::new()
+                .unwrap()
                 .download_into_cache(&qwen3_5_0_8b_pin_restricted_to_file("absent-file")),
             Err(HuggingFaceDownloadError::CheckpointDownloadFailed {
                 source: HuggingFaceHubClientError::FileRetrievalFailed {

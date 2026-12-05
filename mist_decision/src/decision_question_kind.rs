@@ -1,6 +1,6 @@
 use crate::choice_option::ChoiceOption;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum DecisionQuestionKind {
     Choice {
         options: Vec<ChoiceOption>,

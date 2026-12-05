@@ -157,16 +157,16 @@ impl ModelTrialPlan<'_> {
     fn provisioned_checkpoint(&self) -> Result<ProvisionedCheckpoint, ModelTrialsError> {
         let served_model_id = self.served_model_id();
         let started = Instant::now();
-        let file_paths = self
-            .supported_model
-            .variant()
-            .checkpoint()
-            .pins_to_download()
-            .iter()
-            .map(|repository_pin| {
-                HuggingFaceDownloader::default().download_into_cache(repository_pin)
+        let file_paths = HuggingFaceDownloader::new()
+            .and_then(|downloader| {
+                self.supported_model
+                    .variant()
+                    .checkpoint()
+                    .pins_to_download()
+                    .iter()
+                    .map(|repository_pin| downloader.download_into_cache(repository_pin))
+                    .collect::<Result<Vec<LocalCheckpointFiles>, HuggingFaceDownloadError>>()
             })
-            .collect::<Result<Vec<LocalCheckpointFiles>, HuggingFaceDownloadError>>()
             .map(CheckpointFilePaths::from)
             .map_err(|source| ModelTrialsError::CheckpointNotProvisioned {
                 served_model_id,

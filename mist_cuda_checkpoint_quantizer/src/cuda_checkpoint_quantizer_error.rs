@@ -61,16 +61,23 @@ pub enum CudaCheckpointQuantizerError {
     DecisionRecordsNotLocated(#[source] CheckpointFilePathsError),
     #[error("the decision records cannot be read")]
     DecisionRecordsNotReadable(#[source] KevSuiteRecordsError),
-    #[error("record {record_index} is not decided in one round")]
-    DecisionNotCompletedInOneRound { record_index: usize },
+    #[error("distinct evaluation request {decision_request_index} is not decided in one round")]
+    DecisionNotCompletedInOneRound { decision_request_index: usize },
     #[error("the device cannot be closed")]
     DeviceNotClosed(#[source] CudaDriverError),
     #[error(
-        "the readouts of distinct evaluation request {request_index}, rendered from record {record_index}, are missing"
+        "the readouts of distinct rows request {rows_request_index}, rendered from distinct evaluation request {decision_request_index}, are missing"
     )]
     EvaluationReadoutsMissing {
+        decision_request_index: usize,
+        rows_request_index: usize,
+    },
+    #[error(
+        "the scores of distinct evaluation request {decision_request_index}, which record {record_index} repeats, are missing"
+    )]
+    ScoresOfEvaluationRecordMissing {
         record_index: usize,
-        request_index: usize,
+        decision_request_index: usize,
     },
     #[error("the device cannot be opened to quantize on")]
     DeviceNotOpened(#[source] CudaServingDeviceError),

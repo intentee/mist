@@ -980,26 +980,43 @@ impl MemoryLayoutBuilder {
             CudaMemoryLayoutError::OpenChunkRowsFragmentElementCountExceedsU32,
         );
 
-        DeltaNetStateFragmentByteCounts {
-            convolution: self.fixed_cursor.checked_byte_count_of_elements(
+        let byte_counts = [
+            self.fixed_cursor.checked_byte_count_of_elements(
                 &[
                     convolution_kernel_size.get().saturating_sub(1),
                     queries_keys_values.get(),
                 ],
                 convolution_state_element_byte_count,
             ),
-            delta_rule_head: self.fixed_cursor.checked_byte_count_of_elements(
+            self.fixed_cursor.checked_byte_count_of_elements(
                 &[query_key_head_dimension.get(), value_head_dimension.get()],
                 delta_rule_state_element_byte_count,
             ),
-            open_chunk_rows: self.fixed_cursor.checked_byte_count_of_elements(
+            self.fixed_cursor.checked_byte_count_of_elements(
                 &[open_chunk_rows_element_count],
                 delta_rule_state_element_byte_count,
             ),
-            open_chunk_keys: self.fixed_cursor.checked_byte_count_of_elements(
+            self.fixed_cursor.checked_byte_count_of_elements(
                 &[chunk_tokens, query_key_head_dimension.get()],
                 size_of::<u16>(),
             ),
+        ]
+        .map(|byte_count| {
+            self.fixed_cursor
+                .checked_byte_count(u64::try_from(byte_count).ok())
+        });
+        let [
+            convolution,
+            delta_rule_head,
+            open_chunk_rows,
+            open_chunk_keys,
+        ] = byte_counts;
+
+        DeltaNetStateFragmentByteCounts {
+            convolution,
+            delta_rule_head,
+            open_chunk_rows,
+            open_chunk_keys,
         }
     }
 
@@ -1764,10 +1781,10 @@ impl MemoryLayoutBuilder {
     fn next_recurrent_state_fragments(
         &mut self,
         DeltaNetStateFragmentByteCounts {
-            convolution: convolution_fragment_byte_count,
-            delta_rule_head: delta_rule_head_fragment_byte_count,
-            open_chunk_rows: open_chunk_rows_fragment_byte_count,
-            open_chunk_keys: open_chunk_keys_fragment_byte_count,
+            convolution: convolution_byte_count,
+            delta_rule_head: delta_rule_head_byte_count,
+            open_chunk_rows: open_chunk_rows_byte_count,
+            open_chunk_keys: open_chunk_key_byte_count,
         }: DeltaNetStateFragmentByteCounts,
         &DeltaRuleHeadsLayout {
             query_key_head_count,
@@ -1779,22 +1796,6 @@ impl MemoryLayoutBuilder {
             u32::try_from(self.recurrent_state_fragment_byte_counts.len()).ok(),
             CudaMemoryLayoutError::RecurrentStateFragmentCountExceedsU32,
         );
-        let byte_counts = [
-            convolution_fragment_byte_count,
-            delta_rule_head_fragment_byte_count,
-            open_chunk_rows_fragment_byte_count,
-            open_chunk_keys_fragment_byte_count,
-        ]
-        .map(|byte_count| {
-            self.fixed_cursor
-                .checked_byte_count(u64::try_from(byte_count).ok())
-        });
-        let [
-            convolution_byte_count,
-            delta_rule_head_byte_count,
-            open_chunk_rows_byte_count,
-            open_chunk_key_byte_count,
-        ] = byte_counts;
         let first_delta_rule_head = convolution.saturating_add(1);
         let first_open_chunk_rows = first_delta_rule_head.saturating_add(value_head_count.get());
 

@@ -48,12 +48,13 @@ impl CheckpointFilePaths {
     pub fn cached(
         repository_pins: &[HuggingFaceRepositoryPin],
     ) -> Result<Self, CheckpointFilePathsError> {
-        repository_pins
-            .iter()
-            .map(|repository_pin| {
-                HuggingFaceCacheLookup::default().find_cached_checkpoint_files(repository_pin)
+        HuggingFaceCacheLookup::new()
+            .and_then(|cache_lookup| {
+                repository_pins
+                    .iter()
+                    .map(|repository_pin| cache_lookup.find_cached_checkpoint_files(repository_pin))
+                    .collect::<Result<Vec<LocalCheckpointFiles>, HuggingFaceCacheLookupError>>()
             })
-            .collect::<Result<Vec<LocalCheckpointFiles>, HuggingFaceCacheLookupError>>()
             .map(Self::from)
             .map_err(CheckpointFilePathsError::CheckpointNotReadFromHuggingFaceCache)
     }
@@ -217,7 +218,8 @@ mod tests {
     #[test]
     fn cached_pins_resolve_to_the_downloaded_files() {
         let license = qwen3_5_0_8b_pin_restricted_to_file("LICENSE");
-        let downloaded = HuggingFaceDownloader::default()
+        let downloaded = HuggingFaceDownloader::new()
+            .unwrap()
             .download_into_cache(&license)
             .unwrap();
 

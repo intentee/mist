@@ -6,7 +6,7 @@ use crate::decision_question::DecisionQuestion;
 use crate::decision_question_kind::DecisionQuestionKind;
 use crate::validated_questions::ValidatedQuestions;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct DecisionRequest {
     pub state: String,
     pub questions: Vec<DecisionQuestion>,

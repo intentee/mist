@@ -15,21 +15,21 @@ use crate::local_checkpoint_file::LocalCheckpointFile;
 use crate::local_checkpoint_files::LocalCheckpointFiles;
 use crate::pinned_checkpoint_file_reference::PinnedCheckpointFileReference;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct HuggingFaceHubClient {
-    pub cache_miss_policy: HuggingFaceCacheMissPolicy,
-    pub hub_and_cache: HuggingFaceHubAndCache,
+    cache_miss_policy: HuggingFaceCacheMissPolicy,
+    client: HFClientSync,
 }
 
 impl HuggingFaceHubClient {
     /// # Errors
     ///
-    /// Returns [`HuggingFaceHubClientError::FileNotCached`] when a pinned file is not cached and the policy forbids downloading it, or another [`HuggingFaceHubClientError`] naming the first pinned file the Hugging Face client cannot provide.
-    pub fn retrieve_checkpoint_files(
-        &self,
-        repository_pin: &HuggingFaceRepositoryPin,
-    ) -> Result<LocalCheckpointFiles, HuggingFaceHubClientError> {
-        match &self.hub_and_cache {
+    /// Returns [`HuggingFaceHubClientError::ClientInitializationFailed`] when the Hugging Face client cannot be built for the hub and cache.
+    pub fn new(
+        cache_miss_policy: HuggingFaceCacheMissPolicy,
+        hub_and_cache: &HuggingFaceHubAndCache,
+    ) -> Result<Self, HuggingFaceHubClientError> {
+        match hub_and_cache {
             HuggingFaceHubAndCache::Environment => HFClientSync::new(),
             HuggingFaceHubAndCache::Declared {
                 endpoint,
@@ -40,23 +40,34 @@ impl HuggingFaceHubClient {
                 .build_sync(),
         }
         .map_err(HuggingFaceHubClientError::ClientInitializationFailed)
-        .and_then(|client| {
-            let HuggingFaceRepositoryPin {
-                repository_kind,
-                owner,
-                repository_name,
-                ..
-            } = *repository_pin;
-
-            match repository_kind {
-                HuggingFaceRepositoryKind::Dataset => {
-                    self.retrieved(&client.dataset(owner, repository_name), repository_pin)
-                }
-                HuggingFaceRepositoryKind::Model => {
-                    self.retrieved(&client.model(owner, repository_name), repository_pin)
-                }
-            }
+        .map(|client| Self {
+            cache_miss_policy,
+            client,
         })
+    }
+
+    /// # Errors
+    ///
+    /// Returns [`HuggingFaceHubClientError::FileNotCached`] when a pinned file is not cached and the policy forbids downloading it, or another [`HuggingFaceHubClientError`] naming the first pinned file the Hugging Face client cannot provide.
+    pub fn retrieve_checkpoint_files(
+        &self,
+        repository_pin: &HuggingFaceRepositoryPin,
+    ) -> Result<LocalCheckpointFiles, HuggingFaceHubClientError> {
+        let HuggingFaceRepositoryPin {
+            repository_kind,
+            owner,
+            repository_name,
+            ..
+        } = *repository_pin;
+
+        match repository_kind {
+            HuggingFaceRepositoryKind::Dataset => {
+                self.retrieved(&self.client.dataset(owner, repository_name), repository_pin)
+            }
+            HuggingFaceRepositoryKind::Model => {
+                self.retrieved(&self.client.model(owner, repository_name), repository_pin)
+            }
+        }
     }
 
     fn retrieved<TRepoType: RepoType>(
@@ -134,13 +145,14 @@ mod tests {
         let empty_cache = TempDir::new().unwrap();
 
         assert!(matches!(
-            HuggingFaceHubClient {
-                cache_miss_policy: HuggingFaceCacheMissPolicy::Download,
-                hub_and_cache: HuggingFaceHubAndCache::Declared {
+            HuggingFaceHubClient::new(
+                HuggingFaceCacheMissPolicy::Download,
+                &HuggingFaceHubAndCache::Declared {
                     endpoint: format!("http://{address_nothing_listens_on}"),
                     cache_directory: empty_cache.path().to_path_buf(),
                 },
-            }
+            )
+            .unwrap()
             .retrieve_checkpoint_files(&HuggingFaceRepositoryPin {
                 repository_kind: HuggingFaceRepositoryKind::Model,
                 owner: "Qwen",

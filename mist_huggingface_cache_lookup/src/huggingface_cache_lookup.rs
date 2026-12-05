@@ -6,23 +6,24 @@ use mist_huggingface_hub_client::local_checkpoint_files::LocalCheckpointFiles;
 
 use crate::huggingface_cache_lookup_error::HuggingFaceCacheLookupError;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct HuggingFaceCacheLookup {
     client: HuggingFaceHubClient,
 }
 
-impl Default for HuggingFaceCacheLookup {
-    fn default() -> Self {
-        Self {
-            client: HuggingFaceHubClient {
-                cache_miss_policy: HuggingFaceCacheMissPolicy::Fail,
-                hub_and_cache: HuggingFaceHubAndCache::Environment,
-            },
-        }
-    }
-}
-
 impl HuggingFaceCacheLookup {
+    /// # Errors
+    ///
+    /// Returns [`HuggingFaceCacheLookupError::ClientNotCreated`] when the Hugging Face client cannot be built from the environment.
+    pub fn new() -> Result<Self, HuggingFaceCacheLookupError> {
+        HuggingFaceHubClient::new(
+            HuggingFaceCacheMissPolicy::Fail,
+            &HuggingFaceHubAndCache::Environment,
+        )
+        .map_err(HuggingFaceCacheLookupError::ClientNotCreated)
+        .map(|client| Self { client })
+    }
+
     /// # Errors
     ///
     /// Returns [`HuggingFaceCacheLookupError::CheckpointLookupFailed`] when a pinned file is not in the shared Hugging Face cache or cannot be read from it.
@@ -49,12 +50,14 @@ mod tests {
     #[test]
     fn cached_pinned_file_resolves_to_the_downloaded_local_path() {
         let license = qwen3_5_0_8b_pin_restricted_to_file("LICENSE");
-        let downloaded = HuggingFaceDownloader::default()
+        let downloaded = HuggingFaceDownloader::new()
+            .unwrap()
             .download_into_cache(&license)
             .unwrap();
 
         assert_eq!(
-            HuggingFaceCacheLookup::default()
+            HuggingFaceCacheLookup::new()
+                .unwrap()
                 .find_cached_checkpoint_files(&license)
                 .unwrap(),
             downloaded
@@ -64,9 +67,11 @@ mod tests {
     #[test]
     fn uncached_pinned_file_lookup_fails_as_not_cached() {
         assert!(matches!(
-            HuggingFaceCacheLookup::default().find_cached_checkpoint_files(
-                &qwen3_5_0_8b_pin_restricted_to_file("file-never-requested-from-the-hub")
-            ),
+            HuggingFaceCacheLookup::new()
+                .unwrap()
+                .find_cached_checkpoint_files(&qwen3_5_0_8b_pin_restricted_to_file(
+                    "file-never-requested-from-the-hub"
+                )),
             Err(HuggingFaceCacheLookupError::CheckpointLookupFailed {
                 source: HuggingFaceHubClientError::FileNotCached {
                     file: PinnedCheckpointFileReference {

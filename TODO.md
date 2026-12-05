@@ -378,14 +378,16 @@ Done in the working tree (uncommitted; the user commits):
         - **S5, startup token lookups.** `MemoizingTokenizer` memoizes token-id lookups too, and the chat markers, end-of-generation tokens and warm-up token resolve through one memo.
         - **R1, fixed chat-template text.** `ChatPrompt` keeps template text as `FixedText(&'static str)` and merges it with neighbouring text exactly as before, so token ids do not change. `FixedTextTokenIds` encodes every `QwenFixedText` once at startup, and a prompt reads its fixed segments from that table. A text the vocabulary cannot encode fails only the prompts that use it, as before.
         - **Constants with stated sources.** Every model variant names the published files its dimensions come from, each value checked against them. So do the format constants (pickle, zip, bfloat16, `CUlaunchAttribute`, CUDA versions), SplitMix64, Philox, the Clef and Decision-2.0 heads and limits, and the benchmark percentiles. Bitset words use `u32::BITS`.
-      - To fix, rules:
+      - Fixed in the fifth batch:
+        - **S6, Hugging Face clients.** `HuggingFaceHubClient` builds its client once. `mist fetch`, `CheckpointFilePaths::cached` and the trial provisioning each build one downloader or cache lookup for all their pins.
+        - **S7, fragment byte counts.** The delta-net state fragment byte counts are converted to `u64` once per model, not per layer.
+        - **Q4, evaluation records.** Identical evaluation records are deduplicated before rendering (`DistinctRequests`, now generic). Each distinct request is rendered and scored once, and every record compares its own labels with those scores.
       - To fix, recomputation:
         - calibration requests validated again in the quantized pass (Q2);
         - the single-layer layout recomputed for every layer (Q3);
         - names and descriptors built for the schema and again for the layout (S2);
         - Qwen3.5 model-wide widths derived per layer (S3);
-        - one Hugging Face client per pin (S6);
-        - trivial repeats: S7, R5, Q4, Q5.
+        - trivial repeats: R5, Q5.
       - Kept, with reasons:
         - Clef's empty device-row lookup: a tensor the readout program does not read on the device has no device rows.
         - The UTF-8 prefix validated twice (R8): `unsafe` is denied.

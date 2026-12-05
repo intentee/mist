@@ -48,14 +48,13 @@ impl MistSubcommand {
                     .variant(served_model_id)
                     .map_err(|source| MistCommandError::ModelLookup { source })?;
 
-                let downloader = HuggingFaceDownloader::default();
-
-                variant
-                    .checkpoint()
-                    .pins_to_download()
-                    .iter()
-                    .try_for_each(|repository_pin| {
-                        downloader.download_into_cache(repository_pin).map(drop)
+                HuggingFaceDownloader::new()
+                    .and_then(|downloader| {
+                        variant.checkpoint().pins_to_download().iter().try_for_each(
+                            |repository_pin| {
+                                downloader.download_into_cache(repository_pin).map(drop)
+                            },
+                        )
                     })
                     .map_err(|source| MistCommandError::Download { source })
             }

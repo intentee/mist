@@ -21,6 +21,8 @@ use mist_cuda_shard_quantization::cuda_shard_quantization::CudaShardQuantization
 use mist_cuda_single_layer_streaming::cuda_activation_store::CudaActivationStore;
 use mist_cuda_single_layer_streaming::cuda_activation_store_of_requests::CudaActivationStoreOfRequests;
 use mist_decision::decision_rendering_with_memoized_tokenization::DecisionRenderingWithMemoizedTokenization;
+use mist_decision::decision_request::DecisionRequest;
+use mist_decision::question_scores::QuestionScores;
 use mist_decision::rendered_round::RenderedRound;
 use mist_decision_decision2::decision2_decision_codec::Decision2DecisionCodec;
 use mist_decision_decision2::decision2_model_variant::Decision2ModelVariant;
@@ -46,7 +48,7 @@ use mist_tokenizer::model_tokenizer::ModelTokenizer;
 
 use crate::constants::TEMPORARY_CHECKPOINT_DIRECTORY_PREFIX;
 use crate::cuda_checkpoint_quantizer_error::CudaCheckpointQuantizerError;
-use crate::distinct_rows_requests::DistinctRowsRequests;
+use crate::distinct_requests::DistinctRequests;
 use crate::measured_quantized_checkpoint::MeasuredQuantizedCheckpoint;
 use crate::quantizable_model::QuantizableModel;
 
@@ -98,9 +100,14 @@ struct DeviceRun<TOutput> {
 }
 
 #[derive(Clone, Copy)]
-struct EvaluationReadoutsOfOneRecord<'record> {
-    reference: &'record [DecisionRowReadoutVectors],
-    quantized: &'record [DecisionRowReadoutVectors],
+struct EvaluationReadoutsOfOneRequest<'request> {
+    reference: &'request [DecisionRowReadoutVectors],
+    quantized: &'request [DecisionRowReadoutVectors],
+}
+
+struct ScoresOfBothCheckpoints {
+    reference: Vec<QuestionScores>,
+    quantized: Vec<QuestionScores>,
 }
 
 pub struct CudaCheckpointQuantizer<'quantizer> {
@@ -140,23 +147,20 @@ impl CudaCheckpointQuantizer<'_> {
         }
     }
 
-    fn compared_record<TDecisionCodec: DecisionRenderingWithMemoizedTokenization>(
+    fn scores_of_both_checkpoints<TDecisionCodec: DecisionRenderingWithMemoizedTokenization>(
         DecisionCodecAndQuantizerErrorVariants {
             codec,
             readouts_not_advanced,
             ..
         }: &DecisionCodecAndQuantizerErrorVariants<TDecisionCodec>,
-        record_index: usize,
-        LabelledDecisionRequest {
-            request,
-            expected_option_index_of_each_question,
-        }: &LabelledDecisionRequest,
+        decision_request_index: usize,
+        request: &DecisionRequest,
         pending_round: &TDecisionCodec::PendingRound,
-        EvaluationReadoutsOfOneRecord {
+        EvaluationReadoutsOfOneRequest {
             reference,
             quantized,
-        }: EvaluationReadoutsOfOneRecord<'_>,
-    ) -> Result<ComparedRecord, CudaCheckpointQuantizerError> {
+        }: EvaluationReadoutsOfOneRequest<'_>,
+    ) -> Result<ScoresOfBothCheckpoints, CudaCheckpointQuantizerError> {
         let question_scores_of = |readout_vectors: &[DecisionRowReadoutVectors]| {
             codec
                 .advance(request, pending_round, readout_vectors)
@@ -164,18 +168,16 @@ impl CudaCheckpointQuantizer<'_> {
                 .and_then(|progress| {
                     progress.completed_question_scores().ok_or(
                         CudaCheckpointQuantizerError::DecisionNotCompletedInOneRound {
-                            record_index,
+                            decision_request_index,
                         },
                     )
                 })
         };
 
-        question_scores_of(reference).and_then(|reference_scores| {
-            question_scores_of(quantized).map(|quantized_scores| ComparedRecord {
-                expected_option_index_of_each_question: expected_option_index_of_each_question
-                    .clone(),
-                reference_scores,
-                quantized_scores,
+        question_scores_of(reference).and_then(|reference| {
+            question_scores_of(quantized).map(|quantized| ScoresOfBothCheckpoints {
+                reference,
+                quantized,
             })
         })
     }
@@ -245,21 +247,21 @@ impl CudaCheckpointQuantizer<'_> {
             ..
         }: &DecisionCodecAndQuantizerErrorVariants<TDecisionCodec>,
         memoizing_tokenizer: &mut MemoizingTokenizer<'_>,
-        evaluation_records: &[LabelledDecisionRequest],
+        distinct_decision_requests: &[&DecisionRequest],
     ) -> Result<
         EvaluationRequestsWithPendingRounds<TDecisionCodec::PendingRound>,
         CudaCheckpointQuantizerError,
     > {
-        evaluation_records.iter().try_fold(
+        distinct_decision_requests.iter().try_fold(
             EvaluationRequestsWithPendingRounds {
-                rows_requests: Vec::with_capacity(evaluation_records.len()),
-                pending_rounds: Vec::with_capacity(evaluation_records.len()),
+                rows_requests: Vec::with_capacity(distinct_decision_requests.len()),
+                pending_rounds: Vec::with_capacity(distinct_decision_requests.len()),
             },
             |EvaluationRequestsWithPendingRounds {
                  mut rows_requests,
                  mut pending_rounds,
              },
-             LabelledDecisionRequest { request, .. }| {
+             request| {
                 codec
                     .render_decision_rows_with_memoized_tokenization(memoizing_tokenizer, request)
                     .map(
@@ -336,34 +338,38 @@ impl CudaCheckpointQuantizer<'_> {
     fn measured_fidelity<TDecisionCodec: DecisionRenderingWithMemoizedTokenization>(
         decision_codec_and_error_variants: &DecisionCodecAndQuantizerErrorVariants<TDecisionCodec>,
         evaluation_records: &[LabelledDecisionRequest],
+        DistinctRequests {
+            requests: distinct_decision_requests,
+            request_index_of_each_occurrence: decision_request_index_of_each_record,
+        }: &DistinctRequests<&DecisionRequest>,
         pending_rounds: &[TDecisionCodec::PendingRound],
-        request_index_of_each_record: &[usize],
+        rows_request_index_of_each_decision_request: &[usize],
         CudaEvaluationReadouts {
             reference_readout_vectors_of_each_request: reference,
             quantized_readout_vectors_of_each_request: quantized,
         }: &CudaEvaluationReadouts,
     ) -> Result<QuantizationFidelity, CudaCheckpointQuantizerError> {
-        evaluation_records
+        distinct_decision_requests
             .iter()
             .zip(pending_rounds)
-            .zip(request_index_of_each_record)
+            .zip(rows_request_index_of_each_decision_request)
             .enumerate()
             .map(
-                |(record_index, ((record, pending_round), &request_index))| {
+                |(decision_request_index, ((request, pending_round), &rows_request_index))| {
                     reference
-                        .get(request_index)
-                        .zip(quantized.get(request_index))
+                        .get(rows_request_index)
+                        .zip(quantized.get(rows_request_index))
                         .ok_or(CudaCheckpointQuantizerError::EvaluationReadoutsMissing {
-                            record_index,
-                            request_index,
+                            decision_request_index,
+                            rows_request_index,
                         })
                         .and_then(|(reference, quantized)| {
-                            Self::compared_record(
+                            Self::scores_of_both_checkpoints(
                                 decision_codec_and_error_variants,
-                                record_index,
-                                record,
+                                decision_request_index,
+                                request,
                                 pending_round,
-                                EvaluationReadoutsOfOneRecord {
+                                EvaluationReadoutsOfOneRequest {
                                     reference,
                                     quantized,
                                 },
@@ -371,7 +377,48 @@ impl CudaCheckpointQuantizer<'_> {
                         })
                 },
             )
-            .collect::<Result<Vec<ComparedRecord>, CudaCheckpointQuantizerError>>()
+            .collect::<Result<Vec<ScoresOfBothCheckpoints>, CudaCheckpointQuantizerError>>()
+            .and_then(|scores_of_each_decision_request| {
+                evaluation_records
+                    .iter()
+                    .zip(decision_request_index_of_each_record)
+                    .enumerate()
+                    .map(
+                        |(
+                            record_index,
+                            (
+                                LabelledDecisionRequest {
+                                    expected_option_index_of_each_question,
+                                    ..
+                                },
+                                &decision_request_index,
+                            ),
+                        )| {
+                            scores_of_each_decision_request
+                                .get(decision_request_index)
+                                .ok_or(
+                                    CudaCheckpointQuantizerError::ScoresOfEvaluationRecordMissing {
+                                        record_index,
+                                        decision_request_index,
+                                    },
+                                )
+                                .map(
+                                    |ScoresOfBothCheckpoints {
+                                         reference,
+                                         quantized,
+                                     }| {
+                                        ComparedRecord {
+                                            expected_option_index_of_each_question:
+                                                expected_option_index_of_each_question.clone(),
+                                            reference_scores: reference.clone(),
+                                            quantized_scores: quantized.clone(),
+                                        }
+                                    },
+                                )
+                        },
+                    )
+                    .collect::<Result<Vec<ComparedRecord>, CudaCheckpointQuantizerError>>()
+            })
             .and_then(|compared_records| {
                 QuantizationFidelity::of_compared_records(&compared_records)
                     .map_err(CudaCheckpointQuantizerError::FidelityNotMeasured)
@@ -640,21 +687,30 @@ impl CudaCheckpointQuantizer<'_> {
             .codec
             .new_memoizing_tokenizer();
 
+        let distinct_decision_requests = DistinctRequests::deduplicated(
+            inputs
+                .records
+                .evaluation
+                .iter()
+                .map(|LabelledDecisionRequest { request, .. }| request)
+                .collect(),
+        );
+
         Self::rendered_calibration_requests(&mut memoizing_tokenizer, inputs).and_then(|calibration_requests| {
             Self::evaluation_requests_with_pending_rounds(
                 &inputs.decision_codec_and_error_variants,
                 &mut memoizing_tokenizer,
-                &inputs.records.evaluation,
+                &distinct_decision_requests.requests,
             )
             .and_then(
                 |EvaluationRequestsWithPendingRounds {
                      rows_requests,
                      pending_rounds,
                  }| {
-                    let DistinctRowsRequests {
+                    let DistinctRequests {
                         requests: distinct_rows_requests,
-                        request_index_of_each_record,
-                    } = DistinctRowsRequests::deduplicated(rows_requests);
+                        request_index_of_each_occurrence: rows_request_index_of_each_decision_request,
+                    } = DistinctRequests::deduplicated(rows_requests);
 
                     Self::whole_model_bytes_per_kv_page_of_source_and_target(inputs)
                         .and_then(|whole_model_bytes_per_kv_page| {
@@ -720,8 +776,9 @@ impl CudaCheckpointQuantizer<'_> {
                             Self::measured_fidelity(
                                 &inputs.decision_codec_and_error_variants,
                                 &inputs.records.evaluation,
+                                &distinct_decision_requests,
                                 &pending_rounds,
-                                &request_index_of_each_record,
+                                &rows_request_index_of_each_decision_request,
                                 &readouts,
                             )
                         })
