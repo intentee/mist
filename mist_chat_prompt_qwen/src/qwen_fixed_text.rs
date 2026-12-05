@@ -1,7 +1,7 @@
 /// The constant texts of Qwen's chat templates, verbatim from `chat_template.jinja` of `Qwen/Qwen3.5-0.8B` at `2fc06364` and `RedHatAI/Qwen3.8-27B-NVFP4` at `5dd2bd1f`; the reasoning instructions only from the latter, its lines 52 and 54.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum QwenFixedText {
-    AssistantRoleLine,
+    AssistantRoleAndLineEnd,
     FunctionEndLine,
     LineEnd,
     ParagraphBreak,
@@ -9,7 +9,7 @@ pub enum QwenFixedText {
     Qwen3_8LowReasoningInstructions,
     Qwen3_8XhighReasoningInstructions,
     SystemRole,
-    SystemRoleLine,
+    SystemRoleAndLineEnd,
     ToolCallExample,
     ToolCallReminderClosing,
     ToolCallReminderOpening,
@@ -22,7 +22,7 @@ impl QwenFixedText {
     #[must_use]
     pub const fn text(self) -> &'static str {
         match self {
-            Self::AssistantRoleLine => "assistant\n",
+            Self::AssistantRoleAndLineEnd => "assistant\n",
             Self::FunctionEndLine => "</function>\n",
             Self::LineEnd => "\n",
             Self::ParagraphBreak => "\n\n",
@@ -34,7 +34,7 @@ impl QwenFixedText {
                 "Reasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer."
             }
             Self::SystemRole => "system",
-            Self::SystemRoleLine => "system\n",
+            Self::SystemRoleAndLineEnd => "system\n",
             Self::ToolCallExample => {
                 "\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n"
             }

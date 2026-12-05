@@ -379,7 +379,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
                         )
                     })
                 }
-                Err(source) => Err(CudaSingleLayerStreamingError::RequestNotSubmitted {
+                Err(source) => Err(CudaSingleLayerStreamingError::RequestRejectedOnSubmission {
                     request_index,
                     source: Box::new(source),
                 }),

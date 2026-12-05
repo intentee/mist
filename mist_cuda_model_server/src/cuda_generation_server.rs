@@ -204,14 +204,14 @@ impl CudaGenerationServer<'_> {
     ) -> Result<GenerationVocabulary, CudaModelServerError> {
         let EndOfGenerationTokenTexts {
             eos_token,
-            further_eos_tokens,
+            further_tokens,
         } = variant.end_of_generation_token_texts();
         let mut memoizing_tokenizer = MemoizingTokenizer::new(model_tokenizer);
 
         memoizing_tokenizer
             .token_id(eos_token)
             .and_then(|eos_token_id| {
-                further_eos_tokens
+                further_tokens
                     .iter()
                     .map(|token| memoizing_tokenizer.token_id(token))
                     .collect::<Result<Vec<u32>, _>>()

@@ -382,6 +382,14 @@ Done in the working tree (uncommitted; the user commits):
         - **S6, Hugging Face clients.** `HuggingFaceHubClient` builds its client once. `mist fetch`, `CheckpointFilePaths::cached` and the trial provisioning each build one downloader or cache lookup for all their pins.
         - **S7, fragment byte counts.** The delta-net state fragment byte counts are converted to `u64` once per model, not per layer.
         - **Q4, evaluation records.** Identical evaluation records are deduplicated before rendering (`DistinctRequests`, now generic). Each distinct request is rendered and scored once, and every record compares its own labels with those scores.
+      - **Blind naming round 173**, over the names of batches 2–5. Applied, each checked in the code:
+        - The prefix cache: `cache_and_retain_kv_page` (it finds or inserts the page, then retains it), `increment_child_count` / `decrement_child_count`, `next_use_tick` and `UseTickOverflow`, `NodeOfKeyNotCached`, `ParentNodeNotCached { parent_node_id }`, and `PrefixNodeAfterRelease { retain_count_is_zero, childless, held_page_count }`. A node holds its KV page plus its snapshot pages, so the count is `held_page_count`.
+        - The failures an engine cannot recover from read as failures, not rejections: `AdmissionFailedOnSubmission`, `FinishedSequenceReleaseFailed`, `QueuedRequestReservationFailed`, `SubmittedRequestReservationFailed` and `FilledKvPageCachingFailed`. `ResumablePrefixNotLookedUp` read as a cache miss and is `ResumablePrefixLookupFailed`. The other KV-memory variants keep the project's `…Not…` form, since clippy rejects an enum whose variants all end in `Failed`.
+        - `RequestRejectedOnSubmission` beside `EngineFailedOnSubmission`; `enqueue`, `submit_with_demand` and `try_admit_queued_request`; `worst_case_token_count`.
+        - `ModelLogits::{HighestVocabularyLogit, FullLogitRow}`; `advance_with_readout_vectors` / `advance_with_readout_output`; `EndOfGenerationTokenTexts::further_tokens`, matching the ids.
+        - Clef: `ClefOptionLexicalVectors { projected_mean, normalized_mean }`, `option_lexical_vectors` and `memoized_option_lexical_vectors`, `ClefRequestLexicalVectors { fixed, of_request, .. }`, `ClefHeadTensorWidths { backbone_hidden, head_width, .. }`, and the `…_COUNT` constants.
+        - `CudaStepMetadataRegionByteOffsets` and `region_byte_offset`; `QwenFixedText::{AssistantRoleAndLineEnd, SystemRoleAndLineEnd}`; `HubClientNotCreated`; two test names.
+      - Kept: `ArenaCursor::checked_value`, like its `checked_*` siblings, records the failure and the layout fails at its end. `private_snapshot_kv_page_count` matches the reservation field it fills. The nested `Result` uses one error type because each crate has one.
       - To fix, recomputation:
         - calibration requests validated again in the quantized pass (Q2);
         - the single-layer layout recomputed for every layer (Q3);

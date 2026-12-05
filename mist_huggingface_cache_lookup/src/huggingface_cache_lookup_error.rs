@@ -5,7 +5,7 @@ use mist_huggingface_hub_client::huggingface_hub_client_error::HuggingFaceHubCli
 #[derive(Debug, Error)]
 pub enum HuggingFaceCacheLookupError {
     #[error("the Hugging Face client for the cache lookup cannot be created")]
-    ClientNotCreated(#[source] HuggingFaceHubClientError),
+    HubClientNotCreated(#[source] HuggingFaceHubClientError),
     #[error("the pinned checkpoint files cannot be looked up in the Hugging Face cache")]
     CheckpointLookupFailed {
         #[source]

@@ -1,6 +1,6 @@
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
-use crate::cuda_step_metadata_span_offsets::CudaStepMetadataSpanOffsets;
+use crate::cuda_step_metadata_region_byte_offsets::CudaStepMetadataRegionByteOffsets;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CudaStepMetadataRegions {
@@ -16,5 +16,5 @@ pub struct CudaStepMetadataRegions {
     pub delta_rule_chunks: CudaDeviceRegion,
     pub convolution_token_chunks: CudaDeviceRegion,
     pub token_key_split_offsets: CudaDeviceRegion,
-    pub span_offsets: CudaStepMetadataSpanOffsets,
+    pub region_byte_offsets: CudaStepMetadataRegionByteOffsets,
 }

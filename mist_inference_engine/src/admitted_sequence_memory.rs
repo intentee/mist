@@ -288,6 +288,6 @@ impl AdmittedSequenceMemory {
                         }
                     })
             })
-            .map_err(InferenceEngineError::FilledKvPagesNotCached)
+            .map_err(InferenceEngineError::FilledKvPageCachingFailed)
     }
 }

@@ -11,7 +11,7 @@ pub enum KvMemoryError {
     #[error("the prefix cache cannot release the pages a finished sequence referenced")]
     FinishedSequencePagesNotReleased(#[source] PrefixCacheError),
     #[error("the prefix cache cannot look up the longest resumable prefix of a prompt")]
-    ResumablePrefixNotLookedUp(#[source] PrefixCacheError),
+    ResumablePrefixLookupFailed(#[source] PrefixCacheError),
     #[error("the prefix cache cannot release a resumable prefix the reservation does not take")]
     ResumablePrefixNotReleased(#[source] PrefixCacheError),
     #[error("the prefix cache cannot retain the resumable prefix of a prompt")]

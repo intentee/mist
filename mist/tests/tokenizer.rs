@@ -16,11 +16,11 @@ fn end_of_generation_token_ids(
 ) -> Result<EndOfGenerationTokenIds, TokenizerError> {
     let EndOfGenerationTokenTexts {
         eos_token,
-        further_eos_tokens,
+        further_tokens,
     } = variant.end_of_generation_token_texts();
 
     tokenizer.token_id(eos_token).and_then(|eos_token_id| {
-        further_eos_tokens
+        further_tokens
             .iter()
             .map(|token| tokenizer.token_id(token))
             .collect::<Result<Vec<u32>, TokenizerError>>()

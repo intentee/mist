@@ -6,10 +6,10 @@ use crate::eviction_candidate::EvictionCandidate;
 use crate::kv_page_insertion::KvPageInsertion;
 use crate::prefix_cache_error::PrefixCacheError;
 use crate::prefix_node::PrefixNode;
+use crate::prefix_node_after_release::PrefixNodeAfterRelease;
 use crate::prefix_node_id::PrefixNodeId;
 use crate::prefix_node_key::PrefixNodeKey;
 use crate::prefix_parent::PrefixParent;
-use crate::released_prefix_node::ReleasedPrefixNode;
 use crate::resumable_prefix::ResumablePrefix;
 use crate::state_snapshot::StateSnapshot;
 use crate::state_snapshot_attachment::StateSnapshotAttachment;
@@ -63,6 +63,59 @@ impl PrefixCache {
             })
     }
 
+    /// # Errors
+    ///
+    /// Returns the [`PrefixCacheError`] of a cached page that cannot be retained, of a parent that is not cached or whose child count overflows, or of a use clock or creation serial that overflows.
+    pub fn cache_and_retain_kv_page(
+        &mut self,
+        parent: PrefixParent,
+        page_token_ids: Vec<u32>,
+        kv_page: u32,
+    ) -> Result<KvPageInsertion, PrefixCacheError> {
+        let key = PrefixNodeKey {
+            parent,
+            page_token_ids,
+        };
+
+        if let Some(&node_id) = self.node_ids_by_key.get(&key) {
+            return self
+                .retain(&[node_id])
+                .map(|()| KvPageInsertion::AlreadyCached { node_id });
+        }
+
+        let node_id = PrefixNodeId {
+            creation_serial: self.next_creation_serial,
+        };
+
+        self.next_use_tick().and_then(|last_use| {
+            self.next_creation_serial
+                .checked_add(1)
+                .ok_or(PrefixCacheError::CreationSerialOverflow)
+                .and_then(|next_creation_serial| {
+                    self.next_creation_serial = next_creation_serial;
+
+                    self.increment_child_count(parent)
+                })
+                .map(|()| {
+                    self.node_ids_by_key.insert(key.clone(), node_id);
+                    self.nodes.insert(
+                        node_id,
+                        PrefixNode {
+                            node_id,
+                            key,
+                            kv_page,
+                            state_snapshot: StateSnapshot::Absent,
+                            retain_count: 1,
+                            child_count: 0,
+                            last_use,
+                        },
+                    );
+
+                    KvPageInsertion::Inserted { node_id }
+                })
+        })
+    }
+
     #[must_use]
     pub const fn evictable_page_count(&self) -> u64 {
         self.evictable_page_count
@@ -70,7 +123,7 @@ impl PrefixCache {
 
     /// # Errors
     ///
-    /// Returns [`PrefixCacheError::KeyedNodeNotCached`] when a page key names a page that is not cached, or [`PrefixCacheError::ResumableTokenCountOverflow`] when the resumable tokens overflow usize.
+    /// Returns [`PrefixCacheError::NodeOfKeyNotCached`] when a page key names a page that is not cached, or [`PrefixCacheError::ResumableTokenCountOverflow`] when the resumable tokens overflow usize.
     pub fn longest_resumable_prefix(
         &self,
         token_ids: &[u32],
@@ -94,7 +147,7 @@ impl PrefixCache {
             .map(|node_id| {
                 self.nodes
                     .get(&node_id)
-                    .ok_or(PrefixCacheError::KeyedNodeNotCached { node_id })
+                    .ok_or(PrefixCacheError::NodeOfKeyNotCached { node_id })
             })
             .collect::<Result<Vec<&PrefixNode>, PrefixCacheError>>()
             .and_then(|cached_path| {
@@ -168,7 +221,7 @@ impl PrefixCache {
     ///
     /// Returns the [`PrefixCacheError`] of a page that is not cached or not retained, or of a use clock or evictable page count that overflows.
     pub fn release(&mut self, node_path: &[PrefixNodeId]) -> Result<(), PrefixCacheError> {
-        self.next_use().and_then(|last_use| {
+        self.next_use_tick().and_then(|last_use| {
             node_path
                 .iter()
                 .try_for_each(|&node_id| self.released(node_id, last_use))
@@ -179,64 +232,38 @@ impl PrefixCache {
     ///
     /// Returns the [`PrefixCacheError`] of a page that is not cached, or of a use clock, retain count or evictable page count that overflows or falls below zero.
     pub fn retain(&mut self, node_path: &[PrefixNodeId]) -> Result<(), PrefixCacheError> {
-        self.next_use().and_then(|last_use| {
+        self.next_use_tick().and_then(|last_use| {
             node_path
                 .iter()
                 .try_for_each(|&node_id| self.retained(node_id, last_use))
         })
     }
 
-    /// # Errors
-    ///
-    /// Returns the [`PrefixCacheError`] of a cached page that cannot be retained, of a parent that is not cached or whose child count overflows, or of a use clock or creation serial that overflows.
-    pub fn retain_kv_page(
+    fn decrement_child_count(
         &mut self,
-        parent: PrefixParent,
-        page_token_ids: Vec<u32>,
-        kv_page: u32,
-    ) -> Result<KvPageInsertion, PrefixCacheError> {
-        let key = PrefixNodeKey {
-            parent,
-            page_token_ids,
-        };
+        parent_node_id: PrefixNodeId,
+    ) -> Result<(), PrefixCacheError> {
+        self.nodes
+            .get_mut(&parent_node_id)
+            .ok_or(PrefixCacheError::ParentNodeNotCached { parent_node_id })
+            .and_then(|parent_node| {
+                parent_node
+                    .child_count
+                    .checked_sub(1)
+                    .ok_or(PrefixCacheError::ChildCountUnderflow {
+                        node_id: parent_node_id,
+                    })
+                    .map(|child_count| {
+                        parent_node.child_count = child_count;
 
-        if let Some(&node_id) = self.node_ids_by_key.get(&key) {
-            return self
-                .retain(&[node_id])
-                .map(|()| KvPageInsertion::AlreadyCached { node_id });
-        }
-
-        let node_id = PrefixNodeId {
-            creation_serial: self.next_creation_serial,
-        };
-
-        self.next_use().and_then(|last_use| {
-            self.next_creation_serial
-                .checked_add(1)
-                .ok_or(PrefixCacheError::CreationSerialOverflow)
-                .and_then(|next_creation_serial| {
-                    self.next_creation_serial = next_creation_serial;
-
-                    self.parent_gained_a_child(parent)
-                })
-                .map(|()| {
-                    self.node_ids_by_key.insert(key.clone(), node_id);
-                    self.nodes.insert(
-                        node_id,
-                        PrefixNode {
-                            node_id,
-                            key,
-                            kv_page,
-                            state_snapshot: StateSnapshot::Absent,
-                            retain_count: 1,
-                            child_count: 0,
-                            last_use,
-                        },
-                    );
-
-                    KvPageInsertion::Inserted { node_id }
-                })
-        })
+                        if parent_node.is_eviction_candidate() {
+                            self.eviction_candidates.insert(EvictionCandidate {
+                                last_use: parent_node.last_use,
+                                node_id: parent_node_id,
+                            });
+                        }
+                    })
+            })
     }
 
     fn evicted(
@@ -265,20 +292,13 @@ impl PrefixCache {
                         PrefixParent::Root => Ok(()),
                         PrefixParent::Node {
                             node_id: parent_node_id,
-                        } => self.parent_lost_a_child(parent_node_id),
+                        } => self.decrement_child_count(parent_node_id),
                     }
                 },
             )
     }
 
-    fn next_use(&mut self) -> Result<u64, PrefixCacheError> {
-        self.use_clock
-            .checked_add(1)
-            .ok_or(PrefixCacheError::UseClockOverflow)
-            .inspect(|&use_clock| self.use_clock = use_clock)
-    }
-
-    fn parent_gained_a_child(&mut self, parent: PrefixParent) -> Result<(), PrefixCacheError> {
+    fn increment_child_count(&mut self, parent: PrefixParent) -> Result<(), PrefixCacheError> {
         match parent {
             PrefixParent::Root => Ok(()),
             PrefixParent::Node {
@@ -286,9 +306,7 @@ impl PrefixCache {
             } => self
                 .nodes
                 .get_mut(&parent_node_id)
-                .ok_or(PrefixCacheError::ParentNodeNotCached {
-                    node_id: parent_node_id,
-                })
+                .ok_or(PrefixCacheError::ParentNodeNotCached { parent_node_id })
                 .and_then(
                     |PrefixNode {
                          last_use,
@@ -311,33 +329,11 @@ impl PrefixCache {
         }
     }
 
-    fn parent_lost_a_child(
-        &mut self,
-        parent_node_id: PrefixNodeId,
-    ) -> Result<(), PrefixCacheError> {
-        self.nodes
-            .get_mut(&parent_node_id)
-            .ok_or(PrefixCacheError::ParentNodeNotCached {
-                node_id: parent_node_id,
-            })
-            .and_then(|parent_node| {
-                parent_node
-                    .child_count
-                    .checked_sub(1)
-                    .ok_or(PrefixCacheError::ChildCountUnderflow {
-                        node_id: parent_node_id,
-                    })
-                    .map(|child_count| {
-                        parent_node.child_count = child_count;
-
-                        if parent_node.is_eviction_candidate() {
-                            self.eviction_candidates.insert(EvictionCandidate {
-                                last_use: parent_node.last_use,
-                                node_id: parent_node_id,
-                            });
-                        }
-                    })
-            })
+    fn next_use_tick(&mut self) -> Result<u64, PrefixCacheError> {
+        self.use_clock
+            .checked_add(1)
+            .ok_or(PrefixCacheError::UseTickOverflow)
+            .inspect(|&use_clock| self.use_clock = use_clock)
     }
 
     fn released(&mut self, node_id: PrefixNodeId, last_use: u64) -> Result<(), PrefixCacheError> {
@@ -349,29 +345,29 @@ impl PrefixCache {
                     .checked_sub(1)
                     .ok_or(PrefixCacheError::NodeReleasedWithoutRetain { node_id })
                     .and_then(|retain_count| {
-                        node.page_count()
-                            .ok_or(PrefixCacheError::NodePageCountOverflow { node_id })
-                            .map(|page_count| {
+                        node.held_page_count()
+                            .ok_or(PrefixCacheError::NodeHeldPageCountOverflow { node_id })
+                            .map(|held_page_count| {
                                 node.retain_count = retain_count;
                                 node.last_use = last_use;
 
-                                ReleasedPrefixNode {
-                                    unretained: retain_count == 0,
+                                PrefixNodeAfterRelease {
+                                    retain_count_is_zero: retain_count == 0,
                                     childless: node.child_count == 0,
-                                    page_count,
+                                    held_page_count,
                                 }
                             })
                     })
             })
             .and_then(
-                |ReleasedPrefixNode {
-                     unretained,
+                |PrefixNodeAfterRelease {
+                     retain_count_is_zero,
                      childless,
-                     page_count,
+                     held_page_count,
                  }| {
-                    if unretained {
+                    if retain_count_is_zero {
                         self.evictable_page_count
-                            .checked_add(page_count)
+                            .checked_add(held_page_count)
                             .ok_or(PrefixCacheError::EvictablePageCountOverflow)
                             .map(|evictable_page_count| {
                                 self.evictable_page_count = evictable_page_count;
@@ -393,12 +389,12 @@ impl PrefixCache {
             .get_mut(&node_id)
             .ok_or(PrefixCacheError::NodeNotCached { node_id })
             .and_then(|node| {
-                node.page_count()
-                    .ok_or(PrefixCacheError::NodePageCountOverflow { node_id })
-                    .and_then(|page_count| {
+                node.held_page_count()
+                    .ok_or(PrefixCacheError::NodeHeldPageCountOverflow { node_id })
+                    .and_then(|held_page_count| {
                         if node.retain_count == 0 {
                             self.evictable_page_count
-                                .checked_sub(page_count)
+                                .checked_sub(held_page_count)
                                 .ok_or(PrefixCacheError::EvictablePageCountUnderflow)
                                 .map(|evictable_page_count| {
                                     self.evictable_page_count = evictable_page_count;
@@ -447,7 +443,7 @@ mod tests {
         kv_page: u32,
     ) -> PrefixNodeId {
         match cache
-            .retain_kv_page(parent, page_token_ids, kv_page)
+            .cache_and_retain_kv_page(parent, page_token_ids, kv_page)
             .unwrap()
         {
             KvPageInsertion::Inserted { node_id } | KvPageInsertion::AlreadyCached { node_id } => {
@@ -506,7 +502,7 @@ mod tests {
 
         assert_eq!(
             cache
-                .retain_kv_page(PrefixParent::Root, vec![1, 2], 30)
+                .cache_and_retain_kv_page(PrefixParent::Root, vec![1, 2], 30)
                 .unwrap(),
             KvPageInsertion::AlreadyCached { node_id: first }
         );
@@ -590,7 +586,7 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_of_a_page_that_is_not_cached_is_rejected() {
+    fn attaching_a_snapshot_to_an_uncached_node_is_rejected() {
         let node_id = PrefixNodeId { creation_serial: 7 };
 
         assert_eq!(

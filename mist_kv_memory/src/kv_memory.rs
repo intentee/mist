@@ -51,7 +51,7 @@ impl KvMemory {
         kv_page: u32,
     ) -> Result<KvPageInsertion, KvMemoryError> {
         self.prefix_cache
-            .retain_kv_page(parent, page_token_ids, kv_page)
+            .cache_and_retain_kv_page(parent, page_token_ids, kv_page)
             .map_err(KvMemoryError::FilledKvPageNotCached)
     }
 
@@ -109,7 +109,7 @@ impl KvMemory {
     ) -> Result<SequenceMemoryReservationOutcome, KvMemoryError> {
         self.prefix_cache
             .longest_resumable_prefix(prompt_token_ids)
-            .map_err(KvMemoryError::ResumablePrefixNotLookedUp)
+            .map_err(KvMemoryError::ResumablePrefixLookupFailed)
             .and_then(|resumable_prefix| {
                 self.prefix_cache
                     .retain(&resumable_prefix.node_path)

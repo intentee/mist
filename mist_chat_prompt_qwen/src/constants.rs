@@ -2,7 +2,7 @@ use crate::qwen_fixed_text::QwenFixedText;
 
 /// Every constant text of Qwen's chat templates that the renderer pushes as a fixed text.
 pub const QWEN_FIXED_TEXTS: [QwenFixedText; 15] = [
-    QwenFixedText::AssistantRoleLine,
+    QwenFixedText::AssistantRoleAndLineEnd,
     QwenFixedText::FunctionEndLine,
     QwenFixedText::LineEnd,
     QwenFixedText::ParagraphBreak,
@@ -10,7 +10,7 @@ pub const QWEN_FIXED_TEXTS: [QwenFixedText; 15] = [
     QwenFixedText::Qwen3_8LowReasoningInstructions,
     QwenFixedText::Qwen3_8XhighReasoningInstructions,
     QwenFixedText::SystemRole,
-    QwenFixedText::SystemRoleLine,
+    QwenFixedText::SystemRoleAndLineEnd,
     QwenFixedText::ToolCallExample,
     QwenFixedText::ToolCallReminderClosing,
     QwenFixedText::ToolCallReminderOpening,

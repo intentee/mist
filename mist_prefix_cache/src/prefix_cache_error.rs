@@ -17,19 +17,19 @@ pub enum PrefixCacheError {
     #[error("the eviction candidate {node_id:?} is not a cached page")]
     EvictionCandidateNotCached { node_id: PrefixNodeId },
     #[error("the page key of {node_id:?} names a page that is not cached")]
-    KeyedNodeNotCached { node_id: PrefixNodeId },
+    NodeOfKeyNotCached { node_id: PrefixNodeId },
     #[error("the page {node_id:?} is not cached")]
     NodeNotCached { node_id: PrefixNodeId },
     #[error("the pages of {node_id:?} and its snapshot overflow u64")]
-    NodePageCountOverflow { node_id: PrefixNodeId },
+    NodeHeldPageCountOverflow { node_id: PrefixNodeId },
     #[error("the page {node_id:?} is released without being retained")]
     NodeReleasedWithoutRetain { node_id: PrefixNodeId },
-    #[error("the parent {node_id:?} of a page is not cached")]
-    ParentNodeNotCached { node_id: PrefixNodeId },
+    #[error("the parent {parent_node_id:?} of a page is not cached")]
+    ParentNodeNotCached { parent_node_id: PrefixNodeId },
     #[error("the tokens of {resumable_page_count} resumable pages overflow usize")]
     ResumableTokenCountOverflow { resumable_page_count: usize },
     #[error("the page {node_id:?} is retained more times than usize counts")]
     RetainCountOverflow { node_id: PrefixNodeId },
-    #[error("the use clock of the prefix cache overflows u64")]
-    UseClockOverflow,
+    #[error("the use ticks of the prefix cache overflow u64")]
+    UseTickOverflow,
 }

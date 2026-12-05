@@ -14,11 +14,11 @@ pub struct PrefixNode {
 }
 
 impl PrefixNode {
-    pub const fn is_eviction_candidate(&self) -> bool {
-        self.retain_count == 0 && self.child_count == 0
+    pub const fn held_page_count(&self) -> Option<u64> {
+        self.state_snapshot.page_count().checked_add(1)
     }
 
-    pub const fn page_count(&self) -> Option<u64> {
-        self.state_snapshot.page_count().checked_add(1)
+    pub const fn is_eviction_candidate(&self) -> bool {
+        self.retain_count == 0 && self.child_count == 0
     }
 }

@@ -13,8 +13,8 @@ use mist_tokenizer::model_tokenizer::ModelTokenizer;
 
 use crate::clef_error::ClefError;
 use crate::clef_joint_head::ClefJointHead;
-use crate::clef_lexical_option::ClefLexicalOption;
 use crate::clef_model_variant::ClefModelVariant;
+use crate::clef_option_lexical_vectors::ClefOptionLexicalVectors;
 use crate::clef_output_embeddings::ClefOutputEmbeddings;
 use crate::clef_pending_round::ClefPendingRound;
 use crate::clef_prompt_format::ClefPromptFormat;
@@ -25,7 +25,7 @@ pub struct ClefDecisionCodec {
     output_embeddings: ClefOutputEmbeddings,
     prompt_format: ClefPromptFormat,
     tokenizer: ModelTokenizer,
-    fixed_lexical_options: BTreeMap<Vec<u32>, ClefLexicalOption>,
+    fixed_lexical_vectors: BTreeMap<Vec<u32>, ClefOptionLexicalVectors>,
 }
 
 impl ClefDecisionCodec {
@@ -39,33 +39,33 @@ impl ClefDecisionCodec {
     ) -> Result<Self, ClefError> {
         ClefPromptFormat::new(&tokenizer).and_then(|prompt_format| {
             let mut decoded_output_embedding_rows = BTreeMap::new();
-            let fixed_lexical_options = [
+            let fixed_lexical_vectors = [
                 &prompt_format.field.undescribed_affirmative_option,
                 &prompt_format.field.undescribed_negative_option,
             ]
             .into_iter()
             .try_fold(
                 BTreeMap::new(),
-                |mut fixed_lexical_options, span_token_ids| {
-                    head.lexical_option(
+                |mut fixed_lexical_vectors, span_token_ids| {
+                    head.option_lexical_vectors(
                         span_token_ids,
                         &output_embeddings,
                         &mut decoded_output_embedding_rows,
                     )
                     .map(|lexical_option| {
-                        fixed_lexical_options.insert(span_token_ids.clone(), lexical_option);
+                        fixed_lexical_vectors.insert(span_token_ids.clone(), lexical_option);
 
-                        fixed_lexical_options
+                        fixed_lexical_vectors
                     })
                 },
             );
 
-            fixed_lexical_options.map(|fixed_lexical_options| Self {
+            fixed_lexical_vectors.map(|fixed_lexical_vectors| Self {
                 head,
                 output_embeddings,
                 prompt_format,
                 tokenizer,
-                fixed_lexical_options,
+                fixed_lexical_vectors,
             })
         })
     }
@@ -110,7 +110,7 @@ impl DecisionCodec for ClefDecisionCodec {
                 vectors,
                 pending_round,
                 &self.output_embeddings,
-                &self.fixed_lexical_options,
+                &self.fixed_lexical_vectors,
             )?
             .into_iter()
             .zip(questions.iter().zip(&pending_round.questions))

@@ -41,7 +41,7 @@ pub enum CudaSingleLayerStreamingError {
     #[error("the engine failed while a request was submitted")]
     EngineFailedOnSubmission(#[source] InferenceEngineError<CudaBackendError>),
     #[error("the engine does not submit request {request_index}")]
-    RequestNotSubmitted {
+    RequestRejectedOnSubmission {
         request_index: usize,
         #[source]
         source: Box<InferenceEngineError<CudaBackendError>>,

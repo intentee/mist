@@ -14,13 +14,13 @@ pub struct HuggingFaceCacheLookup {
 impl HuggingFaceCacheLookup {
     /// # Errors
     ///
-    /// Returns [`HuggingFaceCacheLookupError::ClientNotCreated`] when the Hugging Face client cannot be built from the environment.
+    /// Returns [`HuggingFaceCacheLookupError::HubClientNotCreated`] when the Hugging Face client cannot be built from the environment.
     pub fn new() -> Result<Self, HuggingFaceCacheLookupError> {
         HuggingFaceHubClient::new(
             HuggingFaceCacheMissPolicy::Fail,
             &HuggingFaceHubAndCache::Environment,
         )
-        .map_err(HuggingFaceCacheLookupError::ClientNotCreated)
+        .map_err(HuggingFaceCacheLookupError::HubClientNotCreated)
         .map(|client| Self { client })
     }
 

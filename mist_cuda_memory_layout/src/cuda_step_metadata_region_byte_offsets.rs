@@ -1,5 +1,5 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CudaStepMetadataSpanOffsets {
+pub struct CudaStepMetadataRegionByteOffsets {
     pub token_ids: usize,
     pub token_positions: usize,
     pub token_page_table_offsets: usize,

@@ -147,7 +147,7 @@ impl GenerationModelVariant for Qwen3_5_0_8b {
     fn end_of_generation_token_texts(&self) -> EndOfGenerationTokenTexts {
         EndOfGenerationTokenTexts {
             eos_token: "<|im_end|>",
-            further_eos_tokens: &["<|endoftext|>"],
+            further_tokens: &["<|endoftext|>"],
         }
     }
 }

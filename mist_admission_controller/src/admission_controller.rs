@@ -49,7 +49,7 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
 
     /// # Errors
     ///
-    /// Returns [`AdmissionControllerError::FinishedSequenceNotReleased`] when the KV memory cannot release the finished sequence, or [`AdmissionControllerError::QueuedRequestNotReserved`] when it cannot reserve memory for a queued request.
+    /// Returns [`AdmissionControllerError::FinishedSequenceReleaseFailed`] when the KV memory cannot release the finished sequence, or [`AdmissionControllerError::QueuedRequestReservationFailed`] when it cannot reserve memory for a queued request.
     pub fn finish_sequence(
         &mut self,
         reservation: SequenceReservation,
@@ -59,13 +59,13 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
         let mut admission = self
             .kv_memory
             .release(reservation, referenced_node_path)
-            .map_err(AdmissionControllerError::FinishedSequenceNotReleased)
+            .map_err(AdmissionControllerError::FinishedSequenceReleaseFailed)
             .map(|()| true);
 
         while matches!(admission, Ok(true))
             && let Some(queued_request) = self.queued_requests.pop_front()
         {
-            admission = self.queued_request_admitted(queued_request, &mut admitted);
+            admission = self.try_admit_queued_request(queued_request, &mut admitted);
         }
 
         admission.map(|_| admitted)
@@ -78,11 +78,11 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
 
     /// # Errors
     ///
-    /// Returns [`AdmissionControllerError::SubmittedRequestNotReserved`] when the KV memory cannot reserve memory for the request, which leaves the controller inconsistent. Otherwise returns, inside it, [`AdmissionControllerError::RequestCanNeverStart`] when one sequence can never hold the request, or a queue over-capacity error when the queue already holds a device's worth of work.
+    /// Returns [`AdmissionControllerError::SubmittedRequestReservationFailed`] when the KV memory cannot reserve memory for the request, which leaves the controller inconsistent. Otherwise returns, inside it, [`AdmissionControllerError::RequestCanNeverStart`] when one sequence can never hold the request, or a queue over-capacity error when the queue already holds a device's worth of work.
     pub fn submit(
         &mut self,
         request: TRequest,
-        worst_case_sequence_tokens: u64,
+        worst_case_token_count: u64,
         private_snapshot_kv_page_count: u64,
     ) -> Result<
         Result<SubmissionOutcome<TRequest>, AdmissionControllerError>,
@@ -90,16 +90,16 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
     > {
         match self
             .queue_reservations
-            .kv_page_demand(worst_case_sequence_tokens, private_snapshot_kv_page_count)
+            .kv_page_demand(worst_case_token_count, private_snapshot_kv_page_count)
         {
             Err(demand_rejection) => Ok(Err(AdmissionControllerError::RequestCanNeverStart(
                 demand_rejection,
             ))),
-            Ok(demand) => self.submitted_with_demand(request, demand),
+            Ok(demand) => self.submit_with_demand(request, demand),
         }
     }
 
-    fn queued(
+    fn enqueue(
         &mut self,
         request: TRequest,
         demand: KvPageDemand,
@@ -127,7 +127,39 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
         }
     }
 
-    fn queued_request_admitted(
+    fn submit_with_demand(
+        &mut self,
+        request: TRequest,
+        demand: KvPageDemand,
+    ) -> Result<
+        Result<SubmissionOutcome<TRequest>, AdmissionControllerError>,
+        AdmissionControllerError,
+    > {
+        let immediate_reservation = if self.queued_requests.is_empty() {
+            self.kv_memory
+                .reserve_sequence(request.prompt_token_ids(), demand)
+                .map_err(AdmissionControllerError::SubmittedRequestReservationFailed)
+                .map(Some)
+        } else {
+            Ok(None)
+        };
+
+        immediate_reservation.map(|immediate_reservation| match immediate_reservation {
+            Some(SequenceMemoryReservationOutcome::Reserved(sequence_memory)) => {
+                Ok(SubmissionOutcome::Admitted(AdmittedRequest {
+                    request,
+                    sequence_memory,
+                }))
+            }
+            Some(
+                SequenceMemoryReservationOutcome::NotEnoughKvPages { .. }
+                | SequenceMemoryReservationOutcome::NoUnreservedSequenceSlot,
+            )
+            | None => self.enqueue(request, demand),
+        })
+    }
+
+    fn try_admit_queued_request(
         &mut self,
         QueuedRequest {
             request,
@@ -138,7 +170,7 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
     ) -> Result<bool, AdmissionControllerError> {
         self.kv_memory
             .reserve_sequence(request.prompt_token_ids(), demand)
-            .map_err(AdmissionControllerError::QueuedRequestNotReserved)
+            .map_err(AdmissionControllerError::QueuedRequestReservationFailed)
             .map(|outcome| {
                 if let SequenceMemoryReservationOutcome::Reserved(sequence_memory) = outcome {
                     self.queue_reservations.release_sequence(queue_reservation);
@@ -158,38 +190,6 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
                     false
                 }
             })
-    }
-
-    fn submitted_with_demand(
-        &mut self,
-        request: TRequest,
-        demand: KvPageDemand,
-    ) -> Result<
-        Result<SubmissionOutcome<TRequest>, AdmissionControllerError>,
-        AdmissionControllerError,
-    > {
-        let immediate_reservation = if self.queued_requests.is_empty() {
-            self.kv_memory
-                .reserve_sequence(request.prompt_token_ids(), demand)
-                .map_err(AdmissionControllerError::SubmittedRequestNotReserved)
-                .map(Some)
-        } else {
-            Ok(None)
-        };
-
-        immediate_reservation.map(|immediate_reservation| match immediate_reservation {
-            Some(SequenceMemoryReservationOutcome::Reserved(sequence_memory)) => {
-                Ok(SubmissionOutcome::Admitted(AdmittedRequest {
-                    request,
-                    sequence_memory,
-                }))
-            }
-            Some(
-                SequenceMemoryReservationOutcome::NotEnoughKvPages { .. }
-                | SequenceMemoryReservationOutcome::NoUnreservedSequenceSlot,
-            )
-            | None => self.queued(request, demand),
-        })
     }
 }
 

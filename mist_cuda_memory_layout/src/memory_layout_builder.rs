@@ -108,8 +108,8 @@ use crate::cuda_recurrent_state_fragment_map::CudaRecurrentStateFragmentMap;
 use crate::cuda_rms_norm_regions::CudaRmsNormRegions;
 use crate::cuda_separate_attention_input_projections::CudaSeparateAttentionInputProjections;
 use crate::cuda_step_capacity::CudaStepCapacity;
+use crate::cuda_step_metadata_region_byte_offsets::CudaStepMetadataRegionByteOffsets;
 use crate::cuda_step_metadata_regions::CudaStepMetadataRegions;
-use crate::cuda_step_metadata_span_offsets::CudaStepMetadataSpanOffsets;
 use crate::cuda_step_workspace_regions::CudaStepWorkspaceRegions;
 use crate::cuda_swiglu_mlp_regions::CudaSwigluMlpRegions;
 use crate::cuda_token_granularity::CudaTokenGranularity;
@@ -2493,7 +2493,7 @@ impl MemoryLayoutBuilder {
                 CudaMemoryLayoutError::StepMetadataRegionOffsetExceedsUsize,
             )
         };
-        let span_offsets = CudaStepMetadataSpanOffsets {
+        let region_byte_offsets = CudaStepMetadataRegionByteOffsets {
             token_ids: span_offset(token_ids),
             token_positions: span_offset(token_positions),
             token_page_table_offsets: span_offset(token_page_table_offsets),
@@ -2525,7 +2525,7 @@ impl MemoryLayoutBuilder {
             delta_rule_chunks,
             convolution_token_chunks,
             token_key_split_offsets,
-            span_offsets,
+            region_byte_offsets,
         }
     }
 

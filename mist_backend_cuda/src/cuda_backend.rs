@@ -912,7 +912,7 @@ impl CudaBackend {
         step_metadata_bytes: &mut [u8],
     ) -> Result<(), CudaBackendError> {
         let regions = &self.memory.workspace.metadata;
-        let span_offsets = &regions.span_offsets;
+        let region_byte_offsets = &regions.region_byte_offsets;
         let attention_query_tile_words: Vec<u32> = metadata
             .attention_query_tiles
             .iter()
@@ -928,68 +928,69 @@ impl CudaBackend {
             .iter()
             .flat_map(|chunk| chunk.to_device_words())
             .collect();
-        let region_write = |&CudaDeviceRegion { byte_count, .. }, region_offset: usize, values| {
-            StepMetadataRegionWrite {
-                region_offset,
-                region_byte_count: byte_count,
-                values,
-            }
-        };
+        let region_write =
+            |&CudaDeviceRegion { byte_count, .. }, region_byte_offset: usize, values| {
+                StepMetadataRegionWrite {
+                    region_byte_offset,
+                    region_byte_count: byte_count,
+                    values,
+                }
+            };
 
         [
             region_write(
                 &regions.token_ids,
-                span_offsets.token_ids,
+                region_byte_offsets.token_ids,
                 &metadata.token_ids,
             ),
             region_write(
                 &regions.token_positions,
-                span_offsets.token_positions,
+                region_byte_offsets.token_positions,
                 &metadata.token_positions,
             ),
             region_write(
                 &regions.token_page_table_offsets,
-                span_offsets.token_page_table_offsets,
+                region_byte_offsets.token_page_table_offsets,
                 &metadata.token_page_table_offsets,
             ),
             region_write(
                 &regions.readout_row_indices,
-                span_offsets.readout_row_indices,
+                region_byte_offsets.readout_row_indices,
                 &metadata.readout_row_indices,
             ),
             region_write(
                 &regions.sequence_token_starts,
-                span_offsets.sequence_token_starts,
+                region_byte_offsets.sequence_token_starts,
                 &metadata.sequence_token_starts,
             ),
             region_write(
                 &regions.sequence_token_counts,
-                span_offsets.sequence_token_counts,
+                region_byte_offsets.sequence_token_counts,
                 &metadata.sequence_token_counts,
             ),
             region_write(
                 &regions.sequence_slots,
-                span_offsets.sequence_slots,
+                region_byte_offsets.sequence_slots,
                 &metadata.sequence_slots,
             ),
             region_write(
                 &regions.attention_query_tiles,
-                span_offsets.attention_query_tiles,
+                region_byte_offsets.attention_query_tiles,
                 &attention_query_tile_words,
             ),
             region_write(
                 &regions.delta_rule_chunks,
-                span_offsets.delta_rule_chunks,
+                region_byte_offsets.delta_rule_chunks,
                 &delta_rule_chunk_words,
             ),
             region_write(
                 &regions.convolution_token_chunks,
-                span_offsets.convolution_token_chunks,
+                region_byte_offsets.convolution_token_chunks,
                 &convolution_token_chunk_words,
             ),
             region_write(
                 &regions.token_key_split_offsets,
-                span_offsets.token_key_split_offsets,
+                region_byte_offsets.token_key_split_offsets,
                 &metadata.token_key_split_offsets,
             ),
         ]
@@ -1070,7 +1071,7 @@ impl CudaBackend {
     fn write_metadata_region(
         step_metadata_bytes: &mut [u8],
         StepMetadataRegionWrite {
-            region_offset,
+            region_byte_offset: region_offset,
             region_byte_count,
             values,
         }: StepMetadataRegionWrite<'_>,

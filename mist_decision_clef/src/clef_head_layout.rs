@@ -22,9 +22,9 @@ use crate::clef_evidence_routing_layer_tensor::ClefEvidenceRoutingLayerTensor;
 use crate::clef_field_decoder_layer_tensor::ClefFieldDecoderLayerTensor;
 use crate::clef_head_tensor::ClefHeadTensor;
 use crate::clef_head_tensor_widths::ClefHeadTensorWidths;
-use crate::constants::ATTENTION_IN_PROJECTION_BLOCKS;
-use crate::constants::QUESTION_TYPES;
-use crate::constants::RESIDUAL_FEATURE_BLOCKS;
+use crate::constants::ATTENTION_IN_PROJECTION_BLOCK_COUNT;
+use crate::constants::QUESTION_TYPE_COUNT;
+use crate::constants::RESIDUAL_FEATURE_BLOCK_COUNT;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ClefHeadLayout {
@@ -200,16 +200,16 @@ impl ClefHeadLayout {
     }
 
     fn checked_tensor_widths(&self) -> Option<ClefHeadTensorWidths> {
-        let width = u64::from(self.width.get());
+        let head_width = u64::from(self.width.get());
 
-        width
-            .checked_mul(u64::from(ATTENTION_IN_PROJECTION_BLOCKS.get()))
+        head_width
+            .checked_mul(u64::from(ATTENTION_IN_PROJECTION_BLOCK_COUNT.get()))
             .and_then(|attention_in_projection| {
-                width
-                    .checked_mul(u64::from(RESIDUAL_FEATURE_BLOCKS.get()))
+                head_width
+                    .checked_mul(u64::from(RESIDUAL_FEATURE_BLOCK_COUNT.get()))
                     .map(|residual_features| ClefHeadTensorWidths {
-                        hidden: u64::from(self.hidden_dimension.get()),
-                        width,
+                        backbone_hidden: u64::from(self.hidden_dimension.get()),
+                        head_width,
                         feedforward: u64::from(self.feedforward_width.get()),
                         attention_in_projection,
                         residual_features,
@@ -264,8 +264,8 @@ impl ClefHeadLayout {
 
     fn tensor_shape(
         ClefHeadTensorWidths {
-            hidden,
-            width,
+            backbone_hidden: hidden,
+            head_width: width,
             feedforward,
             attention_in_projection,
             residual_features,
@@ -295,7 +295,7 @@ impl ClefHeadLayout {
             | ClefHeadTensor::GlobalProjection
             | ClefHeadTensor::OptionContextProjection
             | ClefHeadTensor::OptionLexicalProjection => vec![width, hidden],
-            ClefHeadTensor::TypeEmbedding => vec![u64::from(QUESTION_TYPES.get()), width],
+            ClefHeadTensor::TypeEmbedding => vec![u64::from(QUESTION_TYPE_COUNT.get()), width],
             ClefHeadTensor::EvidenceRoutingLayer { tensor, .. } => match tensor {
                 ClefEvidenceRoutingLayerTensor::QueryNorm(_)
                 | ClefEvidenceRoutingLayerTensor::MemoryNorm(_)

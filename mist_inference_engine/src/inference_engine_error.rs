@@ -77,11 +77,11 @@ pub enum InferenceEngineError<TBackendError> {
         validation_context_of_engine: Box<DecisionRowsValidationContext>,
     },
     #[error("the KV memory cannot cache the filled KV pages of a sequence")]
-    FilledKvPagesNotCached(#[source] KvMemoryError),
+    FilledKvPageCachingFailed(#[source] KvMemoryError),
     #[error(
         "admission control cannot release a finished sequence or reserve memory for a queued request"
     )]
-    FinishedSequenceNotReleased(#[source] AdmissionControllerError),
+    FinishedSequenceReleaseFailed(#[source] AdmissionControllerError),
     #[error("the KV pages of one recurrent state do not fit in memory-sized integers")]
     KvPagesPerRecurrentStateExceedsUsize(#[source] TryFromIntError),
     #[error("a sequence position does not fit the backend's 32-bit positions")]
@@ -97,7 +97,7 @@ pub enum InferenceEngineError<TBackendError> {
     #[error("the KV page size does not fit in memory-sized integers")]
     TokensPerKvPageExceedsUsize(#[source] TryFromIntError),
     #[error("admission control cannot reserve memory for a submitted request")]
-    SubmissionNotReserved(#[source] AdmissionControllerError),
+    AdmissionFailedOnSubmission(#[source] AdmissionControllerError),
     #[error("the request was rejected by admission control")]
     SubmissionRejected(#[source] AdmissionControllerError),
     #[error("the worst case of the request does not fit in 64 bits")]

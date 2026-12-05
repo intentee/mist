@@ -74,7 +74,7 @@ impl ChatPromptRenderer for QwenChatPromptRenderer {
             })?;
 
         prompt.push_marker(ChatMarker::MessageStart);
-        prompt.push_fixed_text(QwenFixedText::AssistantRoleLine.text());
+        prompt.push_fixed_text(QwenFixedText::AssistantRoleAndLineEnd.text());
         prompt.push_marker(ChatMarker::ThinkStart);
         prompt.push_fixed_text(QwenFixedText::LineEnd.text());
 
@@ -112,7 +112,7 @@ impl QwenChatPromptRenderer {
                 tool_calls,
             } => {
                 prompt.push_marker(ChatMarker::MessageStart);
-                prompt.push_fixed_text(QwenFixedText::AssistantRoleLine.text());
+                prompt.push_fixed_text(QwenFixedText::AssistantRoleAndLineEnd.text());
 
                 let renders_reasoning = match retained_history_reasoning {
                     QwenRetainedHistoryReasoning::AfterLastUserMessage => {
@@ -244,7 +244,7 @@ impl QwenChatPromptRenderer {
         system_content: Option<&str>,
     ) {
         prompt.push_marker(ChatMarker::MessageStart);
-        prompt.push_fixed_text(QwenFixedText::SystemRoleLine.text());
+        prompt.push_fixed_text(QwenFixedText::SystemRoleAndLineEnd.text());
 
         if let Some(instructions) = reasoning_effort_instruction {
             prompt.push_fixed_text(instructions.text());

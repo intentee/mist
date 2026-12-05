@@ -35,7 +35,7 @@ fn a_request_longer_than_one_sequence_can_hold_fails_its_single_layer_run_naming
             &readouts,
             Err(CudaSingleLayerStreamingTestsError::LayerNotStreamed {
                 layer_index: 0,
-                source: CudaSingleLayerStreamingError::RequestNotSubmitted {
+                source: CudaSingleLayerStreamingError::RequestRejectedOnSubmission {
                     request_index: 1,
                     source,
                 },

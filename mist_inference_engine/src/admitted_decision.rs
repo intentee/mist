@@ -116,7 +116,7 @@ impl AdmittedDecision {
                 kv_memory,
                 tokens_per_kv_page,
             )
-            .map(|()| self.advance_by_readout_vectors(vectors, completed_decision_rows))
+            .map(|()| self.advance_with_readout_vectors(vectors, completed_decision_rows))
     }
 
     pub fn plan_step(
@@ -153,7 +153,7 @@ impl AdmittedDecision {
         }
     }
 
-    fn advance_by_readout_vectors(
+    fn advance_with_readout_vectors(
         mut self,
         vectors: Vec<Vec<f64>>,
         completed_decision_rows: &mut Vec<CompletedDecisionRows>,

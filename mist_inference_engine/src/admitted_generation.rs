@@ -120,7 +120,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
                 tokens_per_kv_page,
             )
             .map(|()| {
-                self.advance_by_readout_output(
+                self.advance_with_readout_output(
                     next_token_position,
                     readout_output,
                     generation_events,
@@ -161,7 +161,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         }
     }
 
-    fn advance_by_readout_output(
+    fn advance_with_readout_output(
         mut self,
         next_token_position: u32,
         SequenceReadoutOutput {
@@ -175,11 +175,11 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         let Ok([model_logits]) = <[Result<ModelLogits, FiniteLogitsError>; 1]>::try_from(
             vectors
                 .into_iter()
-                .map(|vector| FiniteLogits::new(vector).map(ModelLogits::Unrestricted))
+                .map(|vector| FiniteLogits::new(vector).map(ModelLogits::FullLogitRow))
                 .chain(highest_vocabulary_logits.into_iter().map(|highest_logit| {
                     highest_logit
                         .into_finite_logits()
-                        .map(ModelLogits::RestrictedToVocabulary)
+                        .map(ModelLogits::HighestVocabularyLogit)
                 }))
                 .collect::<Vec<Result<ModelLogits, FiniteLogitsError>>>(),
         ) else {
@@ -271,8 +271,8 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
             .map_err(GenerationFailure::Sampling)
             .and_then(|model_logits| {
                 match &model_logits {
-                    ModelLogits::RestrictedToVocabulary(logits) => Ok(Cow::Borrowed(logits)),
-                    ModelLogits::Unrestricted(logits) => logits
+                    ModelLogits::HighestVocabularyLogit(logits) => Ok(Cow::Borrowed(logits)),
+                    ModelLogits::FullLogitRow(logits) => logits
                         .retaining(|token_id| vocabulary_token_ids.contains(token_id))
                         .map(Cow::Owned),
                 }

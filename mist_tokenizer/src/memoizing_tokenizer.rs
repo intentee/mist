@@ -97,7 +97,7 @@ mod tests {
     }
 
     #[test]
-    fn token_absent_from_the_vocabulary_has_no_memoized_id() {
+    fn memoizing_tokenizer_finds_no_id_for_a_token_absent_from_the_vocabulary() {
         let tokenizer = OpenedTokenizer::open(&tiny_tokenizer_path())
             .unwrap()
             .model_tokenizer;

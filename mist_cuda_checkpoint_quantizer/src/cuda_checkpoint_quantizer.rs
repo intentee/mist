@@ -147,41 +147,6 @@ impl CudaCheckpointQuantizer<'_> {
         }
     }
 
-    fn scores_of_both_checkpoints<TDecisionCodec: DecisionRenderingWithMemoizedTokenization>(
-        DecisionCodecAndQuantizerErrorVariants {
-            codec,
-            readouts_not_advanced,
-            ..
-        }: &DecisionCodecAndQuantizerErrorVariants<TDecisionCodec>,
-        decision_request_index: usize,
-        request: &DecisionRequest,
-        pending_round: &TDecisionCodec::PendingRound,
-        EvaluationReadoutsOfOneRequest {
-            reference,
-            quantized,
-        }: EvaluationReadoutsOfOneRequest<'_>,
-    ) -> Result<ScoresOfBothCheckpoints, CudaCheckpointQuantizerError> {
-        let question_scores_of = |readout_vectors: &[DecisionRowReadoutVectors]| {
-            codec
-                .advance(request, pending_round, readout_vectors)
-                .map_err(*readouts_not_advanced)
-                .and_then(|progress| {
-                    progress.completed_question_scores().ok_or(
-                        CudaCheckpointQuantizerError::DecisionNotCompletedInOneRound {
-                            decision_request_index,
-                        },
-                    )
-                })
-        };
-
-        question_scores_of(reference).and_then(|reference| {
-            question_scores_of(quantized).map(|quantized| ScoresOfBothCheckpoints {
-                reference,
-                quantized,
-            })
-        })
-    }
-
     fn copied_files(
         files: &[CheckpointFile],
         source_paths: &CheckpointFilePaths,
@@ -549,6 +514,41 @@ impl CudaCheckpointQuantizer<'_> {
                     .map_err(*record_not_rendered)
             })
             .collect()
+    }
+
+    fn scores_of_both_checkpoints<TDecisionCodec: DecisionRenderingWithMemoizedTokenization>(
+        DecisionCodecAndQuantizerErrorVariants {
+            codec,
+            readouts_not_advanced,
+            ..
+        }: &DecisionCodecAndQuantizerErrorVariants<TDecisionCodec>,
+        decision_request_index: usize,
+        request: &DecisionRequest,
+        pending_round: &TDecisionCodec::PendingRound,
+        EvaluationReadoutsOfOneRequest {
+            reference,
+            quantized,
+        }: EvaluationReadoutsOfOneRequest<'_>,
+    ) -> Result<ScoresOfBothCheckpoints, CudaCheckpointQuantizerError> {
+        let question_scores_of = |readout_vectors: &[DecisionRowReadoutVectors]| {
+            codec
+                .advance(request, pending_round, readout_vectors)
+                .map_err(*readouts_not_advanced)
+                .and_then(|progress| {
+                    progress.completed_question_scores().ok_or(
+                        CudaCheckpointQuantizerError::DecisionNotCompletedInOneRound {
+                            decision_request_index,
+                        },
+                    )
+                })
+        };
+
+        question_scores_of(reference).and_then(|reference| {
+            question_scores_of(quantized).map(|quantized| ScoresOfBothCheckpoints {
+                reference,
+                quantized,
+            })
+        })
     }
 
     fn temporary_directory_beside(

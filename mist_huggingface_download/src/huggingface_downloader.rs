@@ -14,13 +14,13 @@ pub struct HuggingFaceDownloader {
 impl HuggingFaceDownloader {
     /// # Errors
     ///
-    /// Returns [`HuggingFaceDownloadError::ClientNotCreated`] when the Hugging Face client cannot be built from the environment.
+    /// Returns [`HuggingFaceDownloadError::HubClientNotCreated`] when the Hugging Face client cannot be built from the environment.
     pub fn new() -> Result<Self, HuggingFaceDownloadError> {
         HuggingFaceHubClient::new(
             HuggingFaceCacheMissPolicy::Download,
             &HuggingFaceHubAndCache::Environment,
         )
-        .map_err(HuggingFaceDownloadError::ClientNotCreated)
+        .map_err(HuggingFaceDownloadError::HubClientNotCreated)
         .map(|client| Self { client })
     }
 
