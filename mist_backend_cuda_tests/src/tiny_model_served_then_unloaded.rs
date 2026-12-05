@@ -14,7 +14,7 @@ use crate::tiny_cuda_backend::tiny_cuda_backend_of_decoder_and_contents;
 use crate::tiny_decoder_layout_and_tensor_schemas::tiny_decoder_layout_and_tensor_schemas;
 use crate::tiny_synthetic_shard::TinySyntheticShard;
 
-pub struct TinyModelAfterServing {
+pub struct TinyModelServedThenUnloaded {
     pub contents: SafetensorsShardContents,
     pub shard: WrittenShard,
     pub model_weights: CudaModelWeights,
@@ -22,7 +22,7 @@ pub struct TinyModelAfterServing {
     pub kernels: CudaKernels,
 }
 
-impl TinyModelAfterServing {
+impl TinyModelServedThenUnloaded {
     /// # Errors
     ///
     /// Returns the [`CudaBackendTestsError`] of a decoder, shard, device or serving backend that cannot be derived, written, set up or unloaded.

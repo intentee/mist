@@ -8,7 +8,7 @@ use crate::cuda_backend_tests_error::CudaBackendTestsError;
 use crate::tiny_activation_rows::tiny_activation_rows;
 use crate::tiny_downloaded_statistics::TinyDownloadedStatistics;
 use crate::tiny_downloaded_statistics_and_returned_kernels::TinyDownloadedStatisticsAndReturnedKernels;
-use crate::tiny_model_after_serving::TinyModelAfterServing;
+use crate::tiny_model_served_then_unloaded::TinyModelServedThenUnloaded;
 use crate::tiny_single_layer_statistics_setup::TinySingleLayerStatisticsSetup;
 use crate::tiny_statistic_widths::TinyStatisticWidths;
 
@@ -27,13 +27,13 @@ impl TinyStatisticsOfTwoRuns {
         widths: TinyStatisticWidths,
         layer_count: usize,
     ) -> Result<Self, CudaBackendTestsError> {
-        let TinyModelAfterServing {
+        let TinyModelServedThenUnloaded {
             contents,
             shard: _shard,
             model_weights,
             whole_model_bytes_per_kv_page,
             kernels,
-        } = TinyModelAfterServing::served_and_unloaded(architecture)?;
+        } = TinyModelServedThenUnloaded::served_and_unloaded(architecture)?;
         let token_ids: Vec<u32> = TINY_CALIBRATION_TOKEN_IDS.concat();
         let activation_rows = usize::try_from(widths.hidden.get())
             .map_err(CudaBackendTestsError::EmbeddingWidthExceedsUsize)

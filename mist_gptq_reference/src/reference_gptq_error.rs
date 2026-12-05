@@ -10,4 +10,11 @@ pub enum ReferenceGptqError {
     HessianNotPositiveDefinite { column: usize },
     #[error("position {position} lies outside the columns")]
     PositionOutsideColumns { position: usize },
+    #[error(
+        "the weights have {weight_column_count} columns where the Hessian has {hessian_column_count}"
+    )]
+    WeightColumnsDifferFromHessian {
+        weight_column_count: usize,
+        hessian_column_count: usize,
+    },
 }

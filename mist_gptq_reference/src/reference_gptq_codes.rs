@@ -87,13 +87,22 @@ impl ReferenceSweep<'_> {
 
 /// # Errors
 ///
-/// Returns the [`ReferenceGptqError`] of a Hessian that is not positive definite after damping or of a grid without a weight of the rows.
+/// Returns the [`ReferenceGptqError`] of weights with another column count than the Hessian, of a Hessian that is not positive definite after damping, or of a grid without a weight of the rows.
 pub fn reference_gptq_codes(
     problem: &GptqProblem,
     act_order_column_major_weights: &ActOrderColumnMajorWeights,
     grid: &WeightQuantizationGrid<'_>,
 ) -> Result<Vec<u8>, ReferenceGptqError> {
     let width = problem.column_count.get();
+    let weight_column_count = act_order_column_major_weights.input_column_count().get();
+
+    if weight_column_count != width {
+        return Err(ReferenceGptqError::WeightColumnsDifferFromHessian {
+            weight_column_count,
+            hessian_column_count: width,
+        });
+    }
+
     let block_columns = usize::from(GPTQ_BLOCK_COLUMNS.get());
     let row_count = act_order_column_major_weights.output_row_count();
     let weights = act_order_column_major_weights.values();
@@ -273,6 +282,32 @@ mod tests {
             gptq_codes(&weights, &[2.0, 0.0, 0.0, 3.0], 2, &scales).unwrap(),
             nearest_codes(&scales, &weights, 2)
         );
+    }
+
+    #[test]
+    fn weights_of_another_column_count_than_the_hessian_are_rejected() {
+        let one_column_weights =
+            GptqProblem::of_upper_triangle_of_square_hessian(&[1.0], NonZeroUsize::MIN)
+                .unwrap()
+                .act_order_column_major_weights(&rows(&[1.0, 1.0], 1))
+                .unwrap();
+        let scales = Fp8E4m3ChannelScales::of_rows(&rows(&[1.0, 1.0], 2));
+
+        assert!(matches!(
+            reference_gptq_codes(
+                &GptqProblem::of_upper_triangle_of_square_hessian(
+                    &[1.0, 0.0, 0.0, 1.0],
+                    NonZeroUsize::new(2).unwrap()
+                )
+                .unwrap(),
+                &one_column_weights,
+                &scales.grid()
+            ),
+            Err(ReferenceGptqError::WeightColumnsDifferFromHessian {
+                weight_column_count: 1,
+                hessian_column_count: 2
+            })
+        ));
     }
 
     #[test]

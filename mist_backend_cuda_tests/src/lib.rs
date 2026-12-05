@@ -39,7 +39,7 @@ pub mod tiny_kv_page_count;
 #[cfg(feature = "cuda")]
 pub mod tiny_kv_pages_past_the_pool;
 #[cfg(feature = "cuda")]
-pub mod tiny_model_after_serving;
+pub mod tiny_model_served_then_unloaded;
 #[cfg(feature = "cuda")]
 pub mod tiny_prefill_sequences;
 #[cfg(feature = "cuda")]

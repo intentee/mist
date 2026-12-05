@@ -7,7 +7,7 @@ use mist_model_architecture::model_architecture::ModelArchitecture;
 
 use crate::cuda_backend_tests_error::CudaBackendTestsError;
 use crate::tiny_calibration_statistics::TinyCalibrationStatistics;
-use crate::tiny_model_after_serving::TinyModelAfterServing;
+use crate::tiny_model_served_then_unloaded::TinyModelServedThenUnloaded;
 use crate::tiny_single_layer_backend::tiny_single_layer_backend;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -26,13 +26,13 @@ impl TinyStatisticWidths {
         architecture: &dyn ModelArchitecture,
         layer_index: usize,
     ) -> Result<CudaBackend, CudaBackendTestsError> {
-        let TinyModelAfterServing {
+        let TinyModelServedThenUnloaded {
             shard: _shard,
             model_weights,
             whole_model_bytes_per_kv_page,
             kernels,
             ..
-        } = TinyModelAfterServing::served_and_unloaded(architecture)?;
+        } = TinyModelServedThenUnloaded::served_and_unloaded(architecture)?;
         let store = usize::try_from(self.hidden.get())
             .map_err(CudaBackendTestsError::EmbeddingWidthExceedsUsize)
             .and_then(|hidden| {
