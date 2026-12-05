@@ -12,6 +12,7 @@ doctest = false
 mist_backend = { workspace = true }
 mist_model_variant = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 

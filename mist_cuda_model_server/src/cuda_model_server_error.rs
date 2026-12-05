@@ -14,6 +14,7 @@ use mist_inference_engine::inference_engine_error::InferenceEngineError;
 use mist_token_constraint_compiler_with_json_object_format::token_constraint_compiler_with_json_object_format_error::TokenConstraintCompilerWithJsonObjectFormatError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_server::mist_server_error::MistServerError;
+use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
 use mist_token_byte_table::token_byte_table_error::TokenByteTableError;
 use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
@@ -28,6 +29,8 @@ pub enum CudaModelServerError {
     ChatOutputMarkersNotInVocabulary(#[source] ChatOutputError),
     #[error("the CUDA backend's capacity cannot be planned in its reserved device memory")]
     BackendCapacityNotPlanned(#[source] CudaBackendError),
+    #[error("the capacity plan cannot be serialized for the status API")]
+    CapacityPlanNotSerializable(#[source] CapacityPlanError),
     #[error("the CUDA backend cannot reserve its device memory")]
     BackendMemoryNotReserved(#[source] CudaBackendError),
     #[error(

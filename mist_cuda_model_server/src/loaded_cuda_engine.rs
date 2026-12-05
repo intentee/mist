@@ -112,30 +112,37 @@ impl LoadedCudaEngine {
         } = self;
 
         future::ready(
-            InferenceEnginePlan::new(&capacity_plan, &backend.profile())
-                .map_err(CudaModelServerError::EngineNotPlanned)
-                .and_then(|engine_plan| {
-                    InferenceEngine::new(backend, &engine_plan)
-                        .map_err(CudaModelServerError::EngineNotBuildable)
-                })
-                .and_then(|engine| {
-                    EngineThread::start(engine, warmup)
-                        .map_err(CudaModelServerError::EngineNotStartable)
-                }),
+            capacity_plan
+                .json()
+                .map_err(CudaModelServerError::CapacityPlanNotSerializable),
         )
-        .and_then(|engine_thread| {
-            engine_thread
-                .until_ready()
-                .map_err(CudaModelServerError::EngineStoppedWhileWarmingUp)
-        })
-        .map_ok(|engine_thread| ReadyCudaEngine {
-            status_router: NativeStatusApi {
-                engine_client: engine_thread.client(),
-                capacity_plan,
-            }
-            .into_router(),
-            engine_thread,
-            token_byte_table,
+        .and_then(|capacity_plan_json| {
+            future::ready(
+                InferenceEnginePlan::new(&capacity_plan, &backend.profile())
+                    .map_err(CudaModelServerError::EngineNotPlanned)
+                    .and_then(|engine_plan| {
+                        InferenceEngine::new(backend, &engine_plan)
+                            .map_err(CudaModelServerError::EngineNotBuildable)
+                    })
+                    .and_then(|engine| {
+                        EngineThread::start(engine, warmup)
+                            .map_err(CudaModelServerError::EngineNotStartable)
+                    }),
+            )
+            .and_then(|engine_thread| {
+                engine_thread
+                    .until_ready()
+                    .map_err(CudaModelServerError::EngineStoppedWhileWarmingUp)
+            })
+            .map_ok(|engine_thread| ReadyCudaEngine {
+                status_router: NativeStatusApi {
+                    engine_client: engine_thread.client(),
+                    capacity_plan_json,
+                }
+                .into_router(),
+                engine_thread,
+                token_byte_table,
+            })
         })
         .await
     }

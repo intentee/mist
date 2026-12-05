@@ -60,6 +60,7 @@ use crate::round_batch::RoundBatch;
 use crate::round_readout::RoundReadout;
 use crate::round_segment::RoundSegment;
 use crate::sequence_segment::SequenceSegment;
+use crate::step_metadata_region_write::StepMetadataRegionWrite;
 use crate::step_plan::StepPlan;
 use crate::weight_upload_encodings::WeightUploadEncodings;
 
@@ -911,74 +912,95 @@ impl CudaBackend {
         step_metadata_bytes: &mut [u8],
     ) -> Result<(), CudaBackendError> {
         let regions = &self.memory.workspace.metadata;
-        let mut write = |region: &CudaDeviceRegion, values: &[u32]| {
-            Self::write_metadata_region(step_metadata_bytes, regions.span, region, values)
+        let span_offsets = &regions.span_offsets;
+        let attention_query_tile_words: Vec<u32> = metadata
+            .attention_query_tiles
+            .iter()
+            .flat_map(|tile| tile.to_device_words())
+            .collect();
+        let delta_rule_chunk_words: Vec<u32> = metadata
+            .delta_rule_chunks
+            .iter()
+            .flat_map(|chunk| chunk.to_device_words())
+            .collect();
+        let convolution_token_chunk_words: Vec<u32> = metadata
+            .convolution_token_chunks
+            .iter()
+            .flat_map(|chunk| chunk.to_device_words())
+            .collect();
+        let region_write = |&CudaDeviceRegion { byte_count, .. }, region_offset: usize, values| {
+            StepMetadataRegionWrite {
+                region_offset,
+                region_byte_count: byte_count,
+                values,
+            }
         };
 
-        write(&regions.token_ids, &metadata.token_ids)
-            .and_then(|()| write(&regions.token_positions, &metadata.token_positions))
-            .and_then(|()| {
-                write(
-                    &regions.token_page_table_offsets,
-                    &metadata.token_page_table_offsets,
-                )
-            })
-            .and_then(|()| write(&regions.readout_row_indices, &metadata.readout_row_indices))
-            .and_then(|()| {
-                write(
-                    &regions.sequence_token_starts,
-                    &metadata.sequence_token_starts,
-                )
-            })
-            .and_then(|()| {
-                write(
-                    &regions.sequence_token_counts,
-                    &metadata.sequence_token_counts,
-                )
-            })
-            .and_then(|()| write(&regions.sequence_slots, &metadata.sequence_slots))
-            .and_then(|()| {
-                write(
-                    &regions.attention_query_tiles,
-                    &metadata
-                        .attention_query_tiles
-                        .iter()
-                        .flat_map(|tile| tile.to_device_words())
-                        .collect::<Vec<u32>>(),
-                )
-            })
-            .and_then(|()| {
-                write(
-                    &regions.delta_rule_chunks,
-                    &metadata
-                        .delta_rule_chunks
-                        .iter()
-                        .flat_map(|chunk| chunk.to_device_words())
-                        .collect::<Vec<u32>>(),
-                )
-            })
-            .and_then(|()| {
-                write(
-                    &regions.convolution_token_chunks,
-                    &metadata
-                        .convolution_token_chunks
-                        .iter()
-                        .flat_map(|chunk| chunk.to_device_words())
-                        .collect::<Vec<u32>>(),
-                )
-            })
-            .and_then(|()| {
-                write(
-                    &regions.token_key_split_offsets,
-                    &metadata.token_key_split_offsets,
-                )
-            })
-            .and_then(|()| {
-                self.kernels
-                    .device()
-                    .copy_to_device(&regions.span, 0, step_metadata_bytes)
-                    .map_err(CudaBackendError::StepMetadataNotWritten)
-            })
+        [
+            region_write(
+                &regions.token_ids,
+                span_offsets.token_ids,
+                &metadata.token_ids,
+            ),
+            region_write(
+                &regions.token_positions,
+                span_offsets.token_positions,
+                &metadata.token_positions,
+            ),
+            region_write(
+                &regions.token_page_table_offsets,
+                span_offsets.token_page_table_offsets,
+                &metadata.token_page_table_offsets,
+            ),
+            region_write(
+                &regions.readout_row_indices,
+                span_offsets.readout_row_indices,
+                &metadata.readout_row_indices,
+            ),
+            region_write(
+                &regions.sequence_token_starts,
+                span_offsets.sequence_token_starts,
+                &metadata.sequence_token_starts,
+            ),
+            region_write(
+                &regions.sequence_token_counts,
+                span_offsets.sequence_token_counts,
+                &metadata.sequence_token_counts,
+            ),
+            region_write(
+                &regions.sequence_slots,
+                span_offsets.sequence_slots,
+                &metadata.sequence_slots,
+            ),
+            region_write(
+                &regions.attention_query_tiles,
+                span_offsets.attention_query_tiles,
+                &attention_query_tile_words,
+            ),
+            region_write(
+                &regions.delta_rule_chunks,
+                span_offsets.delta_rule_chunks,
+                &delta_rule_chunk_words,
+            ),
+            region_write(
+                &regions.convolution_token_chunks,
+                span_offsets.convolution_token_chunks,
+                &convolution_token_chunk_words,
+            ),
+            region_write(
+                &regions.token_key_split_offsets,
+                span_offsets.token_key_split_offsets,
+                &metadata.token_key_split_offsets,
+            ),
+        ]
+        .into_iter()
+        .try_for_each(|region_write| Self::write_metadata_region(step_metadata_bytes, region_write))
+        .and_then(|()| {
+            self.kernels
+                .device()
+                .copy_to_device(&regions.span, 0, step_metadata_bytes)
+                .map_err(CudaBackendError::StepMetadataNotWritten)
+        })
     }
 
     fn upload_vocabulary_token_bits(
@@ -1047,37 +1069,21 @@ impl CudaBackend {
     }
     fn write_metadata_region(
         step_metadata_bytes: &mut [u8],
-        CudaDeviceRegion {
-            device_pointer: span_device_pointer,
-            ..
-        }: CudaDeviceRegion,
-        &CudaDeviceRegion {
-            device_pointer: region_device_pointer,
-            byte_count: region_byte_count,
-        }: &CudaDeviceRegion,
-        values: &[u32],
+        StepMetadataRegionWrite {
+            region_offset,
+            region_byte_count,
+            values,
+        }: StepMetadataRegionWrite<'_>,
     ) -> Result<(), CudaBackendError> {
         let value_byte_count = values.len().saturating_mul(size_of::<u32>());
         let span_byte_count = step_metadata_bytes.len();
 
-        region_device_pointer
-            .checked_sub(span_device_pointer)
-            .ok_or(CudaBackendError::StepMetadataRegionBeforeItsSpan {
-                region_device_pointer,
-                span_device_pointer,
-            })
-            .and_then(|region_offset| {
-                usize::try_from(region_offset)
-                    .map_err(CudaBackendError::StepMetadataRegionOffsetExceedsUsize)
-            })
-            .and_then(|region_offset| {
-                (value_byte_count <= region_byte_count)
-                    .then_some(region_offset)
-                    .ok_or(CudaBackendError::StepMetadataPastItsRegion {
-                        region_offset,
-                        value_byte_count,
-                        region_byte_count,
-                    })
+        (value_byte_count <= region_byte_count)
+            .then_some(region_offset)
+            .ok_or(CudaBackendError::StepMetadataPastItsRegion {
+                region_offset,
+                value_byte_count,
+                region_byte_count,
             })
             .and_then(|region_offset| {
                 step_metadata_bytes

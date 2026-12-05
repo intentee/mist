@@ -7,7 +7,7 @@ use crate::recurrent_state_fragment_packing::RecurrentStateFragmentPacking;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CudaRecurrentStateFragmentMap {
     pub placements: Vec<CudaRecurrentStateFragmentPlacement>,
-    pub kv_pages_per_recurrent_state: u32,
+    pub kv_pages_per_recurrent_state: usize,
 }
 
 impl CudaRecurrentStateFragmentMap {
@@ -34,18 +34,13 @@ impl CudaRecurrentStateFragmentMap {
                     )
                 },
             )
-            .and_then(
+            .map(
                 |RecurrentStateFragmentPacking {
                      placements,
                      first_free_byte_offsets_of_kv_pages,
-                 }| {
-                    u32::try_from(first_free_byte_offsets_of_kv_pages.len())
-                        .ok()
-                        .ok_or(CudaMemoryLayoutError::RecurrentStatePageOrdinalExceedsU32)
-                        .map(|kv_pages_per_recurrent_state| Self {
-                            placements,
-                            kv_pages_per_recurrent_state,
-                        })
+                 }| Self {
+                    placements,
+                    kv_pages_per_recurrent_state: first_free_byte_offsets_of_kv_pages.len(),
                 },
             )
     }

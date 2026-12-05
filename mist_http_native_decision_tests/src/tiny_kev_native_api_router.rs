@@ -12,11 +12,14 @@ use crate::tiny_kev_native_api_router_error::TinyKevNativeApiRouterError;
 
 /// # Errors
 ///
-/// Returns the [`TinyKevNativeApiRouterError`] of a tiny Kev engine that cannot be loaded or whose gateway cannot be started.
+/// Returns the [`TinyKevNativeApiRouterError`] of a tiny capacity plan that cannot be serialized, or of a tiny Kev engine that cannot be loaded or whose gateway cannot be started.
 pub async fn tiny_kev_native_api_router() -> Result<
     RouterAndEngineThread<EngineThread<ReferenceBackend, LlguidanceTokenConstraint>>,
     TinyKevNativeApiRouterError,
 > {
+    let capacity_plan_json = tiny_byte_level_capacity_plan()
+        .json()
+        .map_err(TinyKevNativeApiRouterError::CapacityPlanNotSerializable)?;
     let TinyDecisionGateway {
         engine_thread,
         decision_gateway,
@@ -29,7 +32,7 @@ pub async fn tiny_kev_native_api_router() -> Result<
     Ok(RouterAndEngineThread {
         router: NativeStatusApi {
             engine_client: decision_gateway.engine_client.clone(),
-            capacity_plan: tiny_byte_level_capacity_plan(),
+            capacity_plan_json,
         }
         .into_router()
         .merge(NativeDecisionApi { decision_gateway }.into_router()),

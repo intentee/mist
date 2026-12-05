@@ -120,13 +120,15 @@ impl MistServe<'_> {
                             }),
                     )
                     .and_then(move |mut interrupts| {
-                        CudaModelServer {
-                            supported_model,
-                            device_profile,
-                            checkpoint_file_paths,
-                            tokenizer,
-                        }
-                        .start(kernels)
+                        Box::pin(
+                            CudaModelServer {
+                                supported_model,
+                                device_profile,
+                                checkpoint_file_paths,
+                                tokenizer,
+                            }
+                            .start(kernels),
+                        )
                         .map_err(MistCommandError::ServerNotStartable)
                         .and_then(move |started_server| {
                             started_server

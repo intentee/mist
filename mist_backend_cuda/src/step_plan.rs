@@ -29,7 +29,7 @@ impl<'step> StepPlan<'step> {
         }: &HostStepCapacity,
         cache_capacity: CudaCacheCapacity,
         sequence_slots: &'step CudaSequenceSlots,
-        kv_pages_per_recurrent_state: u32,
+        kv_pages_per_recurrent_state: usize,
         delta_rule_chunking: DeltaRuleChunking,
     ) -> Result<Self, CudaBackendError> {
         let token_count = sequences
@@ -63,10 +63,6 @@ impl<'step> StepPlan<'step> {
                 )
             })
             .and_then(|_| {
-                usize::try_from(kv_pages_per_recurrent_state)
-                    .map_err(CudaBackendError::KvPagesPerRecurrentStateExceedsUsize)
-            })
-            .and_then(|kv_pages_per_recurrent_state| {
                 sequences
                     .iter()
                     .map(|scheduled| {

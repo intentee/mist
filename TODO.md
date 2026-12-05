@@ -364,10 +364,18 @@ Done in the working tree (uncommitted; the user commits):
           - llguidance allows only its primary end token while a lexeme can end at end of generation but the grammar is not yet complete. A Lark `stop=""` lexeme followed by more grammar shows it: with the lowest id only `<|endoftext|>` was allowed.
           - Each variant now declares `eos_token` and `further_eos_tokens` with their published sources. `EndOfGenerationTokenIds` carries the declared one first, and an empty set can no longer be built, so `NoEndOfGenerationTokenId` is gone.
         - Gates after the batch: clippy in both configurations and the static check are clean; the default suite (965 processes) and the CUDA suite (1,215) pass with full coverage.
+      - Fixed in the third batch, each with bit-for-bit the same output:
+        - **R2, Clef lexical options.** The codec computes the lexical options of the two fixed yes-or-no option spans once, when it is built. Within a request, an option span repeated across questions is computed once. The prior test now also asks a question that repeats another's options.
+        - **R3, step metadata offsets.** The layout records each metadata region's offset in its span once; the backend no longer re-derives 11 offsets every round.
+        - **R4, recurrent-state page count.** The fragment map stores it as `usize`, so the per-step conversion is gone. The page-ordinal check keeps its `TryFromIntError` source.
+        - **R6, vocabulary check.** The backend already restricts the highest logit to the vocabulary, so the engine re-checks only full logit rows (`ModelLogits`).
+        - **R7, sampler.** Each logit is scaled by the temperature once, and the nucleus mass is computed once per sample.
+        - **R10, `/v1/capacity`.** The plan's JSON is encoded once, before the engine starts, and served as is.
+        - The extra layout fields pushed `mist serve`'s future past clippy's 16 KiB `large_futures` limit. The model server's start future is boxed, as clippy suggests.
+        - `ArenaCursor`'s `u32` and `usize` checks are one generic `checked_value`, covered by the existing width test.
       - To fix, rules:
         - numeric literals without a stated source: model-variant architectures, OpenJev calibration, Decision-2.0 prompt format and head, epsilons, the Clef joint head, format constants (bfloat16, pickle, zip, safetensors, CUDA version encoding), Philox and SplitMix64, report percentiles, the kernel-build tile constants, `ROUND_TOKENS`, `32` instead of `u32::BITS`.
       - To fix, recomputation:
-        - Clef's lexical projection of fixed option spans, on every request (R2);
         - fixed chat-template text re-tokenized on every request (R1);
         - calibration requests validated again in the quantized pass (Q2);
         - the single-layer layout recomputed for every layer (Q3);
@@ -375,7 +383,7 @@ Done in the working tree (uncommitted; the user commits):
         - Qwen3.5 model-wide widths derived per layer (S3);
         - startup token lookups done twice (S5);
         - one Hugging Face client per pin (S6);
-        - trivial repeats: S4, S7, R3–R7, R10, Q4, Q5.
+        - trivial repeats: S4, S7, R5, Q4, Q5.
       - Kept, with reasons:
         - Clef's empty device-row lookup: a tensor the readout program does not read on the device has no device rows.
         - The UTF-8 prefix validated twice (R8): `unsafe` is denied.

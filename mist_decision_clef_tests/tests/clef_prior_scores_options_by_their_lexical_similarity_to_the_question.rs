@@ -46,6 +46,13 @@ fn clef_prior_scores_options_by_their_lexical_similarity_to_the_question() {
                     levels: vec!["low".to_owned(), "high".to_owned()],
                 },
             },
+            DecisionQuestion {
+                name: "impact".to_owned(),
+                instructions: "Cost?".to_owned(),
+                kind: DecisionQuestionKind::Score {
+                    levels: vec!["low".to_owned(), "high".to_owned()],
+                },
+            },
         ],
     };
     let RenderedRound { pending_round, .. } = codec.render_decision_rows(&request).unwrap();
@@ -90,6 +97,7 @@ fn clef_prior_scores_options_by_their_lexical_similarity_to_the_question() {
     };
     let yes_or_no_priors = option_priors(pending_round.questions.first().unwrap());
     let score_priors = option_priors(pending_round.questions.get(1).unwrap());
+    let repeated_score_priors = option_priors(pending_round.questions.get(2).unwrap());
 
     assert_eq!(
         codec
@@ -115,6 +123,7 @@ fn clef_prior_scores_options_by_their_lexical_similarity_to_the_question() {
                 )
                 .unwrap(),
                 QuestionScores::from_scores("urgency".to_owned(), &score_priors).unwrap(),
+                QuestionScores::from_scores("impact".to_owned(), &repeated_score_priors).unwrap(),
             ]
         }
     );

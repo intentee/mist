@@ -165,8 +165,8 @@ pub enum CudaBackendError {
         "the decay input rows after the beta input rows cannot be carved out of the token gate input region"
     )]
     DecayInputRowsNotCarvedAfterBetaInputRows(#[source] CudaDeviceRegionError),
-    #[error("the KV pages of one recurrent state do not fit usize")]
-    KvPagesPerRecurrentStateExceedsUsize(#[source] TryFromIntError),
+    #[error("the KV pages of one recurrent state do not fit u64")]
+    KvPagesPerRecurrentStateExceedsU64(#[source] TryFromIntError),
     #[error("a sequence slot does not fit usize")]
     SequenceSlotExceedsUsize(#[source] TryFromIntError),
     #[error("a KV page cannot be carved out of the KV page pool")]
@@ -303,15 +303,6 @@ pub enum CudaBackendError {
         value_byte_count: usize,
         region_byte_count: usize,
     },
-    #[error(
-        "the step metadata region at device pointer {region_device_pointer} starts before the metadata span at {span_device_pointer}"
-    )]
-    StepMetadataRegionBeforeItsSpan {
-        region_device_pointer: u64,
-        span_device_pointer: u64,
-    },
-    #[error("the offset of a step metadata region in the metadata span does not fit usize")]
-    StepMetadataRegionOffsetExceedsUsize(#[source] TryFromIntError),
     #[error(
         "{value_byte_count} bytes of step metadata at offset {region_offset} go past the metadata span of {span_byte_count} bytes"
     )]

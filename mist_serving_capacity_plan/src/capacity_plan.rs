@@ -8,6 +8,7 @@ use mist_model_variant::model_variant::ModelVariant;
 
 use crate::capacity_budget::CapacityBudget;
 use crate::capacity_plan_error::CapacityPlanError;
+use crate::capacity_plan_json::CapacityPlanJson;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct CapacityPlan {
@@ -83,6 +84,15 @@ impl CapacityPlan {
             served_context_tokens: declared_context_tokens
                 .min(max_kv_pages_per_sequence.saturating_mul(tokens_per_kv_page.get())),
         })
+    }
+
+    /// # Errors
+    ///
+    /// Returns [`CapacityPlanError::NotSerializableToJson`] when the plan cannot be serialized.
+    pub fn json(&self) -> Result<CapacityPlanJson, CapacityPlanError> {
+        serde_json::to_string(self)
+            .map(CapacityPlanJson::new)
+            .map_err(CapacityPlanError::NotSerializableToJson)
     }
 
     #[must_use]

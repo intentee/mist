@@ -24,6 +24,7 @@ pub mod inference_engine;
 pub mod inference_engine_error;
 pub mod inference_engine_plan;
 pub mod log_probability_request;
+mod model_logits;
 pub mod output_constraint;
 pub mod output_token;
 mod pending_sequence;

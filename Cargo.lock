@@ -2977,6 +2977,7 @@ dependencies = [
  "mist_http_native",
  "mist_http_native_decision",
  "mist_http_test_client",
+ "mist_serving_capacity_plan",
  "mist_serving_capacity_plan_tests",
  "mist_token_constraint_llguidance",
  "serde_json",
@@ -3016,6 +3017,7 @@ dependencies = [
  "mist_http_native_generation",
  "mist_http_test_client",
  "mist_reference_model_qwen3_5",
+ "mist_serving_capacity_plan",
  "mist_serving_capacity_plan_tests",
  "mist_token_constraint_llguidance",
  "serde_json",
@@ -3714,6 +3716,7 @@ dependencies = [
  "mist_http_openai_tests",
  "mist_http_test_client",
  "mist_server",
+ "mist_serving_capacity_plan",
  "mist_token_constraint_llguidance",
  "serde_json",
  "thiserror",
@@ -3727,6 +3730,7 @@ dependencies = [
  "mist_backend",
  "mist_model_variant",
  "serde",
+ "serde_json",
  "thiserror",
 ]
 

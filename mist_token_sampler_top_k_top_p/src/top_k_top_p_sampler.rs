@@ -95,22 +95,25 @@ impl TokenSampler for TopKTopPSampler {
 
         let highest_ranked = ranked.remove(0);
         let highest = highest_ranked.logit / temperature;
-        let weighted: Vec<WeightedToken> = iter::once(highest_ranked)
-            .chain(ranked)
-            .map(|token_logit| WeightedToken {
-                token_logit,
-                weight: (token_logit.logit / temperature - highest).exp(),
-            })
-            .collect();
+        let weighted: Vec<WeightedToken> = iter::once(WeightedToken {
+            token_logit: highest_ranked,
+            weight: 1.0,
+        })
+        .chain(ranked.into_iter().map(|token_logit| WeightedToken {
+            token_logit,
+            weight: (token_logit.logit / temperature - highest).exp(),
+        }))
+        .collect();
         let total: f64 = weighted
             .iter()
             .map(|&WeightedToken { weight, .. }| weight)
             .sum();
+        let nucleus_mass = top_p * total;
         let mut preceding = 0.0;
         let mut nucleus: Vec<WeightedToken> = weighted
             .into_iter()
             .take_while(|&WeightedToken { weight, .. }| {
-                let inside = preceding < top_p * total;
+                let inside = preceding < nucleus_mass;
 
                 preceding += weight;
 

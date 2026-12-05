@@ -18,6 +18,7 @@ use crate::clef_feedforward::ClefFeedforward;
 use crate::clef_head_layout::ClefHeadLayout;
 use crate::clef_head_tensor::ClefHeadTensor;
 use crate::clef_head_tensor_values::ClefHeadTensorValues;
+use crate::clef_lexical_option::ClefLexicalOption;
 use crate::clef_option_vectors::ClefOptionVectors;
 use crate::clef_output_embeddings::ClefOutputEmbeddings;
 use crate::clef_pending_round::ClefPendingRound;
@@ -26,6 +27,7 @@ use crate::clef_question_kind_embeddings::ClefQuestionKindEmbeddings;
 use crate::clef_question_spans::ClefQuestionSpans;
 use crate::clef_question_vectors::ClefQuestionVectors;
 use crate::clef_readout_planes::ClefReadoutPlanes;
+use crate::clef_request_lexical_options::ClefRequestLexicalOptions;
 use crate::evidence_routing_layer::EvidenceRoutingLayer;
 use crate::field_decoder_layer::FieldDecoderLayer;
 use crate::token_span::TokenSpan;
@@ -212,16 +214,49 @@ impl ClefJointHead {
 
     /// # Errors
     ///
+    /// Returns the [`ClefError`] of the span of an option that is empty or has a token without an output embedding row.
+    pub(crate) fn lexical_option(
+        &self,
+        span_token_ids: &[u32],
+        output_embeddings: &ClefOutputEmbeddings,
+        decoded_output_embedding_rows: &mut BTreeMap<u32, Vec<f64>>,
+    ) -> Result<ClefLexicalOption, ClefError> {
+        span_token_ids
+            .iter()
+            .map(
+                |&token_id| match decoded_output_embedding_rows.entry(token_id) {
+                    Entry::Occupied(entry) => Ok(entry.get().clone()),
+                    Entry::Vacant(entry) => output_embeddings
+                        .row(token_id)
+                        .map(|row| entry.insert(row).clone()),
+                },
+            )
+            .collect::<Result<Vec<Vec<f64>>, ClefError>>()
+            .and_then(|rows| vector_mean(&rows))
+            .map(|lexical| ClefLexicalOption {
+                projected: self.option_lexical_projection.apply(&lexical),
+                normalized: l2_normalized(&lexical),
+            })
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`ClefError`] of hidden states or prompt tokens that do not cover the spans of the pending round, or of a token without an output embedding row.
-    pub fn question_logits(
+    pub(crate) fn question_logits(
         &self,
         readout_vectors: &[Vec<f64>],
         pending_round: &ClefPendingRound,
         output_embeddings: &ClefOutputEmbeddings,
+        fixed_lexical_options: &BTreeMap<Vec<u32>, ClefLexicalOption>,
     ) -> Result<Vec<Vec<f64>>, ClefError> {
         ClefReadoutPlanes::of_readout_vectors(readout_vectors, &self.layout, self.readout_width)
             .and_then(|readout_planes| {
-                self.question_logits_of_planes(&readout_planes, pending_round, output_embeddings)
+                self.question_logits_of_planes(
+                    &readout_planes,
+                    pending_round,
+                    output_embeddings,
+                    fixed_lexical_options,
+                )
             })
     }
 
@@ -262,6 +297,31 @@ impl ClefJointHead {
         )
     }
 
+    fn lexical_option_of_span<'options>(
+        &self,
+        span_token_ids: &[u32],
+        ClefRequestLexicalOptions {
+            fixed,
+            computed,
+            decoded_output_embedding_rows,
+        }: &'options mut ClefRequestLexicalOptions<'_>,
+        output_embeddings: &ClefOutputEmbeddings,
+    ) -> Result<&'options ClefLexicalOption, ClefError> {
+        fixed.get(span_token_ids).map_or_else(
+            || match computed.entry(span_token_ids.to_vec()) {
+                Entry::Occupied(entry) => Ok(&*entry.into_mut()),
+                Entry::Vacant(entry) => self
+                    .lexical_option(
+                        span_token_ids,
+                        output_embeddings,
+                        decoded_output_embedding_rows,
+                    )
+                    .map(|lexical_option| &*entry.insert(lexical_option)),
+            },
+            Ok,
+        )
+    }
+
     fn option_logits(
         &self,
         field: &[f64],
@@ -275,36 +335,43 @@ impl ClefJointHead {
         options
             .iter()
             .zip(routed_options)
-            .map(|(ClefOptionVectors { lexical, .. }, routed)| {
-                let option = self.option_norm.normalize(routed);
-                let features: Vec<f64> = field
-                    .iter()
-                    .copied()
-                    .chain(option.iter().copied())
-                    .chain(
-                        field
-                            .iter()
-                            .zip(&option)
-                            .map(|(field, option)| field * option),
-                    )
-                    .chain(
-                        field
-                            .iter()
-                            .zip(&option)
-                            .map(|(field, option)| (field - option).abs()),
-                    )
-                    .collect();
-                let residual: f64 = self.residual_scorer.apply(&features).iter().sum();
-                let joint = self.joint_scale.mul_add(
-                    dot_product(field, &option) / (field_norm * cosine_norm(&option)),
-                    residual,
-                );
+            .map(
+                |(
+                    ClefOptionVectors {
+                        normalized_lexical, ..
+                    },
+                    routed,
+                )| {
+                    let option = self.option_norm.normalize(routed);
+                    let features: Vec<f64> = field
+                        .iter()
+                        .copied()
+                        .chain(option.iter().copied())
+                        .chain(
+                            field
+                                .iter()
+                                .zip(&option)
+                                .map(|(field, option)| field * option),
+                        )
+                        .chain(
+                            field
+                                .iter()
+                                .zip(&option)
+                                .map(|(field, option)| (field - option).abs()),
+                        )
+                        .collect();
+                    let residual: f64 = self.residual_scorer.apply(&features).iter().sum();
+                    let joint = self.joint_scale.mul_add(
+                        dot_product(field, &option) / (field_norm * cosine_norm(&option)),
+                        residual,
+                    );
 
-                self.residual_gate_weight.mul_add(
-                    joint,
-                    self.prior_scale * dot_product(&l2_normalized(lexical), &anchor),
-                )
-            })
+                    self.residual_gate_weight.mul_add(
+                        joint,
+                        self.prior_scale * dot_product(normalized_lexical, &anchor),
+                    )
+                },
+            )
             .collect()
     }
 
@@ -320,11 +387,16 @@ impl ClefJointHead {
             questions,
         }: &ClefPendingRound,
         output_embeddings: &ClefOutputEmbeddings,
+        fixed_lexical_options: &BTreeMap<Vec<u32>, ClefLexicalOption>,
     ) -> Result<Vec<Vec<f64>>, ClefError> {
         let global = normalized_hidden_states
             .last()
             .ok_or(ClefError::HiddenStatesMissing)?;
-        let mut decoded_output_embedding_rows = BTreeMap::new();
+        let mut request_lexical_options = ClefRequestLexicalOptions {
+            fixed: fixed_lexical_options,
+            computed: BTreeMap::new(),
+            decoded_output_embedding_rows: BTreeMap::new(),
+        };
         let question_vectors = questions
             .iter()
             .map(|question_spans| {
@@ -333,7 +405,7 @@ impl ClefJointHead {
                     token_ids,
                     question_spans,
                     output_embeddings,
-                    &mut decoded_output_embedding_rows,
+                    &mut request_lexical_options,
                 )
             })
             .collect::<Result<Vec<ClefQuestionVectors>, ClefError>>()?;
@@ -396,7 +468,7 @@ impl ClefJointHead {
             ..
         }: &ClefQuestionSpans,
         output_embeddings: &ClefOutputEmbeddings,
-        decoded_output_embedding_rows: &mut BTreeMap<u32, Vec<f64>>,
+        request_lexical_options: &mut ClefRequestLexicalOptions<'_>,
     ) -> Result<ClefQuestionVectors, ClefError> {
         Self::span_mean(normalized_hidden_states, *question_span).and_then(|question| {
             let option_question = self.option_question_projection.apply(&question);
@@ -413,29 +485,29 @@ impl ClefJointHead {
                                 token_count: token_ids.len(),
                             })
                             .and_then(|span_token_ids| {
-                                span_token_ids
-                                    .iter()
-                                    .map(|&token_id| {
-                                        match decoded_output_embedding_rows.entry(token_id) {
-                                            Entry::Occupied(entry) => Ok(entry.get().clone()),
-                                            Entry::Vacant(entry) => output_embeddings
-                                                .row(token_id)
-                                                .map(|row| entry.insert(row).clone()),
-                                        }
-                                    })
-                                    .collect::<Result<Vec<Vec<f64>>, ClefError>>()
+                                self.lexical_option_of_span(
+                                    span_token_ids,
+                                    request_lexical_options,
+                                    output_embeddings,
+                                )
                             })
-                            .and_then(|rows| vector_mean(&rows))
-                            .map(|lexical| ClefOptionVectors {
-                                query: elementwise_sum(
-                                    &elementwise_sum(
-                                        &self.option_context_projection.apply(&context),
-                                        &self.option_lexical_projection.apply(&lexical),
-                                    ),
-                                    &option_question,
-                                ),
-                                lexical,
-                            })
+                            .map(
+                                |ClefLexicalOption {
+                                     projected,
+                                     normalized,
+                                 }| {
+                                    ClefOptionVectors {
+                                        query: elementwise_sum(
+                                            &elementwise_sum(
+                                                &self.option_context_projection.apply(&context),
+                                                projected,
+                                            ),
+                                            &option_question,
+                                        ),
+                                        normalized_lexical: normalized.clone(),
+                                    }
+                                },
+                            )
                     })
                 })
                 .collect::<Result<Vec<ClefOptionVectors>, ClefError>>()

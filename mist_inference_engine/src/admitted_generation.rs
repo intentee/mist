@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::num::NonZeroUsize;
@@ -13,7 +14,6 @@ use mist_step_scheduler::sequence_token_counts::SequenceTokenCounts;
 use mist_token_constraint::token_constraint::TokenConstraint;
 use mist_token_sampler::finite_logits::FiniteLogits;
 use mist_token_sampler::finite_logits_error::FiniteLogitsError;
-use mist_token_sampler::highest_logit::HighestLogit;
 use mist_token_sampler::logits_with_log_normalizer::LogitsWithLogNormalizer;
 use mist_token_sampler::sampler_logit_readout::SamplerLogitReadout;
 use mist_token_sampler::token_logit::TokenLogit;
@@ -31,6 +31,7 @@ use crate::generation_outcome::GenerationOutcome;
 use crate::generation_request::GenerationRequest;
 use crate::inference_engine_error::InferenceEngineError;
 use crate::log_probability_request::LogProbabilityRequest;
+use crate::model_logits::ModelLogits;
 use crate::output_constraint::OutputConstraint;
 use crate::output_token::OutputToken;
 use crate::sequence_advance::SequenceAdvance;
@@ -171,16 +172,16 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
     ) -> SequenceAdvance<Self> {
         let generation_id = self.generation_id;
 
-        let Ok([model_logits]) = <[Result<FiniteLogits, FiniteLogitsError>; 1]>::try_from(
+        let Ok([model_logits]) = <[Result<ModelLogits, FiniteLogitsError>; 1]>::try_from(
             vectors
                 .into_iter()
-                .map(FiniteLogits::new)
-                .chain(
-                    highest_vocabulary_logits
-                        .into_iter()
-                        .map(HighestLogit::into_finite_logits),
-                )
-                .collect::<Vec<Result<FiniteLogits, FiniteLogitsError>>>(),
+                .map(|vector| FiniteLogits::new(vector).map(ModelLogits::Unrestricted))
+                .chain(highest_vocabulary_logits.into_iter().map(|highest_logit| {
+                    highest_logit
+                        .into_finite_logits()
+                        .map(ModelLogits::RestrictedToVocabulary)
+                }))
+                .collect::<Vec<Result<ModelLogits, FiniteLogitsError>>>(),
         ) else {
             return SequenceAdvance::Continuing(self);
         };
@@ -261,7 +262,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
 
     fn sample_token_id(
         &mut self,
-        model_logits: Result<FiniteLogits, FiniteLogitsError>,
+        model_logits: Result<ModelLogits, FiniteLogitsError>,
         sampled_token_position: u32,
     ) -> TokenSamplingOutcome<TTokenConstraint::Error> {
         let vocabulary_token_ids = Arc::clone(&self.vocabulary_token_ids);
@@ -269,31 +270,36 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         model_logits
             .map_err(GenerationFailure::Sampling)
             .and_then(|model_logits| {
-                model_logits
-                    .retaining(|token_id| vocabulary_token_ids.contains(token_id))
-                    .map_err(GenerationFailure::Sampling)
-                    .and_then(|vocabulary_logits| match &mut self.output_constraint {
-                        OutputConstraint::Unconstrained => Ok(vocabulary_logits),
-                        OutputConstraint::Constrained { token_constraint } => token_constraint
-                            .compute_allowed_token_ids()
-                            .map_err(GenerationFailure::TokenConstraint)
-                            .and_then(|allowed_token_ids| {
-                                vocabulary_logits
-                                    .retaining(|token_id| allowed_token_ids.contains(token_id))
-                                    .map_err(GenerationFailure::Sampling)
-                            }),
-                    })
-                    .map(|sampling_logits| {
-                        let sampled_token_logit = self
-                            .sampler
-                            .sample(&sampling_logits, sampled_token_position);
+                match &model_logits {
+                    ModelLogits::RestrictedToVocabulary(logits) => Ok(Cow::Borrowed(logits)),
+                    ModelLogits::Unrestricted(logits) => logits
+                        .retaining(|token_id| vocabulary_token_ids.contains(token_id))
+                        .map(Cow::Owned),
+                }
+                .map_err(GenerationFailure::Sampling)
+                .and_then(|vocabulary_logits| match &mut self.output_constraint {
+                    OutputConstraint::Unconstrained => Ok(vocabulary_logits),
+                    OutputConstraint::Constrained { token_constraint } => token_constraint
+                        .compute_allowed_token_ids()
+                        .map_err(GenerationFailure::TokenConstraint)
+                        .and_then(|allowed_token_ids| {
+                            vocabulary_logits
+                                .retaining(|token_id| allowed_token_ids.contains(token_id))
+                                .map(Cow::Owned)
+                                .map_err(GenerationFailure::Sampling)
+                        }),
+                })
+                .map(|sampling_logits| {
+                    let sampled_token_logit = self
+                        .sampler
+                        .sample(&sampling_logits, sampled_token_position);
 
-                        GeneratedToken {
-                            token_id: sampled_token_logit.token_id,
-                            log_probabilities: self
-                                .log_probabilities_of(&model_logits, sampled_token_logit),
-                        }
-                    })
+                    GeneratedToken {
+                        token_id: sampled_token_logit.token_id,
+                        log_probabilities: self
+                            .log_probabilities_of(model_logits.logits(), sampled_token_logit),
+                    }
+                })
             })
             .and_then(|generated_token| {
                 if self.stop_token_ids.contains(&generated_token.token_id) {

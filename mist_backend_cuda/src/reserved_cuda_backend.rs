@@ -154,28 +154,32 @@ impl ReservedCudaBackend {
             step_capacity.device,
             forward_pass_purpose,
         )
-        .map(|fixed_layout| CudaFixedMemory {
-            profile: BackendProfile {
-                tokens_per_kv_page: NonZeroU64::from(TOKENS_PER_KV_PAGE),
-                max_kv_pages_per_sequence: u64::from(
-                    step_capacity.device.max_kv_pages_per_sequence.get(),
-                ),
-                step_token_budget: NonZeroU64::from(STEP_TOKEN_BUDGET),
-                batch_row_capacity: u64::from(MAX_BATCH_ROWS.get()),
-                kv_pages_per_recurrent_state: u64::from(
-                    fixed_layout
-                        .recurrent_state_fragment_map
-                        .kv_pages_per_recurrent_state,
-                ),
-                memory_footprint: BackendMemoryFootprint {
-                    weights_and_workspace_bytes: fixed_layout.weights_and_workspace_bytes,
-                    graph_pool_bytes: GRAPH_POOL_BYTES,
-                    bytes_per_kv_page: fixed_layout.kv_page_pool.bytes_per_kv_page,
+        .and_then(|fixed_layout| {
+            u64::try_from(
+                fixed_layout
+                    .recurrent_state_fragment_map
+                    .kv_pages_per_recurrent_state,
+            )
+            .map_err(CudaBackendError::KvPagesPerRecurrentStateExceedsU64)
+            .map(|kv_pages_per_recurrent_state| CudaFixedMemory {
+                profile: BackendProfile {
+                    tokens_per_kv_page: NonZeroU64::from(TOKENS_PER_KV_PAGE),
+                    max_kv_pages_per_sequence: u64::from(
+                        step_capacity.device.max_kv_pages_per_sequence.get(),
+                    ),
+                    step_token_budget: NonZeroU64::from(STEP_TOKEN_BUDGET),
+                    batch_row_capacity: u64::from(MAX_BATCH_ROWS.get()),
+                    kv_pages_per_recurrent_state,
+                    memory_footprint: BackendMemoryFootprint {
+                        weights_and_workspace_bytes: fixed_layout.weights_and_workspace_bytes,
+                        graph_pool_bytes: GRAPH_POOL_BYTES,
+                        bytes_per_kv_page: fixed_layout.kv_page_pool.bytes_per_kv_page,
+                    },
                 },
-            },
-            fixed_layout,
-            step_capacity: *step_capacity,
-            forward_pass_purpose,
+                fixed_layout,
+                step_capacity: *step_capacity,
+                forward_pass_purpose,
+            })
         })
     }
 }

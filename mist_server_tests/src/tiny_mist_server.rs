@@ -12,7 +12,7 @@ use crate::tiny_mist_server_error::TinyMistServerError;
 
 /// # Errors
 ///
-/// Returns the [`TinyMistServerError`] of a tiny generation gateway or API that cannot be created.
+/// Returns the [`TinyMistServerError`] of a tiny generation gateway or API that cannot be created, or of a tiny capacity plan that cannot be serialized.
 pub async fn tiny_mist_server(
     engine_thread: EngineThread<ReferenceBackend, LlguidanceTokenConstraint>,
 ) -> Result<MistServer<ReferenceBackend, LlguidanceTokenConstraint>, TinyMistServerError> {
@@ -22,10 +22,13 @@ pub async fn tiny_mist_server(
         .map_err(TinyMistServerError::GenerationGatewayNotCreatable)?;
 
     tiny_openai_api(Arc::clone(&generation_gateway))
-        .map(|openai_api| MistServer {
-            engine_thread,
-            router: tiny_status_and_generation_router(engine_client, generation_gateway)
-                .merge(openai_api.into_router()),
-        })
         .map_err(TinyMistServerError::OpenAiApiNotCreatable)
+        .and_then(|openai_api| {
+            tiny_status_and_generation_router(engine_client, generation_gateway)
+                .map_err(TinyMistServerError::CapacityPlanNotSerializable)
+                .map(|router| MistServer {
+                    engine_thread,
+                    router: router.merge(openai_api.into_router()),
+                })
+        })
 }

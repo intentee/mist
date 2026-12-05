@@ -21,4 +21,6 @@ pub enum CapacityPlanError {
         kv_page_count: u64,
         kv_pages_per_recurrent_state: u64,
     },
+    #[error("the capacity plan cannot be serialized to JSON")]
+    NotSerializableToJson(#[source] serde_json::Error),
 }

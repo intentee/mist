@@ -51,16 +51,20 @@ impl ArenaCursor {
         })
     }
 
-    pub fn checked_u32(&mut self, value: Option<u32>, failure: CudaMemoryLayoutError) -> u32 {
+    pub fn checked_value<TValue: Default>(
+        &mut self,
+        value: Option<TValue>,
+        failure: CudaMemoryLayoutError,
+    ) -> TValue {
         value.unwrap_or_else(|| {
             self.reject(failure);
 
-            0
+            TValue::default()
         })
     }
 
     pub fn checked_width(&mut self, width: Option<u32>) -> u32 {
-        self.checked_u32(width, CudaMemoryLayoutError::WidthOverflow)
+        self.checked_value(width, CudaMemoryLayoutError::WidthOverflow)
     }
 
     /// # Errors

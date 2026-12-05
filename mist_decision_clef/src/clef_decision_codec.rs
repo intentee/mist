@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use mist_decision::decision_codec::DecisionCodec;
 use mist_decision::decision_progress::DecisionProgress;
 use mist_decision::decision_question::DecisionQuestion;
@@ -11,6 +13,7 @@ use mist_tokenizer::model_tokenizer::ModelTokenizer;
 
 use crate::clef_error::ClefError;
 use crate::clef_joint_head::ClefJointHead;
+use crate::clef_lexical_option::ClefLexicalOption;
 use crate::clef_model_variant::ClefModelVariant;
 use crate::clef_output_embeddings::ClefOutputEmbeddings;
 use crate::clef_pending_round::ClefPendingRound;
@@ -22,22 +25,48 @@ pub struct ClefDecisionCodec {
     output_embeddings: ClefOutputEmbeddings,
     prompt_format: ClefPromptFormat,
     tokenizer: ModelTokenizer,
+    fixed_lexical_options: BTreeMap<Vec<u32>, ClefLexicalOption>,
 }
 
 impl ClefDecisionCodec {
     /// # Errors
     ///
-    /// Returns [`ClefError::MarkerNotInVocabulary`] when the tokenizer lacks a chat marker of the Clef prompt, or [`ClefError::FixedPromptTextNotEncodable`] when it cannot encode a constant text of the prompt.
+    /// Returns [`ClefError::MarkerNotInVocabulary`] when the tokenizer lacks a chat marker of the Clef prompt, [`ClefError::FixedPromptTextNotEncodable`] when it cannot encode a constant text of the prompt, or the [`ClefError`] of a fixed option whose tokens have no output embedding rows.
     pub fn new(
         tokenizer: ModelTokenizer,
         head: ClefJointHead,
         output_embeddings: ClefOutputEmbeddings,
     ) -> Result<Self, ClefError> {
-        ClefPromptFormat::new(&tokenizer).map(|prompt_format| Self {
-            head,
-            output_embeddings,
-            prompt_format,
-            tokenizer,
+        ClefPromptFormat::new(&tokenizer).and_then(|prompt_format| {
+            let mut decoded_output_embedding_rows = BTreeMap::new();
+            let fixed_lexical_options = [
+                &prompt_format.field.undescribed_affirmative_option,
+                &prompt_format.field.undescribed_negative_option,
+            ]
+            .into_iter()
+            .try_fold(
+                BTreeMap::new(),
+                |mut fixed_lexical_options, span_token_ids| {
+                    head.lexical_option(
+                        span_token_ids,
+                        &output_embeddings,
+                        &mut decoded_output_embedding_rows,
+                    )
+                    .map(|lexical_option| {
+                        fixed_lexical_options.insert(span_token_ids.clone(), lexical_option);
+
+                        fixed_lexical_options
+                    })
+                },
+            );
+
+            fixed_lexical_options.map(|fixed_lexical_options| Self {
+                head,
+                output_embeddings,
+                prompt_format,
+                tokenizer,
+                fixed_lexical_options,
+            })
         })
     }
 
@@ -77,7 +106,12 @@ impl DecisionCodec for ClefDecisionCodec {
         };
 
         self.head
-            .question_logits(vectors, pending_round, &self.output_embeddings)?
+            .question_logits(
+                vectors,
+                pending_round,
+                &self.output_embeddings,
+                &self.fixed_lexical_options,
+            )?
             .into_iter()
             .zip(questions.iter().zip(&pending_round.questions))
             .map(

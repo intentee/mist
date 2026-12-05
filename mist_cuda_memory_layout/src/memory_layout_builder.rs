@@ -109,6 +109,7 @@ use crate::cuda_rms_norm_regions::CudaRmsNormRegions;
 use crate::cuda_separate_attention_input_projections::CudaSeparateAttentionInputProjections;
 use crate::cuda_step_capacity::CudaStepCapacity;
 use crate::cuda_step_metadata_regions::CudaStepMetadataRegions;
+use crate::cuda_step_metadata_span_offsets::CudaStepMetadataSpanOffsets;
 use crate::cuda_step_workspace_regions::CudaStepWorkspaceRegions;
 use crate::cuda_swiglu_mlp_regions::CudaSwigluMlpRegions;
 use crate::cuda_token_granularity::CudaTokenGranularity;
@@ -972,7 +973,7 @@ impl MemoryLayoutBuilder {
             },
         );
         let chunk_tokens = self.token_granularity.tokens_per_delta_rule_chunk.get();
-        let open_chunk_rows_element_count = self.fixed_cursor.checked_u32(
+        let open_chunk_rows_element_count = self.fixed_cursor.checked_value(
             chunk_tokens
                 .checked_mul(value_head_dimension.get())
                 .and_then(|delta_elements| delta_elements.checked_add(chunk_tokens)),
@@ -1774,7 +1775,7 @@ impl MemoryLayoutBuilder {
             ..
         }: &DeltaRuleHeadsLayout,
     ) -> CudaRecurrentStateFragmentIndices {
-        let convolution = self.fixed_cursor.checked_u32(
+        let convolution = self.fixed_cursor.checked_value(
             u32::try_from(self.recurrent_state_fragment_byte_counts.len()).ok(),
             CudaMemoryLayoutError::RecurrentStateFragmentCountExceedsU32,
         );
@@ -2338,7 +2339,7 @@ impl MemoryLayoutBuilder {
         &mut self,
         batch_row_capacity: NonZeroU32,
     ) -> CudaDeviceRegion {
-        let fragment_count = self.fixed_cursor.checked_u32(
+        let fragment_count = self.fixed_cursor.checked_value(
             u32::try_from(self.recurrent_state_fragment_byte_counts.len()).ok(),
             CudaMemoryLayoutError::RecurrentStateFragmentCountExceedsU32,
         );
@@ -2468,7 +2469,7 @@ impl MemoryLayoutBuilder {
             FIXED_REGION_ALIGNMENT,
         );
         let token_key_split_offsets = self.u32_elements(tokens);
-        let span_byte_count = self.fixed_cursor.checked_u32(
+        let span_byte_count = self.fixed_cursor.checked_value(
             u64::try_from(token_key_split_offsets.byte_count)
                 .ok()
                 .and_then(|byte_count| {
@@ -2482,6 +2483,28 @@ impl MemoryLayoutBuilder {
                 .and_then(|byte_count| u32::try_from(byte_count).ok()),
             CudaMemoryLayoutError::StepMetadataSpanByteCountExceedsU32,
         );
+        let span_device_pointer = token_ids.device_pointer;
+        let mut span_offset = |CudaDeviceRegion { device_pointer, .. }: CudaDeviceRegion| {
+            self.fixed_cursor.checked_value(
+                device_pointer
+                    .checked_sub(span_device_pointer)
+                    .and_then(|offset| usize::try_from(offset).ok()),
+                CudaMemoryLayoutError::StepMetadataRegionOffsetExceedsUsize,
+            )
+        };
+        let span_offsets = CudaStepMetadataSpanOffsets {
+            token_ids: span_offset(token_ids),
+            token_positions: span_offset(token_positions),
+            token_page_table_offsets: span_offset(token_page_table_offsets),
+            readout_row_indices: span_offset(readout_row_indices),
+            sequence_token_starts: span_offset(sequence_token_starts),
+            sequence_token_counts: span_offset(sequence_token_counts),
+            sequence_slots: span_offset(sequence_slots),
+            attention_query_tiles: span_offset(attention_query_tiles),
+            delta_rule_chunks: span_offset(delta_rule_chunks),
+            convolution_token_chunks: span_offset(convolution_token_chunks),
+            token_key_split_offsets: span_offset(token_key_split_offsets),
+        };
 
         CudaStepMetadataRegions {
             span: CudaDeviceRegion {
@@ -2501,6 +2524,7 @@ impl MemoryLayoutBuilder {
             delta_rule_chunks,
             convolution_token_chunks,
             token_key_split_offsets,
+            span_offsets,
         }
     }
 

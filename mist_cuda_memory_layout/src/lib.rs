@@ -63,6 +63,7 @@ pub mod cuda_rms_norm_regions;
 pub mod cuda_separate_attention_input_projections;
 pub mod cuda_step_capacity;
 pub mod cuda_step_metadata_regions;
+pub mod cuda_step_metadata_span_offsets;
 pub mod cuda_step_workspace_regions;
 pub mod cuda_swiglu_mlp_regions;
 pub mod cuda_token_granularity;

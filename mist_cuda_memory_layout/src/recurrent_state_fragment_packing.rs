@@ -71,8 +71,7 @@ impl RecurrentStateFragmentPacking {
                 | FragmentSlot::OnNewKvPage { page_ordinal }) = slot;
 
                 u32::try_from(page_ordinal)
-                    .ok()
-                    .ok_or(CudaMemoryLayoutError::RecurrentStatePageOrdinalExceedsU32)
+                    .map_err(CudaMemoryLayoutError::RecurrentStatePageOrdinalExceedsU32)
                     .map(|ordinal_among_recurrent_state_pages| {
                         let byte_offset_in_kv_page = match slot {
                             FragmentSlot::InKvPage {

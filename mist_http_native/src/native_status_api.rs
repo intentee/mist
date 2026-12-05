@@ -5,7 +5,9 @@ use std::sync::Arc;
 use axum::Json;
 use axum::Router;
 use axum::extract::State;
+use axum::http::HeaderValue;
 use axum::http::StatusCode;
+use axum::http::header::CONTENT_TYPE;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
@@ -15,16 +17,19 @@ use mist_engine_client::engine_client::EngineClient;
 use mist_engine_client::engine_readiness::EngineReadiness;
 use mist_inference_engine::engine_occupancy::EngineOccupancy;
 use mist_kv_memory::kv_memory_occupancy::KvMemoryOccupancy;
-use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
+use mist_serving_capacity_plan::capacity_plan_json::CapacityPlanJson;
 use mist_token_constraint::token_constraint::TokenConstraint;
 
 use crate::gauge_metric::GaugeMetric;
 use crate::native_readiness_report::NativeReadinessReport;
 use crate::native_status_api_error::NativeStatusApiError;
 
+/// The media type of JSON text, registered by RFC 8259, section 11.
+const JSON_MEDIA_TYPE: &str = "application/json";
+
 pub struct NativeStatusApi<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint> {
     pub engine_client: EngineClient<TBackend, TTokenConstraint>,
-    pub capacity_plan: CapacityPlan,
+    pub capacity_plan_json: CapacityPlanJson,
 }
 
 impl<TBackend, TTokenConstraint> NativeStatusApi<TBackend, TTokenConstraint>
@@ -42,7 +47,13 @@ where
     }
 
     fn capacity(State(native_status_api): State<Arc<Self>>) -> Ready<Response> {
-        future::ready(Json(native_status_api.capacity_plan).into_response())
+        future::ready(
+            (
+                [(CONTENT_TYPE, HeaderValue::from_static(JSON_MEDIA_TYPE))],
+                native_status_api.capacity_plan_json.text().to_owned(),
+            )
+                .into_response(),
+        )
     }
 
     fn health(State(native_status_api): State<Arc<Self>>) -> Ready<Response> {

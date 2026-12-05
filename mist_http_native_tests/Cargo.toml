@@ -21,6 +21,7 @@ mist_generation_gateway_tests = { workspace = true }
 mist_http_native = { workspace = true }
 mist_http_native_generation = { workspace = true }
 mist_http_test_client = { workspace = true }
+mist_serving_capacity_plan = { workspace = true }
 mist_serving_capacity_plan_tests = { workspace = true }
 mist_token_constraint_llguidance = { workspace = true }
 thiserror = { workspace = true }

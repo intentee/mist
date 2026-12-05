@@ -18,6 +18,7 @@ mist_http_native_tests = { workspace = true }
 mist_http_openai_tests = { workspace = true }
 mist_server = { workspace = true }
 mist_token_constraint_llguidance = { workspace = true }
+mist_serving_capacity_plan = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
