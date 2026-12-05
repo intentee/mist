@@ -1,6 +1,7 @@
 mod calibration_records;
 mod chat_prompt;
 mod decision_codecs;
+mod declared_warmup_tokens;
 #[cfg(feature = "cuda")]
 mod interrupting_mist_quantize_exits_with_failure_and_leaves_no_directory;
 mod llguidance_token_constraint;

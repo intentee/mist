@@ -114,4 +114,8 @@ impl ModelVariant for Decision2Eos0_8b {
     fn served_model_id(&self) -> &'static str {
         self.served_model_id
     }
+
+    fn warmup_token_text(&self) -> &'static str {
+        "<|endoftext|>"
+    }
 }

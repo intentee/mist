@@ -11,7 +11,7 @@ use mist_decision_decision2::decision2_error::Decision2Error;
 use mist_decision_kev::kev_error::KevError;
 use mist_engine_thread::engine_thread_error::EngineThreadError;
 use mist_inference_engine::inference_engine_error::InferenceEngineError;
-use mist_output_format_compiler::output_format_compiler_error::OutputFormatCompilerError;
+use mist_token_constraint_compiler_with_json_object_format::token_constraint_compiler_with_json_object_format_error::TokenConstraintCompilerWithJsonObjectFormatError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_server::mist_server_error::MistServerError;
 use mist_token_byte_table::token_byte_table_error::TokenByteTableError;
@@ -23,10 +23,12 @@ pub enum CudaModelServerError {
     #[error("the backend cannot be closed after serving")]
     BackendNotClosed(#[source] CudaBackendError),
     #[error("the server ended with a failure")]
-    ServingFailed(#[source] MistServerError<CudaBackend, LlguidanceTokenConstraintError>),
+    ServerEndedWithFailure(#[source] MistServerError<CudaBackend, LlguidanceTokenConstraintError>),
     #[error("the tokenizer lacks a marker that splits chat output")]
     ChatOutputMarkersNotInVocabulary(#[source] ChatOutputError),
-    #[error("the CUDA backend cannot reserve and plan its device memory")]
+    #[error("the CUDA backend's capacity cannot be planned in its reserved device memory")]
+    BackendCapacityNotPlanned(#[source] CudaBackendError),
+    #[error("the CUDA backend cannot reserve its device memory")]
     BackendMemoryNotReserved(#[source] CudaBackendError),
     #[error(
         "the step capacity of the CUDA backend cannot be derived from the model's declared context"
@@ -62,9 +64,9 @@ pub enum CudaModelServerError {
     EngineNotStartable(#[source] EngineThreadError<CudaBackend, LlguidanceTokenConstraintError>),
     #[error("the model's embedding rows do not fit usize")]
     EmbeddingRowsExceedUsize(#[source] TryFromIntError),
-    #[error("the output format of JSON objects cannot be compiled for the model's vocabulary")]
+    #[error("the output format of JSON objects cannot be compiled")]
     JsonObjectFormatNotCompilable(
-        #[source] OutputFormatCompilerError<LlguidanceTokenConstraintError>,
+        #[source] TokenConstraintCompilerWithJsonObjectFormatError<LlguidanceTokenConstraintError>,
     ),
     #[error("the Kev backbone and its adapter cannot be laid out")]
     KevBackboneNotLaidOut(#[source] KevError),
@@ -78,12 +80,10 @@ pub enum CudaModelServerError {
     ModelWeightsNotDescribable(#[source] CudaBackendError),
     #[error("the grammar compiler cannot be created for the vocabulary")]
     GrammarCompilerNotCreatable(#[source] LlguidanceTokenConstraintError),
-    #[error("the model states no end-of-generation token")]
-    NoEndOfGenerationToken,
     #[error("the token byte table cannot be read from the tokenizer")]
     TokenByteTableNotReadable(#[source] TokenByteTableError),
-    #[error("the vocabulary holds no token to warm the engine up with")]
-    VocabularyHoldsNoToken,
+    #[error("the warm-up token the model declares is not one token of its vocabulary")]
+    WarmupTokenNotInVocabulary(#[source] TokenizerError),
     #[error("the weight shards do not hold exactly the tensors of the model's architecture")]
     WeightsCheckpointNotValidated(#[source] SafetensorsCheckpointError),
 }

@@ -1,5 +1,5 @@
 [package]
-name = "mist_output_format_compiler"
+name = "mist_token_constraint_compiler_with_json_object_format"
 edition.workspace = true
 repository.workspace = true
 rust-version.workspace = true

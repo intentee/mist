@@ -46,7 +46,7 @@ pub struct CudaModelServer<'model> {
 impl CudaModelServer<'_> {
     /// # Errors
     ///
-    /// Returns the [`CudaModelServerError`] of checkpoint files that do not hold one tokenizer, of a decision codec, tokenizer, capacity plan, backend, engine, grammar compiler or JSON-object output format that cannot be set up, or of an engine that does not become ready.
+    /// Returns the [`CudaModelServerError`] of a weights, Clef head or low-rank adapter checkpoint that does not validate, of model weights that cannot be described or joined to their decision head or adapter, of a decision head file the checkpoint does not hold exactly once, of a decision codec or Kev backbone that cannot be read or laid out, of an end-of-generation, chat marker or warm-up token outside the vocabulary, of a token byte table, grammar compiler or JSON-object output format that cannot be built, of a step capacity, cache capacity, backend or engine that cannot be planned, reserved, loaded, built or started, or of an engine that stops while it warms up.
     pub async fn start(
         self,
         kernels: CudaKernels,
@@ -166,38 +166,46 @@ impl CudaModelServer<'_> {
         )
             -> Result<DecisionHead<TDecisionCodec>, CudaModelServerError>,
     ) -> Result<CudaDecisionServer<'variant, TDecisionCodec>, CudaModelServerError> {
-        ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-            variant.architecture(),
-            &checkpoint_file_paths.paths_for_role(CheckpointFileRole::WeightsShard),
-        )
-        .map_err(CudaModelServerError::WeightsCheckpointNotValidated)
-        .and_then(|weights_checkpoint| {
-            decision_head_of(&weights_checkpoint, model_tokenizer).and_then(
-                |DecisionHead {
-                     decision_codec,
-                     readout,
-                 }| {
-                    CudaModelWeights::of_architecture(variant.architecture(), weights_checkpoint)
-                        .map_err(CudaModelServerError::ModelWeightsNotDescribable)
-                        .and_then(
-                            |CudaModelWeights {
-                                 decoder_layout,
-                                 checkpoint,
-                             }| {
-                                let decision_server =
-                                    |checkpoint, hidden_state_readout| CudaDecisionServer {
-                                        variant,
-                                        device_profile,
-                                        model_weights: CudaModelWeights {
-                                            decoder_layout,
-                                            checkpoint,
-                                        },
-                                        tokenizer_json,
-                                        decision_codec,
-                                        hidden_state_readout,
-                                    };
+        model_tokenizer
+            .token_id(variant.warmup_token_text())
+            .map_err(CudaModelServerError::WarmupTokenNotInVocabulary)
+            .and_then(|warmup_token_id| {
+                ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+                    variant.architecture(),
+                    &checkpoint_file_paths.paths_for_role(CheckpointFileRole::WeightsShard),
+                )
+                .map_err(CudaModelServerError::WeightsCheckpointNotValidated)
+                .and_then(|weights_checkpoint| {
+                    decision_head_of(&weights_checkpoint, model_tokenizer).and_then(
+                        |DecisionHead {
+                             decision_codec,
+                             readout,
+                         }| {
+                            CudaModelWeights::of_architecture(
+                                variant.architecture(),
+                                weights_checkpoint,
+                            )
+                            .map_err(CudaModelServerError::ModelWeightsNotDescribable)
+                            .and_then(
+                                |CudaModelWeights {
+                                     decoder_layout,
+                                     checkpoint,
+                                 }| {
+                                    let decision_server =
+                                        |checkpoint, hidden_state_readout| CudaDecisionServer {
+                                            variant,
+                                            device_profile,
+                                            model_weights: CudaModelWeights {
+                                                decoder_layout,
+                                                checkpoint,
+                                            },
+                                            tokenizer_json,
+                                            decision_codec,
+                                            hidden_state_readout,
+                                            warmup_token_id,
+                                        };
 
-                                match readout {
+                                    match readout {
                                     DecisionHeadReadout::FinalHiddenStates => Ok(decision_server(
                                         checkpoint,
                                         CudaHiddenStateReadout::FinalHiddenStates,
@@ -217,11 +225,12 @@ impl CudaModelServer<'_> {
                                             )
                                         }),
                                 }
-                            },
-                        )
-                },
-            )
-        })
+                                },
+                            )
+                        },
+                    )
+                })
+            })
     }
 
     fn clef_decision_head(
@@ -298,24 +307,30 @@ impl CudaModelServer<'_> {
         }: OpenedTokenizer,
         lora_adapter_tensor_schemas: &'variant LoraAdapterTensorSchemas<'variant>,
     ) -> Result<CudaDecisionServer<'variant, KevDecisionCodec>, CudaModelServerError> {
-        Self::kev_codec(variant, checkpoint_file_paths, model_tokenizer).and_then(
-            |decision_codec| {
-                Self::lora_adapted_kev_model_weights(
-                    base_architecture,
-                    checkpoint_file_paths,
-                    &checkpoint_file_paths.paths_for_role(CheckpointFileRole::WeightsShard),
-                    lora_adapter_tensor_schemas,
+        model_tokenizer
+            .token_id(variant.warmup_token_text())
+            .map_err(CudaModelServerError::WarmupTokenNotInVocabulary)
+            .and_then(|warmup_token_id| {
+                Self::kev_codec(variant, checkpoint_file_paths, model_tokenizer).and_then(
+                    |decision_codec| {
+                        Self::lora_adapted_kev_model_weights(
+                            base_architecture,
+                            checkpoint_file_paths,
+                            &checkpoint_file_paths.paths_for_role(CheckpointFileRole::WeightsShard),
+                            lora_adapter_tensor_schemas,
+                        )
+                        .map(|model_weights| CudaDecisionServer {
+                            variant,
+                            device_profile,
+                            model_weights,
+                            tokenizer_json,
+                            decision_codec,
+                            hidden_state_readout: CudaHiddenStateReadout::FinalHiddenStates,
+                            warmup_token_id,
+                        })
+                    },
                 )
-                .map(|model_weights| CudaDecisionServer {
-                    variant,
-                    device_profile,
-                    model_weights,
-                    tokenizer_json,
-                    decision_codec,
-                    hidden_state_readout: CudaHiddenStateReadout::FinalHiddenStates,
-                })
-            },
-        )
+            })
     }
 
     fn lora_adapted_kev_model_weights(

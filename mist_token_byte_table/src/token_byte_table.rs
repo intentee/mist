@@ -90,15 +90,6 @@ impl TokenByteTable {
             .map(|entries| Self { entries })
     }
 
-    #[must_use]
-    pub fn lowest_vocabulary_token_id(&self) -> Option<u32> {
-        (0..)
-            .zip(&self.entries)
-            .find_map(|(token_id, token_bytes)| {
-                (!matches!(token_bytes, TokenBytes::Unassigned)).then_some(token_id)
-            })
-    }
-
     /// # Errors
     ///
     /// Returns [`TokenByteTableError::TokenIdOutsideTable`] or [`TokenByteTableError::TokenIdExceedsUsize`] for a token id without an entry.
@@ -305,23 +296,6 @@ mod tests {
                 entry_count: 1
             })
         ));
-    }
-
-    #[test]
-    fn lowest_vocabulary_token_id_skips_unassigned_entries() {
-        assert_eq!(
-            TokenByteTable {
-                entries: vec![
-                    TokenBytes::Unassigned,
-                    TokenBytes::Control {
-                        content: "<".to_owned(),
-                    },
-                    TokenBytes::text(vec![97]),
-                ],
-            }
-            .lowest_vocabulary_token_id(),
-            Some(1)
-        );
     }
 
     #[test]

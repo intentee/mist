@@ -68,10 +68,11 @@ impl LoadedCudaEngine {
                             &step_capacity,
                             CudaForwardPassPurpose::Serving,
                         )
+                        .map_err(CudaModelServerError::BackendMemoryNotReserved)
                         .and_then(|reserved_backend| {
                             PlannedCudaBackend::new(reserved_backend, variant, device_profile)
+                                .map_err(CudaModelServerError::BackendCapacityNotPlanned)
                         })
-                        .map_err(CudaModelServerError::BackendMemoryNotReserved)
                     })
                     .and_then(
                         |PlannedCudaBackend {

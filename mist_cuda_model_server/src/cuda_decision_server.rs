@@ -16,7 +16,6 @@ use mist_engine_thread::engine_warmup::EngineWarmup;
 use mist_http_native_decision::native_decision_api::NativeDecisionApi;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_server::mist_server::MistServer;
-use mist_token_byte_table::token_byte_table::TokenByteTable;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
@@ -31,6 +30,7 @@ pub struct CudaDecisionServer<'variant, TDecisionCodec> {
     pub tokenizer_json: TokenizerJson,
     pub decision_codec: TDecisionCodec,
     pub hidden_state_readout: CudaHiddenStateReadout,
+    pub warmup_token_id: u32,
 }
 
 impl<TDecisionCodec> CudaDecisionServer<'_, TDecisionCodec>
@@ -39,7 +39,7 @@ where
 {
     /// # Errors
     ///
-    /// Returns the [`CudaModelServerError`] of a capacity plan, backend, vocabulary or engine that cannot be set up, or of an engine that does not become ready.
+    /// Returns the [`CudaModelServerError`] of a token byte table, step capacity, cache capacity, backend or engine that cannot be read, planned, reserved, loaded, built or started, or of an engine that stops while it warms up.
     pub async fn start(
         self,
         kernels: CudaKernels,
@@ -51,24 +51,19 @@ where
             tokenizer_json,
             decision_codec,
             hidden_state_readout,
+            warmup_token_id,
         } = self;
 
-        future::ready(
-            LoadedCudaEngine::load(
-                variant,
-                device_profile,
-                &model_weights,
-                &tokenizer_json,
-                kernels,
-                CudaLogitReadout::Disabled,
-                &hidden_state_readout,
-            )
-            .and_then(|loaded_engine| {
-                Self::warmup(&loaded_engine.token_byte_table)
-                    .map(|warmup| loaded_engine.start(warmup))
-            }),
-        )
-        .and_then(|started_engine| started_engine)
+        future::ready(LoadedCudaEngine::load(
+            variant,
+            device_profile,
+            &model_weights,
+            &tokenizer_json,
+            kernels,
+            CudaLogitReadout::Disabled,
+            &hidden_state_readout,
+        ))
+        .and_then(|loaded_engine| loaded_engine.start(Self::warmup(warmup_token_id)))
         .map_ok(
             |ReadyCudaEngine {
                  status_router,
@@ -90,23 +85,16 @@ where
         .await
     }
 
-    fn warmup(
-        token_byte_table: &TokenByteTable,
-    ) -> Result<EngineWarmup<LlguidanceTokenConstraint>, CudaModelServerError> {
-        token_byte_table
-            .lowest_vocabulary_token_id()
-            .map(|token_id| {
-                EngineWarmup::DecisionRows(DecisionRowsRequest {
-                    shared_prefix_token_ids: vec![token_id],
-                    first_row: DecisionRow {
-                        suffix_token_ids: vec![token_id],
-                        readout: DecisionRowReadout::FinalHiddenStates {
-                            row_token_offsets: vec![1],
-                        },
-                    },
-                    later_rows: Vec::new(),
-                })
-            })
-            .ok_or(CudaModelServerError::VocabularyHoldsNoToken)
+    fn warmup(warmup_token_id: u32) -> EngineWarmup<LlguidanceTokenConstraint> {
+        EngineWarmup::DecisionRows(DecisionRowsRequest {
+            shared_prefix_token_ids: vec![warmup_token_id],
+            first_row: DecisionRow {
+                suffix_token_ids: vec![warmup_token_id],
+                readout: DecisionRowReadout::FinalHiddenStates {
+                    row_token_offsets: vec![1],
+                },
+            },
+            later_rows: Vec::new(),
+        })
     }
 }

@@ -53,4 +53,8 @@ impl ModelVariant for TinyClef {
     fn served_model_id(&self) -> &'static str {
         "tiny-clef"
     }
+
+    fn warmup_token_text(&self) -> &'static str {
+        "<|endoftext|>"
+    }
 }

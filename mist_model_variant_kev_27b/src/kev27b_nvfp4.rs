@@ -198,4 +198,8 @@ impl ModelVariant for Kev27bNvfp4 {
     fn served_model_id(&self) -> &'static str {
         "kev-27b-nvfp4"
     }
+
+    fn warmup_token_text(&self) -> &'static str {
+        "<|endoftext|>"
+    }
 }

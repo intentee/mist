@@ -1,7 +1,8 @@
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use tokio::net::TcpListener;
-use tokio::sync::oneshot;
+use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
 use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
@@ -16,7 +17,7 @@ use crate::served_model_error::ServedModelError;
 
 pub struct ServedModel {
     pub address: SocketAddr,
-    shutdown_sender: oneshot::Sender<()>,
+    shutdown_request: Arc<Notify>,
     serving: JoinHandle<Result<(), CudaModelServerError>>,
 }
 
@@ -52,36 +53,34 @@ impl ServedModel {
         )
         .await
         .map_err(ServedModelError::ServerNotStartable)?;
-        let (shutdown_sender, shutdown_receiver) = oneshot::channel::<()>();
+        let shutdown_request = Arc::new(Notify::new());
+        let awaited_shutdown_request = Arc::clone(&shutdown_request);
         let serving = tokio::spawn(started_server.serve_until(listener, || Ok(()), async move {
-            drop(shutdown_receiver.await);
+            awaited_shutdown_request.notified().await;
         }));
 
         Ok(Self {
             address,
-            shutdown_sender,
+            shutdown_request,
             serving,
         })
     }
 
     /// # Errors
     ///
-    /// Returns the [`ServedModelError`] of a server that stopped before its shutdown, or that failed while serving or closing its backend.
+    /// Returns [`ServedModelError::ServerEndedWithFailure`] when the server ended with a failure or its backend cannot be closed, or [`ServedModelError::ServingTaskNotJoined`] when its serving task cannot be joined.
     pub async fn shut_down(self) -> Result<(), ServedModelError> {
         let Self {
             address: _,
-            shutdown_sender,
+            shutdown_request,
             serving,
         } = self;
 
-        let shutdown_requested = shutdown_sender.send(());
+        shutdown_request.notify_one();
 
         serving
             .await
             .map_err(ServedModelError::ServingTaskNotJoined)?
-            .map_err(ServedModelError::ServingFailed)
-            .and_then(|()| {
-                shutdown_requested.map_err(|()| ServedModelError::ServerStoppedBeforeShutdown)
-            })
+            .map_err(ServedModelError::ServerEndedWithFailure)
     }
 }

@@ -68,4 +68,8 @@ impl ModelVariant for TinyQuantizationTarget {
     fn served_model_id(&self) -> &'static str {
         "tiny-quantization-target"
     }
+
+    fn warmup_token_text(&self) -> &'static str {
+        "<|endoftext|>"
+    }
 }

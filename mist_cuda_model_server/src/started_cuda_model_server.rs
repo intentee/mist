@@ -22,7 +22,7 @@ impl StartedCudaModelServer {
 
     /// # Errors
     ///
-    /// Returns [`CudaModelServerError::ServingFailed`] when the serving address cannot be announced or the engine does not shut down cleanly, with every failure the server saw, or [`CudaModelServerError::BackendNotClosed`] when its backend cannot be closed after it.
+    /// Returns [`CudaModelServerError::ServerEndedWithFailure`] when the serving address cannot be announced, the HTTP server fails while serving or the engine does not shut down cleanly, with every failure the server saw, or [`CudaModelServerError::BackendNotClosed`] when its backend cannot be closed after it.
     pub async fn serve_until(
         self,
         listener: TcpListener,
@@ -32,7 +32,7 @@ impl StartedCudaModelServer {
         self.mist_server
             .serve(listener, announce_serving, shutdown_signal)
             .await
-            .map_err(CudaModelServerError::ServingFailed)
+            .map_err(CudaModelServerError::ServerEndedWithFailure)
             .and_then(|backend| {
                 backend
                     .close()

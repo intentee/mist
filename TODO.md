@@ -282,6 +282,17 @@ Done in the working tree (uncommitted; the user commits):
       - Kept, with reasons:
         - On a failure path a `CudaBackend` is dropped without `close`; this includes a serve that fails while the engine shuts down cleanly. The primary failure is returned. The backend's device memory goes back to the driver when the last `CudaDevice` drops (`a_backend_that_fails_to_load_returns_its_device_memory`), and that release's status cannot be reported from a destructor (C-DTOR-FAIL).
         - Cancelling the serving future would leave the engine to Drop. `mist serve` drives it to completion with `block_on`, and every fixture awaits it.
+    - **Blind naming round 162**, on `feb95f0`. Its findings, each checked in the code:
+      - Misleading: `OutputFormatCompiler` compiled nothing per request. It held a grammar compiler together with the JSON-object format that compiler built, and its public fields could still be reassigned apart. It is now `TokenConstraintCompilerWithJsonObjectFormat` in `mist_token_constraint_compiler_with_json_object_format`, with private fields read through accessors.
+        - Not done: moving per-request format compilation into that crate, which round 162 preferred. It would have split one error enum into two and made the gateway's HTTP error kinds map nested variants.
+      - The combined serving-and-shutdown message no longer says serving "ended", since the only failure that can reach it is an announcement made before serving begins. Its test now checks the formatted serving failure exactly against the one an equal failed write produces, instead of matching `..`.
+      - Ambiguous: the CUDA server's `ServingFailed` read like the HTTP server's own variant. It is now `ServerEndedWithFailure`.
+      - The served-model fixture signals shutdown through a `Notify`. Notifying cannot fail, so the unreachable `ServerStoppedBeforeShutdown` is gone, and its docs list what `shut_down` returns.
+      - `CudaModelServer::start`, the decision server and `serve_until` document the errors they return. The JSON-object format messages no longer tie it to a vocabulary.
+      - Specialized: reserving the backend's memory and planning its capacity were one variant. Planning is now `BackendCapacityNotPlanned`.
+      - **No guessing (spec).** The servers warmed up on the first end-of-generation id or on the lowest vocabulary id, which `mist_no_guessing.md` forbids. Every model now declares its warm-up token, `<|endoftext|>`, an added token of each pinned tokenizer. Both servers resolve and use it.
+        - A default-configuration trial checks the declaration against every model's published tokenizer: `declared_warmup_token_is_one_token_of_the_published_tokenizer`, 9 of 9.
+        - `lowest_vocabulary_token_id` and its test were removed, since nothing uses them any more.
     - **Blind naming round 159**, on round 158's names (`107a3e9`). It found no misleading name; I checked each finding against the code:
       - Ambiguous, renamed:
         - `QuantizedCheckpointGivenHuggingFaceCacheLocation`. No search runs: `locate` rejects the pairing of a quantized checkpoint with the cache location, which the old name hid.

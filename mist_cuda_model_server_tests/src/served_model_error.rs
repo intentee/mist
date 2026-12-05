@@ -16,10 +16,8 @@ pub enum ServedModelError {
     ListenerNotBound(#[source] io::Error),
     #[error("the server cannot be started")]
     ServerNotStartable(#[source] CudaModelServerError),
-    #[error("the server stopped before it was asked to shut down")]
-    ServerStoppedBeforeShutdown,
-    #[error("the server failed while serving or closing its backend")]
-    ServingFailed(#[source] CudaModelServerError),
+    #[error("the server ended with a failure, or its backend cannot be closed")]
+    ServerEndedWithFailure(#[source] CudaModelServerError),
     #[error("the serving task cannot be joined")]
     ServingTaskNotJoined(#[source] JoinError),
 }

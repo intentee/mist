@@ -17,7 +17,7 @@ pub enum MistServerError<
     #[error("the task that shut the engine down was aborted")]
     EngineShutdownTaskAborted(#[source] JoinError),
     #[error(
-        "serving ended in a failure ({serving_failure_message}), and then shutting the engine down failed too"
+        "serving failed ({serving_failure_message}), and then shutting the engine down failed too"
     )]
     ServingAndEngineShutdownFailed {
         serving_failure_message: String,

@@ -23,7 +23,7 @@ use mist_inference_engine::generation_request::GenerationRequest;
 use mist_inference_engine::log_probability_request::LogProbabilityRequest;
 use mist_inference_engine::output_constraint::OutputConstraint;
 use mist_model_variant::generation_model_variant::GenerationModelVariant;
-use mist_output_format_compiler::output_format_compiler::OutputFormatCompiler;
+use mist_token_constraint_compiler_with_json_object_format::token_constraint_compiler_with_json_object_format::TokenConstraintCompilerWithJsonObjectFormat;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_server::mist_server::MistServer;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
@@ -65,7 +65,7 @@ impl CudaGenerationServer<'_> {
                      chat_marker_token_ids,
                      chat_output_marker_token_ids,
                      warmup_token_id,
-                     output_format_compiler,
+                     token_constraint_compiler_with_json_object_format,
                  }| async move {
                     loaded_engine
                         .start(EngineWarmup::Generation(GenerationRequest {
@@ -85,7 +85,7 @@ impl CudaGenerationServer<'_> {
                              }| {
                                 let generation_gateway = Arc::new(GenerationGateway::new(
                                     engine_thread.client(),
-                                    output_format_compiler,
+                                    token_constraint_compiler_with_json_object_format,
                                     Arc::new(token_byte_table),
                                 ));
 
@@ -141,56 +141,50 @@ impl CudaGenerationServer<'_> {
                  end_of_generation_token_ids,
                  chat_marker_token_ids,
                  chat_output_marker_token_ids,
+                 warmup_token_id,
              }| {
-                end_of_generation_token_ids
-                    .first()
-                    .copied()
-                    .ok_or(CudaModelServerError::NoEndOfGenerationToken)
-                    .and_then(|warmup_token_id| {
-                        ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-                            variant.architecture(),
-                            &weight_shard_paths,
-                        )
-                        .map_err(CudaModelServerError::WeightsCheckpointNotValidated)
-                        .and_then(|weights_checkpoint| {
-                            CudaModelWeights::of_architecture(
-                                variant.architecture(),
-                                weights_checkpoint,
-                            )
-                            .map_err(CudaModelServerError::ModelWeightsNotDescribable)
-                        })
-                        .and_then(|model_weights| {
-                            LoadedCudaEngine::load(
-                                variant,
-                                device_profile,
-                                &model_weights,
-                                &tokenizer_json,
-                                kernels,
-                                CudaLogitReadout::Enabled,
-                                &CudaHiddenStateReadout::FinalHiddenStates,
-                            )
-                        })
-                        .and_then(|loaded_engine| {
-                            LlguidanceTokenConstraintFactory::new(
-                                &loaded_engine.token_byte_table,
-                                &end_of_generation_token_ids,
-                            )
-                            .map_err(CudaModelServerError::GrammarCompilerNotCreatable)
-                            .and_then(|token_constraint_compiler| {
-                                OutputFormatCompiler::new(token_constraint_compiler)
-                                    .map_err(CudaModelServerError::JsonObjectFormatNotCompilable)
-                                    .map(|output_format_compiler| PreparedGenerationServer {
-                                        loaded_engine,
-                                        model_tokenizer,
-                                        end_of_generation_token_ids,
-                                        chat_marker_token_ids,
-                                        chat_output_marker_token_ids,
-                                        warmup_token_id,
-                                        output_format_compiler,
-                                    })
+                ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+                    variant.architecture(),
+                    &weight_shard_paths,
+                )
+                .map_err(CudaModelServerError::WeightsCheckpointNotValidated)
+                .and_then(|weights_checkpoint| {
+                    CudaModelWeights::of_architecture(variant.architecture(), weights_checkpoint)
+                        .map_err(CudaModelServerError::ModelWeightsNotDescribable)
+                })
+                .and_then(|model_weights| {
+                    LoadedCudaEngine::load(
+                        variant,
+                        device_profile,
+                        &model_weights,
+                        &tokenizer_json,
+                        kernels,
+                        CudaLogitReadout::Enabled,
+                        &CudaHiddenStateReadout::FinalHiddenStates,
+                    )
+                })
+                .and_then(|loaded_engine| {
+                    LlguidanceTokenConstraintFactory::new(
+                        &loaded_engine.token_byte_table,
+                        &end_of_generation_token_ids,
+                    )
+                    .map_err(CudaModelServerError::GrammarCompilerNotCreatable)
+                    .and_then(|token_constraint_compiler| {
+                        TokenConstraintCompilerWithJsonObjectFormat::new(token_constraint_compiler)
+                            .map_err(CudaModelServerError::JsonObjectFormatNotCompilable)
+                            .map(|token_constraint_compiler_with_json_object_format| {
+                                PreparedGenerationServer {
+                                    loaded_engine,
+                                    model_tokenizer,
+                                    end_of_generation_token_ids,
+                                    chat_marker_token_ids,
+                                    chat_output_marker_token_ids,
+                                    warmup_token_id,
+                                    token_constraint_compiler_with_json_object_format,
+                                }
                             })
-                        })
                     })
+                })
             },
         )
     }
@@ -206,15 +200,21 @@ impl CudaGenerationServer<'_> {
             .collect::<Result<BTreeSet<u32>, _>>()
             .map_err(CudaModelServerError::EndOfGenerationTokenNotInVocabulary)
             .and_then(|end_of_generation_token_ids| {
-                let chat_marker_token_ids = ChatMarkerTokenIds::new(&model_tokenizer);
+                model_tokenizer
+                    .token_id(variant.warmup_token_text())
+                    .map_err(CudaModelServerError::WarmupTokenNotInVocabulary)
+                    .and_then(|warmup_token_id| {
+                        let chat_marker_token_ids = ChatMarkerTokenIds::new(&model_tokenizer);
 
-                ChatOutputMarkerTokenIds::new(&chat_marker_token_ids)
-                    .map_err(CudaModelServerError::ChatOutputMarkersNotInVocabulary)
-                    .map(|chat_output_marker_token_ids| GenerationVocabulary {
-                        model_tokenizer,
-                        end_of_generation_token_ids,
-                        chat_marker_token_ids,
-                        chat_output_marker_token_ids,
+                        ChatOutputMarkerTokenIds::new(&chat_marker_token_ids)
+                            .map_err(CudaModelServerError::ChatOutputMarkersNotInVocabulary)
+                            .map(|chat_output_marker_token_ids| GenerationVocabulary {
+                                model_tokenizer,
+                                end_of_generation_token_ids,
+                                chat_marker_token_ids,
+                                chat_output_marker_token_ids,
+                                warmup_token_id,
+                            })
                     })
             })
     }

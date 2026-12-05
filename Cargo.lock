@@ -2331,13 +2331,13 @@ dependencies = [
  "mist_lora_adapter",
  "mist_model_architecture_qwen3_5",
  "mist_model_variant",
- "mist_output_format_compiler",
  "mist_readout_program",
  "mist_safetensors_checkpoint",
  "mist_server",
  "mist_serving_capacity_plan",
  "mist_supported_models",
  "mist_token_byte_table",
+ "mist_token_constraint_compiler_with_json_object_format",
  "mist_token_constraint_llguidance",
  "mist_token_sampler_greedy",
  "mist_tokenizer",
@@ -2851,10 +2851,10 @@ dependencies = [
  "mist_engine_client",
  "mist_incremental_text_decoder",
  "mist_inference_engine",
- "mist_output_format_compiler",
  "mist_output_validator_json_schema",
  "mist_token_byte_table",
  "mist_token_constraint",
+ "mist_token_constraint_compiler_with_json_object_format",
  "mist_token_sampler",
  "mist_token_sampler_greedy",
  "mist_token_sampler_top_k_top_p",
@@ -2869,9 +2869,9 @@ dependencies = [
  "mist_backend_reference",
  "mist_engine_client",
  "mist_generation_gateway",
- "mist_output_format_compiler",
  "mist_token_byte_table",
  "mist_token_byte_table_tests",
+ "mist_token_constraint_compiler_with_json_object_format",
  "mist_token_constraint_llguidance",
  "thiserror",
 ]
@@ -3487,16 +3487,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mist_output_format_compiler"
-version = "0.1.0"
-dependencies = [
- "mist_output_validator_json_schema",
- "mist_token_constraint",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
 name = "mist_output_validator_json_schema"
 version = "0.1.0"
 dependencies = [
@@ -3687,6 +3677,7 @@ dependencies = [
  "mist_backend_reference",
  "mist_engine_thread",
  "mist_engine_thread_tests",
+ "mist_error_chain_message",
  "mist_generation_gateway_tests",
  "mist_http_native_tests",
  "mist_http_openai_tests",
@@ -3833,6 +3824,16 @@ version = "0.1.0"
 dependencies = [
  "mist_allowed_token_id_set",
  "serde_json",
+]
+
+[[package]]
+name = "mist_token_constraint_compiler_with_json_object_format"
+version = "0.1.0"
+dependencies = [
+ "mist_output_validator_json_schema",
+ "mist_token_constraint",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]

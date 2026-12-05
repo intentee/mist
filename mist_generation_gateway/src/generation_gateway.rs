@@ -11,7 +11,7 @@ use mist_inference_engine::generation_request::GenerationRequest;
 use mist_inference_engine::inference_engine_error::InferenceEngineError;
 use mist_inference_engine::output_constraint::OutputConstraint;
 use mist_inference_engine::output_token::OutputToken;
-use mist_output_format_compiler::output_format_compiler::OutputFormatCompiler;
+use mist_token_constraint_compiler_with_json_object_format::token_constraint_compiler_with_json_object_format::TokenConstraintCompilerWithJsonObjectFormat;
 use mist_output_validator_json_schema::json_schema_output_validator::JsonSchemaOutputValidator;
 use mist_token_byte_table::token_byte_table::TokenByteTable;
 use mist_token_constraint::output_grammar::OutputGrammar;
@@ -41,7 +41,8 @@ pub struct GenerationGateway<TBackend: Backend<Error: 'static>, TCompiler: Token
 {
     pub engine_client: EngineClient<TBackend, TCompiler::TokenConstraint>,
     pub token_byte_table: Arc<TokenByteTable>,
-    output_format_compiler: OutputFormatCompiler<TCompiler>,
+    token_constraint_compiler_with_json_object_format:
+        TokenConstraintCompilerWithJsonObjectFormat<TCompiler>,
 }
 
 impl<TBackend, TCompiler> GenerationGateway<TBackend, TCompiler>
@@ -58,13 +59,13 @@ where
     #[must_use]
     pub const fn new(
         engine_client: EngineClient<TBackend, TCompiler::TokenConstraint>,
-        output_format_compiler: OutputFormatCompiler<TCompiler>,
+        token_constraint_compiler_with_json_object_format: TokenConstraintCompilerWithJsonObjectFormat<TCompiler>,
         token_byte_table: Arc<TokenByteTable>,
     ) -> Self {
         Self {
             engine_client,
             token_byte_table,
-            output_format_compiler,
+            token_constraint_compiler_with_json_object_format,
         }
     }
 
@@ -196,7 +197,10 @@ where
                     .map_err(GenerationGatewayError::JsonSchemaValidatorNotCompilable)?,
             },
             OutputFormat::JsonObject => OutputValidation::JsonSchema {
-                validator: self.output_format_compiler.json_object_validator.clone(),
+                validator: self
+                    .token_constraint_compiler_with_json_object_format
+                    .json_object_validator()
+                    .clone(),
             },
             OutputFormat::Constrained {
                 output_grammar: OutputGrammar::Lark { .. } | OutputGrammar::RegularExpression { .. },
@@ -206,15 +210,15 @@ where
         let output_constraint = match output_format {
             OutputFormat::Constrained { output_grammar } => OutputConstraint::Constrained {
                 token_constraint: self
-                    .output_format_compiler
-                    .token_constraint_compiler
+                    .token_constraint_compiler_with_json_object_format
+                    .token_constraint_compiler()
                     .compile(&output_grammar)
                     .map_err(GenerationGatewayError::OutputGrammarNotCompilable)?,
             },
             OutputFormat::JsonObject => OutputConstraint::Constrained {
                 token_constraint: self
-                    .output_format_compiler
-                    .json_object_token_constraint
+                    .token_constraint_compiler_with_json_object_format
+                    .json_object_token_constraint()
                     .independent_copy(),
             },
             OutputFormat::Unconstrained => OutputConstraint::Unconstrained,

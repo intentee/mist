@@ -9,4 +9,5 @@ pub struct GenerationVocabulary {
     pub end_of_generation_token_ids: BTreeSet<u32>,
     pub chat_marker_token_ids: ChatMarkerTokenIds,
     pub chat_output_marker_token_ids: ChatOutputMarkerTokenIds,
+    pub warmup_token_id: u32,
 }

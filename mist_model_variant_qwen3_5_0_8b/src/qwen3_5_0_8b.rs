@@ -162,4 +162,8 @@ impl ModelVariant for Qwen3_5_0_8b {
     fn served_model_id(&self) -> &'static str {
         "qwen3.5-0.8b"
     }
+
+    fn warmup_token_text(&self) -> &'static str {
+        "<|endoftext|>"
+    }
 }

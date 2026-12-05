@@ -11,4 +11,7 @@ pub trait ModelVariant: Debug + Send + Sync {
     fn max_context_tokens(&self) -> u64;
 
     fn served_model_id(&self) -> &'static str;
+
+    /// The text of a token the model's pinned tokenizer declares, which the engine warms up on before it reports ready.
+    fn warmup_token_text(&self) -> &'static str;
 }

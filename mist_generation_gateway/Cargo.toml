@@ -14,10 +14,10 @@ mist_backend = { workspace = true }
 mist_engine_client = { workspace = true }
 mist_incremental_text_decoder = { workspace = true }
 mist_inference_engine = { workspace = true }
-mist_output_format_compiler = { workspace = true }
 mist_output_validator_json_schema = { workspace = true }
 mist_token_byte_table = { workspace = true }
 mist_token_constraint = { workspace = true }
+mist_token_constraint_compiler_with_json_object_format = { workspace = true }
 mist_token_sampler = { workspace = true }
 mist_token_sampler_greedy = { workspace = true }
 mist_token_sampler_top_k_top_p = { workspace = true }
