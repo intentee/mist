@@ -13,7 +13,6 @@ axum = { workspace = true, features = ["http1", "tokio"] }
 futures-util = { workspace = true }
 mist_backend = { workspace = true }
 mist_engine_thread = { workspace = true }
-mist_error_chain_message = { workspace = true }
 mist_token_constraint = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["net", "rt"] }

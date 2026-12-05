@@ -46,7 +46,7 @@ pub struct CudaModelServer<'model> {
 impl CudaModelServer<'_> {
     /// # Errors
     ///
-    /// Returns the [`CudaModelServerError`] of a weights, Clef head or low-rank adapter checkpoint that does not validate, of model weights that cannot be described or joined to their decision head or adapter, of a decision head file the checkpoint does not hold exactly once, of a decision codec or Kev backbone that cannot be read or laid out, of an end-of-generation, chat marker or warm-up token outside the vocabulary, of a token byte table, grammar compiler or JSON-object output format that cannot be built, of a step capacity, cache capacity, backend or engine that cannot be planned, reserved, loaded, built or started, or of an engine that stops while it warms up.
+    /// Returns the [`CudaModelServerError`] of a weights, Clef head or low-rank adapter checkpoint that does not validate, of model weights that cannot be described or joined to their decision head or adapter, of a decision head file the checkpoint does not hold exactly once, of a decision codec or Kev backbone that cannot be read or laid out, of an end-of-generation, chat marker or warm-up token outside the vocabulary, of a token byte table, grammar compiler or JSON-object output format that cannot be built, of embedding rows past usize, of a step capacity, cache capacity, backend or engine that cannot be planned, reserved, loaded, built or started, or of an engine that stops while it warms up.
     pub async fn start(
         self,
         kernels: CudaKernels,

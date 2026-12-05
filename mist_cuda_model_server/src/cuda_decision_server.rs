@@ -39,7 +39,7 @@ where
 {
     /// # Errors
     ///
-    /// Returns the [`CudaModelServerError`] of a token byte table, step capacity, cache capacity, backend or engine that cannot be read, planned, reserved, loaded, built or started, or of an engine that stops while it warms up.
+    /// Returns the [`CudaModelServerError`] of a token byte table that cannot be read, of embedding rows past usize, of a step capacity, cache capacity, backend or engine that cannot be planned, reserved, loaded, built or started, or of an engine that stops while it warms up.
     pub async fn start(
         self,
         kernels: CudaKernels,

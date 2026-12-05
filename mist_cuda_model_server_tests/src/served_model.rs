@@ -68,7 +68,7 @@ impl ServedModel {
 
     /// # Errors
     ///
-    /// Returns [`ServedModelError::ServerEndedWithFailure`] when the server ended with a failure or its backend cannot be closed, or [`ServedModelError::ServingTaskNotJoined`] when its serving task cannot be joined.
+    /// Returns [`ServedModelError::ServerNotShutDownCleanly`] when the server ended with a failure or its backend cannot be closed, or [`ServedModelError::ServingTaskNotJoined`] when its serving task cannot be joined.
     pub async fn shut_down(self) -> Result<(), ServedModelError> {
         let Self {
             address: _,
@@ -81,6 +81,6 @@ impl ServedModel {
         serving
             .await
             .map_err(ServedModelError::ServingTaskNotJoined)?
-            .map_err(ServedModelError::ServerEndedWithFailure)
+            .map_err(ServedModelError::ServerNotShutDownCleanly)
     }
 }

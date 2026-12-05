@@ -14,10 +14,10 @@ pub enum ServedModelError {
     ListeningAddressNotRead(#[source] io::Error),
     #[error("the server cannot listen on a local port")]
     ListenerNotBound(#[source] io::Error),
+    #[error("the server did not shut down cleanly")]
+    ServerNotShutDownCleanly(#[source] CudaModelServerError),
     #[error("the server cannot be started")]
     ServerNotStartable(#[source] CudaModelServerError),
-    #[error("the server ended with a failure, or its backend cannot be closed")]
-    ServerEndedWithFailure(#[source] CudaModelServerError),
     #[error("the serving task cannot be joined")]
     ServingTaskNotJoined(#[source] JoinError),
 }

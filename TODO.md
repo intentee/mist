@@ -293,6 +293,10 @@ Done in the working tree (uncommitted; the user commits):
       - **No guessing (spec).** The servers warmed up on the first end-of-generation id or on the lowest vocabulary id, which `mist_no_guessing.md` forbids. Every model now declares its warm-up token, `<|endoftext|>`, an added token of each pinned tokenizer. Both servers resolve and use it.
         - A default-configuration trial checks the declaration against every model's published tokenizer: `declared_warmup_token_is_one_token_of_the_published_tokenizer`, 9 of 9.
         - `lowest_vocabulary_token_id` and its test were removed, since nothing uses them any more.
+    - **Blind naming round 163**, on `822f1ab`, found no misleading name. Its findings, each checked in the code:
+      - Round 161's string fix was wrong. `ErrorSourceOutsideChain` accepts a second typed error when the variant's message names that field, as `ModelTrialsError::TrialsErroredAndShutdownFailed` already does. The earlier version passed the field through a function call, which the rule does not count as naming it. So the serving failure is a typed `Box<Self>` again, named in the message. The test matches `ServingNotAnnounced` instead of comparing text.
+      - Ambiguous, renamed: the served-model fixture's `ServerEndedWithFailure` also carries a backend that cannot close. It is now `ServerNotShutDownCleanly`. The combined message reads "the server could not serve (…)".
+      - The start docs of the model, decision and generation servers each list every error, including `EmbeddingRowsExceedUsize`.
     - **Blind naming round 159**, on round 158's names (`107a3e9`). It found no misleading name; I checked each finding against the code:
       - Ambiguous, renamed:
         - `QuantizedCheckpointGivenHuggingFaceCacheLocation`. No search runs: `locate` rejects the pairing of a quantized checkpoint with the cache location, which the old name hid.
