@@ -18,6 +18,7 @@ use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
+use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_inference_engine::completed_decision_rows::CompletedDecisionRows;
 use mist_inference_engine::decision_id::DecisionId;
@@ -32,7 +33,9 @@ use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTok
 
 use crate::cuda_decision_row_readouts::CudaDecisionRowReadouts;
 use crate::cuda_single_layer_pass::CudaSingleLayerPass;
+use crate::cuda_single_layer_requests::CudaSingleLayerRequests;
 use crate::cuda_single_layer_streaming_error::CudaSingleLayerStreamingError;
+use crate::validated_requests_of_context::ValidatedRequestsOfContext;
 
 type SingleLayerEngine = InferenceEngine<CudaBackend, LlguidanceTokenConstraint>;
 
@@ -100,13 +103,13 @@ impl<'run> CudaSingleLayerRunner<'run> {
     /// # Errors
     ///
     /// Returns the [`CudaSingleLayerStreamingError`] of a single-layer backend the device cannot reserve, plan, load or repurpose, of a request or step the engine rejects or cannot run, or of a request whose decision rows never complete.
-    pub fn run<'passes>(
+    pub fn run<'passes, 'requests>(
         &mut self,
         kernels: CudaKernels,
         single_layer_layout: &DecoderLayout,
         checkpoint: &ValidatedSafetensorsCheckpoint,
-        first_pass: &mut CudaSingleLayerPass<'passes>,
-        later_passes: &mut [CudaSingleLayerPass<'passes>],
+        first_pass: &mut CudaSingleLayerPass<'passes, 'requests>,
+        later_passes: &mut [CudaSingleLayerPass<'passes, 'requests>],
     ) -> Result<CudaDecisionRowReadouts, CudaSingleLayerStreamingError> {
         match self.arena_between_runs.take() {
             Some(arena) => ReservedCudaBackend::in_arena(
@@ -199,7 +202,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
             mut readout_vectors_of_each_request_in_pass_order,
         }: BackendAndReadoutsAfterPasses,
         engine_plan: &InferenceEnginePlan,
-        pass: &mut CudaSingleLayerPass<'_>,
+        pass: &mut CudaSingleLayerPass<'_, '_>,
     ) -> Result<BackendAndReadoutsAfterPasses, CudaSingleLayerStreamingError> {
         backend
             .repurposed(pass.forward_pass_purpose)
@@ -256,46 +259,45 @@ impl<'run> CudaSingleLayerRunner<'run> {
     fn readout_vectors_of_each_request(
         engine: &mut SingleLayerEngine,
         CudaSingleLayerPass {
-            requests,
-            validated_requests_of_each_validation_context,
+            requests:
+                CudaSingleLayerRequests {
+                    requests,
+                    validations_of_each_context,
+                },
             ..
-        }: &mut CudaSingleLayerPass<'_>,
+        }: &mut CudaSingleLayerPass<'_, '_>,
     ) -> Result<Vec<Vec<DecisionRowReadoutVectors>>, CudaSingleLayerStreamingError> {
-        let validation_context_of_engine = engine.decision_rows_validation_context();
+        let validation_context = engine.decision_rows_validation_context();
         let validated_for_engine =
-            |ValidatedDecisionRowsRequest {
-                 validation_context, ..
-             }: &&ValidatedDecisionRowsRequest| {
-                *validation_context == validation_context_of_engine
+            |ValidatedRequestsOfContext {
+                 validation_context: context_of_validations,
+                 ..
+             }: &&ValidatedRequestsOfContext| {
+                *context_of_validations == validation_context
             };
         let mut completed = ReadoutVectorsOfEachDecision::new();
 
-        if !validated_requests_of_each_validation_context
+        if !validations_of_each_context
             .iter()
-            .any(|validated_request| validated_for_engine(&validated_request))
+            .any(|validations| validated_for_engine(&validations))
         {
-            requests
-                .iter()
-                .enumerate()
-                .map(|(request_index, request)| {
-                    engine
-                        .validated_decision_rows(request.clone())
-                        .map_err(
-                            |source| CudaSingleLayerStreamingError::RequestNotValidated {
-                                request_index,
-                                source: Box::new(source),
-                            },
-                        )
-                })
-                .collect::<Result<Vec<ValidatedDecisionRowsRequest>, _>>()
-                .map(|newly_validated_requests| {
-                    validated_requests_of_each_validation_context.extend(newly_validated_requests);
-                })?;
+            let validated_requests =
+                Self::validated_requests(engine, requests, validations_of_each_context.first())?;
+
+            validations_of_each_context.push(ValidatedRequestsOfContext {
+                validation_context: validation_context.clone(),
+                validated_requests,
+            });
         }
 
-        validated_requests_of_each_validation_context
+        validations_of_each_context
             .iter()
             .filter(validated_for_engine)
+            .flat_map(
+                |ValidatedRequestsOfContext {
+                     validated_requests, ..
+                 }| validated_requests,
+            )
             .enumerate()
             .map(|(request_index, validated_request)| {
                 Self::submit_retrying_while_over_capacity(
@@ -384,5 +386,39 @@ impl<'run> CudaSingleLayerRunner<'run> {
                     source: Box::new(source),
                 }),
             })
+    }
+
+    fn validated_requests(
+        engine: &SingleLayerEngine,
+        requests: &[DecisionRowsRequest],
+        first_validations: Option<&ValidatedRequestsOfContext>,
+    ) -> Result<Vec<ValidatedDecisionRowsRequest>, CudaSingleLayerStreamingError> {
+        match first_validations {
+            Some(ValidatedRequestsOfContext {
+                validated_requests, ..
+            }) => validated_requests
+                .iter()
+                .map(|validated_request| {
+                    engine
+                        .revalidated_decision_rows(validated_request)
+                        .map_err(Box::new)
+                        .map_err(CudaSingleLayerStreamingError::RequestNotRevalidated)
+                })
+                .collect(),
+            None => requests
+                .iter()
+                .enumerate()
+                .map(|(request_index, request)| {
+                    engine
+                        .validated_decision_rows(request.clone())
+                        .map_err(
+                            |source| CudaSingleLayerStreamingError::RequestNotValidated {
+                                request_index,
+                                source: Box::new(source),
+                            },
+                        )
+                })
+                .collect(),
+        }
     }
 }

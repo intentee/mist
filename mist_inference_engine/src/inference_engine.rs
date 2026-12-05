@@ -132,6 +132,32 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 
     /// # Errors
     ///
+    /// Returns the [`InferenceEngineError`] of a request this engine's vocabulary or embedding rejects, or of a worst case that does not fit in 64 bits.
+    pub fn revalidated_decision_rows(
+        &self,
+        ValidatedDecisionRowsRequest {
+            validation_context:
+                DecisionRowsValidationContext {
+                    embedding_row_count,
+                    vocabulary_token_ids,
+                    ..
+                },
+            request,
+            worst_case_token_count,
+            ..
+        }: &ValidatedDecisionRowsRequest,
+    ) -> Result<ValidatedDecisionRowsRequest, InferenceEngineError<TBackend::Error>> {
+        if *embedding_row_count == self.backend.embedding_row_count()
+            && vocabulary_token_ids == self.backend.vocabulary_token_ids()
+        {
+            self.planned_decision_rows(request.clone(), *worst_case_token_count)
+        } else {
+            self.validated_decision_rows(request.clone())
+        }
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`InferenceEngineError`] of the backend when the step cannot be run or returns other outputs than the step scheduled, of a sequence position the backend cannot address, of filled KV pages the KV memory cannot cache, or of a finished sequence or queued request admission control cannot release or reserve.
     pub fn step(
         &mut self,
@@ -319,8 +345,6 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             ),
         ))?;
 
-        let planned_fork =
-            PlannedDecisionFork::of_request(&request, self.snapshot_kv_pages_per_fork);
         let worst_case_token_count = later_rows
             .iter()
             .map(
@@ -332,16 +356,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             .fold(first_row.suffix_token_ids.len(), usize::max)
             .saturating_add(shared_prefix_token_ids.len());
 
-        Self::admission_demand(
-            worst_case_token_count,
-            planned_fork.snapshot_kv_page_count(),
-        )
-        .map(|admission_demand| ValidatedDecisionRowsRequest {
-            validation_context: self.decision_rows_validation_context(),
-            request,
-            planned_fork,
-            admission_demand,
-        })
+        self.planned_decision_rows(request, worst_case_token_count)
     }
 
     fn admission_demand(
@@ -477,6 +492,27 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 max_generated_token_count,
             })
             .and_then(|worst_case_token_count| Self::admission_demand(worst_case_token_count, 0))
+    }
+
+    fn planned_decision_rows(
+        &self,
+        request: DecisionRowsRequest,
+        worst_case_token_count: usize,
+    ) -> Result<ValidatedDecisionRowsRequest, InferenceEngineError<TBackend::Error>> {
+        let planned_fork =
+            PlannedDecisionFork::of_request(&request, self.snapshot_kv_pages_per_fork);
+
+        Self::admission_demand(
+            worst_case_token_count,
+            planned_fork.snapshot_kv_page_count(),
+        )
+        .map(|admission_demand| ValidatedDecisionRowsRequest {
+            validation_context: self.decision_rows_validation_context(),
+            request,
+            planned_fork,
+            admission_demand,
+            worst_case_token_count,
+        })
     }
 
     fn submit_decision_rows_validated_for_engine(
@@ -1177,6 +1213,44 @@ mod tests {
             Ok(Err(
                 InferenceEngineError::DecisionRowsValidationContextDiffers { .. }
             ))
+        ));
+    }
+
+    #[test]
+    fn decision_rows_revalidated_for_an_engine_of_their_vocabulary_read_what_they_read_alone() {
+        let validated_request = tiny_engine()
+            .validated_decision_rows(two_row_decision_request())
+            .unwrap();
+        let mut engine = long_context_engine();
+        let revalidated_request = engine
+            .revalidated_decision_rows(&validated_request)
+            .unwrap();
+        let decision_id = engine
+            .submit_validated_decision_rows(&revalidated_request)
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(
+            decision_row_outputs(&mut engine, decision_id),
+            two_row_decision_outputs_alone()
+        );
+    }
+
+    #[test]
+    fn decision_rows_revalidated_for_another_vocabulary_are_validated_against_it() {
+        let validated_request = tiny_engine()
+            .validated_decision_rows(two_row_decision_request())
+            .unwrap();
+        let engine_of_another_vocabulary = engine_restricted_to(
+            Qwen3_5ReferenceModel::load_tiny_synthetic_shard().unwrap(),
+            AllowedTokenIdSet {
+                bit_words: vec![u32::MAX ^ 1_u32.checked_shl(7).unwrap()],
+            },
+        );
+
+        assert!(matches!(
+            engine_of_another_vocabulary.revalidated_decision_rows(&validated_request),
+            Err(InferenceEngineError::PromptTokenIdUnassigned { token_id: 7 })
         ));
     }
 

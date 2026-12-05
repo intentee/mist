@@ -10,4 +10,5 @@ pub struct ValidatedDecisionRowsRequest {
     pub(crate) request: DecisionRowsRequest,
     pub(crate) planned_fork: PlannedDecisionFork,
     pub(crate) admission_demand: AdmissionDemand,
+    pub(crate) worst_case_token_count: usize,
 }

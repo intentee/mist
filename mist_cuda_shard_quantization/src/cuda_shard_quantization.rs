@@ -16,9 +16,11 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_single_layer_streaming::cuda_activation_store::CudaActivationStore;
 use mist_cuda_single_layer_streaming::cuda_decision_row_readouts::CudaDecisionRowReadouts;
 use mist_cuda_single_layer_streaming::cuda_single_layer_pass::CudaSingleLayerPass;
+use mist_cuda_single_layer_streaming::cuda_single_layer_requests::CudaSingleLayerRequests;
 use mist_cuda_single_layer_streaming::cuda_single_layer_runner::CudaSingleLayerRunner;
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
+use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
@@ -39,16 +41,24 @@ use crate::cuda_kernels_and_evaluation_readouts::CudaKernelsAndEvaluationReadout
 use crate::cuda_layer_quantization::CudaLayerQuantization;
 use crate::cuda_shard_quantization_error::CudaShardQuantizationError;
 
-struct AdvancingPasses<'passes> {
-    through_source_layer: CudaSingleLayerPass<'passes>,
-    through_quantized_layer: CudaSingleLayerPass<'passes>,
+struct EvaluationRequests<'requests> {
+    reference: CudaSingleLayerRequests<'requests>,
+    quantized: CudaSingleLayerRequests<'requests>,
 }
 
-struct RunnerAndSingleLayerPasses<'passes> {
-    runner: CudaSingleLayerRunner<'passes>,
-    calibration_statistics_pass: CudaSingleLayerPass<'passes>,
-    advancing_passes_of_each_layer_before_the_last: AdvancingPasses<'passes>,
-    advancing_passes_of_the_last_layer: AdvancingPasses<'passes>,
+#[derive(Clone, Copy)]
+struct LayerPassPurposes {
+    calibration_statistics: CudaForwardPassPurpose,
+    advance_through_source_layer: CudaForwardPassPurpose,
+    advance_through_quantized_layer: CudaForwardPassPurpose,
+}
+
+struct RunnerAndSingleLayerPasses<'requests> {
+    runner: CudaSingleLayerRunner<'requests>,
+    purposes: LayerPassPurposes,
+    calibration_requests: CudaSingleLayerRequests<'requests>,
+    evaluation_requests_of_each_layer_before_the_last: EvaluationRequests<'requests>,
+    evaluation_requests_of_the_last_layer: EvaluationRequests<'requests>,
 }
 
 struct ReadoutsOfLayerPasses {
@@ -311,9 +321,15 @@ impl CudaShardQuantization<'_> {
         &self,
         RunnerAndSingleLayerPasses {
             runner,
-            calibration_statistics_pass,
-            advancing_passes_of_each_layer_before_the_last,
-            advancing_passes_of_the_last_layer,
+            purposes:
+                LayerPassPurposes {
+                    calibration_statistics,
+                    advance_through_source_layer,
+                    advance_through_quantized_layer,
+                },
+            calibration_requests,
+            evaluation_requests_of_each_layer_before_the_last,
+            evaluation_requests_of_the_last_layer,
         }: &mut RunnerAndSingleLayerPasses<'_>,
         kernels: CudaKernels,
         layer: &LayerQuantizationPlan,
@@ -325,18 +341,18 @@ impl CudaShardQuantization<'_> {
         output_checkpoint: &ValidatedSafetensorsCheckpoint,
     ) -> Result<ReadoutsOfLayerPasses, CudaShardQuantizationError> {
         let layer_index = layer.layer_index;
-        let AdvancingPasses {
-            through_source_layer: source_layer_advancing_pass,
-            through_quantized_layer: quantized_layer_advancing_pass,
-        } = if self
+        let is_last_layer = self
             .plan
             .layers
             .last()
-            .is_some_and(|last_layer| ptr::eq(layer, last_layer))
-        {
-            advancing_passes_of_the_last_layer
+            .is_some_and(|last_layer| ptr::eq(layer, last_layer));
+        let EvaluationRequests {
+            reference: reference_evaluation_requests,
+            quantized: quantized_evaluation_requests,
+        } = if is_last_layer {
+            evaluation_requests_of_the_last_layer
         } else {
-            advancing_passes_of_each_layer_before_the_last
+            evaluation_requests_of_each_layer_before_the_last
         };
 
         (!self.interrupted.load(Ordering::Relaxed))
@@ -353,8 +369,14 @@ impl CudaShardQuantization<'_> {
                                     kernels,
                                     &source_single_layer_layout,
                                     self.source_checkpoint,
-                                    calibration_statistics_pass,
-                                    slice::from_mut(source_layer_advancing_pass),
+                                    &mut CudaSingleLayerPass::new(
+                                        *calibration_statistics,
+                                        calibration_requests,
+                                    ),
+                                    slice::from_mut(&mut CudaSingleLayerPass::new(
+                                        *advance_through_source_layer,
+                                        reference_evaluation_requests,
+                                    )),
                                 )
                             })
                             .map_err(CudaShardQuantizationError::SourceLayerPassesNotRun)
@@ -374,16 +396,25 @@ impl CudaShardQuantization<'_> {
                             .and_then(|()| {
                                 runner
                                     .single_layer_layout(&self.plan.target_layout, layer_index)
+                                    .map_err(CudaShardQuantizationError::ActivationStoreNotAdvanced)
                                     .and_then(|quantized_single_layer_layout| {
-                                        runner.run(
+                                        Self::quantized_layer_readouts(
+                                            runner,
                                             kernels,
                                             &quantized_single_layer_layout,
                                             output_checkpoint,
-                                            quantized_layer_advancing_pass,
-                                            &mut [],
+                                            CudaSingleLayerPass::new(
+                                                *advance_through_quantized_layer,
+                                                quantized_evaluation_requests,
+                                            ),
+                                            (!is_last_layer).then(|| {
+                                                CudaSingleLayerPass::new(
+                                                    *advance_through_quantized_layer,
+                                                    calibration_requests,
+                                                )
+                                            }),
                                         )
                                     })
-                                    .map_err(CudaShardQuantizationError::ActivationStoreNotAdvanced)
                             })
                             .map(
                                 |CudaDecisionRowReadouts {
@@ -416,42 +447,21 @@ impl CudaShardQuantization<'_> {
             .single_layer_memory_budget_bytes(self.store, self.memory_budget_bytes)
             .and_then(|single_layer_memory_budget_bytes| {
                 let store = self.store;
-                let without_hidden_state_readouts = |requests: &[DecisionRowsRequest]| -> Vec<DecisionRowsRequest> {
-                    requests
-                        .iter()
-                        .map(DecisionRowsRequest::without_final_hidden_state_readouts)
-                        .collect()
-                };
-                let calibration_requests_without_hidden_state_readouts = without_hidden_state_readouts(self.calibration_requests);
+                let without_hidden_state_readouts =
+                    |requests: &[DecisionRowsRequest]| -> Vec<DecisionRowsRequest> {
+                        requests
+                            .iter()
+                            .map(DecisionRowsRequest::without_final_hidden_state_readouts)
+                            .collect()
+                    };
+                let calibration_requests_without_hidden_state_readouts =
+                    without_hidden_state_readouts(self.calibration_requests);
                 let reference_evaluation_requests_without_hidden_state_readouts =
                     without_hidden_state_readouts(self.reference_evaluation_requests);
                 let quantized_evaluation_requests_without_hidden_state_readouts =
                     without_hidden_state_readouts(self.quantized_evaluation_requests);
-                let calibration_and_quantized_evaluation_requests_without_hidden_state_readouts = [
-                    calibration_requests_without_hidden_state_readouts.as_slice(),
-                    &quantized_evaluation_requests_without_hidden_state_readouts,
-                ]
-                .concat();
                 let source_placement =
                     store.with_whole_model_kv_page_size(self.source_whole_model_bytes_per_kv_page);
-                let source_layer_advancing_pass = |requests| {
-                    CudaSingleLayerPass::new(
-                        CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
-                            placement: source_placement,
-                        },
-                        requests,
-                    )
-                };
-                let quantized_layer_advancing_pass = |requests| {
-                    CudaSingleLayerPass::new(
-                        CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
-                            placement: store.with_whole_model_kv_page_size(
-                                self.target_whole_model_bytes_per_kv_page,
-                            ),
-                        },
-                        requests,
-                    )
-                };
                 let passes = RunnerAndSingleLayerPasses {
                     runner: CudaSingleLayerRunner::new(
                         self.target_variant,
@@ -464,28 +474,36 @@ impl CudaShardQuantization<'_> {
                             .map(|TensorSchemaEntry { name, .. }| name.clone())
                             .collect(),
                     ),
-                    calibration_statistics_pass: CudaSingleLayerPass::new(
-                        CudaForwardPassPurpose::CalibrationStatistics {
+                    purposes: LayerPassPurposes {
+                        calibration_statistics: CudaForwardPassPurpose::CalibrationStatistics {
                             placement: source_placement,
                             statistics: statistics_and_gptq_workspace.statistics.regions,
                         },
+                        advance_through_source_layer:
+                            CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
+                                placement: source_placement,
+                            },
+                        advance_through_quantized_layer:
+                            CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
+                                placement: store.with_whole_model_kv_page_size(
+                                    self.target_whole_model_bytes_per_kv_page,
+                                ),
+                            },
+                    },
+                    calibration_requests: CudaSingleLayerRequests::new(
                         &calibration_requests_without_hidden_state_readouts,
                     ),
-                    advancing_passes_of_each_layer_before_the_last: AdvancingPasses {
-                        through_source_layer: source_layer_advancing_pass(
+                    evaluation_requests_of_each_layer_before_the_last: EvaluationRequests {
+                        reference: CudaSingleLayerRequests::new(
                             &reference_evaluation_requests_without_hidden_state_readouts,
                         ),
-                        through_quantized_layer: quantized_layer_advancing_pass(
-                            &calibration_and_quantized_evaluation_requests_without_hidden_state_readouts,
+                        quantized: CudaSingleLayerRequests::new(
+                            &quantized_evaluation_requests_without_hidden_state_readouts,
                         ),
                     },
-                    advancing_passes_of_the_last_layer: AdvancingPasses {
-                        through_source_layer: source_layer_advancing_pass(
-                            self.reference_evaluation_requests,
-                        ),
-                        through_quantized_layer: quantized_layer_advancing_pass(
-                            self.quantized_evaluation_requests,
-                        ),
+                    evaluation_requests_of_the_last_layer: EvaluationRequests {
+                        reference: CudaSingleLayerRequests::new(self.reference_evaluation_requests),
+                        quantized: CudaSingleLayerRequests::new(self.quantized_evaluation_requests),
                     },
                 };
                 self.every_layer_quantized(
@@ -496,6 +514,33 @@ impl CudaShardQuantization<'_> {
                     output_checkpoint,
                 )
             })
+    }
+
+    fn quantized_layer_readouts<'pass, 'requests>(
+        runner: &mut CudaSingleLayerRunner<'_>,
+        kernels: CudaKernels,
+        quantized_single_layer_layout: &DecoderLayout,
+        output_checkpoint: &ValidatedSafetensorsCheckpoint,
+        mut quantized_evaluation_pass: CudaSingleLayerPass<'pass, 'requests>,
+        calibration_pass_before_the_last_layer: Option<CudaSingleLayerPass<'pass, 'requests>>,
+    ) -> Result<CudaDecisionRowReadouts, CudaShardQuantizationError> {
+        match calibration_pass_before_the_last_layer {
+            Some(mut calibration_pass) => runner.run(
+                kernels,
+                quantized_single_layer_layout,
+                output_checkpoint,
+                &mut calibration_pass,
+                slice::from_mut(&mut quantized_evaluation_pass),
+            ),
+            None => runner.run(
+                kernels,
+                quantized_single_layer_layout,
+                output_checkpoint,
+                &mut quantized_evaluation_pass,
+                &mut [],
+            ),
+        }
+        .map_err(CudaShardQuantizationError::ActivationStoreNotAdvanced)
     }
 
     fn reserved_calibration_statistics_and_gptq_workspace(

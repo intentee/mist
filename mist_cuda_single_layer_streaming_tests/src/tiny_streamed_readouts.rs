@@ -9,6 +9,7 @@ use mist_cuda_shard_quantization_tests::tiny_quantization_target::TinyQuantizati
 use mist_cuda_single_layer_streaming::cuda_activation_store_of_requests::CudaActivationStoreOfRequests;
 use mist_cuda_single_layer_streaming::cuda_decision_row_readouts::CudaDecisionRowReadouts;
 use mist_cuda_single_layer_streaming::cuda_single_layer_pass::CudaSingleLayerPass;
+use mist_cuda_single_layer_streaming::cuda_single_layer_requests::CudaSingleLayerRequests;
 use mist_cuda_single_layer_streaming::cuda_single_layer_runner::CudaSingleLayerRunner;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
@@ -76,11 +77,12 @@ pub fn tiny_streamed_readouts_of_checkpoint(
         step_capacity,
         checkpoint.tensors.keys().cloned().collect(),
     );
+    let mut store_row_request_set = CudaSingleLayerRequests::new(&store_row_requests);
     let mut advancing_pass = CudaSingleLayerPass::new(
         CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
             placement: store.with_whole_model_kv_page_size(whole_model_bytes_per_kv_page),
         },
-        &store_row_requests,
+        &mut store_row_request_set,
     );
 
     (0_usize..)
