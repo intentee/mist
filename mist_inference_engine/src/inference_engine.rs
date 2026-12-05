@@ -132,6 +132,34 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 
     /// # Errors
     ///
+    /// Returns [`InferenceEngineError::DecisionRowsValidationContextDiffers`] when the request was validated for another vocabulary or embedding row count than the engine's, or the [`InferenceEngineError`] of a worst case or snapshot page count that does not fit in 64 bits.
+    pub fn replanned_decision_rows(
+        &self,
+        ValidatedDecisionRowsRequest {
+            validation_context,
+            request,
+            worst_case_token_count,
+            ..
+        }: &ValidatedDecisionRowsRequest,
+    ) -> Result<ValidatedDecisionRowsRequest, InferenceEngineError<TBackend::Error>> {
+        let validation_context_of_engine = self.decision_rows_validation_context();
+
+        if validation_context.embedding_row_count
+            == validation_context_of_engine.embedding_row_count
+            && validation_context.vocabulary_token_ids
+                == validation_context_of_engine.vocabulary_token_ids
+        {
+            self.planned_decision_rows(request.clone(), *worst_case_token_count)
+        } else {
+            Err(InferenceEngineError::DecisionRowsValidationContextDiffers {
+                validation_context_of_request: Box::new(validation_context.clone()),
+                validation_context_of_engine: Box::new(validation_context_of_engine),
+            })
+        }
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`InferenceEngineError`] of the backend when the step cannot be run or returns other outputs than the step scheduled, of a sequence position the backend cannot address, of filled KV pages the KV memory cannot cache, or of a finished sequence or queued request admission control cannot release or reserve.
     pub fn step(
         &mut self,
@@ -331,32 +359,6 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             .saturating_add(shared_prefix_token_ids.len());
 
         self.planned_decision_rows(request, worst_case_token_count)
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`InferenceEngineError`] of a request this engine's vocabulary or embedding rejects, or of a worst case that does not fit in 64 bits.
-    pub fn validated_decision_rows_from_another_engine(
-        &self,
-        ValidatedDecisionRowsRequest {
-            validation_context:
-                DecisionRowsValidationContext {
-                    embedding_row_count,
-                    vocabulary_token_ids,
-                    ..
-                },
-            request,
-            worst_case_token_count,
-            ..
-        }: &ValidatedDecisionRowsRequest,
-    ) -> Result<ValidatedDecisionRowsRequest, InferenceEngineError<TBackend::Error>> {
-        if *embedding_row_count == self.backend.embedding_row_count()
-            && vocabulary_token_ids == self.backend.vocabulary_token_ids()
-        {
-            self.planned_decision_rows(request.clone(), *worst_case_token_count)
-        } else {
-            self.validated_decision_rows(request.clone())
-        }
     }
 
     fn admission_demand(
@@ -1217,16 +1219,14 @@ mod tests {
     }
 
     #[test]
-    fn decision_rows_validated_from_an_engine_of_their_vocabulary_read_what_they_read_alone() {
+    fn decision_rows_replanned_for_an_engine_of_their_vocabulary_read_what_they_read_alone() {
         let validated_request = tiny_engine()
             .validated_decision_rows(two_row_decision_request())
             .unwrap();
         let mut engine = long_context_engine();
-        let request_validated_from_another_engine = engine
-            .validated_decision_rows_from_another_engine(&validated_request)
-            .unwrap();
+        let replanned_request = engine.replanned_decision_rows(&validated_request).unwrap();
         let decision_id = engine
-            .submit_validated_decision_rows(&request_validated_from_another_engine)
+            .submit_validated_decision_rows(&replanned_request)
             .unwrap()
             .unwrap();
 
@@ -1237,7 +1237,7 @@ mod tests {
     }
 
     #[test]
-    fn decision_rows_validated_from_an_engine_of_another_vocabulary_are_checked_against_its_own() {
+    fn decision_rows_replanned_for_an_engine_of_another_vocabulary_are_rejected() {
         let validated_request = tiny_engine()
             .validated_decision_rows(two_row_decision_request())
             .unwrap();
@@ -1249,9 +1249,8 @@ mod tests {
         );
 
         assert!(matches!(
-            engine_of_another_vocabulary
-                .validated_decision_rows_from_another_engine(&validated_request),
-            Err(InferenceEngineError::PromptTokenIdUnassigned { token_id: 7 })
+            engine_of_another_vocabulary.replanned_decision_rows(&validated_request),
+            Err(InferenceEngineError::DecisionRowsValidationContextDiffers { .. })
         ));
     }
 

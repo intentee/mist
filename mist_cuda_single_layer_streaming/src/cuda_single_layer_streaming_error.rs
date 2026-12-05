@@ -46,8 +46,8 @@ pub enum CudaSingleLayerStreamingError {
         #[source]
         source: Box<InferenceEngineError<CudaBackendError>>,
     },
-    #[error("the engine does not validate a request from another engine's validation")]
-    RequestNotValidatedFromAnotherEngine(#[source] Box<InferenceEngineError<CudaBackendError>>),
+    #[error("the engine does not re-plan a request validated by another engine")]
+    RequestNotReplanned(#[source] Box<InferenceEngineError<CudaBackendError>>),
     #[error("the engine does not validate request {request_index}")]
     RequestNotValidated {
         request_index: usize,

@@ -403,11 +403,9 @@ impl<'run> CudaSingleLayerRunner<'run> {
                 .iter()
                 .map(|validated_request| {
                     engine
-                        .validated_decision_rows_from_another_engine(validated_request)
+                        .replanned_decision_rows(validated_request)
                         .map_err(Box::new)
-                        .map_err(
-                            CudaSingleLayerStreamingError::RequestNotValidatedFromAnotherEngine,
-                        )
+                        .map_err(CudaSingleLayerStreamingError::RequestNotReplanned)
                 })
                 .collect(),
             None => requests
