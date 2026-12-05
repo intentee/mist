@@ -43,8 +43,8 @@ pub enum MistCommandError {
     #[error("the address the server listens at cannot be read")]
     ListeningAddressNotRead(#[source] io::Error),
     #[cfg(feature = "cuda")]
-    #[error("that the server loads its model cannot be reported")]
-    LoadingNotReported(#[source] io::Error),
+    #[error("that the server loads its model cannot be announced")]
+    LoadingNotAnnounced(#[source] io::Error),
     #[cfg(feature = "cuda")]
     #[error("the server cannot listen at its address")]
     ListenerNotBound(#[source] io::Error),
@@ -86,12 +86,12 @@ pub enum MistCommandError {
     #[error("the tokenizer of the served checkpoint cannot be opened")]
     ServedTokenizerNotOpened(#[source] TokenizerError),
     #[cfg(feature = "cuda")]
+    #[error("the server did not shut down cleanly")]
+    ServerNotShutDownCleanly(#[source] CudaModelServerError),
+    #[cfg(feature = "cuda")]
     #[error("the server cannot be started")]
     ServerNotStartable(#[source] CudaModelServerError),
     #[cfg(feature = "cuda")]
     #[error("the serving device cannot be opened")]
     ServingDeviceNotOpenable(#[source] CudaServingDeviceError),
-    #[cfg(feature = "cuda")]
-    #[error("serving the model failed")]
-    ServingFailed(#[source] CudaModelServerError),
 }

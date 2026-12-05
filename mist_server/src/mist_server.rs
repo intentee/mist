@@ -29,7 +29,7 @@ where
 {
     /// # Errors
     ///
-    /// Returns the [`MistServerError`] of a serving address that cannot be announced, of an engine thread that ended with a failure or whose shutdown task is aborted, of a serving failure together with such an engine thread failure, or of an HTTP server that fails while serving, which axum documents it never does.
+    /// Returns the [`MistServerError`] of a serving address that cannot be announced, of an engine thread that ended with a failure or whose shutdown task cannot be joined, of a serving failure together with such an engine thread failure, or of an HTTP server that fails while serving, which axum documents it never does.
     pub async fn serve(
         self,
         listener: TcpListener,
@@ -40,23 +40,23 @@ where
             engine_thread,
             router,
         } = self;
-        let serving =
+        let serving_outcome =
             future::ready(announce_serving().map_err(MistServerError::ServingNotAnnounced))
                 .and_then(|()| {
                     axum::serve(listener, router)
                         .with_graceful_shutdown(shutdown_signal)
                         .into_future()
-                        .map_err(MistServerError::ServingFailed)
+                        .map_err(MistServerError::HttpServingFailed)
                 })
                 .await;
         let engine_thread_outcome = task::spawn_blocking(move || engine_thread.shutdown())
             .await
-            .map_err(MistServerError::EngineShutdownTaskAborted)
+            .map_err(MistServerError::EngineShutdownTaskNotJoined)
             .and_then(|joined_engine_thread_outcome| {
                 joined_engine_thread_outcome.map_err(MistServerError::EngineThreadEndedWithFailure)
             });
 
-        match serving {
+        match serving_outcome {
             Ok(()) => engine_thread_outcome,
             Err(serving_failure) => Err(match engine_thread_outcome {
                 Ok(_backend_of_a_server_that_failed) => serving_failure,

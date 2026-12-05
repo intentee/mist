@@ -301,6 +301,13 @@ Done in the working tree (uncommitted; the user commits):
       - Misleading, and older than this batch: `EngineShutdownFailed` ("the engine failed while it shut down") claimed a time `shutdown()` cannot know. It returns whatever outcome the engine thread stopped with, for example a warm-up failure hours earlier. It is now `EngineThreadEndedWithFailure` ("the engine thread ended with a failure"). The combined variant is `ServingAndEngineThreadFailed { serving_failure, engine_thread_failure }`, and its message claims no order or cause. `serve`'s doc says the same.
       - `serve_until`'s doc says `BackendNotClosed` happens only after a clean end. A failed serve leaves its backend to Drop, as recorded under round 161. The served-model fixture's `start` doc names the address that cannot be read, and the start docs give the capacities their own verb, "derived".
       - Kept: the combined variant's two `Box<Self>` fields, as `ModelTrialsError` has them. The serving failure is named in the message, which is what the error-chain rule asks for when a failure has several causes. So its own `io::Error` source is visible through the typed field and `Debug`, but not through `source()`.
+    - **Blind naming round 165**, over every name from rounds 161 to 164 at `5d6998d`, found no misleading name. Applied:
+      - `EngineShutdownTaskNotJoined`: it carries any `JoinError`, a panic as well as a cancellation, and running blocking tasks cannot be aborted.
+      - `HttpServingFailed`, so it is not mistaken for the umbrella "serving" failure of the combined variant.
+      - The local `serving_outcome`.
+      - `mist serve`'s `ServerNotShutDownCleanly`, matching the fixture, since it also carries a backend that cannot close after a clean serve.
+      - `LoadingNotAnnounced`, like `QuantizationNotAnnounced`.
+      - The combined message says the engine thread "ended with a failure or could not be joined". `serve_until`'s doc names the join failure, and `MistServe::run`'s doc lists every error it returns.
     - **Blind naming round 159**, on round 158's names (`107a3e9`). It found no misleading name; I checked each finding against the code:
       - Ambiguous, renamed:
         - `QuantizedCheckpointGivenHuggingFaceCacheLocation`. No search runs: `locate` rejects the pairing of a quantized checkpoint with the cache location, which the old name hid.
