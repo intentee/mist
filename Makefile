@@ -5,7 +5,7 @@ HEISENBERG_WORKSPACE_ARGUMENTS := --cargo-home "$(CARGO_HOME)" --sysroot "$(RUST
 
 .DELETE_ON_ERROR:
 
-target/cuda_lint/compile_commands.json: $(wildcard mist_cuda_kernels/kernels/*) $(wildcard mist_cuda_kernels/build/*.rs) $(wildcard mist_cuda_build/src/*.rs)
+target/cuda_lint/compile_commands.json: $(wildcard mist_cuda_kernels/kernels/*) $(wildcard mist_cuda_kernels/build/*.rs) $(wildcard mist_cuda_build/src/*.rs) mist_cuda_kernels_tests/bin/cuda_kernel_compilation_database.rs
 	mkdir -p target/cuda_lint
 	cargo run --quiet --package mist_cuda_kernels_tests --bin cuda_kernel_compilation_database --features cuda > $@
 
@@ -17,9 +17,13 @@ clippy:
 clippy.cuda:
 	cargo clippy --workspace --all-targets --features cuda -- --deny warnings
 
-.PHONY: fetch
-fetch:
+target/fetched/Cargo.lock: Cargo.lock
 	cargo fetch
+	mkdir -p target/fetched
+	cp Cargo.lock $@
+
+.PHONY: fetch
+fetch: target/fetched/Cargo.lock
 
 .PHONY: fmt
 fmt:
@@ -30,7 +34,7 @@ fmt.check:
 	cargo fmt --all --check
 
 .PHONY: heisenberg.check
-heisenberg.check: fetch
+heisenberg.check: target/fetched/Cargo.lock
 	$(HEISENBERG) check --configuration default --configuration cuda $(HEISENBERG_WORKSPACE_ARGUMENTS)
 
 .PHONY: lint.cuda
@@ -38,9 +42,9 @@ lint.cuda: target/cuda_lint/compile_commands.json
 	clang-tidy -p target/cuda_lint --extra-arg=--cuda-path=$(CUDA_PATH) $(wildcard mist_cuda_kernels/kernels/*.cu)
 
 .PHONY: test
-test: fetch
+test: target/fetched/Cargo.lock
 	$(HEISENBERG) test --configuration default $(HEISENBERG_WORKSPACE_ARGUMENTS)
 
 .PHONY: test.cuda
-test.cuda: fetch
+test.cuda: target/fetched/Cargo.lock
 	$(HEISENBERG) test --configuration cuda --test-threads 1 $(HEISENBERG_WORKSPACE_ARGUMENTS)

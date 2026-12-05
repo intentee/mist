@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use mist_output_validator_json_schema::json_schema_output_validator::JsonSchemaOutputValidator;
 
+use crate::constants::TOOL_NAME_MAX_LENGTH;
 use crate::tool_declaration::ToolDeclaration;
 use crate::tool_error::ToolError;
 use crate::tool_parameter::ToolParameter;
@@ -72,7 +73,7 @@ impl ValidatedToolDeclarations {
     }
 
     fn validated_tool(declaration: ToolDeclaration) -> Result<ValidatedTool, ToolError> {
-        let name_is_allowed = (1..=64).contains(&declaration.name.len())
+        let name_is_allowed = (1..=TOOL_NAME_MAX_LENGTH).contains(&declaration.name.len())
             && declaration.name.chars().all(|character| {
                 character.is_ascii_alphanumeric() || character == '_' || character == '-'
             });

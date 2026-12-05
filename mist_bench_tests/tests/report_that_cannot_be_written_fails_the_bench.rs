@@ -1,6 +1,7 @@
+use std::io;
+
 use mist_bench::mist_bench_command_error::MistBenchCommandError;
 use mist_bench_tests::fixture_engine_reply::FixtureEngineReply;
-use mist_bench_tests::unwritable_output::UnwritableOutput;
 
 #[tokio::test]
 async fn report_that_cannot_be_written_fails_the_bench() {
@@ -8,12 +9,15 @@ async fn report_that_cannot_be_written_fails_the_bench() {
         .spawn_engine()
         .await
         .unwrap();
+    let (pipe_reader, mut pipe_writer_without_a_reader) = io::pipe().unwrap();
+
+    drop(pipe_reader);
 
     assert!(matches!(
         engine
             .bench_command(&["mist-generate"], "1")
             .unwrap()
-            .run_writing_reports_to(&mut UnwritableOutput)
+            .run_writing_reports_to(&mut pipe_writer_without_a_reader)
             .await,
         Err(MistBenchCommandError::ReportNotWritten(_))
     ));
