@@ -2456,15 +2456,18 @@ dependencies = [
 name = "mist_cuda_single_layer_streaming_tests"
 version = "0.1.0"
 dependencies = [
+ "mist_admission_controller",
  "mist_backend_cuda",
  "mist_cuda_driver_api",
  "mist_cuda_kernels",
  "mist_cuda_shard_quantization_tests",
  "mist_cuda_single_layer_streaming",
  "mist_decision_rows",
+ "mist_inference_engine",
  "mist_model_architecture",
  "mist_model_variant",
  "mist_safetensors_checkpoint",
+ "mist_sequence_memory_reservations",
  "thiserror",
 ]
 

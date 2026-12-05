@@ -5,7 +5,7 @@ use mist_inference_engine::validated_decision_rows_request::ValidatedDecisionRow
 pub struct CudaSingleLayerPass<'pass> {
     pub(crate) forward_pass_purpose: CudaForwardPassPurpose,
     pub(crate) requests: &'pass [DecisionRowsRequest],
-    pub(crate) validated_requests: Vec<ValidatedDecisionRowsRequest>,
+    pub(crate) validated_requests_of_each_validation_context: Vec<ValidatedDecisionRowsRequest>,
 }
 
 impl<'pass> CudaSingleLayerPass<'pass> {
@@ -17,7 +17,7 @@ impl<'pass> CudaSingleLayerPass<'pass> {
         Self {
             forward_pass_purpose,
             requests,
-            validated_requests: Vec::new(),
+            validated_requests_of_each_validation_context: Vec::new(),
         }
     }
 }

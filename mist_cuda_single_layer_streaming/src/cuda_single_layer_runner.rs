@@ -182,7 +182,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
                     .map_err(CudaSingleLayerStreamingError::EngineNotCreated)
             })
             .and_then(|mut engine| {
-                Self::completed_decision_rows(&mut engine, pass).map(|pass_readouts| {
+                Self::readout_vectors_of_each_request(&mut engine, pass).map(|pass_readouts| {
                     readout_vectors_of_each_request_in_pass_order.extend(pass_readouts);
 
                     BackendAndReadoutsAfterPasses {
@@ -227,11 +227,11 @@ impl<'run> CudaSingleLayerRunner<'run> {
         }
     }
 
-    fn completed_decision_rows(
+    fn readout_vectors_of_each_request(
         engine: &mut SingleLayerEngine,
         CudaSingleLayerPass {
             requests,
-            validated_requests,
+            validated_requests_of_each_validation_context,
             ..
         }: &mut CudaSingleLayerPass<'_>,
     ) -> Result<Vec<Vec<DecisionRowReadoutVectors>>, CudaSingleLayerStreamingError> {
@@ -244,7 +244,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
             };
         let mut completed = ReadoutVectorsOfEachDecision::new();
 
-        if !validated_requests
+        if !validated_requests_of_each_validation_context
             .iter()
             .any(|validated_request| validated_for_engine(&validated_request))
         {
@@ -263,11 +263,11 @@ impl<'run> CudaSingleLayerRunner<'run> {
                 })
                 .collect::<Result<Vec<ValidatedDecisionRowsRequest>, _>>()
                 .map(|newly_validated_requests| {
-                    validated_requests.extend(newly_validated_requests);
+                    validated_requests_of_each_validation_context.extend(newly_validated_requests);
                 })?;
         }
 
-        validated_requests
+        validated_requests_of_each_validation_context
             .iter()
             .filter(validated_for_engine)
             .enumerate()

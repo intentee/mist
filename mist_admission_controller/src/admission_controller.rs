@@ -102,10 +102,14 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
         &mut self,
         request: TRequest,
         worst_case_sequence_tokens: u64,
+        recurrent_state_snapshot_kv_pages: u64,
     ) -> Result<SubmissionOutcome<TRequest>, AdmissionControllerError> {
         let demand = self
             .queue_reservations
-            .kv_page_demand(worst_case_sequence_tokens)
+            .kv_page_demand(
+                worst_case_sequence_tokens,
+                recurrent_state_snapshot_kv_pages,
+            )
             .map_err(AdmissionControllerError::RequestCanNeverStart)?;
 
         if self.queued_requests.is_empty()
@@ -196,7 +200,7 @@ mod tests {
     #[test]
     fn request_that_fits_is_admitted_at_once() {
         assert_eq!(
-            controller().submit("first", 3).unwrap(),
+            controller().submit("first", 3, 0).unwrap(),
             SubmissionOutcome::Admitted(AdmittedRequest {
                 request: "first",
                 sequence_memory: SequenceMemory {
@@ -214,10 +218,10 @@ mod tests {
     #[test]
     fn request_that_does_not_fit_yet_is_queued() {
         let mut controller = controller();
-        let _first = controller.submit("first", 6).unwrap();
+        let _first = controller.submit("first", 6, 0).unwrap();
 
         assert_eq!(
-            controller.submit("second", 6).unwrap(),
+            controller.submit("second", 6, 0).unwrap(),
             SubmissionOutcome::Queued
         );
     }
@@ -225,9 +229,9 @@ mod tests {
     #[test]
     fn finishing_a_sequence_admits_queued_requests_in_arrival_order() {
         let mut controller = controller();
-        let first = admitted_reservation(controller.submit("first", 6).unwrap());
-        let _second = controller.submit("second", 6).unwrap();
-        let _third = controller.submit("third", 1).unwrap();
+        let first = admitted_reservation(controller.submit("first", 6, 0).unwrap());
+        let _second = controller.submit("second", 6, 0).unwrap();
+        let _third = controller.submit("third", 1, 0).unwrap();
 
         assert_eq!(
             admitted_requests(controller.finish_sequence(first, &[])),
@@ -238,11 +242,11 @@ mod tests {
     #[test]
     fn request_beyond_the_queue_kv_page_budget_is_rejected() {
         let mut controller = controller();
-        let _first = controller.submit("first", 6).unwrap();
-        let _second = controller.submit("second", 6).unwrap();
+        let _first = controller.submit("first", 6, 0).unwrap();
+        let _second = controller.submit("second", 6, 0).unwrap();
 
         assert!(matches!(
-            controller.submit("third", 4),
+            controller.submit("third", 4, 0),
             Err(AdmissionControllerError::QueueOverCapacityKvPages {
                 required: 3,
                 queue_unreserved: 2,
@@ -253,13 +257,13 @@ mod tests {
     #[test]
     fn request_beyond_the_queue_batch_row_budget_is_rejected() {
         let mut controller = controller();
-        let _first = controller.submit("first", 1).unwrap();
-        let _second = controller.submit("second", 1).unwrap();
-        let _third = controller.submit("third", 1).unwrap();
-        let _fourth = controller.submit("fourth", 1).unwrap();
+        let _first = controller.submit("first", 1, 0).unwrap();
+        let _second = controller.submit("second", 1, 0).unwrap();
+        let _third = controller.submit("third", 1, 0).unwrap();
+        let _fourth = controller.submit("fourth", 1, 0).unwrap();
 
         assert!(matches!(
-            controller.submit("fifth", 1),
+            controller.submit("fifth", 1, 0),
             Err(AdmissionControllerError::QueueOverCapacityBatchRows)
         ));
     }
@@ -267,7 +271,7 @@ mod tests {
     #[test]
     fn request_that_can_never_fit_is_rejected_at_once() {
         assert!(matches!(
-            controller().submit("first", 7),
+            controller().submit("first", 7, 0),
             Err(AdmissionControllerError::RequestCanNeverStart(_))
         ));
     }
@@ -275,10 +279,10 @@ mod tests {
     #[test]
     fn queue_drains_completely_once_the_running_sequences_finish() {
         let mut controller = controller();
-        let first = admitted_reservation(controller.submit("first", 6).unwrap());
-        let second = admitted_reservation(controller.submit("second", 2).unwrap());
-        let _third = controller.submit("third", 6).unwrap();
-        let _fourth = controller.submit("fourth", 2).unwrap();
+        let first = admitted_reservation(controller.submit("first", 6, 0).unwrap());
+        let second = admitted_reservation(controller.submit("second", 2, 0).unwrap());
+        let _third = controller.submit("third", 6, 0).unwrap();
+        let _fourth = controller.submit("fourth", 2, 0).unwrap();
         let after_first = admitted_requests(controller.finish_sequence(first, &[]));
         let after_second = admitted_requests(controller.finish_sequence(second, &[]));
 

@@ -1,3 +1,4 @@
+use mist_admission_controller::admission_controller_error::AdmissionControllerError;
 use mist_cuda_shard_quantization_tests::constants::TINY_QUANTIZATION_MAX_CONTEXT_TOKENS;
 use mist_cuda_single_layer_streaming::cuda_single_layer_streaming_error::CudaSingleLayerStreamingError;
 use mist_cuda_single_layer_streaming_tests::cuda_single_layer_streaming_tests_error::CudaSingleLayerStreamingTestsError;
@@ -5,6 +6,8 @@ use mist_cuda_single_layer_streaming_tests::tiny_streamed_readouts::tiny_streame
 use mist_decision_rows::decision_row::DecisionRow;
 use mist_decision_rows::decision_row_readout::DecisionRowReadout;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
+use mist_inference_engine::inference_engine_error::InferenceEngineError;
+use mist_sequence_memory_reservations::sequence_memory_reservations_error::SequenceMemoryReservationsError;
 
 #[test]
 fn a_request_longer_than_a_sequence_fails_its_single_layer_run_naming_the_request() {
@@ -34,9 +37,16 @@ fn a_request_longer_than_a_sequence_fails_its_single_layer_run_naming_the_reques
                 layer_index: 0,
                 source: CudaSingleLayerStreamingError::RequestNotSubmitted {
                     request_index: 1,
-                    ..
+                    source,
                 },
-            })
+            }) if matches!(
+                **source,
+                InferenceEngineError::SubmissionRejected(
+                    AdmissionControllerError::RequestCanNeverStart(
+                        SequenceMemoryReservationsError::WorstCaseExceedsMaxKvPagesPerSequence { .. }
+                    )
+                )
+            )
         ),
         "{readouts:?}"
     );

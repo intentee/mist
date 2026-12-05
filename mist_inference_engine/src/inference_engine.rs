@@ -105,7 +105,6 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         DecisionRowsValidationContext {
             embedding_row_count: self.backend.embedding_row_count(),
             vocabulary_token_ids: Arc::clone(self.backend.vocabulary_token_ids()),
-            tokens_per_kv_page: self.tokens_per_kv_page,
             kv_pages_per_fork: self.kv_pages_per_fork,
         }
     }
@@ -269,13 +268,14 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 request,
             },
             worst_case_token_count,
+            0,
         )
         .map(|()| generation_id)
     }
 
     /// # Errors
     ///
-    /// Returns [`InferenceEngineError::DecisionRowsValidationContextDiffers`] when the request was validated for another vocabulary, embedding row count, KV page size or KV pages per fork than the engine's, or the [`InferenceEngineError`] of a request that admission control rejects.
+    /// Returns [`InferenceEngineError::DecisionRowsValidationContextDiffers`] when the request was validated for another vocabulary, embedding row count or KV pages per fork than the engine's, or the [`InferenceEngineError`] of a request that admission control rejects.
     pub fn submit_validated_decision_rows(
         &mut self,
         validated_request: &ValidatedDecisionRowsRequest,
@@ -330,12 +330,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                  }| token_ids.len(),
             )
             .fold(first_row.suffix_token_ids.len(), usize::max)
-            .saturating_add(shared_prefix_token_ids.len())
-            .saturating_add(
-                planned_fork
-                    .fork_kv_page_count()
-                    .saturating_mul(self.tokens_per_kv_page.get()),
-            );
+            .saturating_add(shared_prefix_token_ids.len());
 
         Ok(ValidatedDecisionRowsRequest {
             validation_context: self.decision_rows_validation_context(),
@@ -429,13 +424,22 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         &mut self,
         pending_sequence: PendingSequence<TTokenConstraint>,
         worst_case_token_count: usize,
+        recurrent_state_snapshot_kv_pages: usize,
     ) -> Result<(), InferenceEngineError<TBackend::Error>> {
         u64::try_from(worst_case_token_count)
             .map_err(InferenceEngineError::WorstCaseTokenCountExceedsU64)
             .and_then(|worst_case_token_count| {
-                self.admission_controller
-                    .submit(pending_sequence, worst_case_token_count)
-                    .map_err(InferenceEngineError::SubmissionRejected)
+                u64::try_from(recurrent_state_snapshot_kv_pages)
+                    .map_err(InferenceEngineError::RecurrentStateSnapshotKvPagesExceedU64)
+                    .and_then(|recurrent_state_snapshot_kv_pages| {
+                        self.admission_controller
+                            .submit(
+                                pending_sequence,
+                                worst_case_token_count,
+                                recurrent_state_snapshot_kv_pages,
+                            )
+                            .map_err(InferenceEngineError::SubmissionRejected)
+                    })
             })
             .map(|submission_outcome| {
                 if let SubmissionOutcome::Admitted(admitted_request) = submission_outcome {
@@ -469,6 +473,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 planned_fork,
             },
             worst_case_token_count,
+            planned_fork.fork_kv_page_count(),
         )
         .map(|()| decision_id)
     }
@@ -1061,6 +1066,39 @@ mod tests {
             engine_of_another_vocabulary.submit_validated_decision_rows(&validated_request),
             Err(InferenceEngineError::DecisionRowsValidationContextDiffers { .. })
         ));
+    }
+
+    #[test]
+    fn forked_decision_rows_of_the_served_context_read_what_they_read_alone() {
+        let served_context_tokens =
+            usize::try_from(tiny_long_context_capacity_plan().served_context_tokens).unwrap();
+        let last_position = served_context_tokens.checked_sub(1).unwrap();
+        let shared_prefix_token_ids = vec![1; served_context_tokens.checked_sub(2).unwrap()];
+        let first_row_token_ids = vec![4, 5];
+        let later_row_token_ids = vec![6, 7];
+        let mut engine = long_context_engine();
+        let decision_id = engine
+            .submit_decision_rows(decision_rows_request(
+                shared_prefix_token_ids.clone(),
+                hidden_state_row(first_row_token_ids.clone(), vec![last_position]),
+                vec![hidden_state_row(
+                    later_row_token_ids.clone(),
+                    vec![last_position],
+                )],
+            ))
+            .unwrap();
+
+        assert_eq!(
+            decision_row_outputs(&mut engine, decision_id),
+            [first_row_token_ids, later_row_token_ids].map(|row_token_ids| {
+                DecisionRowReadoutVectors {
+                    vectors: tiny_final_hidden_states(
+                        &[shared_prefix_token_ids.as_slice(), &row_token_ids].concat(),
+                        &[last_position],
+                    ),
+                }
+            })
+        );
     }
 
     #[test]

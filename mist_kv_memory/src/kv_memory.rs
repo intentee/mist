@@ -165,7 +165,7 @@ mod tests {
     fn demand(worst_case_sequence_tokens: u64) -> KvPageDemand {
         SequenceMemoryReservations::new(&tiny_capacity_plan(), &tiny_backend_profile())
             .unwrap()
-            .kv_page_demand(worst_case_sequence_tokens)
+            .kv_page_demand(worst_case_sequence_tokens, 0)
             .unwrap()
     }
 

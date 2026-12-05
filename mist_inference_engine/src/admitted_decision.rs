@@ -55,15 +55,15 @@ impl AdmittedDecision {
             reservation:
                 SequenceReservation {
                     sequence_slot,
-                    mut kv_pages,
-                    recurrent_state_pages,
+                    kv_pages,
+                    mut recurrent_state_pages,
                 },
             resumable_prefix,
         }: SequenceMemory,
         planned_fork: PlannedDecisionFork,
     ) -> Self {
         let shared_prefix_token_count = shared_prefix_token_ids.len();
-        let fork = DecisionFork::carved_out_of(&mut kv_pages, planned_fork);
+        let fork = DecisionFork::carved_out_of(&mut recurrent_state_pages, planned_fork);
 
         Self {
             decision_id,
@@ -191,12 +191,13 @@ impl AdmittedDecision {
         FinishedSequenceMemory {
             private_reservation: SequenceReservation {
                 sequence_slot,
-                recurrent_state_pages,
-                kv_pages: match self.fork {
-                    DecisionFork::Forked { fork_kv_pages } => {
-                        kv_pages.into_iter().chain(fork_kv_pages).collect()
-                    }
-                    DecisionFork::Unforked => kv_pages,
+                kv_pages,
+                recurrent_state_pages: match self.fork {
+                    DecisionFork::Forked { fork_kv_pages } => recurrent_state_pages
+                        .into_iter()
+                        .chain(fork_kv_pages)
+                        .collect(),
+                    DecisionFork::Unforked => recurrent_state_pages,
                 },
             },
             referenced_node_path,

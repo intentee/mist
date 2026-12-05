@@ -55,6 +55,7 @@ impl SequenceMemoryReservations {
     pub const fn kv_page_demand(
         &self,
         worst_case_sequence_tokens: u64,
+        recurrent_state_snapshot_kv_pages: u64,
     ) -> Result<KvPageDemand, SequenceMemoryReservationsError> {
         let worst_case_kv_pages =
             worst_case_sequence_tokens.div_ceil(self.tokens_per_kv_page.get());
@@ -70,7 +71,8 @@ impl SequenceMemoryReservations {
 
         Ok(KvPageDemand::new(
             worst_case_kv_pages,
-            self.kv_pages_per_recurrent_state,
+            self.kv_pages_per_recurrent_state
+                .saturating_add(recurrent_state_snapshot_kv_pages),
         ))
     }
 
@@ -168,7 +170,7 @@ mod tests {
         worst_case_sequence_tokens: u64,
     ) -> SequenceReservationOutcome {
         let demand = reservations
-            .kv_page_demand(worst_case_sequence_tokens)
+            .kv_page_demand(worst_case_sequence_tokens, 0)
             .unwrap();
 
         reservations.reserve_sequence(demand)
@@ -251,7 +253,7 @@ mod tests {
     #[test]
     fn worst_case_beyond_the_kv_pages_of_one_sequence_is_rejected() {
         assert!(matches!(
-            reservations().kv_page_demand(7),
+            reservations().kv_page_demand(7, 0),
             Err(
                 SequenceMemoryReservationsError::WorstCaseExceedsMaxKvPagesPerSequence {
                     worst_case_kv_pages: 4,

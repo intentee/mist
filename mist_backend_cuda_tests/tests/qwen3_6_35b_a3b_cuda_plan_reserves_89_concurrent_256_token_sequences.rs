@@ -22,7 +22,7 @@ fn qwen3_6_35b_a3b_cuda_plan_reserves_89_concurrent_256_token_sequences() {
     let mut reservations =
         SequenceMemoryReservations::new(&capacity_plan, &reserved_backend.fixed_memory.profile)
             .unwrap();
-    let demand = reservations.kv_page_demand(256).unwrap();
+    let demand = reservations.kv_page_demand(256, 0).unwrap();
 
     assert_eq!(
         iter::from_fn(|| match reservations.reserve_sequence(demand) {
