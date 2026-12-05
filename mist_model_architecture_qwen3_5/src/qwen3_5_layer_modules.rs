@@ -22,7 +22,7 @@ pub struct Qwen3_5LayerModules<'layout> {
 
 impl Qwen3_5LayerModules<'_> {
     #[must_use]
-    pub fn checked_schema_entries_of_projections(
+    pub fn checked_consumed_schema_entries_of_projections(
         &self,
         projections: &[&ProjectionLayout],
     ) -> Option<Vec<TensorSchemaEntry>> {

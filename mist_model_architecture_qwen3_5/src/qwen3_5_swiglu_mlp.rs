@@ -20,7 +20,7 @@ pub struct Qwen3_5SwigluMlp {
 }
 
 impl Qwen3_5Mlp for Qwen3_5SwigluMlp {
-    fn checked_layers(
+    fn checked_mlp_of_each_layer(
         &self,
         modules_of_each_layer: &[Qwen3_5LayerModules<'_>],
         hidden_width: NonZeroU32,
@@ -54,8 +54,8 @@ impl Qwen3_5Mlp for Qwen3_5SwigluMlp {
                             up: projection(Qwen3_5LayerTensor::MlpUpProj, expansion),
                             down: projection(Qwen3_5LayerTensor::MlpDownProj, contraction),
                         };
-                        let schema_entries =
-                            modules.checked_schema_entries_of_projections(&layout.projections());
+                        let schema_entries = modules
+                            .checked_consumed_schema_entries_of_projections(&layout.projections());
 
                         schema_entries.map(|schema_entries| LayoutWithSchemaEntries {
                             layout: MlpLayout::Swiglu(layout),

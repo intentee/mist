@@ -11,14 +11,14 @@ use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
 use crate::lora_adapter_layout::LoraAdapterLayout;
 
-pub struct LoraAdapterTensorSchemas<'layout> {
+pub struct LoraAdaptedDecoder<'layout> {
     pub lora_adapter_layout: &'layout LoraAdapterLayout,
     pub adapted_decoder_layout: &'layout DecoderLayout,
 }
 
-impl LoraAdapterTensorSchemas<'_> {
+impl LoraAdaptedDecoder<'_> {
     #[must_use]
-    pub fn tensor_schemas(&self) -> ConsumedAndIgnoredTensorSchemas {
+    pub fn adapter_tensor_schemas(&self) -> ConsumedAndIgnoredTensorSchemas {
         ConsumedAndIgnoredTensorSchemas {
             consumed: TensorSchema {
                 entries: self
@@ -87,7 +87,7 @@ mod tests {
     use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
     use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
-    use super::LoraAdapterTensorSchemas;
+    use super::LoraAdaptedDecoder;
     use crate::lora_adapter_layout::LoraAdapterLayout;
 
     const LORA_ADAPTER_LAYOUT: LoraAdapterLayout = LoraAdapterLayout {
@@ -114,11 +114,11 @@ mod tests {
     #[test]
     fn adapter_consumes_exactly_the_factors_of_its_adapted_projections() {
         assert_eq!(
-            LoraAdapterTensorSchemas {
+            LoraAdaptedDecoder {
                 lora_adapter_layout: &LORA_ADAPTER_LAYOUT,
                 adapted_decoder_layout: &decoder_layout_with_its_first_gate_adapted(),
             }
-            .tensor_schemas()
+            .adapter_tensor_schemas()
             .consumed
             .entries
             .into_iter()
@@ -140,11 +140,11 @@ mod tests {
     #[test]
     fn adapter_ignores_no_tensor() {
         assert!(
-            LoraAdapterTensorSchemas {
+            LoraAdaptedDecoder {
                 lora_adapter_layout: &LORA_ADAPTER_LAYOUT,
                 adapted_decoder_layout: &decoder_layout_with_its_first_gate_adapted(),
             }
-            .tensor_schemas()
+            .adapter_tensor_schemas()
             .ignored
             .entries
             .is_empty()

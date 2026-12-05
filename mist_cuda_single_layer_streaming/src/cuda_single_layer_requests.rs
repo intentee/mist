@@ -1,10 +1,10 @@
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 
-use crate::validated_requests_of_context::ValidatedRequestsOfContext;
+use crate::validated_requests_of_validation_context::ValidatedRequestsOfValidationContext;
 
 pub struct CudaSingleLayerRequests<'requests> {
     pub(crate) requests: &'requests [DecisionRowsRequest],
-    pub(crate) validations_of_each_context: Vec<ValidatedRequestsOfContext>,
+    pub(crate) validations_of_each_validation_context: Vec<ValidatedRequestsOfValidationContext>,
 }
 
 impl<'requests> CudaSingleLayerRequests<'requests> {
@@ -12,7 +12,7 @@ impl<'requests> CudaSingleLayerRequests<'requests> {
     pub const fn new(requests: &'requests [DecisionRowsRequest]) -> Self {
         Self {
             requests,
-            validations_of_each_context: Vec::new(),
+            validations_of_each_validation_context: Vec::new(),
         }
     }
 }

@@ -18,8 +18,8 @@ use mist_decision_kev::kev_decision_codec::KevDecisionCodec;
 use mist_decision_kev::kev_model_variant::KevModelVariant;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
+use mist_lora_adapter::lora_adapted_decoder::LoraAdaptedDecoder;
 use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
-use mist_lora_adapter::lora_adapter_tensor_schemas::LoraAdapterTensorSchemas;
 use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_variant::model_variant::ModelVariant;
@@ -317,7 +317,7 @@ impl CudaModelServer<'_> {
             tokenizer_json,
             model_tokenizer,
         }: OpenedTokenizer,
-        lora_adapter_tensor_schemas: &'variant LoraAdapterTensorSchemas<'variant>,
+        lora_adapted_decoder: &'variant LoraAdaptedDecoder<'variant>,
     ) -> Result<CudaDecisionServer<'variant, KevDecisionCodec>, CudaModelServerError> {
         model_tokenizer
             .token_id(variant.warmup_token_text())
@@ -329,7 +329,7 @@ impl CudaModelServer<'_> {
                             backbone_tensor_schemas,
                             checkpoint_file_paths,
                             &checkpoint_file_paths.paths_for_role(CheckpointFileRole::WeightsShard),
-                            lora_adapter_tensor_schemas,
+                            lora_adapted_decoder,
                         )
                         .map(|model_weights| CudaDecisionServer {
                             variant,
@@ -349,7 +349,7 @@ impl CudaModelServer<'_> {
         backbone_tensor_schemas: &ConsumedAndIgnoredTensorSchemas,
         checkpoint_file_paths: &CheckpointFilePaths,
         weight_shard_paths: &[PathBuf],
-        lora_adapter_tensor_schemas: &LoraAdapterTensorSchemas<'_>,
+        lora_adapted_decoder: &LoraAdaptedDecoder<'_>,
     ) -> Result<CudaModelWeights, CudaModelServerError> {
         ValidatedSafetensorsCheckpoint::read_headers_and_validate(
             backbone_tensor_schemas,
@@ -358,7 +358,7 @@ impl CudaModelServer<'_> {
         .map_err(CudaModelServerError::WeightsCheckpointNotValidated)
         .and_then(|backbone_checkpoint| {
             ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-                &lora_adapter_tensor_schemas.tensor_schemas(),
+                &lora_adapted_decoder.adapter_tensor_schemas(),
                 &checkpoint_file_paths.paths_for_role(CheckpointFileRole::LoraAdapterShard),
             )
             .map_err(CudaModelServerError::LoraAdapterCheckpointNotValidated)
@@ -368,7 +368,7 @@ impl CudaModelServer<'_> {
                     .map_err(CudaModelServerError::LoraAdapterNotJoinedToBackbone)
             })
             .map(|checkpoint| CudaModelWeights {
-                decoder_layout: lora_adapter_tensor_schemas.adapted_decoder_layout.clone(),
+                decoder_layout: lora_adapted_decoder.adapted_decoder_layout.clone(),
                 checkpoint,
             })
         })
@@ -392,7 +392,7 @@ impl CudaModelServer<'_> {
                  adapted_decoder_layout,
                  backbone_tensor_schemas,
              }| async move {
-                let lora_adapter_tensor_schemas = LoraAdapterTensorSchemas {
+                let lora_adapted_decoder = LoraAdaptedDecoder {
                     lora_adapter_layout: lora_layout,
                     adapted_decoder_layout: &adapted_decoder_layout,
                 };
@@ -403,7 +403,7 @@ impl CudaModelServer<'_> {
                     device_profile,
                     checkpoint_file_paths,
                     tokenizer,
-                    &lora_adapter_tensor_schemas,
+                    &lora_adapted_decoder,
                 ))
                 .and_then(|decision_server| decision_server.start(kernels))
                 .await

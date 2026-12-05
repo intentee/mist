@@ -4,7 +4,7 @@ use mist_model_architecture_qwen3_5::qwen3_5_full_attention::Qwen3_5FullAttentio
 use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
 
 #[test]
-fn attention_widths_past_u64_have_no_decoder_layout_and_tensor_schemas() {
+fn attention_widths_whose_products_overflow_u64_have_no_decoder_layout_and_tensor_schemas() {
     let tiny = tiny_qwen3_5_architecture();
     let architecture = Qwen3_5Architecture {
         full_attention: Qwen3_5FullAttention {

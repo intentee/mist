@@ -151,7 +151,7 @@ impl Qwen3_5Architecture {
             .collect();
 
         self.mlp
-            .checked_layers(
+            .checked_mlp_of_each_layer(
                 &modules_of_each_layer,
                 shapes.hidden_width,
                 adaptation_of_projection,
@@ -434,14 +434,15 @@ impl Qwen3_5Architecture {
             RmsNormWeightForm::Scale,
             heads.value_head_dimension,
         );
-        let input_projection_schema_entries = modules.checked_schema_entries_of_projections(&[
-            &query_key_value_projection,
-            &output_gate_projection,
-            &beta_projection,
-            &decay_projection,
-        ]);
+        let input_projection_schema_entries = modules
+            .checked_consumed_schema_entries_of_projections(&[
+                &query_key_value_projection,
+                &output_gate_projection,
+                &beta_projection,
+                &decay_projection,
+            ]);
         let output_projection_schema_entries =
-            modules.checked_schema_entries_of_projections(&[&output_projection]);
+            modules.checked_consumed_schema_entries_of_projections(&[&output_projection]);
 
         input_projection_schema_entries
             .zip(output_projection_schema_entries)
@@ -518,7 +519,7 @@ impl Qwen3_5Architecture {
             layout: kv_cache_scale_tensors,
             schema_entries: kv_cache_scale_schema_entries,
         } = self.kv_cache_scales(modules);
-        let projection_schema_entries = modules.checked_schema_entries_of_projections(&[
+        let projection_schema_entries = modules.checked_consumed_schema_entries_of_projections(&[
             &query_projection,
             &key_projection,
             &value_projection,

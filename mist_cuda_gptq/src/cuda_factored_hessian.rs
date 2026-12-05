@@ -145,12 +145,12 @@ impl CudaFactoredHessian<'_> {
         }: &WeightQuantizationGrid<'_>,
     ) -> Result<GptqSweepShape, CudaGptqError> {
         let hessian_column_count = self.problem.column_count.get();
-        let weight_column_count = position_major_weights.column_count().get();
+        let weight_column_count = position_major_weights.weight_column_count().get();
         let group_scale_count = group_scales.len();
         let scales_per_row = grid_scales_per_row.get();
 
         (weight_column_count == hessian_column_count)
-            .then_some(position_major_weights.row_count())
+            .then_some(position_major_weights.weight_row_count())
             .ok_or(CudaGptqError::WeightColumnsDifferFromHessian {
                 weight_column_count,
                 hessian_column_count,

@@ -16,7 +16,7 @@ impl ProjectionLayout {
     #[must_use]
     pub fn checked_consumed_schema_entries(
         &self,
-        unquantized_dtype: &'static dyn Dtype,
+        unquantized_weight_dtype: &'static dyn Dtype,
     ) -> Option<Vec<TensorSchemaEntry>> {
         let ProjectionShape {
             input_width,
@@ -42,7 +42,7 @@ impl ProjectionLayout {
             }) => Some(vec![TensorSchemaEntry::new(
                 tensor_name.clone(),
                 vec![output_width, u64::from(input_width.get())],
-                unquantized_dtype,
+                unquantized_weight_dtype,
             )]),
         }
     }

@@ -27,7 +27,7 @@ impl TinyQuantizationSource {
 
     /// # Errors
     ///
-    /// Returns the [`CudaShardQuantizationTestsError`] of a source shard that cannot be derived, generated, edited, written or validated.
+    /// Returns the [`CudaShardQuantizationTestsError`] of a source shard that cannot be derived, generated, edit, written or validated.
     pub fn written_with_first_weight_infinite(
         tensor_name: &str,
     ) -> Result<Self, CudaShardQuantizationTestsError> {
@@ -39,10 +39,9 @@ impl TinyQuantizationSource {
     }
 
     fn written_with_edited_contents(
-        edited: impl FnOnce(
+        edit: impl FnOnce(
             SafetensorsShardContents,
-        )
-            -> Result<SafetensorsShardContents, CudaShardQuantizationTestsError>,
+        ) -> Result<SafetensorsShardContents, CudaShardQuantizationTestsError>,
     ) -> Result<Self, CudaShardQuantizationTestsError> {
         let architecture = tiny_quantization_source_architecture();
         let decoder_layout_and_tensor_schemas = architecture
@@ -51,7 +50,7 @@ impl TinyQuantizationSource {
         let contents = TinySyntheticShard::calibrated_to_unit_activation_absmax()
             .contents_of(&decoder_layout_and_tensor_schemas)
             .map_err(CudaShardQuantizationTestsError::SourceShardContentsNotGenerated)
-            .and_then(edited)?;
+            .and_then(edit)?;
         let shard = WrittenShard::write(&contents)
             .map_err(CudaShardQuantizationTestsError::SourceShardNotWritten)?;
         let DecoderLayoutAndTensorSchemas { tensor_schemas, .. } =

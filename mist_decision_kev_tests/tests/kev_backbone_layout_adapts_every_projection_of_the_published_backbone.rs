@@ -2,7 +2,7 @@ use mist_decision_kev::kev_backbone_layout::KevBackboneLayout;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_decoder_layout::projection_weights::ProjectionWeights;
 use mist_decoder_layout::unquantized_projection_weights::UnquantizedProjectionWeights;
-use mist_lora_adapter::lora_adapter_tensor_schemas::LoraAdapterTensorSchemas;
+use mist_lora_adapter::lora_adapted_decoder::LoraAdaptedDecoder;
 use mist_model_variant_kev_0_8b::kev0_8b::Kev0_8b;
 
 #[test]
@@ -29,11 +29,11 @@ fn kev_backbone_layout_adapts_every_projection_of_the_published_backbone() {
                     )
                 })
                 .count(),
-            LoraAdapterTensorSchemas {
+            LoraAdaptedDecoder {
                 lora_adapter_layout: &kev.lora_layout,
                 adapted_decoder_layout: &adapted_decoder_layout,
             }
-            .tensor_schemas()
+            .adapter_tensor_schemas()
             .consumed
             .entries
             .len()

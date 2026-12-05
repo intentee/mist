@@ -3,7 +3,7 @@ use mist_decision_kev::kev_backbone::KevBackbone;
 use mist_decision_kev::kev_backbone_layout::KevBackboneLayout;
 use mist_decision_kev::kev_model_variant::KevModelVariant;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-use mist_lora_adapter::lora_adapter_tensor_schemas::LoraAdapterTensorSchemas;
+use mist_lora_adapter::lora_adapted_decoder::LoraAdaptedDecoder;
 use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
@@ -144,11 +144,11 @@ fn published_kev_adapter_validates_against_its_layout(
         {
             assert_validated_tensor_count(
                 Some(
-                    LoraAdapterTensorSchemas {
+                    LoraAdaptedDecoder {
                         lora_adapter_layout: lora_layout,
                         adapted_decoder_layout: &adapted_decoder_layout,
                     }
-                    .tensor_schemas(),
+                    .adapter_tensor_schemas(),
                 ),
                 provisioned_checkpoint,
                 CheckpointFileRole::LoraAdapterShard,

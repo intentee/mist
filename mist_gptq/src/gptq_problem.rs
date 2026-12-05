@@ -173,8 +173,8 @@ impl GptqProblem {
                         .map(move |&weight| if dead { 0.0 } else { weight })
                 })
                 .collect(),
-            column_count: self.column_count,
-            row_count: weights.row_count(),
+            weight_column_count: self.column_count,
+            weight_row_count: weights.row_count(),
         })
     }
 

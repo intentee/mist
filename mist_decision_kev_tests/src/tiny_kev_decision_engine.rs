@@ -9,8 +9,8 @@ use mist_decision_kev::kev_pointer_head::KevPointerHead;
 use mist_decision_kev::kev_pointer_head_layout::KevPointerHeadLayout;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_engine_thread_tests::tiny_engine_thread_parts::TinyEngineThreadParts;
+use mist_lora_adapter::lora_adapted_decoder::LoraAdaptedDecoder;
 use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
-use mist_lora_adapter::lora_adapter_tensor_schemas::LoraAdapterTensorSchemas;
 use mist_model_architecture_qwen3_5_tests::tiny_byte_level_qwen3_5_architecture::tiny_byte_level_qwen3_5_architecture;
 use mist_reference_model_qwen3_5::qwen3_5_reference_model::Qwen3_5ReferenceModel;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
@@ -36,7 +36,7 @@ pub fn tiny_kev_decision_engine() -> Result<TinyDecisionEngine<KevDecisionCodec>
         adapted_decoder_layout,
         backbone_tensor_schemas,
     } = KevBackboneLayout::new(&architecture, &lora_adapter_layout).map_err(TinyKevError::Kev)?;
-    let lora_adapter_tensor_schemas = LoraAdapterTensorSchemas {
+    let lora_adapted_decoder = LoraAdaptedDecoder {
         lora_adapter_layout: &lora_adapter_layout,
         adapted_decoder_layout: &adapted_decoder_layout,
     };
@@ -48,14 +48,14 @@ pub fn tiny_kev_decision_engine() -> Result<TinyDecisionEngine<KevDecisionCodec>
     .map_err(TinyKevError::ShardNotWritten)?;
     let adapter_shard = WrittenShard::write(
         &SyntheticSafetensorsShard { seed: 2 }
-            .generate_contents(&lora_adapter_tensor_schemas.tensor_schemas())
+            .generate_contents(&lora_adapted_decoder.adapter_tensor_schemas())
             .map_err(TinyKevError::ShardNotGenerated)?,
     )
     .map_err(TinyKevError::ShardNotWritten)?;
     let model = Qwen3_5ReferenceModel::load_with_lora_adapter(
         &backbone_tensor_schemas,
         slice::from_ref(&base_shard.path),
-        &lora_adapter_tensor_schemas,
+        &lora_adapted_decoder,
         slice::from_ref(&adapter_shard.path),
     )
     .map_err(TinyKevError::ModelNotLoadable)?;

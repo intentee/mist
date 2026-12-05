@@ -35,7 +35,7 @@ use crate::cuda_decision_row_readouts::CudaDecisionRowReadouts;
 use crate::cuda_single_layer_pass::CudaSingleLayerPass;
 use crate::cuda_single_layer_requests::CudaSingleLayerRequests;
 use crate::cuda_single_layer_streaming_error::CudaSingleLayerStreamingError;
-use crate::validated_requests_of_context::ValidatedRequestsOfContext;
+use crate::validated_requests_of_validation_context::ValidatedRequestsOfValidationContext;
 
 type SingleLayerEngine = InferenceEngine<CudaBackend, LlguidanceTokenConstraint>;
 
@@ -262,39 +262,42 @@ impl<'run> CudaSingleLayerRunner<'run> {
             requests:
                 CudaSingleLayerRequests {
                     requests,
-                    validations_of_each_context,
+                    validations_of_each_validation_context,
                 },
             ..
         }: &mut CudaSingleLayerPass<'_, '_>,
     ) -> Result<Vec<Vec<DecisionRowReadoutVectors>>, CudaSingleLayerStreamingError> {
         let validation_context = engine.decision_rows_validation_context();
         let validated_for_engine =
-            |ValidatedRequestsOfContext {
+            |ValidatedRequestsOfValidationContext {
                  validation_context: context_of_validations,
                  ..
-             }: &&ValidatedRequestsOfContext| {
+             }: &&ValidatedRequestsOfValidationContext| {
                 *context_of_validations == validation_context
             };
         let mut completed = ReadoutVectorsOfEachDecision::new();
 
-        if !validations_of_each_context
+        if !validations_of_each_validation_context
             .iter()
             .any(|validations| validated_for_engine(&validations))
         {
-            let validated_requests =
-                Self::validated_requests(engine, requests, validations_of_each_context.first())?;
+            let validated_requests = Self::validated_requests(
+                engine,
+                requests,
+                validations_of_each_validation_context.first(),
+            )?;
 
-            validations_of_each_context.push(ValidatedRequestsOfContext {
+            validations_of_each_validation_context.push(ValidatedRequestsOfValidationContext {
                 validation_context: validation_context.clone(),
                 validated_requests,
             });
         }
 
-        validations_of_each_context
+        validations_of_each_validation_context
             .iter()
             .filter(validated_for_engine)
             .flat_map(
-                |ValidatedRequestsOfContext {
+                |ValidatedRequestsOfValidationContext {
                      validated_requests, ..
                  }| validated_requests,
             )
@@ -391,10 +394,10 @@ impl<'run> CudaSingleLayerRunner<'run> {
     fn validated_requests(
         engine: &SingleLayerEngine,
         requests: &[DecisionRowsRequest],
-        first_validations: Option<&ValidatedRequestsOfContext>,
+        first_validations: Option<&ValidatedRequestsOfValidationContext>,
     ) -> Result<Vec<ValidatedDecisionRowsRequest>, CudaSingleLayerStreamingError> {
         match first_validations {
-            Some(ValidatedRequestsOfContext {
+            Some(ValidatedRequestsOfValidationContext {
                 validated_requests, ..
             }) => validated_requests
                 .iter()

@@ -9,7 +9,7 @@ use crate::qwen3_5_layer_modules::Qwen3_5LayerModules;
 use crate::qwen3_5_layer_tensor::Qwen3_5LayerTensor;
 
 pub trait Qwen3_5Mlp: Debug + Sync {
-    fn checked_layers(
+    fn checked_mlp_of_each_layer(
         &self,
         modules_of_each_layer: &[Qwen3_5LayerModules<'_>],
         hidden_width: NonZeroU32,

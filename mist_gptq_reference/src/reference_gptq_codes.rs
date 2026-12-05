@@ -95,7 +95,7 @@ pub fn reference_gptq_codes(
 ) -> Result<Vec<u8>, ReferenceGptqError> {
     let width = problem.column_count.get();
     let block_columns = usize::from(GPTQ_BLOCK_COLUMNS.get());
-    let row_count = position_major_weights.row_count();
+    let row_count = position_major_weights.weight_row_count();
     let weights = position_major_weights.values();
     let mut factor = ReferenceMatrix {
         elements: problem.damped_permuted_upper_hessian.clone(),
