@@ -1,16 +1,16 @@
 use mist_cuda_device_release_check::device_release_verified_after::device_release_verified_after;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 
-use mist_cuda_device_release_check_tests::use_of_the_device_failure::UseOfTheDeviceFailure;
+use mist_cuda_device_release_check_tests::use_or_release_check_failure::UseOrReleaseCheckFailure;
 
 #[test]
-fn successful_use_of_a_released_device_keeps_its_output() {
+fn always_check_keeps_the_output_of_a_successful_use_of_a_released_device() {
     drop(CudaDevice::open_only_visible().unwrap());
 
     assert!(matches!(
         device_release_verified_after(
-            Ok::<u8, UseOfTheDeviceFailure>(7),
-            UseOfTheDeviceFailure::ReleaseNotVerified
+            Ok::<u8, UseOrReleaseCheckFailure>(7),
+            UseOrReleaseCheckFailure::ReleaseNotVerified
         ),
         Ok(7)
     ));

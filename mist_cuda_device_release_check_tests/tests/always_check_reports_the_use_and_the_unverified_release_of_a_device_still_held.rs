@@ -3,25 +3,25 @@ use mist_cuda_device_release_check::device_release_verified_after::device_releas
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 
-use mist_cuda_device_release_check_tests::use_of_the_device_failure::UseOfTheDeviceFailure;
+use mist_cuda_device_release_check_tests::use_or_release_check_failure::UseOrReleaseCheckFailure;
 
 #[test]
-fn failed_use_of_a_device_still_held_reports_the_use_and_the_unverified_release() {
+fn always_check_reports_the_use_and_the_unverified_release_of_a_device_still_held() {
     let device = CudaDevice::open_only_visible().unwrap();
     let verified = device_release_verified_after(
-        Err::<u8, _>(UseOfTheDeviceFailure::Failed),
-        UseOfTheDeviceFailure::ReleaseNotVerified,
+        Err::<u8, _>(UseOrReleaseCheckFailure::UseFailed),
+        UseOrReleaseCheckFailure::ReleaseNotVerified,
     );
 
     assert!(
         matches!(
             &verified,
-            Err(UseOfTheDeviceFailure::ReleaseNotVerified(
+            Err(UseOrReleaseCheckFailure::ReleaseNotVerified(
                 CudaDeviceReleaseCheckError::UseFailedAndReleaseNotVerified {
                     use_failure,
                     release_check_failure: CudaDriverError::PrimaryContextStillRetained { ordinal: 0 },
                 }
-            )) if matches!(**use_failure, UseOfTheDeviceFailure::Failed)
+            )) if matches!(**use_failure, UseOrReleaseCheckFailure::UseFailed)
         ),
         "{verified:?}"
     );

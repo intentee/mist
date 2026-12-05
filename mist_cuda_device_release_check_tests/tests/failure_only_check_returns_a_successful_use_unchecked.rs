@@ -1,7 +1,7 @@
 use mist_cuda_device_release_check::device_release_verified_after_failure::device_release_verified_after_failure;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 
-use mist_cuda_device_release_check_tests::use_of_the_device_failure::UseOfTheDeviceFailure;
+use mist_cuda_device_release_check_tests::use_or_release_check_failure::UseOrReleaseCheckFailure;
 
 #[test]
 fn failure_only_check_returns_a_successful_use_unchecked() {
@@ -9,8 +9,8 @@ fn failure_only_check_returns_a_successful_use_unchecked() {
 
     assert!(matches!(
         device_release_verified_after_failure(
-            Ok::<u8, UseOfTheDeviceFailure>(7),
-            UseOfTheDeviceFailure::ReleaseNotVerified
+            Ok::<u8, UseOrReleaseCheckFailure>(7),
+            UseOrReleaseCheckFailure::ReleaseNotVerified
         ),
         Ok(7)
     ));

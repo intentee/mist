@@ -323,7 +323,7 @@ Done in the working tree (uncommitted; the user commits):
         - the served-model fixture after start failures and after shutdown.
       - `mist_cuda_device_release_check` provides `device_release_verified_after` (always checks) and `device_release_verified_after_failure` (checks only a failed use, since a successful one still holds the device).
         - A failure the release check does not add to is returned unchanged.
-        - A check that fails is built into the caller's own error through a variant constructor it passes: `CudaDeviceReleaseCheckError::ReleaseNotVerified` or `UseFailedAndReleaseNotVerified`.
+        - A check that fails is built into the caller's own error through a variant constructor it passes: `CudaDeviceReleaseCheckError::UseSucceededAndReleaseNotVerified` (named `ReleaseNotVerified` until round 171) or `UseFailedAndReleaseNotVerified`.
         - Its GPU tests (`mist_cuda_device_release_check_tests`) reach each arm by holding a device open or dropping it first.
       - `EngineThreadError::StoppedBeforeReady` no longer carries its backend. No error owns a device, so none can hold it while the check runs.
       - Round 168 corrected the first version (`aa22c7e`):
@@ -343,6 +343,10 @@ Done in the working tree (uncommitted; the user commits):
       - **Blind naming round 171**, over every name of the device-release redesign at `2ca118c`, found no misleading name. Its two ambiguities, applied:
         - The successful-use arm is `UseSucceededAndReleaseNotVerified`, matching `UseFailedAndReleaseNotVerified`, so it cannot be mistaken for the callers' wrappers that cover both arms.
         - The failure-only test of a failed use asserts both the use and the unverified release, and is named for both.
+      - **Blind naming round 172**, on `b57e00b`, found no misleading name. With round 171 that is two clean rounds in a row, which ends the naming loop for the device-release redesign. Its smaller findings, applied:
+        - The tests' error type is `UseOrReleaseCheckFailure` (`UseFailed`, `ReleaseNotVerified`), since it also carries release-check failures after a successful use.
+        - The four tests of `device_release_verified_after` start with `always_check_`, as the two failure-only tests start with `failure_only_check_`.
+        - `MistServe::run`'s doc says the check follows everything that uses the opened device, not only the runtime and server.
     - **Verified at `c913cec`**, after naming rounds 165, 166 and 167 found no misleading name:
       - **Gates.** fmt, clang-tidy, clippy in both configurations and the static check are clean. The default suite (957 processes) and the CUDA suite (1,199 processes) pass with full coverage and no finding.
       - **Model trials.** All 9 models are served and pass their trials, with loading timed apart from the trials:
