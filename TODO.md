@@ -347,6 +347,38 @@ Done in the working tree (uncommitted; the user commits):
         - The tests' error type is `UseOrReleaseCheckFailure` (`UseFailed`, `ReleaseNotVerified`), since it also carries release-check failures after a successful use.
         - The four tests of `device_release_verified_after` start with `always_check_`, as the two failure-only tests start with `failure_only_check_`.
         - `MistServe::run`'s doc says the check follows everything that uses the opened device, not only the runtime and server.
+    - **Verified at `a0c63a2`**, the final build, after naming rounds 171 and 172 found no misleading name:
+      - **Gates.** fmt, clang-tidy, clippy in both configurations and the static check are clean. The default suite (960 processes) and the CUDA suite (1,210 processes) pass with full coverage and no finding.
+      - **Model trials, with the device-release check active.** All 9 models are served and pass their trials, loading timed apart:
+
+        | Model | Loading |
+        |---|---|
+        | clef-flash | 18.88 s |
+        | Eos | 2.93 s |
+        | Eos NVFP4 | 1.91 s |
+        | Kai | 1.67 s |
+        | kev-0.8b | 2.29 s |
+        | kev-27b | 13.52 s |
+        | 0.8B | 3.61 s |
+        | 35B | 32.77 s |
+        | 27B | 23.34 s |
+
+        Every served model and both quantizations end with the device verified released. The fidelity reports are unchanged: kev-27b quantized in 2,256 s, Eos in 99 s.
+      - **Serving identity.** 80 generations each of the 0.8B, 35B and 27B are byte-identical to `ed93fef`'s (`logs/identity-*-recompute-a0c63a2.json`).
+      - **Throughput.** mist and vLLM measured in the same run on this build (`logs/table-2026-12-05-a0c63a2/`). Output tok/s at c = 1 / 8 / 32 / 64:
+
+        | Model | mist | vLLM | mist / vLLM |
+        |---|---|---|---|
+        | Qwen3.5-0.8B | 635 / 4,454 / 11,833 / 16,672 | 599 / 3,781 / 11,271 / 15,993 | 1.06 / 1.18 / 1.05 / 1.04 |
+        | Qwen3.6-35B-A3B | 237 / 1,196 / 2,859 / 4,003 | 199 / 1,032 / 2,683 / 3,087 | 1.19 / 1.16 / 1.07 / 1.30 |
+        | Qwen3.8-27B | 67 / 466 / 1,130 / 993 | 66 / 457 / 672 / 676 | 1.01 / 1.02 / 1.68 / 1.47 |
+
+      - **The narrow 27B margins, repeated** (`logs/table-2026-12-05-a0c63a2-27b-run2/` and `-run3/`, mist and vLLM in each run):
+        - At c = 1, mist ran 67.16 / 67.28 / 67.30 tok/s and vLLM 66.28 / 66.18 / 65.67.
+        - At c = 8, mist ran 466.52 / 466.15 / 466.26 and vLLM 457.04 / 457.10 / 454.79.
+        - mist's slowest run beats vLLM's fastest at both points. The runs vary by 0.14 and 0.37 tok/s for mist and by 0.61 and 2.31 for vLLM.
+        - c = 32 and 64 repeat at 1.67–1.68 and 1.46–1.47.
+      - **Concurrency clause** (per-request P1 decode against half the c = 1 speed): mist holds up to c = 32 / 8 / 32, vLLM up to 32 / 8 / 8.
     - **Verified at `c913cec`**, after naming rounds 165, 166 and 167 found no misleading name:
       - **Gates.** fmt, clang-tidy, clippy in both configurations and the static check are clean. The default suite (957 processes) and the CUDA suite (1,199 processes) pass with full coverage and no finding.
       - **Model trials.** All 9 models are served and pass their trials, with loading timed apart from the trials:
