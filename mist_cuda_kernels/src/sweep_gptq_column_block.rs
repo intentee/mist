@@ -51,70 +51,78 @@ impl SweepGptqColumnBlock {
             ..
         } = self;
 
-        (block_start < block_end.get()
-            && block_end <= column_count
-            && column_count.get().div_ceil(columns_per_scale.get()) <= scales_per_row.get())
-        .then_some(())
-        .ok_or_else(|| CudaKernelsError::SweepGptqColumnBlockOutsideColumns {
-            block_start,
-            block_end: block_end.get(),
-            column_count: column_count.get(),
-            scales_per_row: scales_per_row.get(),
-            columns_per_scale: columns_per_scale.get(),
-        })
-        .and_then(|()| {
-            [
-                BufferRequirement {
-                    argument: KernelBufferArgument::SweepGptqColumnBlockHessianUpperCholeskyFactor,
-                    allocation: hessian_upper_cholesky_factor,
-                    required_byte_count: checked_region_byte_count(
-                        &[column_count.get(), column_count.get()],
-                        size_of::<f32>(),
-                    ),
-                },
-                BufferRequirement {
-                    argument: KernelBufferArgument::SweepGptqColumnBlockWorkingWeights,
-                    allocation: working_weights,
-                    required_byte_count: checked_region_byte_count(
-                        &[column_count.get(), row_count.get()],
-                        size_of::<f32>(),
-                    ),
-                },
-                BufferRequirement {
-                    argument: KernelBufferArgument::SweepGptqColumnBlockPendingUpdates,
-                    allocation: pending_updates,
-                    required_byte_count: checked_region_byte_count(
-                        &[column_count.get(), row_count.get()],
-                        size_of::<f32>(),
-                    ),
-                },
-                BufferRequirement {
-                    argument: KernelBufferArgument::SweepGptqColumnBlockGroupScales,
-                    allocation: group_scales,
-                    required_byte_count: checked_region_byte_count(
-                        &[row_count.get(), scales_per_row.get()],
-                        size_of::<f32>(),
-                    ),
-                },
-                BufferRequirement {
-                    argument: KernelBufferArgument::SweepGptqColumnBlockColumnOfEachPosition,
-                    allocation: column_of_each_position,
-                    required_byte_count: checked_region_byte_count(
-                        &[column_count.get()],
-                        size_of::<u32>(),
-                    ),
-                },
-                BufferRequirement {
-                    argument: KernelBufferArgument::SweepGptqColumnBlockCodes,
-                    allocation: codes,
-                    required_byte_count: checked_region_byte_count(
-                        &[row_count.get(), column_count.get()],
-                        size_of::<u8>(),
-                    ),
-                },
-            ]
-            .into_iter()
-            .try_for_each(BufferRequirement::ensure_satisfied)
-        })
+        (block_start < block_end.get() && block_end <= column_count)
+            .then_some(())
+            .ok_or_else(|| CudaKernelsError::SweepGptqColumnBlockOutsideColumns {
+                block_start,
+                block_end: block_end.get(),
+                column_count: column_count.get(),
+            })
+            .and_then(|()| {
+                (column_count.get().div_ceil(columns_per_scale.get()) <= scales_per_row.get())
+                    .then_some(())
+                    .ok_or_else(
+                        || CudaKernelsError::SweepGptqColumnBlockScalesNotCoveringColumns {
+                            column_count: column_count.get(),
+                            scales_per_row: scales_per_row.get(),
+                            columns_per_scale: columns_per_scale.get(),
+                        },
+                    )
+            })
+            .and_then(|()| {
+                [
+                    BufferRequirement {
+                        argument:
+                            KernelBufferArgument::SweepGptqColumnBlockHessianUpperCholeskyFactor,
+                        allocation: hessian_upper_cholesky_factor,
+                        required_byte_count: checked_region_byte_count(
+                            &[column_count.get(), column_count.get()],
+                            size_of::<f32>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::SweepGptqColumnBlockWorkingWeights,
+                        allocation: working_weights,
+                        required_byte_count: checked_region_byte_count(
+                            &[column_count.get(), row_count.get()],
+                            size_of::<f32>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::SweepGptqColumnBlockPendingUpdates,
+                        allocation: pending_updates,
+                        required_byte_count: checked_region_byte_count(
+                            &[column_count.get(), row_count.get()],
+                            size_of::<f32>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::SweepGptqColumnBlockGroupScales,
+                        allocation: group_scales,
+                        required_byte_count: checked_region_byte_count(
+                            &[row_count.get(), scales_per_row.get()],
+                            size_of::<f32>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::SweepGptqColumnBlockColumnOfEachPosition,
+                        allocation: column_of_each_position,
+                        required_byte_count: checked_region_byte_count(
+                            &[column_count.get()],
+                            size_of::<u32>(),
+                        ),
+                    },
+                    BufferRequirement {
+                        argument: KernelBufferArgument::SweepGptqColumnBlockCodes,
+                        allocation: codes,
+                        required_byte_count: checked_region_byte_count(
+                            &[row_count.get(), column_count.get()],
+                            size_of::<u8>(),
+                        ),
+                    },
+                ]
+                .into_iter()
+                .try_for_each(BufferRequirement::ensure_satisfied)
+            })
     }
 }

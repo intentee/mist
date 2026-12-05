@@ -31,8 +31,6 @@ fn gptq_column_block_sweep_past_the_columns_is_rejected() {
             block_start: 0,
             block_end: 33,
             column_count: 32,
-            scales_per_row: 2,
-            columns_per_scale: 16,
         })
     ));
 }

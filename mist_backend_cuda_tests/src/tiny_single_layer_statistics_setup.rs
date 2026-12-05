@@ -26,7 +26,7 @@ pub struct TinySingleLayerStatisticsSetup<'model> {
 impl TinySingleLayerStatisticsSetup<'_> {
     /// # Errors
     ///
-    /// Returns the [`CudaBackendTestsError`] of statistics, a backend backend or a step the device cannot set up or run.
+    /// Returns the [`CudaBackendTestsError`] of statistics, a backend or a step the device cannot set up or run.
     pub fn calibration_statistics_of_engine_steps(
         &self,
         kernels: CudaKernels,

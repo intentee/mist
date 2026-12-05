@@ -2,6 +2,8 @@ use mist_dtype::decode_fixed_width_elements::decode_fixed_width_elements;
 use mist_dtype::dtype::Dtype;
 use mist_dtype::safetensors_dtype::SafetensorsDtype;
 
+use crate::constants::BFLOAT16_QUIET_NAN_BIT;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Bf16Dtype;
 
@@ -9,6 +11,13 @@ impl Bf16Dtype {
     #[must_use]
     pub const fn nearest_bits(value: f32) -> u16 {
         let bits = value.to_bits();
+
+        if value.is_nan() {
+            let [_, _, low, high] = bits.to_le_bytes();
+
+            return u16::from_le_bytes([low, high]) | BFLOAT16_QUIET_NAN_BIT;
+        }
+
         let rounding = 0x7fff_u32.wrapping_add((bits >> 16) & 1);
         let [_, _, low, high] = bits.wrapping_add(rounding).to_le_bytes();
 
@@ -79,6 +88,15 @@ mod tests {
                 .decode_to_f64(&Bf16Dtype.encode_from_f32(&[1.0, 1.003_906_3, 1.011_718_8, -2.5]))
                 .unwrap(),
             [1.0, 1.0, 1.015_625, -2.5]
+        );
+    }
+
+    #[test]
+    fn every_float32_nan_rounds_to_a_bfloat16_nan() {
+        assert_eq!(
+            [0x7fff_ffff_u32, 0x7f80_0001, 0xff80_0001]
+                .map(|bits| Bf16Dtype::nearest_value(f32::from_bits(bits)).is_nan()),
+            [true; 3]
         );
     }
 

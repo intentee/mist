@@ -289,12 +289,13 @@ impl SafetensorsShardWriter {
             );
         }
 
-        *written = true;
-
         Self::map_shard_write_error(
             path,
             file.write_all_at(bytes, data_section_offset.saturating_add(*data_offset)),
         )
+        .map(|()| {
+            *written = true;
+        })
     }
 }
 

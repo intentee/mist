@@ -50,6 +50,8 @@ pub enum CudaBackendTestsError {
     ReferenceValuesNotRead(#[source] ReferenceTransformerError),
     #[error("the tiny synthetic shard cannot be generated")]
     ShardNotGenerated(#[source] SyntheticSafetensorsShardError),
+    #[error("the tiny synthetic shard holds no embedding tensor of that name")]
+    EmbeddingNotInShardContents(#[source] SyntheticSafetensorsShardError),
     #[error("the tiny synthetic shard cannot be written")]
     ShardNotWritten(#[source] WrittenShardError),
     #[error("a step of the tiny CUDA backend cannot be run")]

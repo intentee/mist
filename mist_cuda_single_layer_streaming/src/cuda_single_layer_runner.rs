@@ -74,7 +74,9 @@ impl<'run> CudaSingleLayerRunner<'run> {
             single_layer_memory_budget_bytes,
             activation_row_count,
             step_capacity,
-            row_index_token_ids: Arc::new(Self::row_index_token_ids(activation_row_count)),
+            row_index_token_ids: Arc::new(AllowedTokenIdSet::every_token_id_below(
+                activation_row_count,
+            )),
             weight_upload_encodings:
                 WeightUploadEncodings::of_tensors_identical_in_every_loaded_checkpoint(
                     tensors_identical_in_every_loaded_checkpoint,
@@ -322,24 +324,6 @@ impl<'run> CudaSingleLayerRunner<'run> {
                         .collect()
                 })
             })
-    }
-
-    fn row_index_token_ids(activation_row_count: NonZeroU32) -> AllowedTokenIdSet {
-        let row_count = activation_row_count.get();
-
-        AllowedTokenIdSet {
-            bit_words: (0..row_count.div_ceil(u32::BITS))
-                .map(|word| {
-                    let rows_in_word = row_count.saturating_sub(word.saturating_mul(u32::BITS));
-
-                    1_u32
-                        .checked_shl(rows_in_word)
-                        .map_or(u32::MAX, |bit_past_the_rows| {
-                            bit_past_the_rows.wrapping_sub(1)
-                        })
-                })
-                .collect(),
-        }
     }
 
     fn step_collecting_decision_rows(

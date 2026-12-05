@@ -39,7 +39,7 @@ pub enum MistSubcommand {
 impl MistSubcommand {
     /// # Errors
     ///
-    /// Returns a [`MistCommandError`] when the model is not supported, its pinned files cannot be downloaded, or it cannot be served.
+    /// Returns a [`MistCommandError`] when the model is not supported, its pinned files cannot be downloaded, or it cannot be served or quantized.
     pub fn run(&self) -> Result<(), MistCommandError> {
         match self {
             Self::Fetch { served_model_id } => {

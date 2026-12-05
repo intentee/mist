@@ -4,6 +4,15 @@ use thiserror::Error;
 
 #[derive(Clone, Copy, Debug, Error, Eq, PartialEq)]
 pub enum CudaDeviceRegionError {
+    #[error("the byte counts of the consecutive sub-regions overflow when summed")]
+    ConsecutiveSubRegionsByteCountsOverflow,
+    #[error(
+        "the consecutive sub-regions of {byte_count_sum} bytes in all go past their region of {region_byte_count} bytes"
+    )]
+    ConsecutiveSubRegionsOutsideRegion {
+        byte_count_sum: usize,
+        region_byte_count: usize,
+    },
     #[error(
         "the sub-region at offset {byte_offset} of the region at device pointer {device_pointer} has an address that does not fit 64 bits"
     )]

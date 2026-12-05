@@ -5,6 +5,7 @@ use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 use crate::fp8_e4m3_projection_tensor_names::Fp8E4m3ProjectionTensorNames;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct Fp8E4m3ProjectionWeights {
     pub module_name: String,
     pub tensor_names: Fp8E4m3ProjectionTensorNames,

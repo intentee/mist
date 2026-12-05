@@ -112,7 +112,9 @@ impl F8E4m3Dtype {
             .saturating_add(rounded)
             .saturating_sub(u32::from(IMPLICIT_LEADING_BIT));
 
-        u8::try_from(code.min(u32::from(NAN_MAGNITUDE_CODE))).unwrap_or(NAN_MAGNITUDE_CODE)
+        let [magnitude_code, ..] = code.min(u32::from(NAN_MAGNITUDE_CODE)).to_le_bytes();
+
+        magnitude_code
     }
 
     fn significand_unit(magnitude_bits: u8) -> f32 {

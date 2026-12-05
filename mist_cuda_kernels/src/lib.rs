@@ -159,7 +159,6 @@ mod nvfp4_row_quantization;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_weight;
 #[cfg(feature = "cuda")]
-#[cfg(feature = "cuda")]
 pub mod offline_quantization_kernel_shapes;
 #[cfg(feature = "cuda")]
 pub mod paired_bf16_projection;

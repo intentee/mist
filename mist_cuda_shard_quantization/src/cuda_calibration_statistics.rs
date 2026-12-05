@@ -73,44 +73,49 @@ impl CudaCalibrationStatistics {
                     device
                         .allocate_memory(arena_byte_count)
                         .map_err(CudaShardQuantizationError::StatisticsNotAllocated)
-                        .map(|arena| {
-                            let [
-                                token_mixer_input_gram,
-                                output_projection_input_gram,
-                                mlp_input_gram,
-                                down_projection_input_gram,
-                                token_mixer_input_maximum,
-                                output_projection_input_maximum,
-                                mlp_input_maximum,
-                                down_projection_input_maximum,
-                                key_absolute_maximum,
-                                value_absolute_maximum,
-                            ] = arena.consecutive_sub_regions(byte_counts);
-
-                            Self {
-                                regions: CudaCalibrationStatisticRegions {
-                                    token_mixer_input: CudaInputStatisticRegions {
-                                        gram: token_mixer_input_gram,
-                                        absolute_maximum: token_mixer_input_maximum,
-                                    },
-                                    token_mixer_output_projection_input:
-                                        CudaInputStatisticRegions {
-                                            gram: output_projection_input_gram,
-                                            absolute_maximum: output_projection_input_maximum,
+                        .and_then(|arena| {
+                            arena
+                                .consecutive_sub_regions(byte_counts)
+                                .map_err(CudaShardQuantizationError::StatisticsArenaNotCarved)
+                                .map(
+                                    |[
+                                        token_mixer_input_gram,
+                                        output_projection_input_gram,
+                                        mlp_input_gram,
+                                        down_projection_input_gram,
+                                        token_mixer_input_maximum,
+                                        output_projection_input_maximum,
+                                        mlp_input_maximum,
+                                        down_projection_input_maximum,
+                                        key_absolute_maximum,
+                                        value_absolute_maximum,
+                                    ]| Self {
+                                        regions: CudaCalibrationStatisticRegions {
+                                            token_mixer_input: CudaInputStatisticRegions {
+                                                gram: token_mixer_input_gram,
+                                                absolute_maximum: token_mixer_input_maximum,
+                                            },
+                                            token_mixer_output_projection_input:
+                                                CudaInputStatisticRegions {
+                                                    gram: output_projection_input_gram,
+                                                    absolute_maximum:
+                                                        output_projection_input_maximum,
+                                                },
+                                            gate_and_up_projection_input:
+                                                CudaInputStatisticRegions {
+                                                    gram: mlp_input_gram,
+                                                    absolute_maximum: mlp_input_maximum,
+                                                },
+                                            down_projection_input: CudaInputStatisticRegions {
+                                                gram: down_projection_input_gram,
+                                                absolute_maximum: down_projection_input_maximum,
+                                            },
+                                            key_absolute_maximum,
+                                            value_absolute_maximum,
                                         },
-                                    gate_and_up_projection_input: CudaInputStatisticRegions {
-                                        gram: mlp_input_gram,
-                                        absolute_maximum: mlp_input_maximum,
+                                        arena,
                                     },
-                                    down_projection_input: CudaInputStatisticRegions {
-                                        gram: down_projection_input_gram,
-                                        absolute_maximum: down_projection_input_maximum,
-                                    },
-                                    key_absolute_maximum,
-                                    value_absolute_maximum,
-                                },
-                                arena,
-                            }
+                                )
                         })
                 },
             )

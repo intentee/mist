@@ -120,19 +120,25 @@ fn published_kev_adapter_validates_against_its_layout(
         base_architecture,
         lora_layout,
     } = backbone
-        && let Ok(KevBackboneLayout {
-            adapted_decoder_layout,
-        }) = KevBackboneLayout::new(base_architecture, lora_layout)
     {
-        assert_validated_tensor_count(
-            &LoraAdapterTensorSchemas {
-                lora_adapter_layout: lora_layout,
-                adapted_decoder_layout: &adapted_decoder_layout,
-            },
-            provisioned_checkpoint,
-            CheckpointFileRole::LoraAdapterShard,
-            372,
-        );
+        let kev_backbone_layout = KevBackboneLayout::new(base_architecture, lora_layout);
+
+        assert!(kev_backbone_layout.is_ok(), "{kev_backbone_layout:?}");
+
+        if let Ok(KevBackboneLayout {
+            adapted_decoder_layout,
+        }) = kev_backbone_layout
+        {
+            assert_validated_tensor_count(
+                &LoraAdapterTensorSchemas {
+                    lora_adapter_layout: lora_layout,
+                    adapted_decoder_layout: &adapted_decoder_layout,
+                },
+                provisioned_checkpoint,
+                CheckpointFileRole::LoraAdapterShard,
+                372,
+            );
+        }
     }
 }
 

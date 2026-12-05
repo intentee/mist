@@ -41,9 +41,10 @@ impl CudaGptqWorkspace {
                         .allocate_memory(arena_byte_count)
                         .map_err(CudaGptqError::ArenaNotAllocated)
                 })
-                .map(|arena| Self {
-                    regions: byte_counts.carved(&arena),
-                    arena,
+                .and_then(|arena| {
+                    byte_counts
+                        .carved(&arena)
+                        .map(|regions| Self { arena, regions })
                 })
         })
     }
@@ -75,7 +76,7 @@ impl CudaGptqWorkspace {
                     .map_err(CudaGptqError::HessianNotConvertedToFloats)
                     .and_then(|()| {
                         checked_region_byte_count(&[element_count.get()], size_of::<f32>())
-                            .ok_or(CudaGptqError::HessianElementsExceedU32 { column_count })
+                            .ok_or(CudaGptqError::HessianBytesExceedUsize { element_count })
                     })
                     .and_then(|byte_count| {
                         let mut bytes = vec![0_u8; byte_count];

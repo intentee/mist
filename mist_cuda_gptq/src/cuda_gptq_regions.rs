@@ -57,26 +57,35 @@ impl CudaGptqRegions<usize> {
             .ok_or(CudaGptqError::ArenaByteCountOverflow { capacity })
     }
 
-    pub fn carved(&self, arena: &CudaDeviceRegion) -> CudaGptqRegions<CudaDeviceRegion> {
-        let [
-            hessian_upper_cholesky_factor,
-            working_weights,
-            pending_updates,
-            group_scales,
-            column_of_each_position,
-            failed_pivot_row,
-            codes,
-        ] = arena.consecutive_sub_regions(self.byte_counts());
-
-        CudaGptqRegions {
-            hessian_upper_cholesky_factor,
-            working_weights,
-            pending_updates,
-            group_scales,
-            column_of_each_position,
-            failed_pivot_row,
-            codes,
-        }
+    /// # Errors
+    ///
+    /// Returns [`CudaGptqError::ArenaNotCarved`] when the arena cannot hold the regions.
+    pub fn carved(
+        &self,
+        arena: &CudaDeviceRegion,
+    ) -> Result<CudaGptqRegions<CudaDeviceRegion>, CudaGptqError> {
+        arena
+            .consecutive_sub_regions(self.byte_counts())
+            .map_err(CudaGptqError::ArenaNotCarved)
+            .map(
+                |[
+                    hessian_upper_cholesky_factor,
+                    working_weights,
+                    pending_updates,
+                    group_scales,
+                    column_of_each_position,
+                    failed_pivot_row,
+                    codes,
+                ]| CudaGptqRegions {
+                    hessian_upper_cholesky_factor,
+                    working_weights,
+                    pending_updates,
+                    group_scales,
+                    column_of_each_position,
+                    failed_pivot_row,
+                    codes,
+                },
+            )
     }
 
     const fn byte_counts(&self) -> [usize; 7] {

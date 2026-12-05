@@ -7,23 +7,41 @@ pub struct CudaDeviceRegion {
 }
 
 impl CudaDeviceRegion {
-    #[must_use]
+    /// # Errors
+    ///
+    /// Returns the [`CudaDeviceRegionError`] of byte counts whose sum overflows or goes past this region.
     pub fn consecutive_sub_regions<const REGION_COUNT: usize>(
         &self,
         byte_counts: [usize; REGION_COUNT],
-    ) -> [Self; REGION_COUNT] {
-        let mut next_device_pointer = self.device_pointer;
+    ) -> Result<[Self; REGION_COUNT], CudaDeviceRegionError> {
+        byte_counts
+            .iter()
+            .try_fold(0_usize, |byte_count_sum, &byte_count| {
+                byte_count_sum.checked_add(byte_count)
+            })
+            .ok_or(CudaDeviceRegionError::ConsecutiveSubRegionsByteCountsOverflow)
+            .and_then(|byte_count_sum| {
+                (byte_count_sum <= self.byte_count).then_some(()).ok_or(
+                    CudaDeviceRegionError::ConsecutiveSubRegionsOutsideRegion {
+                        byte_count_sum,
+                        region_byte_count: self.byte_count,
+                    },
+                )
+            })
+            .map(|()| {
+                let mut next_device_pointer = self.device_pointer;
 
-        byte_counts.map(|byte_count| {
-            let region = Self {
-                device_pointer: next_device_pointer,
-                byte_count,
-            };
+                byte_counts.map(|byte_count| {
+                    let region = Self {
+                        device_pointer: next_device_pointer,
+                        byte_count,
+                    };
 
-            next_device_pointer = next_device_pointer.saturating_add(byte_count as u64);
+                    next_device_pointer = next_device_pointer.saturating_add(byte_count as u64);
 
-            region
-        })
+                    region
+                })
+            })
     }
 
     /// # Errors
@@ -74,7 +92,7 @@ mod tests {
     fn consecutive_sub_regions_start_where_the_previous_one_ends() {
         assert_eq!(
             REGION.consecutive_sub_regions([4, 0, 6]),
-            [
+            Ok([
                 CudaDeviceRegion {
                     device_pointer: 4096,
                     byte_count: 4
@@ -87,7 +105,18 @@ mod tests {
                     device_pointer: 4100,
                     byte_count: 6
                 },
-            ]
+            ])
+        );
+    }
+
+    #[test]
+    fn consecutive_sub_regions_past_the_region_are_rejected() {
+        assert_eq!(
+            REGION.consecutive_sub_regions([4, 7]),
+            Err(CudaDeviceRegionError::ConsecutiveSubRegionsOutsideRegion {
+                byte_count_sum: 11,
+                region_byte_count: 10,
+            })
         );
     }
 

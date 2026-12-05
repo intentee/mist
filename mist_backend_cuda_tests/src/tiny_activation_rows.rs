@@ -13,7 +13,7 @@ pub fn tiny_activation_rows(
 ) -> Result<Vec<u8>, CudaBackendTestsError> {
     contents
         .tensor_bytes(embedding_tensor_name)
-        .map_err(CudaBackendTestsError::ShardNotGenerated)
+        .map_err(CudaBackendTestsError::EmbeddingNotInShardContents)
         .and_then(|embedding| {
             token_ids
                 .iter()

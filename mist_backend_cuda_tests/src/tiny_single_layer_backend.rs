@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
+use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
@@ -16,7 +17,6 @@ use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
 
 use crate::constants::TINY_MAX_CONTEXT_TOKENS;
 use crate::cuda_backend_tests_error::CudaBackendTestsError;
-use crate::every_token_id::every_token_id;
 use crate::tiny_capacity_plan::tiny_capacity_plan;
 
 /// # Errors
@@ -60,7 +60,9 @@ pub fn tiny_single_layer_backend(
                     reserved_backend,
                     checkpoint,
                     cache_capacity,
-                    Arc::new(every_token_id(activation_row_count)),
+                    Arc::new(AllowedTokenIdSet::every_token_id_below(
+                        activation_row_count,
+                    )),
                     &mut WeightUploadEncodings::of_tensors_identical_in_every_loaded_checkpoint(
                         BTreeSet::new(),
                     ),

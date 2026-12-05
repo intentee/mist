@@ -25,7 +25,6 @@ use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafe
 
 use crate::constants::TINY_MAX_CONTEXT_TOKENS;
 use crate::cuda_backend_tests_error::CudaBackendTestsError;
-use crate::every_token_id::every_token_id;
 use crate::tiny_capacity_plan::tiny_capacity_plan;
 use crate::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
 use crate::tiny_synthetic_shard::TinySyntheticShard;
@@ -118,7 +117,7 @@ pub fn tiny_cuda_backend(
         logit_readout,
         hidden_state_readout,
         &TinySyntheticShard::calibrated_to_unit_activation_absmax().contents(architecture)?,
-        every_token_id,
+        AllowedTokenIdSet::every_token_id_below,
     )
 }
 
@@ -134,7 +133,7 @@ pub fn tiny_cuda_backend_of_shard(
         CudaLogitReadout::Enabled,
         &CudaHiddenStateReadout::FinalHiddenStates,
         shard_path,
-        every_token_id,
+        AllowedTokenIdSet::every_token_id_below,
     )
 }
 
@@ -150,7 +149,7 @@ pub fn tiny_cuda_backend_of_contents(
         CudaLogitReadout::Enabled,
         &CudaHiddenStateReadout::FinalHiddenStates,
         contents,
-        every_token_id,
+        AllowedTokenIdSet::every_token_id_below,
     )
 }
 
@@ -200,6 +199,6 @@ pub fn tiny_cuda_qwen3_5_backend_with_non_finite_embedding_row(
                 )
             })
             .map_err(CudaBackendTestsError::ShardNotGenerated)?,
-        every_token_id,
+        AllowedTokenIdSet::every_token_id_below,
     )
 }

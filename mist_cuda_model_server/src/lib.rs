@@ -11,11 +11,9 @@ mod decision_head;
 #[cfg(feature = "cuda")]
 mod decision_head_readout;
 #[cfg(feature = "cuda")]
-#[cfg(feature = "cuda")]
 mod generation_vocabulary;
 #[cfg(feature = "cuda")]
 mod loaded_cuda_engine;
-#[cfg(feature = "cuda")]
 #[cfg(feature = "cuda")]
 mod prepared_generation_server;
 #[cfg(feature = "cuda")]

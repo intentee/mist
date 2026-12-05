@@ -10,6 +10,7 @@ use crate::nvfp4_projection_tensor_names::Nvfp4ProjectionTensorNames;
 use crate::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct Nvfp4ProjectionWeights {
     pub module_name: String,
     pub tensor_names: Nvfp4ProjectionTensorNames,

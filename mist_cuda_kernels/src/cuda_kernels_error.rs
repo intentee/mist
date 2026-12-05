@@ -50,11 +50,17 @@ pub enum CudaKernelsError {
     )]
     CholeskyBlockWithoutTrailingColumns { block_end: u32 },
     #[error(
-        "sweep_gptq_column_block sweeps positions {block_start}..{block_end} of {column_count} columns with {scales_per_row} scales of {columns_per_scale} columns per row, which do not cover the columns"
+        "sweep_gptq_column_block sweeps positions {block_start}..{block_end}, outside its {column_count} columns"
     )]
     SweepGptqColumnBlockOutsideColumns {
         block_start: u32,
         block_end: u32,
+        column_count: u32,
+    },
+    #[error(
+        "sweep_gptq_column_block covers {column_count} columns with {scales_per_row} scales of {columns_per_scale} columns per row, which do not cover them"
+    )]
+    SweepGptqColumnBlockScalesNotCoveringColumns {
         column_count: u32,
         scales_per_row: u32,
         columns_per_scale: u32,

@@ -3,6 +3,7 @@ use std::num::TryFromIntError;
 
 use thiserror::Error;
 
+use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 
@@ -12,6 +13,8 @@ use crate::cuda_gptq_workspace_size::CudaGptqWorkspaceSize;
 pub enum CudaGptqError {
     #[error("the GPTQ arena of {capacity:?} does not fit usize bytes")]
     ArenaByteCountOverflow { capacity: CudaGptqWorkspaceSize },
+    #[error("the GPTQ arena cannot hold its regions")]
+    ArenaNotCarved(#[source] CudaDeviceRegionError),
     #[error("the device cannot allocate the GPTQ arena")]
     ArenaNotAllocated(#[source] CudaDriverError),
     #[error("the device does not free the GPTQ arena")]
@@ -66,6 +69,8 @@ pub enum CudaGptqError {
     HessianNotUploaded(#[source] CudaDriverError),
     #[error("the {column_count} x {column_count} Hessian holds more elements than u32 counts")]
     HessianElementsExceedU32 { column_count: NonZeroU32 },
+    #[error("the {element_count} float Hessian elements do not fit memory-sized byte counts")]
+    HessianBytesExceedUsize { element_count: NonZeroU32 },
     #[error("the row count does not fit u32")]
     RowCountExceedsU32(#[source] TryFromIntError),
     #[error("the scales per row do not fit u32")]

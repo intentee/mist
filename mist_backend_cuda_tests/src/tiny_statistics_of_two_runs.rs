@@ -74,7 +74,7 @@ impl TinyStatisticsOfTwoRuns {
             .copy_to_device(&store, 0, &activation_rows)
             .map_err(CudaBackendTestsError::ActivationStoreNotWritten)?;
 
-        let statistics_window = TinySingleLayerStatisticsSetup {
+        let statistics_setup = TinySingleLayerStatisticsSetup {
             model_weights: &model_weights,
             placement: CudaActivationStoreAndKvPageSize {
                 activation_store: *store,
@@ -93,7 +93,7 @@ impl TinyStatisticsOfTwoRuns {
             second_run: Vec::new(),
         };
         let kernels = (0..layer_count).try_fold(kernels, |kernels, layer_index| {
-            statistics_window
+            statistics_setup
                 .calibration_statistics_of_engine_steps(
                     kernels,
                     layer_index,
@@ -106,7 +106,7 @@ impl TinyStatisticsOfTwoRuns {
                      }| {
                         runs.first_run.push(statistics);
 
-                        statistics_window.calibration_statistics_of_engine_steps(
+                        statistics_setup.calibration_statistics_of_engine_steps(
                             kernels,
                             layer_index,
                             vec![store_indices_of_sequences.clone()],

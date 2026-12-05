@@ -3,6 +3,7 @@ use std::num::TryFromIntError;
 
 use thiserror::Error;
 
+use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_gptq::cuda_gptq_error::CudaGptqError;
 use mist_cuda_single_layer_streaming::cuda_single_layer_streaming_error::CudaSingleLayerStreamingError;
@@ -91,6 +92,8 @@ pub enum CudaShardQuantizationError {
     StatisticsByteCountOverflow { widths: CalibrationStatisticWidths },
     #[error("the device cannot allocate the calibration statistics")]
     StatisticsNotAllocated(#[source] CudaDriverError),
+    #[error("the calibration statistics arena cannot hold its regions")]
+    StatisticsArenaNotCarved(#[source] CudaDeviceRegionError),
     #[error("the device does not free the calibration statistics")]
     StatisticsNotFreed(#[source] CudaDriverError),
     #[error("the device cannot read the calibration statistics")]

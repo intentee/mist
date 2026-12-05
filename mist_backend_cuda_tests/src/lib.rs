@@ -3,8 +3,6 @@ pub mod constants;
 #[cfg(feature = "cuda")]
 pub mod cuda_backend_tests_error;
 #[cfg(feature = "cuda")]
-pub mod every_token_id;
-#[cfg(feature = "cuda")]
 pub mod logits_outside_their_rounding_bound;
 #[cfg(feature = "cuda")]
 pub mod prefill_sequence;
@@ -50,6 +48,5 @@ pub mod tiny_single_layer_with_statistics;
 pub mod tiny_statistic_widths;
 #[cfg(feature = "cuda")]
 pub mod tiny_statistics_of_two_runs;
-#[cfg(feature = "cuda")]
 #[cfg(feature = "cuda")]
 pub mod tiny_synthetic_shard;
