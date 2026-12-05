@@ -1,7 +1,6 @@
-use std::num::NonZeroUsize;
-
 use mist_gptq::constants::GPTQ_BLOCK_COLUMNS;
 use mist_gptq::gptq_problem::GptqProblem;
+use mist_gptq::position_major_weights::PositionMajorWeights;
 use mist_weight_quantization_grid::weight_quantization_grid::WeightQuantizationGrid;
 
 use crate::reference_gptq_error::ReferenceGptqError;
@@ -88,20 +87,16 @@ impl ReferenceSweep<'_> {
 
 /// # Errors
 ///
-/// Returns the [`ReferenceGptqError`] of a Hessian that is not positive definite after damping, of weights that are not whole rows or of a grid without a weight of the rows.
+/// Returns the [`ReferenceGptqError`] of a Hessian that is not positive definite after damping or of a grid without a weight of the rows.
 pub fn reference_gptq_codes(
     problem: &GptqProblem,
-    position_major_weights: &[f32],
+    position_major_weights: &PositionMajorWeights,
     grid: &WeightQuantizationGrid<'_>,
 ) -> Result<Vec<u8>, ReferenceGptqError> {
     let width = problem.column_count.get();
     let block_columns = usize::from(GPTQ_BLOCK_COLUMNS.get());
-    let row_count = NonZeroUsize::new(position_major_weights.len() / problem.column_count)
-        .filter(|_| position_major_weights.len().is_multiple_of(width))
-        .ok_or(ReferenceGptqError::WeightsNotWholeRows {
-            weight_count: position_major_weights.len(),
-            column_count: width,
-        })?;
+    let row_count = position_major_weights.row_count();
+    let weights = position_major_weights.values();
     let mut factor = ReferenceMatrix {
         elements: problem.damped_permuted_upper_hessian.clone(),
         column_count: problem.column_count,
@@ -114,15 +109,15 @@ pub fn reference_gptq_codes(
         grid,
         factor,
         unswept_weights_and_swept_errors: ReferenceMatrix {
-            elements: position_major_weights.to_vec(),
+            elements: weights.to_vec(),
             column_count: row_count,
         },
         pending_updates: ReferenceMatrix {
-            elements: vec![0.0; position_major_weights.len()],
+            elements: vec![0.0; weights.len()],
             column_count: row_count,
         },
         codes: ReferenceMatrix {
-            elements: vec![0; position_major_weights.len()],
+            elements: vec![0; weights.len()],
             column_count: problem.column_count,
         },
     };
@@ -149,12 +144,18 @@ mod tests {
     use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
     use mist_fp8_e4m3_channel_scales::fp8_e4m3_channel_scales::Fp8E4m3ChannelScales;
     use mist_gptq::gptq_problem::GptqProblem;
+    use mist_weight_quantization_grid::weight_rows::WeightRows;
 
     use super::reference_gptq_codes;
     use crate::correlated_gptq_case::CorrelatedGptqCase;
     use crate::reference_gptq_error::ReferenceGptqError;
 
     const CORRELATED_COLUMNS: usize = 160;
+
+    fn rows(values: &[f32], column_count: usize) -> WeightRows {
+        WeightRows::of_whole_rows(values.to_vec(), NonZeroUsize::new(column_count).unwrap())
+            .unwrap()
+    }
 
     fn gptq_codes(
         weights: &[f32],
@@ -170,7 +171,9 @@ mod tests {
 
         reference_gptq_codes(
             &problem,
-            &problem.position_major_weights(weights).unwrap(),
+            &problem
+                .position_major_weights(&rows(weights, column_count))
+                .unwrap(),
             &scales.grid(),
         )
     }
@@ -246,7 +249,7 @@ mod tests {
             NonZeroUsize::new(CORRELATED_COLUMNS).unwrap(),
             600,
         );
-        let scales = Fp8E4m3ChannelScales::of_rows(&case.weights, case.column_count).unwrap();
+        let scales = Fp8E4m3ChannelScales::of_rows(&rows(&case.weights, CORRELATED_COLUMNS));
         let codes = gptq_codes(&case.weights, &case.hessian, CORRELATED_COLUMNS, &scales).unwrap();
 
         assert!(
@@ -264,8 +267,7 @@ mod tests {
     #[test]
     fn diagonal_hessian_rounds_every_weight_to_its_nearest_code() {
         let weights = [0.3, -0.7, 0.11, 0.05];
-        let scales =
-            Fp8E4m3ChannelScales::of_rows(&weights, NonZeroUsize::new(2).unwrap()).unwrap();
+        let scales = Fp8E4m3ChannelScales::of_rows(&rows(&weights, 2));
 
         assert_eq!(
             gptq_codes(&weights, &[2.0, 0.0, 0.0, 3.0], 2, &scales).unwrap(),
@@ -275,8 +277,7 @@ mod tests {
 
     #[test]
     fn grid_without_a_weight_of_the_rows_is_reported() {
-        let scales =
-            Fp8E4m3ChannelScales::of_rows(&[1.0, 1.0], NonZeroUsize::new(2).unwrap()).unwrap();
+        let scales = Fp8E4m3ChannelScales::of_rows(&rows(&[1.0, 1.0], 2));
 
         assert!(matches!(
             gptq_codes(&[1.0; 4], &[1.0, 0.0, 0.0, 1.0], 2, &scales),

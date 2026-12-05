@@ -28,6 +28,7 @@ cuda = [
   "dep:mist_safetensors_checkpoint",
   "dep:mist_safetensors_shard_writer",
   "dep:mist_tensor_schema",
+  "dep:mist_weight_quantization_grid",
   "dep:thiserror",
   "mist_backend_cuda/cuda",
   "mist_cuda_driver_api/cuda",
@@ -55,6 +56,7 @@ mist_quantization_plan = { workspace = true, optional = true }
 mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_safetensors_shard_writer = { workspace = true, optional = true }
 mist_tensor_schema = { workspace = true, optional = true }
+mist_weight_quantization_grid = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [lints]

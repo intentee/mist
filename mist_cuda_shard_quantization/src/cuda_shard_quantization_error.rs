@@ -7,7 +7,6 @@ use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_gptq::cuda_gptq_error::CudaGptqError;
 use mist_cuda_single_layer_streaming::cuda_single_layer_streaming_error::CudaSingleLayerStreamingError;
-use mist_fp8_e4m3_channel_scales::fp8_e4m3_channel_scales_error::Fp8E4m3ChannelScalesError;
 use mist_gptq::gptq_error::GptqError;
 use mist_nvfp4_block_weight_scales::nvfp4_block_weight_scales_error::Nvfp4BlockWeightScalesError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
@@ -25,8 +24,6 @@ pub enum CudaShardQuantizationError {
     BudgetCannotHoldCalibration { memory_budget_bytes: u64 },
     #[error("the GPTQ codes of the projection cannot be computed on the device")]
     CodesNotComputed(#[source] CudaGptqError),
-    #[error("the FP8 E4M3 scales of the projection cannot be computed")]
-    Fp8E4m3WeightScalesNotComputed(#[source] Fp8E4m3ChannelScalesError),
     #[error("the GPTQ problem of the input cannot be posed")]
     GptqProblemNotPosed(#[source] GptqError),
     #[error("the GPTQ workspace cannot be reserved")]
@@ -88,6 +85,11 @@ pub enum CudaShardQuantizationError {
     SourceTensorNotRead(#[source] SafetensorsCheckpointError),
     #[error("the weights of the source tensor are not whole values of their dtype")]
     SourceWeightsNotDecodable,
+    #[error("{weight_count} source weights are not whole rows of {column_count} columns")]
+    SourceWeightsNotWholeRows {
+        weight_count: usize,
+        column_count: usize,
+    },
     #[error("the calibration statistics of {widths:?} do not fit usize bytes")]
     StatisticsByteCountOverflow { widths: CalibrationStatisticWidths },
     #[error("the device cannot allocate the calibration statistics")]

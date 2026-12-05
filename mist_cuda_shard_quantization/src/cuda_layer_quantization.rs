@@ -9,6 +9,7 @@ use mist_decoder_layout::fp8_e4m3_projection_weights::Fp8E4m3ProjectionWeights;
 use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
 use mist_fp8_e4m3_channel_scales::fp8_e4m3_channel_scales::Fp8E4m3ChannelScales;
 use mist_gptq::gptq_problem::GptqProblem;
+use mist_gptq::position_major_weights::PositionMajorWeights;
 use mist_nvfp4_block_weight_scales::nvfp4_block_weight_scales::Nvfp4BlockWeightScales;
 use mist_nvfp4_token_quantization::nvfp4_global_quantization_scale::nvfp4_global_quantization_scale;
 use mist_nvfp4_token_quantization::packed_e2m1_codes::packed_e2m1_codes;
@@ -19,6 +20,7 @@ use mist_quantization_plan::quantized_projection::QuantizedProjection;
 use mist_quantization_plan::quantized_projection_target::QuantizedProjectionTarget;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_shard_writer::safetensors_shard_writer::SafetensorsShardWriter;
+use mist_weight_quantization_grid::weight_rows::WeightRows;
 
 use crate::cuda_calibration_statistics::CudaCalibrationStatistics;
 use crate::cuda_shard_quantization_error::CudaShardQuantizationError;
@@ -44,8 +46,8 @@ struct GptqProblemAndFactoredHessian<'input> {
 }
 
 struct SourceWeights {
-    row_major: Vec<f32>,
-    act_order_column_major: Vec<f32>,
+    row_major: WeightRows,
+    act_order_column_major: PositionMajorWeights,
 }
 
 pub struct CudaLayerQuantization<'layer> {
@@ -179,22 +181,20 @@ impl CudaLayerQuantization<'_> {
                      row_major,
                      act_order_column_major,
                  }| {
-                    Fp8E4m3ChannelScales::of_rows(&row_major, problem.column_count)
-                        .map_err(CudaShardQuantizationError::Fp8E4m3WeightScalesNotComputed)
-                        .and_then(|scales| {
-                            factored_hessian
-                                .quantized_codes(&act_order_column_major, &scales.grid())
-                                .map_err(CudaShardQuantizationError::CodesNotComputed)
-                                .and_then(|codes| {
-                                    Self::write_tensor(writer, &target.tensor_names.weight, &codes)
-                                })
-                                .and_then(|()| {
-                                    Self::write_tensor(
-                                        writer,
-                                        &target.tensor_names.weight_scale,
-                                        &scales.scale_bytes(),
-                                    )
-                                })
+                    let scales = Fp8E4m3ChannelScales::of_rows(&row_major);
+
+                    factored_hessian
+                        .quantized_codes(&act_order_column_major, &scales.grid())
+                        .map_err(CudaShardQuantizationError::CodesNotComputed)
+                        .and_then(|codes| {
+                            Self::write_tensor(writer, &target.tensor_names.weight, &codes)
+                        })
+                        .and_then(|()| {
+                            Self::write_tensor(
+                                writer,
+                                &target.tensor_names.weight_scale,
+                                &scales.scale_bytes(),
+                            )
                         })
                 },
             )
@@ -220,46 +220,42 @@ impl CudaLayerQuantization<'_> {
                      row_major,
                      act_order_column_major,
                  }| {
-                    Nvfp4BlockWeightScales::of_rows(
-                        &row_major,
-                        problem.column_count,
-                        target.weight_global_scale_form,
-                    )
-                    .map_err(CudaShardQuantizationError::Nvfp4WeightScalesNotComputed)
-                    .and_then(|scales| {
-                        factored_hessian
-                            .quantized_codes(&act_order_column_major, &scales.grid())
-                            .map_err(CudaShardQuantizationError::CodesNotComputed)
-                            .and_then(|codes| {
-                                Self::write_tensor(
-                                    writer,
-                                    &target.tensor_names.packed,
-                                    &packed_e2m1_codes(&codes),
-                                )
-                            })
-                            .and_then(|()| {
-                                Self::write_tensor(
-                                    writer,
-                                    &target.tensor_names.block_scale,
-                                    scales.block_scale_codes(),
-                                )
-                            })
-                            .and_then(|()| {
-                                Self::write_tensor(
-                                    writer,
-                                    &target.tensor_names.weight_global_scale,
-                                    &scales.global_scale_bytes(),
-                                )
-                            })
-                            .and_then(|()| {
-                                writer
-                                    .write_values_from_f32(
-                                        &target.tensor_names.input_global_scale,
-                                        &[input_global_scale],
+                    Nvfp4BlockWeightScales::of_rows(&row_major, target.weight_global_scale_form)
+                        .map_err(CudaShardQuantizationError::Nvfp4WeightScalesNotComputed)
+                        .and_then(|scales| {
+                            factored_hessian
+                                .quantized_codes(&act_order_column_major, &scales.grid())
+                                .map_err(CudaShardQuantizationError::CodesNotComputed)
+                                .and_then(|codes| {
+                                    Self::write_tensor(
+                                        writer,
+                                        &target.tensor_names.packed,
+                                        &packed_e2m1_codes(&codes),
                                     )
-                                    .map_err(CudaShardQuantizationError::TensorNotWritten)
-                            })
-                    })
+                                })
+                                .and_then(|()| {
+                                    Self::write_tensor(
+                                        writer,
+                                        &target.tensor_names.block_scale,
+                                        scales.block_scale_codes(),
+                                    )
+                                })
+                                .and_then(|()| {
+                                    Self::write_tensor(
+                                        writer,
+                                        &target.tensor_names.weight_global_scale,
+                                        &scales.global_scale_bytes(),
+                                    )
+                                })
+                                .and_then(|()| {
+                                    writer
+                                        .write_values_from_f32(
+                                            &target.tensor_names.input_global_scale,
+                                            &[input_global_scale],
+                                        )
+                                        .map_err(CudaShardQuantizationError::TensorNotWritten)
+                                })
+                        })
                 },
             )
             .map_err(Self::projection_not_quantized(source_weight_tensor_name))
@@ -401,6 +397,17 @@ impl CudaLayerQuantization<'_> {
                             .decode_to_f32(&bytes)
                             .ok_or(CudaShardQuantizationError::SourceWeightsNotDecodable)
                     })
+            })
+            .and_then(|values| {
+                let weight_count = values.len();
+                let column_count = problem.column_count.get();
+
+                WeightRows::of_whole_rows(values, problem.column_count).ok_or(
+                    CudaShardQuantizationError::SourceWeightsNotWholeRows {
+                        weight_count,
+                        column_count,
+                    },
+                )
             })
             .and_then(|row_major| {
                 problem

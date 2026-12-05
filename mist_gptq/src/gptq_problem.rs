@@ -1,8 +1,11 @@
 use std::cmp::Ordering;
 use std::num::NonZeroUsize;
 
+use mist_weight_quantization_grid::weight_rows::WeightRows;
+
 use crate::constants::DAMPING_FRACTION_OF_MEAN_DIAGONAL;
 use crate::gptq_error::GptqError;
+use crate::position_major_weights::PositionMajorWeights;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct DiagonalTotal {
@@ -137,30 +140,42 @@ impl GptqProblem {
 
     /// # Errors
     ///
-    /// Returns the [`GptqError`] of weights that are not whole rows of the columns or that hold a non-finite weight.
-    pub fn position_major_weights(&self, weights: &[f32]) -> Result<Vec<f32>, GptqError> {
-        if !weights.len().is_multiple_of(self.column_count.get()) {
-            return Err(GptqError::WeightsNotWholeRows {
-                weight_count: weights.len(),
-                column_count: self.column_count.get(),
+    /// Returns the [`GptqError`] of weights with another column count than the Hessian, or holding a non-finite weight.
+    pub fn position_major_weights(
+        &self,
+        weights: &WeightRows,
+    ) -> Result<PositionMajorWeights, GptqError> {
+        if weights.column_count() != self.column_count {
+            return Err(GptqError::WeightColumnsDifferFromHessian {
+                weight_column_count: weights.column_count().get(),
+                hessian_column_count: self.column_count.get(),
             });
         }
-        if let Some(weight_index) = weights.iter().position(|weight| !weight.is_finite()) {
+        if let Some(weight_index) = weights
+            .values()
+            .iter()
+            .position(|weight| !weight.is_finite())
+        {
             return Err(GptqError::NonFiniteWeight { weight_index });
         }
 
-        Ok(self
-            .column_of_each_position
-            .iter()
-            .zip(&self.diagonal_is_zero_at_each_position)
-            .flat_map(|(&column, &dead)| {
-                weights
-                    .iter()
-                    .skip(column)
-                    .step_by(self.column_count.get())
-                    .map(move |&weight| if dead { 0.0 } else { weight })
-            })
-            .collect())
+        Ok(PositionMajorWeights {
+            values: self
+                .column_of_each_position
+                .iter()
+                .zip(&self.diagonal_is_zero_at_each_position)
+                .flat_map(|(&column, &dead)| {
+                    weights
+                        .values()
+                        .iter()
+                        .skip(column)
+                        .step_by(self.column_count.get())
+                        .map(move |&weight| if dead { 0.0 } else { weight })
+                })
+                .collect(),
+            column_count: self.column_count,
+            row_count: weights.row_count(),
+        })
     }
 
     fn upper_triangle(
@@ -184,8 +199,14 @@ impl GptqProblem {
 mod tests {
     use std::num::NonZeroUsize;
 
+    use mist_weight_quantization_grid::weight_rows::WeightRows;
+
     use super::GptqProblem;
     use crate::gptq_error::GptqError;
+
+    fn two_column_rows(values: Vec<f32>) -> WeightRows {
+        WeightRows::of_whole_rows(values, NonZeroUsize::new(2).unwrap()).unwrap()
+    }
 
     #[test]
     fn columns_are_ordered_by_ascending_diagonal_with_ties_by_descending_column() {
@@ -210,8 +231,10 @@ mod tests {
             (
                 problem.diagonal_is_zero_at_each_position.clone(),
                 problem
-                    .position_major_weights(&[5.0, 7.0, 6.0, 8.0])
+                    .position_major_weights(&two_column_rows(vec![5.0, 7.0, 6.0, 8.0]))
                     .unwrap()
+                    .values()
+                    .to_vec()
             ),
             (vec![true, false], vec![0.0, 0.0, 7.0, 8.0])
         );
@@ -276,7 +299,7 @@ mod tests {
                 NonZeroUsize::new(2).unwrap()
             )
             .unwrap()
-            .position_major_weights(&[1.0, f32::INFINITY]),
+            .position_major_weights(&two_column_rows(vec![1.0, f32::INFINITY])),
             Err(GptqError::NonFiniteWeight { weight_index: 1 })
         ));
     }
@@ -289,24 +312,27 @@ mod tests {
                 NonZeroUsize::new(2).unwrap()
             )
             .unwrap()
-            .position_major_weights(&[1.0, 2.0, 3.0, 4.0])
-            .unwrap(),
+            .position_major_weights(&two_column_rows(vec![1.0, 2.0, 3.0, 4.0]))
+            .unwrap()
+            .values(),
             [2.0, 4.0, 1.0, 3.0]
         );
     }
 
     #[test]
-    fn weights_that_are_not_whole_rows_are_rejected() {
+    fn weights_of_another_column_count_than_the_hessian_are_rejected() {
         assert!(matches!(
             GptqProblem::of_upper_triangle_of_square_hessian(
                 &[1.0, 0.0, 0.0, 1.0],
                 NonZeroUsize::new(2).unwrap()
             )
             .unwrap()
-            .position_major_weights(&[1.0; 3]),
-            Err(GptqError::WeightsNotWholeRows {
-                weight_count: 3,
-                column_count: 2
+            .position_major_weights(
+                &WeightRows::of_whole_rows(vec![1.0; 3], NonZeroUsize::new(3).unwrap()).unwrap()
+            ),
+            Err(GptqError::WeightColumnsDifferFromHessian {
+                weight_column_count: 3,
+                hessian_column_count: 2
             })
         ));
     }

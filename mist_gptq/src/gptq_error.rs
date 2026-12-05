@@ -13,9 +13,11 @@ pub enum GptqError {
     PermutedHessianElementOutsideHessian,
     #[error("weight {weight_index} is not finite")]
     NonFiniteWeight { weight_index: usize },
-    #[error("{weight_count} weights are not whole rows of {column_count} columns")]
-    WeightsNotWholeRows {
-        weight_count: usize,
-        column_count: usize,
+    #[error(
+        "the weights have {weight_column_count} columns where the Hessian has {hessian_column_count}"
+    )]
+    WeightColumnsDifferFromHessian {
+        weight_column_count: usize,
+        hessian_column_count: usize,
     },
 }

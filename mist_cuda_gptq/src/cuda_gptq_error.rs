@@ -75,10 +75,12 @@ pub enum CudaGptqError {
     RowCountExceedsU32(#[source] TryFromIntError),
     #[error("the scales per row do not fit u32")]
     ScalesPerRowExceedsU32(#[source] TryFromIntError),
-    #[error("{weight_count} position-major weights hold no whole row of {column_count} columns")]
-    WeightsNotWholeRows {
-        weight_count: usize,
-        column_count: usize,
+    #[error(
+        "the weights have {weight_column_count} columns where the Hessian has {hessian_column_count}"
+    )]
+    WeightColumnsDifferFromHessian {
+        weight_column_count: usize,
+        hessian_column_count: usize,
     },
     #[error("the position-major weights cannot be uploaded")]
     WeightsNotUploaded(#[source] CudaDriverError),

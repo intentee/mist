@@ -13,7 +13,6 @@ mist_dtype = { workspace = true }
 mist_dtype_bf16 = { workspace = true }
 mist_dtype_f8_e4m3 = { workspace = true }
 mist_weight_quantization_grid = { workspace = true }
-thiserror = { workspace = true }
 
 [lints]
 workspace = true

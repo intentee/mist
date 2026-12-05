@@ -9,6 +9,7 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_gptq::gptq_problem::GptqProblem;
 use mist_weight_quantization_grid::weight_element_format::WeightElementFormat;
 use mist_weight_quantization_grid::weight_quantization_grid::WeightQuantizationGrid;
+use mist_weight_quantization_grid::weight_rows::WeightRows;
 
 #[test]
 fn grid_without_its_scales_for_each_row_is_rejected() {
@@ -29,7 +30,12 @@ fn grid_without_its_scales_for_each_row_is_rejected() {
     .unwrap();
     let codes = workspace.factored(&kernels, &problem).and_then(|factored| {
         factored.quantized_codes(
-            &[1.0; 4],
+            &problem
+                .position_major_weights(
+                    &WeightRows::of_whole_rows(vec![1.0; 4], NonZeroUsize::new(2).unwrap())
+                        .unwrap(),
+                )
+                .unwrap(),
             &WeightQuantizationGrid {
                 group_scales: &[1.0],
                 scales_per_row: NonZeroUsize::MIN,

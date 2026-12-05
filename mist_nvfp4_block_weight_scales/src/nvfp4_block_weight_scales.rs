@@ -8,6 +8,7 @@ use mist_nvfp4_token_quantization::largest_e2m1_magnitude::largest_e2m1_magnitud
 use mist_nvfp4_token_quantization::nvfp4_global_quantization_scale::nvfp4_global_quantization_scale;
 use mist_weight_quantization_grid::weight_element_format::WeightElementFormat;
 use mist_weight_quantization_grid::weight_quantization_grid::WeightQuantizationGrid;
+use mist_weight_quantization_grid::weight_rows::WeightRows;
 
 use crate::constants::BLOCK_SCALE_REPLACING_ZERO;
 use crate::constants::GLOBAL_SCALE_REPLACING_NON_FINITE;
@@ -31,12 +32,12 @@ pub struct Nvfp4BlockWeightScales {
 impl Nvfp4BlockWeightScales {
     /// # Errors
     ///
-    /// Returns the [`Nvfp4BlockWeightScalesError`] of columns that are not whole NVFP4 blocks or of weights that are not whole rows.
+    /// Returns [`Nvfp4BlockWeightScalesError::ColumnsNotWholeBlocks`] when the columns are not whole NVFP4 blocks.
     pub fn of_rows(
-        weights: &[f32],
-        column_count: NonZeroUsize,
+        weights: &WeightRows,
         global_scale_form: Nvfp4WeightGlobalScaleForm,
     ) -> Result<Self, Nvfp4BlockWeightScalesError> {
+        let column_count = weights.column_count();
         let block_element_count = NonZeroUsize::try_from(Nvfp4RowBytes::block_element_count())
             .ok()
             .filter(|&block_element_count| {
@@ -46,14 +47,8 @@ impl Nvfp4BlockWeightScales {
                 column_count: column_count.get(),
             })?;
 
-        if !weights.len().is_multiple_of(column_count.get()) {
-            return Err(Nvfp4BlockWeightScalesError::WeightsNotWholeRows {
-                weight_count: weights.len(),
-                column_count: column_count.get(),
-            });
-        }
-
         let block_maxima: Vec<f32> = weights
+            .values()
             .chunks(block_element_count.get())
             .map(Self::largest_magnitude)
             .collect();
@@ -146,11 +141,12 @@ mod tests {
     use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
     use mist_dtype_f32::f32_dtype::F32Dtype;
     use mist_weight_quantization_grid::quantized_weight::QuantizedWeight;
+    use mist_weight_quantization_grid::weight_rows::WeightRows;
 
     use super::Nvfp4BlockWeightScales;
     use crate::nvfp4_block_weight_scales_error::Nvfp4BlockWeightScalesError;
 
-    fn two_blocks_with_largest_magnitudes(first: f32, second: f32) -> Vec<f32> {
+    fn two_blocks_with_largest_magnitudes(first: f32, second: f32) -> WeightRows {
         let mut weights = vec![0.0; 32];
 
         if let Some(weight) = weights.get_mut(3) {
@@ -160,14 +156,17 @@ mod tests {
             *weight = -second;
         }
 
-        weights
+        rows(weights, 32)
+    }
+
+    fn rows(values: Vec<f32>, column_count: usize) -> WeightRows {
+        WeightRows::of_whole_rows(values, NonZeroUsize::new(column_count).unwrap()).unwrap()
     }
 
     #[test]
     fn block_scale_rounds_its_largest_magnitude_over_six_to_bfloat16_before_the_global_scale() {
         let scales = Nvfp4BlockWeightScales::of_rows(
             &two_blocks_with_largest_magnitudes(0.421_875, 0.029_052_734),
-            NonZeroUsize::new(32).unwrap(),
             Nvfp4WeightGlobalScaleForm::F32OneElement,
         )
         .unwrap();
@@ -187,7 +186,6 @@ mod tests {
     fn bfloat16_global_scale_form_rounds_the_global_scale_before_the_block_scales() {
         let scales = Nvfp4BlockWeightScales::of_rows(
             &two_blocks_with_largest_magnitudes(0.421_875, 0.029_052_734),
-            NonZeroUsize::new(32).unwrap(),
             Nvfp4WeightGlobalScaleForm::Bf16Scalar,
         )
         .unwrap();
@@ -204,8 +202,7 @@ mod tests {
     fn columns_that_are_not_whole_blocks_are_rejected() {
         assert!(matches!(
             Nvfp4BlockWeightScales::of_rows(
-                &[0.0; 24],
-                NonZeroUsize::new(24).unwrap(),
+                &rows(vec![0.0; 24], 24),
                 Nvfp4WeightGlobalScaleForm::F32OneElement
             ),
             Err(Nvfp4BlockWeightScalesError::ColumnsNotWholeBlocks { column_count: 24 })
@@ -216,7 +213,6 @@ mod tests {
     fn weight_divided_by_its_block_scale_over_the_global_scale_rounds_to_the_nearest_element() {
         let scales = Nvfp4BlockWeightScales::of_rows(
             &two_blocks_with_largest_magnitudes(6.0, 3.0),
-            NonZeroUsize::new(32).unwrap(),
             Nvfp4WeightGlobalScaleForm::F32OneElement,
         )
         .unwrap();
@@ -245,25 +241,9 @@ mod tests {
     }
 
     #[test]
-    fn weights_that_are_not_whole_rows_are_rejected() {
-        assert!(matches!(
-            Nvfp4BlockWeightScales::of_rows(
-                &[0.0; 48],
-                NonZeroUsize::new(32).unwrap(),
-                Nvfp4WeightGlobalScaleForm::F32OneElement
-            ),
-            Err(Nvfp4BlockWeightScalesError::WeightsNotWholeRows {
-                weight_count: 48,
-                column_count: 32
-            })
-        ));
-    }
-
-    #[test]
     fn zero_block_scale_is_replaced_and_zero_weights_keep_a_unit_global_scale() {
         let scales = Nvfp4BlockWeightScales::of_rows(
-            &[0.0; 16],
-            NonZeroUsize::new(16).unwrap(),
+            &rows(vec![0.0; 16], 16),
             Nvfp4WeightGlobalScaleForm::F32OneElement,
         )
         .unwrap();

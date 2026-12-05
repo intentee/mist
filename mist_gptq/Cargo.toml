@@ -9,6 +9,7 @@ version.workspace = true
 doctest = false
 
 [dependencies]
+mist_weight_quantization_grid = { workspace = true }
 thiserror = { workspace = true }
 
 [lints]
