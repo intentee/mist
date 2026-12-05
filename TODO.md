@@ -197,6 +197,22 @@ Done in the working tree (uncommitted; the user commits):
         - The per-fork constant is `snapshot_kv_pages_per_fork`, the only name for the snapshot's size that lacked "snapshot".
         - The runner test is `a_request_longer_than_one_sequence_can_hold_fails_its_single_layer_run_naming_the_request`, as the engine's own test words it.
       - The `# Errors` docs of `validated_decision_rows`, `submit_decision_rows` and `submit_generation` now name the token the vocabulary assigns nothing to.
+    - Verified at `4d6fac2` (release build; `a819689` after it changes only names and docs):
+      - **Serving identity.** 80 generations each of the 0.8B, 35B and 27B are byte-identical to `ed93fef`'s.
+      - **Throughput against vLLM.** Same day, same client settings as 2026-12-04 (`bench_table.sh` without the llama.cpp rows; `logs/table-2026-12-05-4d6fac2/`). Output tok/s at c = 1 / 8 / 32 / 64:
+
+        | Model | mist | vLLM (pinned image) | mist / vLLM |
+        |---|---|---|---|
+        | Qwen3.5-0.8B | 635 / 4,452 / 11,912 / 16,653 | 604 / 3,802 / 11,385 / 15,918 | 1.05 / 1.17 / 1.05 / 1.05 |
+        | Qwen3.6-35B-A3B | 237 / 1,193 / 2,847 / 4,016 | 205 / 1,037 / 2,677 / 3,071 | 1.16 / 1.15 / 1.06 / 1.31 |
+        | Qwen3.8-27B | 67 / 467 / 1,129 / 995 | 62 / 456 / 678 / 677 | 1.08 / 1.02 / 1.67 / 1.47 |
+
+      - **Concurrency clause** (per-request P1 decode against half the c = 1 speed): mist holds up to c = 32 / 8 / 32, vLLM up to 32 / 8 / 8.
+      - The table script exits 1 after its last row: its exit trap's `kill -INT` of the already-stopped mist server fails under `set -e`. Every file holds its four rows.
+      - **Suites at `28a9e7d`.**
+        - Default: 949 processes, no finding.
+        - CUDA: 1,186 processes, with one finding. The runner's non-over-capacity submission arm had no test once validation moved ahead of submission (`d54349a`). `a_request_longer_than_one_sequence_can_hold_fails_its_single_layer_run_naming_the_request` (`fe86aa5`) covers it.
+        - Model trials: kev-27b quantized to the same fidelity report in 2,299 s, Eos in 105 s.
 
 Findings that bind the remaining work:
 - Grid semantics verified bit for bit against `openjev/OpenJev-1.1-FP4@ad43ef8` (a compressed-tensors round-to-nearest build) and its BF16 source `openjev/OpenJev-1.1@1fd2467` on `layers.0.linear_attn.in_proj_qkv` (FP8: scale = bf16(row amax / 448), code = e4m3_satfinite(w / scale): 0 of 10,240 codes differ) and `layers.0.mlp.gate_proj` (NVFP4 with the stored global scale: block scale = e4m3(bf16(block amax / 6) x global), code = e2m1(w / (block scale / global)): 0 of 640 block scales and 0 of 10,240 codes differ). The stored global scale (6,400 for gate and up) is not 448 x 6 / amax of either tensor; ours follows NVIDIA's definition. OpenJev weights are CC-BY-NC, so no excerpt is committed; tests use synthetic values.
