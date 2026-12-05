@@ -21,7 +21,7 @@ pub enum PrefixCacheError {
     #[error("the page {node_id:?} is not cached")]
     NodeNotCached { node_id: PrefixNodeId },
     #[error("the pages of {node_id:?} and its snapshot overflow u64")]
-    NodeHeldPageCountOverflow { node_id: PrefixNodeId },
+    NodeOwnedPageCountOverflow { node_id: PrefixNodeId },
     #[error("the page {node_id:?} is released without being retained")]
     NodeReleasedWithoutRetain { node_id: PrefixNodeId },
     #[error("the parent {parent_node_id:?} of a page is not cached")]

@@ -10,11 +10,11 @@ pub struct PrefixNode {
     pub state_snapshot: StateSnapshot,
     pub retain_count: usize,
     pub child_count: usize,
-    pub last_use: u64,
+    pub last_use_tick: u64,
 }
 
 impl PrefixNode {
-    pub const fn checked_held_page_count(&self) -> Option<u64> {
+    pub const fn checked_owned_page_count(&self) -> Option<u64> {
         self.state_snapshot.page_count().checked_add(1)
     }
 

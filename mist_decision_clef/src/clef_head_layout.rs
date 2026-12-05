@@ -200,19 +200,19 @@ impl ClefHeadLayout {
     }
 
     fn checked_tensor_widths(&self) -> Option<ClefHeadTensorWidths> {
-        let joint_head_width = u64::from(self.width.get());
+        let joint_head_hidden = u64::from(self.width.get());
 
-        joint_head_width
+        joint_head_hidden
             .checked_mul(u64::from(ATTENTION_IN_PROJECTION_BLOCK_COUNT.get()))
-            .and_then(|attention_in_projection| {
-                joint_head_width
+            .and_then(|attention_in_projection_output| {
+                joint_head_hidden
                     .checked_mul(u64::from(RESIDUAL_FEATURE_BLOCK_COUNT.get()))
-                    .map(|residual_features| ClefHeadTensorWidths {
+                    .map(|residual_scorer_input| ClefHeadTensorWidths {
                         backbone_hidden: u64::from(self.hidden_dimension.get()),
-                        joint_head_width,
+                        joint_head_hidden,
                         feedforward: u64::from(self.feedforward_width.get()),
-                        attention_in_projection,
-                        residual_features,
+                        attention_in_projection_output,
+                        residual_scorer_input,
                     })
             })
     }
@@ -265,10 +265,10 @@ impl ClefHeadLayout {
     fn tensor_shape(
         ClefHeadTensorWidths {
             backbone_hidden: hidden,
-            joint_head_width: width,
+            joint_head_hidden: width,
             feedforward,
-            attention_in_projection,
-            residual_features,
+            attention_in_projection_output,
+            residual_scorer_input,
         }: ClefHeadTensorWidths,
         tensor: ClefHeadTensor,
     ) -> Vec<u64> {
@@ -280,9 +280,9 @@ impl ClefHeadLayout {
 
         let attention_shape = |parameter| match parameter {
             ClefAttentionParameter::InProjectionWeight => {
-                vec![attention_in_projection, width]
+                vec![attention_in_projection_output, width]
             }
-            ClefAttentionParameter::InProjectionBias => vec![attention_in_projection],
+            ClefAttentionParameter::InProjectionBias => vec![attention_in_projection_output],
             ClefAttentionParameter::OutProjectionWeight => vec![width, width],
             ClefAttentionParameter::OutProjectionBias => vec![width],
         };
@@ -327,7 +327,7 @@ impl ClefHeadLayout {
             | ClefHeadTensor::FieldNorm(_)
             | ClefHeadTensor::OptionNorm(_) => norm_shape(width),
             ClefHeadTensor::ResidualScorerHidden(parameter) => {
-                affine_shape(parameter, width, residual_features)
+                affine_shape(parameter, width, residual_scorer_input)
             }
             ClefHeadTensor::ResidualScorerOutput(parameter) => affine_shape(parameter, 1, width),
             ClefHeadTensor::PriorLogitScale

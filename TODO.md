@@ -311,6 +311,13 @@ Done in the working tree (uncommitted; the user commits):
         - `CudaStepMetadataRegionByteOffsets` and `region_byte_offset`; `QwenFixedText::{AssistantRoleAndLineEnd, SystemRoleAndLineEnd}`; `HubClientNotCreated`; two test names.
       - Kept: `ArenaCursor::checked_value`, like its `checked_*` siblings, records the failure and the layout fails at its end. `private_snapshot_kv_page_count` matches the reservation field it fills. The nested `Result` uses one error type because each crate has one.
       - **Blind naming round 174**, on round 173's names. Applied, each checked in the code: `AdmissionControllerFailedOnSubmission` ("admission failed" read as a rejection); `SubmittedRequestKvMemoryFailed` / `QueuedRequestKvMemoryFailed` ("reservation failed" read as a capacity outcome); `checked_held_page_count` (its `None` is an overflow); `record_eviction`, `record_release`, `record_retain`; `KeyIndexedNodeNotCached`; `admit_or_requeue_queued_request` returning `QueuedRequestAdmission::{Admitted, RequeuedAtFront}` instead of a `bool`, with the queue drained without a seed value; `EndOfGenerationTokenIds::all_token_ids`; `joint_head_width`; `QwenFixedText::{FunctionClosingTagLine, ParameterClosingTagLine}`. Not applied: names from before this batch (`evictable_page_count`, `attach_snapshot`, `completed_decision_rows`, `decoded_output_embedding_rows`), and readings the code contradicts (`HighestVocabularyLogit` keeps its token id; tests name any typed error "rejected").
+      - **Blind naming round 175**, on round 174's names. Applied, each checked in the code:
+        - `checked_owned_page_count`: "held" read as retained.
+        - `evict_node`, `release_node`, `retain_node`: "record" read as logging. They pair with the public `release` and `retain`.
+        - `last_use_tick`, matching `next_use_tick`.
+        - Clef's `joint_head_hidden`, `attention_in_projection_output` and `residual_scorer_input`.
+        - `QwenFixedText::LineEndAndParameterClosingTagLine`: the text starts with `\n`.
+      - Kept: the admission-controller variants, `KeyIndexedNodeNotCached` (like its `…NotCached` siblings), `QueuedRequestAdmission`, and `EndOfGenerationTokenIds`. Each was read as the code means it.
       - To fix, recomputation:
         - calibration requests validated again in the quantized pass (Q2);
         - the single-layer layout recomputed for every layer (Q3);

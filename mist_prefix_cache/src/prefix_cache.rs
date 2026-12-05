@@ -87,7 +87,7 @@ impl PrefixCache {
             creation_serial: self.next_creation_serial,
         };
 
-        self.next_use_tick().and_then(|last_use| {
+        self.next_use_tick().and_then(|last_use_tick| {
             self.next_creation_serial
                 .checked_add(1)
                 .ok_or(PrefixCacheError::CreationSerialOverflow)
@@ -107,7 +107,7 @@ impl PrefixCache {
                             state_snapshot: StateSnapshot::Absent,
                             retain_count: 1,
                             child_count: 0,
-                            last_use,
+                            last_use_tick,
                         },
                     );
 
@@ -201,7 +201,7 @@ impl PrefixCache {
             && (reclaimed_pages.len() as u64) < min_page_count
             && let Some(EvictionCandidate { node_id, .. }) = self.eviction_candidates.pop_first()
         {
-            eviction = self.record_eviction(node_id, &mut reclaimed_pages);
+            eviction = self.evict_node(node_id, &mut reclaimed_pages);
         }
 
         eviction
@@ -221,10 +221,10 @@ impl PrefixCache {
     ///
     /// Returns the [`PrefixCacheError`] of a page that is not cached or not retained, or of a use clock or evictable page count that overflows.
     pub fn release(&mut self, node_path: &[PrefixNodeId]) -> Result<(), PrefixCacheError> {
-        self.next_use_tick().and_then(|last_use| {
+        self.next_use_tick().and_then(|last_use_tick| {
             node_path
                 .iter()
-                .try_for_each(|&node_id| self.record_release(node_id, last_use))
+                .try_for_each(|&node_id| self.release_node(node_id, last_use_tick))
         })
     }
 
@@ -232,10 +232,10 @@ impl PrefixCache {
     ///
     /// Returns the [`PrefixCacheError`] of a page that is not cached, or of a use clock, retain count or evictable page count that overflows or falls below zero.
     pub fn retain(&mut self, node_path: &[PrefixNodeId]) -> Result<(), PrefixCacheError> {
-        self.next_use_tick().and_then(|last_use| {
+        self.next_use_tick().and_then(|last_use_tick| {
             node_path
                 .iter()
-                .try_for_each(|&node_id| self.record_retain(node_id, last_use))
+                .try_for_each(|&node_id| self.retain_node(node_id, last_use_tick))
         })
     }
 
@@ -258,7 +258,7 @@ impl PrefixCache {
 
                         if parent_node.is_eviction_candidate() {
                             self.eviction_candidates.insert(EvictionCandidate {
-                                last_use: parent_node.last_use,
+                                last_use_tick: parent_node.last_use_tick,
                                 node_id: parent_node_id,
                             });
                         }
@@ -266,45 +266,7 @@ impl PrefixCache {
             })
     }
 
-    fn increment_child_count(&mut self, parent: PrefixParent) -> Result<(), PrefixCacheError> {
-        match parent {
-            PrefixParent::Root => Ok(()),
-            PrefixParent::Node {
-                node_id: parent_node_id,
-            } => self
-                .nodes
-                .get_mut(&parent_node_id)
-                .ok_or(PrefixCacheError::ParentNodeNotCached { parent_node_id })
-                .and_then(
-                    |PrefixNode {
-                         last_use,
-                         child_count,
-                         ..
-                     }| {
-                        self.eviction_candidates.remove(&EvictionCandidate {
-                            last_use: *last_use,
-                            node_id: parent_node_id,
-                        });
-
-                        child_count
-                            .checked_add(1)
-                            .ok_or(PrefixCacheError::ChildCountOverflow {
-                                node_id: parent_node_id,
-                            })
-                            .map(|incremented_child_count| *child_count = incremented_child_count)
-                    },
-                ),
-        }
-    }
-
-    fn next_use_tick(&mut self) -> Result<u64, PrefixCacheError> {
-        self.use_clock
-            .checked_add(1)
-            .ok_or(PrefixCacheError::UseTickOverflow)
-            .inspect(|&use_clock| self.use_clock = use_clock)
-    }
-
-    fn record_eviction(
+    fn evict_node(
         &mut self,
         node_id: PrefixNodeId,
         reclaimed_pages: &mut Vec<u32>,
@@ -336,10 +298,48 @@ impl PrefixCache {
             )
     }
 
-    fn record_release(
+    fn increment_child_count(&mut self, parent: PrefixParent) -> Result<(), PrefixCacheError> {
+        match parent {
+            PrefixParent::Root => Ok(()),
+            PrefixParent::Node {
+                node_id: parent_node_id,
+            } => self
+                .nodes
+                .get_mut(&parent_node_id)
+                .ok_or(PrefixCacheError::ParentNodeNotCached { parent_node_id })
+                .and_then(
+                    |PrefixNode {
+                         last_use_tick,
+                         child_count,
+                         ..
+                     }| {
+                        self.eviction_candidates.remove(&EvictionCandidate {
+                            last_use_tick: *last_use_tick,
+                            node_id: parent_node_id,
+                        });
+
+                        child_count
+                            .checked_add(1)
+                            .ok_or(PrefixCacheError::ChildCountOverflow {
+                                node_id: parent_node_id,
+                            })
+                            .map(|incremented_child_count| *child_count = incremented_child_count)
+                    },
+                ),
+        }
+    }
+
+    fn next_use_tick(&mut self) -> Result<u64, PrefixCacheError> {
+        self.use_clock
+            .checked_add(1)
+            .ok_or(PrefixCacheError::UseTickOverflow)
+            .inspect(|&use_clock| self.use_clock = use_clock)
+    }
+
+    fn release_node(
         &mut self,
         node_id: PrefixNodeId,
-        last_use: u64,
+        last_use_tick: u64,
     ) -> Result<(), PrefixCacheError> {
         self.nodes
             .get_mut(&node_id)
@@ -349,16 +349,16 @@ impl PrefixCache {
                     .checked_sub(1)
                     .ok_or(PrefixCacheError::NodeReleasedWithoutRetain { node_id })
                     .and_then(|retain_count| {
-                        node.checked_held_page_count()
-                            .ok_or(PrefixCacheError::NodeHeldPageCountOverflow { node_id })
-                            .map(|held_page_count| {
+                        node.checked_owned_page_count()
+                            .ok_or(PrefixCacheError::NodeOwnedPageCountOverflow { node_id })
+                            .map(|owned_page_count| {
                                 node.retain_count = retain_count;
-                                node.last_use = last_use;
+                                node.last_use_tick = last_use_tick;
 
                                 PrefixNodeAfterRelease {
                                     retain_count_is_zero: retain_count == 0,
                                     childless: node.child_count == 0,
-                                    held_page_count,
+                                    owned_page_count,
                                 }
                             })
                     })
@@ -367,18 +367,20 @@ impl PrefixCache {
                 |PrefixNodeAfterRelease {
                      retain_count_is_zero,
                      childless,
-                     held_page_count,
+                     owned_page_count,
                  }| {
                     if retain_count_is_zero {
                         self.evictable_page_count
-                            .checked_add(held_page_count)
+                            .checked_add(owned_page_count)
                             .ok_or(PrefixCacheError::EvictablePageCountOverflow)
                             .map(|evictable_page_count| {
                                 self.evictable_page_count = evictable_page_count;
 
                                 if childless {
-                                    self.eviction_candidates
-                                        .insert(EvictionCandidate { last_use, node_id });
+                                    self.eviction_candidates.insert(EvictionCandidate {
+                                        last_use_tick,
+                                        node_id,
+                                    });
                                 }
                             })
                     } else {
@@ -388,26 +390,26 @@ impl PrefixCache {
             )
     }
 
-    fn record_retain(
+    fn retain_node(
         &mut self,
         node_id: PrefixNodeId,
-        last_use: u64,
+        last_use_tick: u64,
     ) -> Result<(), PrefixCacheError> {
         self.nodes
             .get_mut(&node_id)
             .ok_or(PrefixCacheError::NodeNotCached { node_id })
             .and_then(|node| {
-                node.checked_held_page_count()
-                    .ok_or(PrefixCacheError::NodeHeldPageCountOverflow { node_id })
-                    .and_then(|held_page_count| {
+                node.checked_owned_page_count()
+                    .ok_or(PrefixCacheError::NodeOwnedPageCountOverflow { node_id })
+                    .and_then(|owned_page_count| {
                         if node.retain_count == 0 {
                             self.evictable_page_count
-                                .checked_sub(held_page_count)
+                                .checked_sub(owned_page_count)
                                 .ok_or(PrefixCacheError::EvictablePageCountUnderflow)
                                 .map(|evictable_page_count| {
                                     self.evictable_page_count = evictable_page_count;
                                     self.eviction_candidates.remove(&EvictionCandidate {
-                                        last_use: node.last_use,
+                                        last_use_tick: node.last_use_tick,
                                         node_id,
                                     });
                                 })
@@ -421,7 +423,7 @@ impl PrefixCache {
                             .ok_or(PrefixCacheError::RetainCountOverflow { node_id })
                             .map(|retain_count| {
                                 node.retain_count = retain_count;
-                                node.last_use = last_use;
+                                node.last_use_tick = last_use_tick;
                             })
                     })
             })

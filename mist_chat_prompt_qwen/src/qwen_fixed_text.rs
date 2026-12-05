@@ -4,8 +4,8 @@ pub enum QwenFixedText {
     AssistantRoleAndLineEnd,
     FunctionClosingTagLine,
     LineEnd,
+    LineEndAndParameterClosingTagLine,
     ParagraphBreak,
-    ParameterClosingTagLine,
     Qwen3_8LowReasoningInstructions,
     Qwen3_8XhighReasoningInstructions,
     SystemRole,
@@ -25,8 +25,8 @@ impl QwenFixedText {
             Self::AssistantRoleAndLineEnd => "assistant\n",
             Self::FunctionClosingTagLine => "</function>\n",
             Self::LineEnd => "\n",
+            Self::LineEndAndParameterClosingTagLine => "\n</parameter>\n",
             Self::ParagraphBreak => "\n\n",
-            Self::ParameterClosingTagLine => "\n</parameter>\n",
             Self::Qwen3_8LowReasoningInstructions => {
                 "Reasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration."
             }

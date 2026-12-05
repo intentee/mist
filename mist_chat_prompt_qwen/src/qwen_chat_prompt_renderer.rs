@@ -230,7 +230,7 @@ impl QwenChatPromptRenderer {
                 Value::String(text) => text.clone(),
                 other_value => other_value.to_string(),
             });
-            prompt.push_fixed_text(QwenFixedText::ParameterClosingTagLine.text());
+            prompt.push_fixed_text(QwenFixedText::LineEndAndParameterClosingTagLine.text());
         }
 
         prompt.push_fixed_text(QwenFixedText::FunctionClosingTagLine.text());
