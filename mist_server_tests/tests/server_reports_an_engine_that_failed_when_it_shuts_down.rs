@@ -19,7 +19,11 @@ async fn server_reports_an_engine_that_failed_when_it_shuts_down() {
 
     assert!(matches!(
         mist_server
-            .serve(TcpListener::bind("127.0.0.1:0").await.unwrap(), async {})
+            .serve(
+                TcpListener::bind("127.0.0.1:0").await.unwrap(),
+                || Ok(()),
+                async {}
+            )
             .await,
         Err(MistServerError::EngineShutdownFailed(
             EngineThreadError::InferenceEngineFailed(_)

@@ -15,7 +15,7 @@ async fn server_answers_both_apis_until_its_shutdown() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let (shutdown_sender, shutdown_receiver) = oneshot::channel::<()>();
-    let serving = tokio::spawn(mist_server.serve(listener, async move {
+    let serving = tokio::spawn(mist_server.serve(listener, || Ok(()), async move {
         drop(shutdown_receiver.await);
     }));
     let health = SocketJsonResponse::get(address, "/v1/health")

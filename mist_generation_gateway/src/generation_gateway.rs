@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use serde_json::json;
-
 use mist_backend::backend::Backend;
 use mist_engine_client::engine_client::EngineClient;
 use mist_engine_client::engine_client_error::EngineClientError;
@@ -58,35 +56,19 @@ where
         + 'static,
     <TCompiler::TokenConstraint as TokenConstraint>::Error: Send + Sync + 'static,
 {
-    /// # Errors
-    ///
-    /// Returns [`GenerationGatewayError::JsonObjectValidatorNotCompilable`] or [`GenerationGatewayError::JsonObjectGrammarNotCompilable`] when the output format of JSON objects cannot be compiled.
-    pub fn new(
+    #[must_use]
+    pub const fn new(
         engine_client: EngineClient<TBackend, TCompiler::TokenConstraint>,
         token_constraint_compiler: TCompiler,
         token_byte_table: Arc<TokenByteTable>,
-    ) -> Result<Self, GatewayError<TBackend, TCompiler>> {
-        let json_object_schema = json!({"type": "object"});
-
-        JsonSchemaOutputValidator::new(&json_object_schema)
-            .map_err(GenerationGatewayError::JsonObjectValidatorNotCompilable)
-            .and_then(|validator| {
-                token_constraint_compiler
-                    .compile(&OutputGrammar::JsonSchema {
-                        schema: json_object_schema,
-                    })
-                    .map_err(GenerationGatewayError::JsonObjectGrammarNotCompilable)
-                    .map(|token_constraint| CompiledJsonObjectFormat {
-                        validator,
-                        token_constraint,
-                    })
-            })
-            .map(|json_object_format| Self {
-                engine_client,
-                token_constraint_compiler,
-                token_byte_table,
-                json_object_format,
-            })
+        json_object_format: CompiledJsonObjectFormat<TCompiler::TokenConstraint>,
+    ) -> Self {
+        Self {
+            engine_client,
+            token_constraint_compiler,
+            token_byte_table,
+            json_object_format,
+        }
     }
 
     /// # Errors

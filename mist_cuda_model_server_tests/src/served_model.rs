@@ -29,6 +29,12 @@ impl ServedModel {
         checkpoint_file_paths: CheckpointFilePaths,
         tokenizer: OpenedTokenizer,
     ) -> Result<Self, ServedModelError> {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .map_err(ServedModelError::ListenerNotBound)?;
+        let address = listener
+            .local_addr()
+            .map_err(ServedModelError::ListeningAddressNotRead)?;
         let supported_devices = SupportedDevices::default();
         let CudaServingDevice {
             kernels,
@@ -46,14 +52,8 @@ impl ServedModel {
         )
         .await
         .map_err(ServedModelError::ServerNotStartable)?;
-        let listener = TcpListener::bind("127.0.0.1:0")
-            .await
-            .map_err(ServedModelError::ListenerNotBound)?;
-        let address = listener
-            .local_addr()
-            .map_err(ServedModelError::ListeningAddressNotReported)?;
         let (shutdown_sender, shutdown_receiver) = oneshot::channel::<()>();
-        let serving = tokio::spawn(started_server.serve_until(listener, async move {
+        let serving = tokio::spawn(started_server.serve_until(listener, || Ok(()), async move {
             drop(shutdown_receiver.await);
         }));
 

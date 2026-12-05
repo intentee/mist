@@ -2,6 +2,8 @@ use std::collections::BTreeSet;
 
 use mist_chat_output::chat_output_marker_token_ids::ChatOutputMarkerTokenIds;
 use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
+use mist_generation_gateway::compiled_json_object_format::CompiledJsonObjectFormat;
+use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 
@@ -15,4 +17,5 @@ pub struct PreparedGenerationServer {
     pub chat_output_marker_token_ids: ChatOutputMarkerTokenIds,
     pub warmup_token_id: u32,
     pub token_constraint_compiler: LlguidanceTokenConstraintFactory,
+    pub json_object_format: CompiledJsonObjectFormat<LlguidanceTokenConstraint>,
 }

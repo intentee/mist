@@ -1,6 +1,10 @@
 use std::future::Future;
+use std::future::IntoFuture;
+use std::io;
 
 use axum::Router;
+use futures_util::TryFutureExt;
+use futures_util::future;
 use tokio::net::TcpListener;
 use tokio::task;
 
@@ -25,29 +29,42 @@ where
 {
     /// # Errors
     ///
-    /// Returns the [`MistServerError`] of a server that fails while serving, or of an engine that fails while it shuts down.
+    /// Returns the [`MistServerError`] of a serving address that cannot be announced, of a server that fails while serving, of an engine that fails while it shuts down, or of both a serving failure and an engine that then fails while it shuts down.
     pub async fn serve(
         self,
         listener: TcpListener,
+        announce_serving: impl FnOnce() -> io::Result<()>,
         shutdown_signal: impl Future<Output = ()> + Send + 'static,
     ) -> Result<TBackend, MistServerError<TBackend, TTokenConstraint::Error>> {
         let Self {
             engine_thread,
             router,
         } = self;
-        let serving = axum::serve(listener, router)
-            .with_graceful_shutdown(shutdown_signal)
-            .await;
-        let engine_shutdown = task::spawn_blocking(move || engine_thread.shutdown()).await;
+        let serving =
+            future::ready(announce_serving().map_err(MistServerError::ServingNotAnnounced))
+                .and_then(|()| {
+                    axum::serve(listener, router)
+                        .with_graceful_shutdown(shutdown_signal)
+                        .into_future()
+                        .map_err(MistServerError::ServingFailed)
+                })
+                .await;
+        let engine_shutdown = task::spawn_blocking(move || engine_thread.shutdown())
+            .await
+            .map_err(MistServerError::EngineShutdownTaskAborted)
+            .and_then(|engine_shutdown_outcome| {
+                engine_shutdown_outcome.map_err(MistServerError::EngineShutdownFailed)
+            });
 
-        serving
-            .map_err(MistServerError::ServingFailed)
-            .and_then(|()| {
-                engine_shutdown
-                    .map_err(MistServerError::EngineShutdownTaskAborted)
-                    .and_then(|engine_shutdown_outcome| {
-                        engine_shutdown_outcome.map_err(MistServerError::EngineShutdownFailed)
-                    })
-            })
+        match serving {
+            Ok(()) => engine_shutdown,
+            Err(serving_failure) => Err(match engine_shutdown {
+                Ok(_backend_of_a_server_that_failed) => serving_failure,
+                Err(engine_shutdown_failure) => MistServerError::ServingAndEngineShutdownFailed {
+                    serving_failure: Box::new(serving_failure),
+                    engine_shutdown_failure: Box::new(engine_shutdown_failure),
+                },
+            }),
+        }
     }
 }

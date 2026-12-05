@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::io;
 
 use tokio::net::TcpListener;
 
@@ -21,14 +22,15 @@ impl StartedCudaModelServer {
 
     /// # Errors
     ///
-    /// Returns [`CudaModelServerError::ServingFailed`] when the server fails while serving, or [`CudaModelServerError::BackendNotClosed`] when its backend cannot be closed after it.
+    /// Returns [`CudaModelServerError::ServingFailed`] when the serving address cannot be announced, the server fails while serving or its engine fails while it shuts down, or [`CudaModelServerError::BackendNotClosed`] when its backend cannot be closed after it.
     pub async fn serve_until(
         self,
         listener: TcpListener,
+        announce_serving: impl FnOnce() -> io::Result<()>,
         shutdown_signal: impl Future<Output = ()> + Send + 'static,
     ) -> Result<(), CudaModelServerError> {
         self.mist_server
-            .serve(listener, shutdown_signal)
+            .serve(listener, announce_serving, shutdown_signal)
             .await
             .map_err(CudaModelServerError::ServingFailed)
             .and_then(|backend| {

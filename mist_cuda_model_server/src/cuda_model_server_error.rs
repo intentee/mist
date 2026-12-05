@@ -62,8 +62,8 @@ pub enum CudaModelServerError {
     EngineNotStartable(#[source] EngineThreadError<CudaBackend, LlguidanceTokenConstraintError>),
     #[error("the model's embedding rows do not fit usize")]
     EmbeddingRowsExceedUsize(#[source] TryFromIntError),
-    #[error("the generation gateway cannot be created")]
-    GenerationGatewayNotCreatable(
+    #[error("the output format of JSON objects cannot be compiled for the model's vocabulary")]
+    JsonObjectFormatNotCompilable(
         #[source]
         GenerationGatewayError<
             CudaBackend,

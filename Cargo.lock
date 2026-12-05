@@ -3659,8 +3659,10 @@ name = "mist_server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "futures-util",
  "mist_backend",
  "mist_engine_thread",
+ "mist_error_chain_message",
  "mist_token_constraint",
  "thiserror",
  "tokio",

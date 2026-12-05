@@ -7,8 +7,8 @@ use mist_token_constraint_llguidance::llguidance_token_constraint_error::Llguida
 
 #[derive(Debug, Error)]
 pub enum TinyGenerationGatewayError {
-    #[error("the tiny generation gateway cannot be created")]
-    GatewayNotCreatable(
+    #[error("the output format of JSON objects cannot be compiled for the tiny vocabulary")]
+    JsonObjectFormatNotCompilable(
         #[source]
         GenerationGatewayError<
             ReferenceBackend,
