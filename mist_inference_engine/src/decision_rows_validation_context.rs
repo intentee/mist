@@ -6,5 +6,5 @@ use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 pub struct DecisionRowsValidationContext {
     pub(crate) embedding_row_count: u32,
     pub(crate) vocabulary_token_ids: Arc<AllowedTokenIdSet>,
-    pub(crate) kv_pages_per_fork: usize,
+    pub(crate) snapshot_kv_pages_per_fork: usize,
 }

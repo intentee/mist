@@ -10,7 +10,7 @@ use mist_inference_engine::inference_engine_error::InferenceEngineError;
 use mist_sequence_memory_reservations::sequence_memory_reservations_error::SequenceMemoryReservationsError;
 
 #[test]
-fn a_request_longer_than_a_sequence_fails_its_single_layer_run_naming_the_request() {
+fn a_request_longer_than_one_sequence_can_hold_fails_its_single_layer_run_naming_the_request() {
     let request_of_prefix = |shared_prefix_token_ids: Vec<u32>| DecisionRowsRequest {
         first_row: DecisionRow {
             suffix_token_ids: vec![12],

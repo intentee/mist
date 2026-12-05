@@ -62,7 +62,7 @@ pub enum InferenceEngineError<TBackendError> {
     #[error("the prompt token id {token_id} is logit padding the vocabulary assigns no token to")]
     PromptTokenIdUnassigned { token_id: u32 },
     #[error(
-        "the decision rows were validated for another vocabulary, embedding row count or KV pages per fork than the engine's"
+        "the decision rows were validated for another vocabulary, embedding row count or snapshot pages per fork than the engine's"
     )]
     DecisionRowsValidationContextDiffers {
         validation_context_of_request: Box<DecisionRowsValidationContext>,

@@ -169,7 +169,7 @@ Done in the working tree (uncommitted; the user commits):
         - `DecisionRowsValidationContextDiffers` carries both contexts, the request's and the engine's.
         - The runner reports a request it cannot validate as `RequestNotValidated { request_index }`, apart from `RequestNotSubmitted { request_index }`.
         - The runner kept each validation context twice, once per group and once per request. A pass now keeps one list of validated requests and submits those validated in the engine's context.
-        - Validating up front left admission control's own rejection in the runner without a test. `a_request_longer_than_a_sequence_fails_its_single_layer_run_naming_the_request` covers it: a prefix of the tiny model's whole declared context plus one row token can never start.
+        - Validating up front left admission control's own rejection in the runner without a test. `a_request_longer_than_one_sequence_can_hold_fails_its_single_layer_run_naming_the_request` covers it: a prefix of the tiny model's whole declared context plus one row token can never start.
       - Kept: `CalibrationStatisticsAndGptqWorkspace::released` stops at the first free that fails, and a failed quantization drops its workspace unreleased. Both allocations go back to the driver when the last `CudaDevice` drops and releases the primary context, as `a_backend_that_fails_to_load_returns_its_device_memory` shows for the serving arena. A failed `cuMemFree` leaves a context that crash-fast does not try to keep using.
     - Blind naming round 153 found no misleading name. Two ambiguous names were renamed:
       - A pass's `validated_requests` holds one set per validation context it has met, so it is now `validated_requests_of_each_validation_context`.
@@ -190,6 +190,13 @@ Done in the working tree (uncommitted; the user commits):
       - The `KvPageDemand` getters return counts, so they are now `kv_cache_page_count`, `recurrent_state_page_count` and `private_snapshot_kv_page_count`. Round 156 read them, the untaken vector and the fork's taking as intended. Its one note made the demand's field `private_snapshot` singular, like its sibling page counts.
       - It found no correctness defect.
       - Kept: `without_shared_kv_pages` subtracts saturating. The shared prefix is never longer than the worst case it is part of, so the bound holds by construction, as for the crate's other page arithmetic.
+    - Blind naming round 157, a closing pass over every name from `36b46f3` to `4d6fac2`:
+      - It judged 57 of 60 listed names accurate, plus 6 unlisted names from the range, and found no misleading name and no defect. With round 156 that makes two rounds in a row without a misleading name, which ends the naming loop for this batch.
+      - Its three ambiguities were applied:
+        - The engine's check-free path is `submit_decision_rows_validated_for_engine`; `…_for_admission` did not tell it apart from the public `submit_validated_decision_rows`.
+        - The per-fork constant is `snapshot_kv_pages_per_fork`, the only name for the snapshot's size that lacked "snapshot".
+        - The runner test is `a_request_longer_than_one_sequence_can_hold_fails_its_single_layer_run_naming_the_request`, as the engine's own test words it.
+      - The `# Errors` docs of `validated_decision_rows`, `submit_decision_rows` and `submit_generation` now name the token the vocabulary assigns nothing to.
 
 Findings that bind the remaining work:
 - Grid semantics verified bit for bit against `openjev/OpenJev-1.1-FP4@ad43ef8` (a compressed-tensors round-to-nearest build) and its BF16 source `openjev/OpenJev-1.1@1fd2467` on `layers.0.linear_attn.in_proj_qkv` (FP8: scale = bf16(row amax / 448), code = e4m3_satfinite(w / scale): 0 of 10,240 codes differ) and `layers.0.mlp.gate_proj` (NVFP4 with the stored global scale: block scale = e4m3(bf16(block amax / 6) x global), code = e2m1(w / (block scale / global)): 0 of 640 block scales and 0 of 10,240 codes differ). The stored global scale (6,400 for gate and up) is not 448 x 6 / amax of either tensor; ours follows NVIDIA's definition. OpenJev weights are CC-BY-NC, so no excerpt is committed; tests use synthetic values.
