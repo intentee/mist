@@ -2,6 +2,7 @@ use serde_json::Value;
 
 use crate::safetensors_shard_writer_error::SafetensorsShardWriterError;
 
+/// The multiple a header's length is padded to with spaces: 8 bytes, as safetensors' own writer forces it (`huggingface/safetensors@v0.7.0`, `safetensors/src/tensor.rs:256-258`), within the trailing whitespace padding its format allows (`README.md`, "Format").
 const HEADER_ALIGNMENT_BYTES: usize = 8;
 
 /// # Errors

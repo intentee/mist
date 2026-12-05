@@ -214,6 +214,52 @@ Done in the working tree (uncommitted; the user commits):
         - CUDA: 1,186 processes, with one finding. The runner's non-over-capacity submission arm had no test once validation moved ahead of submission (`d54349a`). `a_request_longer_than_one_sequence_can_hold_fails_its_single_layer_run_naming_the_request` (`fe86aa5`) covers it.
         - Model trials: kev-27b quantized to the same fidelity report in 2,299 s, Eos in 105 s.
     - Verified at `d813ca1`: fmt, clang-tidy, clippy in both configurations and the static check are clean. The default (951 processes) and CUDA (1,190 processes) suites pass with full coverage. The model trials give the same fidelity reports: kev-27b [−0.0135, 0.0044], 10 of 672, 0.1356, in 2,262 s; Eos [−0.0146, 0.0189], 47 of 672, 0.3313, in 101 s.
+  - Whole-project audits after `2bb6fff` (five read-only passes: blind naming over every name the branch added, in three crate groups; the project's rules; resources and spawned processes). Each finding was checked against the code before acting.
+    - **Resources (goal 8).**
+      - Fixed:
+        - An `EngineThread` dropped without `shutdown()` left its thread running with the backend and the device. This happened on start-up failures after the engine was ready, and in fixtures that kept only a client. Dropping one now requests shutdown and joins, re-raising a panic. A failing test came first (`dropped_engine_thread_stops_its_engine`), and the HTTP fixtures return their router together with its engine thread.
+        - Synchronous trials join their thread and judge the time limit afterwards, so a slow trial no longer detaches with its directories and children.
+        - The interrupt trial kills and reaps `mist quantize` when it cannot signal it.
+        - `mist quantize` notifies its interrupt watcher from a drop guard, so a panic unwinds instead of hanging.
+        - The kernel build removes nvcc's temporary directory on failure too.
+      - Kept: the quantizer's GPTQ and statistics workspaces are released explicitly on success. On a failure they go back to the driver with the primary context when the last `CudaDevice` drops (`a_backend_that_fails_to_load_returns_its_device_memory`).
+    - **Spawned binaries (goal 9).**
+      - Refusing an existing directory now runs `MistQuantize` in process.
+      - The unreachable-hub case is tested on the hub client, which now takes a declared hub; production keeps hf-hub's environment.
+      - The one remaining spawned failure test is `main_exits_with_failure_when_serving_an_uncached_model`, the test of `main`'s exit code. The signal tests stay spawned.
+    - **Defects found by the naming passes**, each with a failing test first where one could be written:
+      - bfloat16 rounding turned NaNs with a payload into −0 or infinity;
+      - `consecutive_sub_regions` did not check its region;
+      - `every_token_id` marked whole 32-bit words;
+      - the shard writer marked a tensor written before its write succeeded;
+      - the Kev adapter trial skipped validation when its layout failed;
+      - the GPTQ sweep reported two different mistakes as one;
+      - the projection weights could be built with names that disagree with their module (now `#[non_exhaustive]`);
+      - an FP8 fallback that could never fire;
+      - two misattributed errors.
+      - No failing test is possible for the shard writer's ordering or for the quantize watcher's panic path: neither a write failure nor a panic can be provoked without fault injection.
+    - **Renames:** about 30 from the whole-branch naming passes, listed in `f6b2804`.
+    - **Rules.**
+      - The bench's fake writer became a real pipe without a reader.
+      - The tool-name limit cites `OpenAI`'s published schema.
+      - `make` depends on a fetched copy of `Cargo.lock` instead of a phony `fetch`.
+      - Kept:
+        - The engine's dropped channel sends (`.ok()`): their only failure is a receiver that stopped listening, and the spec's "an admitted request always completes" means the engine carries on.
+        - The admission tests' `&str` payload: real empty prompt tokens, not a simulated dependency.
+        - `ArenaCursor` keeping its first error, which the layout reports.
+        - `mist_command_announcement` parsing mist's own declared announcement format.
+    - **Constants state their sources** (the rules audit counted 98 undocumented production constants, about 20 kernel `constexpr` values and 56 in test code). Three source passes added only `///` lines. I checked a sample of each pass against the evidence it cited:
+      - the CUDA driver attribute ids and limits against `cuda.h` and CCCL's `sm_120` traits in the pinned toolkit 13.2;
+      - the tuning constants against their TODO.md sweeps;
+      - the model strings and tensor names against the cached pinned snapshots;
+      - vLLM's defaults against its `v0.34.0` sources;
+      - the zip signatures against PKWARE's APPNOTE;
+      - the E2M1 values against OCP MX 1.0.
+      - One value has no recorded reason: the fixture's 0x57 seeded block-scale codes. Its doc states what it spans and that stopping below 16 is the fixture's own choice.
+      - Weaker sources, named in their docs:
+        - three attention tile sizes recorded as design choices without a sweep;
+        - the 256-byte allocation alignment, which is stated in the CUDA 12.9 guide;
+        - the four warp schedulers, from the Profiling Guide's general description.
 
 Findings that bind the remaining work:
 - Grid semantics verified bit for bit against `openjev/OpenJev-1.1-FP4@ad43ef8` (a compressed-tensors round-to-nearest build) and its BF16 source `openjev/OpenJev-1.1@1fd2467` on `layers.0.linear_attn.in_proj_qkv` (FP8: scale = bf16(row amax / 448), code = e4m3_satfinite(w / scale): 0 of 10,240 codes differ) and `layers.0.mlp.gate_proj` (NVFP4 with the stored global scale: block scale = e4m3(bf16(block amax / 6) x global), code = e2m1(w / (block scale / global)): 0 of 640 block scales and 0 of 10,240 codes differ). The stored global scale (6,400 for gate and up) is not 448 x 6 / amax of either tensor; ours follows NVIDIA's definition. OpenJev weights are CC-BY-NC, so no excerpt is committed; tests use synthetic values.

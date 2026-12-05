@@ -5,7 +5,9 @@
 
 namespace mist {
 
+/// One bit for each lane of a whole warp: the member mask CUDA 13.2's CCCL gives a 32-thread warp (`cub/util_ptx.cuh`, `WarpMask`).
 constexpr unsigned int full_warp_mask = 0xffffffffU;
+/// Threads per warp: `warp_size` = 32 in CUDA 13.2's CCCL `cuda/__device/arch_traits.h`.
 constexpr unsigned int threads_per_warp = 32;
 constexpr int first_butterfly_lane_mask = static_cast<int>(threads_per_warp / 2);
 

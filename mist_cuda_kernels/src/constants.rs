@@ -17,52 +17,73 @@ use crate::projection_kernel::ProjectionKernel;
 use crate::projection_kernels::ProjectionKernels;
 use crate::projection_tile::ProjectionTile;
 
+/// The most thread blocks along grid y: `max_grid_dim_y` = 64 × 1024 − 1 of the traits CUDA 13.2's CCCL gives compute capability 12.0 (`cuda/__device/arch_traits.h`, `__common_arch_traits`).
 pub(crate) const MAX_GRID_BLOCK_COUNT_Y: c_uint = 65_535;
+/// The build script's `GRAM_*`, `CHOLESKY_*` and `GPTQ_*` shape constants and `mist_gptq`'s `CHOLESKY_BLOCK_COLUMNS` (`build/kernel_cubins.rs`), whose docs state their sources.
 pub(crate) const OFFLINE_QUANTIZATION_KERNEL_SHAPES: OfflineQuantizationKernelShapes = include!(
     concat!(env!("OUT_DIR"), "/offline_quantization_kernel_shapes.rs")
 );
+/// The build script's `MAX_THREADS_PER_BLOCK` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const MAX_THREADS_PER_BLOCK: c_uint =
     include!(concat!(env!("OUT_DIR"), "/max_threads_per_block.rs"));
+/// The build script's `ADD_RMS_NORM_MAX_COLUMNS_PER_THREAD` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const ADD_RMS_NORM_MAX_COLUMNS_PER_THREAD: c_uint = include!(concat!(
     env!("OUT_DIR"),
     "/add_rms_norm_max_columns_per_thread.rs"
 ));
+/// The build script's `FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD: c_uint =
     include!(concat!(
         env!("OUT_DIR"),
         "/fp8_e4m3_token_quantization_max_input_vectors_per_thread.rs"
     ));
+/// Threads per warp: `warp_size` = 32 in CUDA 13.2's CCCL `cuda/__device/arch_traits.h`.
 pub const THREADS_PER_WARP: c_uint = 32;
+/// Warp schedulers per multiprocessor: each SM has four sub partitions with a warp scheduler each (Nsight Compute Profiling Guide of CUDA 13.2, "Hardware Model", "Streaming Multiprocessor").
 pub(crate) const WARP_SCHEDULERS_PER_MULTIPROCESSOR: c_uint = 4;
+/// The build script's `ATTENTION_*` constants (`build/kernel_cubins.rs`), whose docs state their sources.
 pub(crate) const ATTENTION_TILING: AttentionTiling =
     include!(concat!(env!("OUT_DIR"), "/attention_tiling.rs"));
+/// `CU_LAUNCH_ATTRIBUTE_PROGRAMMATIC_STREAM_SERIALIZATION` = 6 in CUDA 13.2's `cuda.h`.
 pub(crate) const PROGRAMMATIC_STREAM_SERIALIZATION_ATTRIBUTE_ID: c_uint = 6;
+/// `CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES` = 8 in CUDA 13.2's `cuda.h`.
 pub(crate) const MAX_DYNAMIC_SHARED_SIZE_BYTES_ATTRIBUTE_ID: c_int = 8;
 pub(crate) const DYNAMIC_SHARED_MEMORY_BYTES_SYMBOL: &CStr = c"dynamic_shared_memory_bytes";
+/// Warps of a one-row projection block, one per output column: two columns cannot launch the 248,320-column LM head within the grid, and four and eight measured the same (commit `1dd52ce`; TODO.md, "the one-row kernel runs 8 columns per block").
 pub(crate) const PROJECTION_ROWS_KERNEL_WARPS: c_uint = 8;
+/// The most rows × row-tile column blocks a projection runs on the rows kernel: the measured crossover to the row-tile kernel (commit `5d07a3f`; TODO.md, "row tiles run only when rows × column blocks > 512").
 pub(crate) const PROJECTION_ROWS_KERNEL_MAX_ROWS_TIMES_ROW_TILE_COLUMN_BLOCKS: c_uint = 512;
+/// The build script's `SPLIT_OUTPUT_SEGMENT_COUNT` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const SPLIT_OUTPUT_SEGMENT_COUNT: usize =
     include!(concat!(env!("OUT_DIR"), "/split_output_segment_count.rs"));
+/// The build script's `PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP: c_uint = include!(concat!(
     env!("OUT_DIR"),
     "/projection_rows_kernel_rows_per_group.rs"
 ));
+/// The build script's `DELTA_RULE_BLOCK_COLUMNS` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const DELTA_RULE_BLOCK_COLUMNS: NonZeroU32 =
     include!(concat!(env!("OUT_DIR"), "/delta_rule_block_columns.rs"));
+/// The build script's `DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION: c_uint = include!(concat!(
     env!("OUT_DIR"),
     "/delta_rule_staged_state_max_key_dimension.rs"
 ));
+/// The build script's `CONVOLUTION_TOKEN_CHUNK_TOKENS` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const CONVOLUTION_TOKEN_CHUNK_TOKENS: c_uint = include!(concat!(
     env!("OUT_DIR"),
     "/convolution_token_chunk_tokens.rs"
 ));
+/// The build script's `DELTA_RULE_CHUNK_TOKENS` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const DELTA_RULE_CHUNK_TOKENS: NonZeroU32 =
     include!(concat!(env!("OUT_DIR"), "/tokens_per_delta_rule_chunk.rs"));
+/// The build script's `DELTA_RULE_COLUMN_PART_ROWS` (`build/kernel_cubins.rs`), whose doc states its source.
 pub const DELTA_RULE_COLUMN_PART_ROWS: c_uint =
     include!(concat!(env!("OUT_DIR"), "/delta_rule_column_part_rows.rs"));
+/// The build script's `MAX_EXPERT_COUNT` and `MAX_EXPERTS_PER_TOKEN` (`build/kernel_cubins.rs`), whose docs state their sources.
 pub(crate) const MIXTURE_OF_EXPERTS_LIMITS: MixtureOfExpertsLimits =
     include!(concat!(env!("OUT_DIR"), "/mixture_of_experts_limits.rs"));
+/// The build script's `PROJECTION_TILE_*`, `MMA_*` and `NVFP4_EXPERT_TILE_*` constants (`build/kernel_cubins.rs`), whose docs state their sources.
 pub(crate) const PROJECTION_TILE: ProjectionTile =
     include!(concat!(env!("OUT_DIR"), "/projection_tile.rs"));
 pub(crate) const GATHER_EMBEDDING_ROWS_KERNEL: GatherKernel = GatherKernel {
@@ -221,8 +242,10 @@ pub(crate) const VOCABULARY_LOGIT_ROWS_KERNEL: ProjectionKernel = ProjectionKern
     },
     ..ROUTER_LOGIT_ROWS_KERNEL
 };
+/// The build script's `MMA_CHAIN_SEGMENT_COUNT` (`build/kernel_cubins.rs`), whose doc states its source.
 pub const MMA_CHAIN_SEGMENT_COUNT: NonZeroU32 =
     include!(concat!(env!("OUT_DIR"), "/mma_chain_segment_count.rs"));
+/// The build script's `PROJECTION_TILE_VECTOR_LOAD_BYTES` (`build/kernel_cubins.rs`, whose doc states its source) over the two bytes of a BF16.
 pub(crate) const BF16_ELEMENTS_PER_VECTOR_LOAD: NonZeroU32 = include!(concat!(
     env!("OUT_DIR"),
     "/bf16_elements_per_vector_load.rs"

@@ -3,9 +3,13 @@ use std::num::NonZeroU32;
 use crate::attention_head_rows::AttentionHeadRows;
 use crate::normalize_and_rotate_attention_heads_case::NormalizeAndRotateAttentionHeadsCase;
 
+/// The full-attention head width of Qwen3.5: `head_dim` 256 in the published `config.json` of `Qwen/Qwen3.5-0.8B` at `2fc06364`, declared as `head_dimension` by `Qwen3_5_0_8b`.
 const HEAD_COLUMN_COUNT: u16 = 256;
+/// A chosen small count of query heads: two, so a token's query row holds a head past its first, which the launch's blocks over the query heads then the key heads must offset to.
 const QUERY_HEAD_COUNT: u16 = 2;
+/// A chosen small count of key heads: one, the fewest a layer has, which the launch reaches after the [`QUERY_HEAD_COUNT`] query heads.
 const KEY_VALUE_HEAD_COUNT: u16 = 1;
+/// The rotated pairs of a Qwen3.5 full-attention head: half its 64 rotated columns, `head_dim` 256 × `partial_rotary_factor` 0.25 in the published `config.json` of `Qwen/Qwen3.5-0.8B` at `2fc06364`, declared as `rotated_dimensions_per_head` by `Qwen3_5_0_8b`.
 const ROTATED_PAIR_COUNT: u16 = 32;
 
 fn spread_values(count: u16, seed: u16) -> Vec<f32> {

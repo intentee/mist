@@ -16,10 +16,15 @@ use crate::cuda_driver_error::CudaDriverError;
 use crate::cuda_status::CudaStatus;
 use crate::cuda_version::CudaVersion;
 
+/// `CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR` = 75 in CUDA 13.2's `cuda.h`.
 const COMPUTE_CAPABILITY_MAJOR_ATTRIBUTE: c_int = 75;
+/// `CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR` = 76 in CUDA 13.2's `cuda.h`.
 const COMPUTE_CAPABILITY_MINOR_ATTRIBUTE: c_int = 76;
+/// `CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT` = 16 in CUDA 13.2's `cuda.h`.
 const MULTIPROCESSOR_COUNT_ATTRIBUTE: c_int = 16;
+/// `CU_DEVICE_ATTRIBUTE_MAX_THREADS_PER_MULTIPROCESSOR` = 39 in CUDA 13.2's `cuda.h`.
 const MAX_THREADS_PER_MULTIPROCESSOR_ATTRIBUTE: c_int = 39;
+/// Bytes of the buffer `cuDeviceGetName` fills: the 256-byte `name` of the runtime's `cudaDeviceProp` in CUDA 13.2's `driver_types.h`.
 const DEVICE_NAME_CAPACITY: usize = 256;
 
 #[link(name = "cuda")]

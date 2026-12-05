@@ -26,8 +26,11 @@ using AttentionMmaInstruction = cute::SM80_16x8x16_F32BF16BF16F32_TN;
 
 constexpr std::uint32_t attention_mma_rows = MIST_ATTENTION_MMA_ROWS;
 constexpr std::uint32_t attention_mma_columns = MIST_ATTENTION_MMA_COLUMNS;
+/// The K extent of `SM80_16x8x16_F32BF16BF16F32_TN` (`Shape_MNK` in the vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp`).
 constexpr std::uint32_t attention_mma_k = 16;
+/// Lanes of one quad, the 4 of the 4 × 8 lane shape of the accumulator layout `SM80_16x8_Row` (vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp`).
 constexpr std::uint32_t attention_lanes_per_quad = 4;
+/// F32 accumulators of one lane: `DRegisters = float[4]` of `SM80_16x8x16_F32BF16BF16F32_TN` (vendored CUTLASS v4.8.1 `cute/arch/mma_sm80.hpp`).
 constexpr std::uint32_t attention_mma_accumulators_per_lane = 4;
 constexpr std::uint32_t attention_key_tile_keys = MIST_ATTENTION_KEY_TILE_KEYS;
 constexpr std::uint32_t attention_key_split_keys = MIST_ATTENTION_KEY_SPLIT_KEYS;
@@ -40,8 +43,10 @@ constexpr std::uint32_t attention_score_column_tiles_per_warp = attention_keys_p
 constexpr std::uint32_t attention_value_mma_k_steps = attention_key_tile_keys / attention_mma_k;
 constexpr std::uint32_t attention_max_value_column_tiles_per_warp =
     attention_max_head_dimension / attention_warps / attention_mma_columns;
+/// BF16 elements of one 32-bit operand register, which are also the two adjacent columns each lane holds of a row in the accumulator layout `SM80_16x8_Row` (vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp`).
 constexpr std::uint32_t attention_elements_per_operand_word = 2;
 constexpr std::uint32_t attention_mma_half_k = attention_mma_k / 2;
+/// Rows each lane holds, 8 apart, in the accumulator layout `SM80_16x8_Row` (vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp`).
 constexpr std::uint32_t attention_rows_per_lane = 2;
 constexpr std::uint32_t attention_lane_row_stride = attention_mma_rows / attention_rows_per_lane;
 constexpr std::uint32_t bf16_element_bits = static_cast<std::uint32_t>(cuda::std::numeric_limits<unsigned short>::digits);

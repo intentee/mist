@@ -18,6 +18,7 @@ constexpr std::uint32_t chunk_tokens = mist::tokens_per_delta_rule_chunk;
 constexpr std::uint32_t max_key_dimension = MIST_DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION;
 constexpr std::uint32_t max_key_elements_per_lane = max_key_dimension / mist::threads_per_warp;
 constexpr unsigned int threads_per_block = chunk_tokens * mist::threads_per_warp;
+/// One FMA chain per float of a `float4` load, as the assertion against `floats_per_vector` below requires.
 constexpr std::uint32_t independent_fma_chains = 4;
 constexpr std::uint32_t floats_per_vector = sizeof(float4) / sizeof(float);
 constexpr std::uint32_t staged_row_floats = max_key_dimension + floats_per_vector;

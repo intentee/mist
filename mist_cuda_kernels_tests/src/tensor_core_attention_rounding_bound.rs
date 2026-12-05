@@ -1,12 +1,19 @@
 use crate::cuda_kernels_tests_error::CudaKernelsTestsError;
 use crate::rounding_error_bound::RoundingErrorBound;
 
+/// The K of `mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32`, the instruction of the `SM80_16x8x16_F32BF16BF16F32_TN` atom `attend_heads` runs (`attention_mma_k` in `mist_cuda_kernels/kernels/attend_heads.cuh`).
 const MMA_K: u32 = 16;
+/// The keys of one `attend_heads` key tile, mirroring `ATTENTION_KEY_TILE_KEYS` of `mist_cuda_kernels/build/kernel_cubins.rs`.
 const KEY_TILE_KEYS: u32 = 64;
+/// The keys of one `attend_heads` key split, mirroring `ATTENTION_KEY_SPLIT_KEYS` of `mist_cuda_kernels/build/kernel_cubins.rs`.
 const KEY_SPLIT_KEYS: u32 = 512;
+/// The roundings one MMA instruction counts: each of its [`MMA_K`] products and its incoming accumulator is truncated below 2^(E − 25) for the largest term exponent E (`FUSED_SUM_FRACTION_BITS` of `mist_mma_reference`, from MMA-Sim), half the F32 unit roundoff 2^-24 relative to that term, so they count (`MMA_K` + 1) / 2 roundings rounded up, and the final rounding toward zero to F32, within one ulp, counts 2: 11 for `MMA_K` 16, as `TODO.md` records for `TensorCoreAttentionRoundingBound`.
 const MMA_FUSED_SUM_ROUNDED_OPERATION_COUNT: u32 = (MMA_K + 1).div_ceil(2) + 2;
+/// The roundings an `expf` counts: CUDA documents `expf` within 2 ulp (CUDA Programming Guide 5.6.7), and a k-ulp function counts 2k + 1 roundings (`TODO.md`, "Error model").
 const EXPONENTIAL_ROUNDED_OPERATION_COUNT: u32 = 5;
+/// The roundings of an `attend_heads` output: the `__fdiv_rn` of its weighted values by its weight sum, then the `__fmul_rn` by an FP8 cache's value scale in `scaled_by_value_scale`.
 const DIVISION_AND_VALUE_SCALE_ROUNDED_OPERATION_COUNT: u32 = 2;
+/// The roundings `fold_key_split` of `attend_heads` gives a split's partial: the `__fmul_rn` by the split's factor, then the `__fmaf_rn` adding it to the merged partial times its factor.
 const KEY_SPLIT_FOLD_PRODUCT_ROUNDED_OPERATION_COUNT: u32 = 2;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -8,6 +8,7 @@ use mist_decision_kev_tests::kev_pointer_head_entry::KevPointerHeadEntry;
 use mist_decision_kev_tests::tiny_kev_pointer_head_entries::tiny_kev_pointer_head_entries;
 use mist_decision_kev_tests::written_kev_pointer_head::WrittenKevPointerHead;
 
+/// The layout of the head `tiny_kev_pointer_head_entries(2, 2)` writes: the record directory `head` that `UncompressedZipEntry::torch_checkpoint` names and the published Kev heads declare (`Kev0_8b`), hidden and pointer widths of 2, the chosen small shape of its `q` and `k` tensors, and its one extra entry `lora`, which the published Kev heads also ignore.
 const LAYOUT: KevPointerHeadLayout = KevPointerHeadLayout {
     record_directory: "head",
     hidden_dimension: NonZeroUsize::MIN.saturating_add(1),

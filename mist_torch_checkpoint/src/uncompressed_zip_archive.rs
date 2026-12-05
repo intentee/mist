@@ -3,10 +3,15 @@ use std::ops::Range;
 
 use crate::torch_checkpoint_error::TorchCheckpointError;
 
+/// The central file header signature (PKWARE `APPNOTE.TXT` 6.3.10, section 4.3.12).
 const CENTRAL_DIRECTORY_ENTRY_SIGNATURE: u32 = 0x0201_4b50;
+/// The end of central directory signature (PKWARE `APPNOTE.TXT` 6.3.10, section 4.3.16).
 const END_OF_CENTRAL_DIRECTORY_SIGNATURE: u32 = 0x0605_4b50;
+/// The local file header signature (PKWARE `APPNOTE.TXT` 6.3.10, section 4.3.7).
 const LOCAL_HEADER_SIGNATURE: u32 = 0x0403_4b50;
+/// Bit 0 of the general purpose bit flag, set for an encrypted file (PKWARE `APPNOTE.TXT` 6.3.10, section 4.4.4).
 const ENCRYPTED_FLAG: u16 = 1;
+/// The compression method of a file stored without compression (PKWARE `APPNOTE.TXT` 6.3.10, section 4.4.5).
 const STORED_COMPRESSION_METHOD: u16 = 0;
 
 struct CentralDirectoryEntry<'archive> {

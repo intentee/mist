@@ -1,2 +1,4 @@
+/// The reasoning instructions Qwen3.8's chat template renders at reasoning effort xhigh, verbatim from line 52 of `chat_template.jinja` in `RedHatAI/Qwen3.8-27B-NVFP4@5dd2bd1f`.
 pub const QWEN3_8_XHIGH_REASONING_INSTRUCTIONS: &str = "Reasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.";
+/// The reasoning instructions Qwen3.8's chat template renders at reasoning effort low, verbatim from line 54 of `chat_template.jinja` in `RedHatAI/Qwen3.8-27B-NVFP4@5dd2bd1f`.
 pub const QWEN3_8_LOW_REASONING_INSTRUCTIONS: &str = "Reasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration.";

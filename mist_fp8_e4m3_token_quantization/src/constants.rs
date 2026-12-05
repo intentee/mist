@@ -1,1 +1,2 @@
+/// The largest magnitude a token row dequantizes to at its smallest allowed scale: 1/512, as vLLM 0.34.0 floors the scale of `dynamic_per_token_scaled_fp8_quant_kernel_strided` at `min_scaling_factor`, 1 / (448 x 512) for E4M3 (`csrc/quantization/utils.cuh:50-53`, `csrc/quantization/w8a8/fp8/common.cu:248-249`; TODO.md, "FP8 activations, per token").
 pub const LARGEST_DEQUANTIZED_MAGNITUDE_AT_MINIMUM_ALLOWED_SCALE: f32 = 1.0 / 512.0;

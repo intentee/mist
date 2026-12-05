@@ -34,7 +34,9 @@ struct DeltaRuleColumnPart {
 
 __device__ inline void unpack_bf16_pair(const unsigned int pair, float* const elements)
 {
+    /// A BF16 is the high 16 bits of an F32, so the pair's low element widens by a 16-bit shift (CUDA 13.2's `cuda_bf16.hpp`: `shl.b32 low_a, %1, 16`).
     constexpr std::uint32_t low_bf16_shift = 16;
+    /// The pair's high element already sits in the high 16 bits of an F32 (CUDA 13.2's `cuda_bf16.hpp`: `and.b32 high_a, %1, 0xffff0000U`).
     constexpr unsigned int high_bf16_mask = 0xFFFF0000U;
 
     elements[0] = __uint_as_float(pair << low_bf16_shift);

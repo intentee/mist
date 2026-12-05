@@ -25,13 +25,16 @@ namespace mist {
 constexpr std::uint32_t mma_output_columns_per_warp = MIST_MMA_OUTPUT_COLUMNS_PER_WARP;
 constexpr std::uint32_t mma_chain_segment_count = MIST_MMA_CHAIN_SEGMENT_COUNT;
 constexpr std::uint32_t mma_k_group_row_bytes = MIST_MMA_K_GROUP_ROW_BYTES;
+/// Lanes of one quad: `NumThreadsPerQuad` = 4 in the vendored CUTLASS v4.8.1 `cutlass/cutlass.h`, the 4 × 8 lane shape of its m16n8 fragment layouts (`cute/atom/mma_traits_sm80.hpp`).
 constexpr std::uint32_t mma_lanes_per_quad = 4;
 constexpr std::uint32_t mma_quads_per_warp = threads_per_warp / mma_lanes_per_quad;
 constexpr std::uint32_t mma_activation_rows_per_fragment = MIST_MMA_ACTIVATION_ROWS_PER_FRAGMENT;
+/// F32 accumulators of one lane: `DRegisters = float[4]` of `SM80_16x8x16_F32BF16BF16F32_TN`, `SM120_16x8x32_TN` and `SM120_16x8x64_TN_VS` in the vendored CUTLASS v4.8.1 `cute/arch/mma_sm80.hpp` and `mma_sm120.hpp`.
 constexpr std::uint32_t mma_fragment_accumulators_per_lane = 4;
 
 constexpr std::uint32_t staged_row_vectors_per_k_group = mma_k_group_row_bytes / sizeof(cute::uint128_t);
 constexpr std::uint32_t row_grid_tile_staging_warps = MIST_MMA_ROW_GRID_TILE_STAGING_WARPS;
+/// Rows of one `ldmatrix` matrix: `SM75_U32x4_LDSM_N` issues `ldmatrix.sync.aligned.x4.m8n8.shared.b16` (vendored CUTLASS v4.8.1 `cute/arch/copy_sm75.hpp`).
 constexpr std::uint32_t ldmatrix_matrix_rows = 8;
 
 static_assert(mma_output_columns_per_warp == 2 * mma_quads_per_warp);
@@ -182,6 +185,7 @@ struct MmaShortTileShape {
     static constexpr std::uint32_t vector_elements = sizeof(uint4) / sizeof(Element);
     static constexpr std::uint32_t chunk_input_column_vectors = chunk_input_columns / vector_elements;
     static constexpr std::uint32_t staged_row_stride_elements = chunk_input_columns + vector_elements;
+    /// A short tile holds one 8-row fragment (commit `420901c`; TODO.md, "short (≤ 8 rows; one warp per segment").
     static constexpr std::uint32_t row_fragments = 1;
     static constexpr std::uint32_t rows = mma_activation_rows_per_fragment;
     static constexpr std::uint32_t columns = mma_output_columns_per_warp;

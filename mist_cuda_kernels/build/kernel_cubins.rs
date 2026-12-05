@@ -17,53 +17,101 @@ use mist_nvfp4_token_quantization::reciprocal_of_largest_e2m1_magnitude::recipro
 
 use crate::kernel_build_script_error::KernelBuildScriptError;
 
+/// Token rows of one CUDA-core projection row tile: 8-row tiles of 4 warps × 8 columns measured 3.1× faster than one row per block, and 16-row tiles won only from 512 rows (TODO.md, "tile of 8 rows × 32 columns, 4 warps of 8 columns each").
 const PROJECTION_TILE_ROWS: u32 = 8;
+/// Warps of one CUDA-core projection row tile, side by side along its output columns (TODO.md, "tile of 8 rows × 32 columns, 4 warps of 8 columns each"; "Tile shapes 16×16 and 16×32 measured worse").
 const PROJECTION_TILE_WARPS: u32 = 4;
+/// Output columns of each row-tile warp: 4 columns per warp measured slower than 8 from 32 requests (TODO.md, "tile of 8 rows × 32 columns, 4 warps of 8 columns each" and "Tile 8 rows × 16 columns (4 warps × 4 columns) measured, not kept").
 const PROJECTION_TILE_COLUMNS_PER_WARP: u32 = 8;
+/// Input columns of one staged row-tile chunk: 128-column chunks keep every row-tile kernel within the 48 KiB of static shared memory, two 256-column chunks measured the same and four 64-column chunks slower (commit `491b1c4`; TODO.md, "Two 128-column chunks fit every row-tile kernel").
 const PROJECTION_TILE_CHUNK_INPUT_COLUMNS: u32 = 128;
+/// Bytes of one vector load, a `uint4`: scalar staging measured 2–5× slower than 16-byte vector loads (commit `025dd4c`; TODO.md, "256-column chunks staged with 16-byte vector loads").
 const PROJECTION_TILE_VECTOR_LOAD_BYTES: u32 = 16;
+/// Output columns of one MMA fragment: the M extent, held by the weight operand A, of the instructions the tiles run, `SM80_16x8x16_F32BF16BF16F32_TN`, `SM120_16x8x32_TN` and `SM120_16x8x64_TN_VS` (`Shape_MNK` in the vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp` and `mma_traits_sm120.hpp`).
 const MMA_OUTPUT_COLUMNS_PER_WARP: u32 = 16;
+/// Activation rows of one MMA fragment: the N extent, held by the input operand B, of `SM80_16x8x16_F32BF16BF16F32_TN`, `SM120_16x8x32_TN` and `SM120_16x8x64_TN_VS` (`Shape_MNK` in the vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp` and `mma_traits_sm120.hpp`).
 const MMA_ACTIVATION_ROWS_PER_FRAGMENT: u32 = 8;
+/// Bytes of one row of a k group, the K extent of one MMA instruction: 16 BF16, 32 FP8 or 64 E2M1 elements (`Shape_MNK` 16 × 8 × 16, 16 × 8 × 32 and 16 × 8 × 64 in the vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp` and `mma_traits_sm120.hpp`).
 const MMA_K_GROUP_ROW_BYTES: u32 = 32;
+/// Canonical chain segments of every projection output: 2, 4 and 16 segments measured slower than 8, 4 trading −3–6% at one request for +1.3% at 64 (TODO.md, "segments 2 / 4 / 8 / 16 with register loads" and "4 or 16 canonical chain segments instead of 8").
 const MMA_CHAIN_SEGMENT_COUNT: u32 = 8;
+/// The most columns one add-and-RMS-norm thread holds: the widest catalogued hidden row, the 27B's 5,120 columns, over a 1,024-thread block (TODO.md, "Register-resident norms": "5: the widest catalogued hidden row is the 27B's 5,120, at 1,024 threads").
 const ADD_RMS_NORM_MAX_COLUMNS_PER_THREAD: u32 = 5;
+/// The most 16-byte input vectors one FP8 token-quantization thread holds: the 27B's 17,408-column MLP rows are 2,176 vectors over a 1,024-thread block (TODO.md, "Coefficient prefetch and vector FP8 quantization").
 const FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD: u32 = 3;
+/// K groups a tall-tile warp loads per batch: prefetch depth 4 measured fastest against 2, 6, 8 and 16, and a batch of 2 lost 16–30% (TODO.md, "prefetch depth 2 / 4 / 6 / 8 / 16 at 8 segments" and "Tall-tile register batch of 2 k groups").
 const MMA_TALL_TILE_K_GROUPS_PER_REGISTER_BATCH: u32 = 4;
+/// Input bytes per row of one staged short-tile chunk: 64-byte chunks and 256-byte chunks both measured slower (TODO.md, "Short-tile chunks of 64 bytes instead of 128" and "256-byte short-tile chunks lost 1–6%").
 const MMA_SHORT_TILE_CHUNK_INPUT_COLUMN_BYTES: u32 = 128;
+/// Row fragments of one tall-tile block, 32 rows: faster than 64-row blocks at 16 to 64 concurrent requests on the 0.8B, and than 16-row blocks at 64 on the 0.8B and 35B (TODO.md, "Tall tiles of 32 rows" and "16-row coalesced tall blocks").
 const MMA_TALL_TILE_ROW_FRAGMENTS: u32 = 4;
+/// The most rows a linear or FP8 projection call runs on tall tiles: row-grid tiles from 33 rows lost 17% at 64 concurrent requests on the 0.8B (TODO.md, "32-row tall, crossover 64" and "Row-grid tiles from 33 rows for the linear family").
 const MMA_TALL_TILES_MAX_CALL_ROWS: u32 = 64;
+/// Row fragments per warp of the 64 × 64 row-grid tile (TODO.md, "Row-grid tiles of 64 rows × 64 output columns, as 2 × 4 warps", against "1 × 4 warps of 8 row fragments").
 const MMA_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP: u32 = 4;
+/// Column fragments per warp of the 64 × 64 row-grid tile that BF16 keeps: 128 × 128 BF16 tiles lost (TODO.md, "BF16 row-grid tiles of 128 × 128 (the FP8/NVFP4 shape) instead of 64 × 64").
 const MMA_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP: u32 = 1;
+/// Warps along the rows of the 64 × 64 row-grid tile (TODO.md, "Row-grid tiles of 64 rows × 64 output columns, as 2 × 4 warps").
 const MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS: u32 = 2;
+/// Warps along the output columns of the 64 × 64 row-grid tile, measured fastest against 2 × 2 warps (TODO.md, "Row-grid tiles of 64 rows × 64 output columns, as 2 × 4 warps").
 const MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS: u32 = 4;
+/// Row fragments per warp of the 128 × 128 FP8 and NVFP4 row-grid tile (TODO.md, "128 × 128 tiles of 2 × 4 warps of 8 row fragments × 2 column fragments").
 const MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP: u32 = 8;
+/// Column fragments per warp of the 128 × 128 FP8 and NVFP4 row-grid tile (TODO.md, "128 × 128 tiles of 2 × 4 warps of 8 row fragments × 2 column fragments").
 const MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP: u32 = 2;
+/// Warps along the rows of the 128 × 128 FP8 and NVFP4 row-grid tile (TODO.md, "128 × 128 tiles of 2 × 4 warps of 8 row fragments × 2 column fragments").
 const MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS: u32 = 2;
+/// Warps along the output columns of the 128 × 128 FP8 and NVFP4 row-grid tile (TODO.md, "128 × 128 tiles of 2 × 4 warps of 8 row fragments × 2 column fragments").
 const MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS: u32 = 4;
+/// Input bytes per staged row of one row-grid chunk: 256-byte chunks measured slower (TODO.md, "256-byte chunks"), and staged rows are exactly 128 bytes (commit `bf142ea`; TODO.md, "Staged rows are exactly 128 bytes").
 const MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES: u32 = 128;
+/// Chunk buffers of the BF16 and FP8 row-grid tiles: the most that fit the 99 KiB of shared memory per block for the FP8 128 × 128 tile (TODO.md, "Buffers: 3 for the BF16 and FP8 tiles").
 const MMA_BF16_AND_FP8_ROW_GRID_TILE_CHUNK_BUFFERS: u32 = 3;
+/// Warps of a row-grid block that only stage chunks (commit `bf142ea`; TODO.md, "Each row-grid block now has a ninth warp").
 const MMA_ROW_GRID_TILE_STAGING_WARPS: u32 = 1;
+/// Chunk buffers of the NVFP4 row-grid tile: a third would pass the 99 KiB of shared memory per block with the block scales (TODO.md, "2 for the NVFP4 tile").
 const MMA_NVFP4_ROW_GRID_TILE_CHUNK_BUFFERS: u32 = 2;
+/// MMA warps of one NVFP4 expert tile: 8 measured fastest at 64 concurrent requests against 2, 4 and 16 (TODO.md, "warps per block 2 / 4 / 8 / 16").
 const NVFP4_EXPERT_TILE_MMA_WARPS: u32 = 8;
+/// Row fragments of one NVFP4 expert tile, 32 rows: 35B prefill p50 291 ms against 313 and 301 ms for 1 and 2 fragments (TODO.md, "NVFP4 expert tiles hold up to 32 rows").
 const NVFP4_EXPERT_TILE_ROW_FRAGMENTS: u32 = 4;
+/// Chunk buffers of one NVFP4 expert tile: three leave one block per SM and measured slower (TODO.md, "Buffers: 2 (`NVFP4_EXPERT_TILE_CHUNK_BUFFERS`)").
 const NVFP4_EXPERT_TILE_CHUNK_BUFFERS: u32 = 2;
+/// Tokens of one delta-rule chunk: 4 tokens lost 4% of prefill, and 16 decoded 2–6% slower and doubled the open-chunk state (TODO.md, "Chunk size sweep (0.8B / 35B)").
 const DELTA_RULE_CHUNK_TOKENS: u32 = 8;
+/// Rows of one delta-rule column part: the fewest that keep a 128 × 128 head within one 1,024-thread block, 2× faster than 32 (commit `2c153b9`; TODO.md, "Why 16 rows").
 const DELTA_RULE_COLUMN_PART_ROWS: u32 = 16;
+/// State columns of one delta-rule block: 7.2 ms of delta rule per 2,048-token prefill against 9.7 ms at 32 and 7.4 ms at 8 (TODO.md, "Columns per block: 16 (`DELTA_RULE_BLOCK_COLUMNS`, was 32)").
 const DELTA_RULE_BLOCK_COLUMNS: u32 = 16;
+/// The largest key dimension whose state a delta-rule block stages, the catalogue's largest (commit `bd89cdf`; TODO.md, "the staged maximum of 128, the catalogue's largest").
 const DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION: u32 = 128;
+/// Tokens of one convolution chunk: 32 and 64 measured equal and 128 slower, and 64 launches fewer empty blocks (TODO.md, "Chunk sweep: 32 / 64 / 128 tokens").
 const CONVOLUTION_TOKEN_CHUNK_TOKENS: u32 = 64;
+/// Keys of one attention key tile, folded at absolute positions, as chosen with tensor-core attention (commit `9c56d4f`; TODO.md, "keys are folded in 64-key tiles at absolute positions").
 const ATTENTION_KEY_TILE_KEYS: u32 = 64;
+/// Keys of one attention key split: 512 cost 1% of prefill against 256 for half its workspace, and 1,024 was slower (TODO.md, "Split size sweep on the 0.8B").
 const ATTENTION_KEY_SPLIT_KEYS: u32 = 512;
+/// The most tokens of one attention query tile, cut at positions that are multiples of 16 so a tile never spans two key tiles (commit `9c56d4f`; TODO.md, "cuts a segment where positions are multiples of 16").
 const ATTENTION_QUERY_TILE_MAX_TOKENS: u32 = 16;
+/// The largest head dimension attention holds, the catalogue's largest (TODO.md, "head dimensions up to 256, the catalogue's largest").
 const ATTENTION_MAX_HEAD_DIMENSION: u32 = 256;
+/// Warps of one attention block, as chosen with tensor-core attention (commit `9c56d4f`; TODO.md, "A block of 4 warps attends a row block of up to 16 rows").
 const ATTENTION_WARPS: u32 = 4;
+/// Rows of one attention MMA: the M extent of `SM80_16x8x16_F32BF16BF16F32_TN` (`Shape_MNK` in the vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp`).
 const ATTENTION_MMA_ROWS: u32 = 16;
+/// Columns of one attention MMA: the N extent of `SM80_16x8x16_F32BF16BF16F32_TN` (`Shape_MNK` in the vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp`).
 const ATTENTION_MMA_COLUMNS: u32 = 8;
+/// Output segments of a split-output projection: the four pieces of a fused input projection, a delta-net layer's q|k|v, z, beta and decay (commit `6b9d801`) or a gated attention layer's queries, gates, keys and values (TODO.md, "one split-output projection with four output segments").
 const SPLIT_OUTPUT_SEGMENT_COUNT: u32 = 4;
+/// Rows a rows-kernel warp projects from one weight fetch: 8-row groups measured slower at one request (TODO.md, "rows kernels project row groups of 4 per warp" and "8-row groups in the one-row kernels").
 const PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP: u32 = 4;
+/// Unpacked chunks a rows kernel fetches ahead, measured per format (commit `528c3a0`, "fetch 8 NVFP4 or 4 unpacked chunks ahead"; TODO.md, "per-format chunk prefetch with a halving cascade (NVFP4 8, unpacked 4)").
 const PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS: u32 = 4;
+/// The most threads of one thread block: `max_threads_per_block` = 1024 of the traits CUDA 13.2's CCCL gives compute capability 12.0 (`cuda/__device/arch_traits.h`, `__common_arch_traits`).
 const MAX_THREADS_PER_BLOCK: u32 = 1_024;
+/// The most experts the routing and grouping kernels hold: one per thread of a `MAX_THREADS_PER_BLOCK` block and one per bit of a 32-lane warp's 32-bit slot words, as `kernels/mixture_of_experts.cuh` and `kernels/group_expert_assignments.cu` assert.
 const MAX_EXPERT_COUNT: u32 = 1_024;
+/// The most experts routed per token: one per lane of a 32-thread warp, as `kernels/mixture_of_experts.cuh` asserts.
 const MAX_EXPERTS_PER_TOKEN: u32 = 32;
 /// Columns of one Gram accumulation tile: two staged 16-row x 64-column f32 tiles take 8 KiB of the 48 KiB of static shared memory of a thread block.
 const GRAM_TILE_COLUMNS: u32 = 64;

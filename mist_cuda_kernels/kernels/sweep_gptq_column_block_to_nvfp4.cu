@@ -11,6 +11,7 @@
 
 namespace {
 
+/// The low four bits of the pair `__nv_cvt_float2_to_fp4x2` returns, which hold the code of its first element (CUDA 13.2's `cuda_fp4.hpp` shifts the second element's code up by 4).
 constexpr std::uint8_t e2m1_code_mask = 0xF;
 
 struct Nvfp4Grid {

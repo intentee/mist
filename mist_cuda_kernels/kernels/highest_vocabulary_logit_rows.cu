@@ -8,6 +8,7 @@
 
 namespace {
 
+/// The 32-bit words of one slice's record: the five fields of `RowRanking` below, stored in their order.
 constexpr std::uint32_t highest_logit_word_count = 5;
 constexpr std::uint32_t token_ids_per_bitmask_word = std::numeric_limits<std::uint32_t>::digits;
 

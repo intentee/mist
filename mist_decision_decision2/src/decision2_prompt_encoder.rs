@@ -3,6 +3,7 @@ use mist_tokenizer::model_tokenizer::ModelTokenizer;
 use crate::decision2_error::Decision2Error;
 use crate::decision2_option_payload::Decision2OptionPayload;
 
+/// The text Decision-2.0 encodes after a question's options, verbatim from `segments` in `decision2/_vendor/dev2model/decision_model.py` of `vllm-sr/Decision-2.0-Eos-0.8B@52cad37e` (line 67) and `vllm-sr/Decision-2.0-Kai-0.6B@cc7f30cd` (line 59).
 const DECISION_SUFFIX: &str =
     "\n\nSelect the single option best supported by the context and instructions.\nDecision:";
 

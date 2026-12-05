@@ -12,6 +12,7 @@ use crate::tiny_kev_pointer_head_entries::tiny_kev_pointer_head_entries;
 use crate::tiny_kev_prompt::tiny_kev_prompt;
 use crate::written_kev_pointer_head::WrittenKevPointerHead;
 
+/// The layout of the head `tiny_kev_pointer_head_entries(2, 2)` writes: the record directory `head` that `UncompressedZipEntry::torch_checkpoint` names and the published Kev heads declare (`Kev0_8b`), hidden and pointer widths of 2, the chosen small shape of its `q` and `k` tensors, and its one extra entry `lora`, which the published Kev heads also ignore.
 const TINY_KEV_POINTER_HEAD_LAYOUT: KevPointerHeadLayout = KevPointerHeadLayout {
     record_directory: "head",
     hidden_dimension: NonZeroUsize::MIN.saturating_add(1),

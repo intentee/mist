@@ -11,6 +11,7 @@ use mist_token_byte_table_tests::tiny_byte_level_tokenizer_path::tiny_byte_level
 use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
+/// The published decision suffix, repeated so the test pins its wording: verbatim from `segments` in `decision2/_vendor/dev2model/decision_model.py` of `vllm-sr/Decision-2.0-Eos-0.8B@52cad37e` (line 67).
 const SUFFIX: &str =
     "\n\nSelect the single option best supported by the context and instructions.\nDecision:";
 

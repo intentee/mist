@@ -19,7 +19,9 @@ constexpr std::uint32_t max_key_dimension = mist::delta_rule_max_key_dimension;
 constexpr std::uint32_t bf16_per_vector = mist::bf16_per_vector;
 constexpr std::uint32_t bf16_per_half_vector = sizeof(uint2) / sizeof(__nv_bfloat16);
 constexpr std::uint32_t floats_per_vector = mist::floats_per_vector;
+/// Shared memory has 32 banks (Nsight Compute Profiling Guide of CUDA 13.2, "Hardware Model", "Memory").
 constexpr std::uint32_t shared_memory_banks = 32;
+/// Successive 32-bit words map to successive banks (Nsight Compute Profiling Guide of CUDA 13.2, "Hardware Model", "Memory").
 constexpr std::uint32_t shared_memory_bank_bytes = 4;
 constexpr std::uint32_t bf16_per_bank_row =
     shared_memory_banks * shared_memory_bank_bytes / static_cast<std::uint32_t>(sizeof(__nv_bfloat16));
