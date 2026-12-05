@@ -17,7 +17,7 @@ pub enum PrefixCacheError {
     #[error("the eviction candidate {node_id:?} is not a cached page")]
     EvictionCandidateNotCached { node_id: PrefixNodeId },
     #[error("the page key of {node_id:?} names a page that is not cached")]
-    NodeOfKeyNotCached { node_id: PrefixNodeId },
+    KeyIndexedNodeNotCached { node_id: PrefixNodeId },
     #[error("the page {node_id:?} is not cached")]
     NodeNotCached { node_id: PrefixNodeId },
     #[error("the pages of {node_id:?} and its snapshot overflow u64")]

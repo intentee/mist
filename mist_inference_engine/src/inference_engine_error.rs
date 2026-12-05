@@ -97,7 +97,7 @@ pub enum InferenceEngineError<TBackendError> {
     #[error("the KV page size does not fit in memory-sized integers")]
     TokensPerKvPageExceedsUsize(#[source] TryFromIntError),
     #[error("admission control cannot reserve memory for a submitted request")]
-    AdmissionFailedOnSubmission(#[source] AdmissionControllerError),
+    AdmissionControllerFailedOnSubmission(#[source] AdmissionControllerError),
     #[error("the request was rejected by admission control")]
     SubmissionRejected(#[source] AdmissionControllerError),
     #[error("the worst case of the request does not fit in 64 bits")]

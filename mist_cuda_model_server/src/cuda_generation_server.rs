@@ -108,7 +108,9 @@ impl CudaGenerationServer<'_> {
                                                 generation_gateway,
                                                 served_model_id: served_model_id.to_owned(),
                                                 end_of_generation_token_ids:
-                                                    end_of_generation_token_ids.token_ids().clone(),
+                                                    end_of_generation_token_ids
+                                                        .all_token_ids()
+                                                        .clone(),
                                                 chat_prompt_renderer: QwenChatPromptRenderer {
                                                     dialect: chat_dialect,
                                                 },

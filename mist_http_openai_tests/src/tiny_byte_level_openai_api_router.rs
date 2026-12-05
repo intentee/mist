@@ -29,7 +29,7 @@ pub async fn tiny_byte_level_openai_api_router() -> Result<
                 generation_gateway,
                 &tiny_byte_level_tokenizer_path(),
                 tiny_byte_level_end_of_generation_token_ids()
-                    .token_ids()
+                    .all_token_ids()
                     .clone(),
             )
         })

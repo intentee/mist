@@ -3,10 +3,10 @@ use crate::qwen_fixed_text::QwenFixedText;
 /// Every constant text of Qwen's chat templates that the renderer pushes as a fixed text.
 pub const QWEN_FIXED_TEXTS: [QwenFixedText; 15] = [
     QwenFixedText::AssistantRoleAndLineEnd,
-    QwenFixedText::FunctionEndLine,
+    QwenFixedText::FunctionClosingTagLine,
     QwenFixedText::LineEnd,
     QwenFixedText::ParagraphBreak,
-    QwenFixedText::ParameterEndLine,
+    QwenFixedText::ParameterClosingTagLine,
     QwenFixedText::Qwen3_8LowReasoningInstructions,
     QwenFixedText::Qwen3_8XhighReasoningInstructions,
     QwenFixedText::SystemRole,

@@ -123,7 +123,7 @@ impl PrefixCache {
 
     /// # Errors
     ///
-    /// Returns [`PrefixCacheError::NodeOfKeyNotCached`] when a page key names a page that is not cached, or [`PrefixCacheError::ResumableTokenCountOverflow`] when the resumable tokens overflow usize.
+    /// Returns [`PrefixCacheError::KeyIndexedNodeNotCached`] when a page key names a page that is not cached, or [`PrefixCacheError::ResumableTokenCountOverflow`] when the resumable tokens overflow usize.
     pub fn longest_resumable_prefix(
         &self,
         token_ids: &[u32],
@@ -147,7 +147,7 @@ impl PrefixCache {
             .map(|node_id| {
                 self.nodes
                     .get(&node_id)
-                    .ok_or(PrefixCacheError::NodeOfKeyNotCached { node_id })
+                    .ok_or(PrefixCacheError::KeyIndexedNodeNotCached { node_id })
             })
             .collect::<Result<Vec<&PrefixNode>, PrefixCacheError>>()
             .and_then(|cached_path| {
@@ -201,7 +201,7 @@ impl PrefixCache {
             && (reclaimed_pages.len() as u64) < min_page_count
             && let Some(EvictionCandidate { node_id, .. }) = self.eviction_candidates.pop_first()
         {
-            eviction = self.evicted(node_id, &mut reclaimed_pages);
+            eviction = self.record_eviction(node_id, &mut reclaimed_pages);
         }
 
         eviction
@@ -224,7 +224,7 @@ impl PrefixCache {
         self.next_use_tick().and_then(|last_use| {
             node_path
                 .iter()
-                .try_for_each(|&node_id| self.released(node_id, last_use))
+                .try_for_each(|&node_id| self.record_release(node_id, last_use))
         })
     }
 
@@ -235,7 +235,7 @@ impl PrefixCache {
         self.next_use_tick().and_then(|last_use| {
             node_path
                 .iter()
-                .try_for_each(|&node_id| self.retained(node_id, last_use))
+                .try_for_each(|&node_id| self.record_retain(node_id, last_use))
         })
     }
 
@@ -264,38 +264,6 @@ impl PrefixCache {
                         }
                     })
             })
-    }
-
-    fn evicted(
-        &mut self,
-        node_id: PrefixNodeId,
-        reclaimed_pages: &mut Vec<u32>,
-    ) -> Result<(), PrefixCacheError> {
-        self.nodes
-            .remove(&node_id)
-            .ok_or(PrefixCacheError::EvictionCandidateNotCached { node_id })
-            .and_then(
-                |PrefixNode {
-                     key,
-                     kv_page,
-                     state_snapshot,
-                     ..
-                 }| {
-                    self.node_ids_by_key.remove(&key);
-                    reclaimed_pages.push(kv_page);
-
-                    if let StateSnapshot::Saved { snapshot_kv_pages } = state_snapshot {
-                        reclaimed_pages.extend(snapshot_kv_pages);
-                    }
-
-                    match key.parent {
-                        PrefixParent::Root => Ok(()),
-                        PrefixParent::Node {
-                            node_id: parent_node_id,
-                        } => self.decrement_child_count(parent_node_id),
-                    }
-                },
-            )
     }
 
     fn increment_child_count(&mut self, parent: PrefixParent) -> Result<(), PrefixCacheError> {
@@ -336,7 +304,43 @@ impl PrefixCache {
             .inspect(|&use_clock| self.use_clock = use_clock)
     }
 
-    fn released(&mut self, node_id: PrefixNodeId, last_use: u64) -> Result<(), PrefixCacheError> {
+    fn record_eviction(
+        &mut self,
+        node_id: PrefixNodeId,
+        reclaimed_pages: &mut Vec<u32>,
+    ) -> Result<(), PrefixCacheError> {
+        self.nodes
+            .remove(&node_id)
+            .ok_or(PrefixCacheError::EvictionCandidateNotCached { node_id })
+            .and_then(
+                |PrefixNode {
+                     key,
+                     kv_page,
+                     state_snapshot,
+                     ..
+                 }| {
+                    self.node_ids_by_key.remove(&key);
+                    reclaimed_pages.push(kv_page);
+
+                    if let StateSnapshot::Saved { snapshot_kv_pages } = state_snapshot {
+                        reclaimed_pages.extend(snapshot_kv_pages);
+                    }
+
+                    match key.parent {
+                        PrefixParent::Root => Ok(()),
+                        PrefixParent::Node {
+                            node_id: parent_node_id,
+                        } => self.decrement_child_count(parent_node_id),
+                    }
+                },
+            )
+    }
+
+    fn record_release(
+        &mut self,
+        node_id: PrefixNodeId,
+        last_use: u64,
+    ) -> Result<(), PrefixCacheError> {
         self.nodes
             .get_mut(&node_id)
             .ok_or(PrefixCacheError::NodeNotCached { node_id })
@@ -345,7 +349,7 @@ impl PrefixCache {
                     .checked_sub(1)
                     .ok_or(PrefixCacheError::NodeReleasedWithoutRetain { node_id })
                     .and_then(|retain_count| {
-                        node.held_page_count()
+                        node.checked_held_page_count()
                             .ok_or(PrefixCacheError::NodeHeldPageCountOverflow { node_id })
                             .map(|held_page_count| {
                                 node.retain_count = retain_count;
@@ -384,12 +388,16 @@ impl PrefixCache {
             )
     }
 
-    fn retained(&mut self, node_id: PrefixNodeId, last_use: u64) -> Result<(), PrefixCacheError> {
+    fn record_retain(
+        &mut self,
+        node_id: PrefixNodeId,
+        last_use: u64,
+    ) -> Result<(), PrefixCacheError> {
         self.nodes
             .get_mut(&node_id)
             .ok_or(PrefixCacheError::NodeNotCached { node_id })
             .and_then(|node| {
-                node.held_page_count()
+                node.checked_held_page_count()
                     .ok_or(PrefixCacheError::NodeHeldPageCountOverflow { node_id })
                     .and_then(|held_page_count| {
                         if node.retain_count == 0 {

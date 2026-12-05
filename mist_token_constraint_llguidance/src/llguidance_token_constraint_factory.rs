@@ -49,7 +49,7 @@ impl LlguidanceTokenConstraintFactory {
             .map_err(LlguidanceTokenConstraintError::VocabularyExceedsU32)
             .and_then(|vocabulary_size| {
                 end_of_generation_token_ids
-                    .token_ids()
+                    .all_token_ids()
                     .iter()
                     .find(|token_id| **token_id >= vocabulary_size)
                     .map_or(Ok(vocabulary_size), |&token_id| {
@@ -71,7 +71,7 @@ impl LlguidanceTokenConstraintFactory {
                         &iter::once(eos_token_id)
                             .chain(
                                 end_of_generation_token_ids
-                                    .token_ids()
+                                    .all_token_ids()
                                     .iter()
                                     .copied()
                                     .filter(|token_id| *token_id != eos_token_id),

@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::iter;
 use std::num::NonZeroUsize;
 
 use mist_kv_memory::kv_memory::KvMemory;
@@ -13,6 +14,7 @@ use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use crate::admission_controller_error::AdmissionControllerError;
 use crate::admitted_request::AdmittedRequest;
 use crate::prompt_token_ids::PromptTokenIds;
+use crate::queued_request_admission::QueuedRequestAdmission;
 use crate::submission_outcome::SubmissionOutcome;
 
 #[derive(Debug)]
@@ -49,26 +51,27 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
 
     /// # Errors
     ///
-    /// Returns [`AdmissionControllerError::FinishedSequenceReleaseFailed`] when the KV memory cannot release the finished sequence, or [`AdmissionControllerError::QueuedRequestReservationFailed`] when it cannot reserve memory for a queued request.
+    /// Returns [`AdmissionControllerError::FinishedSequenceReleaseFailed`] when the KV memory cannot release the finished sequence, or [`AdmissionControllerError::QueuedRequestKvMemoryFailed`] when it cannot reserve memory for a queued request.
     pub fn finish_sequence(
         &mut self,
         reservation: SequenceReservation,
         referenced_node_path: &[PrefixNodeId],
     ) -> Result<Vec<AdmittedRequest<TRequest>>, AdmissionControllerError> {
         let mut admitted = Vec::new();
-        let mut admission = self
-            .kv_memory
+
+        self.kv_memory
             .release(reservation, referenced_node_path)
             .map_err(AdmissionControllerError::FinishedSequenceReleaseFailed)
-            .map(|()| true);
-
-        while matches!(admission, Ok(true))
-            && let Some(queued_request) = self.queued_requests.pop_front()
-        {
-            admission = self.try_admit_queued_request(queued_request, &mut admitted);
-        }
-
-        admission.map(|_| admitted)
+            .and_then(|()| {
+                iter::from_fn(|| {
+                    self.queued_requests.pop_front().map(|queued_request| {
+                        self.admit_or_requeue_queued_request(queued_request, &mut admitted)
+                    })
+                })
+                .find(|admission| !matches!(admission, Ok(QueuedRequestAdmission::Admitted)))
+                .map_or(Ok(()), |admission| admission.map(drop))
+            })
+            .map(|()| admitted)
     }
 
     #[must_use]
@@ -78,7 +81,7 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
 
     /// # Errors
     ///
-    /// Returns [`AdmissionControllerError::SubmittedRequestReservationFailed`] when the KV memory cannot reserve memory for the request, which leaves the controller inconsistent. Otherwise returns, inside it, [`AdmissionControllerError::RequestCanNeverStart`] when one sequence can never hold the request, or a queue over-capacity error when the queue already holds a device's worth of work.
+    /// Returns [`AdmissionControllerError::SubmittedRequestKvMemoryFailed`] when the KV memory cannot reserve memory for the request, which leaves the controller inconsistent. Otherwise returns, inside it, [`AdmissionControllerError::RequestCanNeverStart`] when one sequence can never hold the request, or a queue over-capacity error when the queue already holds a device's worth of work.
     pub fn submit(
         &mut self,
         request: TRequest,
@@ -97,6 +100,39 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
             ))),
             Ok(demand) => self.submit_with_demand(request, demand),
         }
+    }
+
+    fn admit_or_requeue_queued_request(
+        &mut self,
+        QueuedRequest {
+            request,
+            demand,
+            queue_reservation,
+        }: QueuedRequest<TRequest>,
+        admitted: &mut Vec<AdmittedRequest<TRequest>>,
+    ) -> Result<QueuedRequestAdmission, AdmissionControllerError> {
+        self.kv_memory
+            .reserve_sequence(request.prompt_token_ids(), demand)
+            .map_err(AdmissionControllerError::QueuedRequestKvMemoryFailed)
+            .map(|outcome| {
+                if let SequenceMemoryReservationOutcome::Reserved(sequence_memory) = outcome {
+                    self.queue_reservations.release_sequence(queue_reservation);
+                    admitted.push(AdmittedRequest {
+                        request,
+                        sequence_memory,
+                    });
+
+                    QueuedRequestAdmission::Admitted
+                } else {
+                    self.queued_requests.push_front(QueuedRequest {
+                        request,
+                        demand,
+                        queue_reservation,
+                    });
+
+                    QueuedRequestAdmission::RequeuedAtFront
+                }
+            })
     }
 
     fn enqueue(
@@ -138,7 +174,7 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
         let immediate_reservation = if self.queued_requests.is_empty() {
             self.kv_memory
                 .reserve_sequence(request.prompt_token_ids(), demand)
-                .map_err(AdmissionControllerError::SubmittedRequestReservationFailed)
+                .map_err(AdmissionControllerError::SubmittedRequestKvMemoryFailed)
                 .map(Some)
         } else {
             Ok(None)
@@ -157,39 +193,6 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
             )
             | None => self.enqueue(request, demand),
         })
-    }
-
-    fn try_admit_queued_request(
-        &mut self,
-        QueuedRequest {
-            request,
-            demand,
-            queue_reservation,
-        }: QueuedRequest<TRequest>,
-        admitted: &mut Vec<AdmittedRequest<TRequest>>,
-    ) -> Result<bool, AdmissionControllerError> {
-        self.kv_memory
-            .reserve_sequence(request.prompt_token_ids(), demand)
-            .map_err(AdmissionControllerError::QueuedRequestReservationFailed)
-            .map(|outcome| {
-                if let SequenceMemoryReservationOutcome::Reserved(sequence_memory) = outcome {
-                    self.queue_reservations.release_sequence(queue_reservation);
-                    admitted.push(AdmittedRequest {
-                        request,
-                        sequence_memory,
-                    });
-
-                    true
-                } else {
-                    self.queued_requests.push_front(QueuedRequest {
-                        request,
-                        demand,
-                        queue_reservation,
-                    });
-
-                    false
-                }
-            })
     }
 }
 

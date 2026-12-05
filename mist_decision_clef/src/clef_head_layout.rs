@@ -200,16 +200,16 @@ impl ClefHeadLayout {
     }
 
     fn checked_tensor_widths(&self) -> Option<ClefHeadTensorWidths> {
-        let head_width = u64::from(self.width.get());
+        let joint_head_width = u64::from(self.width.get());
 
-        head_width
+        joint_head_width
             .checked_mul(u64::from(ATTENTION_IN_PROJECTION_BLOCK_COUNT.get()))
             .and_then(|attention_in_projection| {
-                head_width
+                joint_head_width
                     .checked_mul(u64::from(RESIDUAL_FEATURE_BLOCK_COUNT.get()))
                     .map(|residual_features| ClefHeadTensorWidths {
                         backbone_hidden: u64::from(self.hidden_dimension.get()),
-                        head_width,
+                        joint_head_width,
                         feedforward: u64::from(self.feedforward_width.get()),
                         attention_in_projection,
                         residual_features,
@@ -265,7 +265,7 @@ impl ClefHeadLayout {
     fn tensor_shape(
         ClefHeadTensorWidths {
             backbone_hidden: hidden,
-            head_width: width,
+            joint_head_width: width,
             feedforward,
             attention_in_projection,
             residual_features,

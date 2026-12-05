@@ -2,10 +2,10 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum QwenFixedText {
     AssistantRoleAndLineEnd,
-    FunctionEndLine,
+    FunctionClosingTagLine,
     LineEnd,
     ParagraphBreak,
-    ParameterEndLine,
+    ParameterClosingTagLine,
     Qwen3_8LowReasoningInstructions,
     Qwen3_8XhighReasoningInstructions,
     SystemRole,
@@ -23,10 +23,10 @@ impl QwenFixedText {
     pub const fn text(self) -> &'static str {
         match self {
             Self::AssistantRoleAndLineEnd => "assistant\n",
-            Self::FunctionEndLine => "</function>\n",
+            Self::FunctionClosingTagLine => "</function>\n",
             Self::LineEnd => "\n",
             Self::ParagraphBreak => "\n\n",
-            Self::ParameterEndLine => "\n</parameter>\n",
+            Self::ParameterClosingTagLine => "\n</parameter>\n",
             Self::Qwen3_8LowReasoningInstructions => {
                 "Reasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration."
             }

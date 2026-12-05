@@ -17,9 +17,9 @@ pub enum AdmissionControllerError {
     #[error("the queue holds a device's worth of sequences, one per batch row")]
     QueueOverCapacityBatchRows,
     #[error("the KV memory cannot reserve memory for a queued request")]
-    QueuedRequestReservationFailed(#[source] KvMemoryError),
+    QueuedRequestKvMemoryFailed(#[source] KvMemoryError),
     #[error("the request can never start on this device")]
     RequestCanNeverStart(#[source] SequenceMemoryReservationsError),
     #[error("the KV memory cannot reserve memory for a submitted request")]
-    SubmittedRequestReservationFailed(#[source] KvMemoryError),
+    SubmittedRequestKvMemoryFailed(#[source] KvMemoryError),
 }

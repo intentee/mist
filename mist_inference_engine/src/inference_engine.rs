@@ -232,7 +232,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 
     /// # Errors
     ///
-    /// Returns [`InferenceEngineError::AdmissionFailedOnSubmission`] when admission control cannot reserve memory for the request, which leaves the engine inconsistent. Otherwise returns, inside it, the [`InferenceEngineError`] of a row without tokens, of a readout offset in the shared prefix, outside its row or out of order, of a token outside the embedding or one the vocabulary assigns no token to, of a worst case that does not fit in 64 bits, or of a request that admission control rejects.
+    /// Returns [`InferenceEngineError::AdmissionControllerFailedOnSubmission`] when admission control cannot reserve memory for the request, which leaves the engine inconsistent. Otherwise returns, inside it, the [`InferenceEngineError`] of a row without tokens, of a readout offset in the shared prefix, outside its row or out of order, of a token outside the embedding or one the vocabulary assigns no token to, of a worst case that does not fit in 64 bits, or of a request that admission control rejects.
     pub fn submit_decision_rows(
         &mut self,
         request: DecisionRowsRequest,
@@ -247,7 +247,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 
     /// # Errors
     ///
-    /// Returns [`InferenceEngineError::AdmissionFailedOnSubmission`] when admission control cannot reserve memory for the request, which leaves the engine inconsistent. Otherwise returns, inside it, the [`InferenceEngineError`] of a request without prompt tokens, with a prompt token outside the embedding or one the vocabulary assigns no token to, whose worst case cannot be counted, or that admission control rejects.
+    /// Returns [`InferenceEngineError::AdmissionControllerFailedOnSubmission`] when admission control cannot reserve memory for the request, which leaves the engine inconsistent. Otherwise returns, inside it, the [`InferenceEngineError`] of a request without prompt tokens, with a prompt token outside the embedding or one the vocabulary assigns no token to, whose worst case cannot be counted, or that admission control rejects.
     pub fn submit_generation(
         &mut self,
         request: GenerationRequest<TTokenConstraint>,
@@ -272,7 +272,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 
     /// # Errors
     ///
-    /// Returns [`InferenceEngineError::AdmissionFailedOnSubmission`] when admission control cannot reserve memory for the request, which leaves the engine inconsistent. Otherwise returns, inside it, [`InferenceEngineError::DecisionRowsValidationContextDiffers`] when the request was validated for another vocabulary, embedding row count or snapshot pages per fork than the engine's, or the [`InferenceEngineError`] of a request that admission control rejects.
+    /// Returns [`InferenceEngineError::AdmissionControllerFailedOnSubmission`] when admission control cannot reserve memory for the request, which leaves the engine inconsistent. Otherwise returns, inside it, [`InferenceEngineError::DecisionRowsValidationContextDiffers`] when the request was validated for another vocabulary, embedding row count or snapshot pages per fork than the engine's, or the [`InferenceEngineError`] of a request that admission control rejects.
     pub fn submit_validated_decision_rows(
         &mut self,
         validated_request: &ValidatedDecisionRowsRequest,
@@ -517,7 +517,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 worst_case_token_count,
                 private_snapshot_kv_page_count,
             )
-            .map_err(InferenceEngineError::AdmissionFailedOnSubmission)
+            .map_err(InferenceEngineError::AdmissionControllerFailedOnSubmission)
             .map(|submission| {
                 submission
                     .map_err(InferenceEngineError::SubmissionRejected)

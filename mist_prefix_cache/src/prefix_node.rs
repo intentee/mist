@@ -14,7 +14,7 @@ pub struct PrefixNode {
 }
 
 impl PrefixNode {
-    pub const fn held_page_count(&self) -> Option<u64> {
+    pub const fn checked_held_page_count(&self) -> Option<u64> {
         self.state_snapshot.page_count().checked_add(1)
     }
 
