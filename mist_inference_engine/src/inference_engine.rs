@@ -424,19 +424,19 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         &mut self,
         pending_sequence: PendingSequence<TTokenConstraint>,
         worst_case_token_count: usize,
-        recurrent_state_snapshot_kv_pages: usize,
+        private_snapshot_kv_page_count: usize,
     ) -> Result<(), InferenceEngineError<TBackend::Error>> {
         u64::try_from(worst_case_token_count)
             .map_err(InferenceEngineError::WorstCaseTokenCountExceedsU64)
             .and_then(|worst_case_token_count| {
-                u64::try_from(recurrent_state_snapshot_kv_pages)
-                    .map_err(InferenceEngineError::RecurrentStateSnapshotKvPagesExceedU64)
-                    .and_then(|recurrent_state_snapshot_kv_pages| {
+                u64::try_from(private_snapshot_kv_page_count)
+                    .map_err(InferenceEngineError::PrivateSnapshotKvPageCountExceedsU64)
+                    .and_then(|private_snapshot_kv_page_count| {
                         self.admission_controller
                             .submit(
                                 pending_sequence,
                                 worst_case_token_count,
-                                recurrent_state_snapshot_kv_pages,
+                                private_snapshot_kv_page_count,
                             )
                             .map_err(InferenceEngineError::SubmissionRejected)
                     })
@@ -473,7 +473,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
                 planned_fork,
             },
             worst_case_token_count,
-            planned_fork.fork_kv_page_count(),
+            planned_fork.snapshot_kv_page_count(),
         )
         .map(|()| decision_id)
     }

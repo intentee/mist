@@ -14,6 +14,7 @@ use crate::sequence_reservation_outcome::SequenceReservationOutcome;
 pub struct SequenceMemoryReservations {
     unreserved_kv_pages: BTreeSet<u32>,
     unreserved_sequence_slots: BTreeSet<u32>,
+    kv_page_count: u64,
     tokens_per_kv_page: NonZeroU64,
     max_kv_pages_per_sequence: u64,
     kv_pages_per_recurrent_state: u64,
@@ -35,14 +36,15 @@ impl SequenceMemoryReservations {
             tokens_per_kv_page, ..
         }: &BackendProfile,
     ) -> Result<Self, SequenceMemoryReservationsError> {
-        let kv_page_count = u32::try_from(kv_page_count)
+        let kv_page_index_count = u32::try_from(kv_page_count)
             .map_err(SequenceMemoryReservationsError::KvPageCountExceedsU32)?;
         let batch_row_capacity = u32::try_from(batch_row_capacity)
             .map_err(SequenceMemoryReservationsError::BatchRowCapacityExceedsU32)?;
 
         Ok(Self {
-            unreserved_kv_pages: (0..kv_page_count).collect(),
+            unreserved_kv_pages: (0..kv_page_index_count).collect(),
             unreserved_sequence_slots: (0..batch_row_capacity).collect(),
+            kv_page_count,
             tokens_per_kv_page,
             max_kv_pages_per_sequence,
             kv_pages_per_recurrent_state,
@@ -51,11 +53,11 @@ impl SequenceMemoryReservations {
 
     /// # Errors
     ///
-    /// Returns [`SequenceMemoryReservationsError::WorstCaseExceedsMaxKvPagesPerSequence`] when one sequence can never hold that many tokens.
+    /// Returns [`SequenceMemoryReservationsError::WorstCaseExceedsMaxKvPagesPerSequence`] when one sequence can never hold that many tokens, or [`SequenceMemoryReservationsError::DemandExceedsEveryKvPage`] when the device cannot hold its KV pages, recurrent state and private snapshots together.
     pub const fn kv_page_demand(
         &self,
         worst_case_sequence_tokens: u64,
-        recurrent_state_snapshot_kv_pages: u64,
+        private_snapshot_kv_page_count: u64,
     ) -> Result<KvPageDemand, SequenceMemoryReservationsError> {
         let worst_case_kv_pages =
             worst_case_sequence_tokens.div_ceil(self.tokens_per_kv_page.get());
@@ -69,11 +71,20 @@ impl SequenceMemoryReservations {
             );
         }
 
-        Ok(KvPageDemand::new(
+        let demand = KvPageDemand::new(
             worst_case_kv_pages,
-            self.kv_pages_per_recurrent_state
-                .saturating_add(recurrent_state_snapshot_kv_pages),
-        ))
+            self.kv_pages_per_recurrent_state,
+            private_snapshot_kv_page_count,
+        );
+
+        if demand.page_count() > self.kv_page_count {
+            return Err(SequenceMemoryReservationsError::DemandExceedsEveryKvPage {
+                demand_page_count: demand.page_count(),
+                kv_page_count: self.kv_page_count,
+            });
+        }
+
+        Ok(demand)
     }
 
     pub fn release_kv_pages(&mut self, kv_pages: Vec<u32>) {
@@ -86,11 +97,13 @@ impl SequenceMemoryReservations {
             sequence_slot,
             kv_pages,
             recurrent_state_pages,
+            private_snapshot_kv_pages,
         }: SequenceReservation,
     ) {
         self.unreserved_sequence_slots.insert(sequence_slot);
         self.release_kv_pages(kv_pages);
         self.release_kv_pages(recurrent_state_pages);
+        self.release_kv_pages(private_snapshot_kv_pages);
     }
 
     pub fn reserve_kv_pages(&mut self, required: u64) -> KvPagesReservationOutcome {
@@ -127,6 +140,8 @@ impl SequenceMemoryReservations {
                     kv_pages: self.lowest_unreserved_kv_pages(demand.kv_pages()),
                     recurrent_state_pages: self
                         .lowest_unreserved_kv_pages(demand.recurrent_state_pages()),
+                    private_snapshot_kv_pages: self
+                        .lowest_unreserved_kv_pages(demand.private_snapshot_kv_pages()),
                 })
             },
         )
@@ -191,11 +206,13 @@ mod tests {
                     sequence_slot: 0,
                     kv_pages: vec![0, 1],
                     recurrent_state_pages: vec![2],
+                    private_snapshot_kv_pages: Vec::new(),
                 }),
                 SequenceReservationOutcome::Reserved(SequenceReservation {
                     sequence_slot: 1,
                     kv_pages: vec![3],
                     recurrent_state_pages: vec![4],
+                    private_snapshot_kv_pages: Vec::new(),
                 }),
             ]
         );
@@ -248,6 +265,17 @@ mod tests {
                 unreserved: 6,
             }
         );
+    }
+
+    #[test]
+    fn demand_beyond_every_kv_page_is_rejected() {
+        assert!(matches!(
+            reservations().kv_page_demand(6, 3),
+            Err(SequenceMemoryReservationsError::DemandExceedsEveryKvPage {
+                demand_page_count: 7,
+                kv_page_count: 6,
+            })
+        ));
     }
 
     #[test]

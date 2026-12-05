@@ -206,6 +206,7 @@ mod tests {
                 sequence_slot: first.reservation.sequence_slot,
                 kv_pages: vec![1, 2],
                 recurrent_state_pages: first.reservation.recurrent_state_pages,
+                private_snapshot_kv_pages: Vec::new(),
             },
             &[node_id],
         );
@@ -224,6 +225,7 @@ mod tests {
                     sequence_slot: 0,
                     kv_pages: vec![1, 2],
                     recurrent_state_pages: vec![3],
+                    private_snapshot_kv_pages: Vec::new(),
                 },
                 resumable_prefix: ResumablePrefix {
                     token_count: 2,
@@ -246,6 +248,7 @@ mod tests {
                 sequence_slot: 1,
                 kv_pages: vec![0, 3, 4],
                 recurrent_state_pages: vec![5],
+                private_snapshot_kv_pages: Vec::new(),
             }
         );
     }

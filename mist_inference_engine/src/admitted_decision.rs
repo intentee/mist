@@ -56,14 +56,18 @@ impl AdmittedDecision {
                 SequenceReservation {
                     sequence_slot,
                     kv_pages,
-                    mut recurrent_state_pages,
+                    recurrent_state_pages,
+                    mut private_snapshot_kv_pages,
                 },
             resumable_prefix,
         }: SequenceMemory,
         planned_fork: PlannedDecisionFork,
     ) -> Self {
         let shared_prefix_token_count = shared_prefix_token_ids.len();
-        let fork = DecisionFork::carved_out_of(&mut recurrent_state_pages, planned_fork);
+        let fork = DecisionFork::taking_private_snapshot_kv_pages(
+            planned_fork,
+            &mut private_snapshot_kv_pages,
+        );
 
         Self {
             decision_id,
@@ -72,6 +76,7 @@ impl AdmittedDecision {
                     sequence_slot,
                     kv_pages,
                     recurrent_state_pages,
+                    private_snapshot_kv_pages,
                 },
                 resumable_prefix,
             }),
@@ -184,6 +189,7 @@ impl AdmittedDecision {
                     sequence_slot,
                     kv_pages,
                     recurrent_state_pages,
+                    private_snapshot_kv_pages,
                 },
             referenced_node_path,
         } = self.admitted_sequence_memory.end();
@@ -192,12 +198,13 @@ impl AdmittedDecision {
             private_reservation: SequenceReservation {
                 sequence_slot,
                 kv_pages,
-                recurrent_state_pages: match self.fork {
-                    DecisionFork::Forked { fork_kv_pages } => recurrent_state_pages
+                recurrent_state_pages,
+                private_snapshot_kv_pages: match self.fork {
+                    DecisionFork::Forked { snapshot_kv_pages } => private_snapshot_kv_pages
                         .into_iter()
-                        .chain(fork_kv_pages)
+                        .chain(snapshot_kv_pages)
                         .collect(),
-                    DecisionFork::Unforked => recurrent_state_pages,
+                    DecisionFork::Unforked => private_snapshot_kv_pages,
                 },
             },
             referenced_node_path,
@@ -213,14 +220,14 @@ impl AdmittedDecision {
         }: StepTokenSpan,
     ) -> Result<Vec<RecurrentStateSnapshotSave>, TryFromIntError> {
         match &self.fork {
-            DecisionFork::Forked { fork_kv_pages }
+            DecisionFork::Forked { snapshot_kv_pages }
                 if first_new_token_index < self.shared_prefix_token_count
                     && self.shared_prefix_token_count <= next_cached_token_count =>
             {
                 u32::try_from(self.shared_prefix_token_count).map(|token_count| {
                     vec![RecurrentStateSnapshotSave {
                         token_count,
-                        snapshot_kv_pages: fork_kv_pages.clone(),
+                        snapshot_kv_pages: snapshot_kv_pages.clone(),
                     }]
                 })
             }

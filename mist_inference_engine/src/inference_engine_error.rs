@@ -84,8 +84,8 @@ pub enum InferenceEngineError<TBackendError> {
     SubmissionRejected(#[source] AdmissionControllerError),
     #[error("the worst case of the request does not fit in 64 bits")]
     WorstCaseTokenCountExceedsU64(#[source] TryFromIntError),
-    #[error("the recurrent-state snapshot pages of the request do not fit in 64 bits")]
-    RecurrentStateSnapshotKvPagesExceedU64(#[source] TryFromIntError),
+    #[error("the private snapshot page count of the request does not fit in 64 bits")]
+    PrivateSnapshotKvPageCountExceedsU64(#[source] TryFromIntError),
     #[error(
         "{prompt_token_count} prompt tokens plus at most {max_generated_token_count} generated tokens overflow the token count"
     )]

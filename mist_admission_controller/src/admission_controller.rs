@@ -102,14 +102,11 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
         &mut self,
         request: TRequest,
         worst_case_sequence_tokens: u64,
-        recurrent_state_snapshot_kv_pages: u64,
+        private_snapshot_kv_page_count: u64,
     ) -> Result<SubmissionOutcome<TRequest>, AdmissionControllerError> {
         let demand = self
             .queue_reservations
-            .kv_page_demand(
-                worst_case_sequence_tokens,
-                recurrent_state_snapshot_kv_pages,
-            )
+            .kv_page_demand(worst_case_sequence_tokens, private_snapshot_kv_page_count)
             .map_err(AdmissionControllerError::RequestCanNeverStart)?;
 
         if self.queued_requests.is_empty()
@@ -208,6 +205,7 @@ mod tests {
                         sequence_slot: 0,
                         kv_pages: vec![0, 1],
                         recurrent_state_pages: vec![2],
+                        private_snapshot_kv_pages: Vec::new(),
                     },
                     resumable_prefix: ResumablePrefix::default(),
                 },
