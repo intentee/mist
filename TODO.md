@@ -187,7 +187,7 @@ Done in the working tree (uncommitted; the user commits):
       - **A defensive carve.** The fork was carved from the recurrent-state pages with `saturating_sub`, which would have handed a short reservation's every page to the fork. The reservation now holds the snapshot pages in their own vector (`SequenceReservation::private_snapshot_kv_pages`), and the fork takes it whole (`DecisionFork::taking_private_snapshot_kv_pages`). Nothing is split by arithmetic, and an unforked sequence's empty vector returns through its memory.
     - Blind naming round 155, on round 154's names:
       - It found one misleading name. `AdmittedSequenceMemory.private_snapshot_kv_pages` is always empty: the fork takes the pages before the memory is built. It is now `untaken_private_snapshot_kv_pages`. It stays a container, so pages the fork does not take still return at the sequence's end.
-      - The `KvPageDemand` getters return counts, so they are now `kv_cache_page_count`, `recurrent_state_page_count` and `private_snapshot_kv_page_count`.
+      - The `KvPageDemand` getters return counts, so they are now `kv_cache_page_count`, `recurrent_state_page_count` and `private_snapshot_kv_page_count`. Round 156 read them, the untaken vector and the fork's taking as intended. Its one note made the demand's field `private_snapshot` singular, like its sibling page counts.
       - It found no correctness defect.
       - Kept: `without_shared_kv_pages` subtracts saturating. The shared prefix is never longer than the worst case it is part of, so the bound holds by construction, as for the crate's other page arithmetic.
 
