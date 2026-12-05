@@ -6,7 +6,7 @@ use mist_http_test_client::json_response::JsonResponse;
 #[tokio::test]
 async fn generation_sampled_from_top_k_top_p_with_log_probabilities_succeeds() {
     let response = JsonResponse::post(
-        tiny_native_api_router().await.unwrap(),
+        tiny_native_api_router().await.unwrap().router,
         "/v1/generate",
         &json!({
             "prompt_token_ids": [6],

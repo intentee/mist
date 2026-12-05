@@ -7,7 +7,8 @@ use mist_inference_engine::generation_outcome::GenerationOutcome;
 
 #[tokio::test]
 async fn submitted_generation_streams_its_tokens_until_its_outcome() {
-    let engine_client = tiny_engine_thread().unwrap().client();
+    let engine_thread = tiny_engine_thread().unwrap();
+    let engine_client = engine_thread.client();
     let mut generation_receiver = engine_client
         .submit_generation(greedy_generation_request(
             vec![1],

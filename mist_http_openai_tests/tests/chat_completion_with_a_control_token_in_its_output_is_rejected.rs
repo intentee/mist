@@ -7,7 +7,7 @@ use mist_http_test_client::json_response::JsonResponse;
 #[tokio::test]
 async fn chat_completion_with_a_control_token_in_its_output_is_rejected() {
     let response = JsonResponse::post(
-        tiny_long_context_openai_api_router().await.unwrap(),
+        tiny_long_context_openai_api_router().await.unwrap().router,
         "/v1/chat/completions",
         &json!({"model": tiny_served_model_id(), "messages": [{"role": "user", "content": "hi"}], "max_completion_tokens": 8, "temperature": 1.0, "top_p": 1.0, "top_k": 32, "seed": 0, "thinking": "enabled"}),
     )

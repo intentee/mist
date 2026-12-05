@@ -7,7 +7,7 @@ use mist_http_test_client::event_stream_response::EventStreamResponse;
 #[tokio::test]
 async fn streamed_chat_completion_with_undecodable_reasoning_ends_with_an_error() {
     let response = EventStreamResponse::post(
-        tiny_long_context_openai_api_router().await.unwrap(),
+        tiny_long_context_openai_api_router().await.unwrap().router,
         "/v1/chat/completions",
         &json!({
             "model": tiny_served_model_id(),

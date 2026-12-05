@@ -7,7 +7,7 @@ use mist_http_test_client::json_response::JsonResponse;
 #[tokio::test]
 async fn completion_sampled_from_top_k_top_p_succeeds() {
     let response = JsonResponse::post(
-        tiny_openai_api_router().await.unwrap(),
+        tiny_openai_api_router().await.unwrap().router,
         "/v1/completions",
         &json!({
             "model": tiny_served_model_id(),

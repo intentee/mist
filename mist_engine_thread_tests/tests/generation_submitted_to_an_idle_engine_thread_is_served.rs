@@ -6,7 +6,8 @@ use mist_inference_engine::generation_outcome::GenerationOutcome;
 
 #[tokio::test]
 async fn generation_submitted_to_an_idle_engine_thread_is_served() {
-    let mut engine_client = tiny_engine_thread().unwrap().client();
+    let engine_thread = tiny_engine_thread().unwrap();
+    let mut engine_client = engine_thread.client();
 
     engine_client.until_ready().await;
 

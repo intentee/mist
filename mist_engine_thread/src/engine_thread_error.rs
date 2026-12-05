@@ -21,6 +21,8 @@ pub enum EngineThreadError<TBackend: Backend<Error: 'static>, TTokenConstraintEr
     InferenceEngineFailed(#[source] InferenceEngineError<TBackend::Error>),
     #[error("the engine thread panicked")]
     ThreadPanicked(Box<dyn Any + Send>),
+    #[error("the engine thread was already joined")]
+    ThreadAlreadyJoined,
     #[error("the engine thread cannot be spawned")]
     ThreadNotSpawnable(#[source] io::Error),
     #[error("the warm-up generation failed, so the engine is not warmed up")]

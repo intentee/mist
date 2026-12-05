@@ -10,7 +10,10 @@ use mist_token_constraint::token_constraint::TokenConstraint;
 
 use crate::mist_server_error::MistServerError;
 
-pub struct MistServer<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint> {
+pub struct MistServer<
+    TBackend: Backend<Error: Send + Sync + 'static> + Send + Sync + 'static,
+    TTokenConstraint: TokenConstraint<Error: Send + 'static> + Send + 'static,
+> {
     pub engine_thread: EngineThread<TBackend, TTokenConstraint>,
     pub router: Router,
 }

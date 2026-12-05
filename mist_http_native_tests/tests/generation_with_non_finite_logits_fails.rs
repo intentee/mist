@@ -7,7 +7,7 @@ use mist_reference_model_qwen3_5::qwen3_5_reference_model::Qwen3_5ReferenceModel
 
 #[tokio::test]
 async fn generation_with_non_finite_logits_fails() {
-    let router = tiny_native_api_router_for(
+    let router_and_engine_thread = tiny_native_api_router_for(
         TinyEngineThreadParts {
             transformer:
                 Qwen3_5ReferenceModel::load_tiny_untied_synthetic_shard_with_non_finite_embedding_row(
@@ -23,7 +23,7 @@ async fn generation_with_non_finite_logits_fails() {
     .await
     .unwrap();
     let response = JsonResponse::post(
-        router,
+        router_and_engine_thread.router,
         "/v1/generate",
         &json!({
             "prompt_token_ids": [5],

@@ -7,7 +7,7 @@ use mist_http_test_client::json_response::JsonResponse;
 #[tokio::test]
 async fn json_schema_chat_completion_returns_valid_content() {
     let response = JsonResponse::post(
-        tiny_long_context_openai_api_router().await.unwrap(),
+        tiny_long_context_openai_api_router().await.unwrap().router,
         "/v1/chat/completions",
         &json!({
             "model": tiny_served_model_id(),

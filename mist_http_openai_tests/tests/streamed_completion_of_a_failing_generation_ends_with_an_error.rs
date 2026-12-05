@@ -8,7 +8,7 @@ use mist_reference_model_qwen3_5::qwen3_5_reference_model::Qwen3_5ReferenceModel
 
 #[tokio::test]
 async fn streamed_completion_of_a_failing_generation_ends_with_an_error() {
-    let router = tiny_openai_api_router_for(
+    let router_and_engine_thread = tiny_openai_api_router_for(
         TinyEngineThreadParts {
             transformer:
                 Qwen3_5ReferenceModel::load_tiny_untied_synthetic_shard_with_non_finite_embedding_row(
@@ -24,7 +24,7 @@ async fn streamed_completion_of_a_failing_generation_ends_with_an_error() {
     .await
     .unwrap();
     let response = EventStreamResponse::post(
-        router,
+        router_and_engine_thread.router,
         "/v1/completions",
         &json!({
             "model": tiny_served_model_id(),

@@ -7,7 +7,7 @@ use mist_http_test_client::json_response::JsonResponse;
 #[tokio::test]
 async fn conversation_tool_call_with_arguments_that_are_not_an_object_is_rejected() {
     let response = JsonResponse::post(
-        tiny_long_context_openai_api_router().await.unwrap(),
+        tiny_long_context_openai_api_router().await.unwrap().router,
         "/v1/chat/completions",
         &json!({"model": tiny_served_model_id(), "messages": [{"role": "user", "content": "hi"}, {"role": "assistant", "content": null, "tool_calls": [{"type": "function", "id": "call_0", "function": {"name": "get_weather", "arguments": "[1]"}}]}], "max_completion_tokens": 8, "temperature": 0.0, "thinking": "disabled"}),
     )

@@ -8,7 +8,7 @@ use mist_http_test_client::server_sent_data::ServerSentData;
 #[tokio::test]
 async fn streamed_completion_sends_its_chunks_then_done() {
     let response = EventStreamResponse::post(
-        tiny_openai_api_router().await.unwrap(),
+        tiny_openai_api_router().await.unwrap().router,
         "/v1/completions",
         &json!({
             "model": tiny_served_model_id(),

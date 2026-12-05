@@ -1,9 +1,8 @@
-use axum::Router;
-
 use mist_backend_reference::reference_backend::ReferenceBackend;
 use mist_engine_thread::engine_thread::EngineThread;
 use mist_engine_thread_tests::tiny_engine_thread::tiny_engine_thread;
 use mist_generation_gateway_tests::tiny_generation_gateway::tiny_generation_gateway;
+use mist_http_test_client::router_and_engine_thread::RouterAndEngineThread;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 
 use crate::tiny_native_api_router_error::TinyNativeApiRouterError;
@@ -12,7 +11,10 @@ use crate::tiny_status_and_generation_router::tiny_status_and_generation_router;
 /// # Errors
 ///
 /// Returns the [`TinyNativeApiRouterError`] of a tiny engine or generation gateway that cannot be created.
-pub async fn tiny_native_api_router() -> Result<Router, TinyNativeApiRouterError> {
+pub async fn tiny_native_api_router() -> Result<
+    RouterAndEngineThread<EngineThread<ReferenceBackend, LlguidanceTokenConstraint>>,
+    TinyNativeApiRouterError,
+> {
     let engine_thread =
         tiny_engine_thread().map_err(TinyNativeApiRouterError::EngineThreadNotStarted)?;
 
@@ -24,13 +26,17 @@ pub async fn tiny_native_api_router() -> Result<Router, TinyNativeApiRouterError
 /// Returns [`TinyNativeApiRouterError::GenerationGatewayNotCreatable`] when the tiny generation gateway cannot be created.
 pub async fn tiny_native_api_router_for(
     engine_thread: EngineThread<ReferenceBackend, LlguidanceTokenConstraint>,
-) -> Result<Router, TinyNativeApiRouterError> {
+) -> Result<
+    RouterAndEngineThread<EngineThread<ReferenceBackend, LlguidanceTokenConstraint>>,
+    TinyNativeApiRouterError,
+> {
     let engine_client = engine_thread.client();
 
     tiny_generation_gateway(engine_client.clone())
         .await
-        .map(|generation_gateway| {
-            tiny_status_and_generation_router(engine_client, generation_gateway)
+        .map(|generation_gateway| RouterAndEngineThread {
+            router: tiny_status_and_generation_router(engine_client, generation_gateway),
+            engine_thread,
         })
         .map_err(TinyNativeApiRouterError::GenerationGatewayNotCreatable)
 }

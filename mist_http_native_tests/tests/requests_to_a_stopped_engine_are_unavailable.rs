@@ -6,7 +6,7 @@ use mist_http_test_client::json_response::JsonResponse;
 
 #[tokio::test]
 async fn requests_to_a_stopped_engine_are_unavailable() {
-    let router = tiny_native_api_router_for(
+    let router_and_engine_thread = tiny_native_api_router_for(
         TinyEngineThreadParts::load()
             .unwrap()
             .without_backend_batch_rows()
@@ -16,7 +16,7 @@ async fn requests_to_a_stopped_engine_are_unavailable() {
     .await
     .unwrap();
     let generation = JsonResponse::post(
-        router.clone(),
+        router_and_engine_thread.router.clone(),
         "/v1/generate",
         &json!({
             "prompt_token_ids": [6],
@@ -29,10 +29,12 @@ async fn requests_to_a_stopped_engine_are_unavailable() {
     )
     .await
     .unwrap();
-    let occupancy = JsonResponse::get(router.clone(), "/v1/occupancy")
+    let occupancy = JsonResponse::get(router_and_engine_thread.router.clone(), "/v1/occupancy")
         .await
         .unwrap();
-    let health = JsonResponse::get(router, "/v1/health").await.unwrap();
+    let health = JsonResponse::get(router_and_engine_thread.router, "/v1/health")
+        .await
+        .unwrap();
 
     assert_eq!(
         [

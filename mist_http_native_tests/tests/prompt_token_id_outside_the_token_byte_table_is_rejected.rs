@@ -6,7 +6,7 @@ use mist_http_test_client::json_response::JsonResponse;
 #[tokio::test]
 async fn prompt_token_id_outside_the_token_byte_table_is_rejected() {
     let response = JsonResponse::post(
-        tiny_native_api_router().await.unwrap(),
+        tiny_native_api_router().await.unwrap().router,
         "/v1/generate",
         &json!({
             "prompt_token_ids": [6, 32],

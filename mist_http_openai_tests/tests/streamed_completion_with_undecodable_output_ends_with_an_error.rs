@@ -7,7 +7,7 @@ use mist_http_test_client::event_stream_response::EventStreamResponse;
 #[tokio::test]
 async fn streamed_completion_with_undecodable_output_ends_with_an_error() {
     let response = EventStreamResponse::post(
-        tiny_openai_api_router().await.unwrap(),
+        tiny_openai_api_router().await.unwrap().router,
         "/v1/completions",
         &json!({
             "model": tiny_served_model_id(),

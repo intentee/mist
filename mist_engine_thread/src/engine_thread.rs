@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::convert;
+use std::panic;
 use std::thread;
-use std::thread::JoinHandle;
 
 use tokio::sync::mpsc;
 use tokio::sync::watch;
@@ -15,11 +15,14 @@ use mist_token_constraint::token_constraint::TokenConstraint;
 use crate::engine_loop::EngineLoop;
 use crate::engine_thread_error::EngineThreadError;
 use crate::engine_warmup::EngineWarmup;
+use crate::running_engine_thread::RunningEngineThread;
 
-pub struct EngineThread<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint> {
+pub struct EngineThread<
+    TBackend: Backend<Error: Send + 'static> + Send + 'static,
+    TTokenConstraint: TokenConstraint<Error: Send + 'static> + Send + 'static,
+> {
     engine_client: EngineClient<TBackend, TTokenConstraint>,
-    engine_thread:
-        JoinHandle<Result<TBackend, EngineThreadError<TBackend, TTokenConstraint::Error>>>,
+    running_engine_thread: Option<RunningEngineThread<TBackend, TTokenConstraint>>,
 }
 
 impl<TBackend, TTokenConstraint> EngineThread<TBackend, TTokenConstraint>
@@ -51,7 +54,9 @@ where
             })
             .map(|engine_thread| Self {
                 engine_client: EngineClient::new(command_sender, readiness),
-                engine_thread,
+                running_engine_thread: Some(RunningEngineThread {
+                    join_handle: engine_thread,
+                }),
             })
             .map_err(EngineThreadError::ThreadNotSpawnable)
     }
@@ -80,19 +85,34 @@ where
     ///
     /// Returns [`EngineThreadError::InferenceEngineFailed`] when the engine stopped on a failure, or [`EngineThreadError::ThreadPanicked`] when its thread panicked.
     pub fn shutdown(
-        self,
+        mut self,
     ) -> Result<TBackend, EngineThreadError<TBackend, TTokenConstraint::Error>> {
-        let Self {
-            engine_client,
-            engine_thread,
-        } = self;
+        self.engine_client.request_shutdown();
 
-        engine_client.request_shutdown();
-        drop(engine_client);
+        self.running_engine_thread
+            .take()
+            .ok_or(EngineThreadError::ThreadAlreadyJoined)
+            .and_then(|RunningEngineThread { join_handle }| {
+                join_handle
+                    .join()
+                    .map_err(EngineThreadError::ThreadPanicked)
+                    .and_then(|outcome| outcome)
+            })
+    }
+}
 
-        engine_thread
-            .join()
-            .map_err(EngineThreadError::ThreadPanicked)
-            .and_then(|outcome| outcome)
+impl<TBackend, TTokenConstraint> Drop for EngineThread<TBackend, TTokenConstraint>
+where
+    TBackend: Backend<Error: Send + 'static> + Send + 'static,
+    TTokenConstraint: TokenConstraint<Error: Send + 'static> + Send + 'static,
+{
+    fn drop(&mut self) {
+        if let Some(RunningEngineThread { join_handle }) = self.running_engine_thread.take() {
+            self.engine_client.request_shutdown();
+
+            if let Err(panic) = join_handle.join() {
+                panic::resume_unwind(panic);
+            }
+        }
     }
 }

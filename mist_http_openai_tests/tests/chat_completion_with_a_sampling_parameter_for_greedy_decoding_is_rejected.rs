@@ -7,7 +7,7 @@ use mist_http_test_client::json_response::JsonResponse;
 #[tokio::test]
 async fn chat_completion_with_a_sampling_parameter_for_greedy_decoding_is_rejected() {
     let response = JsonResponse::post(
-        tiny_long_context_openai_api_router().await.unwrap(),
+        tiny_long_context_openai_api_router().await.unwrap().router,
         "/v1/chat/completions",
         &json!({
             "model": tiny_served_model_id(),

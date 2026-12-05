@@ -7,7 +7,7 @@ use mist_http_test_client::json_response::JsonResponse;
 #[tokio::test]
 async fn health_reports_ready_after_the_warmup() {
     assert_eq!(
-        JsonResponse::get(tiny_native_api_router().await.unwrap(), "/v1/health")
+        JsonResponse::get(tiny_native_api_router().await.unwrap().router, "/v1/health")
             .await
             .unwrap(),
         JsonResponse {

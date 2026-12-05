@@ -7,9 +7,12 @@ use mist_http_test_client::json_response::JsonResponse;
 #[tokio::test]
 async fn occupancy_reports_the_idle_engine() {
     assert_eq!(
-        JsonResponse::get(tiny_native_api_router().await.unwrap(), "/v1/occupancy")
-            .await
-            .unwrap(),
+        JsonResponse::get(
+            tiny_native_api_router().await.unwrap().router,
+            "/v1/occupancy"
+        )
+        .await
+        .unwrap(),
         JsonResponse {
             status: StatusCode::OK,
             body: json!({

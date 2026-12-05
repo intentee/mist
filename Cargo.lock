@@ -3024,7 +3024,6 @@ dependencies = [
 name = "mist_http_openai_tests"
 version = "0.1.0"
 dependencies = [
- "axum",
  "mist_backend_reference",
  "mist_chat_dialect_qwen",
  "mist_chat_output",

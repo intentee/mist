@@ -6,7 +6,7 @@ use mist_http_test_client::json_response::JsonResponse;
 #[tokio::test]
 async fn output_cut_inside_a_character_is_not_decodable() {
     let response = JsonResponse::post(
-        tiny_native_api_router().await.unwrap(),
+        tiny_native_api_router().await.unwrap().router,
         "/v1/generate",
         &json!({
             "prompt_token_ids": [6],

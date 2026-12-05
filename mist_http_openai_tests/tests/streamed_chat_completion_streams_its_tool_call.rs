@@ -9,7 +9,7 @@ use mist_http_test_client::server_sent_data::ServerSentData;
 #[tokio::test]
 async fn streamed_chat_completion_streams_its_tool_call() {
     let response = EventStreamResponse::post(
-        tiny_byte_level_openai_api_router().await.unwrap(),
+        tiny_byte_level_openai_api_router().await.unwrap().router,
         "/v1/chat/completions",
         &json!({
             "model": tiny_served_model_id(),
