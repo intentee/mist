@@ -42,6 +42,8 @@ pub enum CudaSingleLayerStreamingError {
     RequestNotSubmitted(#[source] InferenceEngineError<CudaBackendError>),
     #[error("the single-layer backend cannot be loaded")]
     SingleLayerBackendNotLoaded(#[source] CudaBackendError),
+    #[error("the single-layer capacity plan's KV pages cannot be laid out as a cache")]
+    SingleLayerCacheCapacityNotDerived(#[source] CudaBackendError),
     #[error("the single-layer backend cannot be repurposed for a pass")]
     SingleLayerBackendNotRepurposed(#[source] CudaBackendError),
     #[error("the single-layer backend cannot be reserved")]

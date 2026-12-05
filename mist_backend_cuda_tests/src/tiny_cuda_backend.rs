@@ -86,19 +86,23 @@ fn tiny_cuda_backend_of_shard_and_vocabulary(
             )
             .map_err(CudaBackendTestsError::BackendMemoryNotReserved)
         })?;
-    let capacity_plan = tiny_capacity_plan(&reserved_backend.fixed_memory.profile);
-
     let vocabulary_token_ids =
         vocabulary_of_embedding_rows(weights.decoder_layout.embedding.row_count);
 
-    CudaBackend::load(
-        reserved_backend,
-        &weights.checkpoint,
-        &capacity_plan,
-        Arc::new(vocabulary_token_ids),
-        &mut WeightUploadEncodings::of_tensors_identical_in_every_loaded_checkpoint(BTreeSet::new()),
-    )
-    .map_err(CudaBackendTestsError::BackendNotLoaded)
+    CudaBackend::cache_capacity_of_plan(&tiny_capacity_plan(&reserved_backend.fixed_memory.profile))
+        .map_err(CudaBackendTestsError::CacheCapacityNotDerived)
+        .and_then(|cache_capacity| {
+            CudaBackend::load(
+                reserved_backend,
+                &weights.checkpoint,
+                cache_capacity,
+                Arc::new(vocabulary_token_ids),
+                &mut WeightUploadEncodings::of_tensors_identical_in_every_loaded_checkpoint(
+                    BTreeSet::new(),
+                ),
+            )
+            .map_err(CudaBackendTestsError::BackendNotLoaded)
+        })
 }
 
 /// # Errors

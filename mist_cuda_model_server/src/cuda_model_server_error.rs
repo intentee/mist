@@ -32,6 +32,8 @@ pub enum CudaModelServerError {
     StepCapacityNotDerived(#[source] CudaBackendError),
     #[error("the CUDA backend cannot load the model")]
     BackendNotLoadable(#[source] CudaBackendError),
+    #[error("the capacity plan's KV pages cannot be laid out as the CUDA backend's cache")]
+    CacheCapacityNotDerived(#[source] CudaBackendError),
     #[error("a checkpoint file role the server reads is not held by exactly one file")]
     CheckpointRoleNotExactlyOneFile(#[source] CheckpointFilePathsError),
     #[error("the Clef joint head shards do not hold exactly the tensors of its layout")]

@@ -86,99 +86,96 @@ impl CudaBackend {
     pub fn load(
         reserved_backend: ReservedCudaBackend,
         checkpoint: &ValidatedSafetensorsCheckpoint,
-        capacity_plan: &CapacityPlan,
+        cache_capacity: CudaCacheCapacity,
         vocabulary_token_ids: Arc<AllowedTokenIdSet>,
         weight_upload_encodings: &mut WeightUploadEncodings,
     ) -> Result<Self, CudaBackendError> {
-        Self::cache_capacity(capacity_plan).and_then(|cache_capacity| {
-            let ReservedCudaBackend {
-                kernels,
-                arena,
-                fixed_memory:
-                    CudaFixedMemory {
-                        fixed_layout,
-                        step_capacity,
-                        profile,
-                        forward_pass_purpose,
-                    },
-            } = reserved_backend;
-            fixed_layout
-                .place_kv_page_pool(cache_capacity)
-                .map_err(CudaBackendError::DeviceMemoryNotLaidOut)
-                .and_then(|memory| {
-                    let laid_out_byte_count = memory
-                        .end_device_pointer
-                        .saturating_sub(arena.device_pointer);
+        let ReservedCudaBackend {
+            kernels,
+            arena,
+            fixed_memory:
+                CudaFixedMemory {
+                    fixed_layout,
+                    step_capacity,
+                    profile,
+                    forward_pass_purpose,
+                },
+        } = reserved_backend;
+        fixed_layout
+            .place_kv_page_pool(cache_capacity)
+            .map_err(CudaBackendError::DeviceMemoryNotLaidOut)
+            .and_then(|memory| {
+                let laid_out_byte_count = memory
+                    .end_device_pointer
+                    .saturating_sub(arena.device_pointer);
 
-                    u64::try_from(arena.byte_count)
-                        .map_err(CudaBackendError::ArenaByteCountExceedsU64)
-                        .and_then(|reserved_byte_count| {
-                            (laid_out_byte_count <= reserved_byte_count)
-                                .then_some(memory)
-                                .ok_or(CudaBackendError::LaidOutMemoryExceedsReservation {
-                                    laid_out_byte_count,
-                                    reserved_byte_count,
-                                })
-                        })
-                })
-                .and_then(|memory| {
-                    Self::upload_weights(
-                        &kernels,
-                        checkpoint,
-                        &memory.weight_uploads,
-                        weight_upload_encodings,
-                    )
-                    .and_then(|()| {
-                        Self::upload_vocabulary_token_bits(&kernels, &memory, &vocabulary_token_ids)
+                u64::try_from(arena.byte_count)
+                    .map_err(CudaBackendError::ArenaByteCountExceedsU64)
+                    .and_then(|reserved_byte_count| {
+                        (laid_out_byte_count <= reserved_byte_count)
+                            .then_some(memory)
+                            .ok_or(CudaBackendError::LaidOutMemoryExceedsReservation {
+                                laid_out_byte_count,
+                                reserved_byte_count,
+                            })
                     })
-                    .and_then(|()| {
-                        kernels
-                            .device()
-                            .zero_memory(&memory.workspace.attention.key_split_fold_counters)
-                            .map_err(CudaBackendError::AttentionKeySplitFoldCountersNotZeroed)
-                    })
-                    .map(|()| memory)
+            })
+            .and_then(|memory| {
+                Self::upload_weights(
+                    &kernels,
+                    checkpoint,
+                    &memory.weight_uploads,
+                    weight_upload_encodings,
+                )
+                .and_then(|()| {
+                    Self::upload_vocabulary_token_bits(&kernels, &memory, &vocabulary_token_ids)
                 })
-                .and_then(|memory| {
-                    CudaReadoutRowSizes::of_embedding_layout(&memory.embedding.layout).and_then(
-                        |readout_row_sizes| {
-                            CudaSequenceSlots::of_memory_layout(&memory, &step_capacity.device)
-                                .and_then(|sequence_slots| {
-                                    CudaRoundLaunches::of_memory_layout(
-                                        &memory,
-                                        &step_capacity.device,
-                                        &forward_pass_purpose,
-                                    )
-                                    .map(|round_launches| {
-                                        Self {
-                                            kernels,
-                                            arena,
-                                            delta_rule_chunking:
-                                                DeltaRuleChunking::of_decoder_stack(&memory.layers),
-                                            step_metadata_bytes: vec![
-                                                0;
-                                                memory
-                                                    .workspace
-                                                    .metadata
-                                                    .span
-                                                    .byte_count
-                                            ],
-                                            memory,
-                                            cache_capacity,
-                                            profile,
-                                            readout_row_sizes,
-                                            sequence_slots,
-                                            step_capacity,
-                                            forward_pass_purpose,
-                                            round_launches,
-                                            vocabulary_token_ids,
-                                        }
-                                    })
+                .and_then(|()| {
+                    kernels
+                        .device()
+                        .zero_memory(&memory.workspace.attention.key_split_fold_counters)
+                        .map_err(CudaBackendError::AttentionKeySplitFoldCountersNotZeroed)
+                })
+                .map(|()| memory)
+            })
+            .and_then(|memory| {
+                CudaReadoutRowSizes::of_embedding_layout(&memory.embedding.layout).and_then(
+                    |readout_row_sizes| {
+                        CudaSequenceSlots::of_memory_layout(&memory, &step_capacity.device)
+                            .and_then(|sequence_slots| {
+                                CudaRoundLaunches::of_memory_layout(
+                                    &memory,
+                                    &step_capacity.device,
+                                    &forward_pass_purpose,
+                                )
+                                .map(|round_launches| Self {
+                                    kernels,
+                                    arena,
+                                    delta_rule_chunking: DeltaRuleChunking::of_decoder_stack(
+                                        &memory.layers,
+                                    ),
+                                    step_metadata_bytes: vec![
+                                        0;
+                                        memory
+                                            .workspace
+                                            .metadata
+                                            .span
+                                            .byte_count
+                                    ],
+                                    memory,
+                                    cache_capacity,
+                                    profile,
+                                    readout_row_sizes,
+                                    sequence_slots,
+                                    step_capacity,
+                                    forward_pass_purpose,
+                                    round_launches,
+                                    vocabulary_token_ids,
                                 })
-                        },
-                    )
-                })
-        })
+                            })
+                    },
+                )
+            })
     }
 
     /// # Errors
@@ -217,6 +214,21 @@ impl CudaBackend {
 
     /// # Errors
     ///
+    /// Returns [`CudaBackendError::CapacityPlanWithoutKvPages`] or [`CudaBackendError::CapacityPlanKvPagesExceedU32`] when the plan's KV pages are none or more than the device layout addresses.
+    pub fn cache_capacity_of_plan(
+        &CapacityPlan { kv_page_count, .. }: &CapacityPlan,
+    ) -> Result<CudaCacheCapacity, CudaBackendError> {
+        NonZeroU64::new(kv_page_count)
+            .ok_or(CudaBackendError::CapacityPlanWithoutKvPages)
+            .and_then(|kv_page_count| {
+                NonZeroU32::try_from(kv_page_count)
+                    .map_err(CudaBackendError::CapacityPlanKvPagesExceedU32)
+            })
+            .map(|kv_pages| CudaCacheCapacity { kv_pages })
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`CudaBackendError`] of an arena the device does not free, of kernels that cannot be unloaded, or of a device that cannot be closed.
     pub fn close(self) -> Result<(), CudaBackendError> {
         self.unload().and_then(|kernels| {
@@ -238,18 +250,6 @@ impl CudaBackend {
             .free_memory(arena)
             .map_err(CudaBackendError::ArenaNotFreed)
             .map(|()| kernels)
-    }
-
-    fn cache_capacity(
-        &CapacityPlan { kv_page_count, .. }: &CapacityPlan,
-    ) -> Result<CudaCacheCapacity, CudaBackendError> {
-        NonZeroU64::new(kv_page_count)
-            .ok_or(CudaBackendError::CapacityPlanWithoutKvPages)
-            .and_then(|kv_page_count| {
-                NonZeroU32::try_from(kv_page_count)
-                    .map_err(CudaBackendError::CapacityPlanKvPagesExceedU32)
-            })
-            .map(|kv_pages| CudaCacheCapacity { kv_pages })
     }
 
     fn copy_kv_pages(

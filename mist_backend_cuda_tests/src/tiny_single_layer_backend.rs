@@ -51,17 +51,21 @@ pub fn tiny_single_layer_backend(
             .map_err(CudaBackendTestsError::BackendMemoryNotReserved)
         })
         .and_then(|reserved_backend| {
-            let capacity_plan = tiny_capacity_plan(&reserved_backend.fixed_memory.profile);
-
-            CudaBackend::load(
-                reserved_backend,
-                checkpoint,
-                &capacity_plan,
-                Arc::new(every_token_id(activation_row_count)),
-                &mut WeightUploadEncodings::of_tensors_identical_in_every_loaded_checkpoint(
-                    BTreeSet::new(),
-                ),
-            )
-            .map_err(CudaBackendTestsError::BackendNotLoaded)
+            CudaBackend::cache_capacity_of_plan(&tiny_capacity_plan(
+                &reserved_backend.fixed_memory.profile,
+            ))
+            .map_err(CudaBackendTestsError::CacheCapacityNotDerived)
+            .and_then(|cache_capacity| {
+                CudaBackend::load(
+                    reserved_backend,
+                    checkpoint,
+                    cache_capacity,
+                    Arc::new(every_token_id(activation_row_count)),
+                    &mut WeightUploadEncodings::of_tensors_identical_in_every_loaded_checkpoint(
+                        BTreeSet::new(),
+                    ),
+                )
+                .map_err(CudaBackendTestsError::BackendNotLoaded)
+            })
         })
 }

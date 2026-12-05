@@ -11,6 +11,7 @@ use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_backend_cuda::weight_upload_encodings::WeightUploadEncodings;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
@@ -43,6 +44,7 @@ struct BackendAndReadoutsAfterPasses {
 struct CapacityPlanOfProfile {
     profile: BackendProfile,
     capacity_plan: CapacityPlan,
+    cache_capacity: CudaCacheCapacity,
 }
 
 pub struct CudaSingleLayerRunner<'run> {
@@ -100,34 +102,40 @@ impl<'run> CudaSingleLayerRunner<'run> {
         )
         .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotReserved)
         .and_then(|reserved_backend| {
-            self.capacity_plan(&reserved_backend.fixed_memory.profile)
-                .and_then(|capacity_plan| {
-                    CudaBackend::load(
-                        reserved_backend,
-                        checkpoint,
-                        &capacity_plan,
-                        Arc::clone(&self.row_index_token_ids),
-                        &mut self.weight_upload_encodings,
-                    )
-                    .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotLoaded)
-                    .and_then(|backend| {
-                        iter::once(first_pass)
-                            .chain(later_passes.iter_mut())
-                            .try_fold(
-                                BackendAndReadoutsAfterPasses {
-                                    backend,
-                                    readout_vectors_of_each_request_in_pass_order: Vec::new(),
-                                },
-                                |backend_after_passes, pass| {
-                                    Self::backend_and_readouts_after_pass(
-                                        backend_after_passes,
-                                        &capacity_plan,
-                                        pass,
-                                    )
-                                },
-                            )
-                    })
-                })
+            self.capacity_plan_of_profile(&reserved_backend.fixed_memory.profile)
+                .and_then(
+                    |CapacityPlanOfProfile {
+                         capacity_plan,
+                         cache_capacity,
+                         ..
+                     }| {
+                        CudaBackend::load(
+                            reserved_backend,
+                            checkpoint,
+                            cache_capacity,
+                            Arc::clone(&self.row_index_token_ids),
+                            &mut self.weight_upload_encodings,
+                        )
+                        .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotLoaded)
+                        .and_then(|backend| {
+                            iter::once(first_pass)
+                                .chain(later_passes.iter_mut())
+                                .try_fold(
+                                    BackendAndReadoutsAfterPasses {
+                                        backend,
+                                        readout_vectors_of_each_request_in_pass_order: Vec::new(),
+                                    },
+                                    |backend_after_passes, pass| {
+                                        Self::backend_and_readouts_after_pass(
+                                            backend_after_passes,
+                                            &capacity_plan,
+                                            pass,
+                                        )
+                                    },
+                                )
+                        })
+                    },
+                )
         })
         .and_then(
             |BackendAndReadoutsAfterPasses {
@@ -186,25 +194,31 @@ impl<'run> CudaSingleLayerRunner<'run> {
             })
     }
 
-    fn capacity_plan(
+    fn capacity_plan_of_profile(
         &mut self,
         profile: &BackendProfile,
-    ) -> Result<CapacityPlan, CudaSingleLayerStreamingError> {
+    ) -> Result<CapacityPlanOfProfile, CudaSingleLayerStreamingError> {
         match self.capacity_plan_of_each_profile.iter().find(
             |CapacityPlanOfProfile {
                  profile: planned_profile,
                  ..
              }| planned_profile == profile,
         ) {
-            Some(&CapacityPlanOfProfile { capacity_plan, .. }) => Ok(capacity_plan),
+            Some(&capacity_plan_of_profile) => Ok(capacity_plan_of_profile),
             None => CapacityPlan::new(self.variant, self.single_layer_memory_budget_bytes, profile)
                 .map_err(CudaSingleLayerStreamingError::SingleLayerCapacityNotPlanned)
-                .inspect(|&capacity_plan| {
-                    self.capacity_plan_of_each_profile
-                        .push(CapacityPlanOfProfile {
+                .and_then(|capacity_plan| {
+                    CudaBackend::cache_capacity_of_plan(&capacity_plan)
+                        .map_err(CudaSingleLayerStreamingError::SingleLayerCacheCapacityNotDerived)
+                        .map(|cache_capacity| CapacityPlanOfProfile {
                             profile: *profile,
                             capacity_plan,
-                        });
+                            cache_capacity,
+                        })
+                })
+                .inspect(|&capacity_plan_of_profile| {
+                    self.capacity_plan_of_each_profile
+                        .push(capacity_plan_of_profile);
                 }),
         }
     }

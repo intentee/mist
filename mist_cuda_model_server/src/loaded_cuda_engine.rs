@@ -76,14 +76,18 @@ impl LoadedCudaEngine {
                              reserved_backend,
                              capacity_plan,
                          }| {
-                            CudaBackend::load(
-                                reserved_backend,
-                                checkpoint,
-                                &capacity_plan,
-                                Arc::new(token_byte_table.vocabulary_token_ids()),
-                                &mut WeightUploadEncodings::of_tensors_identical_in_every_loaded_checkpoint(BTreeSet::new()),
-                            )
-                            .map_err(CudaModelServerError::BackendNotLoadable)
+                            CudaBackend::cache_capacity_of_plan(&capacity_plan)
+                                .map_err(CudaModelServerError::CacheCapacityNotDerived)
+                                .and_then(|cache_capacity| {
+                                    CudaBackend::load(
+                                        reserved_backend,
+                                        checkpoint,
+                                        cache_capacity,
+                                        Arc::new(token_byte_table.vocabulary_token_ids()),
+                                        &mut WeightUploadEncodings::of_tensors_identical_in_every_loaded_checkpoint(BTreeSet::new()),
+                                    )
+                                    .map_err(CudaModelServerError::BackendNotLoadable)
+                                })
                             .map(|backend| Self {
                                 backend,
                                 capacity_plan,

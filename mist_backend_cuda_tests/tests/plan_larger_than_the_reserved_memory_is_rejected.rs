@@ -59,14 +59,15 @@ fn plan_larger_than_the_reserved_memory_is_rejected() {
         CudaBackend::load(
             reserved_backend,
             &weights.checkpoint,
-            &CapacityPlan {
+            CudaBackend::cache_capacity_of_plan(&CapacityPlan {
                 bytes_per_kv_page: profile.memory_footprint.bytes_per_kv_page.get(),
                 kv_page_count: 8_000_000,
                 batch_row_capacity: profile.batch_row_capacity,
                 kv_pages_per_recurrent_state: profile.kv_pages_per_recurrent_state,
                 max_kv_pages_per_sequence: profile.max_kv_pages_per_sequence,
                 served_context_tokens: 128,
-            },
+            })
+            .unwrap(),
             Arc::new(AllowedTokenIdSet {
                 bit_words: Vec::new(),
             }),
