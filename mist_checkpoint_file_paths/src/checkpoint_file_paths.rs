@@ -73,7 +73,7 @@ impl CheckpointFilePaths {
                 Self::cached(pins)
             }
             (CheckpointLocation::HuggingFaceCache, ModelCheckpoint::Quantized(_)) => {
-                Err(CheckpointFilePathsError::QuantizedCheckpointLookedForInHuggingFaceCache)
+                Err(CheckpointFilePathsError::QuantizedCheckpointGivenHuggingFaceCacheLocation)
             }
         }
     }
@@ -210,7 +210,7 @@ mod tests {
                 }),
                 &CheckpointLocation::HuggingFaceCache,
             ),
-            Err(CheckpointFilePathsError::QuantizedCheckpointLookedForInHuggingFaceCache)
+            Err(CheckpointFilePathsError::QuantizedCheckpointGivenHuggingFaceCacheLocation)
         ));
     }
 

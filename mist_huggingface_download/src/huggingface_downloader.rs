@@ -28,10 +28,10 @@ impl HuggingFaceDownloader {
     /// Returns [`HuggingFaceDownloadError::CheckpointDownloadFailed`] when a pinned file cannot be downloaded into the shared Hugging Face cache.
     pub fn download_into_cache(
         &self,
-        pin: &HuggingFaceRepositoryPin,
+        repository_pin: &HuggingFaceRepositoryPin,
     ) -> Result<LocalCheckpointFiles, HuggingFaceDownloadError> {
         self.client
-            .retrieve_checkpoint_files(pin)
+            .retrieve_checkpoint_files(repository_pin)
             .map_err(|source| HuggingFaceDownloadError::CheckpointDownloadFailed { source })
     }
 }

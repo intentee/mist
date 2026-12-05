@@ -5,7 +5,7 @@ use mist_decision::decision_question::DecisionQuestion;
 use mist_decision::decision_question_kind::DecisionQuestionKind;
 use mist_decision::decision_request::DecisionRequest;
 use mist_decision_kev_tests::tiny_kev_decision_engine::tiny_kev_decision_engine;
-use mist_http_native_decision_tests::tiny_kev_native_decision_router::tiny_kev_native_decision_router;
+use mist_http_native_decision_tests::tiny_kev_native_api_router::tiny_kev_native_api_router;
 use mist_http_test_client::json_response::JsonResponse;
 
 #[tokio::test]
@@ -50,7 +50,7 @@ async fn decide_scores_every_question_of_the_request() {
         })
         .unwrap();
     let response = JsonResponse::post(
-        tiny_kev_native_decision_router().await.unwrap().router,
+        tiny_kev_native_api_router().await.unwrap().router,
         "/v1/decide",
         &json!({
             "state": "Shoes arrived late",

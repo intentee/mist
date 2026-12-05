@@ -158,7 +158,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a block outside the columns, of a buffer too small for its Cholesky factor, working weights or pending updates, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of an empty block, of a block outside the columns, of a buffer too small for its Cholesky factor, unswept weights and swept errors or pending updates, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn accumulate_gptq_block_errors_into_pending_updates(
         &self,
         accumulate_gptq_block_errors_into_pending_updates: AccumulateGptqBlockErrorsIntoPendingUpdates,
@@ -606,7 +606,7 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a block outside the columns, of a buffer too small for its operands, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    /// Returns the [`CudaKernelsError`] of an empty block, of a block outside the columns, of scales that do not cover the columns, of a buffer too small for its operands, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn sweep_gptq_column_block(
         &self,
         sweep_gptq_column_block: SweepGptqColumnBlock,

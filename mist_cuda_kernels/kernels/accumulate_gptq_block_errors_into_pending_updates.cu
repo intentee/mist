@@ -27,7 +27,7 @@ struct StagedBlockSpan {
 
 struct StagedBlock {
     float factor[tile_side][staged_block_positions];
-    float unswept_weights_and_swept_errors[staged_block_positions][tile_side];
+    float swept_errors[staged_block_positions][tile_side];
 };
 
 using ThreadSums = float[elements_per_thread_side][elements_per_thread_side];
@@ -87,7 +87,7 @@ __device__ void stage_block(
                   [(static_cast<std::uint64_t>(position) * column_count.value) + span.first_block_position
                    + block_offset]
             : 0.0F;
-        staged.unswept_weights_and_swept_errors[block_offset][tile_offset] = staged_position && row < tile.row_count.value
+        staged.swept_errors[block_offset][tile_offset] = staged_position && row < tile.row_count.value
             ? unswept_weights_and_swept_errors
                   [(static_cast<std::uint64_t>(span.first_block_position + block_offset) * tile.row_count.value)
                    + row]
@@ -111,7 +111,7 @@ __device__ void accumulate_staged_block(
             for (std::uint32_t row = 0; row < elements_per_thread_side; ++row) {
                 sums[position][row] = __fmaf_rn(
                     factor_value,
-                    staged.unswept_weights_and_swept_errors[block_offset][(tile.thread_row * elements_per_thread_side) + row],
+                    staged.swept_errors[block_offset][(tile.thread_row * elements_per_thread_side) + row],
                     sums[position][row]);
             }
         }

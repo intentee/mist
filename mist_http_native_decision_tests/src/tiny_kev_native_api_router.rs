@@ -8,23 +8,23 @@ use mist_http_test_client::router_and_engine_thread::RouterAndEngineThread;
 use mist_serving_capacity_plan_tests::tiny_byte_level_capacity_plan::tiny_byte_level_capacity_plan;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 
-use crate::tiny_kev_native_decision_router_error::TinyKevNativeDecisionRouterError;
+use crate::tiny_kev_native_api_router_error::TinyKevNativeApiRouterError;
 
 /// # Errors
 ///
-/// Returns the [`TinyKevNativeDecisionRouterError`] of a tiny Kev engine that cannot be loaded or whose gateway cannot be started.
-pub async fn tiny_kev_native_decision_router() -> Result<
+/// Returns the [`TinyKevNativeApiRouterError`] of a tiny Kev engine that cannot be loaded or whose gateway cannot be started.
+pub async fn tiny_kev_native_api_router() -> Result<
     RouterAndEngineThread<EngineThread<ReferenceBackend, LlguidanceTokenConstraint>>,
-    TinyKevNativeDecisionRouterError,
+    TinyKevNativeApiRouterError,
 > {
     let TinyDecisionGateway {
         engine_thread,
         decision_gateway,
     } = TinyDecisionGateway::start(
-        tiny_kev_decision_engine().map_err(TinyKevNativeDecisionRouterError::TinyKevNotLoadable)?,
+        tiny_kev_decision_engine().map_err(TinyKevNativeApiRouterError::TinyKevNotLoadable)?,
     )
     .await
-    .map_err(TinyKevNativeDecisionRouterError::GatewayNotStartable)?;
+    .map_err(TinyKevNativeApiRouterError::GatewayNotStartable)?;
 
     Ok(RouterAndEngineThread {
         router: NativeStatusApi {

@@ -40,15 +40,23 @@ impl AccumulateGptqBlockErrorsIntoPendingUpdates {
             pending_updates,
         } = self;
 
-        (block_start < block_end && block_end <= column_count)
+        (block_start < block_end)
             .then_some(())
             .ok_or_else(
-                || CudaKernelsError::AccumulateGptqBlockErrorsIntoPendingUpdatesBlockOutsideColumns {
+                || CudaKernelsError::AccumulateGptqBlockErrorsIntoPendingUpdatesBlockEmpty {
                     block_start: block_start.get(),
                     block_end: block_end.get(),
-                    column_count: column_count.get(),
                 },
             )
+            .and_then(|()| {
+                (block_end <= column_count).then_some(()).ok_or_else(|| {
+                    CudaKernelsError::AccumulateGptqBlockErrorsIntoPendingUpdatesBlockOutsideColumns {
+                        block_start: block_start.get(),
+                        block_end: block_end.get(),
+                        column_count: column_count.get(),
+                    }
+                })
+            })
             .and_then(|()| {
                 [
                     BufferRequirement {

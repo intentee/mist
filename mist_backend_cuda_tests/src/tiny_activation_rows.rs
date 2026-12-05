@@ -4,7 +4,7 @@ use crate::cuda_backend_tests_error::CudaBackendTestsError;
 
 /// # Errors
 ///
-/// Returns the [`CudaBackendTestsError`] of an embedding the shard does not hold or of a token id past its rows.
+/// Returns the [`CudaBackendTestsError`] of an embedding whose bytes the shard cannot give (it does not hold it, its entry does not parse, or its data lies outside the shard) or of a token id past its rows.
 pub fn tiny_activation_rows(
     contents: &SafetensorsShardContents,
     embedding_tensor_name: &str,

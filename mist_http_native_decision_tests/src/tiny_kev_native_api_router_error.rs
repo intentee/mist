@@ -4,7 +4,7 @@ use mist_decision_gateway_tests::tiny_decision_gateway_error::TinyDecisionGatewa
 use mist_decision_kev_tests::tiny_kev_error::TinyKevError;
 
 #[derive(Debug, Error)]
-pub enum TinyKevNativeDecisionRouterError {
+pub enum TinyKevNativeApiRouterError {
     #[error("the tiny Kev decision gateway cannot be started")]
     GatewayNotStartable(#[source] TinyDecisionGatewayError),
     #[error("the tiny Kev model cannot be loaded")]

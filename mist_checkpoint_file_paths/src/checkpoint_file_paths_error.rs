@@ -23,7 +23,7 @@ pub enum CheckpointFilePathsError {
     #[error(
         "a quantized checkpoint is never looked for in the Hugging Face cache; serve it from the directory `mist quantize` writes"
     )]
-    QuantizedCheckpointLookedForInHuggingFaceCache,
+    QuantizedCheckpointGivenHuggingFaceCacheLocation,
     #[error("the checkpoint holds {file_count} files of role {role:?}, not exactly one")]
     RoleNotExactlyOneFile {
         role: CheckpointFileRole,

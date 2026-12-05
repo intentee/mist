@@ -14,7 +14,11 @@ use crate::kernel_buffer_argument::KernelBufferArgument;
 #[derive(Debug, Error)]
 pub enum CudaKernelsError {
     #[error(
-        "accumulate_gptq_block_errors_into_pending_updates folds positions {block_start}..{block_end} into the positions before them, which needs 0 < {block_start} < {block_end} <= {column_count}"
+        "accumulate_gptq_block_errors_into_pending_updates folds positions {block_start}..{block_end}, which hold no column"
+    )]
+    AccumulateGptqBlockErrorsIntoPendingUpdatesBlockEmpty { block_start: u32, block_end: u32 },
+    #[error(
+        "accumulate_gptq_block_errors_into_pending_updates folds positions {block_start}..{block_end}, outside its {column_count} columns"
     )]
     AccumulateGptqBlockErrorsIntoPendingUpdatesBlockOutsideColumns {
         block_start: u32,

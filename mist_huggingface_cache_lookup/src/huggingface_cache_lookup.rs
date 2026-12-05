@@ -28,10 +28,10 @@ impl HuggingFaceCacheLookup {
     /// Returns [`HuggingFaceCacheLookupError::CheckpointLookupFailed`] when a pinned file is not in the shared Hugging Face cache or cannot be read from it.
     pub fn find_cached_checkpoint_files(
         &self,
-        pin: &HuggingFaceRepositoryPin,
+        repository_pin: &HuggingFaceRepositoryPin,
     ) -> Result<LocalCheckpointFiles, HuggingFaceCacheLookupError> {
         self.client
-            .retrieve_checkpoint_files(pin)
+            .retrieve_checkpoint_files(repository_pin)
             .map_err(|source| HuggingFaceCacheLookupError::CheckpointLookupFailed { source })
     }
 }
