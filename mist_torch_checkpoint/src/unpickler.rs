@@ -253,8 +253,6 @@ impl<'archive> Unpickler<'archive> {
         opcode: u8,
         offset: usize,
     ) -> Result<TorchTensor, TorchCheckpointError> {
-        let operand_unexpected =
-            TorchCheckpointError::PickleStackValueUnexpected { opcode, offset };
         let Ok(
             [
                 PickleValue::Storage(TorchStorage { key, element_count }),
@@ -266,7 +264,7 @@ impl<'archive> Unpickler<'archive> {
             ],
         ) = <[PickleValue; 6]>::try_from(arguments)
         else {
-            return Err(operand_unexpected);
+            return Err(TorchCheckpointError::PickleStackValueUnexpected { opcode, offset });
         };
         let TensorLayout {
             shape,
@@ -274,25 +272,40 @@ impl<'archive> Unpickler<'archive> {
             storage_offset,
             element_count: tensor_element_count,
         } = Self::dimensions(size)
+            .ok_or(TorchCheckpointError::TensorShapeNotDimensions { opcode, offset })
             .and_then(|shape| {
-                Self::dimensions(stride).and_then(|stride| {
-                    usize::try_from(storage_offset)
-                        .ok()
-                        .filter(|_| backward_hooks.is_empty())
-                        .and_then(|storage_offset| {
-                            shape
-                                .iter()
-                                .try_fold(1_usize, |count, dimension| count.checked_mul(*dimension))
-                                .map(|element_count| TensorLayout {
-                                    shape: shape.clone(),
-                                    stride,
-                                    storage_offset,
-                                    element_count,
-                                })
-                        })
-                })
-            })
-            .ok_or(operand_unexpected)?;
+                Self::dimensions(stride)
+                    .ok_or(TorchCheckpointError::TensorStrideNotDimensions { opcode, offset })
+                    .and_then(|stride| {
+                        usize::try_from(storage_offset)
+                            .map_err(TorchCheckpointError::TensorStorageOffsetNotUsize)
+                            .and_then(|storage_offset| {
+                                backward_hooks.is_empty().then_some(storage_offset).ok_or(
+                                    TorchCheckpointError::TensorBackwardHooksPresent {
+                                        opcode,
+                                        offset,
+                                    },
+                                )
+                            })
+                            .and_then(|storage_offset| {
+                                shape
+                                    .iter()
+                                    .try_fold(1_usize, |count, dimension| {
+                                        count.checked_mul(*dimension)
+                                    })
+                                    .ok_or(TorchCheckpointError::TensorElementCountOverflow {
+                                        opcode,
+                                        offset,
+                                    })
+                                    .map(|element_count| TensorLayout {
+                                        shape: shape.clone(),
+                                        stride,
+                                        storage_offset,
+                                        element_count,
+                                    })
+                            })
+                    })
+            })?;
 
         if Self::contiguous_strides(&shape) != stride {
             return Err(TorchCheckpointError::TensorNotContiguous { shape, stride });

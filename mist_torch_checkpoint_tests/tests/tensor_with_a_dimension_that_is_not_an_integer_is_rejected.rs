@@ -52,7 +52,7 @@ fn tensor_with_a_dimension_that_is_not_an_integer_is_rejected() {
 
     assert!(matches!(
         TorchCheckpoint::read(&archive.path, "head"),
-        Err(TorchCheckpointError::PickleStackValueUnexpected {
+        Err(TorchCheckpointError::TensorShapeNotDimensions {
             opcode: b'R',
             offset: 132
         })

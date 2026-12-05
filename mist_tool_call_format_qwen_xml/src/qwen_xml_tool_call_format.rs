@@ -165,6 +165,7 @@ mod tests {
     use mist_token_constraint::token_constraint::TokenConstraint;
     use mist_token_constraint::token_constraint_compiler::TokenConstraintCompiler;
     use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
+    use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
     use mist_token_constraint_llguidance_tests::byte_level_special_token::ByteLevelSpecialToken;
     use mist_token_constraint_llguidance_tests::byte_level_vocabulary_factory::byte_level_vocabulary_factory;
     use mist_tool_call::generated_tool_call::GeneratedToolCall;
@@ -199,7 +200,7 @@ mod tests {
     fn constraint_after(
         QwenXmlToolCallFormat { output_grammar, .. }: &QwenXmlToolCallFormat,
         token_ids: &[u32],
-    ) -> Result<LlguidanceTokenConstraint, String> {
+    ) -> Result<LlguidanceTokenConstraint, LlguidanceTokenConstraintError> {
         let mut constraint = byte_level_vocabulary_factory()
             .unwrap()
             .compile(output_grammar)
@@ -209,7 +210,6 @@ mod tests {
             .iter()
             .try_for_each(|token_id| constraint.consume_token_id(*token_id))
             .map(|()| constraint)
-            .map_err(|error| error.to_string())
     }
 
     fn tool_call_token_ids(function_text: &str) -> Vec<u32> {
@@ -296,8 +296,9 @@ mod tests {
     fn call_of_an_undeclared_function_is_rejected_by_the_grammar() {
         let grammar = weather_grammar(ThinkingMode::Disabled);
 
-        assert!(
-            constraint_after(&grammar, &tool_call_token_ids("\n<function=get_time>\n")).is_err()
-        );
+        assert!(matches!(
+            constraint_after(&grammar, &tool_call_token_ids("\n<function=get_time>\n")),
+            Err(LlguidanceTokenConstraintError::TokenIdRejected { token_id: 116, .. })
+        ));
     }
 }

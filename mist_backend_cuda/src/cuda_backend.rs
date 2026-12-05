@@ -465,8 +465,8 @@ impl CudaBackend {
     fn kv_page_region(&self, kv_page: u32) -> Result<CudaDeviceRegion, CudaBackendError> {
         self.memory
             .kv_page_pool
-            .checked_kv_page(kv_page)
-            .ok_or(CudaBackendError::KvPageRegionNotCarved { kv_page })
+            .kv_page_region(kv_page)
+            .map_err(CudaBackendError::KvPageRegionNotCarved)
     }
 
     fn little_endian_recurrent_state_fragment_addresses(

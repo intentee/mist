@@ -50,6 +50,17 @@ pub enum CudaMemoryLayoutError {
         "the KV cache is BF16, but an attention layer declares the KV cache scale tensor {key_scale_tensor_name}"
     )]
     KvCacheScaleTensorsForBf16KvCache { key_scale_tensor_name: String },
+    #[error("the byte offset of KV page {kv_page} overflows usize")]
+    KvPageByteOffsetOverflow { kv_page: u32 },
+    #[error("the KV page index does not fit usize")]
+    KvPageExceedsUsize(#[source] TryFromIntError),
+    #[error("KV page {kv_page} lies past the {kv_page_count} pages of the pool")]
+    KvPageOutsidePool {
+        kv_page: u32,
+        kv_page_count: NonZeroU32,
+    },
+    #[error("a KV page does not lie inside the region of the pool")]
+    KvPageOutsidePoolRegion(#[source] CudaDeviceRegionError),
     #[error("a mixture of experts holds no expert, or more experts than fit in 32 bits")]
     ExpertCountNotNonZeroU32,
     #[error(

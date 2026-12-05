@@ -169,8 +169,8 @@ pub enum CudaBackendError {
     KvPagesPerRecurrentStateExceedsUsize(#[source] TryFromIntError),
     #[error("a sequence slot does not fit usize")]
     SequenceSlotExceedsUsize(#[source] TryFromIntError),
-    #[error("the KV page {kv_page} cannot be carved out of the KV page pool")]
-    KvPageRegionNotCarved { kv_page: u32 },
+    #[error("a KV page cannot be carved out of the KV page pool")]
+    KvPageRegionNotCarved(#[source] CudaMemoryLayoutError),
     #[error("a recurrent state fragment address overflows the device address space")]
     RecurrentStateFragmentAddressOverflow,
     #[error(

@@ -347,6 +347,40 @@ Done in the working tree (uncommitted; the user commits):
         - The tests' error type is `UseOrReleaseCheckFailure` (`UseFailed`, `ReleaseNotVerified`), since it also carries release-check failures after a successful use.
         - The four tests of `device_release_verified_after` start with `always_check_`, as the two failure-only tests start with `failure_only_check_`.
         - `MistServe::run`'s doc says the check follows everything that uses the opened device, not only the runtime and server.
+    - **Whole-project audits at `a0c63a2`** (read-only: a rules audit over all 2,129 Rust and CUDA files, and a whole-lifecycle recomputation audit of `mist serve`, `mist quantize`, `mist fetch` and the trials). Each finding is checked in the code before it is acted on. Backlog, worked in this order:
+      - Fixed in the first batch:
+        - a test helper that returned `String` errors now returns the constraint's typed error and pins the rejected token;
+        - the KV page lookup returned `None` for five causes and dropped a typed region error; it is now `kv_page_region`, returning `KvPageOutsidePool`, `KvPageExceedsUsize`, `KvPageByteOffsetOverflow` or `KvPageOutsidePoolRegion`;
+        - the unpickler merged five tensor-rebuild failures into `PickleStackValueUnexpected`; each now has its own variant.
+      - To fix, rules:
+        - the prefix cache silently ignores unknown node ids and releases of unretained nodes, and its counters saturate instead of failing;
+        - `openai_sampling` names only the first of several conflicting sampling parameters;
+        - the grammar factory gives llguidance the lowest end-of-generation id;
+        - numeric literals without a stated source: model-variant architectures, OpenJev calibration, Decision-2.0 prompt format and head, epsilons, the Clef joint head, format constants (bfloat16, pickle, zip, safetensors, CUDA version encoding), Philox and SplitMix64, report percentiles, the kernel-build tile constants, `ROUND_TOKENS`, `32` instead of `u32::BITS`.
+      - To fix, recomputation:
+        - Clef's lexical projection of fixed option spans, on every request (R2);
+        - fixed chat-template text re-tokenized on every request (R1);
+        - calibration requests validated again in the quantized pass (Q2);
+        - the single-layer layout recomputed for every layer (Q3);
+        - names and descriptors built for the schema and again for the layout (S2);
+        - Qwen3.5 model-wide widths derived per layer (S3);
+        - startup token lookups done twice (S5);
+        - one Hugging Face client per pin (S6);
+        - trivial repeats: S4, S7, R3–R7, R10, Q4, Q5.
+      - Kept, with reasons:
+        - Clef's empty device-row lookup: a tensor the readout program does not read on the device has no device rows.
+        - The UTF-8 prefix validated twice (R8): `unsafe` is denied.
+        - Normalization done twice per encode (R9): the vendored tokenizer's stages are private.
+        - The written shard re-validated against its schemas (Q1): that is the check of the file on disk.
+        - The trials re-deriving what they test (T1–T3).
+        - The FFI crates' own lint lists: they must allow `unsafe`.
+        - `clippy.toml`'s unwrap in tests: it dates from the first commit.
+        - clang-tidy's disabled C-array checks: device code needs them.
+      - Decisions for the user, not code defects:
+        - Temperatures from the checkpoint versus OpenJev's README calibration, and Decision-2.0's `"calibration": null` read as 1.0.
+        - Which device to serve on when exactly one is visible: the spec's "nothing picks the only one found".
+        - The OpenAI optional-field defaults, and empty strings treated as absent where the model authors' code does so.
+        - llguidance parsing the tokenizer again (S1), which only reimplementing its byte-level table would avoid.
     - **Verified at `a0c63a2`**, the final build, after naming rounds 171 and 172 found no misleading name:
       - **Gates.** fmt, clang-tidy, clippy in both configurations and the static check are clean. The default suite (960 processes) and the CUDA suite (1,210 processes) pass with full coverage and no finding.
       - **Model trials, with the device-release check active.** All 9 models are served and pass their trials, loading timed apart:

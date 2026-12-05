@@ -1,4 +1,5 @@
 use std::io;
+use std::num::TryFromIntError;
 use std::path::PathBuf;
 use std::string::FromUtf8Error;
 
@@ -56,6 +57,14 @@ pub enum TorchCheckpointError {
         byte_length: usize,
         element_count: usize,
     },
+    #[error(
+        "the tensor rebuilt by the pickle opcode {opcode:#04x} at offset {offset} has backward hooks"
+    )]
+    TensorBackwardHooksPresent { opcode: u8, offset: usize },
+    #[error(
+        "the element count of the tensor rebuilt by the pickle opcode {opcode:#04x} at offset {offset} overflows usize"
+    )]
+    TensorElementCountOverflow { opcode: u8, offset: usize },
     #[error("a tensor of shape {shape:?} with strides {stride:?} is not stored contiguously")]
     TensorNotContiguous {
         shape: Vec<usize>,
@@ -70,6 +79,16 @@ pub enum TorchCheckpointError {
         storage_offset: usize,
         storage_element_count: usize,
     },
+    #[error(
+        "the shape of the tensor rebuilt by the pickle opcode {opcode:#04x} at offset {offset} is not a tuple of non-negative integers"
+    )]
+    TensorShapeNotDimensions { opcode: u8, offset: usize },
+    #[error("the storage offset of a tensor does not fit usize")]
+    TensorStorageOffsetNotUsize(#[source] TryFromIntError),
+    #[error(
+        "the strides of the tensor rebuilt by the pickle opcode {opcode:#04x} at offset {offset} are not a tuple of non-negative integers"
+    )]
+    TensorStrideNotDimensions { opcode: u8, offset: usize },
     #[error("the zip central directory entry {entry_index} is malformed")]
     ZipCentralDirectoryEntryMalformed { entry_index: usize },
     #[error(
