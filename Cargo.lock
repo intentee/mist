@@ -2939,14 +2939,16 @@ dependencies = [
 name = "mist_http_native_decision_tests"
 version = "0.1.0"
 dependencies = [
- "axum",
+ "mist_backend_reference",
  "mist_decision",
  "mist_decision_gateway_tests",
  "mist_decision_kev_tests",
+ "mist_engine_thread",
  "mist_http_native",
  "mist_http_native_decision",
  "mist_http_test_client",
  "mist_serving_capacity_plan_tests",
+ "mist_token_constraint_llguidance",
  "serde_json",
  "thiserror",
  "tokio",

@@ -163,8 +163,8 @@ impl ModelTrialPlan<'_> {
             .checkpoint()
             .pins_to_download()
             .iter()
-            .map(|checkpoint_pin| {
-                HuggingFaceDownloader::default().download_into_cache(checkpoint_pin)
+            .map(|repository_pin| {
+                HuggingFaceDownloader::default().download_into_cache(repository_pin)
             })
             .collect::<Result<Vec<LocalCheckpointFiles>, HuggingFaceDownloadError>>()
             .map(CheckpointFilePaths::from)

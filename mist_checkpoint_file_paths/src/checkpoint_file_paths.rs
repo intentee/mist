@@ -46,12 +46,12 @@ impl CheckpointFilePaths {
     ///
     /// Returns [`CheckpointFilePathsError::CheckpointNotCached`] when a pinned file is not in the Hugging Face cache.
     pub fn cached(
-        checkpoint_pins: &[HuggingFaceRepositoryPin],
+        repository_pins: &[HuggingFaceRepositoryPin],
     ) -> Result<Self, CheckpointFilePathsError> {
-        checkpoint_pins
+        repository_pins
             .iter()
-            .map(|checkpoint_pin| {
-                HuggingFaceCacheLookup::default().find_cached_checkpoint_files(checkpoint_pin)
+            .map(|repository_pin| {
+                HuggingFaceCacheLookup::default().find_cached_checkpoint_files(repository_pin)
             })
             .collect::<Result<Vec<LocalCheckpointFiles>, HuggingFaceCacheLookupError>>()
             .map(Self::from)
@@ -73,7 +73,7 @@ impl CheckpointFilePaths {
                 Self::cached(pins)
             }
             (CheckpointLocation::HuggingFaceCache, ModelCheckpoint::Quantized(_)) => {
-                Err(CheckpointFilePathsError::QuantizedCheckpointNotInHuggingFaceCache)
+                Err(CheckpointFilePathsError::QuantizedCheckpointLookedForInHuggingFaceCache)
             }
         }
     }
@@ -210,7 +210,7 @@ mod tests {
                 }),
                 &CheckpointLocation::HuggingFaceCache,
             ),
-            Err(CheckpointFilePathsError::QuantizedCheckpointNotInHuggingFaceCache)
+            Err(CheckpointFilePathsError::QuantizedCheckpointLookedForInHuggingFaceCache)
         ));
     }
 

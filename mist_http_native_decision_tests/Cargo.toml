@@ -11,17 +11,19 @@ version.workspace = true
 doctest = false
 
 [dependencies]
-axum = { workspace = true }
+mist_backend_reference = { workspace = true }
 mist_decision_gateway_tests = { workspace = true }
 mist_decision_kev_tests = { workspace = true }
+mist_engine_thread = { workspace = true }
 mist_http_native = { workspace = true }
 mist_http_native_decision = { workspace = true }
+mist_http_test_client = { workspace = true }
 mist_serving_capacity_plan_tests = { workspace = true }
+mist_token_constraint_llguidance = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
 mist_decision = { workspace = true }
-mist_http_test_client = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt"] }
 

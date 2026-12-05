@@ -9,7 +9,7 @@ use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRep
 use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
 
 use crate::huggingface_cache_miss_policy::HuggingFaceCacheMissPolicy;
-use crate::huggingface_hub::HuggingFaceHub;
+use crate::huggingface_hub_and_cache::HuggingFaceHubAndCache;
 use crate::huggingface_hub_client_error::HuggingFaceHubClientError;
 use crate::local_checkpoint_file::LocalCheckpointFile;
 use crate::local_checkpoint_files::LocalCheckpointFiles;
@@ -18,7 +18,7 @@ use crate::pinned_checkpoint_file_reference::PinnedCheckpointFileReference;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HuggingFaceHubClient {
     pub cache_miss_policy: HuggingFaceCacheMissPolicy,
-    pub hub: HuggingFaceHub,
+    pub hub_and_cache: HuggingFaceHubAndCache,
 }
 
 impl HuggingFaceHubClient {
@@ -27,11 +27,11 @@ impl HuggingFaceHubClient {
     /// Returns [`HuggingFaceHubClientError::FileNotCached`] when a pinned file is not cached and the policy forbids downloading it, or another [`HuggingFaceHubClientError`] naming the first pinned file the Hugging Face client cannot provide.
     pub fn retrieve_checkpoint_files(
         &self,
-        checkpoint_pin: &HuggingFaceRepositoryPin,
+        repository_pin: &HuggingFaceRepositoryPin,
     ) -> Result<LocalCheckpointFiles, HuggingFaceHubClientError> {
-        match &self.hub {
-            HuggingFaceHub::Environment => HFClientSync::new(),
-            HuggingFaceHub::Declared {
+        match &self.hub_and_cache {
+            HuggingFaceHubAndCache::Environment => HFClientSync::new(),
+            HuggingFaceHubAndCache::Declared {
                 endpoint,
                 cache_directory,
             } => HFClientBuilder::new()
@@ -46,14 +46,14 @@ impl HuggingFaceHubClient {
                 owner,
                 repository_name,
                 ..
-            } = *checkpoint_pin;
+            } = *repository_pin;
 
             match repository_kind {
                 HuggingFaceRepositoryKind::Dataset => {
-                    self.retrieved(&client.dataset(owner, repository_name), checkpoint_pin)
+                    self.retrieved(&client.dataset(owner, repository_name), repository_pin)
                 }
                 HuggingFaceRepositoryKind::Model => {
-                    self.retrieved(&client.model(owner, repository_name), checkpoint_pin)
+                    self.retrieved(&client.model(owner, repository_name), repository_pin)
                 }
             }
         })
@@ -123,7 +123,7 @@ mod tests {
 
     use super::HuggingFaceHubClient;
     use crate::huggingface_cache_miss_policy::HuggingFaceCacheMissPolicy;
-    use crate::huggingface_hub::HuggingFaceHub;
+    use crate::huggingface_hub_and_cache::HuggingFaceHubAndCache;
     use crate::huggingface_hub_client_error::HuggingFaceHubClientError;
 
     #[test]
@@ -136,7 +136,7 @@ mod tests {
         assert!(matches!(
             HuggingFaceHubClient {
                 cache_miss_policy: HuggingFaceCacheMissPolicy::Download,
-                hub: HuggingFaceHub::Declared {
+                hub_and_cache: HuggingFaceHubAndCache::Declared {
                     endpoint: format!("http://{address_nothing_listens_on}"),
                     cache_directory: empty_cache.path().to_path_buf(),
                 },

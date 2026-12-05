@@ -47,15 +47,15 @@ __device__ void sweep_gptq_column_block(const GptqBlockSweep sweep)
                 pending_update);
         }
 
-        const std::uint64_t working_weight_offset = (static_cast<std::uint64_t>(position) * sweep.row_count) + row;
-        const float weight = sweep.unswept_weights_and_swept_errors[working_weight_offset];
+        const std::uint64_t unswept_weight_and_swept_error_offset = (static_cast<std::uint64_t>(position) * sweep.row_count) + row;
+        const float weight = sweep.unswept_weights_and_swept_errors[unswept_weight_and_swept_error_offset];
         const std::uint32_t column = sweep.column_of_each_position[position];
         const float element_scale = sweep.group_scales
             [(static_cast<std::uint64_t>(row) * sweep.scales_per_row) + (column / sweep.columns_per_scale)];
         const QuantizedGptqWeight quantized = Grid::quantized(
             __fadd_rn(weight, __fdiv_rn(pending_update, sweep.hessian_upper_cholesky_factor[factor_row + position])), element_scale);
 
-        sweep.unswept_weights_and_swept_errors[working_weight_offset] = __fsub_rn(weight, quantized.value);
+        sweep.unswept_weights_and_swept_errors[unswept_weight_and_swept_error_offset] = __fsub_rn(weight, quantized.value);
         sweep.codes[(static_cast<std::uint64_t>(row) * sweep.column_count) + column] = quantized.code;
     }
 }

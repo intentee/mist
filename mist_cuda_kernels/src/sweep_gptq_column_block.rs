@@ -51,12 +51,20 @@ impl SweepGptqColumnBlock {
             ..
         } = self;
 
-        (block_start < block_end.get() && block_end <= column_count)
+        (block_start < block_end.get())
             .then_some(())
-            .ok_or_else(|| CudaKernelsError::SweepGptqColumnBlockOutsideColumns {
+            .ok_or_else(|| CudaKernelsError::SweepGptqColumnBlockEmpty {
                 block_start,
                 block_end: block_end.get(),
-                column_count: column_count.get(),
+            })
+            .and_then(|()| {
+                (block_end <= column_count).then_some(()).ok_or_else(|| {
+                    CudaKernelsError::SweepGptqColumnBlockOutsideColumns {
+                        block_start,
+                        block_end: block_end.get(),
+                        column_count: column_count.get(),
+                    }
+                })
             })
             .and_then(|()| {
                 (column_count.get().div_ceil(columns_per_scale.get()) <= scales_per_row.get())

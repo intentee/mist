@@ -21,9 +21,9 @@ pub enum CheckpointFilePathsError {
     #[error("{path_in_checkpoint} is declared by two files of the checkpoint")]
     PathInCheckpointDeclaredTwice { path_in_checkpoint: &'static str },
     #[error(
-        "a quantized checkpoint is not in the Hugging Face cache; serve it from the directory `mist quantize` writes"
+        "a quantized checkpoint is never looked for in the Hugging Face cache; serve it from the directory `mist quantize` writes"
     )]
-    QuantizedCheckpointNotInHuggingFaceCache,
+    QuantizedCheckpointLookedForInHuggingFaceCache,
     #[error("the checkpoint holds {file_count} files of role {role:?}, not exactly one")]
     RoleNotExactlyOneFile {
         role: CheckpointFileRole,

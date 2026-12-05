@@ -710,7 +710,8 @@ impl CudaKernels {
         let mut row_count_argument = row_count.get();
         let mut block_start_argument = block_start.get();
         let mut block_end_argument = block_end.get();
-        let mut working_weights_pointer = unswept_weights_and_swept_errors.device_pointer;
+        let mut unswept_weights_and_swept_errors_pointer =
+            unswept_weights_and_swept_errors.device_pointer;
         let mut pending_updates_pointer = pending_updates.device_pointer;
 
         self.launch(
@@ -721,7 +722,7 @@ impl CudaKernels {
                 (&raw mut row_count_argument).cast(),
                 (&raw mut block_start_argument).cast(),
                 (&raw mut block_end_argument).cast(),
-                (&raw mut working_weights_pointer).cast(),
+                (&raw mut unswept_weights_and_swept_errors_pointer).cast(),
                 (&raw mut pending_updates_pointer).cast(),
             ],
         )
@@ -2534,7 +2535,8 @@ impl CudaKernels {
         let mut row_count_argument = row_count.get();
         let mut block_start_argument = block_start;
         let mut block_end_argument = block_end.get();
-        let mut working_weights_pointer = unswept_weights_and_swept_errors.device_pointer;
+        let mut unswept_weights_and_swept_errors_pointer =
+            unswept_weights_and_swept_errors.device_pointer;
         let mut pending_updates_pointer = pending_updates.device_pointer;
         let mut group_scales_pointer = group_scales.device_pointer;
         let mut scales_per_row_argument = scales_per_row.get();
@@ -2550,7 +2552,7 @@ impl CudaKernels {
                 (&raw mut row_count_argument).cast(),
                 (&raw mut block_start_argument).cast(),
                 (&raw mut block_end_argument).cast(),
-                (&raw mut working_weights_pointer).cast(),
+                (&raw mut unswept_weights_and_swept_errors_pointer).cast(),
                 (&raw mut pending_updates_pointer).cast(),
                 (&raw mut group_scales_pointer).cast(),
                 (&raw mut scales_per_row_argument).cast(),

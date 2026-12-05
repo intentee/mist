@@ -6,7 +6,7 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 
 #[test]
-fn gram_rows_whose_gram_is_not_f64_aligned_are_rejected() {
+fn column_gram_not_f64_aligned_is_rejected() {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let allocation = kernels.device().allocate_memory(64 * 64 * 8 + 4).unwrap();
     let gram = allocation.sub_region(4, 64 * 64 * 8).unwrap();

@@ -53,7 +53,7 @@ fn fused_upper_triangle(rows: &[u16]) -> Vec<f32> {
 }
 
 #[test]
-fn gram_rows_add_each_launch_fused_sum_into_the_f64_upper_triangle() {
+fn column_gram_adds_each_launch_fused_sum_into_the_f64_upper_triangle() {
     let mut generator = SplitMix64::new(23);
     let first_rows = bf16_rows(&mut generator, 21 * COLUMN_COUNT);
     let second_rows = bf16_rows(&mut generator, 7 * COLUMN_COUNT);

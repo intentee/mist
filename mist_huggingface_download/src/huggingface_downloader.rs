@@ -1,6 +1,6 @@
 use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
 use mist_huggingface_hub_client::huggingface_cache_miss_policy::HuggingFaceCacheMissPolicy;
-use mist_huggingface_hub_client::huggingface_hub::HuggingFaceHub;
+use mist_huggingface_hub_client::huggingface_hub_and_cache::HuggingFaceHubAndCache;
 use mist_huggingface_hub_client::huggingface_hub_client::HuggingFaceHubClient;
 use mist_huggingface_hub_client::local_checkpoint_files::LocalCheckpointFiles;
 
@@ -16,7 +16,7 @@ impl Default for HuggingFaceDownloader {
         Self {
             client: HuggingFaceHubClient {
                 cache_miss_policy: HuggingFaceCacheMissPolicy::Download,
-                hub: HuggingFaceHub::Environment,
+                hub_and_cache: HuggingFaceHubAndCache::Environment,
             },
         }
     }

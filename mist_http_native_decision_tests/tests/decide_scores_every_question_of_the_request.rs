@@ -50,7 +50,7 @@ async fn decide_scores_every_question_of_the_request() {
         })
         .unwrap();
     let response = JsonResponse::post(
-        tiny_kev_native_decision_router().await.unwrap(),
+        tiny_kev_native_decision_router().await.unwrap().router,
         "/v1/decide",
         &json!({
             "state": "Shoes arrived late",

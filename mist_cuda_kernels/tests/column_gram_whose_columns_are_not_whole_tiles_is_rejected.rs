@@ -6,7 +6,7 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 
 #[test]
-fn gram_rows_whose_columns_are_not_whole_tiles_are_rejected() {
+fn column_gram_whose_columns_are_not_whole_tiles_is_rejected() {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let allocation = kernels.device().allocate_memory(4).unwrap();
 

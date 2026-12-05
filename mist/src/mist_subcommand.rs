@@ -54,8 +54,8 @@ impl MistSubcommand {
                     .checkpoint()
                     .pins_to_download()
                     .iter()
-                    .try_for_each(|checkpoint_pin| {
-                        downloader.download_into_cache(checkpoint_pin).map(drop)
+                    .try_for_each(|repository_pin| {
+                        downloader.download_into_cache(repository_pin).map(drop)
                     })
                     .map_err(|source| MistCommandError::Download { source })
             }

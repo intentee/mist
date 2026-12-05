@@ -260,6 +260,13 @@ Done in the working tree (uncommitted; the user commits):
         - three attention tile sizes recorded as design choices without a sweep;
         - the 256-byte allocation alignment, which is stated in the CUDA 12.9 guide;
         - the four warp schedulers, from the Profiling Guide's general description.
+    - **Blind naming round 158**, on `f6b2804`'s renames, each finding checked against the code:
+      - Renamed: `UnjoinedEngineThread` (it was `RunningEngineThread`, but it holds a thread that may have stopped and is not yet joined); `HuggingFaceHubAndCache` with the client field `hub_and_cache`; `QuantizedCheckpointLookedForInHuggingFaceCache`, whose message now says the cache was searched; `EmbeddingBytesNotRead`; the sweep's unswept-weights pointer and offset locals; the column-Gram test files; the `repository_pin(s)` parameters.
+      - Defect: an empty GPTQ sweep block was reported as lying outside its columns. It is now `SweepGptqColumnBlockEmpty`, with a failing test first.
+      - Defect, found by `make test` at `1c2d059`: the decision HTTP fixture discarded its engine thread, which since `ee66595` stops its engine, so two decision tests saw a stopped node. The fixture returns its router with its engine thread, like the other HTTP fixtures.
+      - The stopped-engine tests hold their engine thread and now also assert the engine's failure through `shutdown()`.
+      - Kept: `ThreadAlreadyJoined`, since Drop needs the handle in an `Option`, and `shutdown` turns its absence into a typed error instead of an `expect`.
+      - **Open, for the user (section 8, item 8):** an engine failure that reaches `EngineThread`'s Drop, because nobody called `shutdown()`, is discarded; only a thread panic is re-raised. Raising the failure means panicking in a destructor. The workspace denies `clippy::panic`, and `resume_unwind` with a fresh payload would only get around that lint. In production an engine thread is dropped unjoined only after another failure, whose error is returned: a generation gateway that cannot be built, a listener that cannot be bound, or a listening address that cannot be announced. `MistServer::serve` likewise returns a serving failure ahead of the engine's. A panic in Drop would replace that returned error.
 
 Findings that bind the remaining work:
 - Grid semantics verified bit for bit against `openjev/OpenJev-1.1-FP4@ad43ef8` (a compressed-tensors round-to-nearest build) and its BF16 source `openjev/OpenJev-1.1@1fd2467` on `layers.0.linear_attn.in_proj_qkv` (FP8: scale = bf16(row amax / 448), code = e4m3_satfinite(w / scale): 0 of 10,240 codes differ) and `layers.0.mlp.gate_proj` (NVFP4 with the stored global scale: block scale = e4m3(bf16(block amax / 6) x global), code = e2m1(w / (block scale / global)): 0 of 640 block scales and 0 of 10,240 codes differ). The stored global scale (6,400 for gate and up) is not 448 x 6 / amax of either tensor; ours follows NVIDIA's definition. OpenJev weights are CC-BY-NC, so no excerpt is committed; tests use synthetic values.
@@ -1690,6 +1697,7 @@ It uses BF16 and FP4 tensor cores throughout, plus CUDA graphs.
 5. **35B capacity:** the full-context reservation caps the 35B at 26 concurrent sequences, so 64 concurrent requests get 429.
 6. **Benchmark client:** token-id prompts, or let mist completions accept text so `vllm bench serve` can drive mist. The spec currently rejects text prompts, `completion_of_a_text_prompt_is_rejected`.
 7. **macOS (goal 10):** testable only on a Mac, never by cross-compiling.
+8. **An engine failure that reaches `EngineThread`'s Drop:** discard it (as now), abort the process, or allow a panic in that one destructor. Crash-fast asks for a crash, but the workspace denies `clippy::panic`.
 
 ## 9. The fused convolution and gate-derivation launch (done in `7beec92`, see the weekend session)
 

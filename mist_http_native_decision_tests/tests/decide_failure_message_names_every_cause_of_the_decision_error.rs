@@ -6,7 +6,7 @@ use mist_http_test_client::json_response::JsonResponse;
 #[tokio::test]
 async fn decide_failure_message_names_every_cause_of_the_decision_error() {
     let response = JsonResponse::post(
-        tiny_kev_native_decision_router().await.unwrap(),
+        tiny_kev_native_decision_router().await.unwrap().router,
         "/v1/decide",
         &json!({"state": "s", "questions": []}),
     )

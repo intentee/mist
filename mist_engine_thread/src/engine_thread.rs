@@ -15,14 +15,14 @@ use mist_token_constraint::token_constraint::TokenConstraint;
 use crate::engine_loop::EngineLoop;
 use crate::engine_thread_error::EngineThreadError;
 use crate::engine_warmup::EngineWarmup;
-use crate::running_engine_thread::RunningEngineThread;
+use crate::unjoined_engine_thread::UnjoinedEngineThread;
 
 pub struct EngineThread<
     TBackend: Backend<Error: Send + 'static> + Send + 'static,
     TTokenConstraint: TokenConstraint<Error: Send + 'static> + Send + 'static,
 > {
     engine_client: EngineClient<TBackend, TTokenConstraint>,
-    running_engine_thread: Option<RunningEngineThread<TBackend, TTokenConstraint>>,
+    unjoined_engine_thread: Option<UnjoinedEngineThread<TBackend, TTokenConstraint>>,
 }
 
 impl<TBackend, TTokenConstraint> EngineThread<TBackend, TTokenConstraint>
@@ -54,7 +54,7 @@ where
             })
             .map(|engine_thread| Self {
                 engine_client: EngineClient::new(command_sender, readiness),
-                running_engine_thread: Some(RunningEngineThread {
+                unjoined_engine_thread: Some(UnjoinedEngineThread {
                     join_handle: engine_thread,
                 }),
             })
@@ -89,10 +89,10 @@ where
     ) -> Result<TBackend, EngineThreadError<TBackend, TTokenConstraint::Error>> {
         self.engine_client.request_shutdown();
 
-        self.running_engine_thread
+        self.unjoined_engine_thread
             .take()
             .ok_or(EngineThreadError::ThreadAlreadyJoined)
-            .and_then(|RunningEngineThread { join_handle }| {
+            .and_then(|UnjoinedEngineThread { join_handle }| {
                 join_handle
                     .join()
                     .map_err(EngineThreadError::ThreadPanicked)
@@ -107,7 +107,7 @@ where
     TTokenConstraint: TokenConstraint<Error: Send + 'static> + Send + 'static,
 {
     fn drop(&mut self) {
-        if let Some(RunningEngineThread { join_handle }) = self.running_engine_thread.take() {
+        if let Some(UnjoinedEngineThread { join_handle }) = self.unjoined_engine_thread.take() {
             self.engine_client.request_shutdown();
 
             if let Err(panic) = join_handle.join() {
