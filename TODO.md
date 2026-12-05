@@ -311,7 +311,8 @@ Done in the working tree (uncommitted; the user commits):
     - **Blind naming round 166**, on `7c6507a`, found no misleading name. With round 165 that is two rounds in a row, which ends the naming loop for this batch. Its last findings, applied:
       - `MistServer` only calls an announcement callback and never knows an address. `ServingNotAnnounced`'s message, the docs and the two test names now say the server cannot announce "that it serves", not "its address".
       - It is the shutdown task, not the engine thread, that could not be joined. The combined message says so, and the variant is `EngineThreadShutdownTaskNotJoined`.
-      - `mist serve` also ends without any shutdown when its announcement fails, so its error is `ServingOrShutdownFailed`.
+      - A failed announcement ends `mist serve` before it ever serves, so its error is `ServingOrShutdownFailed`, "serving or shutting down the server failed". The engine thread is still shut down on that path. The note in `c9c661f` that it "ends without any shutdown" was wrong, as round 167 found: `MistServer::serve` shuts the engine down whatever the serving outcome. A failed announcement skips only the wait for an interrupt, axum's graceful shutdown and the backend's `close`.
+    - **Blind naming round 167**, on `c9c661f`, found no misleading name. Its two text findings, the timing in `ServingOrShutdownFailed`'s message and the false reason above, are corrected.
     - **Blind naming round 159**, on round 158's names (`107a3e9`). It found no misleading name; I checked each finding against the code:
       - Ambiguous, renamed:
         - `QuantizedCheckpointGivenHuggingFaceCacheLocation`. No search runs: `locate` rejects the pairing of a quantized checkpoint with the cache location, which the old name hid.
