@@ -60,9 +60,9 @@ pub enum InferenceEngineError<TBackendError> {
     #[error("the prompt token id {token_id} is logit padding the vocabulary assigns no token to")]
     PromptTokenIdUnassigned { token_id: u32 },
     #[error(
-        "the decision rows were validated for an engine of another vocabulary, embedding or page sizes"
+        "the decision rows were validated for another vocabulary, embedding row count, KV page size or fork page count than the engine's"
     )]
-    DecisionRowsValidatedForAnotherAdmission,
+    DecisionRowsValidationContextDiffers,
     #[error("the KV pages of one recurrent state do not fit in memory-sized integers")]
     KvPagesPerRecurrentStateExceedsUsize(#[source] TryFromIntError),
     #[error("a sequence position does not fit the backend's 32-bit positions")]

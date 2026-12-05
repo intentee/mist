@@ -31,8 +31,8 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use mist_safetensors_shard_writer::safetensors_shard_writer::SafetensorsShardWriter;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
-use crate::calibration_resources::CalibrationResources;
 use crate::calibration_statistic_widths::CalibrationStatisticWidths;
+use crate::calibration_statistics_and_gptq_workspace::CalibrationStatisticsAndGptqWorkspace;
 use crate::cuda_calibration_statistics::CudaCalibrationStatistics;
 use crate::cuda_evaluation_readouts::CudaEvaluationReadouts;
 use crate::cuda_kernels_and_evaluation_readouts::CudaKernelsAndEvaluationReadouts;
@@ -44,12 +44,11 @@ struct AdvancingPasses<'passes> {
     through_quantized_layer: CudaSingleLayerPass<'passes>,
 }
 
-struct SingleLayerPasses<'passes> {
+struct RunnerAndSingleLayerPasses<'passes> {
     runner: CudaSingleLayerRunner<'passes>,
     calibration_statistics_pass: CudaSingleLayerPass<'passes>,
     advancing_passes_of_each_layer_before_the_last: AdvancingPasses<'passes>,
     advancing_passes_of_the_last_layer: AdvancingPasses<'passes>,
-    output_checkpoint: &'passes ValidatedSafetensorsCheckpoint,
 }
 
 struct ReadoutsOfLayerPasses {
@@ -91,19 +90,22 @@ impl CudaShardQuantization<'_> {
                 )
                 .map_err(CudaShardQuantizationError::OutputCheckpointNotValidated)
                 .and_then(|output_checkpoint| {
-                    self.calibration_resources(&kernels)
-                        .and_then(|mut resources| {
+                    self.calibration_statistics_and_gptq_workspace(&kernels)
+                        .and_then(|mut statistics_and_gptq_workspace| {
                             self.quantize_layer_by_layer(
                                 kernels,
                                 &output_checkpoint,
-                                &mut resources,
+                                &mut statistics_and_gptq_workspace,
                                 &mut writer,
                             )
                             .and_then(|readouts| {
                                 writer
                                     .finish()
                                     .map_err(CudaShardQuantizationError::OutputShardNotFinished)
-                                    .and_then(|()| resources.released(readouts.kernels.device()))
+                                    .and_then(|()| {
+                                        statistics_and_gptq_workspace
+                                            .released(readouts.kernels.device())
+                                    })
                                     .map(|()| readouts)
                             })
                         })
@@ -133,10 +135,10 @@ impl CudaShardQuantization<'_> {
             })
     }
 
-    fn calibration_resources(
+    fn calibration_statistics_and_gptq_workspace(
         &self,
         kernels: &CudaKernels,
-    ) -> Result<CalibrationResources, CudaShardQuantizationError> {
+    ) -> Result<CalibrationStatisticsAndGptqWorkspace, CudaShardQuantizationError> {
         self.statistic_widths()
             .and_then(|widths| CudaCalibrationStatistics::reserved(kernels.device(), widths))
             .and_then(|statistics| {
@@ -145,7 +147,7 @@ impl CudaShardQuantization<'_> {
                         CudaGptqWorkspace::reserve(kernels.device(), size)
                             .map_err(CudaShardQuantizationError::GptqWorkspaceNotReserved)
                     })
-                    .map(|gptq| CalibrationResources { statistics, gptq })
+                    .map(|gptq| CalibrationStatisticsAndGptqWorkspace { statistics, gptq })
             })
     }
 
@@ -286,17 +288,17 @@ impl CudaShardQuantization<'_> {
 
     fn quantize_layer(
         &self,
-        SingleLayerPasses {
+        RunnerAndSingleLayerPasses {
             runner,
             calibration_statistics_pass,
             advancing_passes_of_each_layer_before_the_last,
             advancing_passes_of_the_last_layer,
-            output_checkpoint,
-        }: &mut SingleLayerPasses<'_>,
+        }: &mut RunnerAndSingleLayerPasses<'_>,
         kernels: CudaKernels,
         layer: &LayerQuantizationPlan,
-        CalibrationResources { statistics, gptq }: &mut CalibrationResources,
+        CalibrationStatisticsAndGptqWorkspace { statistics, gptq }: &mut CalibrationStatisticsAndGptqWorkspace,
         writer: &mut SafetensorsShardWriter,
+        output_checkpoint: &ValidatedSafetensorsCheckpoint,
     ) -> Result<ReadoutsOfLayerPasses, CudaShardQuantizationError> {
         let layer_index = layer.layer_index;
         let AdvancingPasses {
@@ -383,10 +385,10 @@ impl CudaShardQuantization<'_> {
         &self,
         kernels: CudaKernels,
         output_checkpoint: &ValidatedSafetensorsCheckpoint,
-        resources: &mut CalibrationResources,
+        statistics_and_gptq_workspace: &mut CalibrationStatisticsAndGptqWorkspace,
         writer: &mut SafetensorsShardWriter,
     ) -> Result<ReadoutsOfLayerPasses, CudaShardQuantizationError> {
-        resources
+        statistics_and_gptq_workspace
             .single_layer_memory_budget_bytes(self.store, self.memory_budget_bytes)
             .and_then(|single_layer_memory_budget_bytes| {
                 let store = self.store;
@@ -426,7 +428,7 @@ impl CudaShardQuantization<'_> {
                         requests,
                     )
                 };
-                let mut passes = SingleLayerPasses {
+                let mut passes = RunnerAndSingleLayerPasses {
                     runner: CudaSingleLayerRunner::new(
                         self.target_variant,
                         single_layer_memory_budget_bytes,
@@ -441,7 +443,7 @@ impl CudaShardQuantization<'_> {
                     calibration_statistics_pass: CudaSingleLayerPass::new(
                         CudaForwardPassPurpose::CalibrationStatistics {
                             placement: source_placement,
-                            statistics: resources.statistics.regions,
+                            statistics: statistics_and_gptq_workspace.statistics.regions,
                         },
                         &calibration_requests_without_hidden_state_readouts,
                     ),
@@ -461,7 +463,6 @@ impl CudaShardQuantization<'_> {
                             self.quantized_evaluation_requests,
                         ),
                     },
-                    output_checkpoint,
                 };
                 self.plan.layers.iter().try_fold(
                     ReadoutsOfLayerPasses {
@@ -470,7 +471,14 @@ impl CudaShardQuantization<'_> {
                         quantized_layer_readout_vectors_of_each_request: Vec::new(),
                     },
                     |ReadoutsOfLayerPasses { kernels, .. }, layer| {
-                        self.quantize_layer(&mut passes, kernels, layer, resources, writer)
+                        self.quantize_layer(
+                            &mut passes,
+                            kernels,
+                            layer,
+                            statistics_and_gptq_workspace,
+                            writer,
+                            output_checkpoint,
+                        )
                     },
                 )
             })

@@ -101,7 +101,7 @@ pub enum CudaCheckpointQuantizerError {
     #[error("the model cannot be quantized")]
     QuantizationNotRun(#[source] CudaShardQuantizationError),
     #[error(
-        "the step capacity of the single-layer backends cannot be derived from the served context"
+        "the step capacity of the single-layer backends cannot be derived from the model's declared context"
     )]
     StepCapacityNotDerived(#[source] CudaBackendError),
     #[error("the KV page of the whole source model cannot be sized")]

@@ -29,7 +29,7 @@ use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTok
 use crate::cuda_decision_row_readouts::CudaDecisionRowReadouts;
 use crate::cuda_single_layer_pass::CudaSingleLayerPass;
 use crate::cuda_single_layer_streaming_error::CudaSingleLayerStreamingError;
-use crate::validated_requests_of_admission_context::ValidatedRequestsOfAdmissionContext;
+use crate::validated_requests_of_validation_context::ValidatedRequestsOfValidationContext;
 
 type SingleLayerEngine = InferenceEngine<CudaBackend, LlguidanceTokenConstraint>;
 
@@ -41,7 +41,7 @@ struct BackendAndReadoutsAfterPasses {
 }
 
 #[derive(Clone, Copy)]
-struct CapacityPlanOfProfile {
+struct CapacityPlanAndCacheCapacityOfProfile {
     profile: BackendProfile,
     capacity_plan: CapacityPlan,
     cache_capacity: CudaCacheCapacity,
@@ -54,7 +54,7 @@ pub struct CudaSingleLayerRunner<'run> {
     step_capacity: CudaBackendStepCapacity,
     row_index_token_ids: Arc<AllowedTokenIdSet>,
     weight_upload_encodings: WeightUploadEncodings,
-    capacity_plan_of_each_profile: Vec<CapacityPlanOfProfile>,
+    capacity_plan_and_cache_capacity_of_each_profile: Vec<CapacityPlanAndCacheCapacityOfProfile>,
 }
 
 impl<'run> CudaSingleLayerRunner<'run> {
@@ -76,7 +76,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
                 WeightUploadEncodings::of_tensors_identical_in_every_loaded_checkpoint(
                     tensors_identical_in_every_loaded_checkpoint,
                 ),
-            capacity_plan_of_each_profile: Vec::new(),
+            capacity_plan_and_cache_capacity_of_each_profile: Vec::new(),
         }
     }
 
@@ -102,9 +102,9 @@ impl<'run> CudaSingleLayerRunner<'run> {
         )
         .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotReserved)
         .and_then(|reserved_backend| {
-            self.capacity_plan_of_profile(&reserved_backend.fixed_memory.profile)
+            self.capacity_plan_and_cache_capacity_of_profile(&reserved_backend.fixed_memory.profile)
                 .and_then(
-                    |CapacityPlanOfProfile {
+                    |CapacityPlanAndCacheCapacityOfProfile {
                          capacity_plan,
                          cache_capacity,
                          ..
@@ -194,31 +194,36 @@ impl<'run> CudaSingleLayerRunner<'run> {
             })
     }
 
-    fn capacity_plan_of_profile(
+    fn capacity_plan_and_cache_capacity_of_profile(
         &mut self,
         profile: &BackendProfile,
-    ) -> Result<CapacityPlanOfProfile, CudaSingleLayerStreamingError> {
-        match self.capacity_plan_of_each_profile.iter().find(
-            |CapacityPlanOfProfile {
-                 profile: planned_profile,
-                 ..
-             }| planned_profile == profile,
-        ) {
-            Some(&capacity_plan_of_profile) => Ok(capacity_plan_of_profile),
+    ) -> Result<CapacityPlanAndCacheCapacityOfProfile, CudaSingleLayerStreamingError> {
+        match self
+            .capacity_plan_and_cache_capacity_of_each_profile
+            .iter()
+            .find(
+                |CapacityPlanAndCacheCapacityOfProfile {
+                     profile: planned_profile,
+                     ..
+                 }| planned_profile == profile,
+            ) {
+            Some(&capacity_plan_and_cache_capacity_of_profile) => {
+                Ok(capacity_plan_and_cache_capacity_of_profile)
+            }
             None => CapacityPlan::new(self.variant, self.single_layer_memory_budget_bytes, profile)
                 .map_err(CudaSingleLayerStreamingError::SingleLayerCapacityNotPlanned)
                 .and_then(|capacity_plan| {
                     CudaBackend::cache_capacity_of_plan(&capacity_plan)
                         .map_err(CudaSingleLayerStreamingError::SingleLayerCacheCapacityNotDerived)
-                        .map(|cache_capacity| CapacityPlanOfProfile {
+                        .map(|cache_capacity| CapacityPlanAndCacheCapacityOfProfile {
                             profile: *profile,
                             capacity_plan,
                             cache_capacity,
                         })
                 })
-                .inspect(|&capacity_plan_of_profile| {
-                    self.capacity_plan_of_each_profile
-                        .push(capacity_plan_of_profile);
+                .inspect(|&capacity_plan_and_cache_capacity_of_profile| {
+                    self.capacity_plan_and_cache_capacity_of_each_profile
+                        .push(capacity_plan_and_cache_capacity_of_profile);
                 }),
         }
     }
@@ -227,17 +232,17 @@ impl<'run> CudaSingleLayerRunner<'run> {
         engine: &mut SingleLayerEngine,
         CudaSingleLayerPass {
             requests,
-            validated_requests_of_each_admission_context,
+            validated_requests_of_each_validation_context,
             ..
         }: &mut CudaSingleLayerPass<'_>,
     ) -> Result<Vec<Vec<DecisionRowReadoutVectors>>, CudaSingleLayerStreamingError> {
-        let admission_context = engine.decision_rows_admission_context();
+        let validation_context = engine.decision_rows_validation_context();
         let mut completed = ReadoutVectorsOfEachDecision::new();
-        let validated = validated_requests_of_each_admission_context.iter().any(
-            |ValidatedRequestsOfAdmissionContext {
-                 admission_context: validated_admission_context,
+        let validated = validated_requests_of_each_validation_context.iter().any(
+            |ValidatedRequestsOfValidationContext {
+                 validation_context: context_of_validated_requests,
                  ..
-             }| validated_admission_context.is(&admission_context),
+             }| *context_of_validated_requests == validation_context,
         );
 
         if !validated {
@@ -247,25 +252,25 @@ impl<'run> CudaSingleLayerRunner<'run> {
                 .collect::<Result<Vec<ValidatedDecisionRowsRequest>, _>>()
                 .map_err(CudaSingleLayerStreamingError::RequestNotSubmitted)
                 .map(|validated_requests| {
-                    validated_requests_of_each_admission_context.push(
-                        ValidatedRequestsOfAdmissionContext {
-                            admission_context: admission_context.clone(),
+                    validated_requests_of_each_validation_context.push(
+                        ValidatedRequestsOfValidationContext {
+                            validation_context: validation_context.clone(),
                             validated_requests,
                         },
                     );
                 })?;
         }
 
-        validated_requests_of_each_admission_context
+        validated_requests_of_each_validation_context
             .iter()
             .filter(
-                |ValidatedRequestsOfAdmissionContext {
-                     admission_context: validated_admission_context,
+                |ValidatedRequestsOfValidationContext {
+                     validation_context: context_of_validated_requests,
                      ..
-                 }| validated_admission_context.is(&admission_context),
+                 }| *context_of_validated_requests == validation_context,
             )
             .flat_map(
-                |ValidatedRequestsOfAdmissionContext {
+                |ValidatedRequestsOfValidationContext {
                      validated_requests, ..
                  }| validated_requests,
             )

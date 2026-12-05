@@ -245,7 +245,7 @@ impl CudaLayerQuantization<'_> {
                             .and_then(|()| {
                                 Self::write_tensor(
                                     writer,
-                                    &target.tensor_names.global_scale,
+                                    &target.tensor_names.weight_global_scale,
                                     &scales.global_scale_bytes(),
                                 )
                             })

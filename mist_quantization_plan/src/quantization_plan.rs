@@ -382,7 +382,7 @@ impl QuantizationPlan {
                 QuantizedProjectionTarget::Nvfp4(weights) => vec![
                     weights.tensor_names.packed.clone(),
                     weights.tensor_names.block_scale.clone(),
-                    weights.tensor_names.global_scale.clone(),
+                    weights.tensor_names.weight_global_scale.clone(),
                     weights.tensor_names.input_global_scale.clone(),
                 ],
             })

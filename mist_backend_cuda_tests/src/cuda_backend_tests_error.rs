@@ -26,7 +26,7 @@ pub enum CudaBackendTestsError {
     BackendNotClosed(#[source] CudaBackendError),
     #[error("the tiny CUDA backend cannot be loaded")]
     BackendNotLoaded(#[source] CudaBackendError),
-    #[error("the tiny capacity plan's KV pages cannot be laid out as a cache")]
+    #[error("the tiny capacity plan's KV page count is zero or exceeds 32-bit page indices")]
     CacheCapacityNotDerived(#[source] CudaBackendError),
     #[error("the device memory of a CUDA backend cannot be reserved")]
     BackendMemoryNotReserved(#[source] CudaBackendError),

@@ -38,7 +38,7 @@ impl Nvfp4ProjectionWeights {
         let Nvfp4ProjectionTensorNames {
             packed,
             block_scale,
-            global_scale,
+            weight_global_scale,
             ..
         } = &self.tensor_names;
 
@@ -63,7 +63,7 @@ impl Nvfp4ProjectionWeights {
                             &F8E4m3Dtype,
                         ),
                         TensorSchemaEntry::new(
-                            global_scale.clone(),
+                            weight_global_scale.clone(),
                             self.weight_global_scale_form.shape(),
                             self.weight_global_scale_form.dtype(),
                         ),

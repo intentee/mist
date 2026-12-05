@@ -6,12 +6,12 @@ use crate::cuda_calibration_statistics::CudaCalibrationStatistics;
 use crate::cuda_shard_quantization_error::CudaShardQuantizationError;
 
 #[derive(Debug)]
-pub struct CalibrationResources {
+pub struct CalibrationStatisticsAndGptqWorkspace {
     pub statistics: CudaCalibrationStatistics,
     pub gptq: CudaGptqWorkspace,
 }
 
-impl CalibrationResources {
+impl CalibrationStatisticsAndGptqWorkspace {
     /// # Errors
     ///
     /// Returns the [`CudaShardQuantizationError`] of device memory the device does not free.

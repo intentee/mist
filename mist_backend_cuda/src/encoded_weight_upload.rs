@@ -155,7 +155,7 @@ fn nvfp4_accumulator_scale_bytes(
             |Nvfp4ProjectionWeights {
                  tensor_names:
                      Nvfp4ProjectionTensorNames {
-                         global_scale: weight_global_scale_tensor_name,
+                         weight_global_scale: weight_global_scale_tensor_name,
                          input_global_scale: input_global_scale_tensor_name,
                          ..
                      },

@@ -6,7 +6,7 @@ mod admitted_sequence_memory_step;
 pub mod completed_decision_rows;
 mod decision_fork;
 pub mod decision_id;
-pub mod decision_rows_admission_context;
+pub mod decision_rows_validation_context;
 pub mod engine_occupancy;
 pub mod engine_step_events;
 pub mod finish_reason;

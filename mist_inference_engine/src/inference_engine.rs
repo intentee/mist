@@ -21,7 +21,7 @@ use mist_token_constraint::token_constraint::TokenConstraint;
 
 use crate::admitted_sequence::AdmittedSequence;
 use crate::decision_id::DecisionId;
-use crate::decision_rows_admission_context::DecisionRowsAdmissionContext;
+use crate::decision_rows_validation_context::DecisionRowsValidationContext;
 use crate::engine_occupancy::EngineOccupancy;
 use crate::engine_step_events::EngineStepEvents;
 use crate::finished_sequence_memory::FinishedSequenceMemory;
@@ -101,8 +101,8 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
     }
 
     #[must_use]
-    pub fn decision_rows_admission_context(&self) -> DecisionRowsAdmissionContext {
-        DecisionRowsAdmissionContext {
+    pub fn decision_rows_validation_context(&self) -> DecisionRowsValidationContext {
+        DecisionRowsValidationContext {
             embedding_row_count: self.backend.embedding_row_count(),
             vocabulary_token_ids: Arc::clone(self.backend.vocabulary_token_ids()),
             tokens_per_kv_page: self.tokens_per_kv_page,
@@ -232,7 +232,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         request: DecisionRowsRequest,
     ) -> Result<DecisionId, InferenceEngineError<TBackend::Error>> {
         self.validated_decision_rows(request)
-            .and_then(|validated_request| self.admitted_decision_rows(validated_request))
+            .and_then(|validated_request| self.admit_validated_decision_rows(validated_request))
     }
 
     /// # Errors
@@ -273,18 +273,15 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
 
     /// # Errors
     ///
-    /// Returns [`InferenceEngineError::DecisionRowsValidatedForAnotherAdmission`] when the request was validated for an engine of another vocabulary, embedding or page sizes, or the [`InferenceEngineError`] of a request that admission control rejects.
+    /// Returns [`InferenceEngineError::DecisionRowsValidationContextDiffers`] when the request was validated for another vocabulary, embedding row count, KV page size or fork page count than the engine's, or the [`InferenceEngineError`] of a request that admission control rejects.
     pub fn submit_validated_decision_rows(
         &mut self,
         validated_request: &ValidatedDecisionRowsRequest,
     ) -> Result<DecisionId, InferenceEngineError<TBackend::Error>> {
-        if validated_request
-            .admission_context
-            .is(&self.decision_rows_admission_context())
-        {
-            self.admitted_decision_rows(validated_request.clone())
+        if validated_request.validation_context == self.decision_rows_validation_context() {
+            self.admit_validated_decision_rows(validated_request.clone())
         } else {
-            Err(InferenceEngineError::DecisionRowsValidatedForAnotherAdmission)
+            Err(InferenceEngineError::DecisionRowsValidationContextDiffers)
         }
     }
 
@@ -331,7 +328,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             );
 
         Ok(ValidatedDecisionRowsRequest {
-            admission_context: self.decision_rows_admission_context(),
+            validation_context: self.decision_rows_validation_context(),
             request,
             fork,
             worst_case_token_count,
@@ -362,7 +359,7 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             })
     }
 
-    fn admitted_decision_rows(
+    fn admit_validated_decision_rows(
         &mut self,
         ValidatedDecisionRowsRequest {
             request,
@@ -1039,14 +1036,20 @@ mod tests {
     }
 
     #[test]
-    fn decision_rows_validated_for_another_engine_are_rejected() {
-        let validated_request = long_context_engine()
+    fn decision_rows_validated_for_another_vocabulary_are_rejected() {
+        let validated_request = tiny_engine()
             .validated_decision_rows(two_row_decision_request())
             .unwrap();
+        let mut engine_of_another_vocabulary = engine_restricted_to(
+            Qwen3_5ReferenceModel::load_tiny_synthetic_shard().unwrap(),
+            AllowedTokenIdSet {
+                bit_words: vec![u32::MAX ^ 1_u32.checked_shl(7).unwrap()],
+            },
+        );
 
         assert!(matches!(
-            long_context_engine().submit_validated_decision_rows(&validated_request),
-            Err(InferenceEngineError::DecisionRowsValidatedForAnotherAdmission)
+            engine_of_another_vocabulary.submit_validated_decision_rows(&validated_request),
+            Err(InferenceEngineError::DecisionRowsValidationContextDiffers)
         ));
     }
 
