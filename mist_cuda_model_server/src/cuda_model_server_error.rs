@@ -82,7 +82,7 @@ pub enum CudaModelServerError {
     #[error("the LoRA adapter checkpoint cannot be joined to the backbone checkpoint")]
     LoraAdapterNotJoinedToBackbone(#[source] SafetensorsCheckpointError),
     #[error("the model's architecture has no decoder layout and tensor schemas")]
-    ModelLayoutAndSchemasNotDerivable,
+    DecoderLayoutAndTensorSchemasNotDerivable,
     #[error("the grammar compiler cannot be created for the vocabulary")]
     GrammarCompilerNotCreatable(#[source] LlguidanceTokenConstraintError),
     #[error("the token byte table cannot be read from the tokenizer")]

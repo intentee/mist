@@ -3,7 +3,7 @@ use std::num::NonZeroU32;
 use std::num::NonZeroUsize;
 use std::slice;
 
-use mist_decision_kev::kev_backbone_layout::KevBackboneLayout;
+use mist_decision_kev::kev_backbone_layout_and_schemas::KevBackboneLayoutAndSchemas;
 use mist_decision_kev::kev_decision_codec::KevDecisionCodec;
 use mist_decision_kev::kev_pointer_head::KevPointerHead;
 use mist_decision_kev::kev_pointer_head_layout::KevPointerHeadLayout;
@@ -32,10 +32,11 @@ pub fn tiny_kev_decision_engine() -> Result<TinyDecisionEngine<KevDecisionCodec>
     let architecture = tiny_byte_level_qwen3_5_architecture();
     let lora_adapter_layout =
         LoraAdapterLayout::new(NonZeroU32::MIN.saturating_add(1), 4.0, &F32Dtype);
-    let KevBackboneLayout {
+    let KevBackboneLayoutAndSchemas {
         adapted_decoder_layout,
         backbone_tensor_schemas,
-    } = KevBackboneLayout::new(&architecture, &lora_adapter_layout).map_err(TinyKevError::Kev)?;
+    } = KevBackboneLayoutAndSchemas::new(&architecture, &lora_adapter_layout)
+        .map_err(TinyKevError::Kev)?;
     let lora_adapted_decoder = LoraAdaptedDecoder {
         lora_adapter_layout: &lora_adapter_layout,
         adapted_decoder_layout: &adapted_decoder_layout,

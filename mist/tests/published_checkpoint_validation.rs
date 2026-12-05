@@ -1,6 +1,6 @@
 use mist_decision_clef::clef_model_variant::ClefModelVariant;
 use mist_decision_kev::kev_backbone::KevBackbone;
-use mist_decision_kev::kev_backbone_layout::KevBackboneLayout;
+use mist_decision_kev::kev_backbone_layout_and_schemas::KevBackboneLayoutAndSchemas;
 use mist_decision_kev::kev_model_variant::KevModelVariant;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_lora_adapter::lora_adapted_decoder::LoraAdaptedDecoder;
@@ -133,14 +133,18 @@ fn published_kev_adapter_validates_against_its_layout(
         lora_layout,
     } = backbone
     {
-        let kev_backbone_layout = KevBackboneLayout::new(base_architecture, lora_layout);
+        let kev_backbone_layout_and_schemas =
+            KevBackboneLayoutAndSchemas::new(base_architecture, lora_layout);
 
-        assert!(kev_backbone_layout.is_ok(), "{kev_backbone_layout:?}");
+        assert!(
+            kev_backbone_layout_and_schemas.is_ok(),
+            "{kev_backbone_layout_and_schemas:?}"
+        );
 
-        if let Ok(KevBackboneLayout {
+        if let Ok(KevBackboneLayoutAndSchemas {
             adapted_decoder_layout,
             ..
-        }) = kev_backbone_layout
+        }) = kev_backbone_layout_and_schemas
         {
             assert_validated_tensor_count(
                 Some(

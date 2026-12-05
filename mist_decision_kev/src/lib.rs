@@ -1,5 +1,5 @@
 pub mod kev_backbone;
-pub mod kev_backbone_layout;
+pub mod kev_backbone_layout_and_schemas;
 pub mod kev_decision_codec;
 pub mod kev_error;
 pub mod kev_model_variant;

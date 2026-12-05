@@ -338,6 +338,12 @@ Done in the working tree (uncommitted; the user commits):
         - `advance_passes_through_quantized_layer`.
         - `evaluation_requests_without_hidden_state_readouts` / `…_with_hidden_state_readouts`: named for what the sets hold, not for the layer that picks them.
       - Kept: `checked_` for overflow-checked results, the codebase-wide convention. `checked_mlp_of_each_layer`, since layout functions are named for their layout. `ValidatedRequestsOfValidationContext`, which names the engine's `DecisionRowsValidationContext`.
+      - **Blind naming round 178**, on round 177's names. Clean: each item read as the code means it. The remaining suggestions were for names from before this batch (`expert_gate_or_up_shape`, `experts_per_token`) or swaps between equally clear names.
+      - **Blind naming round 179**, over the final names of the sixth batch. Applied, each checked in the code:
+        - `InferenceEngine::validated_decision_rows_from_another_engine` and `RequestNotValidatedFromAnotherEngine`: "revalidated" read as repeating every check, but the method re-plans when the vocabulary and embedding match.
+        - `KevBackboneLayoutAndSchemas`: it now carries the backbone's schemas.
+        - `DecoderLayoutAndTensorSchemasNotDerivable`, matching the method it reports on.
+      - Kept: `validations_of_each_validation_context`, whose key is the whole validation context. `WeightRows::of_whole_rows`, like `Nvfp4RowBytes::of_input_columns`. `adapted_decoder_layout` and `modules_of_each_layer`, from before this batch.
       - Decisions for the user, recomputation:
         - **Q3, single-layer geometry per layer.** Layers of one kind and format get identical device geometry and launch lists, which are rebuilt for each layer's source and target pass. Sharing them would need the memory-layout builder to split tensor names from geometry, so a layer's uploads can be renamed into a cached layout. The cost is host time per layer, not measured, in a run that takes 2,256 s for kev-27b.
         - **R5, launch grids per round.** Each launch resolves its grid every round, so layers of one shape compute equal grids. Sharing them needs a per-round grid table indexed from each launch, a lookup per launch in place of the few integer operations it saves.

@@ -157,7 +157,7 @@ impl CudaGenerationServer<'_> {
                 variant
                     .architecture()
                     .checked_decoder_layout_and_tensor_schemas()
-                    .ok_or(CudaModelServerError::ModelLayoutAndSchemasNotDerivable)
+                    .ok_or(CudaModelServerError::DecoderLayoutAndTensorSchemasNotDerivable)
                     .and_then(
                         |DecoderLayoutAndTensorSchemas {
                              decoder_layout,

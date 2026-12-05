@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use mist_decision_kev::kev_backbone_layout::KevBackboneLayout;
+use mist_decision_kev::kev_backbone_layout_and_schemas::KevBackboneLayoutAndSchemas;
 use mist_decoder_layout::fp8_e4m3_projection_weights::Fp8E4m3ProjectionWeights;
 use mist_decoder_layout::low_rank_adaptation::LowRankAdaptation;
 use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
@@ -14,10 +14,10 @@ use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3
 
 #[test]
 fn kev_adapter_targets_every_projection_of_every_layer() {
-    let KevBackboneLayout {
+    let KevBackboneLayoutAndSchemas {
         adapted_decoder_layout,
         ..
-    } = KevBackboneLayout::new(
+    } = KevBackboneLayoutAndSchemas::new(
         &tiny_qwen3_5_architecture(),
         &LoraAdapterLayout::new(NonZeroU32::MIN, 2.0, &F32Dtype),
     )

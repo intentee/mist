@@ -1,4 +1,4 @@
-use mist_decision_kev::kev_backbone_layout::KevBackboneLayout;
+use mist_decision_kev::kev_backbone_layout_and_schemas::KevBackboneLayoutAndSchemas;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_decoder_layout::projection_weights::ProjectionWeights;
 use mist_decoder_layout::unquantized_projection_weights::UnquantizedProjectionWeights;
@@ -8,10 +8,10 @@ use mist_model_variant_kev_0_8b::kev0_8b::Kev0_8b;
 #[test]
 fn kev_backbone_layout_adapts_every_projection_of_the_published_backbone() {
     let kev = Kev0_8b::default();
-    let KevBackboneLayout {
+    let KevBackboneLayoutAndSchemas {
         adapted_decoder_layout,
         ..
-    } = KevBackboneLayout::new(&kev.architecture, &kev.lora_layout).unwrap();
+    } = KevBackboneLayoutAndSchemas::new(&kev.architecture, &kev.lora_layout).unwrap();
     let projections = adapted_decoder_layout.projections();
 
     assert_eq!(

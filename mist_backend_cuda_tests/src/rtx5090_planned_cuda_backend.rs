@@ -21,7 +21,7 @@ pub fn rtx5090_planned_cuda_backend(
     logit_readout: CudaLogitReadout,
     hidden_state_readout: &CudaHiddenStateReadout,
 ) -> Result<PlannedCudaBackend, CudaBackendTestsError> {
-    let layout_not_derivable = CudaBackendTestsError::ModelLayoutAndSchemasNotDerivable {
+    let layout_not_derivable = CudaBackendTestsError::DecoderLayoutAndTensorSchemasNotDerivable {
         served_model_id: variant.served_model_id(),
     };
     let DecoderLayoutAndTensorSchemas { decoder_layout, .. } = variant

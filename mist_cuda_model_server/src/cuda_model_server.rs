@@ -13,7 +13,7 @@ use mist_decision_clef::clef_model_variant::ClefModelVariant;
 use mist_decision_decision2::decision2_decision_codec::Decision2DecisionCodec;
 use mist_decision_decision2::decision2_model_variant::Decision2ModelVariant;
 use mist_decision_kev::kev_backbone::KevBackbone;
-use mist_decision_kev::kev_backbone_layout::KevBackboneLayout;
+use mist_decision_kev::kev_backbone_layout_and_schemas::KevBackboneLayoutAndSchemas;
 use mist_decision_kev::kev_decision_codec::KevDecisionCodec;
 use mist_decision_kev::kev_model_variant::KevModelVariant;
 use mist_device_profile::device_profile::DeviceProfile;
@@ -175,7 +175,7 @@ impl CudaModelServer<'_> {
                 variant
                     .architecture()
                     .checked_decoder_layout_and_tensor_schemas()
-                    .ok_or(CudaModelServerError::ModelLayoutAndSchemasNotDerivable)
+                    .ok_or(CudaModelServerError::DecoderLayoutAndTensorSchemasNotDerivable)
                     .and_then(
                         |DecoderLayoutAndTensorSchemas {
                              decoder_layout,
@@ -384,11 +384,11 @@ impl CudaModelServer<'_> {
         kernels: CudaKernels,
     ) -> Result<MistServer<CudaBackend, LlguidanceTokenConstraint>, CudaModelServerError> {
         future::ready(
-            KevBackboneLayout::new(base_architecture, lora_layout)
+            KevBackboneLayoutAndSchemas::new(base_architecture, lora_layout)
                 .map_err(CudaModelServerError::KevBackboneNotLaidOut),
         )
         .and_then(
-            |KevBackboneLayout {
+            |KevBackboneLayoutAndSchemas {
                  adapted_decoder_layout,
                  backbone_tensor_schemas,
              }| async move {

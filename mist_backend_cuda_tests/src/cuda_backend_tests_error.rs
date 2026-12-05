@@ -33,7 +33,7 @@ pub enum CudaBackendTestsError {
     #[error("the capacity of a CUDA backend cannot be planned")]
     BackendCapacityNotPlanned(#[source] CudaBackendError),
     #[error("the architecture of {served_model_id} has no decoder layout and tensor schemas")]
-    ModelLayoutAndSchemasNotDerivable { served_model_id: &'static str },
+    DecoderLayoutAndTensorSchemasNotDerivable { served_model_id: &'static str },
     #[error("the tiny architecture has no decoder layout and tensor schemas")]
     LayoutAndSchemasNotDerivable,
     #[error("the embedding width of the tiny architecture does not fit usize")]

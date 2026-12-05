@@ -8,12 +8,12 @@ use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredT
 use crate::kev_error::KevError;
 
 #[derive(Debug)]
-pub struct KevBackboneLayout {
+pub struct KevBackboneLayoutAndSchemas {
     pub adapted_decoder_layout: DecoderLayout,
     pub backbone_tensor_schemas: ConsumedAndIgnoredTensorSchemas,
 }
 
-impl KevBackboneLayout {
+impl KevBackboneLayoutAndSchemas {
     /// # Errors
     ///
     /// Returns [`KevError::BackboneLayoutAndSchemasNotDerivable`] when the backbone architecture has no decoder layout and tensor schemas.
