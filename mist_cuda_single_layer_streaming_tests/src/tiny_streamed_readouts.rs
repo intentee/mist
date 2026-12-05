@@ -54,7 +54,7 @@ pub fn tiny_streamed_readouts_of_checkpoint(
         })?;
     let CudaActivationStoreOfRequests {
         store,
-        requests: store_row_requests,
+        store_row_requests,
     } = CudaActivationStoreOfRequests::gathered(
         &kernels,
         &decoder_layout.embedding,

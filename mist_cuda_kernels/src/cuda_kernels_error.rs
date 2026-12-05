@@ -22,13 +22,13 @@ pub enum CudaKernelsError {
         column_count: u32,
     },
     #[error(
-        "the Gram matrix of accumulate_gram_of_rows at device pointer {device_pointer} is not 8-byte aligned for its f64 sums"
+        "the Gram matrix of accumulate_upper_triangle_of_column_gram at device pointer {device_pointer} is not 8-byte aligned for its f64 sums"
     )]
-    AccumulateGramOfRowsGramNotF64Aligned { device_pointer: u64 },
+    AccumulateUpperTriangleOfColumnGramGramNotF64Aligned { device_pointer: u64 },
     #[error(
-        "accumulate_gram_of_rows accumulates tiles of {tile_columns} columns, so its {column_count} columns must be whole tiles"
+        "accumulate_upper_triangle_of_column_gram accumulates tiles of {tile_columns} columns, so its {column_count} columns must be whole tiles"
     )]
-    AccumulateGramOfRowsColumnsNotWholeTiles {
+    AccumulateUpperTriangleOfColumnGramColumnsNotWholeTiles {
         column_count: u32,
         tile_columns: u32,
     },

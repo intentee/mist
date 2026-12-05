@@ -18,7 +18,7 @@ fn gptq_column_block_sweep_past_the_columns_is_rejected() {
             row_count: NonZeroU32::MIN,
             block_start: 0,
             block_end: NonZeroU32::new(33).unwrap(),
-            working_weights: allocation,
+            unswept_weights_and_swept_errors: allocation,
             pending_updates: allocation,
             group_scales: allocation,
             scales_per_row: NonZeroU32::new(2).unwrap(),

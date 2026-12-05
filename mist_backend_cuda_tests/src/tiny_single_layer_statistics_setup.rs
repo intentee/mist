@@ -9,10 +9,10 @@ use mist_cuda_memory_layout::cuda_activation_store_and_kv_page_size::CudaActivat
 
 use crate::cuda_backend_tests_error::CudaBackendTestsError;
 use crate::tiny_calibration_statistics::TinyCalibrationStatistics;
+use crate::tiny_downloaded_statistics_and_returned_kernels::TinyDownloadedStatisticsAndReturnedKernels;
 use crate::tiny_prefill_sequences::no_readout;
 use crate::tiny_prefill_sequences::tiny_prefill_sequences;
 use crate::tiny_single_layer_backend::tiny_single_layer_backend;
-use crate::tiny_single_layer_with_statistics::TinySingleLayerWithStatistics;
 use crate::tiny_statistic_widths::TinyStatisticWidths;
 
 #[derive(Clone, Copy)]
@@ -27,12 +27,12 @@ impl TinySingleLayerStatisticsSetup<'_> {
     /// # Errors
     ///
     /// Returns the [`CudaBackendTestsError`] of statistics, a backend or a step the device cannot set up or run.
-    pub fn calibration_statistics_of_engine_steps(
+    pub fn calibration_statistics_of_backend_steps(
         &self,
         kernels: CudaKernels,
         layer_index: usize,
         steps: Vec<Vec<Vec<u32>>>,
-    ) -> Result<TinySingleLayerWithStatistics, CudaBackendTestsError> {
+    ) -> Result<TinyDownloadedStatisticsAndReturnedKernels, CudaBackendTestsError> {
         let TinyStatisticWidths {
             hidden,
             token_mixer_output_projection_input,
@@ -73,12 +73,12 @@ impl TinySingleLayerStatisticsSetup<'_> {
         statistics
             .downloaded(kernels.device())
             .and_then(|downloaded| {
-                statistics
-                    .freed(kernels.device())
-                    .map(|()| TinySingleLayerWithStatistics {
+                statistics.freed(kernels.device()).map(|()| {
+                    TinyDownloadedStatisticsAndReturnedKernels {
                         kernels,
                         statistics: downloaded,
-                    })
+                    }
+                })
             })
     }
 }

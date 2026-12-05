@@ -13,7 +13,7 @@ use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_memory_layout_tests::tiny_token_granularity::tiny_token_granularity;
 
 #[test]
-fn activation_store_holding_other_than_the_embedding_rows_of_a_single_layer_is_rejected() {
+fn activation_store_sized_unlike_the_embedding_rows_of_a_single_layer_is_rejected() {
     assert_eq!(
         CudaMemoryLayout::of_weights_and_workspace(
             &tiny_qwen3_5_decoder_layout()

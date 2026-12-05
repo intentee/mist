@@ -11,7 +11,7 @@ use mist_token_constraint_llguidance::llguidance_token_constraint_factory::Llgui
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
 #[model_trial(models = [Qwen3_5_0_8b], fixture = Checkpoint)]
-fn non_special_added_tokens_are_never_generated_as_text(
+fn grammar_never_allows_a_non_special_added_token_to_spell_its_text(
     ProvisionedCheckpoint {
         tokenizer: OpenedTokenizer { tokenizer_json, .. },
         ..

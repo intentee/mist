@@ -9,7 +9,7 @@ use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 #[derive(Debug, Error)]
 pub enum CheckpointFilePathsError {
     #[error("{path} is declared by the checkpoint but cannot be read in its directory")]
-    CheckpointFileNotReadable {
+    CheckpointFileMetadataNotRead {
         path: PathBuf,
         #[source]
         source: io::Error,
@@ -23,7 +23,7 @@ pub enum CheckpointFilePathsError {
     #[error(
         "a quantized checkpoint is not in the Hugging Face cache; serve it from the directory `mist quantize` writes"
     )]
-    QuantizedCheckpointNotOnHub,
+    QuantizedCheckpointNotInHuggingFaceCache,
     #[error("the checkpoint holds {file_count} files of role {role:?}, not exactly one")]
     RoleNotExactlyOneFile {
         role: CheckpointFileRole,

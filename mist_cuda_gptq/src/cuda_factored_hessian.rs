@@ -45,7 +45,7 @@ impl CudaFactoredHessian<'_> {
             .and_then(|sweep_shape| {
                 device
                     .copy_to_device(
-                        &self.regions.working_weights,
+                        &self.regions.unswept_weights_and_swept_errors,
                         0,
                         &F32Dtype.encode_from_f32(position_major_weights),
                     )
@@ -102,7 +102,7 @@ impl CudaFactoredHessian<'_> {
                         row_count,
                         block_start,
                         block_end,
-                        working_weights: regions.working_weights,
+                        unswept_weights_and_swept_errors: regions.unswept_weights_and_swept_errors,
                         pending_updates: regions.pending_updates,
                         group_scales: regions.group_scales,
                         scales_per_row,
@@ -123,7 +123,8 @@ impl CudaFactoredHessian<'_> {
                                         row_count,
                                         block_start,
                                         block_end,
-                                        working_weights: regions.working_weights,
+                                        unswept_weights_and_swept_errors: regions
+                                            .unswept_weights_and_swept_errors,
                                         pending_updates: regions.pending_updates,
                                     },
                                 )
@@ -144,7 +145,7 @@ impl CudaFactoredHessian<'_> {
         }: &WeightQuantizationGrid<'_>,
     ) -> Result<GptqSweepShape, CudaGptqError> {
         let column_count = self.problem.column_count.get();
-        let element_scale_count = group_scales.len();
+        let group_scale_count = group_scales.len();
         let scales_per_row = grid_scales_per_row.get();
 
         NonZeroUsize::new(weight_count / self.problem.column_count)
@@ -156,10 +157,10 @@ impl CudaFactoredHessian<'_> {
             .and_then(|nonzero_row_count| {
                 let row_count = nonzero_row_count.get();
 
-                (row_count.checked_mul(scales_per_row) == Some(element_scale_count))
+                (row_count.checked_mul(scales_per_row) == Some(group_scale_count))
                     .then_some(nonzero_row_count)
                     .ok_or(CudaGptqError::GroupScaleCountNotScalesPerRowTimesRows {
-                        element_scale_count,
+                        group_scale_count,
                         row_count,
                         scales_per_row,
                     })

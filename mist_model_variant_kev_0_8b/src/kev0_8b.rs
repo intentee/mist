@@ -8,8 +8,8 @@ use mist_decision_kev::kev_pointer_head_layout::KevPointerHeadLayout;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
 use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
+use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
 use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
@@ -20,8 +20,8 @@ use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 #[derive(Clone, Debug)]
 pub struct Kev0_8b {
     pub served_model_id: &'static str,
-    pub base_checkpoint_pin: HuggingFaceCheckpointPin,
-    pub kev_checkpoint_pin: HuggingFaceCheckpointPin,
+    pub base_checkpoint_pin: HuggingFaceRepositoryPin,
+    pub kev_checkpoint_pin: HuggingFaceRepositoryPin,
     pub architecture: Qwen3_5Architecture,
     pub lora_layout: LoraAdapterLayout,
     pub pointer_head_layout: KevPointerHeadLayout,
@@ -32,7 +32,7 @@ impl Default for Kev0_8b {
     fn default() -> Self {
         Self {
             served_model_id: "kev-0.8b",
-            base_checkpoint_pin: HuggingFaceCheckpointPin {
+            base_checkpoint_pin: HuggingFaceRepositoryPin {
                 repository_kind: HuggingFaceRepositoryKind::Model,
                 owner: "Qwen",
                 repository_name: "Qwen3.5-0.8B-Base",
@@ -42,7 +42,7 @@ impl Default for Kev0_8b {
                     role: CheckpointFileRole::WeightsShard,
                 }],
             },
-            kev_checkpoint_pin: HuggingFaceCheckpointPin {
+            kev_checkpoint_pin: HuggingFaceRepositoryPin {
                 repository_kind: HuggingFaceRepositoryKind::Model,
                 owner: "jaredpalmer",
                 repository_name: "kev-0.8b",

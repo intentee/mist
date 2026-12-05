@@ -21,7 +21,7 @@ struct RecordTally {
 #[derive(Clone, Copy, Debug)]
 struct RecordIndexRejectionSampling {
     record_count: NonZeroU64,
-    smallest_accepted_word: u64,
+    smallest_accepted_low_product_word: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -73,7 +73,7 @@ impl AccuracyDifferenceInterval {
         let record_count_in_u64 = NonZeroU64::from(record_count);
         let record_index_rejection_sampling = RecordIndexRejectionSampling {
             record_count: record_count_in_u64,
-            smallest_accepted_word: PHILOX_WORD_VALUE_COUNT % record_count_in_u64,
+            smallest_accepted_low_product_word: PHILOX_WORD_VALUE_COUNT % record_count_in_u64,
         };
 
         (0..BOOTSTRAP_RESAMPLE_COUNT)
@@ -135,7 +135,7 @@ impl AccuracyDifferenceInterval {
         draw: u32,
         &RecordIndexRejectionSampling {
             record_count,
-            smallest_accepted_word,
+            smallest_accepted_low_product_word,
         }: &RecordIndexRejectionSampling,
     ) -> Option<usize> {
         (0..=u32::MAX)
@@ -147,7 +147,7 @@ impl AccuracyDifferenceInterval {
             .find(|product| {
                 product
                     .checked_rem(PHILOX_WORD_VALUE_COUNT)
-                    .is_some_and(|low_word| low_word >= smallest_accepted_word)
+                    .is_some_and(|low_word| low_word >= smallest_accepted_low_product_word)
             })
             .and_then(|product| product.checked_div(PHILOX_WORD_VALUE_COUNT))
             .and_then(|record_index| usize::try_from(record_index).ok())

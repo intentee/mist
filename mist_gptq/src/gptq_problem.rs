@@ -29,7 +29,7 @@ pub struct GptqProblem {
     pub column_count: NonZeroUsize,
     pub column_of_each_position: Vec<usize>,
     pub diagonal_is_zero_at_each_position: Vec<bool>,
-    pub permuted_hessian: Vec<f32>,
+    pub damped_permuted_upper_hessian: Vec<f32>,
 }
 
 impl GptqProblem {
@@ -121,7 +121,7 @@ impl GptqProblem {
             })
             .collect::<Option<Vec<f32>>>()
             .ok_or(GptqError::PermutedHessianElementOutsideHessian)
-            .map(|permuted_hessian| Self {
+            .map(|damped_permuted_upper_hessian| Self {
                 column_count,
                 column_of_each_position: diagonals
                     .iter()
@@ -131,7 +131,7 @@ impl GptqProblem {
                     .iter()
                     .map(|&ColumnDiagonal { zero_diagonal, .. }| zero_diagonal)
                     .collect(),
-                permuted_hessian,
+                damped_permuted_upper_hessian,
             })
     }
 
@@ -225,7 +225,7 @@ mod tests {
                 NonZeroUsize::new(2).unwrap()
             )
             .unwrap()
-            .permuted_hessian,
+            .damped_permuted_upper_hessian,
             [102.0, 7.0, 0.0, 302.0]
         );
     }
@@ -252,7 +252,7 @@ mod tests {
                 NonZeroUsize::new(2).unwrap()
             )
             .unwrap()
-            .permuted_hessian,
+            .damped_permuted_upper_hessian,
             [102.0, 7.0, 0.0, 302.0]
         );
     }

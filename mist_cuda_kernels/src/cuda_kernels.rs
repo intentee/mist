@@ -11,8 +11,8 @@ use mist_cuda_driver_api::cuda_status::CudaStatus;
 use mist_cuda_driver_api::cuda_version::CudaVersion;
 
 use crate::accumulate_gptq_block_errors_into_pending_updates::AccumulateGptqBlockErrorsIntoPendingUpdates;
-use crate::accumulate_gram_of_rows::AccumulateGramOfRows;
 use crate::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
+use crate::accumulate_upper_triangle_of_column_gram::AccumulateUpperTriangleOfColumnGram;
 use crate::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
 use crate::add_rms_norm_rows::AddRmsNormRows;
 use crate::affine_rows::AffineRows;
@@ -172,18 +172,6 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of columns that are not whole tiles, of a buffer too small for its rows or Gram matrix, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
-    pub fn accumulate_gram_of_rows(
-        &self,
-        accumulate_gram_of_rows: AccumulateGramOfRows,
-    ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(&KernelLaunch::Calibration(
-            CalibrationKernelLaunch::AccumulateGram(accumulate_gram_of_rows),
-        ))
-    }
-
-    /// # Errors
-    ///
     /// Returns the [`CudaKernelsError`] of a buffer too small for its rows or running maximum, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
     pub fn accumulate_running_absolute_maximum_of_rows(
         &self,
@@ -193,6 +181,18 @@ impl CudaKernels {
             CalibrationKernelLaunch::AccumulateRunningAbsoluteMaximum(
                 accumulate_running_absolute_maximum_of_rows,
             ),
+        ))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of columns that are not whole tiles, of a buffer too small for its rows or Gram matrix, of a context that cannot be made current, or of a kernel that cannot be launched or does not complete.
+    pub fn accumulate_upper_triangle_of_column_gram(
+        &self,
+        accumulate_upper_triangle_of_column_gram: AccumulateUpperTriangleOfColumnGram,
+    ) -> Result<(), CudaKernelsError> {
+        self.validated_launch(&KernelLaunch::Calibration(
+            CalibrationKernelLaunch::AccumulateGram(accumulate_upper_triangle_of_column_gram),
         ))
     }
 
@@ -699,7 +699,7 @@ impl CudaKernels {
             row_count,
             block_start,
             block_end,
-            working_weights,
+            unswept_weights_and_swept_errors,
             pending_updates,
         }: AccumulateGptqBlockErrorsIntoPendingUpdates,
         planned: PlannedKernelLaunch,
@@ -710,7 +710,7 @@ impl CudaKernels {
         let mut row_count_argument = row_count.get();
         let mut block_start_argument = block_start.get();
         let mut block_end_argument = block_end.get();
-        let mut working_weights_pointer = working_weights.device_pointer;
+        let mut working_weights_pointer = unswept_weights_and_swept_errors.device_pointer;
         let mut pending_updates_pointer = pending_updates.device_pointer;
 
         self.launch(
@@ -723,32 +723,6 @@ impl CudaKernels {
                 (&raw mut block_end_argument).cast(),
                 (&raw mut working_weights_pointer).cast(),
                 (&raw mut pending_updates_pointer).cast(),
-            ],
-        )
-    }
-
-    pub(crate) fn launch_accumulate_gram_of_rows(
-        &self,
-        AccumulateGramOfRows {
-            rows,
-            row_count,
-            column_count,
-            gram,
-        }: AccumulateGramOfRows,
-        planned: PlannedKernelLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        let mut rows_pointer = rows.device_pointer;
-        let mut row_count_argument = row_count.get();
-        let mut column_count_argument = column_count.get();
-        let mut gram_pointer = gram.device_pointer;
-
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut rows_pointer).cast(),
-                (&raw mut row_count_argument).cast(),
-                (&raw mut column_count_argument).cast(),
-                (&raw mut gram_pointer).cast(),
             ],
         )
     }
@@ -773,6 +747,32 @@ impl CudaKernels {
                 (&raw mut rows_pointer).cast(),
                 (&raw mut column_count_argument).cast(),
                 (&raw mut running_maximum_pointer).cast(),
+            ],
+        )
+    }
+
+    pub(crate) fn launch_accumulate_upper_triangle_of_column_gram(
+        &self,
+        AccumulateUpperTriangleOfColumnGram {
+            rows,
+            row_count,
+            column_count,
+            gram,
+        }: AccumulateUpperTriangleOfColumnGram,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let mut rows_pointer = rows.device_pointer;
+        let mut row_count_argument = row_count.get();
+        let mut column_count_argument = column_count.get();
+        let mut gram_pointer = gram.device_pointer;
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut rows_pointer).cast(),
+                (&raw mut row_count_argument).cast(),
+                (&raw mut column_count_argument).cast(),
+                (&raw mut gram_pointer).cast(),
             ],
         )
     }
@@ -984,7 +984,7 @@ impl CudaKernels {
     ) -> Result<(), CudaKernelsError> {
         match launch {
             CalibrationKernelLaunch::AccumulateGram(arguments) => {
-                self.launch_accumulate_gram_of_rows(arguments, planned)
+                self.launch_accumulate_upper_triangle_of_column_gram(arguments, planned)
             }
             CalibrationKernelLaunch::AccumulateRunningAbsoluteMaximum(arguments) => {
                 self.launch_accumulate_running_absolute_maximum_of_rows(arguments, planned)
@@ -1567,7 +1567,7 @@ impl CudaKernels {
             }
             GptqKernelLaunch::SolveCholeskyPanel(block)
             | GptqKernelLaunch::UpdateCholeskyTrailingRows(block) => {
-                self.launch_cholesky_block(block, planned)
+                self.launch_with_cholesky_block_arguments(block, planned)
             }
         }
     }
@@ -2517,7 +2517,7 @@ impl CudaKernels {
             row_count,
             block_start,
             block_end,
-            working_weights,
+            unswept_weights_and_swept_errors,
             pending_updates,
             group_scales,
             scales_per_row,
@@ -2534,7 +2534,7 @@ impl CudaKernels {
         let mut row_count_argument = row_count.get();
         let mut block_start_argument = block_start;
         let mut block_end_argument = block_end.get();
-        let mut working_weights_pointer = working_weights.device_pointer;
+        let mut working_weights_pointer = unswept_weights_and_swept_errors.device_pointer;
         let mut pending_updates_pointer = pending_updates.device_pointer;
         let mut group_scales_pointer = group_scales.device_pointer;
         let mut scales_per_row_argument = scales_per_row.get();
@@ -2854,32 +2854,6 @@ impl CudaKernels {
             )
     }
 
-    fn launch_cholesky_block(
-        &self,
-        CholeskyBlock {
-            matrix,
-            column_count,
-            block_start,
-            block_end,
-        }: CholeskyBlock,
-        planned: PlannedKernelLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        let mut matrix_pointer = matrix.device_pointer;
-        let mut column_count_argument = column_count.get();
-        let mut block_start_argument = block_start;
-        let mut block_end_argument = block_end.get();
-
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut matrix_pointer).cast(),
-                (&raw mut column_count_argument).cast(),
-                (&raw mut block_start_argument).cast(),
-                (&raw mut block_end_argument).cast(),
-            ],
-        )
-    }
-
     fn launch_element_pair(
         &self,
         [first, second, output]: [CudaDeviceRegion; 3],
@@ -2962,6 +2936,32 @@ impl CudaKernels {
                 (&raw mut epsilon).cast(),
                 (&raw mut column_count).cast(),
                 (&raw mut output_rows_pointer).cast(),
+            ],
+        )
+    }
+
+    fn launch_with_cholesky_block_arguments(
+        &self,
+        CholeskyBlock {
+            matrix,
+            column_count,
+            block_start,
+            block_end,
+        }: CholeskyBlock,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let mut matrix_pointer = matrix.device_pointer;
+        let mut column_count_argument = column_count.get();
+        let mut block_start_argument = block_start;
+        let mut block_end_argument = block_end.get();
+
+        self.launch(
+            planned,
+            &mut [
+                (&raw mut matrix_pointer).cast(),
+                (&raw mut column_count_argument).cast(),
+                (&raw mut block_start_argument).cast(),
+                (&raw mut block_end_argument).cast(),
             ],
         )
     }

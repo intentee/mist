@@ -8,8 +8,8 @@ use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
 use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
+use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_layout::Qwen3_5CheckpointLayout;
@@ -105,8 +105,8 @@ impl Default for Qwen3_8_27b {
 
 impl Qwen3_8_27b {
     #[must_use]
-    pub fn checkpoint_pin() -> HuggingFaceCheckpointPin {
-        HuggingFaceCheckpointPin {
+    pub fn checkpoint_pin() -> HuggingFaceRepositoryPin {
+        HuggingFaceRepositoryPin {
             repository_kind: HuggingFaceRepositoryKind::Model,
             owner: "RedHatAI",
             repository_name: "Qwen3.8-27B-NVFP4",

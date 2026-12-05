@@ -3,7 +3,7 @@ use mist_quantization_plan::quantization_plan::QuantizationPlan;
 use mist_quantization_plan::quantization_plan_error::QuantizationPlanError;
 
 #[test]
-fn mixture_of_experts_layers_are_not_quantized() {
+fn mixture_of_experts_layer_is_rejected() {
     assert!(matches!(
         QuantizationPlan::of_architectures(
             &tiny_qwen3_5_moe_architecture(),

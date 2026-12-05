@@ -2,8 +2,8 @@ use std::cell::RefCell;
 use std::num::NonZeroU32;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
-use mist_cuda_kernels::accumulate_gram_of_rows::AccumulateGramOfRows;
 use mist_cuda_kernels::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
+use mist_cuda_kernels::accumulate_upper_triangle_of_column_gram::AccumulateUpperTriangleOfColumnGram;
 use mist_cuda_kernels::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
 use mist_cuda_kernels::add_rms_norm_rows::AddRmsNormRows;
 use mist_cuda_kernels::attend_heads::AttendHeads;
@@ -2352,7 +2352,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 } = input_statistics(statistics);
 
                 self.push_launch(&KernelLaunch::Calibration(
-                    CalibrationKernelLaunch::AccumulateGram(AccumulateGramOfRows {
+                    CalibrationKernelLaunch::AccumulateGram(AccumulateUpperTriangleOfColumnGram {
                         rows: *rows,
                         row_count: ROUND_TOKENS,
                         column_count,

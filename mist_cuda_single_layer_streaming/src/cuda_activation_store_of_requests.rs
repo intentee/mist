@@ -10,7 +10,7 @@ use crate::cuda_single_layer_streaming_error::CudaSingleLayerStreamingError;
 #[derive(Debug)]
 pub struct CudaActivationStoreOfRequests {
     pub store: CudaActivationStore,
-    pub requests: Vec<DecisionRowsRequest>,
+    pub store_row_requests: Vec<DecisionRowsRequest>,
 }
 
 impl CudaActivationStoreOfRequests {
@@ -25,7 +25,7 @@ impl CudaActivationStoreOfRequests {
     ) -> Result<Self, CudaSingleLayerStreamingError> {
         ActivationStoreRequests::of_rendered_requests(rendered_requests).and_then(
             |ActivationStoreRequests {
-                 requests,
+                 store_row_requests,
                  prompt_token_id_of_each_store_row,
              }| {
                 checkpoint
@@ -39,7 +39,10 @@ impl CudaActivationStoreOfRequests {
                             &prompt_token_id_of_each_store_row,
                         )
                     })
-                    .map(|store| Self { store, requests })
+                    .map(|store| Self {
+                        store,
+                        store_row_requests,
+                    })
             },
         )
     }

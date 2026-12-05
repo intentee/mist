@@ -18,7 +18,7 @@ pub enum SequenceMemoryReservationsError {
     #[error(
         "the sequence needs {demand_page_count} pages for its KV cache, its recurrent state and its private snapshots, above the {kv_page_count} pages of the device"
     )]
-    DemandExceedsEveryKvPage {
+    DemandExceedsKvPageCount {
         demand_page_count: u64,
         kv_page_count: u64,
     },

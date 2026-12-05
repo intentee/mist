@@ -25,14 +25,14 @@ impl TinyCalibrationStatistics {
     pub fn zeroed(
         device: &CudaDevice,
         hidden_width: NonZeroU32,
-        token_mixer_output_width: NonZeroU32,
+        token_mixer_output_projection_input_width: NonZeroU32,
         intermediate_width: NonZeroU32,
     ) -> Result<Self, CudaBackendTestsError> {
         Ok(Self {
             token_mixer_input: TinyInputStatistics::zeroed(device, hidden_width)?,
             token_mixer_output_projection_input: TinyInputStatistics::zeroed(
                 device,
-                token_mixer_output_width,
+                token_mixer_output_projection_input_width,
             )?,
             gate_and_up_projection_input: TinyInputStatistics::zeroed(device, hidden_width)?,
             down_projection_input: TinyInputStatistics::zeroed(device, intermediate_width)?,

@@ -12,8 +12,8 @@ use crate::cuda_backend_tests_error::CudaBackendTestsError;
 use crate::tiny_activation_rows::tiny_activation_rows;
 use crate::tiny_cuda_backend::tiny_cuda_backend_of_contents;
 use crate::tiny_downloaded_statistics::TinyDownloadedStatistics;
+use crate::tiny_downloaded_statistics_and_returned_kernels::TinyDownloadedStatisticsAndReturnedKernels;
 use crate::tiny_single_layer_statistics_setup::TinySingleLayerStatisticsSetup;
-use crate::tiny_single_layer_with_statistics::TinySingleLayerWithStatistics;
 use crate::tiny_statistic_widths::TinyStatisticWidths;
 use crate::tiny_synthetic_shard::TinySyntheticShard;
 
@@ -94,19 +94,19 @@ impl TinyStatisticsOfTwoRuns {
         };
         let kernels = (0..layer_count).try_fold(kernels, |kernels, layer_index| {
             statistics_setup
-                .calibration_statistics_of_engine_steps(
+                .calibration_statistics_of_backend_steps(
                     kernels,
                     layer_index,
                     vec![store_indices_of_sequences.clone()],
                 )
                 .and_then(
-                    |TinySingleLayerWithStatistics {
+                    |TinyDownloadedStatisticsAndReturnedKernels {
                          kernels,
                          statistics,
                      }| {
                         runs.first_run.push(statistics);
 
-                        statistics_setup.calibration_statistics_of_engine_steps(
+                        statistics_setup.calibration_statistics_of_backend_steps(
                             kernels,
                             layer_index,
                             vec![store_indices_of_sequences.clone()],
@@ -114,7 +114,7 @@ impl TinyStatisticsOfTwoRuns {
                     },
                 )
                 .map(
-                    |TinySingleLayerWithStatistics {
+                    |TinyDownloadedStatisticsAndReturnedKernels {
                          kernels,
                          statistics,
                      }| {

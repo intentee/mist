@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
-use crate::accumulate_gram_of_rows::AccumulateGramOfRows;
 use crate::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
+use crate::accumulate_upper_triangle_of_column_gram::AccumulateUpperTriangleOfColumnGram;
 use crate::constants::OFFLINE_QUANTIZATION_KERNEL_SHAPES;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
@@ -13,7 +13,7 @@ use crate::scatter_rows::ScatterRows;
 
 #[derive(Clone, Copy, Debug)]
 pub enum CalibrationKernelLaunch<TCount = NonZeroU32> {
-    AccumulateGram(AccumulateGramOfRows<TCount>),
+    AccumulateGram(AccumulateUpperTriangleOfColumnGram<TCount>),
     AccumulateRunningAbsoluteMaximum(AccumulateRunningAbsoluteMaximumOfRows<TCount>),
     Scatter(ScatterRows<TCount>),
 }
@@ -56,9 +56,10 @@ impl CalibrationKernelLaunch {
         fixed_shape: FixedLaunchShape,
     ) -> PlannedKernelLaunch {
         match self {
-            Self::AccumulateGram(arguments) => {
-                fixed_shape.planned_launch(CudaKernel::AccumulateGramOfRows, arguments.tile_count())
-            }
+            Self::AccumulateGram(arguments) => fixed_shape.planned_launch(
+                CudaKernel::AccumulateUpperTriangleOfColumnGram,
+                arguments.tile_count(),
+            ),
             Self::AccumulateRunningAbsoluteMaximum(AccumulateRunningAbsoluteMaximumOfRows {
                 row_count,
                 ..

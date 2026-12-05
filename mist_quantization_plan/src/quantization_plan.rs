@@ -161,7 +161,7 @@ impl QuantizationPlan {
             })
     }
 
-    fn full_attention_token_mixer(
+    fn full_attention_token_mixer_plan(
         layer_index: usize,
         FullAttentionLayout {
             query_projection: source_query_projection,
@@ -224,7 +224,7 @@ impl QuantizationPlan {
         })
     }
 
-    fn hybrid_stack_token_mixer(
+    fn hybrid_token_mixer_plan(
         layer_index: usize,
         source: &HybridTokenMixerLayout,
         target: &HybridTokenMixerLayout,
@@ -263,7 +263,7 @@ impl QuantizationPlan {
             (
                 HybridTokenMixerLayout::GatedFullAttention(source),
                 HybridTokenMixerLayout::GatedFullAttention(target),
-            ) => Self::full_attention_token_mixer(layer_index, source, target),
+            ) => Self::full_attention_token_mixer_plan(layer_index, source, target),
             (
                 HybridTokenMixerLayout::GatedDeltaNet(_),
                 HybridTokenMixerLayout::GatedFullAttention(_),
@@ -287,7 +287,7 @@ impl QuantizationPlan {
             mlp: target_mlp,
             ..
         }: &DecoderLayerLayout<TTokenMixer>,
-        token_mixer: fn(
+        token_mixer_plan: fn(
             usize,
             &TTokenMixer,
             &TTokenMixer,
@@ -305,7 +305,7 @@ impl QuantizationPlan {
                     up: target_up,
                     down: target_down,
                 }),
-            ) => token_mixer(layer_index, source_token_mixer, target_token_mixer).and_then(
+            ) => token_mixer_plan(layer_index, source_token_mixer, target_token_mixer).and_then(
                 |TokenMixerQuantizationPlan {
                      input,
                      output_projection_input,
@@ -352,14 +352,12 @@ impl QuantizationPlan {
             ) => Self::source_and_target_layer_plans(
                 source,
                 target,
-                Self::full_attention_token_mixer,
+                Self::full_attention_token_mixer_plan,
             ),
             (
                 DecoderStackLayout::Hybrid(HybridStackLayout { layers: source, .. }),
                 DecoderStackLayout::Hybrid(HybridStackLayout { layers: target, .. }),
-            ) => {
-                Self::source_and_target_layer_plans(source, target, Self::hybrid_stack_token_mixer)
-            }
+            ) => Self::source_and_target_layer_plans(source, target, Self::hybrid_token_mixer_plan),
             (DecoderStackLayout::FullAttention(_), DecoderStackLayout::Hybrid(_))
             | (DecoderStackLayout::Hybrid(_), DecoderStackLayout::FullAttention(_)) => {
                 Err(QuantizationPlanError::DecoderStackKindsDiffer)
@@ -428,7 +426,7 @@ impl QuantizationPlan {
     fn source_and_target_layer_plans<TTokenMixer>(
         source: &[DecoderLayerLayout<TTokenMixer>],
         target: &[DecoderLayerLayout<TTokenMixer>],
-        token_mixer: fn(
+        token_mixer_plan: fn(
             usize,
             &TTokenMixer,
             &TTokenMixer,
@@ -440,7 +438,7 @@ impl QuantizationPlan {
                 .zip(target)
                 .enumerate()
                 .map(|(layer_index, (source, target))| {
-                    Self::layer_plan(layer_index, source, target, token_mixer)
+                    Self::layer_plan(layer_index, source, target, token_mixer_plan)
                 })
                 .collect()
         } else {

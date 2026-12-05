@@ -47,7 +47,7 @@ impl Nvfp4TokenRow {
                                 )
                             })
                             .collect::<Vec<u8>>();
-                        let packed_codes = values
+                        let element_codes = values
                             .chunks(block_element_count.get())
                             .zip(&block_scale_codes)
                             .flat_map(|(block, &block_scale_code)| {
@@ -63,7 +63,7 @@ impl Nvfp4TokenRow {
                                     .map(move |&value| nearest_e2m1_code(value * element_scale))
                             })
                             .collect::<Vec<u8>>();
-                        let packed_codes = packed_e2m1_codes(&packed_codes);
+                        let packed_codes = packed_e2m1_codes(&element_codes);
 
                         Self {
                             packed_codes,

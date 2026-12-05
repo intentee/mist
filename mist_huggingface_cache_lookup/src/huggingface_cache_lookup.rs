@@ -1,4 +1,4 @@
-use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
+use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
 use mist_huggingface_hub_client::huggingface_cache_miss_policy::HuggingFaceCacheMissPolicy;
 use mist_huggingface_hub_client::huggingface_hub::HuggingFaceHub;
 use mist_huggingface_hub_client::huggingface_hub_client::HuggingFaceHubClient;
@@ -28,7 +28,7 @@ impl HuggingFaceCacheLookup {
     /// Returns [`HuggingFaceCacheLookupError::CheckpointLookupFailed`] when a pinned file is not in the shared Hugging Face cache or cannot be read from it.
     pub fn find_cached_checkpoint_files(
         &self,
-        pin: &HuggingFaceCheckpointPin,
+        pin: &HuggingFaceRepositoryPin,
     ) -> Result<LocalCheckpointFiles, HuggingFaceCacheLookupError> {
         self.client
             .retrieve_checkpoint_files(pin)

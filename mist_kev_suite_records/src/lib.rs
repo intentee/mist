@@ -1,6 +1,6 @@
 mod constants;
-pub mod expressible_records;
-pub mod expressible_records_in_file;
+pub mod expressible_labelled_requests;
+pub mod expressible_labelled_requests_in_file;
 pub mod kev_suite_description;
 pub mod kev_suite_entries;
 pub mod kev_suite_entry;

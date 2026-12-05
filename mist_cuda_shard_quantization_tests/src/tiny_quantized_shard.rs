@@ -64,20 +64,22 @@ impl TinyQuantizedShard {
             .and_then(|device| {
                 CudaKernels::load(device).map_err(CudaShardQuantizationTestsError::KernelsNotLoaded)
             })?;
-        let CudaActivationStoreOfRequests { store, requests } =
-            CudaActivationStoreOfRequests::gathered(
-                &kernels,
-                &plan.source_layout.embedding,
-                checkpoint,
-                &[
-                    calibration_requests,
-                    evaluation_requests,
-                    evaluation_requests,
-                ]
-                .concat(),
-            )
-            .map_err(CudaShardQuantizationTestsError::ActivationStoreNotGathered)?;
-        let mut store_row_requests = requests.into_iter();
+        let CudaActivationStoreOfRequests {
+            store,
+            store_row_requests,
+        } = CudaActivationStoreOfRequests::gathered(
+            &kernels,
+            &plan.source_layout.embedding,
+            checkpoint,
+            &[
+                calibration_requests,
+                evaluation_requests,
+                evaluation_requests,
+            ]
+            .concat(),
+        )
+        .map_err(CudaShardQuantizationTestsError::ActivationStoreNotGathered)?;
+        let mut store_row_requests = store_row_requests.into_iter();
         let calibration_store_requests: Vec<DecisionRowsRequest> = store_row_requests
             .by_ref()
             .take(calibration_requests.len())

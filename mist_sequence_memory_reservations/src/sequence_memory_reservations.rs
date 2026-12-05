@@ -53,7 +53,7 @@ impl SequenceMemoryReservations {
 
     /// # Errors
     ///
-    /// Returns [`SequenceMemoryReservationsError::WorstCaseExceedsMaxKvPagesPerSequence`] when one sequence can never hold that many tokens, or [`SequenceMemoryReservationsError::DemandExceedsEveryKvPage`] when the device cannot hold its KV pages, recurrent state and private snapshots together.
+    /// Returns [`SequenceMemoryReservationsError::WorstCaseExceedsMaxKvPagesPerSequence`] when one sequence can never hold that many tokens, or [`SequenceMemoryReservationsError::DemandExceedsKvPageCount`] when the device cannot hold its KV pages, recurrent state and private snapshots together.
     pub const fn kv_page_demand(
         &self,
         worst_case_sequence_tokens: u64,
@@ -78,7 +78,7 @@ impl SequenceMemoryReservations {
         );
 
         if demand.page_count() > self.kv_page_count {
-            return Err(SequenceMemoryReservationsError::DemandExceedsEveryKvPage {
+            return Err(SequenceMemoryReservationsError::DemandExceedsKvPageCount {
                 demand_page_count: demand.page_count(),
                 kv_page_count: self.kv_page_count,
             });
@@ -268,10 +268,10 @@ mod tests {
     }
 
     #[test]
-    fn demand_beyond_every_kv_page_is_rejected() {
+    fn demand_beyond_the_kv_page_count_is_rejected() {
         assert!(matches!(
             reservations().kv_page_demand(6, 3),
-            Err(SequenceMemoryReservationsError::DemandExceedsEveryKvPage {
+            Err(SequenceMemoryReservationsError::DemandExceedsKvPageCount {
                 demand_page_count: 7,
                 kv_page_count: 6,
             })

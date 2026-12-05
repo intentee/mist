@@ -5,8 +5,8 @@ use hf_hub::HFRepositorySync;
 use hf_hub::repository::RepoType;
 
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
-use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
 use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
+use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
 
 use crate::huggingface_cache_miss_policy::HuggingFaceCacheMissPolicy;
 use crate::huggingface_hub::HuggingFaceHub;
@@ -27,7 +27,7 @@ impl HuggingFaceHubClient {
     /// Returns [`HuggingFaceHubClientError::FileNotCached`] when a pinned file is not cached and the policy forbids downloading it, or another [`HuggingFaceHubClientError`] naming the first pinned file the Hugging Face client cannot provide.
     pub fn retrieve_checkpoint_files(
         &self,
-        checkpoint_pin: &HuggingFaceCheckpointPin,
+        checkpoint_pin: &HuggingFaceRepositoryPin,
     ) -> Result<LocalCheckpointFiles, HuggingFaceHubClientError> {
         match &self.hub {
             HuggingFaceHub::Environment => HFClientSync::new(),
@@ -41,7 +41,7 @@ impl HuggingFaceHubClient {
         }
         .map_err(HuggingFaceHubClientError::ClientInitializationFailed)
         .and_then(|client| {
-            let HuggingFaceCheckpointPin {
+            let HuggingFaceRepositoryPin {
                 repository_kind,
                 owner,
                 repository_name,
@@ -62,13 +62,13 @@ impl HuggingFaceHubClient {
     fn retrieved<TRepoType: RepoType>(
         &self,
         repository: &HFRepositorySync<TRepoType>,
-        &HuggingFaceCheckpointPin {
+        &HuggingFaceRepositoryPin {
             owner,
             repository_name,
             commit_sha,
             ref files,
             ..
-        }: &HuggingFaceCheckpointPin,
+        }: &HuggingFaceRepositoryPin,
     ) -> Result<LocalCheckpointFiles, HuggingFaceHubClientError> {
         let local_files_only = self.cache_miss_policy == HuggingFaceCacheMissPolicy::Fail;
 
@@ -118,8 +118,8 @@ mod tests {
 
     use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
     use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-    use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
     use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
+    use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
 
     use super::HuggingFaceHubClient;
     use crate::huggingface_cache_miss_policy::HuggingFaceCacheMissPolicy;
@@ -141,7 +141,7 @@ mod tests {
                     cache_directory: empty_cache.path().to_path_buf(),
                 },
             }
-            .retrieve_checkpoint_files(&HuggingFaceCheckpointPin {
+            .retrieve_checkpoint_files(&HuggingFaceRepositoryPin {
                 repository_kind: HuggingFaceRepositoryKind::Model,
                 owner: "Qwen",
                 repository_name: "Qwen3.5-0.8B",

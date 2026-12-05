@@ -11,16 +11,16 @@ use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
 #[derive(Clone, Copy, Debug)]
-pub struct AccumulateGramOfRows<TCount = NonZeroU32> {
+pub struct AccumulateUpperTriangleOfColumnGram<TCount = NonZeroU32> {
     pub rows: CudaDeviceRegion,
     pub row_count: TCount,
     pub column_count: NonZeroU32,
     pub gram: CudaDeviceRegion,
 }
 
-impl<TCount: CountExpression> AccumulateGramOfRows<TCount> {
+impl<TCount: CountExpression> AccumulateUpperTriangleOfColumnGram<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> AccumulateGramOfRows {
+    pub fn resolve(self, counts: TCount::Counts) -> AccumulateUpperTriangleOfColumnGram {
         let Self {
             rows,
             row_count,
@@ -28,7 +28,7 @@ impl<TCount: CountExpression> AccumulateGramOfRows<TCount> {
             gram,
         } = self;
 
-        AccumulateGramOfRows {
+        AccumulateUpperTriangleOfColumnGram {
             rows,
             row_count: row_count.resolve(counts),
             column_count,
@@ -37,7 +37,7 @@ impl<TCount: CountExpression> AccumulateGramOfRows<TCount> {
     }
 }
 
-impl AccumulateGramOfRows {
+impl AccumulateUpperTriangleOfColumnGram {
     pub(crate) const fn tile_count(&self) -> u32 {
         let tiles_per_side = self
             .column_count
@@ -59,24 +59,26 @@ impl AccumulateGramOfRows {
             .get()
             .is_multiple_of(OFFLINE_QUANTIZATION_KERNEL_SHAPES.gram_tile_columns)
             .then_some(())
-            .ok_or_else(
-                || CudaKernelsError::AccumulateGramOfRowsColumnsNotWholeTiles {
+            .ok_or_else(|| {
+                CudaKernelsError::AccumulateUpperTriangleOfColumnGramColumnsNotWholeTiles {
                     column_count: column_count.get(),
                     tile_columns: OFFLINE_QUANTIZATION_KERNEL_SHAPES.gram_tile_columns,
-                },
-            )
+                }
+            })
             .and_then(|()| {
                 gram.device_pointer
                     .is_multiple_of(F64_ALIGNMENT_BYTES)
                     .then_some(())
-                    .ok_or(CudaKernelsError::AccumulateGramOfRowsGramNotF64Aligned {
-                        device_pointer: gram.device_pointer,
-                    })
+                    .ok_or(
+                        CudaKernelsError::AccumulateUpperTriangleOfColumnGramGramNotF64Aligned {
+                            device_pointer: gram.device_pointer,
+                        },
+                    )
             })
             .and_then(|()| {
                 [
                     BufferRequirement {
-                        argument: KernelBufferArgument::AccumulateGramOfRowsRows,
+                        argument: KernelBufferArgument::AccumulateUpperTriangleOfColumnGramRows,
                         allocation: rows,
                         required_byte_count: checked_region_byte_count(
                             &[row_count.get(), column_count.get()],
@@ -84,7 +86,7 @@ impl AccumulateGramOfRows {
                         ),
                     },
                     BufferRequirement {
-                        argument: KernelBufferArgument::AccumulateGramOfRowsGram,
+                        argument: KernelBufferArgument::AccumulateUpperTriangleOfColumnGramGram,
                         allocation: gram,
                         required_byte_count: checked_region_byte_count(
                             &[column_count.get(), column_count.get()],

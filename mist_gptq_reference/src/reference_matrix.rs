@@ -174,7 +174,7 @@ mod tests {
     use crate::reference_gptq_error::ReferenceGptqError;
 
     #[test]
-    fn factor_of_a_small_matrix_is_its_upper_hessian_upper_cholesky_factor() {
+    fn small_matrix_factors_into_its_upper_cholesky_factor() {
         let mut matrix = ReferenceMatrix {
             elements: vec![4.0, 2.0, 2.0, 2.0, 5.0, 3.0, 2.0, 3.0, 6.0],
             column_count: NonZeroUsize::new(3).unwrap(),

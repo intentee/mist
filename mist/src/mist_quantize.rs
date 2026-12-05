@@ -60,7 +60,7 @@ impl MistQuantize<'_> {
                                 |OpenedTokenizer {
                                      model_tokenizer, ..
                                  }| {
-                                    self.quantized_until_interrupted(
+                                    self.quantized_unless_interrupted(
                                         &model,
                                         &source_files,
                                         &model_tokenizer,
@@ -107,7 +107,7 @@ impl MistQuantize<'_> {
         })
     }
 
-    fn quantized_until_interrupted(
+    fn quantized_unless_interrupted(
         &self,
         model: &QuantizableModel<'_>,
         source_files: &CheckpointFilePaths,

@@ -27,7 +27,7 @@ struct StagedBlockSpan {
 
 struct StagedBlock {
     float factor[tile_side][staged_block_positions];
-    float working_weights[staged_block_positions][tile_side];
+    float unswept_weights_and_swept_errors[staged_block_positions][tile_side];
 };
 
 using ThreadSums = float[elements_per_thread_side][elements_per_thread_side];
@@ -69,7 +69,7 @@ __device__ void load_pending_updates(const PendingUpdateTile& tile, const float*
 __device__ void stage_block(
     const float* const hessian_upper_cholesky_factor,
     const mist::ColumnCount column_count,
-    const float* const working_weights,
+    const float* const unswept_weights_and_swept_errors,
     const PendingUpdateTile& tile,
     const StagedBlockSpan& span,
     StagedBlock& staged)
@@ -87,8 +87,8 @@ __device__ void stage_block(
                   [(static_cast<std::uint64_t>(position) * column_count.value) + span.first_block_position
                    + block_offset]
             : 0.0F;
-        staged.working_weights[block_offset][tile_offset] = staged_position && row < tile.row_count.value
-            ? working_weights
+        staged.unswept_weights_and_swept_errors[block_offset][tile_offset] = staged_position && row < tile.row_count.value
+            ? unswept_weights_and_swept_errors
                   [(static_cast<std::uint64_t>(span.first_block_position + block_offset) * tile.row_count.value)
                    + row]
             : 0.0F;
@@ -111,7 +111,7 @@ __device__ void accumulate_staged_block(
             for (std::uint32_t row = 0; row < elements_per_thread_side; ++row) {
                 sums[position][row] = __fmaf_rn(
                     factor_value,
-                    staged.working_weights[block_offset][(tile.thread_row * elements_per_thread_side) + row],
+                    staged.unswept_weights_and_swept_errors[block_offset][(tile.thread_row * elements_per_thread_side) + row],
                     sums[position][row]);
             }
         }
@@ -141,7 +141,7 @@ extern "C" __global__ void accumulate_gptq_block_errors_into_pending_updates(
     const mist::RowCount row_count,
     const mist::BlockStart block_start,
     const mist::BlockEnd block_end,
-    const float* const working_weights,
+    const float* const unswept_weights_and_swept_errors,
     float* const pending_updates)
 {
     cudaGridDependencySynchronize();
@@ -166,7 +166,7 @@ extern "C" __global__ void accumulate_gptq_block_errors_into_pending_updates(
         const StagedBlockSpan span {
             first_block_position, remaining < staged_block_positions ? remaining : staged_block_positions};
 
-        stage_block(hessian_upper_cholesky_factor, column_count, working_weights, tile, span, staged);
+        stage_block(hessian_upper_cholesky_factor, column_count, unswept_weights_and_swept_errors, tile, span, staged);
 
         __syncthreads();
 

@@ -98,7 +98,7 @@ __device__ void add_to_gram(
 
 }
 
-extern "C" __global__ void accumulate_gram_of_rows(
+extern "C" __global__ void accumulate_upper_triangle_of_column_gram(
     const __nv_bfloat16* const rows,
     const mist::RowCount row_count,
     const mist::ColumnCount column_count,

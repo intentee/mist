@@ -234,7 +234,7 @@ fn published_kev_27b_head_reads_with_its_fitted_temperature(
 }
 
 #[model_trial(models = [Kev0_8b], fixture = Checkpoint)]
-fn published_openjev_letters_are_single_tokens(
+fn openjev_letters_are_single_tokens_of_the_published_kev_0_8b_tokenizer(
     ProvisionedCheckpoint {
         tokenizer:
             OpenedTokenizer {

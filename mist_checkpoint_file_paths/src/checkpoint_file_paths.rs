@@ -7,7 +7,7 @@ use mist_huggingface_cache_lookup::huggingface_cache_lookup::HuggingFaceCacheLoo
 use mist_huggingface_cache_lookup::huggingface_cache_lookup_error::HuggingFaceCacheLookupError;
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
+use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
 use mist_huggingface_hub_client::local_checkpoint_file::LocalCheckpointFile;
 use mist_huggingface_hub_client::local_checkpoint_files::LocalCheckpointFiles;
 use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
@@ -46,7 +46,7 @@ impl CheckpointFilePaths {
     ///
     /// Returns [`CheckpointFilePathsError::CheckpointNotCached`] when a pinned file is not in the Hugging Face cache.
     pub fn cached(
-        checkpoint_pins: &[HuggingFaceCheckpointPin],
+        checkpoint_pins: &[HuggingFaceRepositoryPin],
     ) -> Result<Self, CheckpointFilePathsError> {
         checkpoint_pins
             .iter()
@@ -73,7 +73,7 @@ impl CheckpointFilePaths {
                 Self::cached(pins)
             }
             (CheckpointLocation::HuggingFaceCache, ModelCheckpoint::Quantized(_)) => {
-                Err(CheckpointFilePathsError::QuantizedCheckpointNotOnHub)
+                Err(CheckpointFilePathsError::QuantizedCheckpointNotInHuggingFaceCache)
             }
         }
     }
@@ -102,10 +102,12 @@ impl CheckpointFilePaths {
                     match fs::metadata(&path) {
                         Ok(metadata) if metadata.is_file() => Ok(CheckpointFilePath { role, path }),
                         Ok(_) => Err(CheckpointFilePathsError::CheckpointPathNotAFile { path }),
-                        Err(source) => Err(CheckpointFilePathsError::CheckpointFileNotReadable {
-                            path,
-                            source,
-                        }),
+                        Err(source) => {
+                            Err(CheckpointFilePathsError::CheckpointFileMetadataNotRead {
+                                path,
+                                source,
+                            })
+                        }
                     }
                 },
             )
@@ -155,8 +157,8 @@ mod tests {
 
     use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
     use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-    use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
     use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
+    use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
     use mist_huggingface_download::huggingface_downloader::HuggingFaceDownloader;
     use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
     use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
@@ -168,8 +170,8 @@ mod tests {
     use crate::checkpoint_file_paths_error::CheckpointFilePathsError;
     use crate::checkpoint_location::CheckpointLocation;
 
-    fn pin_of_files(files: Vec<CheckpointFile>) -> HuggingFaceCheckpointPin {
-        HuggingFaceCheckpointPin {
+    fn pin_of_files(files: Vec<CheckpointFile>) -> HuggingFaceRepositoryPin {
+        HuggingFaceRepositoryPin {
             repository_kind: HuggingFaceRepositoryKind::Model,
             owner: "owner",
             repository_name: "repository",
@@ -208,7 +210,7 @@ mod tests {
                 }),
                 &CheckpointLocation::HuggingFaceCache,
             ),
-            Err(CheckpointFilePathsError::QuantizedCheckpointNotOnHub)
+            Err(CheckpointFilePathsError::QuantizedCheckpointNotInHuggingFaceCache)
         ));
     }
 
@@ -310,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn declared_file_missing_from_the_directory_is_not_readable() {
+    fn declared_file_missing_from_the_directory_has_no_readable_metadata() {
         let directory = TempDir::new().unwrap();
 
         assert!(matches!(
@@ -318,7 +320,7 @@ mod tests {
                 &ModelCheckpoint::Published(vec![pin_of_files(vec![tokenizer_file()])]),
                 &CheckpointLocation::Directory(directory.path().to_path_buf()),
             ),
-            Err(CheckpointFilePathsError::CheckpointFileNotReadable { path, .. })
+            Err(CheckpointFilePathsError::CheckpointFileMetadataNotRead { path, .. })
                 if path == directory.path().join("tokenizer.json")
         ));
     }

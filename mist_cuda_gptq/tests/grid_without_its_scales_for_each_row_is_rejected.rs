@@ -45,7 +45,7 @@ fn grid_without_its_scales_for_each_row_is_rejected() {
     assert!(matches!(
         codes,
         Err(CudaGptqError::GroupScaleCountNotScalesPerRowTimesRows {
-            element_scale_count: 1,
+            group_scale_count: 1,
             row_count: 2,
             scales_per_row: 1
         })

@@ -1,9 +1,9 @@
 #[cfg(feature = "cuda")]
 pub mod accumulate_gptq_block_errors_into_pending_updates;
 #[cfg(feature = "cuda")]
-pub mod accumulate_gram_of_rows;
-#[cfg(feature = "cuda")]
 pub mod accumulate_running_absolute_maximum_of_rows;
+#[cfg(feature = "cuda")]
+pub mod accumulate_upper_triangle_of_column_gram;
 #[cfg(feature = "cuda")]
 pub mod add_rms_norm_and_quantize_rows;
 #[cfg(feature = "cuda")]

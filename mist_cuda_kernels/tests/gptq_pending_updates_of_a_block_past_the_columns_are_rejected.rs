@@ -18,7 +18,7 @@ fn gptq_pending_updates_of_a_block_past_the_columns_are_rejected() {
                 row_count: NonZeroU32::MIN,
                 block_start: NonZeroU32::new(16).unwrap(),
                 block_end: NonZeroU32::new(33).unwrap(),
-                working_weights: allocation,
+                unswept_weights_and_swept_errors: allocation,
                 pending_updates: allocation,
             }
         ),

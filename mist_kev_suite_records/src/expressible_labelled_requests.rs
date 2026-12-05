@@ -6,7 +6,7 @@ use crate::labelled_decision_request::LabelledDecisionRequest;
 /// # Errors
 ///
 /// Returns the [`KevSuiteRecordsError`] of a line that is not a Kev-suite record, or of a record labelled outside its options.
-pub fn expressible_records(
+pub fn expressible_labelled_requests(
     jsonl: &str,
 ) -> Result<Vec<LabelledDecisionRequest>, KevSuiteRecordsError> {
     jsonl
@@ -35,7 +35,7 @@ mod tests {
     use mist_decision::decision_question_kind::DecisionQuestionKind;
     use mist_decision::decision_request::DecisionRequest;
 
-    use super::expressible_records;
+    use super::expressible_labelled_requests;
     use crate::kev_suite_records_error::KevSuiteRecordsError;
     use crate::labelled_decision_request::LabelledDecisionRequest;
 
@@ -46,7 +46,7 @@ mod tests {
     }
 
     fn only_question_kind(jsonl: &str) -> DecisionQuestionKind {
-        let mut records = expressible_records(jsonl).unwrap();
+        let mut records = expressible_labelled_requests(jsonl).unwrap();
 
         records.pop().unwrap().request.questions.pop().unwrap().kind
     }
@@ -54,7 +54,7 @@ mod tests {
     #[test]
     fn choice_record_becomes_a_request_with_its_options_in_file_order() {
         assert_eq!(
-            expressible_records(&single_question(
+            expressible_labelled_requests(&single_question(
                 r#"{"type": "choice", "instructions": "Which?", "criteria": {"zeta": "last letter", "alpha": null}, "label": "alpha", "src": "x"}"#
             ))
             .unwrap(),
@@ -112,7 +112,7 @@ mod tests {
     #[test]
     fn yes_and_no_answers_expect_the_yes_and_the_no_option() {
         assert_eq!(
-            expressible_records(
+            expressible_labelled_requests(
                 r#"{"state": "s", "questions": {"q": {"type": "noul", "instructions": "Yes?", "label": true, "src": "x"}, "r": {"type": "noul", "instructions": "No?", "label": false, "src": "x"}}, "_meta": {"row": 1}}"#
             )
             .unwrap()
@@ -126,7 +126,7 @@ mod tests {
     #[test]
     fn score_record_keeps_its_levels_and_label() {
         assert_eq!(
-            expressible_records(&single_question(
+            expressible_labelled_requests(&single_question(
                 r#"{"type": "score", "instructions": "How?", "criteria": ["low", "high"], "label": 1, "src": "x"}"#
             ))
             .unwrap()
@@ -145,8 +145,10 @@ mod tests {
         );
 
         assert_eq!(
-            expressible_records(&format!("{structured_state}\n{structured_instructions}\n"))
-                .unwrap(),
+            expressible_labelled_requests(&format!(
+                "{structured_state}\n{structured_instructions}\n"
+            ))
+            .unwrap(),
             []
         );
     }
@@ -154,7 +156,7 @@ mod tests {
     #[test]
     fn choice_label_that_is_no_option_is_rejected() {
         assert!(matches!(
-            expressible_records(&single_question(
+            expressible_labelled_requests(&single_question(
                 r#"{"type": "choice", "instructions": "Which?", "criteria": {"a": null}, "label": "b", "src": "x"}"#
             )),
             Err(KevSuiteRecordsError::ChoiceLabelNotAnOption { question_name, label })
@@ -165,7 +167,7 @@ mod tests {
     #[test]
     fn score_label_past_the_levels_is_rejected() {
         assert!(matches!(
-            expressible_records(&single_question(
+            expressible_labelled_requests(&single_question(
                 r#"{"type": "score", "instructions": "How?", "criteria": ["low"], "label": 1, "src": "x"}"#
             )),
             Err(KevSuiteRecordsError::ScoreLabelPastTheLevels {
@@ -179,7 +181,7 @@ mod tests {
     #[test]
     fn state_that_is_neither_text_nor_structured_is_rejected() {
         assert!(matches!(
-            expressible_records(
+            expressible_labelled_requests(
                 "{\"state\": \"s\", \"questions\": {}, \"_meta\": {}}\n{\"state\": 5, \"questions\": {}, \"_meta\": {}}"
             ),
             Err(KevSuiteRecordsError::RecordNotParsed { line_number: 2, .. })
@@ -189,7 +191,7 @@ mod tests {
     #[test]
     fn choice_criteria_that_are_not_an_object_are_rejected() {
         assert!(matches!(
-            expressible_records(&single_question(
+            expressible_labelled_requests(&single_question(
                 r#"{"type": "choice", "instructions": "Which?", "criteria": ["a"], "label": "a", "src": "x"}"#
             )),
             Err(KevSuiteRecordsError::RecordNotParsed { line_number: 1, .. })
@@ -199,7 +201,9 @@ mod tests {
     #[test]
     fn record_with_an_unknown_field_is_rejected() {
         assert!(matches!(
-            expressible_records(r#"{"state": "s", "questions": {}, "_meta": {}, "extra": 1}"#),
+            expressible_labelled_requests(
+                r#"{"state": "s", "questions": {}, "_meta": {}, "extra": 1}"#
+            ),
             Err(KevSuiteRecordsError::RecordNotParsed { line_number: 1, .. })
         ));
     }

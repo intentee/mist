@@ -9,8 +9,8 @@ use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
 use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
+use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_layout::Qwen3_5CheckpointLayout;
@@ -23,7 +23,7 @@ use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 #[derive(Clone, Debug)]
 pub struct Decision2Eos0_8b {
     pub served_model_id: &'static str,
-    pub checkpoint_pin: HuggingFaceCheckpointPin,
+    pub checkpoint_pin: HuggingFaceRepositoryPin,
     pub architecture: Qwen3_5Architecture,
     pub prompt_format: Decision2PromptFormat,
     pub head_layout: Decision2HeadLayout,
@@ -34,7 +34,7 @@ impl Default for Decision2Eos0_8b {
     fn default() -> Self {
         Self {
             served_model_id: "decision-2.0-eos-0.8b",
-            checkpoint_pin: HuggingFaceCheckpointPin {
+            checkpoint_pin: HuggingFaceRepositoryPin {
                 repository_kind: HuggingFaceRepositoryKind::Model,
                 owner: "vllm-sr",
                 repository_name: "Decision-2.0-Eos-0.8B",

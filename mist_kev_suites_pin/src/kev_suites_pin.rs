@@ -1,15 +1,15 @@
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
 use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
+use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
 
 use crate::constants::KEV_SUITES_COMMIT;
 use crate::constants::KEV_SUITES_OWNER;
 use crate::constants::KEV_SUITES_REPOSITORY;
 
 #[must_use]
-pub fn kev_suites_pin() -> HuggingFaceCheckpointPin {
-    HuggingFaceCheckpointPin {
+pub fn kev_suites_pin() -> HuggingFaceRepositoryPin {
+    HuggingFaceRepositoryPin {
         repository_kind: HuggingFaceRepositoryKind::Dataset,
         owner: KEV_SUITES_OWNER,
         repository_name: KEV_SUITES_REPOSITORY,

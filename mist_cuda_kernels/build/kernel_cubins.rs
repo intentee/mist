@@ -147,7 +147,7 @@ const KERNEL_NAMES: [&str; 68] = [
     "write_fp8_e4m3_kv_cells",
     "accumulate_running_absolute_maximum_of_rows",
     "accumulate_gptq_block_errors_into_pending_updates",
-    "accumulate_gram_of_rows",
+    "accumulate_upper_triangle_of_column_gram",
     "factor_cholesky_diagonal_block",
     "scatter_rows",
     "solve_cholesky_panel",

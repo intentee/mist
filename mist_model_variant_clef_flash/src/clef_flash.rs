@@ -8,8 +8,8 @@ use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
 use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
+use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_checkpoint_layout::Qwen3_5CheckpointLayout;
@@ -30,7 +30,7 @@ use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 #[derive(Clone, Debug)]
 pub struct ClefFlash {
     pub served_model_id: &'static str,
-    pub checkpoint_pin: HuggingFaceCheckpointPin,
+    pub checkpoint_pin: HuggingFaceRepositoryPin,
     pub architecture: Qwen3_5Architecture,
     pub head_layout: ClefHeadLayout,
 }
@@ -44,7 +44,7 @@ impl Default for ClefFlash {
 
         Self {
             served_model_id: "clef-flash",
-            checkpoint_pin: HuggingFaceCheckpointPin {
+            checkpoint_pin: HuggingFaceRepositoryPin {
                 repository_kind: HuggingFaceRepositoryKind::Model,
                 owner: "Cloudflare",
                 repository_name: "clef-flash",

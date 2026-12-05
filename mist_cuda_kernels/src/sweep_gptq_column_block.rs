@@ -16,7 +16,7 @@ pub struct SweepGptqColumnBlock {
     pub row_count: NonZeroU32,
     pub block_start: u32,
     pub block_end: NonZeroU32,
-    pub working_weights: CudaDeviceRegion,
+    pub unswept_weights_and_swept_errors: CudaDeviceRegion,
     pub pending_updates: CudaDeviceRegion,
     pub group_scales: CudaDeviceRegion,
     pub scales_per_row: NonZeroU32,
@@ -41,7 +41,7 @@ impl SweepGptqColumnBlock {
             row_count,
             block_start,
             block_end,
-            working_weights,
+            unswept_weights_and_swept_errors,
             pending_updates,
             group_scales,
             scales_per_row,
@@ -81,8 +81,9 @@ impl SweepGptqColumnBlock {
                         ),
                     },
                     BufferRequirement {
-                        argument: KernelBufferArgument::SweepGptqColumnBlockWorkingWeights,
-                        allocation: working_weights,
+                        argument:
+                            KernelBufferArgument::SweepGptqColumnBlockUnsweptWeightsAndSweptErrors,
+                        allocation: unswept_weights_and_swept_errors,
                         required_byte_count: checked_region_byte_count(
                             &[column_count.get(), row_count.get()],
                             size_of::<f32>(),

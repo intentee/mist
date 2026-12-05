@@ -57,7 +57,7 @@ impl CudaGptqWorkspace {
     /// # Errors
     ///
     /// Returns the [`CudaGptqError`] of a Hessian whose elements exceed u32 or the arena, or that the device cannot round or read.
-    pub fn f32_hessian_upper_triangle(
+    pub fn f32_square_hessian_holding_upper_triangle(
         &self,
         kernels: &CudaKernels,
         gram: &CudaDeviceRegion,
@@ -132,7 +132,7 @@ impl CudaGptqWorkspace {
                             .copy_to_device(
                                 &regions.hessian_upper_cholesky_factor,
                                 0,
-                                &F32Dtype.encode_from_f32(&problem.permuted_hessian),
+                                &F32Dtype.encode_from_f32(&problem.damped_permuted_upper_hessian),
                             )
                             .map_err(CudaGptqError::HessianNotUploaded)
                     })

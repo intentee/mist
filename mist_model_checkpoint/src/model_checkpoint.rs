@@ -1,11 +1,11 @@
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
-use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
+use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
 
 use crate::quantized_model_checkpoint::QuantizedModelCheckpoint;
 
 #[derive(Clone, Debug)]
 pub enum ModelCheckpoint<'variant> {
-    Published(Vec<HuggingFaceCheckpointPin>),
+    Published(Vec<HuggingFaceRepositoryPin>),
     Quantized(QuantizedModelCheckpoint<'variant>),
 }
 
@@ -15,7 +15,7 @@ impl ModelCheckpoint<'_> {
         match self {
             Self::Published(pins) => pins
                 .iter()
-                .flat_map(|HuggingFaceCheckpointPin { files, .. }| files)
+                .flat_map(|HuggingFaceRepositoryPin { files, .. }| files)
                 .copied()
                 .collect(),
             Self::Quantized(QuantizedModelCheckpoint { files, .. }) => files.clone(),
@@ -23,7 +23,7 @@ impl ModelCheckpoint<'_> {
     }
 
     #[must_use]
-    pub fn pins_to_download(&self) -> Vec<HuggingFaceCheckpointPin> {
+    pub fn pins_to_download(&self) -> Vec<HuggingFaceRepositoryPin> {
         match self {
             Self::Published(pins) => pins.clone(),
             Self::Quantized(quantized) => quantized.pins_to_download(),

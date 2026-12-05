@@ -74,7 +74,7 @@ pub enum CudaKernel {
     WriteFp8E4m3KvCells,
     AccumulateRunningAbsoluteMaximumOfRows,
     AccumulateGptqBlockErrorsIntoPendingUpdates,
-    AccumulateGramOfRows,
+    AccumulateUpperTriangleOfColumnGram,
     FactorCholeskyDiagonalBlock,
     ScatterRows,
     SolveCholeskyPanel,
@@ -148,7 +148,7 @@ impl CudaKernel {
             Self::WriteFp8E4m3KvCells,
             Self::AccumulateRunningAbsoluteMaximumOfRows,
             Self::AccumulateGptqBlockErrorsIntoPendingUpdates,
-            Self::AccumulateGramOfRows,
+            Self::AccumulateUpperTriangleOfColumnGram,
             Self::FactorCholeskyDiagonalBlock,
             Self::ScatterRows,
             Self::SolveCholeskyPanel,
@@ -229,7 +229,7 @@ impl CudaKernel {
                 WriteFp8E4m3KvCells => "write_fp8_e4m3_kv_cells",
                 AccumulateRunningAbsoluteMaximumOfRows => "accumulate_running_absolute_maximum_of_rows",
                 AccumulateGptqBlockErrorsIntoPendingUpdates => "accumulate_gptq_block_errors_into_pending_updates",
-                AccumulateGramOfRows => "accumulate_gram_of_rows",
+                AccumulateUpperTriangleOfColumnGram => "accumulate_upper_triangle_of_column_gram",
                 FactorCholeskyDiagonalBlock => "factor_cholesky_diagonal_block",
                 ScatterRows => "scatter_rows",
                 SolveCholeskyPanel => "solve_cholesky_panel",
@@ -353,7 +353,9 @@ impl CudaKernel {
             Self::AccumulateGptqBlockErrorsIntoPendingUpdates => {
                 c"accumulate_gptq_block_errors_into_pending_updates"
             }
-            Self::AccumulateGramOfRows => c"accumulate_gram_of_rows",
+            Self::AccumulateUpperTriangleOfColumnGram => {
+                c"accumulate_upper_triangle_of_column_gram"
+            }
             Self::FactorCholeskyDiagonalBlock => c"factor_cholesky_diagonal_block",
             Self::ScatterRows => c"scatter_rows",
             Self::SolveCholeskyPanel => c"solve_cholesky_panel",
@@ -427,7 +429,7 @@ impl CudaKernel {
             Self::WriteFp8E4m3KvCells => 57,
             Self::AccumulateRunningAbsoluteMaximumOfRows => 58,
             Self::AccumulateGptqBlockErrorsIntoPendingUpdates => 59,
-            Self::AccumulateGramOfRows => 60,
+            Self::AccumulateUpperTriangleOfColumnGram => 60,
             Self::FactorCholeskyDiagonalBlock => 61,
             Self::ScatterRows => 62,
             Self::SolveCholeskyPanel => 63,

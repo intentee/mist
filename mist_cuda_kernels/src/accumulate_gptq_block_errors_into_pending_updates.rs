@@ -15,7 +15,7 @@ pub struct AccumulateGptqBlockErrorsIntoPendingUpdates {
     pub row_count: NonZeroU32,
     pub block_start: NonZeroU32,
     pub block_end: NonZeroU32,
-    pub working_weights: CudaDeviceRegion,
+    pub unswept_weights_and_swept_errors: CudaDeviceRegion,
     pub pending_updates: CudaDeviceRegion,
 }
 
@@ -36,7 +36,7 @@ impl AccumulateGptqBlockErrorsIntoPendingUpdates {
             row_count,
             block_start,
             block_end,
-            working_weights,
+            unswept_weights_and_swept_errors,
             pending_updates,
         } = self;
 
@@ -60,8 +60,8 @@ impl AccumulateGptqBlockErrorsIntoPendingUpdates {
                         ),
                     },
                     BufferRequirement {
-                        argument: KernelBufferArgument::AccumulateGptqBlockErrorsIntoPendingUpdatesWorkingWeights,
-                        allocation: working_weights,
+                        argument: KernelBufferArgument::AccumulateGptqBlockErrorsIntoPendingUpdatesUnsweptWeightsAndSweptErrors,
+                        allocation: unswept_weights_and_swept_errors,
                         required_byte_count: checked_region_byte_count(
                             &[column_count.get(), row_count.get()],
                             size_of::<f32>(),

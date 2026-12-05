@@ -29,6 +29,8 @@ pub mod tiny_cuda_qwen3_architecture;
 #[cfg(feature = "cuda")]
 pub mod tiny_downloaded_statistics;
 #[cfg(feature = "cuda")]
+pub mod tiny_downloaded_statistics_and_returned_kernels;
+#[cfg(feature = "cuda")]
 pub mod tiny_input_statistics;
 #[cfg(feature = "cuda")]
 pub mod tiny_kv_page_count;
@@ -42,8 +44,6 @@ pub mod tiny_recurrent_state_pages;
 pub mod tiny_single_layer_backend;
 #[cfg(feature = "cuda")]
 pub mod tiny_single_layer_statistics_setup;
-#[cfg(feature = "cuda")]
-pub mod tiny_single_layer_with_statistics;
 #[cfg(feature = "cuda")]
 pub mod tiny_statistic_widths;
 #[cfg(feature = "cuda")]

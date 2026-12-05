@@ -9,8 +9,8 @@ use mist_decoder_layout::projection_format::ProjectionFormat;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
 use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
+use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
 use mist_kev_suites_pin::kev_suites_pin::kev_suites_pin;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
@@ -111,8 +111,8 @@ impl Default for Kev27bNvfp4 {
 
 impl Kev27bNvfp4 {
     #[must_use]
-    pub fn source_checkpoint_pin() -> HuggingFaceCheckpointPin {
-        HuggingFaceCheckpointPin {
+    pub fn source_checkpoint_pin() -> HuggingFaceRepositoryPin {
+        HuggingFaceRepositoryPin {
             repository_kind: HuggingFaceRepositoryKind::Model,
             owner: "jaredpalmer",
             repository_name: "kev-27b",

@@ -39,7 +39,7 @@ pub enum CudaGptqError {
     PendingUpdatesNotAccumulated(#[source] CudaKernelsError),
     #[error("the GPTQ pending_updates cannot be zeroed")]
     PendingUpdatesNotZeroed(#[source] CudaDriverError),
-    #[error("the element scales cannot be uploaded")]
+    #[error("the group scales cannot be uploaded")]
     GroupScalesNotUploaded(#[source] CudaDriverError),
     #[error("the failed pivot row cannot be read")]
     FailedPivotRowNotRead(#[source] CudaDriverError),
@@ -50,10 +50,10 @@ pub enum CudaGptqError {
     #[error("the GPTQ block cannot be swept")]
     GptqBlockNotSwept(#[source] CudaKernelsError),
     #[error(
-        "the grid holds {element_scale_count} element scales, not {scales_per_row} for each of {row_count} rows"
+        "the grid holds {group_scale_count} group scales, not {scales_per_row} for each of {row_count} rows"
     )]
     GroupScaleCountNotScalesPerRowTimesRows {
-        element_scale_count: usize,
+        group_scale_count: usize,
         row_count: usize,
         scales_per_row: usize,
     },

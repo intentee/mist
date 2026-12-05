@@ -11,7 +11,7 @@ struct ReferenceSweep<'problem> {
     problem: &'problem GptqProblem,
     grid: &'problem WeightQuantizationGrid<'problem>,
     factor: ReferenceMatrix<f32>,
-    working_weights: ReferenceMatrix<f32>,
+    unswept_weights_and_swept_errors: ReferenceMatrix<f32>,
     pending_updates: ReferenceMatrix<f32>,
     codes: ReferenceMatrix<u8>,
 }
@@ -23,13 +23,14 @@ impl ReferenceSweep<'_> {
         block_end: usize,
     ) -> Result<(), ReferenceGptqError> {
         (0..block_start).try_for_each(|position| {
-            (0..self.working_weights.column_count.get()).try_for_each(|row| {
+            (0..self.unswept_weights_and_swept_errors.column_count.get()).try_for_each(|row| {
                 let pending_update = (block_start..block_end).try_fold(
                     self.pending_updates.element(position, row)?,
                     |pending_update, block_position| {
                         Ok::<f32, ReferenceGptqError>(
                             self.factor.element(position, block_position)?.mul_add(
-                                self.working_weights.element(block_position, row)?,
+                                self.unswept_weights_and_swept_errors
+                                    .element(block_position, row)?,
                                 pending_update,
                             ),
                         )
@@ -56,25 +57,28 @@ impl ReferenceSweep<'_> {
                 .ok_or(ReferenceGptqError::PositionOutsideColumns { position })?;
             let diagonal = self.factor.element(position, position)?;
 
-            (0..self.working_weights.column_count.get()).try_for_each(|row| {
+            (0..self.unswept_weights_and_swept_errors.column_count.get()).try_for_each(|row| {
                 let pending_update = (position.saturating_add(1)..block_end).try_fold(
                     self.pending_updates.element(position, row)?,
                     |pending_update, later_position| {
                         Ok::<f32, ReferenceGptqError>(
                             self.factor.element(position, later_position)?.mul_add(
-                                self.working_weights.element(later_position, row)?,
+                                self.unswept_weights_and_swept_errors
+                                    .element(later_position, row)?,
                                 pending_update,
                             ),
                         )
                     },
                 )?;
-                let weight = self.working_weights.element(position, row)?;
+                let weight = self
+                    .unswept_weights_and_swept_errors
+                    .element(position, row)?;
                 let quantized = self
                     .grid
                     .quantized(row, column, weight + pending_update / diagonal)
                     .ok_or(ReferenceGptqError::WeightNotQuantizableOnGrid { row, column })?;
 
-                self.working_weights
+                self.unswept_weights_and_swept_errors
                     .set_element(position, row, weight - quantized.dequantized_value)
                     .and_then(|()| self.codes.set_element(row, column, quantized.code))
             })
@@ -99,7 +103,7 @@ pub fn reference_gptq_codes(
             column_count: width,
         })?;
     let mut factor = ReferenceMatrix {
-        elements: problem.permuted_hessian.clone(),
+        elements: problem.damped_permuted_upper_hessian.clone(),
         column_count: problem.column_count,
     };
 
@@ -109,7 +113,7 @@ pub fn reference_gptq_codes(
         problem,
         grid,
         factor,
-        working_weights: ReferenceMatrix {
+        unswept_weights_and_swept_errors: ReferenceMatrix {
             elements: position_major_weights.to_vec(),
             column_count: row_count,
         },

@@ -82,6 +82,7 @@ mod tests {
     use mist_weight_quantization_grid::quantized_weight::QuantizedWeight;
 
     use super::Fp8E4m3ChannelScales;
+    use crate::constants::ZERO_SCALE_REPLACEMENT;
     use crate::fp8_e4m3_channel_scales_error::Fp8E4m3ChannelScalesError;
 
     fn two_columns() -> NonZeroUsize {
@@ -93,15 +94,26 @@ mod tests {
         assert_eq!(
             Bf16Dtype
                 .decode_to_f32(
-                    &Fp8E4m3ChannelScales::of_rows(
-                        &[0.068_847_656, -0.01, 0.0, 0.0],
-                        two_columns()
-                    )
-                    .unwrap()
-                    .scale_bytes()
+                    &Fp8E4m3ChannelScales::of_rows(&[0.068_847_656, -0.01], two_columns())
+                        .unwrap()
+                        .scale_bytes()
                 )
                 .unwrap(),
-            [0.000_153_541_56, 0.007_812_5]
+            [0.000_153_541_56]
+        );
+    }
+
+    #[test]
+    fn row_of_zeros_takes_the_zero_scale_replacement() {
+        assert_eq!(
+            Bf16Dtype
+                .decode_to_f32(
+                    &Fp8E4m3ChannelScales::of_rows(&[0.0, 0.0], two_columns())
+                        .unwrap()
+                        .scale_bytes()
+                )
+                .unwrap(),
+            [ZERO_SCALE_REPLACEMENT]
         );
     }
 

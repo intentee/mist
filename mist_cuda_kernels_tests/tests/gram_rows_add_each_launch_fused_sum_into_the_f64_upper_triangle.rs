@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_kernels::accumulate_gram_of_rows::AccumulateGramOfRows;
+use mist_cuda_kernels::accumulate_upper_triangle_of_column_gram::AccumulateUpperTriangleOfColumnGram;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_split_mix64::split_mix64::SplitMix64;
@@ -82,7 +82,7 @@ fn gram_rows_add_each_launch_fused_sum_into_the_f64_upper_triangle() {
             .copy_to_device(&rows_allocation, 0, &row_bytes)
             .unwrap();
         kernels
-            .accumulate_gram_of_rows(AccumulateGramOfRows {
+            .accumulate_upper_triangle_of_column_gram(AccumulateUpperTriangleOfColumnGram {
                 rows: *rows_allocation,
                 row_count: NonZeroU32::new(u32::try_from(rows.len() / COLUMN_COUNT).unwrap())
                     .unwrap(),

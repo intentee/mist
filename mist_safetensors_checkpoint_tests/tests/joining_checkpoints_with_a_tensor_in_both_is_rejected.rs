@@ -11,7 +11,8 @@ fn joining_checkpoints_with_a_tensor_in_both_is_rejected() {
     let second_checkpoint = second_shard
         .validate_against_tiny_qwen3_5_architecture()
         .unwrap();
-    let first_tensor_name = second_checkpoint.tensors.keys().next().unwrap().clone();
+    let first_tensor_name_of_the_second_checkpoint =
+        second_checkpoint.tensors.keys().next().unwrap().clone();
 
     assert!(matches!(
         first_checkpoint.joined(second_checkpoint),
@@ -19,7 +20,7 @@ fn joining_checkpoints_with_a_tensor_in_both_is_rejected() {
             name,
             shard_path_in_this_checkpoint,
             shard_path_in_other_checkpoint,
-        }) if name == first_tensor_name
+        }) if name == first_tensor_name_of_the_second_checkpoint
             && shard_path_in_this_checkpoint == first_shard.path
             && shard_path_in_other_checkpoint == second_shard.path
     ));

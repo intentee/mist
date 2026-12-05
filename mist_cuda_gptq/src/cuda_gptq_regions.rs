@@ -6,7 +6,7 @@ use crate::cuda_gptq_workspace_size::CudaGptqWorkspaceSize;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CudaGptqRegions<TRegion> {
     pub hessian_upper_cholesky_factor: TRegion,
-    pub working_weights: TRegion,
+    pub unswept_weights_and_swept_errors: TRegion,
     pub pending_updates: TRegion,
     pub group_scales: TRegion,
     pub column_of_each_position: TRegion,
@@ -31,7 +31,7 @@ impl CudaGptqRegions<usize> {
                                     column_count.checked_mul(size_of::<u32>()).map(
                                         |column_of_each_position| Self {
                                             hessian_upper_cholesky_factor,
-                                            working_weights: weights,
+                                            unswept_weights_and_swept_errors: weights,
                                             pending_updates: weights,
                                             group_scales,
                                             column_of_each_position,
@@ -70,7 +70,7 @@ impl CudaGptqRegions<usize> {
             .map(
                 |[
                     hessian_upper_cholesky_factor,
-                    working_weights,
+                    unswept_weights_and_swept_errors,
                     pending_updates,
                     group_scales,
                     column_of_each_position,
@@ -78,7 +78,7 @@ impl CudaGptqRegions<usize> {
                     codes,
                 ]| CudaGptqRegions {
                     hessian_upper_cholesky_factor,
-                    working_weights,
+                    unswept_weights_and_swept_errors,
                     pending_updates,
                     group_scales,
                     column_of_each_position,
@@ -91,7 +91,7 @@ impl CudaGptqRegions<usize> {
     const fn byte_counts(&self) -> [usize; 7] {
         [
             self.hessian_upper_cholesky_factor,
-            self.working_weights,
+            self.unswept_weights_and_swept_errors,
             self.pending_updates,
             self.group_scales,
             self.column_of_each_position,

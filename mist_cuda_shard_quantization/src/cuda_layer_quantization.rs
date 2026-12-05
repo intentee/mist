@@ -321,7 +321,11 @@ impl CudaLayerQuantization<'_> {
             .map_err(CudaShardQuantizationError::InputWidthExceedsUsize)
             .and_then(|column_count| {
                 gptq_workspace
-                    .f32_hessian_upper_triangle(self.kernels, &statistics.gram, *input_width)
+                    .f32_square_hessian_holding_upper_triangle(
+                        self.kernels,
+                        &statistics.gram,
+                        *input_width,
+                    )
                     .map_err(CudaShardQuantizationError::HessianNotConvertedToFloats)
                     .and_then(|gram| {
                         GptqProblem::of_upper_triangle_of_square_hessian(&gram, column_count)

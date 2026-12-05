@@ -29,7 +29,7 @@ use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-use mist_kev_suite_records::expressible_records_in_file::expressible_records_in_file;
+use mist_kev_suite_records::expressible_labelled_requests_in_file::expressible_labelled_requests_in_file;
 use mist_kev_suite_records::labelled_decision_request::LabelledDecisionRequest;
 use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
 use mist_model_checkpoint::quantized_model_checkpoint::QuantizedModelCheckpoint;
@@ -327,7 +327,7 @@ impl CudaCheckpointQuantizer<'_> {
             .single_path_for_role(role)
             .map_err(CudaCheckpointQuantizerError::DecisionRecordsNotLocated)
             .and_then(|path| {
-                expressible_records_in_file(&path)
+                expressible_labelled_requests_in_file(&path)
                     .map_err(CudaCheckpointQuantizerError::DecisionRecordsNotReadable)
             })
     }
@@ -664,8 +664,11 @@ impl CudaCheckpointQuantizer<'_> {
                                     .concat(),
                                 )
                                 .map_err(CudaCheckpointQuantizerError::ActivationStoreNotGathered)
-                                .and_then(|CudaActivationStoreOfRequests { store, requests }| {
-                                    let mut store_row_requests = requests.into_iter();
+                                .and_then(|CudaActivationStoreOfRequests {
+                                         store,
+                                         store_row_requests,
+                                     }| {
+                                    let mut store_row_requests = store_row_requests.into_iter();
                                     let calibration: Vec<DecisionRowsRequest> = store_row_requests
                                         .by_ref()
                                         .take(calibration_requests.len())

@@ -5,7 +5,7 @@ use crate::cuda_single_layer_streaming_error::CudaSingleLayerStreamingError;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ActivationStoreRequests {
-    pub requests: Vec<DecisionRowsRequest>,
+    pub store_row_requests: Vec<DecisionRowsRequest>,
     pub prompt_token_id_of_each_store_row: Vec<u32>,
 }
 
@@ -55,8 +55,8 @@ impl ActivationStoreRequests {
                 },
             )
             .collect::<Result<Vec<DecisionRowsRequest>, CudaSingleLayerStreamingError>>()
-            .map(|requests| Self {
-                requests,
+            .map(|store_row_requests| Self {
+                store_row_requests,
                 prompt_token_id_of_each_store_row,
             })
     }

@@ -342,7 +342,7 @@ mod tests {
     }
 
     #[test]
-    fn created_shard_holds_every_planned_tensor_before_any_is_written() {
+    fn created_shard_is_sized_for_every_planned_tensor_before_any_is_written() {
         let directory = TempDir::new().unwrap();
         let path = directory.path().join("model.safetensors");
         let _writer = SafetensorsShardWriter::create(&path, &planned_tensors()).unwrap();

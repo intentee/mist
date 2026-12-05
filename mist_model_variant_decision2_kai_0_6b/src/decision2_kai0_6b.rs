@@ -8,8 +8,8 @@ use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
-use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
 use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
+use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepositoryPin;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3::qwen3_architecture::Qwen3Architecture;
 use mist_model_architecture_qwen3::qwen3_attention::Qwen3Attention;
@@ -20,7 +20,7 @@ use mist_model_variant::model_variant::ModelVariant;
 #[derive(Clone, Debug)]
 pub struct Decision2Kai0_6b {
     pub served_model_id: &'static str,
-    pub checkpoint_pin: HuggingFaceCheckpointPin,
+    pub checkpoint_pin: HuggingFaceRepositoryPin,
     pub architecture: Qwen3Architecture,
     pub prompt_format: Decision2PromptFormat,
     pub head_layout: Decision2HeadLayout,
@@ -31,7 +31,7 @@ impl Default for Decision2Kai0_6b {
     fn default() -> Self {
         Self {
             served_model_id: "decision-2.0-kai-0.6b",
-            checkpoint_pin: HuggingFaceCheckpointPin {
+            checkpoint_pin: HuggingFaceRepositoryPin {
                 repository_kind: HuggingFaceRepositoryKind::Model,
                 owner: "vllm-sr",
                 repository_name: "Decision-2.0-Kai-0.6B",
