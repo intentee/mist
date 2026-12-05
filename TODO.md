@@ -313,6 +313,33 @@ Done in the working tree (uncommitted; the user commits):
       - It is the shutdown task, not the engine thread, that could not be joined. The combined message says so, and the variant is `EngineThreadShutdownTaskNotJoined`.
       - A failed announcement ends `mist serve` before it ever serves, so its error is `ServingOrShutdownFailed`, "serving or shutting down the server failed". The engine thread is still shut down on that path. The note in `c9c661f` that it "ends without any shutdown" was wrong, as round 167 found: `MistServer::serve` shuts the engine down whatever the serving outcome. A failed announcement skips only the wait for an interrupt, axum's graceful shutdown and the backend's `close`.
     - **Blind naming round 167**, on `c9c661f`, found no misleading name. Its two text findings, the timing in `ServingOrShutdownFailed`'s message and the false reason above, are corrected.
+    - **Verified at `c913cec`**, after naming rounds 165, 166 and 167 found no misleading name:
+      - **Gates.** fmt, clang-tidy, clippy in both configurations and the static check are clean. The default suite (957 processes) and the CUDA suite (1,199 processes) pass with full coverage and no finding.
+      - **Model trials.** All 9 models are served and pass their trials, with loading timed apart from the trials:
+
+        | Model | Loading |
+        |---|---|
+        | clef-flash | 20.13 s |
+        | Eos | 2.75 s |
+        | Eos NVFP4 | 1.95 s |
+        | Kai | 1.75 s |
+        | kev-0.8b | 2.20 s |
+        | kev-27b | 13.02 s |
+        | 0.8B | 3.68 s |
+        | 35B | 32.72 s |
+        | 27B | 25.05 s |
+
+        The fidelity reports are unchanged: kev-27b [−0.0135, 0.0044], 10 of 672, 0.1356, quantized in 2,261 s; Eos [−0.0146, 0.0189], 47 of 672, 0.3313, quantized in 100 s.
+      - **Serving identity.** 80 generations each of the 0.8B, 35B and 27B are byte-identical to `ed93fef`'s (`logs/identity-*-recompute-c913cec.json`).
+      - **Throughput.** mist and vLLM ran in the same table run on this build (`logs/table-2026-12-05-c913cec/`, same client settings). Output tok/s at c = 1 / 8 / 32 / 64:
+
+        | Model | mist | vLLM | mist / vLLM |
+        |---|---|---|---|
+        | Qwen3.5-0.8B | 635 / 4,477 / 11,836 / 16,712 | 605 / 3,793 / 11,478 / 16,032 | 1.05 / 1.18 / 1.03 / 1.04 |
+        | Qwen3.6-35B-A3B | 237 / 1,194 / 2,848 / 4,012 | 205 / 1,042 / 2,688 / 3,099 | 1.15 / 1.15 / 1.06 / 1.29 |
+        | Qwen3.8-27B | 67 / 467 / 1,130 / 994 | 66 / 454 / 679 / 677 | 1.02 / 1.03 / 1.66 / 1.47 |
+
+      - **Concurrency clause** (per-request P1 decode against half the c = 1 speed): mist holds up to c = 32 / 8 / 32, vLLM up to 32 / 8 / 8.
     - **Blind naming round 159**, on round 158's names (`107a3e9`). It found no misleading name; I checked each finding against the code:
       - Ambiguous, renamed:
         - `QuantizedCheckpointGivenHuggingFaceCacheLocation`. No search runs: `locate` rejects the pairing of a quantized checkpoint with the cache location, which the old name hid.
