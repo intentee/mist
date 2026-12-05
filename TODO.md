@@ -368,6 +368,21 @@ Done in the working tree (uncommitted; the user commits):
         - Which device to serve on when exactly one is visible: the spec's "nothing picks the only one found".
         - The OpenAI optional-field defaults, and empty strings treated as absent where the model authors' code does so.
         - llguidance parsing the tokenizer again (S1), which only reimplementing its byte-level table would avoid.
+    - **Verified at `40e5200`**, after the sixth batch and naming rounds 176–184:
+      - **Gates** (at `15a90ce`; only TODO.md changed since): fmt, clang-tidy, clippy in both configurations and the static check are clean. The default suite (970 processes) and the CUDA suite (1,220 processes) pass with full coverage and no finding.
+      - **Model trials** (release, `logs/trials-40e5200.log`): all 91 trials pass. Every model is served, loading timed apart: Qwen3.5-0.8B 1.84 s, 35B 26.91 s, 27B 22.15 s, kev-0.8b 1.19 s, kev-27b 16.82 s, Eos 1.77 s, Eos NVFP4 1.01 s, Kai 1.23 s, clef-flash 17.20 s. The fidelity reports are unchanged: kev-27b [−0.0135, 0.0044], 10 of 672 changed, 0.1356, quantized in 1,451 s (2,256 s at `a0c63a2`); Eos [−0.0146, 0.0189], 47 of 672 changed, 0.3313, quantized in 64 s.
+      - **Serving identity.** 80 generations each of the 0.8B, 35B and 27B are byte-identical to `ed93fef`'s (`logs/identity-*-recompute-40e5200.json`).
+      - **Throughput** (`logs/table-2026-12-06-40e5200/`, mist and vLLM in one run). Output tok/s at c = 1 / 8 / 32 / 64:
+
+        | Model | mist | vLLM | mist / vLLM |
+        |---|---|---|---|
+        | Qwen3.5-0.8B | 636 / 4,459 / 11,890 / 16,788 | 588 / 3,193 / 8,173 / 13,909 | 1.08 / 1.40 / 1.45 / 1.21 |
+        | Qwen3.6-35B-A3B | 237 / 1,198 / 2,862 / 4,037 | 203 / 1,043 / 2,682 / 3,246 | 1.17 / 1.15 / 1.07 / 1.24 |
+        | Qwen3.8-27B | 67 / 462 / 1,120 / 994 | 65 / 455 / 766 / 790 | 1.03 / 1.02 / 1.46 / 1.26 |
+
+      - **The 27B, repeated** (`-27b-run2/`, `-27b-run3/`): mist 67 / 463 / 1,114 / 992 and 67 / 462 / 1,116 / 991. vLLM 63 / 473 / 763 / 787 and 66 / 472 / 750 / 766. At c = 8 mist is 0.98 of vLLM in both repeats. Every other cell of all three runs is at or above vLLM.
+      - **Not a regression.** An alternating A/B of the `a0c63a2` and `40e5200` binaries on the 27B gave 458.7–463.4 and 461.1–463.3 tok/s at c = 8 (`logs/ab-27b-a0c63a2-40e5200/`). mist measures about 1% lower than on 2026-12-05 with either binary. vLLM's 27B c = 8 has now measured 455–457 and 472–474 on different days, while other sessions' builds shared the host.
+      - **Open: the 27B at c = 8.** mist's 461–467 tok/s sits inside vLLM's 455–474 spread, so this cell is not reliably at least vLLM's. The step is bandwidth-bound. Its largest kernel is the NVFP4 gate/up projection at 68.3 µs per call against vLLM's 65.8 µs, at 86% of DRAM peak. CUDA graphs measured slower (2026-11-29).
     - **Verified at `a0c63a2`**, the final build, after naming rounds 171 and 172 found no misleading name:
       - **Gates.** fmt, clang-tidy, clippy in both configurations and the static check are clean. The default suite (960 processes) and the CUDA suite (1,210 processes) pass with full coverage and no finding.
       - **Model trials, with the device-release check active.** All 9 models are served and pass their trials, loading timed apart:
