@@ -5,6 +5,7 @@ use mist_dtype::safetensors_dtype::SafetensorsDtype;
 use crate::constants::BFLOAT16_QUIET_NAN_BIT;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// bfloat16: the upper 16 bits of an IEEE 754 binary32. Rounding to nearest, ties to even, adds `0x7fff` plus the lowest kept bit before dropping the lower 16 bits.
 pub struct Bf16Dtype;
 
 impl Bf16Dtype {

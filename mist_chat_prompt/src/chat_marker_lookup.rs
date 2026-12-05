@@ -1,4 +1,4 @@
-use mist_tokenizer::model_tokenizer::ModelTokenizer;
+use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 
 use crate::chat_marker::ChatMarker;
 
@@ -10,7 +10,7 @@ pub enum ChatMarkerLookup {
 
 impl ChatMarkerLookup {
     #[must_use]
-    pub fn of_marker(marker: ChatMarker, tokenizer: &ModelTokenizer) -> Self {
+    pub fn of_marker(marker: ChatMarker, tokenizer: &mut MemoizingTokenizer) -> Self {
         tokenizer
             .find_token_id(marker.token_text())
             .map_or(Self::NotInVocabulary, |token_id| Self::InVocabulary {

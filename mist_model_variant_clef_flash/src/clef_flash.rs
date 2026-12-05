@@ -36,6 +36,7 @@ pub struct ClefFlash {
 }
 
 impl Default for ClefFlash {
+    /// The backbone dimensions are from the text and vision configs of the published `config.json` of `Cloudflare/clef-flash` at `22b75507`, and the head layout from its `joint_head_config.json`; the head epsilon is the default of the `torch.nn.LayerNorm` its `joint_schema_model.py` uses.
     fn default() -> Self {
         let weights_shard = |path_in_checkpoint| CheckpointFile {
             path_in_checkpoint,

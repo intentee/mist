@@ -34,6 +34,7 @@ pub struct Qwen3_6_35bA3b {
 }
 
 impl Default for Qwen3_6_35bA3b {
+    /// Every dimension is from the text config of the published `config.json` of `RedHatAI/Qwen3.6-35B-A3B-NVFP4` at `e94a930c`, and the projection formats from its `quantization_config`; `rotated_dimensions_per_head` is its `partial_rotary_factor` 0.25 of `head_dim` 256.
     fn default() -> Self {
         Self {
             architecture: Qwen3_5Architecture {

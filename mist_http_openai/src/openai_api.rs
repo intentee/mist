@@ -28,6 +28,7 @@ use mist_chat_output::chat_output_splitter::ChatOutputSplitter;
 use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
 use mist_chat_prompt::chat_message::ChatMessage;
 use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
+use mist_chat_prompt::fixed_text_token_ids::FixedTextTokenIds;
 use mist_chat_prompt::reasoning_effort_request::ReasoningEffortRequest;
 use mist_chat_prompt::thinking_mode::ThinkingMode;
 use mist_generation_gateway::completed_generation::CompletedGeneration;
@@ -115,6 +116,7 @@ pub struct OpenAiApi<
     pub chat_prompt_renderer: TRenderer,
     pub model_tokenizer: ModelTokenizer,
     pub chat_marker_token_ids: ChatMarkerTokenIds,
+    pub fixed_text_token_ids: FixedTextTokenIds,
     pub chat_output_marker_token_ids: ChatOutputMarkerTokenIds,
 }
 
@@ -815,7 +817,11 @@ where
             .chat_prompt_renderer
             .render_with_generation_prompt(&chat_messages, &tool_declarations, thinking_mode)
             .map_err(OpenAiApiError::ChatPromptNotRenderable)?
-            .encode(&self.model_tokenizer, &self.chat_marker_token_ids)
+            .encode(
+                &self.model_tokenizer,
+                &self.chat_marker_token_ids,
+                &self.fixed_text_token_ids,
+            )
             .map_err(OpenAiApiError::ChatPromptNotEncodable)?;
 
         Ok(PreparedChat {

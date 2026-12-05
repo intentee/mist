@@ -6,10 +6,13 @@ use mist_backend_reference::reference_backend::ReferenceBackend;
 use mist_chat_dialect_qwen::qwen_chat_dialect::QwenChatDialect;
 use mist_chat_output::chat_output_marker_token_ids::ChatOutputMarkerTokenIds;
 use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
+use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
+use mist_chat_prompt::fixed_text_token_ids::FixedTextTokenIds;
 use mist_chat_prompt_qwen::qwen_chat_prompt_renderer::QwenChatPromptRenderer;
 use mist_generation_gateway::generation_gateway::GenerationGateway;
 use mist_http_openai::openai_api::OpenAiApi;
 use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
+use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
 use crate::tiny_openai_api_router_error::TinyOpenAiApiRouterError;
@@ -34,7 +37,15 @@ pub fn fixture_openai_api(
         )
         .map_err(TinyOpenAiApiRouterError::TokenizerNotOpenable)
         .and_then(|model_tokenizer| {
-            let chat_marker_token_ids = ChatMarkerTokenIds::new(&model_tokenizer);
+            let chat_prompt_renderer = QwenChatPromptRenderer {
+                dialect: QwenChatDialect::Qwen3_5,
+            };
+            let mut memoizing_tokenizer = MemoizingTokenizer::new(&model_tokenizer);
+            let chat_marker_token_ids = ChatMarkerTokenIds::new(&mut memoizing_tokenizer);
+            let fixed_text_token_ids = FixedTextTokenIds::new(
+                &chat_prompt_renderer.fixed_texts(),
+                &mut memoizing_tokenizer,
+            );
 
             ChatOutputMarkerTokenIds::new(&chat_marker_token_ids)
                 .map_err(TinyOpenAiApiRouterError::ChatOutputMarkersNotInVocabulary)
@@ -42,11 +53,10 @@ pub fn fixture_openai_api(
                     generation_gateway,
                     served_model_id: tiny_served_model_id().to_owned(),
                     end_of_generation_token_ids,
-                    chat_prompt_renderer: QwenChatPromptRenderer {
-                        dialect: QwenChatDialect::Qwen3_5,
-                    },
+                    chat_prompt_renderer,
                     model_tokenizer,
                     chat_marker_token_ids,
+                    fixed_text_token_ids,
                     chat_output_marker_token_ids,
                 })
         })

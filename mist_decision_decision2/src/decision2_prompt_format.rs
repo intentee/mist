@@ -23,6 +23,7 @@ pub struct Decision2PromptFormat {
 }
 
 impl Default for Decision2PromptFormat {
+    /// The limits of the published `decision2/_vendor/dev2model` of `vllm-sr/Decision-2.0-Eos-0.8B` at `52cad37e`: 2 to `MAX_OPTIONS` (255) options in `data.py`, and 2 to 10 score levels in `infer.py`.
     fn default() -> Self {
         Self {
             min_options: 2,

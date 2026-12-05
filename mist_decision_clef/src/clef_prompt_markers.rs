@@ -1,6 +1,6 @@
 use mist_chat_prompt::chat_marker::ChatMarker;
 use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
-use mist_tokenizer::model_tokenizer::ModelTokenizer;
+use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 
 use crate::clef_error::ClefError;
 
@@ -13,7 +13,7 @@ pub struct ClefPromptMarkers {
 }
 
 impl ClefPromptMarkers {
-    pub fn from_tokenizer(tokenizer: &ModelTokenizer) -> Result<Self, ClefError> {
+    pub fn from_tokenizer(tokenizer: &mut MemoizingTokenizer) -> Result<Self, ClefError> {
         let marker_token_ids = ChatMarkerTokenIds::new(tokenizer);
         let token_id = |marker: ChatMarker| {
             marker_token_ids

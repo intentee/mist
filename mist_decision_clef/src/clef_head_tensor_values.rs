@@ -281,14 +281,13 @@ impl ClefHeadTensorValues {
             })
     }
 
-    pub fn three_blocks(values: &[f64], block_length: usize) -> Result<[Vec<f64>; 3], ClefError> {
+    pub fn three_blocks(values: &[f64], block_length: usize) -> Option<[Vec<f64>; 3]> {
         values
             .split_at_checked(block_length)
             .and_then(|(first, rest)| {
                 rest.split_at_checked(block_length)
                     .map(|(second, third)| [first.to_vec(), second.to_vec(), third.to_vec()])
             })
-            .ok_or(ClefError::AttentionProjectionNotThreeBlocks { block_length })
     }
 
     const fn affine_parameters() -> [ClefAffineParameter; 2] {
@@ -462,10 +461,18 @@ impl ClefHeadTensorValues {
     ) -> Result<SelfAttention, ClefError> {
         let width = usize::from(self.layout.width.get());
 
-        Self::three_blocks(&in_weight, width.saturating_mul(width)).and_then(
-            |[query_weight, key_weight, value_weight]| {
-                Self::three_blocks(&in_bias, width).and_then(
-                    |[query_bias, key_bias, value_bias]| {
+        let in_weight_block_length = width.saturating_mul(width);
+
+        Self::three_blocks(&in_weight, in_weight_block_length)
+            .ok_or(ClefError::AttentionProjectionNotThreeBlocks {
+                block_length: in_weight_block_length,
+            })
+            .and_then(|[query_weight, key_weight, value_weight]| {
+                Self::three_blocks(&in_bias, width)
+                    .ok_or(ClefError::AttentionProjectionNotThreeBlocks {
+                        block_length: width,
+                    })
+                    .and_then(|[query_bias, key_bias, value_bias]| {
                         self.multi_head_attention(
                             self.width_projection(query_weight, query_bias),
                             self.width_projection(out_weight, out_bias),
@@ -475,10 +482,8 @@ impl ClefHeadTensorValues {
                             key_projection: self.width_projection(key_weight, key_bias),
                             value_projection: self.width_projection(value_weight, value_bias),
                         })
-                    },
-                )
-            },
-        )
+                    })
+            })
     }
 
     fn width_norm(&self, parameters: [Vec<f64>; 2]) -> LayerNorm {

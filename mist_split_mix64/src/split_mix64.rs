@@ -1,3 +1,4 @@
+/// `SplitMix64` as `splitmix64.c` by Sebastiano Vigna (2015) defines it: the increment `0x9e3779b97f4a7c15`, then shifts 30, 27 and 31 with the multipliers `0xbf58476d1ce4e5b9` and `0x94d049bb133111eb`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SplitMix64 {
     state: u64,

@@ -5,6 +5,7 @@ use mist_chat_dialect_qwen::qwen_chat_dialect::QwenChatDialect;
 use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
 use mist_chat_prompt::chat_message::ChatMessage;
 use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
+use mist_chat_prompt::fixed_text_token_ids::FixedTextTokenIds;
 use mist_chat_prompt::thinking_mode::ThinkingMode;
 use mist_chat_prompt_qwen::qwen_chat_prompt_renderer::QwenChatPromptRenderer;
 use mist_decision::decision_codec::DecisionCodec;
@@ -20,6 +21,7 @@ use mist_decision_rows::decision_row_readout::DecisionRowReadout;
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_decision_rows::whole_decision_row::WholeDecisionRow;
+use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 
 use crate::openjev_calibration::OpenJevCalibration;
@@ -39,6 +41,7 @@ pub struct OpenJevDecisionCodec {
     calibration: OpenJevCalibration,
     tokenizer: ModelTokenizer,
     chat_marker_token_ids: ChatMarkerTokenIds,
+    fixed_text_token_ids: FixedTextTokenIds,
 }
 
 impl OpenJevDecisionCodec {
@@ -49,12 +52,26 @@ impl OpenJevDecisionCodec {
         tokenizer: ModelTokenizer,
         calibration: OpenJevCalibration,
     ) -> Result<Self, OpenJevError> {
+        let mut memoizing_tokenizer = MemoizingTokenizer::new(&tokenizer);
+        let chat_marker_token_ids = ChatMarkerTokenIds::new(&mut memoizing_tokenizer);
+        let fixed_text_token_ids = FixedTextTokenIds::new(
+            &Self::chat_prompt_renderer().fixed_texts(),
+            &mut memoizing_tokenizer,
+        );
+
         OpenJevLabel::every_label(&tokenizer).map(|labels| Self {
             labels,
             calibration,
-            chat_marker_token_ids: ChatMarkerTokenIds::new(&tokenizer),
             tokenizer,
+            chat_marker_token_ids,
+            fixed_text_token_ids,
         })
+    }
+
+    const fn chat_prompt_renderer() -> QwenChatPromptRenderer {
+        QwenChatPromptRenderer {
+            dialect: QwenChatDialect::Qwen3_5,
+        }
     }
 
     fn chunk_scores(option_indices: &[usize], scaled_logits: &[f64]) -> OpenJevChunkScores {
@@ -236,10 +253,7 @@ impl OpenJevDecisionCodec {
             })
             .collect::<Result<Vec<String>, OpenJevError>>()
             .and_then(|option_lines| {
-                QwenChatPromptRenderer {
-                    dialect: QwenChatDialect::Qwen3_5,
-                }
-                .render_with_generation_prompt(
+                Self::chat_prompt_renderer().render_with_generation_prompt(
                         &[ChatMessage::User {
                             content: format!(
                                 "State:\n{state}\n\nQuestion: {question_text}\nOptions:\n{}\n\nAnswer with the letter of the best option only.",
@@ -253,7 +267,11 @@ impl OpenJevDecisionCodec {
             })
             .and_then(|prompt| {
                 prompt
-                    .encode(&self.tokenizer, &self.chat_marker_token_ids)
+                    .encode(
+                        &self.tokenizer,
+                        &self.chat_marker_token_ids,
+                        &self.fixed_text_token_ids,
+                    )
                     .map_err(OpenJevError::PromptNotEncodable)
             })
             .map(|token_ids| WholeDecisionRow {

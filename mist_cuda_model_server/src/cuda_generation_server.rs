@@ -10,6 +10,8 @@ use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_chat_output::chat_output_marker_token_ids::ChatOutputMarkerTokenIds;
 use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
+use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
+use mist_chat_prompt::fixed_text_token_ids::FixedTextTokenIds;
 use mist_chat_prompt_qwen::qwen_chat_prompt_renderer::QwenChatPromptRenderer;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
@@ -31,6 +33,7 @@ use mist_server::mist_server::MistServer;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
 use mist_token_sampler_greedy::greedy_sampler::GreedySampler;
+use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
@@ -65,6 +68,7 @@ impl CudaGenerationServer<'_> {
                      model_tokenizer,
                      end_of_generation_token_ids,
                      chat_marker_token_ids,
+                     fixed_text_token_ids,
                      chat_output_marker_token_ids,
                      warmup_token_id,
                      token_constraint_compiler_with_json_object_format,
@@ -110,6 +114,7 @@ impl CudaGenerationServer<'_> {
                                                 },
                                                 model_tokenizer,
                                                 chat_marker_token_ids,
+                                                fixed_text_token_ids,
                                                 chat_output_marker_token_ids,
                                             }
                                             .into_router(),
@@ -138,11 +143,11 @@ impl CudaGenerationServer<'_> {
                 },
         } = self;
 
-        Self::vocabulary(variant, model_tokenizer).and_then(
+        Self::vocabulary(variant, &model_tokenizer).and_then(
             |GenerationVocabulary {
-                 model_tokenizer,
                  end_of_generation_token_ids,
                  chat_marker_token_ids,
+                 fixed_text_token_ids,
                  chat_output_marker_token_ids,
                  warmup_token_id,
              }| {
@@ -181,6 +186,7 @@ impl CudaGenerationServer<'_> {
                                     model_tokenizer,
                                     end_of_generation_token_ids,
                                     chat_marker_token_ids,
+                                    fixed_text_token_ids,
                                     chat_output_marker_token_ids,
                                     warmup_token_id,
                                     token_constraint_compiler_with_json_object_format,
@@ -194,19 +200,20 @@ impl CudaGenerationServer<'_> {
 
     fn vocabulary(
         variant: &dyn GenerationModelVariant,
-        model_tokenizer: ModelTokenizer,
+        model_tokenizer: &ModelTokenizer,
     ) -> Result<GenerationVocabulary, CudaModelServerError> {
         let EndOfGenerationTokenTexts {
             eos_token,
             further_eos_tokens,
         } = variant.end_of_generation_token_texts();
+        let mut memoizing_tokenizer = MemoizingTokenizer::new(model_tokenizer);
 
-        model_tokenizer
+        memoizing_tokenizer
             .token_id(eos_token)
             .and_then(|eos_token_id| {
                 further_eos_tokens
                     .iter()
-                    .map(|token| model_tokenizer.token_id(token))
+                    .map(|token| memoizing_tokenizer.token_id(token))
                     .collect::<Result<Vec<u32>, _>>()
                     .map(|further_token_ids| {
                         EndOfGenerationTokenIds::new(eos_token_id, further_token_ids)
@@ -214,18 +221,27 @@ impl CudaGenerationServer<'_> {
             })
             .map_err(CudaModelServerError::EndOfGenerationTokenNotInVocabulary)
             .and_then(|end_of_generation_token_ids| {
-                model_tokenizer
+                memoizing_tokenizer
                     .token_id(variant.warmup_token_text())
                     .map_err(CudaModelServerError::WarmupTokenNotInVocabulary)
                     .and_then(|warmup_token_id| {
-                        let chat_marker_token_ids = ChatMarkerTokenIds::new(&model_tokenizer);
+                        let chat_marker_token_ids =
+                            ChatMarkerTokenIds::new(&mut memoizing_tokenizer);
+
+                        let fixed_text_token_ids = FixedTextTokenIds::new(
+                            &QwenChatPromptRenderer {
+                                dialect: variant.chat_dialect(),
+                            }
+                            .fixed_texts(),
+                            &mut memoizing_tokenizer,
+                        );
 
                         ChatOutputMarkerTokenIds::new(&chat_marker_token_ids)
                             .map_err(CudaModelServerError::ChatOutputMarkersNotInVocabulary)
                             .map(|chat_output_marker_token_ids| GenerationVocabulary {
-                                model_tokenizer,
                                 end_of_generation_token_ids,
                                 chat_marker_token_ids,
+                                fixed_text_token_ids,
                                 chat_output_marker_token_ids,
                                 warmup_token_id,
                             })

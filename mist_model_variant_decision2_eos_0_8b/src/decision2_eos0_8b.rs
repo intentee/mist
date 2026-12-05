@@ -31,6 +31,7 @@ pub struct Decision2Eos0_8b {
 }
 
 impl Default for Decision2Eos0_8b {
+    /// The head dimension is `head_dim` of the published `decision_config.json` of `vllm-sr/Decision-2.0-Eos-0.8B` at `52cad37e`; the head epsilon is the default of the `torch.nn.LayerNorm` its `decision2/_vendor/dev2model/decision_model.py` uses.
     fn default() -> Self {
         Self {
             served_model_id: "decision-2.0-eos-0.8b",

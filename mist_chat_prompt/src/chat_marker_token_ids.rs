@@ -1,4 +1,4 @@
-use mist_tokenizer::model_tokenizer::ModelTokenizer;
+use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 
 use crate::chat_marker::ChatMarker;
 use crate::chat_marker_lookup::ChatMarkerLookup;
@@ -18,7 +18,7 @@ pub struct ChatMarkerTokenIds {
 
 impl ChatMarkerTokenIds {
     #[must_use]
-    pub fn new(tokenizer: &ModelTokenizer) -> Self {
+    pub fn new(tokenizer: &mut MemoizingTokenizer) -> Self {
         Self {
             message_start: ChatMarkerLookup::of_marker(ChatMarker::MessageStart, tokenizer),
             message_end: ChatMarkerLookup::of_marker(ChatMarker::MessageEnd, tokenizer),

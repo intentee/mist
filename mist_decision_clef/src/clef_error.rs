@@ -73,6 +73,10 @@ pub enum ClefError {
     QuestionSpanEmpty { question_name: String },
     #[error("the scores of a question are invalid")]
     QuestionScoresInvalid(#[source] DecisionError),
+    #[error(
+        "the question type embedding of the head does not hold three blocks of {block_length} values"
+    )]
+    QuestionTypeEmbeddingNotThreeBlocks { block_length: usize },
     #[error("{row_readout_count} row readouts were read, but Clef reads exactly one")]
     RowReadoutCountMismatch { row_readout_count: usize },
     #[error("the tokens {start}..{end} lie outside the {hidden_state_count} hidden states")]

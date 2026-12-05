@@ -373,17 +373,19 @@ Done in the working tree (uncommitted; the user commits):
         - **R10, `/v1/capacity`.** The plan's JSON is encoded once, before the engine starts, and served as is.
         - The extra layout fields pushed `mist serve`'s future past clippy's 16 KiB `large_futures` limit. The model server's start future is boxed, as clippy suggests.
         - `ArenaCursor`'s `u32` and `usize` checks are one generic `checked_value`, covered by the existing width test.
+      - Fixed in the fourth batch, each with bit-for-bit the same output:
+        - **S4, Clef head shapes.** The tensor widths are derived once per schema, not per tensor. The attention in-projection blocks, question types and residual feature blocks are constants sourced from Clef's published `joint_schema_model.py`. The type embedding's three-block split has its own error variant.
+        - **S5, startup token lookups.** `MemoizingTokenizer` memoizes token-id lookups too, and the chat markers, end-of-generation tokens and warm-up token resolve through one memo.
+        - **R1, fixed chat-template text.** `ChatPrompt` keeps template text as `FixedText(&'static str)` and merges it with neighbouring text exactly as before, so token ids do not change. `FixedTextTokenIds` encodes every `QwenFixedText` once at startup, and a prompt reads its fixed segments from that table. A text the vocabulary cannot encode fails only the prompts that use it, as before.
+        - **Constants with stated sources.** Every model variant names the published files its dimensions come from, each value checked against them. So do the format constants (pickle, zip, bfloat16, `CUlaunchAttribute`, CUDA versions), SplitMix64, Philox, the Clef and Decision-2.0 heads and limits, and the benchmark percentiles. Bitset words use `u32::BITS`.
       - To fix, rules:
-        - numeric literals without a stated source: model-variant architectures, OpenJev calibration, Decision-2.0 prompt format and head, epsilons, the Clef joint head, format constants (bfloat16, pickle, zip, safetensors, CUDA version encoding), Philox and SplitMix64, report percentiles, the kernel-build tile constants, `ROUND_TOKENS`, `32` instead of `u32::BITS`.
       - To fix, recomputation:
-        - fixed chat-template text re-tokenized on every request (R1);
         - calibration requests validated again in the quantized pass (Q2);
         - the single-layer layout recomputed for every layer (Q3);
         - names and descriptors built for the schema and again for the layout (S2);
         - Qwen3.5 model-wide widths derived per layer (S3);
-        - startup token lookups done twice (S5);
         - one Hugging Face client per pin (S6);
-        - trivial repeats: S4, S7, R5, Q4, Q5.
+        - trivial repeats: S7, R5, Q4, Q5.
       - Kept, with reasons:
         - Clef's empty device-row lookup: a tensor the readout program does not read on the device has no device rows.
         - The UTF-8 prefix validated twice (R8): `unsafe` is denied.

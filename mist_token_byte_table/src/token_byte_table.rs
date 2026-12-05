@@ -111,7 +111,7 @@ impl TokenByteTable {
         AllowedTokenIdSet {
             bit_words: self
                 .entries
-                .chunks(32)
+                .chunks(u32::BITS as usize)
                 .map(|token_bytes_chunk| {
                     token_bytes_chunk
                         .iter()

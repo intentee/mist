@@ -1,5 +1,6 @@
 use std::array;
 
+/// Philox4x32-10 of Salmon et al., "Parallel random numbers: as easy as 1, 2, 3" (SC 2011), as Random123 implements it: 10 rounds, the multipliers `0xD2511F53` and `0xCD9E8D57`, and the key increments `0x9E3779B9` and `0xBB67AE85`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Philox4x32_10 {
     round_keys: [[u32; 2]; 10],

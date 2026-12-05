@@ -5,6 +5,7 @@ use serde_json::json;
 use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
 use mist_chat_prompt::chat_message::ChatMessage;
 use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
+use mist_chat_prompt::fixed_text_token_ids::FixedTextTokenIds;
 use mist_chat_prompt::reasoning_effort::ReasoningEffort;
 use mist_chat_prompt::reasoning_effort_request::ReasoningEffortRequest;
 use mist_chat_prompt::thinking_mode::ThinkingMode;
@@ -15,6 +16,7 @@ use mist_model_variant::generation_model_variant::GenerationModelVariant;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 use mist_model_variant_qwen3_6_35b_a3b::qwen3_6_35b_a3b::Qwen3_6_35bA3b;
 use mist_model_variant_qwen3_8_27b::qwen3_8_27b::Qwen3_8_27b;
+use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 use mist_tool_call::tool_call::ToolCall;
@@ -28,15 +30,22 @@ fn assert_decoded_prompt(
     thinking_mode: ThinkingMode,
     expected_prompt: &str,
 ) {
-    let decoded_prompt = QwenChatPromptRenderer {
+    let chat_prompt_renderer = QwenChatPromptRenderer {
         dialect: variant.chat_dialect(),
-    }
-    .render_with_generation_prompt(messages, tool_declarations, thinking_mode)
-    .map(|prompt| {
-        prompt
-            .encode(tokenizer, &ChatMarkerTokenIds::new(tokenizer))
-            .map(|token_ids| tokenizer.decode(&token_ids))
-    });
+    };
+    let mut memoizing_tokenizer = MemoizingTokenizer::new(tokenizer);
+    let chat_marker_token_ids = ChatMarkerTokenIds::new(&mut memoizing_tokenizer);
+    let fixed_text_token_ids = FixedTextTokenIds::new(
+        &chat_prompt_renderer.fixed_texts(),
+        &mut memoizing_tokenizer,
+    );
+    let decoded_prompt = chat_prompt_renderer
+        .render_with_generation_prompt(messages, tool_declarations, thinking_mode)
+        .map(|prompt| {
+            prompt
+                .encode(tokenizer, &chat_marker_token_ids, &fixed_text_token_ids)
+                .map(|token_ids| tokenizer.decode(&token_ids))
+        });
 
     assert!(
         matches!(&decoded_prompt, Ok(Ok(Ok(decoded))) if decoded == expected_prompt),

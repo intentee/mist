@@ -1,9 +1,11 @@
 use mist_chat_prompt::chat_marker::ChatMarker;
 use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
 use mist_chat_prompt::chat_prompt::ChatPrompt;
+use mist_chat_prompt::fixed_text_token_ids::FixedTextTokenIds;
 use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
 use mist_model_trials_macros::model_trial;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
+use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
 #[model_trial(models = [Qwen3_5_0_8b], fixture = Checkpoint)]
@@ -22,7 +24,13 @@ fn adjacent_text_pushes_encode_as_one_text(
     prompt.push_text("\n");
     prompt.push_text("\n");
 
-    let pushed = prompt.encode(tokenizer, &ChatMarkerTokenIds::new(tokenizer));
+    let mut memoizing_tokenizer = MemoizingTokenizer::new(tokenizer);
+    let chat_marker_token_ids = ChatMarkerTokenIds::new(&mut memoizing_tokenizer);
+    let pushed = prompt.encode(
+        tokenizer,
+        &chat_marker_token_ids,
+        &FixedTextTokenIds::new(&[], &mut memoizing_tokenizer),
+    );
     let whole = tokenizer.encode("\n\n");
 
     assert!(
@@ -46,7 +54,13 @@ fn marker_encodes_to_its_single_vocabulary_id(
 
     prompt.push_marker(ChatMarker::MessageStart);
 
-    let encoded = prompt.encode(tokenizer, &ChatMarkerTokenIds::new(tokenizer));
+    let mut memoizing_tokenizer = MemoizingTokenizer::new(tokenizer);
+    let chat_marker_token_ids = ChatMarkerTokenIds::new(&mut memoizing_tokenizer);
+    let encoded = prompt.encode(
+        tokenizer,
+        &chat_marker_token_ids,
+        &FixedTextTokenIds::new(&[], &mut memoizing_tokenizer),
+    );
 
     assert!(
         matches!(&encoded, Ok(token_ids) if *token_ids == [248_045]),

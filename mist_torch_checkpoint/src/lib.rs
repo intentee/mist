@@ -1,3 +1,4 @@
+mod constants;
 mod decoded_pickle_instruction;
 pub mod pickle_dict_entry;
 pub mod pickle_global;

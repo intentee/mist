@@ -270,6 +270,7 @@ impl ModelArchitecture for Qwen3Architecture {
         })
     }
 
+    /// One key and one value per layer and token.
     fn checked_kv_cache_bytes_per_token(&self) -> Option<u64> {
         u64::try_from(self.layer_count)
             .ok()

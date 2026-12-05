@@ -12,6 +12,7 @@ impl<'pickle> PickleOpcodeReader<'pickle> {
         Self { bytes, position: 0 }
     }
 
+    /// Reads the argument of each opcode at the width `pickletools` of `CPython` gives it: `BINFLOAT` 8 bytes big-endian, `BININT` 4, `BININT1` 1, `BININT2` 2, and `BINUNICODE` a 4-byte length.
     pub fn next_instruction(&mut self) -> Result<DecodedPickleInstruction, TorchCheckpointError> {
         let offset = self.position;
         let [opcode] = self.take::<1>(offset)?;

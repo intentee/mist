@@ -5,6 +5,7 @@ pub enum CudaToolkit {
 
 impl CudaToolkit {
     #[must_use]
+    /// `CUDART_VERSION` as `cuda_runtime_api.h` encodes it, 1000 × major + 10 × minor (13020 for CUDA 13.2).
     pub const fn cudart_version(self) -> i32 {
         self.major_version()
             .saturating_mul(1000)

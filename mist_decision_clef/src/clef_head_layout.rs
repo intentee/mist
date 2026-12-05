@@ -21,6 +21,10 @@ use crate::clef_error::ClefError;
 use crate::clef_evidence_routing_layer_tensor::ClefEvidenceRoutingLayerTensor;
 use crate::clef_field_decoder_layer_tensor::ClefFieldDecoderLayerTensor;
 use crate::clef_head_tensor::ClefHeadTensor;
+use crate::clef_head_tensor_widths::ClefHeadTensorWidths;
+use crate::constants::ATTENTION_IN_PROJECTION_BLOCKS;
+use crate::constants::QUESTION_TYPES;
+use crate::constants::RESIDUAL_FEATURE_BLOCKS;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ClefHeadLayout {
@@ -195,80 +199,22 @@ impl ClefHeadLayout {
             .collect()
     }
 
-    fn checked_tensor_shape(&self, tensor: ClefHeadTensor) -> Option<Vec<u64>> {
-        let hidden = u64::from(self.hidden_dimension.get());
+    fn checked_tensor_widths(&self) -> Option<ClefHeadTensorWidths> {
         let width = u64::from(self.width.get());
-        let feedforward = u64::from(self.feedforward_width.get());
-        let affine_shape = |parameter, rows: u64, columns: u64| match parameter {
-            ClefAffineParameter::Weight => vec![rows, columns],
-            ClefAffineParameter::Bias => vec![rows],
-        };
-        let norm_shape = |rows: u64| vec![rows];
 
-        width.checked_mul(3).zip(width.checked_mul(4)).map(
-            |(attention_projection_width, residual_features_width)| {
-                let attention_shape = |parameter| match parameter {
-                    ClefAttentionParameter::InProjectionWeight => {
-                        vec![attention_projection_width, width]
-                    }
-                    ClefAttentionParameter::InProjectionBias => vec![attention_projection_width],
-                    ClefAttentionParameter::OutProjectionWeight => vec![width, width],
-                    ClefAttentionParameter::OutProjectionBias => vec![width],
-                };
-
-                match tensor {
-                    ClefHeadTensor::HiddenNorm(_) => norm_shape(hidden),
-                    ClefHeadTensor::MemoryProjection
-                    | ClefHeadTensor::QuestionProjection
-                    | ClefHeadTensor::OptionQuestionProjection
-                    | ClefHeadTensor::GlobalProjection
-                    | ClefHeadTensor::OptionContextProjection
-                    | ClefHeadTensor::OptionLexicalProjection => vec![width, hidden],
-                    ClefHeadTensor::TypeEmbedding => vec![3, width],
-                    ClefHeadTensor::EvidenceRoutingLayer { tensor, .. } => match tensor {
-                        ClefEvidenceRoutingLayerTensor::QueryNorm(_)
-                        | ClefEvidenceRoutingLayerTensor::MemoryNorm(_)
-                        | ClefEvidenceRoutingLayerTensor::FeedforwardNorm(_) => norm_shape(width),
-                        ClefEvidenceRoutingLayerTensor::Attention(parameter) => {
-                            attention_shape(parameter)
-                        }
-                        ClefEvidenceRoutingLayerTensor::FeedforwardInput(parameter) => {
-                            affine_shape(parameter, feedforward, width)
-                        }
-                        ClefEvidenceRoutingLayerTensor::FeedforwardOutput(parameter) => {
-                            affine_shape(parameter, width, feedforward)
-                        }
-                    },
-                    ClefHeadTensor::FieldDecoderLayer { tensor, .. } => match tensor {
-                        ClefFieldDecoderLayerTensor::SelfAttention(parameter)
-                        | ClefFieldDecoderLayerTensor::CrossAttention(parameter) => {
-                            attention_shape(parameter)
-                        }
-                        ClefFieldDecoderLayerTensor::FeedforwardInput(parameter) => {
-                            affine_shape(parameter, feedforward, width)
-                        }
-                        ClefFieldDecoderLayerTensor::FeedforwardOutput(parameter) => {
-                            affine_shape(parameter, width, feedforward)
-                        }
-                        ClefFieldDecoderLayerTensor::SelfAttentionNorm(_)
-                        | ClefFieldDecoderLayerTensor::CrossAttentionNorm(_)
-                        | ClefFieldDecoderLayerTensor::FeedforwardNorm(_) => norm_shape(width),
-                    },
-                    ClefHeadTensor::OptionSummaryNorm(_)
-                    | ClefHeadTensor::FieldNorm(_)
-                    | ClefHeadTensor::OptionNorm(_) => norm_shape(width),
-                    ClefHeadTensor::ResidualScorerHidden(parameter) => {
-                        affine_shape(parameter, width, residual_features_width)
-                    }
-                    ClefHeadTensor::ResidualScorerOutput(parameter) => {
-                        affine_shape(parameter, 1, width)
-                    }
-                    ClefHeadTensor::PriorLogitScale
-                    | ClefHeadTensor::JointLogitScale
-                    | ClefHeadTensor::ResidualGate => Vec::new(),
-                }
-            },
-        )
+        width
+            .checked_mul(u64::from(ATTENTION_IN_PROJECTION_BLOCKS.get()))
+            .and_then(|attention_in_projection| {
+                width
+                    .checked_mul(u64::from(RESIDUAL_FEATURE_BLOCKS.get()))
+                    .map(|residual_features| ClefHeadTensorWidths {
+                        hidden: u64::from(self.hidden_dimension.get()),
+                        width,
+                        feedforward: u64::from(self.feedforward_width.get()),
+                        attention_in_projection,
+                        residual_features,
+                    })
+            })
     }
 
     fn key_and_value_steps(
@@ -316,6 +262,80 @@ impl ClefHeadLayout {
         }
     }
 
+    fn tensor_shape(
+        ClefHeadTensorWidths {
+            hidden,
+            width,
+            feedforward,
+            attention_in_projection,
+            residual_features,
+        }: ClefHeadTensorWidths,
+        tensor: ClefHeadTensor,
+    ) -> Vec<u64> {
+        let affine_shape = |parameter, rows: u64, columns: u64| match parameter {
+            ClefAffineParameter::Weight => vec![rows, columns],
+            ClefAffineParameter::Bias => vec![rows],
+        };
+        let norm_shape = |rows: u64| vec![rows];
+
+        let attention_shape = |parameter| match parameter {
+            ClefAttentionParameter::InProjectionWeight => {
+                vec![attention_in_projection, width]
+            }
+            ClefAttentionParameter::InProjectionBias => vec![attention_in_projection],
+            ClefAttentionParameter::OutProjectionWeight => vec![width, width],
+            ClefAttentionParameter::OutProjectionBias => vec![width],
+        };
+
+        match tensor {
+            ClefHeadTensor::HiddenNorm(_) => norm_shape(hidden),
+            ClefHeadTensor::MemoryProjection
+            | ClefHeadTensor::QuestionProjection
+            | ClefHeadTensor::OptionQuestionProjection
+            | ClefHeadTensor::GlobalProjection
+            | ClefHeadTensor::OptionContextProjection
+            | ClefHeadTensor::OptionLexicalProjection => vec![width, hidden],
+            ClefHeadTensor::TypeEmbedding => vec![u64::from(QUESTION_TYPES.get()), width],
+            ClefHeadTensor::EvidenceRoutingLayer { tensor, .. } => match tensor {
+                ClefEvidenceRoutingLayerTensor::QueryNorm(_)
+                | ClefEvidenceRoutingLayerTensor::MemoryNorm(_)
+                | ClefEvidenceRoutingLayerTensor::FeedforwardNorm(_) => norm_shape(width),
+                ClefEvidenceRoutingLayerTensor::Attention(parameter) => attention_shape(parameter),
+                ClefEvidenceRoutingLayerTensor::FeedforwardInput(parameter) => {
+                    affine_shape(parameter, feedforward, width)
+                }
+                ClefEvidenceRoutingLayerTensor::FeedforwardOutput(parameter) => {
+                    affine_shape(parameter, width, feedforward)
+                }
+            },
+            ClefHeadTensor::FieldDecoderLayer { tensor, .. } => match tensor {
+                ClefFieldDecoderLayerTensor::SelfAttention(parameter)
+                | ClefFieldDecoderLayerTensor::CrossAttention(parameter) => {
+                    attention_shape(parameter)
+                }
+                ClefFieldDecoderLayerTensor::FeedforwardInput(parameter) => {
+                    affine_shape(parameter, feedforward, width)
+                }
+                ClefFieldDecoderLayerTensor::FeedforwardOutput(parameter) => {
+                    affine_shape(parameter, width, feedforward)
+                }
+                ClefFieldDecoderLayerTensor::SelfAttentionNorm(_)
+                | ClefFieldDecoderLayerTensor::CrossAttentionNorm(_)
+                | ClefFieldDecoderLayerTensor::FeedforwardNorm(_) => norm_shape(width),
+            },
+            ClefHeadTensor::OptionSummaryNorm(_)
+            | ClefHeadTensor::FieldNorm(_)
+            | ClefHeadTensor::OptionNorm(_) => norm_shape(width),
+            ClefHeadTensor::ResidualScorerHidden(parameter) => {
+                affine_shape(parameter, width, residual_features)
+            }
+            ClefHeadTensor::ResidualScorerOutput(parameter) => affine_shape(parameter, 1, width),
+            ClefHeadTensor::PriorLogitScale
+            | ClefHeadTensor::JointLogitScale
+            | ClefHeadTensor::ResidualGate => Vec::new(),
+        }
+    }
+
     fn whole_rows(tensor: ClefHeadTensor, row_count: NonZeroU32) -> ReadoutTensorRows {
         ReadoutTensorRows {
             tensor_name: tensor.checkpoint_name(),
@@ -327,15 +347,20 @@ impl ClefHeadLayout {
 
 impl CheckpointTensorSchemas for ClefHeadLayout {
     fn checked_consumed_tensor_schema(&self) -> Option<TensorSchema> {
-        self.tensors()
-            .into_iter()
-            .map(|tensor| {
-                self.checked_tensor_shape(tensor).map(|shape| {
-                    TensorSchemaEntry::new(tensor.checkpoint_name(), shape, self.dtype)
-                })
+        self.checked_tensor_widths()
+            .map(|tensor_widths| TensorSchema {
+                entries: self
+                    .tensors()
+                    .into_iter()
+                    .map(|tensor| {
+                        TensorSchemaEntry::new(
+                            tensor.checkpoint_name(),
+                            Self::tensor_shape(tensor_widths, tensor),
+                            self.dtype,
+                        )
+                    })
+                    .collect(),
             })
-            .collect::<Option<Vec<TensorSchemaEntry>>>()
-            .map(|entries| TensorSchema { entries })
     }
 
     fn checked_ignored_tensor_schema(&self) -> Option<TensorSchema> {

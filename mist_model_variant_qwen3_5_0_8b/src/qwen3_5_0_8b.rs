@@ -36,6 +36,7 @@ pub struct Qwen3_5_0_8b {
 }
 
 impl Default for Qwen3_5_0_8b {
+    /// Every dimension is from the text config of the published `config.json` of `Qwen/Qwen3.5-0.8B` at `2fc06364`; `rotated_dimensions_per_head` is its `partial_rotary_factor` 0.25 of `head_dim` 256.
     fn default() -> Self {
         Self {
             architecture: Qwen3_5Architecture {

@@ -644,6 +644,7 @@ impl Qwen3_5Architecture {
         }
     }
 
+    /// The multi-token-prediction `fc` projects the embedding and the hidden state concatenated, twice the hidden size wide, as `mtp.fc.weight` of the published Qwen3.5 checkpoints is shaped.
     fn vision_and_multi_token_prediction_schema(
         &self,
         vision_encoder: &Qwen3_5VisionEncoder,
@@ -896,6 +897,7 @@ impl ModelArchitecture for Qwen3_5Architecture {
         })
     }
 
+    /// One key and one value per full-attention layer and token.
     fn checked_kv_cache_bytes_per_token(&self) -> Option<u64> {
         self.checked_layer_count(Qwen3_5LayerKind::FullAttention)
             .and_then(|layers| {

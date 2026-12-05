@@ -6,6 +6,7 @@ pub mod chat_prompt;
 pub mod chat_prompt_error;
 pub mod chat_prompt_renderer;
 mod chat_segment;
+pub mod fixed_text_token_ids;
 pub mod reasoning_effort;
 pub mod reasoning_effort_request;
 pub mod thinking_mode;

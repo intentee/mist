@@ -13,9 +13,9 @@ use mist_chat_prompt::thinking_mode::ThinkingMode;
 use mist_tool_call::tool_call::ToolCall;
 use mist_tool_call::tool_declaration::ToolDeclaration;
 
-use crate::constants::QWEN3_8_LOW_REASONING_INSTRUCTIONS;
-use crate::constants::QWEN3_8_XHIGH_REASONING_INSTRUCTIONS;
+use crate::constants::QWEN_FIXED_TEXTS;
 use crate::qwen_chat_prompt_renderer_error::QwenChatPromptRendererError;
+use crate::qwen_fixed_text::QwenFixedText;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct QwenChatPromptRenderer {
@@ -24,6 +24,10 @@ pub struct QwenChatPromptRenderer {
 
 impl ChatPromptRenderer for QwenChatPromptRenderer {
     type Error = QwenChatPromptRendererError;
+
+    fn fixed_texts(&self) -> Vec<&'static str> {
+        QWEN_FIXED_TEXTS.map(QwenFixedText::text).to_vec()
+    }
 
     fn render_with_generation_prompt(
         &self,
@@ -70,14 +74,14 @@ impl ChatPromptRenderer for QwenChatPromptRenderer {
             })?;
 
         prompt.push_marker(ChatMarker::MessageStart);
-        prompt.push_text("assistant\n");
+        prompt.push_fixed_text(QwenFixedText::AssistantRoleLine.text());
         prompt.push_marker(ChatMarker::ThinkStart);
-        prompt.push_text("\n");
+        prompt.push_fixed_text(QwenFixedText::LineEnd.text());
 
         if thinking_mode == ThinkingMode::Disabled {
-            prompt.push_text("\n");
+            prompt.push_fixed_text(QwenFixedText::LineEnd.text());
             prompt.push_marker(ChatMarker::ThinkEnd);
-            prompt.push_text("\n\n");
+            prompt.push_fixed_text(QwenFixedText::ParagraphBreak.text());
         }
 
         Ok(prompt)
@@ -99,14 +103,16 @@ impl QwenChatPromptRenderer {
                     return Err(QwenChatPromptRendererError::SystemMessageNotFirst { index });
                 }
             }
-            ChatMessage::User { content } => Self::push_message_of_role(prompt, "user", content),
+            ChatMessage::User { content } => {
+                Self::push_message_of_role(prompt, QwenFixedText::UserRole, content);
+            }
             ChatMessage::Assistant {
                 content,
                 reasoning,
                 tool_calls,
             } => {
                 prompt.push_marker(ChatMarker::MessageStart);
-                prompt.push_text("assistant\n");
+                prompt.push_fixed_text(QwenFixedText::AssistantRoleLine.text());
 
                 let renders_reasoning = match retained_history_reasoning {
                     QwenRetainedHistoryReasoning::AfterLastUserMessage => {
@@ -117,27 +123,27 @@ impl QwenChatPromptRenderer {
 
                 if renders_reasoning {
                     prompt.push_marker(ChatMarker::ThinkStart);
-                    prompt.push_text("\n");
+                    prompt.push_fixed_text(QwenFixedText::LineEnd.text());
                     prompt.push_text(reasoning);
-                    prompt.push_text("\n");
+                    prompt.push_fixed_text(QwenFixedText::LineEnd.text());
                     prompt.push_marker(ChatMarker::ThinkEnd);
-                    prompt.push_text("\n\n");
+                    prompt.push_fixed_text(QwenFixedText::ParagraphBreak.text());
                 }
 
                 prompt.push_text(content);
 
                 for (tool_call_index, tool_call) in tool_calls.iter().enumerate() {
                     if tool_call_index > 0 {
-                        prompt.push_text("\n");
+                        prompt.push_fixed_text(QwenFixedText::LineEnd.text());
                     } else if !content.is_empty() {
-                        prompt.push_text("\n\n");
+                        prompt.push_fixed_text(QwenFixedText::ParagraphBreak.text());
                     }
 
                     Self::push_tool_call(prompt, tool_call);
                 }
 
                 prompt.push_marker(ChatMarker::MessageEnd);
-                prompt.push_text("\n");
+                prompt.push_fixed_text(QwenFixedText::LineEnd.text());
             }
             ChatMessage::ToolResponse { content } => {
                 match index
@@ -147,7 +153,7 @@ impl QwenChatPromptRenderer {
                     Some(ChatMessage::ToolResponse { .. }) => {}
                     Some(ChatMessage::Assistant { .. }) => {
                         prompt.push_marker(ChatMarker::MessageStart);
-                        prompt.push_text("user");
+                        prompt.push_fixed_text(QwenFixedText::UserRole.text());
                     }
                     None | Some(ChatMessage::System { .. } | ChatMessage::User { .. }) => {
                         return Err(
@@ -158,11 +164,11 @@ impl QwenChatPromptRenderer {
                     }
                 }
 
-                prompt.push_text("\n");
+                prompt.push_fixed_text(QwenFixedText::LineEnd.text());
                 prompt.push_marker(ChatMarker::ToolResponseStart);
-                prompt.push_text("\n");
+                prompt.push_fixed_text(QwenFixedText::LineEnd.text());
                 prompt.push_text(content);
-                prompt.push_text("\n");
+                prompt.push_fixed_text(QwenFixedText::LineEnd.text());
                 prompt.push_marker(ChatMarker::ToolResponseEnd);
 
                 if !matches!(
@@ -170,7 +176,7 @@ impl QwenChatPromptRenderer {
                     Some(ChatMessage::ToolResponse { .. })
                 ) {
                     prompt.push_marker(ChatMarker::MessageEnd);
-                    prompt.push_text("\n");
+                    prompt.push_fixed_text(QwenFixedText::LineEnd.text());
                 }
             }
         }
@@ -178,19 +184,19 @@ impl QwenChatPromptRenderer {
         Ok(())
     }
 
-    fn push_message_of_role(prompt: &mut ChatPrompt, role: &str, content: &str) {
+    fn push_message_of_role(prompt: &mut ChatPrompt, role: QwenFixedText, content: &str) {
         prompt.push_marker(ChatMarker::MessageStart);
-        prompt.push_text(role);
-        prompt.push_text("\n");
+        prompt.push_fixed_text(role.text());
+        prompt.push_fixed_text(QwenFixedText::LineEnd.text());
         prompt.push_text(content);
         prompt.push_marker(ChatMarker::MessageEnd);
-        prompt.push_text("\n");
+        prompt.push_fixed_text(QwenFixedText::LineEnd.text());
     }
 
     fn push_system_message(
         self,
         prompt: &mut ChatPrompt,
-        reasoning_effort_instruction: Option<&str>,
+        reasoning_effort_instruction: Option<QwenFixedText>,
         system_content: Option<&str>,
     ) {
         let rendered_content = match self.dialect {
@@ -198,6 +204,7 @@ impl QwenChatPromptRenderer {
             QwenChatDialect::Qwen3_8 => system_content.filter(|content| !content.is_empty()),
         };
         let parts = reasoning_effort_instruction
+            .map(QwenFixedText::text)
             .into_iter()
             .chain(rendered_content)
             .collect::<Vec<&str>>();
@@ -206,7 +213,11 @@ impl QwenChatPromptRenderer {
             return;
         }
 
-        Self::push_message_of_role(prompt, "system", &parts.join("\n\n"));
+        Self::push_message_of_role(
+            prompt,
+            QwenFixedText::SystemRole,
+            &parts.join(QwenFixedText::ParagraphBreak.text()),
+        );
     }
 
     fn push_tool_call(prompt: &mut ChatPrompt, ToolCall { name, arguments }: &ToolCall) {
@@ -219,28 +230,28 @@ impl QwenChatPromptRenderer {
                 Value::String(text) => text.clone(),
                 other_value => other_value.to_string(),
             });
-            prompt.push_text("\n</parameter>\n");
+            prompt.push_fixed_text(QwenFixedText::ParameterEndLine.text());
         }
 
-        prompt.push_text("</function>\n");
+        prompt.push_fixed_text(QwenFixedText::FunctionEndLine.text());
         prompt.push_marker(ChatMarker::ToolCallEnd);
     }
 
     fn push_tools_system_message(
         prompt: &mut ChatPrompt,
-        reasoning_effort_instruction: Option<&str>,
+        reasoning_effort_instruction: Option<QwenFixedText>,
         tool_declarations: &[ToolDeclaration],
         system_content: Option<&str>,
     ) {
         prompt.push_marker(ChatMarker::MessageStart);
-        prompt.push_text("system\n");
+        prompt.push_fixed_text(QwenFixedText::SystemRoleLine.text());
 
         if let Some(instructions) = reasoning_effort_instruction {
-            prompt.push_text(instructions);
-            prompt.push_text("\n\n");
+            prompt.push_fixed_text(instructions.text());
+            prompt.push_fixed_text(QwenFixedText::ParagraphBreak.text());
         }
 
-        prompt.push_text("# Tools\n\nYou have access to the following functions:\n\n<tools>");
+        prompt.push_fixed_text(QwenFixedText::ToolsHeading.text());
 
         for ToolDeclaration {
             name,
@@ -257,7 +268,7 @@ impl QwenChatPromptRenderer {
             }
 
             function.insert("parameters".to_owned(), parameters_schema.clone());
-            prompt.push_text("\n");
+            prompt.push_fixed_text(QwenFixedText::LineEnd.text());
             prompt.push_text(
                 &Value::Object(Map::from_iter([
                     ("type".to_owned(), Value::String("function".to_owned())),
@@ -267,28 +278,28 @@ impl QwenChatPromptRenderer {
             );
         }
 
-        prompt.push_text("\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n");
+        prompt.push_fixed_text(QwenFixedText::ToolsEndAndCallFormat.text());
         prompt.push_marker(ChatMarker::ToolCallStart);
-        prompt.push_text("\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n");
+        prompt.push_fixed_text(QwenFixedText::ToolCallExample.text());
         prompt.push_marker(ChatMarker::ToolCallEnd);
-        prompt.push_text("\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within ");
+        prompt.push_fixed_text(QwenFixedText::ToolCallReminderOpening.text());
         prompt.push_marker(ChatMarker::ToolCallStart);
         prompt.push_marker(ChatMarker::ToolCallEnd);
-        prompt.push_text(" XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>");
+        prompt.push_fixed_text(QwenFixedText::ToolCallReminderClosing.text());
 
         if let Some(content) = system_content {
-            prompt.push_text("\n\n");
+            prompt.push_fixed_text(QwenFixedText::ParagraphBreak.text());
             prompt.push_text(content);
         }
 
         prompt.push_marker(ChatMarker::MessageEnd);
-        prompt.push_text("\n");
+        prompt.push_fixed_text(QwenFixedText::LineEnd.text());
     }
 
     const fn reasoning_effort_instruction(
         self,
         thinking_mode: ThinkingMode,
-    ) -> Result<Option<&'static str>, QwenChatPromptRendererError> {
+    ) -> Result<Option<QwenFixedText>, QwenChatPromptRendererError> {
         match self.dialect {
             QwenChatDialect::Qwen3_5 => match thinking_mode {
                 ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested)
@@ -306,11 +317,11 @@ impl QwenChatPromptRenderer {
                     ReasoningEffort::Medium,
                 )) => Ok(None),
                 ThinkingMode::Enabled(ReasoningEffortRequest::Requested(ReasoningEffort::Low)) => {
-                    Ok(Some(QWEN3_8_LOW_REASONING_INSTRUCTIONS))
+                    Ok(Some(QwenFixedText::Qwen3_8LowReasoningInstructions))
                 }
                 ThinkingMode::Enabled(ReasoningEffortRequest::Requested(
                     ReasoningEffort::Xhigh,
-                )) => Ok(Some(QWEN3_8_XHIGH_REASONING_INSTRUCTIONS)),
+                )) => Ok(Some(QwenFixedText::Qwen3_8XhighReasoningInstructions)),
                 ThinkingMode::Enabled(ReasoningEffortRequest::NotRequested) => Err(
                     QwenChatPromptRendererError::ThinkingWithoutReasoningEffort {
                         dialect: self.dialect,

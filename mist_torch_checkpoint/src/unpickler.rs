@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use crate::constants::TORCH_SAVE_PICKLE_PROTOCOL;
 use crate::decoded_pickle_instruction::DecodedPickleInstruction;
 use crate::pickle_dict_entry::PickleDictEntry;
 use crate::pickle_global::PickleGlobal;
@@ -165,7 +166,7 @@ impl<'archive> Unpickler<'archive> {
             PickleInstruction::NewTrue => Ok(self.push(PickleValue::Bool(true))),
             PickleInstruction::None => Ok(self.push(PickleValue::None)),
             PickleInstruction::Proto(protocol) => {
-                if protocol == 2 {
+                if protocol == TORCH_SAVE_PICKLE_PROTOCOL {
                     Ok(PickleStep::Continue)
                 } else {
                     Err(TorchCheckpointError::PickleProtocolUnsupported { protocol })
@@ -315,7 +316,7 @@ impl<'archive> Unpickler<'archive> {
             .archive
             .entry(&format!("{}/data/{key}", self.record_directory))?;
 
-        if Some(storage_bytes.len()) != element_count.checked_mul(4) {
+        if Some(storage_bytes.len()) != element_count.checked_mul(size_of::<f32>()) {
             return Err(TorchCheckpointError::StorageByteLengthMismatch {
                 key,
                 byte_length: storage_bytes.len(),
@@ -324,18 +325,18 @@ impl<'archive> Unpickler<'archive> {
         }
 
         storage_offset
-            .checked_mul(4)
+            .checked_mul(size_of::<f32>())
             .and_then(|tensor_byte_start| {
                 storage_offset
                     .checked_add(tensor_element_count)
-                    .and_then(|tensor_end| tensor_end.checked_mul(4))
+                    .and_then(|tensor_end| tensor_end.checked_mul(size_of::<f32>()))
                     .and_then(|tensor_byte_end| {
                         storage_bytes.get(tensor_byte_start..tensor_byte_end)
                     })
             })
             .map(|tensor_bytes| TorchTensor {
                 values: tensor_bytes
-                    .as_chunks::<4>()
+                    .as_chunks::<{ size_of::<f32>() }>()
                     .0
                     .iter()
                     .map(|element| f64::from(f32::from_le_bytes(*element)))

@@ -6,6 +6,7 @@ pub struct CudaVersion {
 
 impl CudaVersion {
     #[must_use]
+    /// Decodes the version `cuDriverGetVersion` reports, 1000 × major + 10 × minor.
     pub const fn from_driver_encoding(encoded: i32) -> Self {
         Self {
             major: encoded / 1000,

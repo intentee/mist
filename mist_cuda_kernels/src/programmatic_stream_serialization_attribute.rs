@@ -3,6 +3,7 @@ use std::ffi::c_uint;
 
 use crate::constants::PROGRAMMATIC_STREAM_SERIALIZATION_ATTRIBUTE_ID;
 
+/// `CUlaunchAttribute` of `cuda.h` in CUDA 13.2 (lines 2375 and 2471–2475): a 4-byte attribute id padded to 8 bytes, then a 64-byte value union whose first 4 bytes hold `programmaticStreamSerializationAllowed`.
 #[repr(C, align(8))]
 pub struct ProgrammaticStreamSerializationAttribute {
     id: c_uint,

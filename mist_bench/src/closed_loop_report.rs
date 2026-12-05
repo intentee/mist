@@ -12,6 +12,7 @@ pub struct ClosedLoopReport {
 
 impl ClosedLoopReport {
     #[must_use]
+    /// Latency at the median and the 99th percentile, and the decode speed of the median request and of the slowest 1%, which the performance spec compares with vLLM.
     pub fn json(&self) -> Value {
         let requested_output_token_count =
             f64::from(self.closed_loop.requested_output_token_count.get());

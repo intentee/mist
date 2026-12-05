@@ -142,6 +142,7 @@ use crate::residual_addition_rows::ResidualAdditionRows;
 use crate::residual_stream_state::ResidualStreamState;
 use crate::token_mixer_steps::TokenMixerSteps;
 
+/// One launch row per token of the round.
 const ROUND_TOKENS: ForwardPassCountExpression =
     ForwardPassCountExpression::TokensMultipliedBy(NonZeroU32::MIN);
 

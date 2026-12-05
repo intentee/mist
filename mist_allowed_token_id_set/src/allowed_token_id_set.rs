@@ -29,8 +29,8 @@ impl AllowedTokenIdSet {
     #[must_use]
     pub fn contains(&self, token_id: u32) -> bool {
         self.bit_words
-            .get(token_id as usize / 32)
-            .and_then(|bit_word| bit_word.checked_shr(token_id % 32))
+            .get((token_id / u32::BITS) as usize)
+            .and_then(|bit_word| bit_word.checked_shr(token_id % u32::BITS))
             .is_some_and(|shifted_bit_word| shifted_bit_word & 1 == 1)
     }
 }

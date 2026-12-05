@@ -36,6 +36,7 @@ pub struct Qwen3_8_27b {
 }
 
 impl Default for Qwen3_8_27b {
+    /// Every dimension is from the text and vision configs of the published `config.json` of `RedHatAI/Qwen3.8-27B-NVFP4` at `5dd2bd1f`. Its `quantization_config` keeps the MLPs of layers 56–63 in FP8, hence `first_layer_of_second_format`; `rotated_dimensions_per_head` is its `partial_rotary_factor` 0.25 of `head_dim` 256.
     fn default() -> Self {
         Self {
             architecture: Qwen3_5Architecture {

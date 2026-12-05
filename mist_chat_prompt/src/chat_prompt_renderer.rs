@@ -9,6 +9,8 @@ use crate::thinking_mode::ThinkingMode;
 pub trait ChatPromptRenderer {
     type Error: Error;
 
+    fn fixed_texts(&self) -> Vec<&'static str>;
+
     /// # Errors
     ///
     /// Returns the renderer's error for a conversation that has no well-formed rendering.

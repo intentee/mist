@@ -28,14 +28,17 @@ use crate::clef_question_spans::ClefQuestionSpans;
 use crate::clef_question_vectors::ClefQuestionVectors;
 use crate::clef_readout_planes::ClefReadoutPlanes;
 use crate::clef_request_lexical_options::ClefRequestLexicalOptions;
+use crate::constants::RESIDUAL_FEATURE_BLOCKS;
 use crate::evidence_routing_layer::EvidenceRoutingLayer;
 use crate::field_decoder_layer::FieldDecoderLayer;
 use crate::token_span::TokenSpan;
 
+/// `scale.clamp(max=math.log(100.0)).exp()` of the published `joint_schema_model.py` of `Cloudflare/clef-flash` at `22b75507`.
 fn capped_exponential(logit_scale: f64) -> f64 {
     logit_scale.min(100.0_f64.ln()).exp()
 }
 
+/// The norm `torch.nn.functional.cosine_similarity` divides by, floored at its default `eps` 1e-8, with which Clef's `joint_schema_model.py` calls it.
 fn cosine_norm(vector: &[f64]) -> f64 {
     dot_product(vector, vector).sqrt().max(1e-8)
 }
@@ -170,8 +173,11 @@ impl ClefJointHead {
         let width = values.layout.width;
         let width_size = NonZeroUsize::from(width);
 
-        ClefHeadTensorValues::three_blocks(&type_embedding, width_size.get()).map(
-            |[yes_or_no, choice, score]| Self {
+        ClefHeadTensorValues::three_blocks(&type_embedding, width_size.get())
+            .ok_or(ClefError::QuestionTypeEmbeddingNotThreeBlocks {
+                block_length: width_size.get(),
+            })
+            .map(|[yes_or_no, choice, score]| Self {
                 layout: values.layout,
                 readout_width,
                 question_projection: values.linear(question_projection),
@@ -196,7 +202,8 @@ impl ClefJointHead {
                     input: AffineMap {
                         weight: residual_hidden_weight,
                         bias: residual_hidden_bias,
-                        input_width: width_size.saturating_mul(NonZeroUsize::MIN.saturating_add(3)),
+                        input_width: width_size
+                            .saturating_mul(NonZeroUsize::from(RESIDUAL_FEATURE_BLOCKS)),
                     },
                     output: AffineMap {
                         weight: residual_output_weight,
@@ -208,8 +215,7 @@ impl ClefJointHead {
                 joint_scale: capped_exponential(joint_logit_scale.iter().sum()),
                 residual_gate_weight: sigmoid(residual_gate.iter().sum()),
                 routing_score_divisor: f64::from(width.get()).sqrt(),
-            },
-        )
+            })
     }
 
     /// # Errors

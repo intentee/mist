@@ -36,6 +36,7 @@ pub struct Kev27bNvfp4 {
 }
 
 impl Default for Kev27bNvfp4 {
+    /// The pointer width 256 is the shape of the `q` and `k` projections in the published `head.pt` of `jaredpalmer/kev-27b` at `af0e6d55`, and the 255 options per question are from its model card. The MLPs of layers 56–63 stay FP8, as `RedHatAI/Qwen3.8-27B-NVFP4` at `5dd2bd1f` quantizes the same backbone.
     fn default() -> Self {
         let qwen3_8_27b = Qwen3_8_27b::default().architecture;
         let source_architecture = Qwen3_5Architecture {

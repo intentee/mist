@@ -28,6 +28,7 @@ pub struct Decision2Kai0_6b {
 }
 
 impl Default for Decision2Kai0_6b {
+    /// The backbone dimensions are from the published `backbone/config.json` of `vllm-sr/Decision-2.0-Kai-0.6B` at `cc7f30cd`, and the head dimension is `head_dim` of its `decision_config.json`; the head epsilon is the default of the `torch.nn.LayerNorm` its `decision2/_vendor/dev2model/decision_model.py` uses.
     fn default() -> Self {
         Self {
             served_model_id: "decision-2.0-kai-0.6b",

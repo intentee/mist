@@ -42,7 +42,7 @@ impl ClefPromptFormat {
         let mut memoizing_tokenizer = MemoizingTokenizer::new(tokenizer);
         let text = |text: &str| ClefPromptPiece::Structure(TextPiece::Unencoded(text.to_owned()));
 
-        ClefPromptMarkers::from_tokenizer(tokenizer).and_then(
+        ClefPromptMarkers::from_tokenizer(&mut memoizing_tokenizer).and_then(
             |ClefPromptMarkers {
                  message_start,
                  message_end,

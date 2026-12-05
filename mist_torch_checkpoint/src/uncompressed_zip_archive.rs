@@ -23,6 +23,7 @@ struct CentralDirectoryEntry<'archive> {
     next_entry_offset: usize,
 }
 
+/// A zip archive whose entries are stored uncompressed, read as PKWARE's APPNOTE.TXT 6.3.10 lays it out: the 22-byte end of central directory record (4.3.16), 46-byte central directory headers (4.3.12) and 30-byte local file headers (4.3.7).
 pub struct UncompressedZipArchive {
     bytes: Vec<u8>,
     entry_ranges: BTreeMap<String, Range<usize>>,

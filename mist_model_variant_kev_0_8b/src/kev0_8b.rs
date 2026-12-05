@@ -29,6 +29,7 @@ pub struct Kev0_8b {
 }
 
 impl Default for Kev0_8b {
+    /// The adapter rank 16 and alpha 32 are from the published `adapter_config.json` of `jaredpalmer/kev-0.8b` at `788ddbdd`, the pointer width from `head_dim` of its `training_config.json`, and the 255 options per question from its model card.
     fn default() -> Self {
         Self {
             served_model_id: "kev-0.8b",
