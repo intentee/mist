@@ -9,6 +9,8 @@ pub enum TinyDecisionEngineError<TDecisionCodecError> {
     DecisionNotRenderable(#[source] TDecisionCodecError),
     #[error("the tiny engine failed a step")]
     EngineStepFailed(#[source] InferenceEngineError<ReferenceBackendError>),
+    #[error("the engine failed while the decision rows were submitted")]
+    EngineFailedOnSubmission(#[source] InferenceEngineError<ReferenceBackendError>),
     #[error("the tiny decision engine cannot score the questions")]
     QuestionScoresNotComputable(#[source] TDecisionCodecError),
     #[error("the engine rejected the decision rows")]

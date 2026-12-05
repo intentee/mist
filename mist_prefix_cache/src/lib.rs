@@ -1,10 +1,12 @@
 mod eviction_candidate;
 pub mod kv_page_insertion;
 pub mod prefix_cache;
+pub mod prefix_cache_error;
 mod prefix_node;
 pub mod prefix_node_id;
 mod prefix_node_key;
 pub mod prefix_parent;
+mod released_prefix_node;
 pub mod resumable_prefix;
 mod state_snapshot;
 pub mod state_snapshot_attachment;

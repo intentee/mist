@@ -1,3 +1,4 @@
+mod admission_demand;
 mod admitted_decision;
 mod admitted_generation;
 mod admitted_sequence;
@@ -31,6 +32,7 @@ mod planned_state_snapshot;
 mod sequence_advance;
 mod sequence_pages_residency;
 mod sequence_step_commit;
+mod sequence_step_output;
 mod sequence_step_plan;
 mod step_participation;
 mod step_token_span;

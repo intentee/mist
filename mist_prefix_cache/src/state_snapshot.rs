@@ -6,9 +6,13 @@ pub enum StateSnapshot {
 
 impl StateSnapshot {
     pub const fn page_count(&self) -> u64 {
+        self.snapshot_kv_pages().len() as u64
+    }
+
+    pub const fn snapshot_kv_pages(&self) -> &[u32] {
         match self {
-            Self::Absent => 0,
-            Self::Saved { snapshot_kv_pages } => snapshot_kv_pages.len() as u64,
+            Self::Absent => &[],
+            Self::Saved { snapshot_kv_pages } => snapshot_kv_pages.as_slice(),
         }
     }
 }

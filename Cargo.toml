@@ -60,6 +60,7 @@ members = [
   "mist_dtype_f32",
   "mist_dtype_f8_e4m3",
   "mist_dtype_u8",
+  "mist_end_of_generation_token_ids",
   "mist_engine_client",
   "mist_engine_thread",
   "mist_engine_thread_tests",
@@ -232,6 +233,7 @@ mist_dtype_bf16 = { path = "mist_dtype_bf16" }
 mist_dtype_f32 = { path = "mist_dtype_f32" }
 mist_dtype_f8_e4m3 = { path = "mist_dtype_f8_e4m3" }
 mist_dtype_u8 = { path = "mist_dtype_u8" }
+mist_end_of_generation_token_ids = { path = "mist_end_of_generation_token_ids" }
 mist_engine_client = { path = "mist_engine_client" }
 mist_engine_thread = { path = "mist_engine_thread" }
 mist_engine_thread_tests = { path = "mist_engine_thread_tests" }

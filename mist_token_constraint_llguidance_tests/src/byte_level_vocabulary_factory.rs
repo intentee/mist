@@ -1,5 +1,4 @@
-use std::collections::BTreeSet;
-
+use mist_end_of_generation_token_ids::end_of_generation_token_ids::EndOfGenerationTokenIds;
 use mist_token_byte_table::token_byte_table::TokenByteTable;
 use mist_token_byte_table::token_bytes::TokenBytes;
 use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
@@ -23,6 +22,6 @@ pub fn byte_level_vocabulary_factory()
                 )
                 .collect(),
         },
-        &BTreeSet::from([ByteLevelSpecialToken::MessageEnd.token_id()]),
+        &EndOfGenerationTokenIds::new(ByteLevelSpecialToken::MessageEnd.token_id(), []),
     )
 }

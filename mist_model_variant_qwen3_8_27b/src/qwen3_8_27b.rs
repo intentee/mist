@@ -26,6 +26,7 @@ use mist_model_architecture_qwen3_5::qwen3_5_runtime_cache_dtypes::Qwen3_5Runtim
 use mist_model_architecture_qwen3_5::qwen3_5_swiglu_mlp::Qwen3_5SwigluMlp;
 use mist_model_architecture_qwen3_5::qwen3_5_vision_encoder::Qwen3_5VisionEncoder;
 use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
+use mist_model_variant::end_of_generation_token_texts::EndOfGenerationTokenTexts;
 use mist_model_variant::generation_model_variant::GenerationModelVariant;
 use mist_model_variant::model_variant::ModelVariant;
 
@@ -148,8 +149,12 @@ impl GenerationModelVariant for Qwen3_8_27b {
         QwenChatDialect::Qwen3_8
     }
 
-    fn end_of_generation_token_texts(&self) -> &'static [&'static str] {
-        &["<|im_end|>", "<|endoftext|>"]
+    /// The `eos_token` of the published `tokenizer_config.json` of `RedHatAI/Qwen3.8-27B-NVFP4` at `5dd2bd1f`, and the further of the `eos_token_id`s 248046 and 248044 of its `generation_config.json`.
+    fn end_of_generation_token_texts(&self) -> EndOfGenerationTokenTexts {
+        EndOfGenerationTokenTexts {
+            eos_token: "<|im_end|>",
+            further_eos_tokens: &["<|endoftext|>"],
+        }
     }
 }
 

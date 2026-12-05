@@ -68,6 +68,7 @@ mist_decision_clef_tests = { workspace = true }
 mist_decision_decision2 = { workspace = true }
 mist_decision_kev = { workspace = true }
 mist_decision_openjev = { workspace = true }
+mist_end_of_generation_token_ids = { workspace = true }
 mist_error_chain_message = { workspace = true }
 mist_http_test_client = { workspace = true }
 mist_huggingface_checkpoint_pin = { workspace = true }

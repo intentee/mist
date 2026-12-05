@@ -11,6 +11,7 @@ version.workspace = true
 doctest = false
 
 [dependencies]
+mist_end_of_generation_token_ids = { workspace = true }
 mist_token_byte_table = { workspace = true }
 mist_token_constraint = { workspace = true }
 mist_token_constraint_llguidance = { workspace = true }

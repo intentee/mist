@@ -13,6 +13,7 @@ mist_prefix_cache = { workspace = true }
 mist_sequence_memory_reservations = { workspace = true }
 mist_serving_capacity_plan = { workspace = true }
 serde = { workspace = true }
+thiserror = { workspace = true }
 
 [dev-dependencies]
 mist_serving_capacity_plan_tests = { workspace = true }

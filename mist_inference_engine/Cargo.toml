@@ -25,6 +25,7 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 mist_backend_reference = { workspace = true }
+mist_end_of_generation_token_ids = { workspace = true }
 mist_reference_model_qwen3_5 = { workspace = true }
 mist_serving_capacity_plan_tests = { workspace = true }
 mist_token_byte_table = { workspace = true }

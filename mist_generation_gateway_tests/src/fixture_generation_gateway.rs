@@ -1,7 +1,7 @@
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use mist_backend_reference::reference_backend::ReferenceBackend;
+use mist_end_of_generation_token_ids::end_of_generation_token_ids::EndOfGenerationTokenIds;
 use mist_engine_client::engine_client::EngineClient;
 use mist_generation_gateway::generation_gateway::GenerationGateway;
 use mist_token_constraint_compiler_with_json_object_format::token_constraint_compiler_with_json_object_format::TokenConstraintCompilerWithJsonObjectFormat;
@@ -17,7 +17,7 @@ use crate::tiny_generation_gateway_error::TinyGenerationGatewayError;
 pub async fn fixture_generation_gateway(
     mut engine_client: EngineClient<ReferenceBackend, LlguidanceTokenConstraint>,
     token_byte_table: TokenByteTable,
-    end_of_generation_token_ids: &BTreeSet<u32>,
+    end_of_generation_token_ids: &EndOfGenerationTokenIds,
 ) -> Result<
     Arc<GenerationGateway<ReferenceBackend, LlguidanceTokenConstraintFactory>>,
     TinyGenerationGatewayError,

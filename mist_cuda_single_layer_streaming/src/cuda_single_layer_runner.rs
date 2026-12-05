@@ -364,22 +364,25 @@ impl<'run> CudaSingleLayerRunner<'run> {
         validated_request: &ValidatedDecisionRowsRequest,
         completed: &mut ReadoutVectorsOfEachDecision,
     ) -> Result<DecisionId, CudaSingleLayerStreamingError> {
-        match engine.submit_validated_decision_rows(validated_request) {
-            Ok(decision_id) => Ok(decision_id),
-            Err(rejection) if rejection.is_over_capacity() => {
-                Self::step_collecting_decision_rows(engine, completed).and_then(|()| {
-                    Self::submit_retrying_while_over_capacity(
-                        engine,
-                        request_index,
-                        validated_request,
-                        completed,
-                    )
-                })
-            }
-            Err(source) => Err(CudaSingleLayerStreamingError::RequestNotSubmitted {
-                request_index,
-                source: Box::new(source),
-            }),
-        }
+        engine
+            .submit_validated_decision_rows(validated_request)
+            .map_err(CudaSingleLayerStreamingError::EngineFailedOnSubmission)
+            .and_then(|submission| match submission {
+                Ok(decision_id) => Ok(decision_id),
+                Err(rejection) if rejection.is_over_capacity() => {
+                    Self::step_collecting_decision_rows(engine, completed).and_then(|()| {
+                        Self::submit_retrying_while_over_capacity(
+                            engine,
+                            request_index,
+                            validated_request,
+                            completed,
+                        )
+                    })
+                }
+                Err(source) => Err(CudaSingleLayerStreamingError::RequestNotSubmitted {
+                    request_index,
+                    source: Box::new(source),
+                }),
+            })
     }
 }

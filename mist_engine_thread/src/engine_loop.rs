@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::convert;
 use std::iter;
 
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -48,40 +49,53 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         outcome.map(|()| self.engine.into_backend())
     }
 
-    fn handle_command(&mut self, command: EngineCommand<TBackend, TTokenConstraint>) {
+    fn handle_command(
+        &mut self,
+        command: EngineCommand<TBackend, TTokenConstraint>,
+    ) -> Result<(), EngineThreadError<TBackend, TTokenConstraint::Error>> {
         match command {
             EngineCommand::Submit {
                 request,
                 generation_sender,
                 reply,
-            } => {
-                let submission = self.engine.submit_generation(request);
+            } => self
+                .engine
+                .submit_generation(request)
+                .map_err(EngineThreadError::InferenceEngineFailed)
+                .map(|submission| {
+                    if let Ok(generation_id) = &submission {
+                        self.generation_senders
+                            .insert(*generation_id, generation_sender);
+                    }
 
-                if let Ok(generation_id) = &submission {
-                    self.generation_senders
-                        .insert(*generation_id, generation_sender);
-                }
-
-                reply.send(submission).ok();
-            }
+                    reply.send(submission).ok();
+                }),
             EngineCommand::SubmitDecisionRows {
                 request,
                 row_readout_vectors,
                 reply,
-            } => {
-                let submission = self.engine.submit_decision_rows(request);
+            } => self
+                .engine
+                .submit_decision_rows(request)
+                .map_err(EngineThreadError::InferenceEngineFailed)
+                .map(|submission| {
+                    if let Ok(decision_id) = &submission {
+                        self.decision_row_readout_vectors_senders
+                            .insert(*decision_id, row_readout_vectors);
+                    }
 
-                if let Ok(decision_id) = &submission {
-                    self.decision_row_readout_vectors_senders
-                        .insert(*decision_id, row_readout_vectors);
-                }
-
-                reply.send(submission).ok();
-            }
+                    reply.send(submission).ok();
+                }),
             EngineCommand::ReportOccupancy { reply } => {
                 reply.send(self.engine.occupancy()).ok();
+
+                Ok(())
             }
-            EngineCommand::Shutdown => self.commands.close(),
+            EngineCommand::Shutdown => {
+                self.commands.close();
+
+                Ok(())
+            }
         }
     }
 
@@ -148,19 +162,14 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
         &mut self,
     ) -> Option<Result<(), EngineThreadError<TBackend, TTokenConstraint::Error>>> {
         match self.commands.try_recv() {
-            Ok(command) => {
-                self.handle_command(command);
-
-                Some(Ok(()))
-            }
+            Ok(command) => Some(self.handle_command(command)),
             Err(TryRecvError::Empty | TryRecvError::Disconnected) if self.engine.has_work() => {
                 Some(self.step_and_route_events())
             }
             Err(TryRecvError::Empty) => self
                 .commands
                 .blocking_recv()
-                .map(|command| self.handle_command(command))
-                .map(Ok),
+                .map(|command| self.handle_command(command)),
             Err(TryRecvError::Disconnected) => None,
         }
     }
@@ -188,11 +197,13 @@ impl<TBackend: Backend<Error: 'static>, TTokenConstraint: TokenConstraint>
             EngineWarmup::DecisionRows(decision_rows_request) => self
                 .engine
                 .submit_decision_rows(decision_rows_request)
-                .map(drop),
-            EngineWarmup::Generation(generation_request) => {
-                self.engine.submit_generation(generation_request).map(drop)
-            }
+                .map(|submission| submission.map(drop)),
+            EngineWarmup::Generation(generation_request) => self
+                .engine
+                .submit_generation(generation_request)
+                .map(|submission| submission.map(drop)),
         }
+        .and_then(convert::identity)
         .map_err(EngineThreadError::InferenceEngineFailed)?;
 
         while self.engine.has_work() {

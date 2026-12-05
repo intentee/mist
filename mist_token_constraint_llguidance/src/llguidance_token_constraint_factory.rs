@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::error::Error as StdError;
 use std::iter;
 use std::sync::Arc;
@@ -13,6 +12,7 @@ use toktrie::TokEnv;
 use toktrie::TokRxInfo;
 use toktrie::TokTrie;
 
+use mist_end_of_generation_token_ids::end_of_generation_token_ids::EndOfGenerationTokenIds;
 use mist_token_byte_table::token_byte_table::TokenByteTable;
 use mist_token_byte_table::token_bytes::TokenBytes;
 use mist_token_constraint::output_grammar::OutputGrammar;
@@ -28,14 +28,12 @@ pub struct LlguidanceTokenConstraintFactory {
 impl LlguidanceTokenConstraintFactory {
     /// # Errors
     ///
-    /// Returns the [`LlguidanceTokenConstraintError`] of a vocabulary without end-of-generation tokens, beyond 32-bit token ids, or that llguidance rejects.
+    /// Returns the [`LlguidanceTokenConstraintError`] of a vocabulary beyond 32-bit token ids, of an end-of-generation token id outside the vocabulary, or of a vocabulary that llguidance rejects.
     pub fn new(
         TokenByteTable { entries }: &TokenByteTable,
-        end_of_generation_token_ids: &BTreeSet<u32>,
+        end_of_generation_token_ids: &EndOfGenerationTokenIds,
     ) -> Result<Self, LlguidanceTokenConstraintError> {
-        let first_end_of_generation_token_id = *end_of_generation_token_ids
-            .first()
-            .ok_or(LlguidanceTokenConstraintError::NoEndOfGenerationTokenId)?;
+        let eos_token_id = end_of_generation_token_ids.eos_token_id();
         let vocabulary_token_bytes: Vec<Vec<u8>> = entries
             .iter()
             .map(|token_bytes| match token_bytes {
@@ -51,6 +49,7 @@ impl LlguidanceTokenConstraintFactory {
             .map_err(LlguidanceTokenConstraintError::VocabularyExceedsU32)
             .and_then(|vocabulary_size| {
                 end_of_generation_token_ids
+                    .token_ids()
                     .iter()
                     .find(|token_id| **token_id >= vocabulary_size)
                     .map_or(Ok(vocabulary_size), |&token_id| {
@@ -65,13 +64,18 @@ impl LlguidanceTokenConstraintFactory {
             .and_then(|vocabulary_size| {
                 let token_environment: TokEnv = Arc::new(ApproximateTokEnv::new(
                     TokTrie::from(
-                        &TokRxInfo::new(vocabulary_size, first_end_of_generation_token_id),
+                        &TokRxInfo::new(vocabulary_size, eos_token_id),
                         &vocabulary_token_bytes,
                     )
                     .with_eos_tokens(
-                        &end_of_generation_token_ids
-                            .iter()
-                            .copied()
+                        &iter::once(eos_token_id)
+                            .chain(
+                                end_of_generation_token_ids
+                                    .token_ids()
+                                    .iter()
+                                    .copied()
+                                    .filter(|token_id| *token_id != eos_token_id),
+                            )
                             .collect::<Vec<u32>>(),
                     ),
                 ));

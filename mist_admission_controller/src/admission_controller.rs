@@ -47,42 +47,28 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
         }
     }
 
+    /// # Errors
+    ///
+    /// Returns [`AdmissionControllerError::FinishedSequenceNotReleased`] when the KV memory cannot release the finished sequence, or [`AdmissionControllerError::QueuedRequestNotReserved`] when it cannot reserve memory for a queued request.
     pub fn finish_sequence(
         &mut self,
         reservation: SequenceReservation,
         referenced_node_path: &[PrefixNodeId],
-    ) -> Vec<AdmittedRequest<TRequest>> {
+    ) -> Result<Vec<AdmittedRequest<TRequest>>, AdmissionControllerError> {
         let mut admitted = Vec::new();
+        let mut admission = self
+            .kv_memory
+            .release(reservation, referenced_node_path)
+            .map_err(AdmissionControllerError::FinishedSequenceNotReleased)
+            .map(|()| true);
 
-        self.kv_memory.release(reservation, referenced_node_path);
-
-        while let Some(QueuedRequest {
-            request,
-            demand,
-            queue_reservation,
-        }) = self.queued_requests.pop_front()
+        while matches!(admission, Ok(true))
+            && let Some(queued_request) = self.queued_requests.pop_front()
         {
-            if let SequenceMemoryReservationOutcome::Reserved(sequence_memory) = self
-                .kv_memory
-                .reserve_sequence(request.prompt_token_ids(), demand)
-            {
-                self.queue_reservations.release_sequence(queue_reservation);
-                admitted.push(AdmittedRequest {
-                    request,
-                    sequence_memory,
-                });
-            } else {
-                self.queued_requests.push_front(QueuedRequest {
-                    request,
-                    demand,
-                    queue_reservation,
-                });
-
-                break;
-            }
+            admission = self.queued_request_admitted(queued_request, &mut admitted);
         }
 
-        admitted
+        admission.map(|_| admitted)
     }
 
     #[must_use]
@@ -92,29 +78,32 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
 
     /// # Errors
     ///
-    /// Returns [`AdmissionControllerError::RequestCanNeverStart`] when one sequence can never hold the request, or a queue over-capacity error when the queue already holds a device's worth of work.
+    /// Returns [`AdmissionControllerError::SubmittedRequestNotReserved`] when the KV memory cannot reserve memory for the request, which leaves the controller inconsistent. Otherwise returns, inside it, [`AdmissionControllerError::RequestCanNeverStart`] when one sequence can never hold the request, or a queue over-capacity error when the queue already holds a device's worth of work.
     pub fn submit(
         &mut self,
         request: TRequest,
         worst_case_sequence_tokens: u64,
         private_snapshot_kv_page_count: u64,
-    ) -> Result<SubmissionOutcome<TRequest>, AdmissionControllerError> {
-        let demand = self
+    ) -> Result<
+        Result<SubmissionOutcome<TRequest>, AdmissionControllerError>,
+        AdmissionControllerError,
+    > {
+        match self
             .queue_reservations
             .kv_page_demand(worst_case_sequence_tokens, private_snapshot_kv_page_count)
-            .map_err(AdmissionControllerError::RequestCanNeverStart)?;
-
-        if self.queued_requests.is_empty()
-            && let SequenceMemoryReservationOutcome::Reserved(sequence_memory) = self
-                .kv_memory
-                .reserve_sequence(request.prompt_token_ids(), demand)
         {
-            return Ok(SubmissionOutcome::Admitted(AdmittedRequest {
-                request,
-                sequence_memory,
-            }));
+            Err(demand_rejection) => Ok(Err(AdmissionControllerError::RequestCanNeverStart(
+                demand_rejection,
+            ))),
+            Ok(demand) => self.submitted_with_demand(request, demand),
         }
+    }
 
+    fn queued(
+        &mut self,
+        request: TRequest,
+        demand: KvPageDemand,
+    ) -> Result<SubmissionOutcome<TRequest>, AdmissionControllerError> {
         match self.queue_reservations.reserve_sequence(demand) {
             SequenceReservationOutcome::Reserved(queue_reservation) => {
                 self.queued_requests.push_back(QueuedRequest {
@@ -136,6 +125,71 @@ impl<TRequest: PromptTokenIds> AdmissionController<TRequest> {
                 Err(AdmissionControllerError::QueueOverCapacityBatchRows)
             }
         }
+    }
+
+    fn queued_request_admitted(
+        &mut self,
+        QueuedRequest {
+            request,
+            demand,
+            queue_reservation,
+        }: QueuedRequest<TRequest>,
+        admitted: &mut Vec<AdmittedRequest<TRequest>>,
+    ) -> Result<bool, AdmissionControllerError> {
+        self.kv_memory
+            .reserve_sequence(request.prompt_token_ids(), demand)
+            .map_err(AdmissionControllerError::QueuedRequestNotReserved)
+            .map(|outcome| {
+                if let SequenceMemoryReservationOutcome::Reserved(sequence_memory) = outcome {
+                    self.queue_reservations.release_sequence(queue_reservation);
+                    admitted.push(AdmittedRequest {
+                        request,
+                        sequence_memory,
+                    });
+
+                    true
+                } else {
+                    self.queued_requests.push_front(QueuedRequest {
+                        request,
+                        demand,
+                        queue_reservation,
+                    });
+
+                    false
+                }
+            })
+    }
+
+    fn submitted_with_demand(
+        &mut self,
+        request: TRequest,
+        demand: KvPageDemand,
+    ) -> Result<
+        Result<SubmissionOutcome<TRequest>, AdmissionControllerError>,
+        AdmissionControllerError,
+    > {
+        let immediate_reservation = if self.queued_requests.is_empty() {
+            self.kv_memory
+                .reserve_sequence(request.prompt_token_ids(), demand)
+                .map_err(AdmissionControllerError::SubmittedRequestNotReserved)
+                .map(Some)
+        } else {
+            Ok(None)
+        };
+
+        immediate_reservation.map(|immediate_reservation| match immediate_reservation {
+            Some(SequenceMemoryReservationOutcome::Reserved(sequence_memory)) => {
+                Ok(SubmissionOutcome::Admitted(AdmittedRequest {
+                    request,
+                    sequence_memory,
+                }))
+            }
+            Some(
+                SequenceMemoryReservationOutcome::NotEnoughKvPages { .. }
+                | SequenceMemoryReservationOutcome::NoUnreservedSequenceSlot,
+            )
+            | None => self.queued(request, demand),
+        })
     }
 }
 
@@ -192,7 +246,7 @@ mod tests {
     #[test]
     fn request_that_fits_is_admitted_at_once() {
         assert_eq!(
-            controller().submit("first", 3, 0).unwrap(),
+            controller().submit("first", 3, 0).unwrap().unwrap(),
             SubmissionOutcome::Admitted(AdmittedRequest {
                 request: "first",
                 sequence_memory: SequenceMemory {
@@ -211,10 +265,10 @@ mod tests {
     #[test]
     fn request_that_does_not_fit_yet_is_queued() {
         let mut controller = controller();
-        let _first = controller.submit("first", 6, 0).unwrap();
+        let _first = controller.submit("first", 6, 0).unwrap().unwrap();
 
         assert_eq!(
-            controller.submit("second", 6, 0).unwrap(),
+            controller.submit("second", 6, 0).unwrap().unwrap(),
             SubmissionOutcome::Queued
         );
     }
@@ -222,12 +276,12 @@ mod tests {
     #[test]
     fn finishing_a_sequence_admits_queued_requests_in_arrival_order() {
         let mut controller = controller();
-        let first = admitted_reservation(controller.submit("first", 6, 0).unwrap());
-        let _second = controller.submit("second", 6, 0).unwrap();
-        let _third = controller.submit("third", 1, 0).unwrap();
+        let first = admitted_reservation(controller.submit("first", 6, 0).unwrap().unwrap());
+        let _second = controller.submit("second", 6, 0).unwrap().unwrap();
+        let _third = controller.submit("third", 1, 0).unwrap().unwrap();
 
         assert_eq!(
-            admitted_requests(controller.finish_sequence(first, &[])),
+            admitted_requests(controller.finish_sequence(first, &[]).unwrap()),
             ["second", "third"]
         );
     }
@@ -235,29 +289,29 @@ mod tests {
     #[test]
     fn request_beyond_the_queue_kv_page_budget_is_rejected() {
         let mut controller = controller();
-        let _first = controller.submit("first", 6, 0).unwrap();
-        let _second = controller.submit("second", 6, 0).unwrap();
+        let _first = controller.submit("first", 6, 0).unwrap().unwrap();
+        let _second = controller.submit("second", 6, 0).unwrap().unwrap();
 
         assert!(matches!(
             controller.submit("third", 4, 0),
-            Err(AdmissionControllerError::QueueOverCapacityKvPages {
+            Ok(Err(AdmissionControllerError::QueueOverCapacityKvPages {
                 required: 3,
                 queue_unreserved: 2,
-            })
+            }))
         ));
     }
 
     #[test]
     fn request_beyond_the_queue_batch_row_budget_is_rejected() {
         let mut controller = controller();
-        let _first = controller.submit("first", 1, 0).unwrap();
-        let _second = controller.submit("second", 1, 0).unwrap();
-        let _third = controller.submit("third", 1, 0).unwrap();
-        let _fourth = controller.submit("fourth", 1, 0).unwrap();
+        let _first = controller.submit("first", 1, 0).unwrap().unwrap();
+        let _second = controller.submit("second", 1, 0).unwrap().unwrap();
+        let _third = controller.submit("third", 1, 0).unwrap().unwrap();
+        let _fourth = controller.submit("fourth", 1, 0).unwrap().unwrap();
 
         assert!(matches!(
             controller.submit("fifth", 1, 0),
-            Err(AdmissionControllerError::QueueOverCapacityBatchRows)
+            Ok(Err(AdmissionControllerError::QueueOverCapacityBatchRows))
         ));
     }
 
@@ -265,19 +319,19 @@ mod tests {
     fn request_that_can_never_fit_is_rejected_at_once() {
         assert!(matches!(
             controller().submit("first", 7, 0),
-            Err(AdmissionControllerError::RequestCanNeverStart(_))
+            Ok(Err(AdmissionControllerError::RequestCanNeverStart(_)))
         ));
     }
 
     #[test]
     fn queue_drains_completely_once_the_running_sequences_finish() {
         let mut controller = controller();
-        let first = admitted_reservation(controller.submit("first", 6, 0).unwrap());
-        let second = admitted_reservation(controller.submit("second", 2, 0).unwrap());
-        let _third = controller.submit("third", 6, 0).unwrap();
-        let _fourth = controller.submit("fourth", 2, 0).unwrap();
-        let after_first = admitted_requests(controller.finish_sequence(first, &[]));
-        let after_second = admitted_requests(controller.finish_sequence(second, &[]));
+        let first = admitted_reservation(controller.submit("first", 6, 0).unwrap().unwrap());
+        let second = admitted_reservation(controller.submit("second", 2, 0).unwrap().unwrap());
+        let _third = controller.submit("third", 6, 0).unwrap().unwrap();
+        let _fourth = controller.submit("fourth", 2, 0).unwrap().unwrap();
+        let after_first = admitted_requests(controller.finish_sequence(first, &[]).unwrap());
+        let after_second = admitted_requests(controller.finish_sequence(second, &[]).unwrap());
 
         assert_eq!([after_first, after_second].concat(), ["third", "fourth"]);
     }

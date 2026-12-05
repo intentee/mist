@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::error::Error;
 use std::num::NonZeroUsize;
 use std::num::TryFromIntError;
 
@@ -17,6 +18,7 @@ use mist_sequence_memory_reservations::sequence_reservation::SequenceReservation
 
 use crate::admitted_sequence_memory_step::AdmittedSequenceMemoryStep;
 use crate::finished_sequence_memory::FinishedSequenceMemory;
+use crate::inference_engine_error::InferenceEngineError;
 use crate::planned_state_snapshot::PlannedStateSnapshot;
 use crate::sequence_pages_residency::SequencePagesResidency;
 use crate::sequence_step_commit::SequenceStepCommit;
@@ -73,7 +75,7 @@ impl AdmittedSequenceMemory {
         }
     }
 
-    pub fn advance(
+    pub fn advance<TBackendError: Error + 'static>(
         &mut self,
         next_cached_token_count: usize,
         known_token_ids: &[u32],
@@ -81,7 +83,7 @@ impl AdmittedSequenceMemory {
         planned_state_snapshots: Vec<PlannedStateSnapshot>,
         kv_memory: &mut KvMemory,
         tokens_per_kv_page: NonZeroUsize,
-    ) {
+    ) -> Result<(), InferenceEngineError<TBackendError>> {
         self.cached_token_count = next_cached_token_count;
         self.sequence_pages_residency = SequencePagesResidency::Resident;
         self.next_recurrent_state_source = RecurrentStateSource::Resident;
@@ -91,7 +93,7 @@ impl AdmittedSequenceMemory {
             planned_state_snapshots,
             kv_memory,
             tokens_per_kv_page,
-        );
+        )
     }
 
     pub const fn cached_token_count(&self) -> usize {
@@ -222,64 +224,70 @@ impl AdmittedSequenceMemory {
         }
     }
 
-    fn cache_filled_kv_pages(
+    fn cache_filled_kv_pages<TBackendError: Error + 'static>(
         &mut self,
         known_token_ids: &[u32],
         cacheable_token_count: usize,
         planned_state_snapshots: Vec<PlannedStateSnapshot>,
         kv_memory: &mut KvMemory,
         tokens_per_kv_page: NonZeroUsize,
-    ) {
+    ) -> Result<(), InferenceEngineError<TBackendError>> {
         let page_token_count = tokens_per_kv_page.get();
         let cached_page_count = self.referenced_node_path.len();
         let full_page_count =
             self.cached_token_count.min(cacheable_token_count) / tokens_per_kv_page;
         let mut planned_state_snapshots = planned_state_snapshots.into_iter().peekable();
 
-        for (page_index, &kv_page) in self
-            .kv_page_table
+        self.kv_page_table
             .iter()
             .enumerate()
             .take(full_page_count)
             .skip(cached_page_count)
-        {
-            let page_token_ids: Vec<u32> = known_token_ids
-                .iter()
-                .skip(page_index.saturating_mul(page_token_count))
-                .take(page_token_count)
-                .copied()
-                .collect();
-            let parent = self
-                .referenced_node_path
-                .last()
-                .map_or(PrefixParent::Root, |&node_id| PrefixParent::Node {
-                    node_id,
-                });
-            let node_id = match kv_memory.cache_filled_kv_page(parent, page_token_ids, kv_page) {
-                KvPageInsertion::Inserted { node_id } => {
-                    self.unshared_kv_pages.remove(&kv_page);
+            .try_for_each(|(page_index, &kv_page)| {
+                let page_token_ids: Vec<u32> = known_token_ids
+                    .iter()
+                    .skip(page_index.saturating_mul(page_token_count))
+                    .take(page_token_count)
+                    .copied()
+                    .collect();
+                let parent = self
+                    .referenced_node_path
+                    .last()
+                    .map_or(PrefixParent::Root, |&node_id| PrefixParent::Node {
+                        node_id,
+                    });
 
-                    node_id
-                }
-                KvPageInsertion::AlreadyCached { node_id } => node_id,
-            };
+                kv_memory
+                    .cache_filled_kv_page(parent, page_token_ids, kv_page)
+                    .and_then(|kv_page_insertion| {
+                        let node_id = match kv_page_insertion {
+                            KvPageInsertion::Inserted { node_id } => {
+                                self.unshared_kv_pages.remove(&kv_page);
 
-            self.referenced_node_path.push(node_id);
+                                node_id
+                            }
+                            KvPageInsertion::AlreadyCached { node_id } => node_id,
+                        };
 
-            if let Some(PlannedStateSnapshot {
-                snapshot_kv_pages, ..
-            }) = planned_state_snapshots.next_if(
-                |PlannedStateSnapshot {
-                     prefix_token_count, ..
-                 }| {
-                    *prefix_token_count
-                        == page_index
-                            .saturating_add(1)
-                            .saturating_mul(page_token_count)
-                },
-            ) {
-                kv_memory.cache_state_snapshot(node_id, snapshot_kv_pages);
-            }
-        }
+                        self.referenced_node_path.push(node_id);
+
+                        match planned_state_snapshots.next_if(
+                            |PlannedStateSnapshot {
+                                 prefix_token_count, ..
+                             }| {
+                                *prefix_token_count
+                                    == page_index
+                                        .saturating_add(1)
+                                        .saturating_mul(page_token_count)
+                            },
+                        ) {
+                            Some(PlannedStateSnapshot {
+                                snapshot_kv_pages, ..
+                            }) => kv_memory.cache_state_snapshot(node_id, snapshot_kv_pages),
+                            None => Ok(()),
+                        }
+                    })
+            })
+            .map_err(InferenceEngineError::FilledKvPagesNotCached)
     }
 }

@@ -7,6 +7,7 @@ use mist_backend::backend_profile::BackendProfile;
 use mist_backend::sequence_readout_shape::SequenceReadoutShape;
 
 use mist_admission_controller::admission_controller_error::AdmissionControllerError;
+use mist_kv_memory::kv_memory_error::KvMemoryError;
 use mist_sequence_memory_reservations::sequence_memory_reservations_error::SequenceMemoryReservationsError;
 use mist_step_scheduler::step_scheduler_error::StepSchedulerError;
 
@@ -75,6 +76,12 @@ pub enum InferenceEngineError<TBackendError> {
         validation_context_of_request: Box<DecisionRowsValidationContext>,
         validation_context_of_engine: Box<DecisionRowsValidationContext>,
     },
+    #[error("the KV memory cannot cache the filled KV pages of a sequence")]
+    FilledKvPagesNotCached(#[source] KvMemoryError),
+    #[error(
+        "admission control cannot release a finished sequence or reserve memory for a queued request"
+    )]
+    FinishedSequenceNotReleased(#[source] AdmissionControllerError),
     #[error("the KV pages of one recurrent state do not fit in memory-sized integers")]
     KvPagesPerRecurrentStateExceedsUsize(#[source] TryFromIntError),
     #[error("a sequence position does not fit the backend's 32-bit positions")]
@@ -89,6 +96,8 @@ pub enum InferenceEngineError<TBackendError> {
     StepSchedulerNotCreatable(#[source] StepSchedulerError),
     #[error("the KV page size does not fit in memory-sized integers")]
     TokensPerKvPageExceedsUsize(#[source] TryFromIntError),
+    #[error("admission control cannot reserve memory for a submitted request")]
+    SubmissionNotReserved(#[source] AdmissionControllerError),
     #[error("the request was rejected by admission control")]
     SubmissionRejected(#[source] AdmissionControllerError),
     #[error("the worst case of the request does not fit in 64 bits")]

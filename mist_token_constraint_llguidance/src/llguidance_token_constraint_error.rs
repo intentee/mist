@@ -15,8 +15,6 @@ pub enum LlguidanceTokenConstraintError {
     JsonSchemaNotCompilable(#[source] Box<dyn StdError + Send + Sync>),
     #[error("the Lark grammar cannot be compiled")]
     LarkGrammarNotCompilable(#[source] Box<dyn StdError + Send + Sync>),
-    #[error("the constrained generation needs at least one end-of-generation token id")]
-    NoEndOfGenerationTokenId,
     #[error("the grammar parser factory cannot be created for the vocabulary")]
     ParserFactoryNotCreatable(#[source] Box<dyn StdError + Send + Sync>),
     #[error("the regular expression cannot be compiled into a grammar")]

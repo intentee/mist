@@ -1890,6 +1890,7 @@ dependencies = [
  "mist_decision_decision2",
  "mist_decision_kev",
  "mist_decision_openjev",
+ "mist_end_of_generation_token_ids",
  "mist_error_chain_message",
  "mist_http_test_client",
  "mist_huggingface_checkpoint_pin",
@@ -2339,6 +2340,7 @@ dependencies = [
  "mist_decision_kev",
  "mist_decision_rows",
  "mist_device_profile",
+ "mist_end_of_generation_token_ids",
  "mist_engine_thread",
  "mist_generation_gateway",
  "mist_http_native",
@@ -2788,6 +2790,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_end_of_generation_token_ids"
+version = "0.1.0"
+
+[[package]]
 name = "mist_engine_client"
 version = "0.1.0"
 dependencies = [
@@ -2888,6 +2894,7 @@ name = "mist_generation_gateway_tests"
 version = "0.1.0"
 dependencies = [
  "mist_backend_reference",
+ "mist_end_of_generation_token_ids",
  "mist_engine_client",
  "mist_generation_gateway",
  "mist_token_byte_table",
@@ -3136,6 +3143,7 @@ dependencies = [
  "mist_backend",
  "mist_backend_reference",
  "mist_decision_rows",
+ "mist_end_of_generation_token_ids",
  "mist_kv_memory",
  "mist_prefix_cache",
  "mist_reference_model_qwen3_5",
@@ -3179,6 +3187,7 @@ dependencies = [
  "mist_serving_capacity_plan",
  "mist_serving_capacity_plan_tests",
  "serde",
+ "thiserror",
 ]
 
 [[package]]
@@ -3523,6 +3532,9 @@ version = "0.1.0"
 [[package]]
 name = "mist_prefix_cache"
 version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
 
 [[package]]
 name = "mist_quantization_fidelity"
@@ -3830,6 +3842,7 @@ dependencies = [
 name = "mist_token_byte_table_tests"
 version = "0.1.0"
 dependencies = [
+ "mist_end_of_generation_token_ids",
  "mist_model_architecture_qwen3_5",
  "mist_model_architecture_qwen3_5_tests",
  "mist_token_byte_table",
@@ -3861,6 +3874,7 @@ version = "0.1.0"
 dependencies = [
  "llguidance",
  "mist_allowed_token_id_set",
+ "mist_end_of_generation_token_ids",
  "mist_token_byte_table",
  "mist_token_constraint",
  "thiserror",
@@ -3871,6 +3885,7 @@ dependencies = [
 name = "mist_token_constraint_llguidance_tests"
 version = "0.1.0"
 dependencies = [
+ "mist_end_of_generation_token_ids",
  "mist_token_byte_table",
  "mist_token_constraint",
  "mist_token_constraint_llguidance",

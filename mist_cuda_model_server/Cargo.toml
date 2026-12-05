@@ -27,6 +27,7 @@ cuda = [
   "dep:mist_decision_kev",
   "dep:mist_decision_rows",
   "dep:mist_device_profile",
+  "dep:mist_end_of_generation_token_ids",
   "dep:mist_engine_thread",
   "dep:mist_generation_gateway",
   "dep:mist_http_native",
@@ -73,6 +74,7 @@ mist_decision_gateway = { workspace = true, optional = true }
 mist_decision_kev = { workspace = true, optional = true }
 mist_decision_rows = { workspace = true, optional = true }
 mist_device_profile = { workspace = true, optional = true }
+mist_end_of_generation_token_ids = { workspace = true, optional = true }
 mist_engine_thread = { workspace = true, optional = true }
 mist_generation_gateway = { workspace = true, optional = true }
 mist_http_native = { workspace = true, optional = true }

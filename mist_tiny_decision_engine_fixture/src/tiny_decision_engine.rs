@@ -56,7 +56,10 @@ impl<TDecisionCodec: DecisionCodec> TinyDecisionEngine<TDecisionCodec> {
         let decision_id = self
             .engine
             .submit_decision_rows(rows_request)
-            .map_err(TinyDecisionEngineError::SubmissionRejected)?;
+            .map_err(TinyDecisionEngineError::EngineFailedOnSubmission)
+            .and_then(|submission| {
+                submission.map_err(TinyDecisionEngineError::SubmissionRejected)
+            })?;
 
         loop {
             for CompletedDecisionRows {

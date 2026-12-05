@@ -18,7 +18,7 @@ impl PrefixNode {
         self.retain_count == 0 && self.child_count == 0
     }
 
-    pub const fn page_count(&self) -> u64 {
-        self.state_snapshot.page_count().saturating_add(1)
+    pub const fn page_count(&self) -> Option<u64> {
+        self.state_snapshot.page_count().checked_add(1)
     }
 }

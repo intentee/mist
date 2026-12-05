@@ -4,10 +4,12 @@ use std::num::NonZeroUsize;
 
 use crate::eviction_candidate::EvictionCandidate;
 use crate::kv_page_insertion::KvPageInsertion;
+use crate::prefix_cache_error::PrefixCacheError;
 use crate::prefix_node::PrefixNode;
 use crate::prefix_node_id::PrefixNodeId;
 use crate::prefix_node_key::PrefixNodeKey;
 use crate::prefix_parent::PrefixParent;
+use crate::released_prefix_node::ReleasedPrefixNode;
 use crate::resumable_prefix::ResumablePrefix;
 use crate::state_snapshot::StateSnapshot;
 use crate::state_snapshot_attachment::StateSnapshotAttachment;
@@ -37,25 +39,28 @@ impl PrefixCache {
         }
     }
 
+    /// # Errors
+    ///
+    /// Returns [`PrefixCacheError::NodeNotCached`] when the page is not cached.
     pub fn attach_snapshot(
         &mut self,
         node_id: PrefixNodeId,
         snapshot_kv_pages: Vec<u32>,
-    ) -> StateSnapshotAttachment {
-        match self
-            .nodes
+    ) -> Result<StateSnapshotAttachment, PrefixCacheError> {
+        self.nodes
             .get_mut(&node_id)
-            .filter(|PrefixNode { state_snapshot, .. }| *state_snapshot == StateSnapshot::Absent)
-        {
-            Some(node) => {
-                node.state_snapshot = StateSnapshot::Saved { snapshot_kv_pages };
+            .ok_or(PrefixCacheError::NodeNotCached { node_id })
+            .map(|PrefixNode { state_snapshot, .. }| {
+                if *state_snapshot == StateSnapshot::Absent {
+                    *state_snapshot = StateSnapshot::Saved { snapshot_kv_pages };
 
-                StateSnapshotAttachment::Attached
-            }
-            None => StateSnapshotAttachment::NotNeeded {
-                unused_snapshot_kv_pages: snapshot_kv_pages,
-            },
-        }
+                    StateSnapshotAttachment::Attached
+                } else {
+                    StateSnapshotAttachment::NotNeeded {
+                        unused_snapshot_kv_pages: snapshot_kv_pages,
+                    }
+                }
+            })
     }
 
     #[must_use]
@@ -63,194 +68,359 @@ impl PrefixCache {
         self.evictable_page_count
     }
 
-    #[must_use]
-    pub fn longest_resumable_prefix(&self, token_ids: &[u32]) -> ResumablePrefix {
+    /// # Errors
+    ///
+    /// Returns [`PrefixCacheError::KeyedNodeNotCached`] when a page key names a page that is not cached, or [`PrefixCacheError::ResumableTokenCountOverflow`] when the resumable tokens overflow usize.
+    pub fn longest_resumable_prefix(
+        &self,
+        token_ids: &[u32],
+    ) -> Result<ResumablePrefix, PrefixCacheError> {
         let tokens_before_the_last = token_ids.split_last().map_or(&[][..], |(_, rest)| rest);
-        let mut parent = PrefixParent::Root;
-        let mut node_path = Vec::new();
-        let mut kv_page_table = Vec::new();
-        let mut resumable_page_count = 0;
-        let mut resume_snapshot_kv_pages: &[u32] = &[];
 
-        for page_token_ids in tokens_before_the_last.chunks_exact(self.tokens_per_kv_page.get()) {
-            let Some((&node_id, node)) = self
-                .node_ids_by_key
-                .get(&PrefixNodeKey {
-                    parent,
-                    page_token_ids: page_token_ids.to_vec(),
-                })
-                .and_then(|node_id| self.nodes.get_key_value(node_id))
-            else {
-                break;
-            };
+        tokens_before_the_last
+            .chunks_exact(self.tokens_per_kv_page.get())
+            .scan(PrefixParent::Root, |parent, page_token_ids| {
+                self.node_ids_by_key
+                    .get(&PrefixNodeKey {
+                        parent: *parent,
+                        page_token_ids: page_token_ids.to_vec(),
+                    })
+                    .map(|&node_id| {
+                        *parent = PrefixParent::Node { node_id };
 
-            parent = PrefixParent::Node { node_id };
-            node_path.push(node_id);
-            kv_page_table.push(node.kv_page);
+                        node_id
+                    })
+            })
+            .map(|node_id| {
+                self.nodes
+                    .get(&node_id)
+                    .ok_or(PrefixCacheError::KeyedNodeNotCached { node_id })
+            })
+            .collect::<Result<Vec<&PrefixNode>, PrefixCacheError>>()
+            .and_then(|cached_path| {
+                let resumable_page_count = cached_path
+                    .iter()
+                    .rev()
+                    .skip_while(|PrefixNode { state_snapshot, .. }| {
+                        *state_snapshot == StateSnapshot::Absent
+                    })
+                    .count();
 
-            if let StateSnapshot::Saved { snapshot_kv_pages } = &node.state_snapshot {
-                resumable_page_count = kv_page_table.len();
-                resume_snapshot_kv_pages = snapshot_kv_pages;
-            }
-        }
-
-        node_path.truncate(resumable_page_count);
-        kv_page_table.truncate(resumable_page_count);
-
-        ResumablePrefix {
-            token_count: resumable_page_count.saturating_mul(self.tokens_per_kv_page.get()),
-            node_path,
-            kv_page_table,
-            resume_snapshot_kv_pages: resume_snapshot_kv_pages.to_vec(),
-        }
+                resumable_page_count
+                    .checked_mul(self.tokens_per_kv_page.get())
+                    .ok_or(PrefixCacheError::ResumableTokenCountOverflow {
+                        resumable_page_count,
+                    })
+                    .map(|token_count| ResumablePrefix {
+                        token_count,
+                        node_path: cached_path
+                            .iter()
+                            .take(resumable_page_count)
+                            .map(|PrefixNode { node_id, .. }| *node_id)
+                            .collect(),
+                        kv_page_table: cached_path
+                            .iter()
+                            .take(resumable_page_count)
+                            .map(|PrefixNode { kv_page, .. }| *kv_page)
+                            .collect(),
+                        resume_snapshot_kv_pages: cached_path
+                            .iter()
+                            .take(resumable_page_count)
+                            .next_back()
+                            .into_iter()
+                            .flat_map(|PrefixNode { state_snapshot, .. }| {
+                                state_snapshot.snapshot_kv_pages()
+                            })
+                            .copied()
+                            .collect(),
+                    })
+            })
     }
 
-    pub fn reclaim_pages(&mut self, min_page_count: u64) -> Vec<u32> {
+    /// # Errors
+    ///
+    /// Returns the [`PrefixCacheError`] of an eviction candidate or parent that is not cached, of a parent without the child it loses, or of an evictable page count that falls below zero.
+    pub fn reclaim_pages(&mut self, min_page_count: u64) -> Result<Vec<u32>, PrefixCacheError> {
         let mut reclaimed_pages = Vec::new();
+        let mut eviction = Ok(());
 
-        while (reclaimed_pages.len() as u64) < min_page_count
+        while eviction.is_ok()
+            && (reclaimed_pages.len() as u64) < min_page_count
             && let Some(EvictionCandidate { node_id, .. }) = self.eviction_candidates.pop_first()
-            && let Some(PrefixNode {
-                key,
-                kv_page,
-                state_snapshot,
-                ..
-            }) = self.nodes.remove(&node_id)
         {
-            self.node_ids_by_key.remove(&key);
-            reclaimed_pages.push(kv_page);
-
-            if let StateSnapshot::Saved { snapshot_kv_pages } = state_snapshot {
-                reclaimed_pages.extend(snapshot_kv_pages);
-            }
-
-            if let PrefixParent::Node {
-                node_id: parent_node_id,
-            } = key.parent
-                && let Some(parent_node) = self.nodes.get_mut(&parent_node_id)
-            {
-                parent_node.child_count = parent_node.child_count.saturating_sub(1);
-
-                if parent_node.is_eviction_candidate() {
-                    self.eviction_candidates.insert(EvictionCandidate {
-                        last_use: parent_node.last_use,
-                        node_id: parent_node_id,
-                    });
-                }
-            }
+            eviction = self.evicted(node_id, &mut reclaimed_pages);
         }
 
-        self.evictable_page_count = self
-            .evictable_page_count
-            .saturating_sub(reclaimed_pages.len() as u64);
+        eviction
+            .and_then(|()| {
+                self.evictable_page_count
+                    .checked_sub(reclaimed_pages.len() as u64)
+                    .ok_or(PrefixCacheError::EvictablePageCountUnderflow)
+            })
+            .map(|evictable_page_count| {
+                self.evictable_page_count = evictable_page_count;
 
-        reclaimed_pages
+                reclaimed_pages
+            })
     }
 
-    pub fn release(&mut self, node_path: &[PrefixNodeId]) {
-        let last_use = self.next_use();
-
-        for node_id in node_path {
-            self.nodes
-                .get_mut(node_id)
-                .into_iter()
-                .filter(|PrefixNode { retain_count, .. }| *retain_count > 0)
-                .for_each(|node| {
-                    node.retain_count = node.retain_count.saturating_sub(1);
-                    node.last_use = last_use;
-
-                    if node.retain_count == 0 {
-                        self.evictable_page_count =
-                            self.evictable_page_count.saturating_add(node.page_count());
-
-                        if node.child_count == 0 {
-                            self.eviction_candidates.insert(EvictionCandidate {
-                                last_use,
-                                node_id: node.node_id,
-                            });
-                        }
-                    }
-                });
-        }
+    /// # Errors
+    ///
+    /// Returns the [`PrefixCacheError`] of a page that is not cached or not retained, or of a use clock or evictable page count that overflows.
+    pub fn release(&mut self, node_path: &[PrefixNodeId]) -> Result<(), PrefixCacheError> {
+        self.next_use().and_then(|last_use| {
+            node_path
+                .iter()
+                .try_for_each(|&node_id| self.released(node_id, last_use))
+        })
     }
 
-    pub fn retain(&mut self, node_path: &[PrefixNodeId]) {
-        let last_use = self.next_use();
-
-        for node_id in node_path {
-            self.nodes.get_mut(node_id).into_iter().for_each(|node| {
-                if node.retain_count == 0 {
-                    self.evictable_page_count =
-                        self.evictable_page_count.saturating_sub(node.page_count());
-                    self.eviction_candidates.remove(&EvictionCandidate {
-                        last_use: node.last_use,
-                        node_id: node.node_id,
-                    });
-                }
-
-                node.retain_count = node.retain_count.saturating_add(1);
-                node.last_use = last_use;
-            });
-        }
+    /// # Errors
+    ///
+    /// Returns the [`PrefixCacheError`] of a page that is not cached, or of a use clock, retain count or evictable page count that overflows or falls below zero.
+    pub fn retain(&mut self, node_path: &[PrefixNodeId]) -> Result<(), PrefixCacheError> {
+        self.next_use().and_then(|last_use| {
+            node_path
+                .iter()
+                .try_for_each(|&node_id| self.retained(node_id, last_use))
+        })
     }
 
+    /// # Errors
+    ///
+    /// Returns the [`PrefixCacheError`] of a cached page that cannot be retained, of a parent that is not cached or whose child count overflows, or of a use clock or creation serial that overflows.
     pub fn retain_kv_page(
         &mut self,
         parent: PrefixParent,
         page_token_ids: Vec<u32>,
         kv_page: u32,
-    ) -> KvPageInsertion {
+    ) -> Result<KvPageInsertion, PrefixCacheError> {
         let key = PrefixNodeKey {
             parent,
             page_token_ids,
         };
 
         if let Some(&node_id) = self.node_ids_by_key.get(&key) {
-            self.retain(&[node_id]);
-
-            return KvPageInsertion::AlreadyCached { node_id };
+            return self
+                .retain(&[node_id])
+                .map(|()| KvPageInsertion::AlreadyCached { node_id });
         }
 
         let node_id = PrefixNodeId {
             creation_serial: self.next_creation_serial,
         };
-        let last_use = self.next_use();
 
-        self.next_creation_serial = self.next_creation_serial.saturating_add(1);
+        self.next_use().and_then(|last_use| {
+            self.next_creation_serial
+                .checked_add(1)
+                .ok_or(PrefixCacheError::CreationSerialOverflow)
+                .and_then(|next_creation_serial| {
+                    self.next_creation_serial = next_creation_serial;
 
-        if let PrefixParent::Node {
-            node_id: parent_node_id,
-        } = parent
-            && let Some(parent_node) = self.nodes.get_mut(&parent_node_id)
-        {
-            self.eviction_candidates.remove(&EvictionCandidate {
-                last_use: parent_node.last_use,
-                node_id: parent_node_id,
-            });
-            parent_node.child_count = parent_node.child_count.saturating_add(1);
-        }
+                    self.parent_gained_a_child(parent)
+                })
+                .map(|()| {
+                    self.node_ids_by_key.insert(key.clone(), node_id);
+                    self.nodes.insert(
+                        node_id,
+                        PrefixNode {
+                            node_id,
+                            key,
+                            kv_page,
+                            state_snapshot: StateSnapshot::Absent,
+                            retain_count: 1,
+                            child_count: 0,
+                            last_use,
+                        },
+                    );
 
-        self.node_ids_by_key.insert(key.clone(), node_id);
-        self.nodes.insert(
-            node_id,
-            PrefixNode {
-                node_id,
-                key,
-                kv_page,
-                state_snapshot: StateSnapshot::Absent,
-                retain_count: 1,
-                child_count: 0,
-                last_use,
-            },
-        );
-
-        KvPageInsertion::Inserted { node_id }
+                    KvPageInsertion::Inserted { node_id }
+                })
+        })
     }
 
-    const fn next_use(&mut self) -> u64 {
-        self.use_clock = self.use_clock.saturating_add(1);
+    fn evicted(
+        &mut self,
+        node_id: PrefixNodeId,
+        reclaimed_pages: &mut Vec<u32>,
+    ) -> Result<(), PrefixCacheError> {
+        self.nodes
+            .remove(&node_id)
+            .ok_or(PrefixCacheError::EvictionCandidateNotCached { node_id })
+            .and_then(
+                |PrefixNode {
+                     key,
+                     kv_page,
+                     state_snapshot,
+                     ..
+                 }| {
+                    self.node_ids_by_key.remove(&key);
+                    reclaimed_pages.push(kv_page);
 
+                    if let StateSnapshot::Saved { snapshot_kv_pages } = state_snapshot {
+                        reclaimed_pages.extend(snapshot_kv_pages);
+                    }
+
+                    match key.parent {
+                        PrefixParent::Root => Ok(()),
+                        PrefixParent::Node {
+                            node_id: parent_node_id,
+                        } => self.parent_lost_a_child(parent_node_id),
+                    }
+                },
+            )
+    }
+
+    fn next_use(&mut self) -> Result<u64, PrefixCacheError> {
         self.use_clock
+            .checked_add(1)
+            .ok_or(PrefixCacheError::UseClockOverflow)
+            .inspect(|&use_clock| self.use_clock = use_clock)
+    }
+
+    fn parent_gained_a_child(&mut self, parent: PrefixParent) -> Result<(), PrefixCacheError> {
+        match parent {
+            PrefixParent::Root => Ok(()),
+            PrefixParent::Node {
+                node_id: parent_node_id,
+            } => self
+                .nodes
+                .get_mut(&parent_node_id)
+                .ok_or(PrefixCacheError::ParentNodeNotCached {
+                    node_id: parent_node_id,
+                })
+                .and_then(
+                    |PrefixNode {
+                         last_use,
+                         child_count,
+                         ..
+                     }| {
+                        self.eviction_candidates.remove(&EvictionCandidate {
+                            last_use: *last_use,
+                            node_id: parent_node_id,
+                        });
+
+                        child_count
+                            .checked_add(1)
+                            .ok_or(PrefixCacheError::ChildCountOverflow {
+                                node_id: parent_node_id,
+                            })
+                            .map(|incremented_child_count| *child_count = incremented_child_count)
+                    },
+                ),
+        }
+    }
+
+    fn parent_lost_a_child(
+        &mut self,
+        parent_node_id: PrefixNodeId,
+    ) -> Result<(), PrefixCacheError> {
+        self.nodes
+            .get_mut(&parent_node_id)
+            .ok_or(PrefixCacheError::ParentNodeNotCached {
+                node_id: parent_node_id,
+            })
+            .and_then(|parent_node| {
+                parent_node
+                    .child_count
+                    .checked_sub(1)
+                    .ok_or(PrefixCacheError::ChildCountUnderflow {
+                        node_id: parent_node_id,
+                    })
+                    .map(|child_count| {
+                        parent_node.child_count = child_count;
+
+                        if parent_node.is_eviction_candidate() {
+                            self.eviction_candidates.insert(EvictionCandidate {
+                                last_use: parent_node.last_use,
+                                node_id: parent_node_id,
+                            });
+                        }
+                    })
+            })
+    }
+
+    fn released(&mut self, node_id: PrefixNodeId, last_use: u64) -> Result<(), PrefixCacheError> {
+        self.nodes
+            .get_mut(&node_id)
+            .ok_or(PrefixCacheError::NodeNotCached { node_id })
+            .and_then(|node| {
+                node.retain_count
+                    .checked_sub(1)
+                    .ok_or(PrefixCacheError::NodeReleasedWithoutRetain { node_id })
+                    .and_then(|retain_count| {
+                        node.page_count()
+                            .ok_or(PrefixCacheError::NodePageCountOverflow { node_id })
+                            .map(|page_count| {
+                                node.retain_count = retain_count;
+                                node.last_use = last_use;
+
+                                ReleasedPrefixNode {
+                                    unretained: retain_count == 0,
+                                    childless: node.child_count == 0,
+                                    page_count,
+                                }
+                            })
+                    })
+            })
+            .and_then(
+                |ReleasedPrefixNode {
+                     unretained,
+                     childless,
+                     page_count,
+                 }| {
+                    if unretained {
+                        self.evictable_page_count
+                            .checked_add(page_count)
+                            .ok_or(PrefixCacheError::EvictablePageCountOverflow)
+                            .map(|evictable_page_count| {
+                                self.evictable_page_count = evictable_page_count;
+
+                                if childless {
+                                    self.eviction_candidates
+                                        .insert(EvictionCandidate { last_use, node_id });
+                                }
+                            })
+                    } else {
+                        Ok(())
+                    }
+                },
+            )
+    }
+
+    fn retained(&mut self, node_id: PrefixNodeId, last_use: u64) -> Result<(), PrefixCacheError> {
+        self.nodes
+            .get_mut(&node_id)
+            .ok_or(PrefixCacheError::NodeNotCached { node_id })
+            .and_then(|node| {
+                node.page_count()
+                    .ok_or(PrefixCacheError::NodePageCountOverflow { node_id })
+                    .and_then(|page_count| {
+                        if node.retain_count == 0 {
+                            self.evictable_page_count
+                                .checked_sub(page_count)
+                                .ok_or(PrefixCacheError::EvictablePageCountUnderflow)
+                                .map(|evictable_page_count| {
+                                    self.evictable_page_count = evictable_page_count;
+                                    self.eviction_candidates.remove(&EvictionCandidate {
+                                        last_use: node.last_use,
+                                        node_id,
+                                    });
+                                })
+                        } else {
+                            Ok(())
+                        }
+                    })
+                    .and_then(|()| {
+                        node.retain_count
+                            .checked_add(1)
+                            .ok_or(PrefixCacheError::RetainCountOverflow { node_id })
+                            .map(|retain_count| {
+                                node.retain_count = retain_count;
+                                node.last_use = last_use;
+                            })
+                    })
+            })
     }
 }
 
@@ -260,6 +430,7 @@ mod tests {
 
     use super::PrefixCache;
     use crate::kv_page_insertion::KvPageInsertion;
+    use crate::prefix_cache_error::PrefixCacheError;
     use crate::prefix_node_id::PrefixNodeId;
     use crate::prefix_parent::PrefixParent;
     use crate::resumable_prefix::ResumablePrefix;
@@ -275,7 +446,10 @@ mod tests {
         page_token_ids: Vec<u32>,
         kv_page: u32,
     ) -> PrefixNodeId {
-        match cache.retain_kv_page(parent, page_token_ids, kv_page) {
+        match cache
+            .retain_kv_page(parent, page_token_ids, kv_page)
+            .unwrap()
+        {
             KvPageInsertion::Inserted { node_id } | KvPageInsertion::AlreadyCached { node_id } => {
                 node_id
             }
@@ -292,10 +466,12 @@ mod tests {
         let first = insert(&mut cache, PrefixParent::Root, vec![1, 2], 10);
 
         insert(&mut cache, child_of(first), vec![3, 4], 11);
-        cache.attach_snapshot(first, vec![20]);
+        cache.attach_snapshot(first, vec![20]).unwrap();
 
         assert_eq!(
-            cache.longest_resumable_prefix(&[1, 2, 3, 4, 7, 8, 9]),
+            cache
+                .longest_resumable_prefix(&[1, 2, 3, 4, 7, 8, 9])
+                .unwrap(),
             ResumablePrefix {
                 token_count: 2,
                 node_path: vec![first],
@@ -311,10 +487,16 @@ mod tests {
         let first = insert(&mut cache, PrefixParent::Root, vec![1, 2], 10);
         let second = insert(&mut cache, child_of(first), vec![3, 4], 11);
 
-        cache.attach_snapshot(first, vec![20]);
-        cache.attach_snapshot(second, vec![21]);
+        cache.attach_snapshot(first, vec![20]).unwrap();
+        cache.attach_snapshot(second, vec![21]).unwrap();
 
-        assert_eq!(cache.longest_resumable_prefix(&[1, 2, 3, 4]).token_count, 2);
+        assert_eq!(
+            cache
+                .longest_resumable_prefix(&[1, 2, 3, 4])
+                .unwrap()
+                .token_count,
+            2
+        );
     }
 
     #[test]
@@ -323,7 +505,9 @@ mod tests {
         let first = insert(&mut cache, PrefixParent::Root, vec![1, 2], 10);
 
         assert_eq!(
-            cache.retain_kv_page(PrefixParent::Root, vec![1, 2], 30),
+            cache
+                .retain_kv_page(PrefixParent::Root, vec![1, 2], 30)
+                .unwrap(),
             KvPageInsertion::AlreadyCached { node_id: first }
         );
     }
@@ -333,10 +517,10 @@ mod tests {
         let mut cache = two_token_page_cache();
         let first = insert(&mut cache, PrefixParent::Root, vec![1, 2], 10);
 
-        cache.attach_snapshot(first, vec![20]);
+        cache.attach_snapshot(first, vec![20]).unwrap();
 
         assert_eq!(
-            cache.attach_snapshot(first, vec![21]),
+            cache.attach_snapshot(first, vec![21]).unwrap(),
             StateSnapshotAttachment::NotNeeded {
                 unused_snapshot_kv_pages: vec![21]
             }
@@ -349,8 +533,8 @@ mod tests {
         let first = insert(&mut cache, PrefixParent::Root, vec![1, 2], 10);
         let second = insert(&mut cache, child_of(first), vec![3, 4], 11);
 
-        cache.attach_snapshot(first, vec![20, 21]);
-        cache.release(&[second]);
+        cache.attach_snapshot(first, vec![20, 21]).unwrap();
+        cache.release(&[second]).unwrap();
 
         assert_eq!(cache.evictable_page_count(), 1);
     }
@@ -362,11 +546,11 @@ mod tests {
         let second = insert(&mut cache, child_of(first), vec![3, 4], 11);
         let other = insert(&mut cache, PrefixParent::Root, vec![5, 6], 12);
 
-        cache.attach_snapshot(first, vec![20]);
-        cache.release(&[first, second]);
-        cache.release(&[other]);
+        cache.attach_snapshot(first, vec![20]).unwrap();
+        cache.release(&[first, second]).unwrap();
+        cache.release(&[other]).unwrap();
 
-        assert_eq!(cache.reclaim_pages(2), [11, 10, 20]);
+        assert_eq!(cache.reclaim_pages(2).unwrap(), [11, 10, 20]);
     }
 
     #[test]
@@ -375,9 +559,9 @@ mod tests {
         let first = insert(&mut cache, PrefixParent::Root, vec![1, 2], 10);
         let second = insert(&mut cache, child_of(first), vec![3, 4], 11);
 
-        cache.release(&[second]);
+        cache.release(&[second]).unwrap();
 
-        assert_eq!(cache.reclaim_pages(u64::MAX), [11]);
+        assert_eq!(cache.reclaim_pages(u64::MAX).unwrap(), [11]);
     }
 
     #[test]
@@ -387,8 +571,31 @@ mod tests {
 
         let other = insert(&mut cache, PrefixParent::Root, vec![5, 6], 12);
 
-        cache.release(&[other]);
+        cache.release(&[other]).unwrap();
 
-        assert_eq!(cache.reclaim_pages(u64::MAX), [12]);
+        assert_eq!(cache.reclaim_pages(u64::MAX).unwrap(), [12]);
+    }
+
+    #[test]
+    fn releasing_a_page_that_is_not_retained_is_rejected() {
+        let mut cache = two_token_page_cache();
+        let first = insert(&mut cache, PrefixParent::Root, vec![1, 2], 10);
+
+        cache.release(&[first]).unwrap();
+
+        assert_eq!(
+            cache.release(&[first]),
+            Err(PrefixCacheError::NodeReleasedWithoutRetain { node_id: first })
+        );
+    }
+
+    #[test]
+    fn snapshot_of_a_page_that_is_not_cached_is_rejected() {
+        let node_id = PrefixNodeId { creation_serial: 7 };
+
+        assert_eq!(
+            two_token_page_cache().attach_snapshot(node_id, vec![20]),
+            Err(PrefixCacheError::NodeNotCached { node_id })
+        );
     }
 }

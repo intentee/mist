@@ -352,10 +352,19 @@ Done in the working tree (uncommitted; the user commits):
         - a test helper that returned `String` errors now returns the constraint's typed error and pins the rejected token;
         - the KV page lookup returned `None` for five causes and dropped a typed region error; it is now `kv_page_region`, returning `KvPageOutsidePool`, `KvPageExceedsUsize`, `KvPageByteOffsetOverflow` or `KvPageOutsidePoolRegion`;
         - the unpickler merged five tensor-rebuild failures into `PickleStackValueUnexpected`; each now has its own variant.
+      - Fixed in the second batch:
+        - **The prefix cache fails instead of ignoring.**
+          - Unknown node ids, releases of unretained nodes, and counters that would overflow or underflow each return a `PrefixCacheError` variant naming the node or counter.
+          - `KvMemory` wraps each one by where it happened (`KvMemoryError`), and the admission controller by what it was doing.
+          - The engine treats these as engine failures, not request rejections. `submit_*` return `Result<Result<id, rejection>, engine failure>`; the engine loop replies with the inner result and stops on the outer one.
+          - A backend that returns fewer outputs than the step scheduled used to drop the sequence silently. Outputs are now paired with the scheduled sequences in one place, and any count mismatch is `BackendOutputCountMismatch`.
+        - **`openai_sampling` names every conflicting or missing sampling parameter.** `SamplingParametersWithGreedyDecoding` and `SamplingParametersMissing` carry the full list. The API's error codes are unchanged.
+        - **llguidance gets the end-of-generation token the model declares.**
+          - The three generation models' `tokenizer_config.json` at their pins declare `eos_token` `<|im_end|>` (248046). The factory gave llguidance the lowest id, `<|endoftext|>` (248044), as its primary end token.
+          - llguidance allows only its primary end token while a lexeme can end at end of generation but the grammar is not yet complete. A Lark `stop=""` lexeme followed by more grammar shows it: with the lowest id only `<|endoftext|>` was allowed.
+          - Each variant now declares `eos_token` and `further_eos_tokens` with their published sources. `EndOfGenerationTokenIds` carries the declared one first, and an empty set can no longer be built, so `NoEndOfGenerationTokenId` is gone.
+        - Gates after the batch: clippy in both configurations and the static check are clean; the default suite (965 processes) and the CUDA suite (1,215) pass with full coverage.
       - To fix, rules:
-        - the prefix cache silently ignores unknown node ids and releases of unretained nodes, and its counters saturate instead of failing;
-        - `openai_sampling` names only the first of several conflicting sampling parameters;
-        - the grammar factory gives llguidance the lowest end-of-generation id;
         - numeric literals without a stated source: model-variant architectures, OpenJev calibration, Decision-2.0 prompt format and head, epsilons, the Clef joint head, format constants (bfloat16, pickle, zip, safetensors, CUDA version encoding), Philox and SplitMix64, report percentiles, the kernel-build tile constants, `ROUND_TOKENS`, `32` instead of `u32::BITS`.
       - To fix, recomputation:
         - Clef's lexical projection of fixed option spans, on every request (R2);

@@ -15,6 +15,7 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_device_profile::device_profile::DeviceProfile;
+use mist_end_of_generation_token_ids::end_of_generation_token_ids::EndOfGenerationTokenIds;
 use mist_engine_thread::engine_warmup::EngineWarmup;
 use mist_generation_gateway::generation_gateway::GenerationGateway;
 use mist_http_native_generation::native_generation_api::NativeGenerationApi;
@@ -22,6 +23,7 @@ use mist_http_openai::openai_api::OpenAiApi;
 use mist_inference_engine::generation_request::GenerationRequest;
 use mist_inference_engine::log_probability_request::LogProbabilityRequest;
 use mist_inference_engine::output_constraint::OutputConstraint;
+use mist_model_variant::end_of_generation_token_texts::EndOfGenerationTokenTexts;
 use mist_model_variant::generation_model_variant::GenerationModelVariant;
 use mist_token_constraint_compiler_with_json_object_format::token_constraint_compiler_with_json_object_format::TokenConstraintCompilerWithJsonObjectFormat;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
@@ -101,7 +103,8 @@ impl CudaGenerationServer<'_> {
                                             OpenAiApi {
                                                 generation_gateway,
                                                 served_model_id: served_model_id.to_owned(),
-                                                end_of_generation_token_ids,
+                                                end_of_generation_token_ids:
+                                                    end_of_generation_token_ids.token_ids().clone(),
                                                 chat_prompt_renderer: QwenChatPromptRenderer {
                                                     dialect: chat_dialect,
                                                 },
@@ -193,11 +196,22 @@ impl CudaGenerationServer<'_> {
         variant: &dyn GenerationModelVariant,
         model_tokenizer: ModelTokenizer,
     ) -> Result<GenerationVocabulary, CudaModelServerError> {
-        variant
-            .end_of_generation_token_texts()
-            .iter()
-            .map(|token| model_tokenizer.token_id(token))
-            .collect::<Result<BTreeSet<u32>, _>>()
+        let EndOfGenerationTokenTexts {
+            eos_token,
+            further_eos_tokens,
+        } = variant.end_of_generation_token_texts();
+
+        model_tokenizer
+            .token_id(eos_token)
+            .and_then(|eos_token_id| {
+                further_eos_tokens
+                    .iter()
+                    .map(|token| model_tokenizer.token_id(token))
+                    .collect::<Result<Vec<u32>, _>>()
+                    .map(|further_token_ids| {
+                        EndOfGenerationTokenIds::new(eos_token_id, further_token_ids)
+                    })
+            })
             .map_err(CudaModelServerError::EndOfGenerationTokenNotInVocabulary)
             .and_then(|end_of_generation_token_ids| {
                 model_tokenizer

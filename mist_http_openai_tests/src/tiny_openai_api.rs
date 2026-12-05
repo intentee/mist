@@ -23,6 +23,6 @@ pub fn tiny_openai_api(
     fixture_openai_api(
         generation_gateway,
         &tiny_tokenizer_path(),
-        tiny_end_of_generation_token_ids(),
+        tiny_end_of_generation_token_ids().token_ids().clone(),
     )
 }

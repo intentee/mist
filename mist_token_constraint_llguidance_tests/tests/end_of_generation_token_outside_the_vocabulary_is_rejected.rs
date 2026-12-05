@@ -1,5 +1,4 @@
-use std::collections::BTreeSet;
-
+use mist_end_of_generation_token_ids::end_of_generation_token_ids::EndOfGenerationTokenIds;
 use mist_token_byte_table::token_byte_table::TokenByteTable;
 use mist_token_byte_table::token_bytes::TokenBytes;
 use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
@@ -12,7 +11,7 @@ fn end_of_generation_token_outside_the_vocabulary_is_rejected() {
             &TokenByteTable {
                 entries: vec![TokenBytes::text(b"a".to_vec())]
             },
-            &BTreeSet::from([1])
+            &EndOfGenerationTokenIds::new(1, [])
         ),
         Err(
             LlguidanceTokenConstraintError::EndOfGenerationTokenIdOutsideVocabulary {

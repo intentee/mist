@@ -66,10 +66,16 @@ pub enum OpenAiApiError<
         "a response format cannot constrain output that starts with reasoning; disable thinking"
     )]
     ResponseFormatWithThinking,
-    #[error("sampling with a positive temperature needs the {} parameter", parameter.request_field_name())]
-    SamplingParameterMissing { parameter: SamplingParameter },
-    #[error("greedy decoding with a zero temperature takes no {} parameter", parameter.request_field_name())]
-    SamplingParameterWithGreedyDecoding { parameter: SamplingParameter },
+    #[error(
+        "sampling with a positive temperature needs the parameters {:?}",
+        SamplingParameter::request_field_names(parameters)
+    )]
+    SamplingParametersMissing { parameters: Vec<SamplingParameter> },
+    #[error(
+        "greedy decoding with a zero temperature takes none of the parameters {:?}",
+        SamplingParameter::request_field_names(parameters)
+    )]
+    SamplingParametersWithGreedyDecoding { parameters: Vec<SamplingParameter> },
     #[error("the model called a tool, but the request declares no tools")]
     GeneratedToolCallWithoutDeclaredTools,
     #[error(
@@ -142,8 +148,8 @@ where
             Self::RequestBodyRejected(_) => "request_body_rejected",
             Self::ReasoningEffortWithThinkingDisabled => "reasoning_effort_with_thinking_disabled",
             Self::ResponseFormatWithThinking => "response_format_with_thinking",
-            Self::SamplingParameterMissing { .. } => "sampling_parameter_missing",
-            Self::SamplingParameterWithGreedyDecoding { .. } => {
+            Self::SamplingParametersMissing { .. } => "sampling_parameter_missing",
+            Self::SamplingParametersWithGreedyDecoding { .. } => {
                 "sampling_parameter_with_greedy_decoding"
             }
             Self::GeneratedToolCallWithoutDeclaredTools => {
@@ -184,8 +190,8 @@ where
             | Self::ReasoningEffortWithThinkingDisabled
             | Self::RequestBodyRejected(_)
             | Self::ResponseFormatWithThinking
-            | Self::SamplingParameterMissing { .. }
-            | Self::SamplingParameterWithGreedyDecoding { .. }
+            | Self::SamplingParametersMissing { .. }
+            | Self::SamplingParametersWithGreedyDecoding { .. }
             | Self::ToolCallsNotAnswered { .. }
             | Self::ToolDeclarationsRejected(_)
             | Self::ToolMessageAnswersAnotherToolCall { .. }

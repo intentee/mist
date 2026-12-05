@@ -1,5 +1,4 @@
-use std::collections::BTreeSet;
-
+use mist_end_of_generation_token_ids::end_of_generation_token_ids::EndOfGenerationTokenIds;
 use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
 use mist_model_trials_macros::model_trial;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
@@ -20,20 +19,23 @@ fn grammar_never_allows_a_non_special_added_token_to_spell_its_text(
     let think_start_token_id = 248_068;
     let think_start_allowed =
         TokenByteTable::new(tokenizer_json, 248_320).map(|token_byte_table| {
-            LlguidanceTokenConstraintFactory::new(&token_byte_table, &BTreeSet::from([248_046]))
-                .map(|factory| {
-                    factory
-                        .compile(&OutputGrammar::RegularExpression {
-                            pattern: "<think>".to_owned(),
-                        })
-                        .map(|mut constraint| {
-                            constraint
-                                .compute_allowed_token_ids()
-                                .map(|allowed_token_ids| {
-                                    allowed_token_ids.contains(think_start_token_id)
-                                })
-                        })
-                })
+            LlguidanceTokenConstraintFactory::new(
+                &token_byte_table,
+                &EndOfGenerationTokenIds::new(248_046, []),
+            )
+            .map(|factory| {
+                factory
+                    .compile(&OutputGrammar::RegularExpression {
+                        pattern: "<think>".to_owned(),
+                    })
+                    .map(|mut constraint| {
+                        constraint
+                            .compute_allowed_token_ids()
+                            .map(|allowed_token_ids| {
+                                allowed_token_ids.contains(think_start_token_id)
+                            })
+                    })
+            })
         });
 
     assert!(

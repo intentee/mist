@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::error::Error;
 use std::num::NonZeroUsize;
 use std::num::TryFromIntError;
 use std::sync::Arc;
@@ -28,6 +29,7 @@ use crate::generation_failure::GenerationFailure;
 use crate::generation_id::GenerationId;
 use crate::generation_outcome::GenerationOutcome;
 use crate::generation_request::GenerationRequest;
+use crate::inference_engine_error::InferenceEngineError;
 use crate::log_probability_request::LogProbabilityRequest;
 use crate::output_constraint::OutputConstraint;
 use crate::output_token::OutputToken;
@@ -95,31 +97,79 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
         }
     }
 
-    pub fn advance(
+    pub fn advance<TBackendError: Error + 'static>(
         mut self,
         SequenceStepCommit {
             next_cached_token_count,
             next_token_position,
             planned_state_snapshots,
         }: SequenceStepCommit,
+        readout_output: SequenceReadoutOutput,
+        kv_memory: &mut KvMemory,
+        tokens_per_kv_page: NonZeroUsize,
+        generation_events: &mut Vec<GenerationEvent<TTokenConstraint::Error>>,
+    ) -> Result<SequenceAdvance<Self>, InferenceEngineError<TBackendError>> {
+        self.admitted_sequence_memory
+            .advance(
+                next_cached_token_count,
+                &self.known_token_ids,
+                self.known_token_ids.len(),
+                planned_state_snapshots,
+                kv_memory,
+                tokens_per_kv_page,
+            )
+            .map(|()| {
+                self.advance_by_readout_output(
+                    next_token_position,
+                    readout_output,
+                    generation_events,
+                )
+            })
+    }
+
+    pub fn plan_step(
+        &self,
+        token_count: usize,
+        state_snapshot_interval_tokens: NonZeroUsize,
+        kv_memory: &mut KvMemory,
+    ) -> Result<SequenceStepPlan, TryFromIntError> {
+        let token_span = self.admitted_sequence_memory.step_token_span(token_count);
+
+        self.admitted_sequence_memory.plan_step(
+            &self.known_token_ids,
+            AdmittedSequenceMemoryStep {
+                token_span,
+                cacheable_token_count: self.known_token_ids.len(),
+                readout: if token_span.next_cached_token_count == self.known_token_ids.len() {
+                    self.sampling_readout.clone()
+                } else {
+                    SequenceReadout::Nothing
+                },
+                fork_snapshot_saves: Vec::new(),
+            },
+            state_snapshot_interval_tokens,
+            kv_memory,
+        )
+    }
+
+    pub const fn token_counts(&self) -> SequenceTokenCounts {
+        SequenceTokenCounts {
+            prompt: self.prompt_token_count,
+            known: self.known_token_ids.len(),
+            cached: self.admitted_sequence_memory.cached_token_count(),
+        }
+    }
+
+    fn advance_by_readout_output(
+        mut self,
+        next_token_position: u32,
         SequenceReadoutOutput {
             vectors,
             highest_vocabulary_logits,
         }: SequenceReadoutOutput,
-        kv_memory: &mut KvMemory,
-        tokens_per_kv_page: NonZeroUsize,
         generation_events: &mut Vec<GenerationEvent<TTokenConstraint::Error>>,
     ) -> SequenceAdvance<Self> {
         let generation_id = self.generation_id;
-
-        self.admitted_sequence_memory.advance(
-            next_cached_token_count,
-            &self.known_token_ids,
-            self.known_token_ids.len(),
-            planned_state_snapshots,
-            kv_memory,
-            tokens_per_kv_page,
-        );
 
         let Ok([model_logits]) = <[Result<FiniteLogits, FiniteLogitsError>; 1]>::try_from(
             vectors
@@ -182,39 +232,6 @@ impl<TTokenConstraint: TokenConstraint> AdmittedGeneration<TTokenConstraint> {
                     SequenceAdvance::Continuing(self)
                 }
             }
-        }
-    }
-
-    pub fn plan_step(
-        &self,
-        token_count: usize,
-        state_snapshot_interval_tokens: NonZeroUsize,
-        kv_memory: &mut KvMemory,
-    ) -> Result<SequenceStepPlan, TryFromIntError> {
-        let token_span = self.admitted_sequence_memory.step_token_span(token_count);
-
-        self.admitted_sequence_memory.plan_step(
-            &self.known_token_ids,
-            AdmittedSequenceMemoryStep {
-                token_span,
-                cacheable_token_count: self.known_token_ids.len(),
-                readout: if token_span.next_cached_token_count == self.known_token_ids.len() {
-                    self.sampling_readout.clone()
-                } else {
-                    SequenceReadout::Nothing
-                },
-                fork_snapshot_saves: Vec::new(),
-            },
-            state_snapshot_interval_tokens,
-            kv_memory,
-        )
-    }
-
-    pub const fn token_counts(&self) -> SequenceTokenCounts {
-        SequenceTokenCounts {
-            prompt: self.prompt_token_count,
-            known: self.known_token_ids.len(),
-            cached: self.admitted_sequence_memory.cached_token_count(),
         }
     }
 

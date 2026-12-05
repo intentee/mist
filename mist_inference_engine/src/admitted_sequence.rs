@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::num::NonZeroUsize;
 use std::num::TryFromIntError;
 use std::sync::Arc;
@@ -12,6 +13,7 @@ use mist_token_constraint::token_constraint::TokenConstraint;
 use crate::admitted_decision::AdmittedDecision;
 use crate::admitted_generation::AdmittedGeneration;
 use crate::engine_step_events::EngineStepEvents;
+use crate::inference_engine_error::InferenceEngineError;
 use crate::pending_sequence::PendingSequence;
 use crate::sequence_advance::SequenceAdvance;
 use crate::sequence_step_commit::SequenceStepCommit;
@@ -53,7 +55,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
         }
     }
 
-    pub fn advance(
+    pub fn advance<TBackendError: Error + 'static>(
         self,
         commit: SequenceStepCommit,
         readout_output: SequenceReadoutOutput,
@@ -63,7 +65,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
             completed_decision_rows,
             generation_events,
         }: &mut EngineStepEvents<TTokenConstraint::Error>,
-    ) -> SequenceAdvance<Self> {
+    ) -> Result<SequenceAdvance<Self>, InferenceEngineError<TBackendError>> {
         match self {
             Self::Decision(decision_rows) => decision_rows
                 .advance(
@@ -73,7 +75,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
                     tokens_per_kv_page,
                     completed_decision_rows,
                 )
-                .continuing_as(Self::Decision),
+                .map(|sequence_advance| sequence_advance.continuing_as(Self::Decision)),
             Self::Generation(generation) => generation
                 .advance(
                     commit,
@@ -82,7 +84,7 @@ impl<TTokenConstraint: TokenConstraint> AdmittedSequence<TTokenConstraint> {
                     tokens_per_kv_page,
                     generation_events,
                 )
-                .continuing_as(Self::Generation),
+                .map(|sequence_advance| sequence_advance.continuing_as(Self::Generation)),
         }
     }
 

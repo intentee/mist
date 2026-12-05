@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::error::Error;
 use std::mem;
 use std::num::NonZeroUsize;
 use std::num::TryFromIntError;
@@ -21,6 +22,7 @@ use crate::completed_decision_rows::CompletedDecisionRows;
 use crate::decision_fork::DecisionFork;
 use crate::decision_id::DecisionId;
 use crate::finished_sequence_memory::FinishedSequenceMemory;
+use crate::inference_engine_error::InferenceEngineError;
 use crate::planned_decision_fork::PlannedDecisionFork;
 use crate::sequence_advance::SequenceAdvance;
 use crate::sequence_step_commit::SequenceStepCommit;
@@ -93,7 +95,7 @@ impl AdmittedDecision {
         }
     }
 
-    pub fn advance(
+    pub fn advance<TBackendError: Error + 'static>(
         mut self,
         SequenceStepCommit {
             next_cached_token_count,
@@ -104,48 +106,17 @@ impl AdmittedDecision {
         kv_memory: &mut KvMemory,
         tokens_per_kv_page: NonZeroUsize,
         completed_decision_rows: &mut Vec<CompletedDecisionRows>,
-    ) -> SequenceAdvance<Self> {
-        self.admitted_sequence_memory.advance(
-            next_cached_token_count,
-            &self.known_token_ids,
-            self.shared_prefix_token_count,
-            planned_state_snapshots,
-            kv_memory,
-            tokens_per_kv_page,
-        );
-        self.readout_vectors.extend(vectors);
-
-        if self.admitted_sequence_memory.cached_token_count() < self.known_token_ids.len() {
-            return SequenceAdvance::Continuing(self);
-        }
-
-        self.row_readout_vectors.push(DecisionRowReadoutVectors {
-            vectors: mem::take(&mut self.readout_vectors),
-        });
-
-        if let Some(DecisionRow {
-            suffix_token_ids: token_ids,
-            readout,
-        }) = self.remaining_rows.pop_front()
-        {
-            self.known_token_ids
-                .truncate(self.shared_prefix_token_count);
-            self.known_token_ids.extend(token_ids);
-            self.readout = readout;
-            self.admitted_sequence_memory.rewind_to(
+    ) -> Result<SequenceAdvance<Self>, InferenceEngineError<TBackendError>> {
+        self.admitted_sequence_memory
+            .advance(
+                next_cached_token_count,
+                &self.known_token_ids,
                 self.shared_prefix_token_count,
-                self.fork.row_start_recurrent_state_source(),
-            );
-
-            SequenceAdvance::Continuing(self)
-        } else {
-            completed_decision_rows.push(CompletedDecisionRows {
-                decision_id: self.decision_id,
-                row_readout_vectors: mem::take(&mut self.row_readout_vectors),
-            });
-
-            SequenceAdvance::Ended(self.end())
-        }
+                planned_state_snapshots,
+                kv_memory,
+                tokens_per_kv_page,
+            )
+            .map(|()| self.advance_by_readout_vectors(vectors, completed_decision_rows))
     }
 
     pub fn plan_step(
@@ -179,6 +150,46 @@ impl AdmittedDecision {
             prompt: self.known_token_ids.len(),
             known: self.known_token_ids.len(),
             cached: self.admitted_sequence_memory.cached_token_count(),
+        }
+    }
+
+    fn advance_by_readout_vectors(
+        mut self,
+        vectors: Vec<Vec<f64>>,
+        completed_decision_rows: &mut Vec<CompletedDecisionRows>,
+    ) -> SequenceAdvance<Self> {
+        self.readout_vectors.extend(vectors);
+
+        if self.admitted_sequence_memory.cached_token_count() < self.known_token_ids.len() {
+            return SequenceAdvance::Continuing(self);
+        }
+
+        self.row_readout_vectors.push(DecisionRowReadoutVectors {
+            vectors: mem::take(&mut self.readout_vectors),
+        });
+
+        if let Some(DecisionRow {
+            suffix_token_ids: token_ids,
+            readout,
+        }) = self.remaining_rows.pop_front()
+        {
+            self.known_token_ids
+                .truncate(self.shared_prefix_token_count);
+            self.known_token_ids.extend(token_ids);
+            self.readout = readout;
+            self.admitted_sequence_memory.rewind_to(
+                self.shared_prefix_token_count,
+                self.fork.row_start_recurrent_state_source(),
+            );
+
+            SequenceAdvance::Continuing(self)
+        } else {
+            completed_decision_rows.push(CompletedDecisionRows {
+                decision_id: self.decision_id,
+                row_readout_vectors: mem::take(&mut self.row_readout_vectors),
+            });
+
+            SequenceAdvance::Ended(self.end())
         }
     }
 
