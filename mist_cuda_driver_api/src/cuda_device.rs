@@ -337,14 +337,14 @@ impl CudaDevice {
 
     /// # Errors
     ///
-    /// Returns [`CudaDriverError::PrimaryContextStillRetained`] when a handle of the only visible device still holds its primary context, or the [`CudaDriverError`] of a driver, device or context state that cannot be queried.
+    /// Returns [`CudaDriverError::PrimaryContextStillRetained`] when a handle of the only visible device still holds its primary context, or the [`CudaDriverError`] of a driver that cannot be initialized or count its devices, of a visible device count other than one, or of a device or context state that cannot be queried.
     pub fn verify_only_visible_released() -> Result<(), CudaDriverError> {
         Self::only_visible_ordinal().and_then(|ordinal| {
             let mut device: c_int = 0;
 
             CudaStatus::result_of(
                 unsafe { cu_device_get(&raw mut device, ordinal) },
-                CudaDriverError::VerifiedDeviceNotFound,
+                CudaDriverError::DeviceNotObtainedForReleaseCheck,
             )
             .and_then(|()| {
                 let mut flags: c_uint = 0;

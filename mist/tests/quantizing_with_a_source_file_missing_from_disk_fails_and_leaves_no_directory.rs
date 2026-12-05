@@ -9,7 +9,6 @@ use mist_cuda_checkpoint_quantizer::cuda_checkpoint_quantizer::CudaCheckpointQua
 use mist_cuda_checkpoint_quantizer::cuda_checkpoint_quantizer_error::CudaCheckpointQuantizerError;
 use mist_cuda_checkpoint_quantizer::measured_quantized_checkpoint::MeasuredQuantizedCheckpoint;
 use mist_cuda_checkpoint_quantizer::quantizable_model::QuantizableModel;
-use mist_cuda_device_release::cuda_device_release_error::CudaDeviceReleaseError;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
 use mist_model_trials_macros::model_trial;
@@ -63,12 +62,9 @@ fn quantizing_with_a_source_file_missing_from_disk_fails_and_leaves_no_directory
         matches!(
             &failed,
             Ok(FailedQuantization {
-                quantized: Err(CudaCheckpointQuantizerError::DeviceUseOrReleaseFailed(device_use_failure)),
+                quantized: Err(CudaCheckpointQuantizerError::FileNotCopied { .. }),
                 entries_left: 0,
-            }) if matches!(
-                **device_use_failure,
-                CudaDeviceReleaseError::UseFailed(CudaCheckpointQuantizerError::FileNotCopied { .. })
-            )
+            })
         ),
         "{failed:?}"
     );

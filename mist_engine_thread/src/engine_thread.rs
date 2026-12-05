@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::convert;
 use std::panic;
 use std::thread;
 
@@ -63,16 +62,15 @@ where
 
     /// # Errors
     ///
-    /// Returns the [`EngineThreadError`] the engine stopped with before it became ready, or [`EngineThreadError::StoppedBeforeReady`] with its backend when it stopped without a failure.
+    /// Returns the [`EngineThreadError`] the engine stopped with before it became ready, or [`EngineThreadError::StoppedBeforeReady`] when it stopped without a failure, after dropping its backend.
     pub async fn until_ready(
         self,
     ) -> Result<Self, EngineThreadError<TBackend, TTokenConstraint::Error>> {
         match self.client().until_ready().await {
             EngineReadiness::Ready => Ok(self),
-            EngineReadiness::Stopped | EngineReadiness::WarmingUp => Err(self
+            EngineReadiness::Stopped | EngineReadiness::WarmingUp => self
                 .shutdown()
-                .map(Box::new)
-                .map_or_else(convert::identity, EngineThreadError::StoppedBeforeReady)),
+                .and(Err(EngineThreadError::StoppedBeforeReady)),
         }
     }
 

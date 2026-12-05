@@ -79,10 +79,10 @@ pub enum CudaDriverError {
     #[error("the total memory of the device cannot be queried: CUDA status {}", .0.code)]
     TotalMemoryNotQueried(CudaStatus),
     #[error(
-        "the device whose primary context release is verified cannot be found: CUDA status {}",
+        "the device whose release is checked cannot be obtained: CUDA status {}",
         .0.code
     )]
-    VerifiedDeviceNotFound(CudaStatus),
+    DeviceNotObtainedForReleaseCheck(CudaStatus),
     #[error(
         "{device_count} CUDA devices are visible, not exactly one; select the device with CUDA_VISIBLE_DEVICES"
     )]

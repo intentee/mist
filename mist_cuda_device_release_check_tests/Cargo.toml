@@ -1,7 +1,8 @@
 [package]
-name = "mist_cuda_device_release"
+name = "mist_cuda_device_release_check_tests"
 autotests = false
 edition.workspace = true
+publish = false
 repository.workspace = true
 rust-version.workspace = true
 version.workspace = true
@@ -10,14 +11,21 @@ version.workspace = true
 doctest = false
 
 [features]
-cuda = ["dep:mist_cuda_driver_api", "dep:thiserror", "mist_cuda_driver_api/cuda"]
+cuda = [
+  "dep:mist_cuda_device_release_check",
+  "dep:mist_cuda_driver_api",
+  "dep:thiserror",
+  "mist_cuda_device_release_check/cuda",
+  "mist_cuda_driver_api/cuda",
+]
 
 [dependencies]
+mist_cuda_device_release_check = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [[test]]
-name = "mist_cuda_device_release"
+name = "mist_cuda_device_release_check_tests"
 path = "tests/main.rs"
 
 [lints]

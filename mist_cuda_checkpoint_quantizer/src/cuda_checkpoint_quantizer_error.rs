@@ -5,7 +5,7 @@ use thiserror::Error;
 
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
 use mist_checkpoint_file_paths::checkpoint_file_paths_error::CheckpointFilePathsError;
-use mist_cuda_device_release::cuda_device_release_error::CudaDeviceReleaseError;
+use mist_cuda_device_release_check::cuda_device_release_check_error::CudaDeviceReleaseCheckError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_serving_device::cuda_serving_device_error::CudaServingDeviceError;
@@ -75,7 +75,7 @@ pub enum CudaCheckpointQuantizerError {
     #[error("the device cannot be opened to quantize on")]
     DeviceNotOpened(#[source] CudaServingDeviceError),
     #[error(transparent)]
-    DeviceUseOrReleaseFailed(Box<CudaDeviceReleaseError<Self>>),
+    DeviceReleaseNotVerified(CudaDeviceReleaseCheckError<Self>),
     #[error("the fidelity of the quantized decisions cannot be measured")]
     FidelityNotMeasured(#[source] QuantizationFidelityError),
     #[error("the fidelity of the quantized decisions cannot be reported")]

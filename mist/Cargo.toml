@@ -24,7 +24,7 @@ cuda = [
   "dep:mist_checkpoint_file_paths",
   "dep:mist_command_announcement",
   "dep:mist_cuda_checkpoint_quantizer",
-  "dep:mist_cuda_device_release",
+  "dep:mist_cuda_device_release_check",
   "dep:mist_cuda_model_server",
   "dep:mist_cuda_serving_device",
   "dep:mist_huggingface_checkpoint_pin",
@@ -33,7 +33,7 @@ cuda = [
   "dep:tokio",
   "mist_command_announcement/cuda",
   "mist_cuda_checkpoint_quantizer/cuda",
-  "mist_cuda_device_release/cuda",
+  "mist_cuda_device_release_check/cuda",
   "mist_cuda_model_server/cuda",
   "mist_cuda_model_server_tests/cuda",
   "mist_cuda_serving_device/cuda",
@@ -46,7 +46,7 @@ futures-util = { workspace = true, optional = true }
 mist_checkpoint_file_paths = { workspace = true, optional = true }
 mist_command_announcement = { workspace = true, optional = true }
 mist_cuda_checkpoint_quantizer = { workspace = true, optional = true }
-mist_cuda_device_release = { workspace = true, optional = true }
+mist_cuda_device_release_check = { workspace = true, optional = true }
 mist_cuda_model_server = { workspace = true, optional = true }
 mist_cuda_serving_device = { workspace = true, optional = true }
 mist_huggingface_checkpoint_pin = { workspace = true, optional = true }

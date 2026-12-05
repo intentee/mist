@@ -1,0 +1,8 @@
+#![cfg(feature = "cuda")]
+
+mod failed_use_is_checked_for_the_release_of_the_device;
+mod failed_use_of_a_device_still_held_reports_the_use_and_the_unverified_release;
+mod failed_use_of_a_released_device_returns_the_use_failure_unchanged;
+mod successful_use_of_a_device_it_still_holds_is_not_checked;
+mod successful_use_of_a_device_still_held_reports_the_release_not_verified;
+mod successful_use_of_a_released_device_keeps_its_output;

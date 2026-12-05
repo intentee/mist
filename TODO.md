@@ -315,10 +315,23 @@ Done in the working tree (uncommitted; the user commits):
     - **Blind naming round 167**, on `c9c661f`, found no misleading name. Its two text findings, the timing in `ServingOrShutdownFailed`'s message and the false reason above, are corrected.
     - **Device release verified on every path** (resolves the round-161 "Kept" item and the open rule question; nothing about it is left for the user):
       - `CudaDevice`'s Drop releases the primary context but cannot report the status, and failure paths depended on that Drop. `cuda.h` (toolkit 13.2) documents that `cuDevicePrimaryCtxRelease` fails only for a context never retained, or for a driver that is not initialized or is deinitialized. Neither can happen while `main` runs. Still, a failure was not observed.
-      - Now every production use of the only visible device ends with an explicit check that its primary context is released: `CudaDevice::verify_only_visible_released`, through `cuDevicePrimaryCtxGetState`. A release that did not happen leaves the context active and is reported.
-      - The check runs on success and on failure: `mist serve` around its runtime and server, the quantizer around its device run, and the served-model fixture after start failures and after shutdown.
-      - `mist_cuda_device_release::device_released_after` returns the use's failure, the release's failure, or both, typed as `CudaDeviceReleaseError` (`UseFailed`, `NotReleased`, `UseFailedAndNotReleased`). GPU tests reach each arm by holding a device open or dropping it first. The callers wrap it in a transparent variant, so their own errors read as before.
-      - A first attempt used a generic combinator with a hand-written `Error`. The static check forbids hand-written error impls, and thiserror could not derive the generic form without duplicated bounds, so the combinator is specific to device release and derives with thiserror.
+      - Now every production use of the only visible device ends with an explicit check, `CudaDevice::verify_only_visible_released`, which reads the primary context's state through `cuDevicePrimaryCtxGetState`. A release that did not happen leaves the context active, and the check reports it.
+      - Where it runs:
+        - `mist serve` around its runtime and server;
+        - the quantizer around its device run;
+        - `CudaServingDevice::open` after any failure that follows a successful open;
+        - the served-model fixture after start failures and after shutdown.
+      - `mist_cuda_device_release_check` provides `device_release_verified_after` (always checks) and `device_release_verified_after_failure` (checks only a failed use, since a successful one still holds the device).
+        - A failure the release check does not add to is returned unchanged.
+        - A check that fails is built into the caller's own error through a variant constructor it passes: `CudaDeviceReleaseCheckError::ReleaseNotVerified` or `UseFailedAndReleaseNotVerified`.
+        - Its GPU tests (`mist_cuda_device_release_check_tests`) reach each arm by holding a device open or dropping it first.
+      - `EngineThreadError::StoppedBeforeReady` no longer carries its backend. No error owns a device, so none can hold it while the check runs.
+      - Round 168 corrected the first version (`aa22c7e`):
+        - Its names claimed a release where only a check happens.
+        - Its `UseFailed` variant added a link to every error chain, even for a port that could not be bound.
+        - It did not check failures inside `CudaServingDevice::open`.
+        - It said "not released" when the state could not even be read.
+      - A generic combinator with a hand-written `Error` was tried first. The static check forbids hand-written error impls, and thiserror could not derive the generic form without duplicated bounds.
     - **Verified at `c913cec`**, after naming rounds 165, 166 and 167 found no misleading name:
       - **Gates.** fmt, clang-tidy, clippy in both configurations and the static check are clean. The default suite (957 processes) and the CUDA suite (1,199 processes) pass with full coverage and no finding.
       - **Model trials.** All 9 models are served and pass their trials, with loading timed apart from the trials:

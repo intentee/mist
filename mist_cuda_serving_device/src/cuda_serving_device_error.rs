@@ -1,5 +1,6 @@
 use thiserror::Error;
 
+use mist_cuda_device_release_check::cuda_device_release_check_error::CudaDeviceReleaseCheckError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_version::CudaVersion;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
@@ -9,6 +10,8 @@ use mist_supported_devices::supported_devices_error::SupportedDevicesError;
 pub enum CudaServingDeviceError {
     #[error("the device cannot be opened")]
     DeviceNotOpenable(#[source] CudaDriverError),
+    #[error(transparent)]
+    DeviceReleaseNotVerified(CudaDeviceReleaseCheckError<Self>),
     #[error("the properties of the device cannot be queried")]
     DevicePropertiesNotQueried(#[source] CudaDriverError),
     #[error(

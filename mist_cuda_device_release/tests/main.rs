@@ -1,6 +1,0 @@
-#![cfg(feature = "cuda")]
-
-mod failed_use_of_a_device_still_held_reports_both_failures;
-mod failed_use_of_a_released_device_reports_the_use;
-mod successful_use_of_a_device_still_held_reports_the_release;
-mod successful_use_of_a_released_device_keeps_its_output;

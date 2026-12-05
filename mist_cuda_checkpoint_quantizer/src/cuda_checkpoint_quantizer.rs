@@ -12,7 +12,7 @@ use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
 use mist_checkpoint_file_paths::checkpoint_location::CheckpointLocation;
-use mist_cuda_device_release::device_released_after::device_released_after;
+use mist_cuda_device_release_check::device_release_verified_after::device_release_verified_after;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_serving_device::cuda_serving_device::CudaServingDevice;
 use mist_cuda_shard_quantization::cuda_evaluation_readouts::CudaEvaluationReadouts;
@@ -113,7 +113,7 @@ pub struct CudaCheckpointQuantizer<'quantizer> {
 impl CudaCheckpointQuantizer<'_> {
     /// # Errors
     ///
-    /// Returns the [`CudaCheckpointQuantizerError`] of a checkpoint directory that exists, of source files or decision records that are missing or not readable, of architectures that do not pair, of records the codec cannot render or decide in one round, of a device that cannot quantize or stream the published and the quantized decisions, or of a fidelity that cannot be reported; a failed run leaves no directory behind.
+    /// Returns the [`CudaCheckpointQuantizerError`] of a checkpoint directory that exists, of source files or decision records that are missing or not readable, of architectures that do not pair, of records the codec cannot render or decide in one round, of a device that cannot quantize or stream the published and the quantized decisions, or whose release cannot be verified after it, or of a fidelity that cannot be reported; a failed run leaves no directory behind.
     pub fn quantize(
         &self,
         checkpoint_directory: &Path,
@@ -405,7 +405,7 @@ impl CudaCheckpointQuantizer<'_> {
                      kernels,
                      device_profile,
                  }| {
-                    device_released_after(
+                    device_release_verified_after(
                         run(kernels, device_profile.memory_budget_bytes()).and_then(
                             |DeviceRun { kernels, output }| {
                                 kernels
@@ -419,9 +419,8 @@ impl CudaCheckpointQuantizer<'_> {
                                     .map(|()| output)
                             },
                         ),
+                        CudaCheckpointQuantizerError::DeviceReleaseNotVerified,
                     )
-                    .map_err(Box::new)
-                    .map_err(CudaCheckpointQuantizerError::DeviceUseOrReleaseFailed)
                 },
             )
     }
