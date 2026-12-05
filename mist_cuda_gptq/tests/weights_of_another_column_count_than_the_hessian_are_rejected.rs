@@ -21,7 +21,7 @@ fn weights_of_another_column_count_than_the_hessian_are_rejected() {
     let one_column_weights =
         GptqProblem::of_upper_triangle_of_square_hessian(&[1.0], NonZeroUsize::MIN)
             .unwrap()
-            .position_major_weights(
+            .act_order_column_major_weights(
                 &WeightRows::of_whole_rows(vec![1.0; 2], NonZeroUsize::MIN).unwrap(),
             )
             .unwrap();

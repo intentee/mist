@@ -31,7 +31,7 @@ fn grid_without_its_scales_for_each_row_is_rejected() {
     let codes = workspace.factored(&kernels, &problem).and_then(|factored| {
         factored.quantized_codes(
             &problem
-                .position_major_weights(
+                .act_order_column_major_weights(
                     &WeightRows::of_whole_rows(vec![1.0; 4], NonZeroUsize::new(2).unwrap())
                         .unwrap(),
                 )

@@ -1,6 +1,6 @@
+use mist_gptq::act_order_column_major_weights::ActOrderColumnMajorWeights;
 use mist_gptq::constants::GPTQ_BLOCK_COLUMNS;
 use mist_gptq::gptq_problem::GptqProblem;
-use mist_gptq::position_major_weights::PositionMajorWeights;
 use mist_weight_quantization_grid::weight_quantization_grid::WeightQuantizationGrid;
 
 use crate::reference_gptq_error::ReferenceGptqError;
@@ -90,13 +90,13 @@ impl ReferenceSweep<'_> {
 /// Returns the [`ReferenceGptqError`] of a Hessian that is not positive definite after damping or of a grid without a weight of the rows.
 pub fn reference_gptq_codes(
     problem: &GptqProblem,
-    position_major_weights: &PositionMajorWeights,
+    act_order_column_major_weights: &ActOrderColumnMajorWeights,
     grid: &WeightQuantizationGrid<'_>,
 ) -> Result<Vec<u8>, ReferenceGptqError> {
     let width = problem.column_count.get();
     let block_columns = usize::from(GPTQ_BLOCK_COLUMNS.get());
-    let row_count = position_major_weights.weight_row_count();
-    let weights = position_major_weights.values();
+    let row_count = act_order_column_major_weights.output_row_count();
+    let weights = act_order_column_major_weights.values();
     let mut factor = ReferenceMatrix {
         elements: problem.damped_permuted_upper_hessian.clone(),
         column_count: problem.column_count,
@@ -172,7 +172,7 @@ mod tests {
         reference_gptq_codes(
             &problem,
             &problem
-                .position_major_weights(&rows(weights, column_count))
+                .act_order_column_major_weights(&rows(weights, column_count))
                 .unwrap(),
             &scales.grid(),
         )

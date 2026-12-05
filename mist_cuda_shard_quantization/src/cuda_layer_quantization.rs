@@ -8,8 +8,8 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_decoder_layout::fp8_e4m3_projection_weights::Fp8E4m3ProjectionWeights;
 use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
 use mist_fp8_e4m3_channel_scales::fp8_e4m3_channel_scales::Fp8E4m3ChannelScales;
+use mist_gptq::act_order_column_major_weights::ActOrderColumnMajorWeights;
 use mist_gptq::gptq_problem::GptqProblem;
-use mist_gptq::position_major_weights::PositionMajorWeights;
 use mist_nvfp4_block_weight_scales::nvfp4_block_weight_scales::Nvfp4BlockWeightScales;
 use mist_nvfp4_token_quantization::nvfp4_global_quantization_scale::nvfp4_global_quantization_scale;
 use mist_nvfp4_token_quantization::packed_e2m1_codes::packed_e2m1_codes;
@@ -47,7 +47,7 @@ struct GptqProblemAndFactoredHessian<'input> {
 
 struct SourceWeights {
     row_major: WeightRows,
-    act_order_column_major: PositionMajorWeights,
+    act_order_column_major: ActOrderColumnMajorWeights,
 }
 
 pub struct CudaLayerQuantization<'layer> {
@@ -411,7 +411,7 @@ impl CudaLayerQuantization<'_> {
             })
             .and_then(|row_major| {
                 problem
-                    .position_major_weights(&row_major)
+                    .act_order_column_major_weights(&row_major)
                     .map_err(CudaShardQuantizationError::WeightsNotPermuted)
                     .map(|act_order_column_major| SourceWeights {
                         row_major,

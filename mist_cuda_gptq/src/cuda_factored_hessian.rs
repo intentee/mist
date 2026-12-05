@@ -6,9 +6,9 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::sweep_gptq_column_block::SweepGptqColumnBlock;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
+use mist_gptq::act_order_column_major_weights::ActOrderColumnMajorWeights;
 use mist_gptq::constants::GPTQ_BLOCK_COLUMNS;
 use mist_gptq::gptq_problem::GptqProblem;
-use mist_gptq::position_major_weights::PositionMajorWeights;
 use mist_weight_quantization_grid::weight_quantization_grid::WeightQuantizationGrid;
 
 use crate::cuda_gptq_error::CudaGptqError;
@@ -35,19 +35,19 @@ impl CudaFactoredHessian<'_> {
     /// Returns the [`CudaGptqError`] of weights with another column count than the Hessian, of a grid without one scale per row block, of weights that do not fit the arena, or of a sweep the device cannot run.
     pub fn quantized_codes(
         &self,
-        position_major_weights: &PositionMajorWeights,
+        act_order_column_major_weights: &ActOrderColumnMajorWeights,
         grid: &WeightQuantizationGrid<'_>,
     ) -> Result<Vec<u8>, CudaGptqError> {
         let device = self.kernels.device();
-        let weight_count = position_major_weights.values().len();
+        let weight_count = act_order_column_major_weights.values().len();
 
-        self.sweep_shape(position_major_weights, grid)
+        self.sweep_shape(act_order_column_major_weights, grid)
             .and_then(|sweep_shape| {
                 device
                     .copy_to_device(
                         &self.regions.unswept_weights_and_swept_errors,
                         0,
-                        &F32Dtype.encode_from_f32(position_major_weights.values()),
+                        &F32Dtype.encode_from_f32(act_order_column_major_weights.values()),
                     )
                     .map_err(CudaGptqError::WeightsNotUploaded)
                     .and_then(|()| {
@@ -136,7 +136,7 @@ impl CudaFactoredHessian<'_> {
 
     fn sweep_shape(
         &self,
-        position_major_weights: &PositionMajorWeights,
+        act_order_column_major_weights: &ActOrderColumnMajorWeights,
         &WeightQuantizationGrid {
             group_scales,
             scales_per_row: grid_scales_per_row,
@@ -145,12 +145,12 @@ impl CudaFactoredHessian<'_> {
         }: &WeightQuantizationGrid<'_>,
     ) -> Result<GptqSweepShape, CudaGptqError> {
         let hessian_column_count = self.problem.column_count.get();
-        let weight_column_count = position_major_weights.weight_column_count().get();
+        let weight_column_count = act_order_column_major_weights.input_column_count().get();
         let group_scale_count = group_scales.len();
         let scales_per_row = grid_scales_per_row.get();
 
         (weight_column_count == hessian_column_count)
-            .then_some(position_major_weights.weight_row_count())
+            .then_some(act_order_column_major_weights.output_row_count())
             .ok_or(CudaGptqError::WeightColumnsDifferFromHessian {
                 weight_column_count,
                 hessian_column_count,

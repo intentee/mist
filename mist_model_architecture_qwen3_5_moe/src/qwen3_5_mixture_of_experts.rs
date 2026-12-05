@@ -26,7 +26,7 @@ use crate::constants::SHARED_EXPERT_GATE_MODULE_PATH;
 use crate::constants::SHARED_EXPERT_MODULE_PATH;
 use crate::swiglu_projection_paths::SwigluProjectionPaths;
 
-struct ExpertsCommonToEveryLayer {
+struct LayerInvariantExpertLayout {
     expert_count: NonZeroU32,
     experts_per_token: NonZeroU32,
     expert_gate_or_up_shape: ProjectionShape,
@@ -49,10 +49,10 @@ pub struct Qwen3_5MixtureOfExperts {
 }
 
 impl Qwen3_5MixtureOfExperts {
-    fn checked_experts_common_to_every_layer(
+    fn checked_layer_invariant_expert_layout(
         &self,
         hidden_width: NonZeroU32,
-    ) -> Option<ExpertsCommonToEveryLayer> {
+    ) -> Option<LayerInvariantExpertLayout> {
         checked_layout_dimensions([
             Some(self.expert_count),
             Some(self.experts_per_token),
@@ -70,7 +70,7 @@ impl Qwen3_5MixtureOfExperts {
                 Nvfp4RowBytes::of_input_columns(hidden_width)
                     .zip(Nvfp4RowBytes::of_input_columns(expert_intermediate_width))
                     .map(|(expert_gate_or_up_row_bytes, expert_down_row_bytes)| {
-                        ExpertsCommonToEveryLayer {
+                        LayerInvariantExpertLayout {
                             expert_count,
                             experts_per_token,
                             expert_gate_or_up_shape: ProjectionShape {
@@ -105,7 +105,7 @@ impl Qwen3_5MixtureOfExperts {
 
     fn layer(
         &self,
-        ExpertsCommonToEveryLayer {
+        LayerInvariantExpertLayout {
             expert_count,
             experts_per_token,
             expert_gate_or_up_shape,
@@ -120,7 +120,7 @@ impl Qwen3_5MixtureOfExperts {
                     up: shared_up_path,
                     down: shared_down_path,
                 },
-        }: &ExpertsCommonToEveryLayer,
+        }: &LayerInvariantExpertLayout,
         modules: &Qwen3_5LayerModules<'_>,
     ) -> Option<LayoutWithSchemaEntries<MlpLayout>> {
         let unquantized_dtype = modules.unquantized_projection_dtype;
@@ -218,11 +218,11 @@ impl Qwen3_5Mlp for Qwen3_5MixtureOfExperts {
         hidden_width: NonZeroU32,
         _adaptation_of_projection: &dyn Fn(usize, Qwen3_5LayerTensor) -> ProjectionAdaptation,
     ) -> Option<Vec<LayoutWithSchemaEntries<MlpLayout>>> {
-        self.checked_experts_common_to_every_layer(hidden_width)
-            .and_then(|experts_common_to_every_layer| {
+        self.checked_layer_invariant_expert_layout(hidden_width)
+            .and_then(|layer_invariant_expert_layout| {
                 modules_of_each_layer
                     .iter()
-                    .map(|modules| self.layer(&experts_common_to_every_layer, modules))
+                    .map(|modules| self.layer(&layer_invariant_expert_layout, modules))
                     .collect()
             })
     }

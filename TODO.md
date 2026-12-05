@@ -332,6 +332,12 @@ Done in the working tree (uncommitted; the user commits):
         - The quantizer: `RunnerPurposesAndRequests`, `evaluation_requests_before_the_last_layer` / `evaluation_requests_at_the_last_layer`, `run_through_quantized_layer` and `calibration_pass_unless_last_layer`.
         - `checked_consumed_schema_entries_of_projections`, `unquantized_weight_dtype`, `edit`, and the two overflow tests named for products that overflow.
       - Kept: the `…LayoutAndSchemasNotDerivable` variants, since zero dimensions and uneven heads also fail. `RequestNotRevalidated` stays, matching `RequestNotValidated`. Names from before this batch were not changed: `whole_model_bytes_per_kv_page`, `adapted_decoder_layout`, `ProjectionAdaptation`, `reference_evaluation_requests`, and the `…read_what_they_read_alone` tests.
+      - **Blind naming round 177**, on round 176's names. Applied, each checked in the code:
+        - `ActOrderColumnMajorWeights` and `GptqProblem::act_order_column_major_weights`, with `input_column_count` and `output_row_count`. "Position" read as a token position. The quantizer already called these weights act-order column-major.
+        - `LayerInvariantExpertLayout`: "experts common to every layer" read as the shared expert.
+        - `advance_passes_through_quantized_layer`.
+        - `evaluation_requests_without_hidden_state_readouts` / `…_with_hidden_state_readouts`: named for what the sets hold, not for the layer that picks them.
+      - Kept: `checked_` for overflow-checked results, the codebase-wide convention. `checked_mlp_of_each_layer`, since layout functions are named for their layout. `ValidatedRequestsOfValidationContext`, which names the engine's `DecisionRowsValidationContext`.
       - Decisions for the user, recomputation:
         - **Q3, single-layer geometry per layer.** Layers of one kind and format get identical device geometry and launch lists, which are rebuilt for each layer's source and target pass. Sharing them would need the memory-layout builder to split tensor names from geometry, so a layer's uploads can be renamed into a cached layout. The cost is host time per layer, not measured, in a run that takes 2,256 s for kev-27b.
         - **R5, launch grids per round.** Each launch resolves its grid every round, so layers of one shape compute equal grids. Sharing them needs a per-round grid table indexed from each launch, a lookup per launch in place of the few integer operations it saves.

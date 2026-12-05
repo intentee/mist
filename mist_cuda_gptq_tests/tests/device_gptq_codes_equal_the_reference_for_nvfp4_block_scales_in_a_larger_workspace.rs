@@ -18,7 +18,7 @@ fn device_gptq_codes_equal_the_reference_for_nvfp4_block_scales_in_a_larger_work
     let problem =
         GptqProblem::of_upper_triangle_of_square_hessian(&case.hessian, case.column_count).unwrap();
     let rows = WeightRows::of_whole_rows(case.weights.clone(), case.column_count).unwrap();
-    let weights = problem.position_major_weights(&rows).unwrap();
+    let weights = problem.act_order_column_major_weights(&rows).unwrap();
     let scales =
         Nvfp4BlockWeightScales::of_rows(&rows, Nvfp4WeightGlobalScaleForm::F32OneElement).unwrap();
     let grid = scales.grid();

@@ -3,9 +3,9 @@ use std::num::NonZeroUsize;
 
 use mist_weight_quantization_grid::weight_rows::WeightRows;
 
+use crate::act_order_column_major_weights::ActOrderColumnMajorWeights;
 use crate::constants::DAMPING_FRACTION_OF_MEAN_DIAGONAL;
 use crate::gptq_error::GptqError;
-use crate::position_major_weights::PositionMajorWeights;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct DiagonalTotal {
@@ -141,10 +141,10 @@ impl GptqProblem {
     /// # Errors
     ///
     /// Returns the [`GptqError`] of weights with another column count than the Hessian, or holding a non-finite weight.
-    pub fn position_major_weights(
+    pub fn act_order_column_major_weights(
         &self,
         weights: &WeightRows,
-    ) -> Result<PositionMajorWeights, GptqError> {
+    ) -> Result<ActOrderColumnMajorWeights, GptqError> {
         if weights.column_count() != self.column_count {
             return Err(GptqError::WeightColumnsDifferFromHessian {
                 weight_column_count: weights.column_count().get(),
@@ -159,7 +159,7 @@ impl GptqProblem {
             return Err(GptqError::NonFiniteWeight { weight_index });
         }
 
-        Ok(PositionMajorWeights {
+        Ok(ActOrderColumnMajorWeights {
             values: self
                 .column_of_each_position
                 .iter()
@@ -173,8 +173,8 @@ impl GptqProblem {
                         .map(move |&weight| if dead { 0.0 } else { weight })
                 })
                 .collect(),
-            weight_column_count: self.column_count,
-            weight_row_count: weights.row_count(),
+            input_column_count: self.column_count,
+            output_row_count: weights.row_count(),
         })
     }
 
@@ -231,7 +231,7 @@ mod tests {
             (
                 problem.diagonal_is_zero_at_each_position.clone(),
                 problem
-                    .position_major_weights(&two_column_rows(vec![5.0, 7.0, 6.0, 8.0]))
+                    .act_order_column_major_weights(&two_column_rows(vec![5.0, 7.0, 6.0, 8.0]))
                     .unwrap()
                     .values()
                     .to_vec()
@@ -299,7 +299,7 @@ mod tests {
                 NonZeroUsize::new(2).unwrap()
             )
             .unwrap()
-            .position_major_weights(&two_column_rows(vec![1.0, f32::INFINITY])),
+            .act_order_column_major_weights(&two_column_rows(vec![1.0, f32::INFINITY])),
             Err(GptqError::NonFiniteWeight { weight_index: 1 })
         ));
     }
@@ -312,7 +312,7 @@ mod tests {
                 NonZeroUsize::new(2).unwrap()
             )
             .unwrap()
-            .position_major_weights(&two_column_rows(vec![1.0, 2.0, 3.0, 4.0]))
+            .act_order_column_major_weights(&two_column_rows(vec![1.0, 2.0, 3.0, 4.0]))
             .unwrap()
             .values(),
             [2.0, 4.0, 1.0, 3.0]
@@ -327,7 +327,7 @@ mod tests {
                 NonZeroUsize::new(2).unwrap()
             )
             .unwrap()
-            .position_major_weights(
+            .act_order_column_major_weights(
                 &WeightRows::of_whole_rows(vec![1.0; 3], NonZeroUsize::new(3).unwrap()).unwrap()
             ),
             Err(GptqError::WeightColumnsDifferFromHessian {
