@@ -30,15 +30,15 @@ impl KvPageDemand {
             .saturating_add(self.private_snapshots)
     }
 
-    pub(crate) const fn kv_pages(self) -> u64 {
+    pub(crate) const fn kv_cache_page_count(self) -> u64 {
         self.kv_cache
     }
 
-    pub(crate) const fn private_snapshot_kv_pages(self) -> u64 {
+    pub(crate) const fn private_snapshot_kv_page_count(self) -> u64 {
         self.private_snapshots
     }
 
-    pub(crate) const fn recurrent_state_pages(self) -> u64 {
+    pub(crate) const fn recurrent_state_page_count(self) -> u64 {
         self.recurrent_state
     }
 }

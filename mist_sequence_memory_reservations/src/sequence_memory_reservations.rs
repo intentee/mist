@@ -137,11 +137,11 @@ impl SequenceMemoryReservations {
             |sequence_slot| {
                 SequenceReservationOutcome::Reserved(SequenceReservation {
                     sequence_slot,
-                    kv_pages: self.lowest_unreserved_kv_pages(demand.kv_pages()),
+                    kv_pages: self.lowest_unreserved_kv_pages(demand.kv_cache_page_count()),
                     recurrent_state_pages: self
-                        .lowest_unreserved_kv_pages(demand.recurrent_state_pages()),
+                        .lowest_unreserved_kv_pages(demand.recurrent_state_page_count()),
                     private_snapshot_kv_pages: self
-                        .lowest_unreserved_kv_pages(demand.private_snapshot_kv_pages()),
+                        .lowest_unreserved_kv_pages(demand.private_snapshot_kv_page_count()),
                 })
             },
         )

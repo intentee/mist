@@ -27,7 +27,7 @@ pub struct AdmittedSequenceMemory {
     sequence_slot: u32,
     kv_page_table: Vec<u32>,
     recurrent_state_pages: Vec<u32>,
-    private_snapshot_kv_pages: Vec<u32>,
+    untaken_private_snapshot_kv_pages: Vec<u32>,
     sequence_pages_residency: SequencePagesResidency,
     unshared_kv_pages: BTreeSet<u32>,
     referenced_node_path: Vec<PrefixNodeId>,
@@ -43,7 +43,7 @@ impl AdmittedSequenceMemory {
                     sequence_slot,
                     kv_pages,
                     recurrent_state_pages,
-                    private_snapshot_kv_pages,
+                    private_snapshot_kv_pages: untaken_private_snapshot_kv_pages,
                 },
             resumable_prefix:
                 ResumablePrefix {
@@ -58,7 +58,7 @@ impl AdmittedSequenceMemory {
             sequence_slot,
             kv_page_table: kv_page_table.into_iter().chain(kv_pages.clone()).collect(),
             recurrent_state_pages,
-            private_snapshot_kv_pages,
+            untaken_private_snapshot_kv_pages,
             sequence_pages_residency: SequencePagesResidency::NotResident,
             unshared_kv_pages: kv_pages.into_iter().collect(),
             referenced_node_path: node_path,
@@ -104,7 +104,7 @@ impl AdmittedSequenceMemory {
                 sequence_slot: self.sequence_slot,
                 kv_pages: self.unshared_kv_pages.into_iter().collect(),
                 recurrent_state_pages: self.recurrent_state_pages,
-                private_snapshot_kv_pages: self.private_snapshot_kv_pages,
+                private_snapshot_kv_pages: self.untaken_private_snapshot_kv_pages,
             },
             referenced_node_path: self.referenced_node_path,
         }
