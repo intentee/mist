@@ -7,7 +7,7 @@ use mist_model_trials_macros::model_trial;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 
 #[model_trial(models = [Qwen3_5_0_8b], fixture = Checkpoint)]
-fn serving_an_uncached_model_exits_with_failure(
+fn main_exits_with_failure_when_serving_an_uncached_model(
     ProvisionedCheckpoint {
         served_model_id, ..
     }: &ProvisionedCheckpoint,

@@ -3090,6 +3090,7 @@ version = "0.1.0"
 dependencies = [
  "hf-hub",
  "mist_huggingface_checkpoint_pin",
+ "tempfile",
  "thiserror",
 ]
 

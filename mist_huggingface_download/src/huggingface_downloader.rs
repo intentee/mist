@@ -1,11 +1,12 @@
 use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
 use mist_huggingface_hub_client::huggingface_cache_miss_policy::HuggingFaceCacheMissPolicy;
+use mist_huggingface_hub_client::huggingface_hub::HuggingFaceHub;
 use mist_huggingface_hub_client::huggingface_hub_client::HuggingFaceHubClient;
 use mist_huggingface_hub_client::local_checkpoint_files::LocalCheckpointFiles;
 
 use crate::huggingface_download_error::HuggingFaceDownloadError;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HuggingFaceDownloader {
     client: HuggingFaceHubClient,
 }
@@ -15,6 +16,7 @@ impl Default for HuggingFaceDownloader {
         Self {
             client: HuggingFaceHubClient {
                 cache_miss_policy: HuggingFaceCacheMissPolicy::Download,
+                hub: HuggingFaceHub::Environment,
             },
         }
     }
@@ -25,7 +27,7 @@ impl HuggingFaceDownloader {
     ///
     /// Returns [`HuggingFaceDownloadError::CheckpointDownloadFailed`] when a pinned file cannot be downloaded into the shared Hugging Face cache.
     pub fn download_into_cache(
-        self,
+        &self,
         pin: &HuggingFaceCheckpointPin,
     ) -> Result<LocalCheckpointFiles, HuggingFaceDownloadError> {
         self.client

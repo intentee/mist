@@ -1,3 +1,4 @@
+use hf_hub::HFClientBuilder;
 use hf_hub::HFClientSync;
 use hf_hub::HFError;
 use hf_hub::HFRepositorySync;
@@ -8,14 +9,16 @@ use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceChec
 use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
 
 use crate::huggingface_cache_miss_policy::HuggingFaceCacheMissPolicy;
+use crate::huggingface_hub::HuggingFaceHub;
 use crate::huggingface_hub_client_error::HuggingFaceHubClientError;
 use crate::local_checkpoint_file::LocalCheckpointFile;
 use crate::local_checkpoint_files::LocalCheckpointFiles;
 use crate::pinned_checkpoint_file_reference::PinnedCheckpointFileReference;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HuggingFaceHubClient {
     pub cache_miss_policy: HuggingFaceCacheMissPolicy,
+    pub hub: HuggingFaceHub,
 }
 
 impl HuggingFaceHubClient {
@@ -23,32 +26,41 @@ impl HuggingFaceHubClient {
     ///
     /// Returns [`HuggingFaceHubClientError::FileNotCached`] when a pinned file is not cached and the policy forbids downloading it, or another [`HuggingFaceHubClientError`] naming the first pinned file the Hugging Face client cannot provide.
     pub fn retrieve_checkpoint_files(
-        self,
+        &self,
         checkpoint_pin: &HuggingFaceCheckpointPin,
     ) -> Result<LocalCheckpointFiles, HuggingFaceHubClientError> {
-        HFClientSync::new()
-            .map_err(HuggingFaceHubClientError::ClientInitializationFailed)
-            .and_then(|client| {
-                let HuggingFaceCheckpointPin {
-                    repository_kind,
-                    owner,
-                    repository_name,
-                    ..
-                } = *checkpoint_pin;
+        match &self.hub {
+            HuggingFaceHub::Environment => HFClientSync::new(),
+            HuggingFaceHub::Declared {
+                endpoint,
+                cache_directory,
+            } => HFClientBuilder::new()
+                .endpoint(endpoint.clone())
+                .cache_dir(cache_directory.clone())
+                .build_sync(),
+        }
+        .map_err(HuggingFaceHubClientError::ClientInitializationFailed)
+        .and_then(|client| {
+            let HuggingFaceCheckpointPin {
+                repository_kind,
+                owner,
+                repository_name,
+                ..
+            } = *checkpoint_pin;
 
-                match repository_kind {
-                    HuggingFaceRepositoryKind::Dataset => {
-                        self.retrieved(&client.dataset(owner, repository_name), checkpoint_pin)
-                    }
-                    HuggingFaceRepositoryKind::Model => {
-                        self.retrieved(&client.model(owner, repository_name), checkpoint_pin)
-                    }
+            match repository_kind {
+                HuggingFaceRepositoryKind::Dataset => {
+                    self.retrieved(&client.dataset(owner, repository_name), checkpoint_pin)
                 }
-            })
+                HuggingFaceRepositoryKind::Model => {
+                    self.retrieved(&client.model(owner, repository_name), checkpoint_pin)
+                }
+            }
+        })
     }
 
     fn retrieved<TRepoType: RepoType>(
-        self,
+        &self,
         repository: &HFRepositorySync<TRepoType>,
         &HuggingFaceCheckpointPin {
             owner,
@@ -95,5 +107,51 @@ impl HuggingFaceHubClient {
             })
             .collect::<Result<Vec<LocalCheckpointFile>, HuggingFaceHubClientError>>()
             .map(|files| LocalCheckpointFiles { files })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::TcpListener;
+
+    use tempfile::TempDir;
+
+    use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
+    use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
+    use mist_huggingface_checkpoint_pin::huggingface_checkpoint_pin::HuggingFaceCheckpointPin;
+    use mist_huggingface_checkpoint_pin::huggingface_repository_kind::HuggingFaceRepositoryKind;
+
+    use super::HuggingFaceHubClient;
+    use crate::huggingface_cache_miss_policy::HuggingFaceCacheMissPolicy;
+    use crate::huggingface_hub::HuggingFaceHub;
+    use crate::huggingface_hub_client_error::HuggingFaceHubClientError;
+
+    #[test]
+    fn retrieving_from_a_hub_nothing_listens_on_fails() {
+        let address_nothing_listens_on = TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .unwrap();
+        let empty_cache = TempDir::new().unwrap();
+
+        assert!(matches!(
+            HuggingFaceHubClient {
+                cache_miss_policy: HuggingFaceCacheMissPolicy::Download,
+                hub: HuggingFaceHub::Declared {
+                    endpoint: format!("http://{address_nothing_listens_on}"),
+                    cache_directory: empty_cache.path().to_path_buf(),
+                },
+            }
+            .retrieve_checkpoint_files(&HuggingFaceCheckpointPin {
+                repository_kind: HuggingFaceRepositoryKind::Model,
+                owner: "Qwen",
+                repository_name: "Qwen3.5-0.8B",
+                commit_sha: "2fc06364715b967f1860aea9cf38778875588b17",
+                files: vec![CheckpointFile {
+                    path_in_checkpoint: "tokenizer.json",
+                    role: CheckpointFileRole::Tokenizer,
+                }],
+            }),
+            Err(HuggingFaceHubClientError::FileRetrievalFailed { .. })
+        ));
     }
 }
