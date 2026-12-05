@@ -282,6 +282,20 @@ Done in the working tree (uncommitted; the user commits):
       - `CheckpointNotCached` said "not in the cache; run `mist fetch`" for every cache-lookup failure, including a client that cannot start. It is now `CheckpointNotReadFromHuggingFaceCache`; the hub client's own `FileNotCached` keeps the `mist fetch` hint. The lookup's message and `locate`'s doc no longer say a quantized checkpoint is looked for.
       - The error for a quantized checkpoint served from the cache names `--checkpoint-directory`, and `mist serve`'s `CheckpointNotLocated` names the served model, so each carries what corrects the input.
       - `EngineThread::shutdown` documents every error it can return.
+    - **Verified at `2593571`:**
+      - Gates: fmt, clang-tidy, clippy in both configurations and the static check are clean. The default suite passes with full coverage (957 processes).
+      - The CUDA suite (1,199 processes) passes, with one coverage finding. The single-layer runner boxed `InferenceEnginePlan::new`'s error in a closure, added in `7c75396` and never measured since. The runner cannot reach that error: its step budget is the backend's fixed `STEP_TOKEN_BUDGET`, and the plan's other failures need u32 or usize overflows that no device's memory allows. It now goes through `map_err(Box::new)` and the variant, like the server's `map_err(EngineNotPlanned)`.
+      - **Model trials:** all 9 models served, with loading timed apart from each trial (qwen3.5-0.8b 3.69 s, qwen3.6-35b-a3b 32.86 s, qwen3.8-27b 24.85 s). The fidelity reports are unchanged: kev-27b [−0.0135, 0.0044], 10 of 672, 0.1356, quantized in 2,264 s; Eos [−0.0146, 0.0189], 47 of 672, 0.3313, quantized in 99 s.
+      - **Serving identity:** 80 generations each of the 0.8B, 35B and 27B are byte-identical to `ed93fef`'s (`logs/identity-*-recompute-2593571.json`).
+      - **Throughput:** mist rows (`logs/table-2026-12-05-2593571/`) against the same day's vLLM rows (`logs/table-2026-12-05-4d6fac2/`), same client settings. Output tok/s at c = 1 / 8 / 32 / 64:
+
+        | Model | mist | vLLM | mist / vLLM |
+        |---|---|---|---|
+        | Qwen3.5-0.8B | 635 / 4,475 / 11,836 / 16,730 | 604 / 3,802 / 11,385 / 15,918 | 1.05 / 1.18 / 1.04 / 1.05 |
+        | Qwen3.6-35B-A3B | 237 / 1,194 / 2,859 / 4,004 | 205 / 1,037 / 2,677 / 3,071 | 1.16 / 1.15 / 1.07 / 1.30 |
+        | Qwen3.8-27B | 67 / 466 / 1,132 / 994 | 62 / 456 / 678 / 677 | 1.08 / 1.02 / 1.67 / 1.47 |
+
+      - **Concurrency clause** (per-request P1 decode against half the c = 1 speed): mist holds up to c = 32 / 8 / 32, vLLM up to 32 / 8 / 8.
 
 Findings that bind the remaining work:
 - Grid semantics verified bit for bit against `openjev/OpenJev-1.1-FP4@ad43ef8` (a compressed-tensors round-to-nearest build) and its BF16 source `openjev/OpenJev-1.1@1fd2467` on `layers.0.linear_attn.in_proj_qkv` (FP8: scale = bf16(row amax / 448), code = e4m3_satfinite(w / scale): 0 of 10,240 codes differ) and `layers.0.mlp.gate_proj` (NVFP4 with the stored global scale: block scale = e4m3(bf16(block amax / 6) x global), code = e2m1(w / (block scale / global)): 0 of 640 block scales and 0 of 10,240 codes differ). The stored global scale (6,400 for gate and up) is not 448 x 6 / amax of either tensor; ours follows NVIDIA's definition. OpenJev weights are CC-BY-NC, so no excerpt is committed; tests use synthetic values.

@@ -238,11 +238,8 @@ impl<'run> CudaSingleLayerRunner<'run> {
                         .map_err(CudaSingleLayerStreamingError::SingleLayerCacheCapacityNotDerived)
                         .and_then(|cache_capacity| {
                             InferenceEnginePlan::new(&capacity_plan, profile)
-                                .map_err(|source| {
-                                    CudaSingleLayerStreamingError::SingleLayerEngineNotPlanned(
-                                        Box::new(source),
-                                    )
-                                })
+                                .map_err(Box::new)
+                                .map_err(CudaSingleLayerStreamingError::SingleLayerEngineNotPlanned)
                                 .map(|engine_plan| EnginePlanAndCacheCapacity {
                                     engine_plan: Arc::new(engine_plan),
                                     cache_capacity,
