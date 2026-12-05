@@ -90,7 +90,7 @@ unsafe impl Sync for CudaDevice {}
 impl CudaDevice {
     /// # Errors
     ///
-    /// Returns the [`CudaDriverError`] of a driver that cannot be initialized, of an ordinal that names no device, or of a primary context that cannot be retained or made current.
+    /// Returns the [`CudaDriverError`] of a driver that cannot be initialized, of an ordinal that names no device, or of a primary context that cannot be retained.
     pub fn open(ordinal: i32) -> Result<Self, CudaDriverError> {
         CudaStatus::result_of(unsafe { cu_init(0) }, CudaDriverError::DriverNotInitialized)
             .and_then(|()| Self::retained(ordinal))
@@ -98,7 +98,7 @@ impl CudaDevice {
 
     /// # Errors
     ///
-    /// Returns the [`CudaDriverError`] of a driver that cannot be initialized or count its devices, of a visible device count other than one, or of a primary context that cannot be retained or made current.
+    /// Returns the [`CudaDriverError`] of a driver that cannot be initialized or count its devices, of a visible device count other than one, or of a primary context that cannot be retained.
     pub fn open_only_visible() -> Result<Self, CudaDriverError> {
         Self::only_visible_ordinal().and_then(Self::retained)
     }
@@ -119,7 +119,6 @@ impl CudaDevice {
             )
             .map(|()| Self { device, context })
         })
-        .and_then(|cuda_device| cuda_device.make_current().map(|()| cuda_device))
     }
 
     /// # Errors

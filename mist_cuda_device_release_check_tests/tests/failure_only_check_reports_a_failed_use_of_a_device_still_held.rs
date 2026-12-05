@@ -5,7 +5,7 @@ use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_device_release_check_tests::use_of_the_device_failure::UseOfTheDeviceFailure;
 
 #[test]
-fn failed_use_is_checked_for_the_release_of_the_device() {
+fn failure_only_check_reports_a_failed_use_of_a_device_still_held() {
     let device = CudaDevice::open_only_visible().unwrap();
 
     assert!(matches!(

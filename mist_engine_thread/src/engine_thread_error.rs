@@ -15,8 +15,8 @@ pub enum EngineThreadError<TBackend: Backend<Error: 'static>, TTokenConstraintEr
     EventOfUnsubmittedDecision { decision_id: DecisionId },
     #[error("the engine reported generation {generation_id:?}, which no command submitted")]
     EventOfUnsubmittedGeneration { generation_id: GenerationId },
-    #[error("the engine stopped before it became ready, without a failure")]
-    StoppedBeforeReady,
+    #[error("the engine was shut down on request before its readiness was observed")]
+    ShutDownBeforeReadinessObserved,
     #[error("the engine failed and stopped")]
     InferenceEngineFailed(#[source] InferenceEngineError<TBackend::Error>),
     #[error("the engine thread panicked")]

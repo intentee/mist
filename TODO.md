@@ -332,6 +332,10 @@ Done in the working tree (uncommitted; the user commits):
         - It did not check failures inside `CudaServingDevice::open`.
         - It said "not released" when the state could not even be read.
       - A generic combinator with a hand-written `Error` was tried first. The static check forbids hand-written error impls, and thiserror could not derive the generic form without duplicated bounds.
+      - **Blind naming round 169**, on `d825aea`. Its findings, each checked in the code:
+        - Misleading: `StoppedBeforeReady` named a clean stop before readiness, which the engine cannot reach. The only way to join a clean engine without having observed Ready is a shutdown request that races the readiness read. It is now `ShutDownBeforeReadinessObserved`, and `until_ready`'s doc says the backend it drops is the one the joined thread returned.
+        - A gap at the deepest layer: `CudaDevice::retained` made the context current after retaining it, and a failure there dropped the fresh handle unchecked. Every driver call that needs a current context already makes it current first: allocation, copies, kernel loading, launches and synchronization. So opening no longer does, and nothing can fail after the retain.
+        - `MistServe::run`'s doc names the release that cannot be verified, and the failure-only test's name says which function it checks.
     - **Verified at `c913cec`**, after naming rounds 165, 166 and 167 found no misleading name:
       - **Gates.** fmt, clang-tidy, clippy in both configurations and the static check are clean. The default suite (957 processes) and the CUDA suite (1,199 processes) pass with full coverage and no finding.
       - **Model trials.** All 9 models are served and pass their trials, with loading timed apart from the trials:
