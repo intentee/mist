@@ -63,6 +63,13 @@ pub enum CudaDriverError {
     #[error("the primary context of the device cannot be retained: CUDA status {}", .0.code)]
     PrimaryContextNotRetained(CudaStatus),
     #[error(
+        "the state of the primary context of the device cannot be queried: CUDA status {}",
+        .0.code
+    )]
+    PrimaryContextStateNotQueried(CudaStatus),
+    #[error("the primary context of device {ordinal} is still retained by a handle of it")]
+    PrimaryContextStillRetained { ordinal: i32 },
+    #[error(
         "{multiprocessor_count} multiprocessors of {max_threads_per_multiprocessor} resident threads each are not a positive u32 of resident threads"
     )]
     ResidentThreadCapacityNotPositiveU32 {
@@ -71,6 +78,11 @@ pub enum CudaDriverError {
     },
     #[error("the total memory of the device cannot be queried: CUDA status {}", .0.code)]
     TotalMemoryNotQueried(CudaStatus),
+    #[error(
+        "the device whose primary context release is verified cannot be found: CUDA status {}",
+        .0.code
+    )]
+    VerifiedDeviceNotFound(CudaStatus),
     #[error(
         "{device_count} CUDA devices are visible, not exactly one; select the device with CUDA_VISIBLE_DEVICES"
     )]

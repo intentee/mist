@@ -39,6 +39,12 @@ unsafe extern "C" {
     fn cu_device_get_attribute(value: *mut c_int, attribute: c_int, device: c_int) -> c_uint;
     #[link_name = "cuDeviceGetName"]
     fn cu_device_get_name(name: *mut c_char, length: c_int, device: c_int) -> c_uint;
+    #[link_name = "cuDevicePrimaryCtxGetState"]
+    fn cu_device_primary_ctx_get_state(
+        device: c_int,
+        flags: *mut c_uint,
+        active: *mut c_int,
+    ) -> c_uint;
     #[link_name = "cuDevicePrimaryCtxRelease_v2"]
     fn cu_device_primary_ctx_release(device: c_int) -> c_uint;
     #[link_name = "cuDevicePrimaryCtxRetain"]
@@ -94,22 +100,7 @@ impl CudaDevice {
     ///
     /// Returns the [`CudaDriverError`] of a driver that cannot be initialized or count its devices, of a visible device count other than one, or of a primary context that cannot be retained or made current.
     pub fn open_only_visible() -> Result<Self, CudaDriverError> {
-        CudaStatus::result_of(unsafe { cu_init(0) }, CudaDriverError::DriverNotInitialized)
-            .and_then(|()| {
-                let mut device_count: c_int = 0;
-
-                CudaStatus::result_of(
-                    unsafe { cu_device_get_count(&raw mut device_count) },
-                    CudaDriverError::VisibleDeviceCountNotQueried,
-                )
-                .map(|()| device_count)
-            })
-            .and_then(|device_count| {
-                (device_count == 1)
-                    .then_some(0)
-                    .ok_or(CudaDriverError::VisibleDeviceCountNotOne { device_count })
-            })
-            .and_then(Self::retained)
+        Self::only_visible_ordinal().and_then(Self::retained)
     }
 
     fn retained(ordinal: i32) -> Result<Self, CudaDriverError> {
@@ -346,6 +337,36 @@ impl CudaDevice {
 
     /// # Errors
     ///
+    /// Returns [`CudaDriverError::PrimaryContextStillRetained`] when a handle of the only visible device still holds its primary context, or the [`CudaDriverError`] of a driver, device or context state that cannot be queried.
+    pub fn verify_only_visible_released() -> Result<(), CudaDriverError> {
+        Self::only_visible_ordinal().and_then(|ordinal| {
+            let mut device: c_int = 0;
+
+            CudaStatus::result_of(
+                unsafe { cu_device_get(&raw mut device, ordinal) },
+                CudaDriverError::VerifiedDeviceNotFound,
+            )
+            .and_then(|()| {
+                let mut flags: c_uint = 0;
+                let mut active: c_int = 0;
+
+                CudaStatus::result_of(
+                    unsafe {
+                        cu_device_primary_ctx_get_state(device, &raw mut flags, &raw mut active)
+                    },
+                    CudaDriverError::PrimaryContextStateNotQueried,
+                )
+                .and_then(|()| {
+                    (active == 0)
+                        .then_some(())
+                        .ok_or(CudaDriverError::PrimaryContextStillRetained { ordinal })
+                })
+            })
+        })
+    }
+
+    /// # Errors
+    ///
     /// Returns the [`CudaDriverError`] of a context that cannot be made current or of device memory that cannot be zeroed.
     pub fn zero_memory(
         &self,
@@ -418,6 +439,24 @@ impl CudaDevice {
                 name.to_str()
                     .map(str::to_owned)
                     .map_err(CudaDriverError::DeviceNameNotUtf8)
+            })
+    }
+
+    fn only_visible_ordinal() -> Result<i32, CudaDriverError> {
+        CudaStatus::result_of(unsafe { cu_init(0) }, CudaDriverError::DriverNotInitialized)
+            .and_then(|()| {
+                let mut device_count: c_int = 0;
+
+                CudaStatus::result_of(
+                    unsafe { cu_device_get_count(&raw mut device_count) },
+                    CudaDriverError::VisibleDeviceCountNotQueried,
+                )
+                .map(|()| device_count)
+            })
+            .and_then(|device_count| {
+                (device_count == 1)
+                    .then_some(0)
+                    .ok_or(CudaDriverError::VisibleDeviceCountNotOne { device_count })
             })
     }
 

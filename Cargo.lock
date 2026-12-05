@@ -1880,6 +1880,7 @@ dependencies = [
  "mist_checkpoint_file_paths",
  "mist_command_announcement",
  "mist_cuda_checkpoint_quantizer",
+ "mist_cuda_device_release",
  "mist_cuda_model_server",
  "mist_cuda_model_server_tests",
  "mist_cuda_serving_device",
@@ -2141,6 +2142,7 @@ version = "0.1.0"
 dependencies = [
  "mist_backend_cuda",
  "mist_checkpoint_file_paths",
+ "mist_cuda_device_release",
  "mist_cuda_driver_api",
  "mist_cuda_kernels",
  "mist_cuda_serving_device",
@@ -2168,6 +2170,14 @@ dependencies = [
 name = "mist_cuda_device_region"
 version = "0.1.0"
 dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_device_release"
+version = "0.1.0"
+dependencies = [
+ "mist_cuda_driver_api",
  "thiserror",
 ]
 
@@ -2352,6 +2362,7 @@ version = "0.1.0"
 dependencies = [
  "mist_backend_cuda_tests",
  "mist_checkpoint_file_paths",
+ "mist_cuda_device_release",
  "mist_cuda_model_server",
  "mist_cuda_serving_device",
  "mist_decision_clef_tests",

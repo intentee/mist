@@ -14,6 +14,7 @@ doctest = false
 cuda = [
   "dep:mist_backend_cuda_tests",
   "dep:mist_checkpoint_file_paths",
+  "dep:mist_cuda_device_release",
   "dep:mist_cuda_model_server",
   "dep:mist_cuda_serving_device",
   "dep:mist_decision_clef_tests",
@@ -25,6 +26,7 @@ cuda = [
   "dep:thiserror",
   "dep:tokio",
   "mist_backend_cuda_tests/cuda",
+  "mist_cuda_device_release/cuda",
   "mist_cuda_model_server/cuda",
   "mist_cuda_serving_device/cuda",
 ]
@@ -32,6 +34,7 @@ cuda = [
 [dependencies]
 mist_backend_cuda_tests = { workspace = true, optional = true }
 mist_checkpoint_file_paths = { workspace = true, optional = true }
+mist_cuda_device_release = { workspace = true, optional = true }
 mist_cuda_model_server = { workspace = true, optional = true }
 mist_cuda_serving_device = { workspace = true, optional = true }
 mist_decision_clef_tests = { workspace = true, optional = true }

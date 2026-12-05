@@ -12,6 +12,8 @@ use mist_cuda_model_server::cuda_model_server_error::CudaModelServerError;
 #[cfg(feature = "cuda")]
 use mist_cuda_serving_device::cuda_serving_device_error::CudaServingDeviceError;
 
+#[cfg(feature = "cuda")]
+use mist_cuda_device_release::cuda_device_release_error::CudaDeviceReleaseError;
 use mist_huggingface_download::huggingface_download_error::HuggingFaceDownloadError;
 use mist_supported_models::supported_models_error::SupportedModelsError;
 #[cfg(feature = "cuda")]
@@ -91,6 +93,9 @@ pub enum MistCommandError {
     #[cfg(feature = "cuda")]
     #[error("the serving device cannot be opened")]
     ServingDeviceNotOpenable(#[source] CudaServingDeviceError),
+    #[cfg(feature = "cuda")]
+    #[error(transparent)]
+    ServingDeviceUseOrReleaseFailed(Box<CudaDeviceReleaseError<Self>>),
     #[cfg(feature = "cuda")]
     #[error("serving or shutting down the server failed")]
     ServingOrShutdownFailed(#[source] CudaModelServerError),

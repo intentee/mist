@@ -12,6 +12,7 @@ use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
 use mist_checkpoint_file_paths::checkpoint_location::CheckpointLocation;
+use mist_cuda_device_release::device_released_after::device_released_after;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_serving_device::cuda_serving_device::CudaServingDevice;
 use mist_cuda_shard_quantization::cuda_evaluation_readouts::CudaEvaluationReadouts;
@@ -403,19 +404,26 @@ impl CudaCheckpointQuantizer<'_> {
                 |CudaServingDevice {
                      kernels,
                      device_profile,
-                 }| run(kernels, device_profile.memory_budget_bytes()),
+                 }| {
+                    device_released_after(
+                        run(kernels, device_profile.memory_budget_bytes()).and_then(
+                            |DeviceRun { kernels, output }| {
+                                kernels
+                                    .unload()
+                                    .map_err(CudaCheckpointQuantizerError::KernelsNotUnloaded)
+                                    .and_then(|device| {
+                                        device
+                                            .close()
+                                            .map_err(CudaCheckpointQuantizerError::DeviceNotClosed)
+                                    })
+                                    .map(|()| output)
+                            },
+                        ),
+                    )
+                    .map_err(Box::new)
+                    .map_err(CudaCheckpointQuantizerError::DeviceUseOrReleaseFailed)
+                },
             )
-            .and_then(|DeviceRun { kernels, output }| {
-                kernels
-                    .unload()
-                    .map_err(CudaCheckpointQuantizerError::KernelsNotUnloaded)
-                    .and_then(|device| {
-                        device
-                            .close()
-                            .map_err(CudaCheckpointQuantizerError::DeviceNotClosed)
-                    })
-                    .map(|()| output)
-            })
     }
 
     fn quantization_inputs<'inputs, TDecisionCodec: DecisionRenderingWithMemoizedTokenization>(

@@ -12,6 +12,7 @@ use tokio::signal::unix::SignalKind;
 use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
 use mist_checkpoint_file_paths::checkpoint_location::CheckpointLocation;
 use mist_command_announcement::mist_command_announcement::MistCommandAnnouncement;
+use mist_cuda_device_release::device_released_after::device_released_after;
 use mist_cuda_model_server::cuda_model_server::CudaModelServer;
 use mist_cuda_serving_device::cuda_serving_device::CudaServingDevice;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
@@ -61,18 +62,22 @@ impl MistServe<'_> {
                             CudaServingDevice::open(&supported_devices)
                                 .map_err(MistCommandError::ServingDeviceNotOpenable)
                                 .and_then(|serving_device| {
-                                    Builder::new_multi_thread()
-                                        .enable_all()
-                                        .build()
-                                        .map_err(MistCommandError::RuntimeNotBuildable)
-                                        .and_then(|runtime| {
-                                            runtime.block_on(self.serve(
-                                                supported_model,
-                                                checkpoint_file_paths,
-                                                tokenizer,
-                                                serving_device,
-                                            ))
-                                        })
+                                    device_released_after(
+                                        Builder::new_multi_thread()
+                                            .enable_all()
+                                            .build()
+                                            .map_err(MistCommandError::RuntimeNotBuildable)
+                                            .and_then(|runtime| {
+                                                runtime.block_on(self.serve(
+                                                    supported_model,
+                                                    checkpoint_file_paths,
+                                                    tokenizer,
+                                                    serving_device,
+                                                ))
+                                            }),
+                                    )
+                                    .map_err(Box::new)
+                                    .map_err(MistCommandError::ServingDeviceUseOrReleaseFailed)
                                 })
                         })
                 })

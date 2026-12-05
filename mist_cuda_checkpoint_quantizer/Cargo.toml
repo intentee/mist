@@ -12,6 +12,7 @@ doctest = false
 cuda = [
   "dep:mist_backend_cuda",
   "dep:mist_checkpoint_file_paths",
+  "dep:mist_cuda_device_release",
   "dep:mist_cuda_driver_api",
   "dep:mist_cuda_kernels",
   "dep:mist_cuda_shard_quantization",
@@ -34,6 +35,7 @@ cuda = [
   "dep:tempfile",
   "dep:thiserror",
   "mist_backend_cuda/cuda",
+  "mist_cuda_device_release/cuda",
   "mist_cuda_kernels/cuda",
   "mist_cuda_shard_quantization/cuda",
   "mist_cuda_single_layer_streaming/cuda",
@@ -43,11 +45,12 @@ cuda = [
 [dependencies]
 mist_backend_cuda = { workspace = true, optional = true }
 mist_checkpoint_file_paths = { workspace = true, optional = true }
+mist_cuda_device_release = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
+mist_cuda_serving_device = { workspace = true, optional = true }
 mist_cuda_shard_quantization = { workspace = true, optional = true }
 mist_cuda_single_layer_streaming = { workspace = true, optional = true }
-mist_cuda_serving_device = { workspace = true, optional = true }
 mist_decision = { workspace = true, optional = true }
 mist_decision_decision2 = { workspace = true, optional = true }
 mist_decision_kev = { workspace = true, optional = true }

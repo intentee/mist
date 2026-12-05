@@ -6,6 +6,7 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
 use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
+use mist_cuda_device_release::device_released_after::device_released_after;
 use mist_cuda_model_server::cuda_model_server::CudaModelServer;
 use mist_cuda_model_server::cuda_model_server_error::CudaModelServerError;
 use mist_cuda_serving_device::cuda_serving_device::CudaServingDevice;
@@ -24,7 +25,7 @@ pub struct ServedModel {
 impl ServedModel {
     /// # Errors
     ///
-    /// Returns the [`ServedModelError`] of a local port that cannot be bound or whose address cannot be read, of a device that cannot be opened, or of a server that cannot start.
+    /// Returns the [`ServedModelError`] of a local port that cannot be bound or whose address cannot be read, of a device that cannot be opened, or of a server that cannot start, together with a device still retained afterwards.
     pub async fn start(
         supported_model: &SupportedModel,
         checkpoint_file_paths: CheckpointFilePaths,
@@ -52,7 +53,12 @@ impl ServedModel {
             .start(kernels),
         )
         .await
-        .map_err(ServedModelError::ServerNotStartable)?;
+        .map_err(ServedModelError::ServerNotStartable)
+        .or_else(|server_not_started| {
+            device_released_after(Err(server_not_started))
+                .map_err(Box::new)
+                .map_err(ServedModelError::DeviceUseOrReleaseFailed)
+        })?;
         let shutdown_request = Arc::new(Notify::new());
         let awaited_shutdown_request = Arc::clone(&shutdown_request);
         let serving = tokio::spawn(started_server.serve_until(listener, || Ok(()), async move {
@@ -68,7 +74,7 @@ impl ServedModel {
 
     /// # Errors
     ///
-    /// Returns [`ServedModelError::ServerNotShutDownCleanly`] when the server ended with a failure or its backend cannot be closed, or [`ServedModelError::ServingTaskNotJoined`] when its serving task cannot be joined.
+    /// Returns [`ServedModelError::DeviceUseOrReleaseFailed`] when the server ended with a failure, its backend cannot be closed or its serving task cannot be joined, or when the device is still retained afterwards.
     pub async fn shut_down(self) -> Result<(), ServedModelError> {
         let Self {
             address: _,
@@ -78,9 +84,13 @@ impl ServedModel {
 
         shutdown_request.notify_one();
 
-        serving
-            .await
-            .map_err(ServedModelError::ServingTaskNotJoined)?
-            .map_err(ServedModelError::ServerNotShutDownCleanly)
+        device_released_after(
+            serving
+                .await
+                .map_err(ServedModelError::ServingTaskNotJoined)
+                .and_then(|served| served.map_err(ServedModelError::ServerNotShutDownCleanly)),
+        )
+        .map_err(Box::new)
+        .map_err(ServedModelError::DeviceUseOrReleaseFailed)
     }
 }
