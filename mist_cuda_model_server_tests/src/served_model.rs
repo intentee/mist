@@ -74,13 +74,14 @@ impl ServedModel {
             serving,
         } = self;
 
-        shutdown_sender
-            .send(())
-            .map_err(|()| ServedModelError::ServerStoppedBeforeShutdown)?;
+        let shutdown_requested = shutdown_sender.send(());
 
         serving
             .await
             .map_err(ServedModelError::ServingTaskNotJoined)?
             .map_err(ServedModelError::ServingFailed)
+            .and_then(|()| {
+                shutdown_requested.map_err(|()| ServedModelError::ServerStoppedBeforeShutdown)
+            })
     }
 }

@@ -38,6 +38,7 @@ cuda = [
   "dep:mist_lora_adapter",
   "dep:mist_model_architecture_qwen3_5",
   "dep:mist_model_variant",
+  "dep:mist_output_format_compiler",
   "dep:mist_readout_program",
   "dep:mist_safetensors_checkpoint",
   "dep:mist_server",
@@ -83,6 +84,7 @@ mist_inference_engine = { workspace = true, optional = true }
 mist_lora_adapter = { workspace = true, optional = true }
 mist_model_architecture_qwen3_5 = { workspace = true, optional = true }
 mist_model_variant = { workspace = true, optional = true }
+mist_output_format_compiler = { workspace = true, optional = true }
 mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_server = { workspace = true, optional = true }
 mist_serving_capacity_plan = { workspace = true, optional = true }

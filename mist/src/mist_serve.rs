@@ -89,63 +89,65 @@ impl MistServe<'_> {
             device_profile,
         }: CudaServingDevice<'_>,
     ) -> Result<(), MistCommandError> {
-        let interrupts_after_loading_reported = unix::signal(SignalKind::interrupt())
-            .map_err(MistCommandError::InterruptHandlerNotInstalled)
-            .and_then(|interrupts| {
-                writeln!(
-                    io::stdout(),
-                    "{}",
-                    MistCommandAnnouncement::Loads {
-                        served_model_id: supported_model.variant().served_model_id(),
-                    }
+        TcpListener::bind(self.listen_address)
+            .map_err(MistCommandError::ListenerNotBound)
+            .and_then(|listener| {
+                future::ready(
+                    listener
+                        .local_addr()
+                        .map_err(MistCommandError::ListeningAddressNotRead),
                 )
-                .map_err(MistCommandError::LoadingNotReported)
-                .map(|()| interrupts)
-            });
-
-        future::ready(interrupts_after_loading_reported)
-            .and_then(|mut interrupts| {
-                TcpListener::bind(self.listen_address)
-                    .map_err(MistCommandError::ListenerNotBound)
-                    .and_then(|listener| {
-                        future::ready(
-                            listener
-                                .local_addr()
-                                .map_err(MistCommandError::ListeningAddressNotRead),
-                        )
-                        .and_then(|local_address| {
-                            CudaModelServer {
-                                supported_model,
-                                device_profile,
-                                checkpoint_file_paths,
-                                tokenizer,
-                            }
-                            .start(kernels)
-                            .map_err(MistCommandError::ServerNotStartable)
-                            .and_then(move |started_server| {
-                                started_server
-                                    .serve_until(
-                                        listener,
-                                        move || {
-                                            writeln!(
-                                                io::stdout(),
-                                                "{}",
-                                                MistCommandAnnouncement::Serves {
-                                                    served_model_id: supported_model
-                                                        .variant()
-                                                        .served_model_id(),
-                                                    address: local_address,
-                                                }
-                                            )
-                                        },
-                                        async move {
-                                            interrupts.recv().await;
-                                        },
-                                    )
-                                    .map_err(MistCommandError::ServingFailed)
-                            })
+                .and_then(|local_address| {
+                    future::ready(
+                        unix::signal(SignalKind::interrupt())
+                            .map_err(MistCommandError::InterruptHandlerNotInstalled)
+                            .and_then(|interrupts| {
+                                writeln!(
+                                    io::stdout(),
+                                    "{}",
+                                    MistCommandAnnouncement::Loads {
+                                        served_model_id: supported_model
+                                            .variant()
+                                            .served_model_id(),
+                                    }
+                                )
+                                .map_err(MistCommandError::LoadingNotReported)
+                                .map(|()| interrupts)
+                            }),
+                    )
+                    .and_then(move |mut interrupts| {
+                        CudaModelServer {
+                            supported_model,
+                            device_profile,
+                            checkpoint_file_paths,
+                            tokenizer,
+                        }
+                        .start(kernels)
+                        .map_err(MistCommandError::ServerNotStartable)
+                        .and_then(move |started_server| {
+                            started_server
+                                .serve_until(
+                                    listener,
+                                    move || {
+                                        writeln!(
+                                            io::stdout(),
+                                            "{}",
+                                            MistCommandAnnouncement::Serves {
+                                                served_model_id: supported_model
+                                                    .variant()
+                                                    .served_model_id(),
+                                                address: local_address,
+                                            }
+                                        )
+                                    },
+                                    async move {
+                                        interrupts.recv().await;
+                                    },
+                                )
+                                .map_err(MistCommandError::ServingFailed)
                         })
                     })
+                })
             })
             .await
     }

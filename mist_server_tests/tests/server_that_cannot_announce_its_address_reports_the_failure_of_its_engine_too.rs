@@ -33,10 +33,9 @@ async fn server_that_cannot_announce_its_address_reports_the_failure_of_its_engi
         matches!(
             &served,
             Err(MistServerError::ServingAndEngineShutdownFailed {
-                serving_failure,
                 engine_shutdown_failure,
-            }) if matches!(serving_failure.as_ref(), MistServerError::ServingNotAnnounced(_))
-                && matches!(
+                ..
+            }) if matches!(
                     engine_shutdown_failure.as_ref(),
                     MistServerError::EngineShutdownFailed(EngineThreadError::InferenceEngineFailed(_))
                 )

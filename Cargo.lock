@@ -2331,6 +2331,7 @@ dependencies = [
  "mist_lora_adapter",
  "mist_model_architecture_qwen3_5",
  "mist_model_variant",
+ "mist_output_format_compiler",
  "mist_readout_program",
  "mist_safetensors_checkpoint",
  "mist_server",
@@ -2850,13 +2851,13 @@ dependencies = [
  "mist_engine_client",
  "mist_incremental_text_decoder",
  "mist_inference_engine",
+ "mist_output_format_compiler",
  "mist_output_validator_json_schema",
  "mist_token_byte_table",
  "mist_token_constraint",
  "mist_token_sampler",
  "mist_token_sampler_greedy",
  "mist_token_sampler_top_k_top_p",
- "serde_json",
  "thiserror",
  "tokio",
 ]
@@ -2868,6 +2869,7 @@ dependencies = [
  "mist_backend_reference",
  "mist_engine_client",
  "mist_generation_gateway",
+ "mist_output_format_compiler",
  "mist_token_byte_table",
  "mist_token_byte_table_tests",
  "mist_token_constraint_llguidance",
@@ -3481,6 +3483,16 @@ version = "0.1.0"
 dependencies = [
  "mist_dtype_f8_e4m3",
  "mist_nvfp4_row_bytes",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_output_format_compiler"
+version = "0.1.0"
+dependencies = [
+ "mist_output_validator_json_schema",
+ "mist_token_constraint",
+ "serde_json",
  "thiserror",
 ]
 

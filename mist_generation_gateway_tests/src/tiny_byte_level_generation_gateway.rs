@@ -13,7 +13,7 @@ use crate::tiny_generation_gateway_error::TinyGenerationGatewayError;
 
 /// # Errors
 ///
-/// Returns the [`TinyGenerationGatewayError`] of a vocabulary or grammar compiler that cannot be created.
+/// Returns the [`TinyGenerationGatewayError`] of a vocabulary, grammar compiler or JSON-object output format that cannot be created.
 pub async fn tiny_byte_level_generation_gateway(
     engine_client: EngineClient<ReferenceBackend, LlguidanceTokenConstraint>,
 ) -> Result<

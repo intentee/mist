@@ -92,6 +92,6 @@ pub enum MistCommandError {
     #[error("the serving device cannot be opened")]
     ServingDeviceNotOpenable(#[source] CudaServingDeviceError),
     #[cfg(feature = "cuda")]
-    #[error("the server failed while serving")]
+    #[error("serving the model failed")]
     ServingFailed(#[source] CudaModelServerError),
 }

@@ -46,7 +46,7 @@ pub struct CudaModelServer<'model> {
 impl CudaModelServer<'_> {
     /// # Errors
     ///
-    /// Returns the [`CudaModelServerError`] of checkpoint files that do not hold one tokenizer, of a decision codec, tokenizer, capacity plan, backend or engine that cannot be set up, or of an engine that does not become ready.
+    /// Returns the [`CudaModelServerError`] of checkpoint files that do not hold one tokenizer, of a decision codec, tokenizer, capacity plan, backend, engine, grammar compiler or JSON-object output format that cannot be set up, or of an engine that does not become ready.
     pub async fn start(
         self,
         kernels: CudaKernels,

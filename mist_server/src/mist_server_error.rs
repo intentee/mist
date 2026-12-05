@@ -6,7 +6,6 @@ use tokio::task::JoinError;
 
 use mist_backend::backend::Backend;
 use mist_engine_thread::engine_thread_error::EngineThreadError;
-use mist_error_chain_message::error_chain_message::error_chain_message;
 
 #[derive(Debug, Error)]
 pub enum MistServerError<
@@ -18,11 +17,10 @@ pub enum MistServerError<
     #[error("the task that shut the engine down was aborted")]
     EngineShutdownTaskAborted(#[source] JoinError),
     #[error(
-        "the server failed while serving ({}), and then its engine did not shut down",
-        error_chain_message(serving_failure.as_ref())
+        "serving ended in a failure ({serving_failure_message}), and then shutting the engine down failed too"
     )]
     ServingAndEngineShutdownFailed {
-        serving_failure: Box<Self>,
+        serving_failure_message: String,
         #[source]
         engine_shutdown_failure: Box<Self>,
     },

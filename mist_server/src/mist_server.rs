@@ -10,6 +10,7 @@ use tokio::task;
 
 use mist_backend::backend::Backend;
 use mist_engine_thread::engine_thread::EngineThread;
+use mist_error_chain_message::error_chain_message::error_chain_message;
 use mist_token_constraint::token_constraint::TokenConstraint;
 
 use crate::mist_server_error::MistServerError;
@@ -29,7 +30,7 @@ where
 {
     /// # Errors
     ///
-    /// Returns the [`MistServerError`] of a serving address that cannot be announced, of a server that fails while serving, of an engine that fails while it shuts down, or of both a serving failure and an engine that then fails while it shuts down.
+    /// Returns the [`MistServerError`] of a serving address that cannot be announced, of an engine that fails while it shuts down or whose shutdown task is aborted, of a serving failure followed by such an engine failure, or of an HTTP server that fails while serving, which axum documents it never does.
     pub async fn serve(
         self,
         listener: TcpListener,
@@ -61,7 +62,7 @@ where
             Err(serving_failure) => Err(match engine_shutdown {
                 Ok(_backend_of_a_server_that_failed) => serving_failure,
                 Err(engine_shutdown_failure) => MistServerError::ServingAndEngineShutdownFailed {
-                    serving_failure: Box::new(serving_failure),
+                    serving_failure_message: error_chain_message(&serving_failure),
                     engine_shutdown_failure: Box::new(engine_shutdown_failure),
                 },
             }),

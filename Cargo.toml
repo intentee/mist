@@ -112,6 +112,7 @@ members = [
   "mist_nvfp4_reference",
   "mist_nvfp4_row_bytes",
   "mist_nvfp4_token_quantization",
+  "mist_output_format_compiler",
   "mist_output_validator_json_schema",
   "mist_philox",
   "mist_prefix_cache",
@@ -281,6 +282,7 @@ mist_nvfp4_block_weight_scales = { path = "mist_nvfp4_block_weight_scales" }
 mist_nvfp4_reference = { path = "mist_nvfp4_reference" }
 mist_nvfp4_row_bytes = { path = "mist_nvfp4_row_bytes" }
 mist_nvfp4_token_quantization = { path = "mist_nvfp4_token_quantization" }
+mist_output_format_compiler = { path = "mist_output_format_compiler" }
 mist_output_validator_json_schema = { path = "mist_output_validator_json_schema" }
 mist_philox = { path = "mist_philox" }
 mist_prefix_cache = { path = "mist_prefix_cache" }

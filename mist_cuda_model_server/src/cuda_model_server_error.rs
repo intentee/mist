@@ -10,8 +10,8 @@ use mist_decision_clef::clef_error::ClefError;
 use mist_decision_decision2::decision2_error::Decision2Error;
 use mist_decision_kev::kev_error::KevError;
 use mist_engine_thread::engine_thread_error::EngineThreadError;
-use mist_generation_gateway::generation_gateway_error::GenerationGatewayError;
 use mist_inference_engine::inference_engine_error::InferenceEngineError;
+use mist_output_format_compiler::output_format_compiler_error::OutputFormatCompilerError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_server::mist_server_error::MistServerError;
 use mist_token_byte_table::token_byte_table_error::TokenByteTableError;
@@ -22,7 +22,7 @@ use mist_tokenizer::tokenizer_error::TokenizerError;
 pub enum CudaModelServerError {
     #[error("the backend cannot be closed after serving")]
     BackendNotClosed(#[source] CudaBackendError),
-    #[error("the server failed while serving")]
+    #[error("the server ended with a failure")]
     ServingFailed(#[source] MistServerError<CudaBackend, LlguidanceTokenConstraintError>),
     #[error("the tokenizer lacks a marker that splits chat output")]
     ChatOutputMarkersNotInVocabulary(#[source] ChatOutputError),
@@ -64,12 +64,7 @@ pub enum CudaModelServerError {
     EmbeddingRowsExceedUsize(#[source] TryFromIntError),
     #[error("the output format of JSON objects cannot be compiled for the model's vocabulary")]
     JsonObjectFormatNotCompilable(
-        #[source]
-        GenerationGatewayError<
-            CudaBackend,
-            LlguidanceTokenConstraintError,
-            LlguidanceTokenConstraintError,
-        >,
+        #[source] OutputFormatCompilerError<LlguidanceTokenConstraintError>,
     ),
     #[error("the Kev backbone and its adapter cannot be laid out")]
     KevBackboneNotLaidOut(#[source] KevError),

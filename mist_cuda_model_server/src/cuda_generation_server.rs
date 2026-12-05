@@ -16,7 +16,6 @@ use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_engine_thread::engine_warmup::EngineWarmup;
-use mist_generation_gateway::compiled_json_object_format::CompiledJsonObjectFormat;
 use mist_generation_gateway::generation_gateway::GenerationGateway;
 use mist_http_native_generation::native_generation_api::NativeGenerationApi;
 use mist_http_openai::openai_api::OpenAiApi;
@@ -24,6 +23,7 @@ use mist_inference_engine::generation_request::GenerationRequest;
 use mist_inference_engine::log_probability_request::LogProbabilityRequest;
 use mist_inference_engine::output_constraint::OutputConstraint;
 use mist_model_variant::generation_model_variant::GenerationModelVariant;
+use mist_output_format_compiler::output_format_compiler::OutputFormatCompiler;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_server::mist_server::MistServer;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
@@ -48,7 +48,7 @@ pub struct CudaGenerationServer<'variant> {
 impl CudaGenerationServer<'_> {
     /// # Errors
     ///
-    /// Returns the [`CudaModelServerError`] of a vocabulary, checkpoint, capacity plan, backend, engine or grammar compiler that cannot be set up, or of an engine that does not become ready.
+    /// Returns the [`CudaModelServerError`] of a vocabulary, checkpoint, capacity plan, backend, engine, grammar compiler or JSON-object output format that cannot be set up, or of an engine that does not become ready.
     pub async fn start(
         self,
         kernels: CudaKernels,
@@ -65,8 +65,7 @@ impl CudaGenerationServer<'_> {
                      chat_marker_token_ids,
                      chat_output_marker_token_ids,
                      warmup_token_id,
-                     token_constraint_compiler,
-                     json_object_format,
+                     output_format_compiler,
                  }| async move {
                     loaded_engine
                         .start(EngineWarmup::Generation(GenerationRequest {
@@ -86,9 +85,8 @@ impl CudaGenerationServer<'_> {
                              }| {
                                 let generation_gateway = Arc::new(GenerationGateway::new(
                                     engine_thread.client(),
-                                    token_constraint_compiler,
+                                    output_format_compiler,
                                     Arc::new(token_byte_table),
-                                    json_object_format,
                                 ));
 
                                 MistServer {
@@ -179,17 +177,16 @@ impl CudaGenerationServer<'_> {
                             )
                             .map_err(CudaModelServerError::GrammarCompilerNotCreatable)
                             .and_then(|token_constraint_compiler| {
-                                CompiledJsonObjectFormat::compile(&token_constraint_compiler)
+                                OutputFormatCompiler::new(token_constraint_compiler)
                                     .map_err(CudaModelServerError::JsonObjectFormatNotCompilable)
-                                    .map(|json_object_format| PreparedGenerationServer {
+                                    .map(|output_format_compiler| PreparedGenerationServer {
                                         loaded_engine,
                                         model_tokenizer,
                                         end_of_generation_token_ids,
                                         chat_marker_token_ids,
                                         chat_output_marker_token_ids,
                                         warmup_token_id,
-                                        token_constraint_compiler,
-                                        json_object_format,
+                                        output_format_compiler,
                                     })
                             })
                         })
