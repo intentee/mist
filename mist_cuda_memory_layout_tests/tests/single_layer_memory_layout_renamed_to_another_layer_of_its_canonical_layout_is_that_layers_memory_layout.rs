@@ -39,7 +39,7 @@ fn with_eight_layers(architecture: &Qwen3_5Architecture) -> Qwen3_5Architecture 
 }
 
 fn single_layer_memory_layout_of(
-    single_layer: &DecoderLayout,
+    single_layer_decoder_layout: &DecoderLayout,
     &CudaMemoryLayout {
         end_device_pointer: whole_model_end_device_pointer,
         kv_page_pool:
@@ -51,7 +51,7 @@ fn single_layer_memory_layout_of(
     }: &CudaMemoryLayout,
 ) -> CudaMemoryLayout {
     CudaMemoryLayout::of_weights_and_workspace(
-        single_layer,
+        single_layer_decoder_layout,
         tiny_step_capacity(),
         tiny_token_granularity(),
         CudaLogitReadout::Disabled,
@@ -62,7 +62,7 @@ fn single_layer_memory_layout_of(
                 byte_count: usize::try_from(
                     SINGLE_LAYER_ACTIVATION_ROWS
                         .get()
-                        .saturating_mul(single_layer.embedding.width.get())
+                        .saturating_mul(single_layer_decoder_layout.embedding.width.get())
                         .saturating_mul(u32::try_from(size_of::<u16>()).unwrap()),
                 )
                 .unwrap(),
@@ -147,24 +147,25 @@ fn assert_layers_of_one_canonical_layout_share_their_renamed_memory_layout(
     let mut compared_pair_count: usize = 0;
     let mut remaining = single_layers.as_slice();
 
-    while let Some((second, earlier)) = remaining.split_last() {
-        let tensor_name_of_each_canonical_name =
-            second.canonicalization.tensor_name_of_each_canonical_name();
+    while let Some((later_layer, earlier_layers)) = remaining.split_last() {
+        let tensor_name_of_each_canonical_name = later_layer
+            .canonicalization
+            .tensor_name_of_each_canonical_name();
 
-        for first in earlier.iter().filter(
+        for earlier_layer in earlier_layers.iter().filter(
             |SingleLayer {
-                 canonicalization: first_canonicalization,
+                 canonicalization: earlier_layer_canonicalization,
                  ..
              }| {
-                first_canonicalization.canonically_named_layout
-                    == second.canonicalization.canonically_named_layout
+                earlier_layer_canonicalization.canonically_named_layout
+                    == later_layer.canonicalization.canonically_named_layout
             },
         ) {
-            let renamed = first
+            let renamed = earlier_layer
                 .memory_layout
                 .clone()
                 .with_mapped_tensor_names(&|tensor_name: String| {
-                    first
+                    earlier_layer
                         .canonicalization
                         .canonical_name_of_each_tensor
                         .get(&tensor_name)
@@ -176,11 +177,11 @@ fn assert_layers_of_one_canonical_layout_share_their_renamed_memory_layout(
                 })
                 .unwrap();
 
-            assert_eq!(renamed, second.memory_layout);
+            assert_eq!(renamed, later_layer.memory_layout);
             compared_pair_count = compared_pair_count.saturating_add(1);
         }
 
-        remaining = earlier;
+        remaining = earlier_layers;
     }
 
     assert_ne!(compared_pair_count, 0);
