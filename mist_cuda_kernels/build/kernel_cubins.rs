@@ -67,7 +67,7 @@ const MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS: u32 = 4;
 const MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES: u32 = 128;
 /// Chunk buffers of the BF16 and FP8 row-grid tiles: the most that fit the 99 KiB of shared memory per block for the FP8 128 × 128 tile (TODO.md, "Buffers: 3 for the BF16 and FP8 tiles").
 const MMA_BF16_AND_FP8_ROW_GRID_TILE_CHUNK_BUFFERS: u32 = 3;
-/// Warps of a row-grid block that only stage chunks: one warp issuing every copy held back the row-grid tiles; the 27B's 768-token prefill step measured 105.1 / 99.8 / 99.5 / 100.3 ms with 1 / 2 / 3 / 4 staging warps, the last three within 0.8% while one run's steps spread 4%, so the fewest (TODO.md, "Row-grid tiles staged by two warps").
+/// Warps of a row-grid block that only stage chunks: one warp issuing every copy held back the row-grid tiles; the 27B's 768-token prefill step measured 105.1 / 99.8 / 99.5 / 100.3 ms with 1 / 2 / 3 / 4 staging warps, the last three within 0.8% while one run's steps spread about 5%, so the fewest (TODO.md, "Row-grid tiles staged by two warps").
 const MMA_ROW_GRID_TILE_STAGING_WARPS: u32 = 2;
 /// Chunk buffers of the NVFP4 row-grid tile: a third would pass the 99 KiB of shared memory per block with the block scales (TODO.md, "2 for the NVFP4 tile").
 const MMA_NVFP4_ROW_GRID_TILE_CHUNK_BUFFERS: u32 = 2;

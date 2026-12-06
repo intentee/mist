@@ -37,6 +37,7 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 
+use crate::arena_between_runs::ArenaBetweenRuns;
 use crate::cached_layer_backend::CachedLayerBackend;
 use crate::cuda_decision_row_readouts::CudaDecisionRowReadouts;
 use crate::cuda_single_layer_pass::CudaSingleLayerPass;
@@ -69,8 +70,7 @@ pub struct CudaSingleLayerRunner<'run> {
     row_index_token_ids: Arc<AllowedTokenIdSet>,
     weight_upload_encodings: WeightUploadEncodings,
     engine_plan_and_cache_capacity_of_each_profile: Vec<EnginePlanAndCacheCapacity>,
-    arena_between_runs: Option<CudaDeviceAllocation>,
-    cached_layer_backends: Vec<CachedLayerBackend>,
+    arena_between_runs: Option<ArenaBetweenRuns>,
 }
 
 impl<'run> CudaSingleLayerRunner<'run> {
@@ -96,7 +96,6 @@ impl<'run> CudaSingleLayerRunner<'run> {
                 ),
             engine_plan_and_cache_capacity_of_each_profile: Vec::new(),
             arena_between_runs: None,
-            cached_layer_backends: Vec::new(),
         }
     }
 
@@ -104,11 +103,12 @@ impl<'run> CudaSingleLayerRunner<'run> {
     ///
     /// Returns [`CudaSingleLayerStreamingError::SingleLayerArenaNotFreed`] when the device does not free the arena the single-layer backends shared.
     pub fn released(self, device: &CudaDevice) -> Result<(), CudaSingleLayerStreamingError> {
-        self.arena_between_runs.map_or(Ok(()), |arena| {
-            device
-                .free_memory(arena)
-                .map_err(CudaSingleLayerStreamingError::SingleLayerArenaNotFreed)
-        })
+        self.arena_between_runs
+            .map_or(Ok(()), |ArenaBetweenRuns { arena, .. }| {
+                device
+                    .free_memory(arena)
+                    .map_err(CudaSingleLayerStreamingError::SingleLayerArenaNotFreed)
+            })
     }
 
     /// # Errors
@@ -124,8 +124,18 @@ impl<'run> CudaSingleLayerRunner<'run> {
     ) -> Result<CudaDecisionRowReadouts, CudaSingleLayerStreamingError> {
         let layout_canonicalization = LayoutCanonicalization::of_layout(single_layer_layout);
         let first_pass_purpose = first_pass.forward_pass_purpose;
-        let cached_layer_backend = self
-            .cached_layer_backends
+        let mut cached_layer_backends = Vec::new();
+        let arena = self.arena_between_runs.take().map(
+            |ArenaBetweenRuns {
+                 arena,
+                 cached_layer_backends: cached_in_arena,
+             }| {
+                cached_layer_backends = cached_in_arena;
+
+                arena
+            },
+        );
+        let cached_layer_backend = cached_layer_backends
             .iter()
             .position(
                 |CachedLayerBackend {
@@ -137,9 +147,9 @@ impl<'run> CudaSingleLayerRunner<'run> {
                         && *cached_first_pass_purpose == first_pass_purpose
                 },
             )
-            .map(|index| self.cached_layer_backends.swap_remove(index));
+            .map(|index| cached_layer_backends.swap_remove(index));
 
-        match (&cached_layer_backend, self.arena_between_runs.take()) {
+        match (&cached_layer_backend, arena) {
             (Some(cached), Some(arena)) => self.reloaded_backend(
                 cached,
                 &layout_canonicalization,
@@ -189,17 +199,25 @@ impl<'run> CudaSingleLayerRunner<'run> {
                     kernels_and_arena: CudaKernelsAndArena { kernels, arena },
                 } = backend.into_parts();
 
-                self.arena_between_runs = Some(arena);
-                self.keep_layer_backend(
+                Self::kept_layer_backend(
                     cached_layer_backend,
                     layout_canonicalization,
                     first_pass_purpose,
                     state,
                     round_launches_of_each_purpose,
                 )
-                .map(|()| CudaDecisionRowReadouts {
-                    kernels,
-                    readout_vectors_of_each_request: readout_vectors_of_each_request_in_pass_order,
+                .map(|kept_layer_backend| {
+                    cached_layer_backends.push(kept_layer_backend);
+                    self.arena_between_runs = Some(ArenaBetweenRuns {
+                        arena,
+                        cached_layer_backends,
+                    });
+
+                    CudaDecisionRowReadouts {
+                        kernels,
+                        readout_vectors_of_each_request:
+                            readout_vectors_of_each_request_in_pass_order,
+                    }
                 })
             },
         )
@@ -302,8 +320,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
         }
     }
 
-    fn keep_layer_backend(
-        &mut self,
+    fn kept_layer_backend(
         cached_layer_backend: Option<CachedLayerBackend>,
         LayoutCanonicalization {
             canonically_named_layout,
@@ -312,7 +329,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
         first_pass_purpose: CudaForwardPassPurpose,
         backend_state: ArenaBoundCudaBackendState,
         round_launches_of_each_purpose: Vec<PurposeRoundLaunches>,
-    ) -> Result<(), CudaSingleLayerStreamingError> {
+    ) -> Result<CachedLayerBackend, CudaSingleLayerStreamingError> {
         cached_layer_backend
             .map_or_else(
                 || {
@@ -340,7 +357,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
                     .canonically_named_backend_state
                     .forward_pass_purpose();
 
-                self.cached_layer_backends.push(CachedLayerBackend {
+                CachedLayerBackend {
                     round_launches_of_purposes_other_than_backend_state:
                         round_launches_of_each_purpose
                             .into_iter()
@@ -354,19 +371,19 @@ impl<'run> CudaSingleLayerRunner<'run> {
                             )
                             .collect(),
                     ..cache_entry
-                });
+                }
             })
     }
 
     fn loaded_backend(
         &mut self,
         kernels: CudaKernels,
-        arena_between_runs: Option<CudaDeviceAllocation>,
+        reused_arena: Option<CudaDeviceAllocation>,
         single_layer_layout: &DecoderLayout,
         checkpoint: &ValidatedSafetensorsCheckpoint,
         first_pass_purpose: CudaForwardPassPurpose,
     ) -> Result<CudaBackend, CudaSingleLayerStreamingError> {
-        match arena_between_runs {
+        match reused_arena {
             Some(arena) => ReservedCudaBackend::in_arena(
                 CudaKernelsAndArena { kernels, arena },
                 single_layer_layout,

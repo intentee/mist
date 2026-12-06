@@ -1,4 +1,5 @@
 use std::iter;
+use std::num::NonZeroU32;
 
 use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
 use mist_backend::recurrent_state_source::RecurrentStateSource;
@@ -344,7 +345,7 @@ impl<'step> PlannedSequence<'step> {
                     })
             })
             .collect::<Result<Vec<SnapshotSaveAtOffset<'step>>, CudaBackendError>>()
-            .map(|offset_saves| {
+            .and_then(|offset_saves| {
                 let saves_at = |new_token_offset: u32| -> Vec<&'step RecurrentStateSnapshotSave> {
                     offset_saves
                         .iter()
@@ -372,35 +373,45 @@ impl<'step> PlannedSequence<'step> {
                 );
                 let mut remaining_tokens = tokens.into_iter().peekable();
                 let mut segment_start = 0;
-                let segments = segment_ends
+
+                segment_ends
                     .into_iter()
                     .map(|segment_end| {
-                        let segment = SequenceSegment {
-                            first_new_token_offset: segment_start,
-                            token_count: segment_end.saturating_sub(segment_start),
-                            tokens: iter::from_fn(|| {
-                                remaining_tokens.next_if(
-                                    |&SegmentToken {
-                                         new_token_offset, ..
-                                     }| {
-                                        new_token_offset < segment_end
-                                    },
-                                )
+                        let first_new_token_offset = segment_start;
+
+                        segment_end
+                            .checked_sub(first_new_token_offset)
+                            .and_then(NonZeroU32::new)
+                            .map(|token_count| {
+                                segment_start = segment_end;
+
+                                SequenceSegment {
+                                    first_new_token_offset,
+                                    token_count,
+                                    tokens: iter::from_fn(|| {
+                                        remaining_tokens.next_if(
+                                            |&SegmentToken {
+                                                 new_token_offset, ..
+                                             }| {
+                                                new_token_offset < segment_end
+                                            },
+                                        )
+                                    })
+                                    .collect(),
+                                    saves: saves_at(segment_end),
+                                }
                             })
-                            .collect(),
-                            saves: saves_at(segment_end),
-                        };
-
-                        segment_start = segment_end;
-
-                        segment
+                            .ok_or(CudaBackendError::SequenceSegmentWithoutTokens {
+                                sequence_slot: *sequence_slot,
+                                first_new_token_offset,
+                                segment_end,
+                            })
                     })
-                    .collect();
-
-                SegmentedSequence {
-                    initial_saves: saves_at(0),
-                    segments,
-                }
+                    .collect::<Result<Vec<SequenceSegment<'step>>, CudaBackendError>>()
+                    .map(|segments| SegmentedSequence {
+                        initial_saves: saves_at(0),
+                        segments,
+                    })
             })
     }
 

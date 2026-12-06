@@ -414,7 +414,7 @@ impl CudaBackend {
 
         self.kernels
             .await_queued_kernels()
-            .map_err(CudaBackendError::RoundWorkNotCompleted)
+            .map_err(CudaBackendError::QueuedWorkNotCompletedBeforeReadoutDownload)
             .and_then(|()| {
                 self.kernels
                     .device()

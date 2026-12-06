@@ -103,7 +103,7 @@ impl RoundBatchBuilder {
         {
             if let Some(offset_in_segment) = new_token_offset
                 .checked_sub(*first_new_token_offset)
-                .filter(|&offset_in_segment| offset_in_segment < *segment_token_count)
+                .filter(|&offset_in_segment| offset_in_segment < segment_token_count.get())
             {
                 let readout = RoundReadout {
                     key: ReadoutKey {
@@ -134,20 +134,20 @@ impl RoundBatchBuilder {
                         NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients::chunks_of_segment(
                             self.sequence_count,
                             position,
-                            *segment_token_count,
+                            segment_token_count.get(),
                         )
                     }),
             );
         self.metadata.convolution_token_chunks.extend(
             CausalConvolveChannels::token_chunks_of_segment(
                 self.sequence_count,
-                *segment_token_count,
+                segment_token_count.get(),
             ),
         );
         self.metadata.sequence_token_starts.push(self.token_count);
         self.metadata
             .sequence_token_counts
-            .push(*segment_token_count);
+            .push(segment_token_count.get());
         self.metadata.sequence_slots.push(scheduled.sequence_slot);
         self.metadata
             .attention_query_tiles
@@ -155,7 +155,7 @@ impl RoundBatchBuilder {
                 self.token_count,
                 tokens.iter().map(|&SegmentToken { position, .. }| position),
             ));
-        self.token_count = self.token_count.saturating_add(*segment_token_count);
+        self.token_count = self.token_count.saturating_add(segment_token_count.get());
         self.sequence_count = self.sequence_count.saturating_add(1);
     }
 }

@@ -234,8 +234,18 @@ pub enum CudaBackendError {
     WidthExceedsUsize(#[source] TryFromIntError),
     #[error("the readout rows of a step cannot be read from the device")]
     ReadoutNotRead(#[source] CudaDriverError),
+    #[error("the queued forward-pass and readout work before a readout download did not complete")]
+    QueuedWorkNotCompletedBeforeReadoutDownload(#[source] CudaKernelsError),
     #[error("the queued forward-pass, readout and snapshot work of a round did not complete")]
     RoundWorkNotCompleted(#[source] CudaKernelsError),
+    #[error(
+        "sequence slot {sequence_slot} has an empty segment, from new token {first_new_token_offset} to {segment_end}"
+    )]
+    SequenceSegmentWithoutTokens {
+        sequence_slot: u32,
+        first_new_token_offset: u32,
+        segment_end: u32,
+    },
     #[error(
         "the snapshot of {snapshot_token_count} tokens is outside the step of sequence slot {sequence_slot}, which holds positions {first_new_token_position} to {first_new_token_position} + {new_token_count}"
     )]
