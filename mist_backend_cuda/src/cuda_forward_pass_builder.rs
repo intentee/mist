@@ -180,7 +180,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
     /// # Errors
     ///
-    /// Returns the [`CudaBackendError`] of a kernel launch whose arguments are invalid at the capacity, of calibration statistics at a mixture-of-experts layer or at an NVFP4 down projection's input, of decay input rows not carved after the beta input rows, or of a delta-net layer whose recurrent state fragments are missing or exceed 32 bits.
+    /// Returns the [`CudaBackendError`] of a kernel launch whose arguments are invalid at the capacity, of calibration statistics at a mixture-of-experts layer or at an NVFP4 down projection's input, of decay input rows not carved after the beta input rows, or of a delta-net layer whose recurrent state fragment count is zero or past 32 bits.
     pub fn into_launch_list(
         self,
     ) -> Result<KernelLaunchList<ForwardPassCountExpression>, CudaBackendError> {
