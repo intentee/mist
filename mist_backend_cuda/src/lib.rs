@@ -51,7 +51,6 @@ mod cuda_sequence_slot_tables;
 #[cfg(feature = "cuda")]
 mod cuda_sequence_slots;
 #[cfg(feature = "cuda")]
-#[cfg(feature = "cuda")]
 mod delta_rule_chunking;
 #[cfg(feature = "cuda")]
 mod encoded_weight_upload;
