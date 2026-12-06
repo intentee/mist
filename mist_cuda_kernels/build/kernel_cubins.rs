@@ -99,6 +99,8 @@ const ATTENTION_QUERY_TILE_MAX_TOKENS: u32 = 16;
 const ATTENTION_MAX_HEAD_DIMENSION: u32 = 256;
 /// Warps of one attention block, as chosen with tensor-core attention (commit `9c56d4f`; TODO.md, "A block of 4 warps attends a row block of up to 16 rows").
 const ATTENTION_WARPS: u32 = 4;
+/// Query row blocks a BF16-cache attention block attends over each staged key and value tile of a prefill: 2 measured 272 against 355 µs per call on the 0.8B's 1,856-token prefill step, while an FP8 cache keeps 1, 2 measuring 823 against 772 µs on the 27B (TODO.md, "Attention row-block groups").
+const ATTENTION_BF16_ROW_BLOCKS_PER_THREAD_BLOCK: u32 = 2;
 /// Rows of one attention MMA: the M extent of `SM80_16x8x16_F32BF16BF16F32_TN` (`Shape_MNK` in the vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp`).
 const ATTENTION_MMA_ROWS: u32 = 16;
 /// Columns of one attention MMA: the N extent of `SM80_16x8x16_F32BF16BF16F32_TN` (`Shape_MNK` in the vendored CUTLASS v4.8.1 `cute/atom/mma_traits_sm80.hpp`).
@@ -136,7 +138,7 @@ const GPTQ_PENDING_UPDATE_STAGED_BLOCK_POSITIONS: u32 = 64;
 /// Threads along each side of a GPTQ pending-update tile: 16 x 16 threads each own a 4 x 4 block of the 64 x 64 tile.
 const GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE: u32 = 16;
 
-const KERNEL_NAMES: [&str; 69] = [
+const KERNEL_NAMES: [&str; 70] = [
     "add_rms_norm_and_quantize_fp8_e4m3_rows",
     "add_rms_norm_and_quantize_nvfp4_rows",
     "add_rms_norm_rows",
@@ -206,6 +208,7 @@ const KERNEL_NAMES: [&str; 69] = [
     "sweep_gptq_column_block_to_nvfp4",
     "update_cholesky_trailing_rows",
     "round_doubles_to_floats",
+    "attend_heads_over_bf16_kv_cells_in_row_block_groups",
 ];
 
 pub struct KernelCubins {
@@ -278,7 +281,23 @@ impl KernelCubins {
                 fs::write(self.out_dir.join("compile_commands.json"), compile_commands)
                     .map_err(KernelBuildScriptError::CompileCommandsNotWritten)
             })
+            .and_then(|()| self.write_kernel_function_names())
             .and_then(|()| self.write_generated_rust_constants(cuda_toolkit))
+    }
+
+    fn write_kernel_function_names(&self) -> Result<(), KernelBuildScriptError> {
+        KERNEL_NAMES.into_iter().try_for_each(|kernel_name| {
+            fs::write(
+                self.out_dir.join(format!("{kernel_name}.function_name.rs")),
+                format!("c\"{kernel_name}\""),
+            )
+            .map_err(
+                |source| KernelBuildScriptError::KernelFunctionNameNotWritten {
+                    kernel_name,
+                    source,
+                },
+            )
+        })
     }
 
     fn all_kernel_macro_definitions() -> Vec<MacroDefinition> {
@@ -312,6 +331,10 @@ impl KernelCubins {
             MacroDefinition {
                 name: "MIST_ATTENTION_WARPS".to_owned(),
                 value: i64::from(ATTENTION_WARPS),
+            },
+            MacroDefinition {
+                name: "MIST_ATTENTION_BF16_ROW_BLOCKS_PER_THREAD_BLOCK".to_owned(),
+                value: i64::from(ATTENTION_BF16_ROW_BLOCKS_PER_THREAD_BLOCK),
             },
             MacroDefinition {
                 name: "MIST_ATTENTION_MMA_ROWS".to_owned(),
@@ -742,8 +765,9 @@ impl KernelCubins {
             fs::write(
                 self.out_dir.join("attention_tiling.rs"),
                 format!(
-                    "AttentionTiling {{ key_split_keys: NonZeroU32::MIN.saturating_add({}), query_tile_max_tokens: {ATTENTION_QUERY_TILE_MAX_TOKENS}, max_head_dimension: {ATTENTION_MAX_HEAD_DIMENSION}, warps: {ATTENTION_WARPS}, mma_rows: {ATTENTION_MMA_ROWS}, mma_columns: {ATTENTION_MMA_COLUMNS} }}",
+                    "AttentionTiling {{ key_split_keys: NonZeroU32::MIN.saturating_add({}), query_tile_max_tokens: {ATTENTION_QUERY_TILE_MAX_TOKENS}, max_head_dimension: {ATTENTION_MAX_HEAD_DIMENSION}, warps: {ATTENTION_WARPS}, mma_rows: {ATTENTION_MMA_ROWS}, mma_columns: {ATTENTION_MMA_COLUMNS}, bf16_row_blocks_per_thread_block: NonZeroU32::MIN.saturating_add({}) }}",
                     ATTENTION_KEY_SPLIT_KEYS.saturating_sub(1),
+                    ATTENTION_BF16_ROW_BLOCKS_PER_THREAD_BLOCK.saturating_sub(1),
                 ),
             )
             .map_err(KernelBuildScriptError::AttentionTilingNotWritten)

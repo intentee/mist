@@ -16,6 +16,7 @@ use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::kv_cells::KvCells;
 use crate::launch_shape::LaunchShape;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
+use crate::query_tile_attention::QueryTileAttention;
 use crate::token_key_ranges::TokenKeyRanges;
 use crate::without_buffers::WithoutBuffers;
 
@@ -137,7 +138,29 @@ impl AttendHeads {
                 },
             }
         } else {
-            fixed_shape.planned_launch(element.attention_kernel(), block_count_x)
+            let QueryTileAttention {
+                kernel,
+                row_blocks_per_thread_block,
+            } = element.query_tile_attention();
+
+            PlannedKernelLaunch {
+                kernel,
+                shape: LaunchShape {
+                    block_count_x,
+                    block_count_y: key_value_head_count.get().saturating_mul(
+                        ATTENTION_TILING
+                            .row_blocks_per_query_tile_and_key_value_head(
+                                ATTENTION_TILING.query_tile_max_tokens,
+                                query_head_count,
+                                key_value_head_count,
+                            )
+                            .div_ceil(row_blocks_per_thread_block.get()),
+                    ),
+                    threads_per_block: fixed_shape
+                        .threads_per_block
+                        .saturating_mul(row_blocks_per_thread_block.get()),
+                },
+            }
         }
     }
 

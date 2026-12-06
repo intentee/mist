@@ -201,6 +201,8 @@ pub mod quantize_fp8_e4m3_token_rows;
 #[cfg(feature = "cuda")]
 pub mod quantize_nvfp4_token_rows;
 #[cfg(feature = "cuda")]
+mod query_tile_attention;
+#[cfg(feature = "cuda")]
 pub mod readout_gather_count_expression;
 #[cfg(feature = "cuda")]
 pub mod readout_gather_counts;

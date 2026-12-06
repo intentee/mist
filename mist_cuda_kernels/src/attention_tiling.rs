@@ -9,6 +9,7 @@ pub struct AttentionTiling {
     pub warps: c_uint,
     pub mma_rows: c_uint,
     pub mma_columns: c_uint,
+    pub bf16_row_blocks_per_thread_block: NonZeroU32,
 }
 
 impl AttentionTiling {

@@ -1,7 +1,11 @@
+use std::num::NonZeroU32;
+
 use crate::buffer_requirement::BufferRequirement;
+use crate::constants::ATTENTION_TILING;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::query_tile_attention::QueryTileAttention;
 use crate::static_kv_cache_scales::StaticKvCacheScales;
 use crate::without_buffers::WithoutBuffers;
 
@@ -16,6 +20,19 @@ impl KvCacheElement {
         match self {
             Self::Bf16 => CudaKernel::AttendHeadsOverBf16KvCells,
             Self::Fp8E4m3(_) => CudaKernel::AttendHeadsOverFp8E4m3KvCells,
+        }
+    }
+
+    pub(crate) const fn query_tile_attention(self) -> QueryTileAttention {
+        match self {
+            Self::Bf16 => QueryTileAttention {
+                kernel: CudaKernel::AttendHeadsOverBf16KvCellsInRowBlockGroups,
+                row_blocks_per_thread_block: ATTENTION_TILING.bf16_row_blocks_per_thread_block,
+            },
+            Self::Fp8E4m3(_) => QueryTileAttention {
+                kernel: CudaKernel::AttendHeadsOverFp8E4m3KvCells,
+                row_blocks_per_thread_block: NonZeroU32::MIN,
+            },
         }
     }
 

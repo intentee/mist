@@ -8,7 +8,7 @@
 #include "kernel_arguments.cuh"
 #include "kv_cache_element.cuh"
 
-extern "C" __device__ const std::uint32_t dynamic_shared_memory_bytes = sizeof(mist::AttendHeadsStaging<__nv_bfloat16>);
+extern "C" __device__ const std::uint32_t dynamic_shared_memory_bytes = sizeof(mist::AttendHeadsStaging<__nv_bfloat16, 1>);
 
 extern "C" __global__ void __launch_bounds__(mist::attention_threads) attend_heads_over_bf16_kv_cells(
     const mist::Queries<const __nv_bfloat16> queries,
@@ -37,7 +37,7 @@ extern "C" __global__ void __launch_bounds__(mist::attention_threads) attend_hea
 {
     cudaGridDependencySynchronize();
 
-    extern __shared__ __align__(sizeof(uint4)) mist::AttendHeadsStaging<__nv_bfloat16> staging[];
+    extern __shared__ __align__(sizeof(uint4)) mist::AttendHeadsStaging<__nv_bfloat16, 1> staging[];
 
     mist::attend_heads_of(
         staging[0],
