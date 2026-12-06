@@ -76,6 +76,7 @@ mod kv_page_pool_placement;
 pub mod laid_out_region;
 pub mod layer_key_or_value_slice_of_every_kv_page;
 mod memory_layout_builder;
+mod memory_layout_tensor_names;
 mod mixture_of_experts_widths;
 pub mod projection_input_quantization;
 mod recurrent_state_fragment_packing;

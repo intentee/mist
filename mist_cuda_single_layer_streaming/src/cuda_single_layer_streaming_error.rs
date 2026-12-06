@@ -36,6 +36,12 @@ pub enum CudaSingleLayerStreamingError {
     EngineNotCreated(#[source] InferenceEngineError<CudaBackendError>),
     #[error("layer {layer_index} lies outside the decoder")]
     LayerOutsideTheDecoder { layer_index: usize },
+    #[error("a cached single-layer backend cannot be reloaded with the next layer's weights")]
+    SingleLayerBackendNotReloaded(#[source] CudaBackendError),
+    #[error(
+        "the cached single-layer geometry names tensor {0}, which no tensor of the next layer corresponds to"
+    )]
+    TensorNameWithoutCorrespondingName(String),
     #[error("the rendered requests hold no prompt token")]
     NoStoreRows,
     #[error("the engine failed while a request was submitted")]

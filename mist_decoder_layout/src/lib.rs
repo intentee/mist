@@ -18,6 +18,7 @@ pub mod kv_cache_scale_tensors;
 pub mod layout_with_schema_entries;
 pub mod lm_head_layout;
 pub mod low_rank_adaptation;
+pub mod map_tensor_names;
 pub mod mixture_of_experts_layout;
 pub mod mlp_layout;
 pub mod nvfp4_projection_tensor_names;

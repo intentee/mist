@@ -38,6 +38,7 @@ use mist_token_sampler::highest_logit::HighestLogit;
 use mist_token_sampler::token_logit::TokenLogit;
 
 use crate::cuda_backend_error::CudaBackendError;
+use crate::cuda_backend_geometry::CudaBackendGeometry;
 use crate::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use crate::cuda_fixed_memory::CudaFixedMemory;
 use crate::cuda_forward_pass_purpose::CudaForwardPassPurpose;
@@ -62,6 +63,7 @@ use crate::round_segment::RoundSegment;
 use crate::sequence_segment::SequenceSegment;
 use crate::step_metadata_region_write::StepMetadataRegionWrite;
 use crate::step_plan::StepPlan;
+use crate::unloaded_cuda_backend::UnloadedCudaBackend;
 use crate::weight_upload_encodings::WeightUploadEncodings;
 
 #[derive(Debug)]
@@ -123,21 +125,13 @@ impl CudaBackend {
                     })
             })
             .and_then(|memory| {
-                Self::upload_weights(
+                Self::prepare_device_memory(
                     &kernels,
                     checkpoint,
-                    &memory.weight_uploads,
+                    &memory,
+                    &vocabulary_token_ids,
                     weight_upload_encodings,
                 )
-                .and_then(|()| {
-                    Self::upload_vocabulary_token_bits(&kernels, &memory, &vocabulary_token_ids)
-                })
-                .and_then(|()| {
-                    kernels
-                        .device()
-                        .zero_memory(&memory.workspace.attention.key_split_fold_counters)
-                        .map_err(CudaBackendError::AttentionKeySplitFoldCountersNotZeroed)
-                })
                 .map(|()| memory)
             })
             .and_then(|memory| {
@@ -182,6 +176,63 @@ impl CudaBackend {
 
     /// # Errors
     ///
+    /// Returns [`CudaBackendError::ArenaNotWhereGeometryWasLaidOut`] when the arena starts elsewhere than the arena the geometry was laid out in, or the [`CudaBackendError`] of weights that cannot be read, encoded or uploaded or of device memory that cannot be cleared.
+    pub fn reloaded(
+        UnloadedCudaBackend {
+            geometry:
+                CudaBackendGeometry {
+                    arena_device_pointer,
+                    memory,
+                    cache_capacity,
+                    profile,
+                    readout_row_sizes,
+                    sequence_slots,
+                    step_capacity,
+                    forward_pass_purpose,
+                    round_launches,
+                    vocabulary_token_ids,
+                    step_metadata_bytes,
+                    delta_rule_chunking,
+                },
+            kernels_and_arena: CudaKernelsAndArena { kernels, arena },
+        }: UnloadedCudaBackend,
+        checkpoint: &ValidatedSafetensorsCheckpoint,
+        weight_upload_encodings: &mut WeightUploadEncodings,
+    ) -> Result<Self, CudaBackendError> {
+        (arena.device_pointer == arena_device_pointer)
+            .then_some(())
+            .ok_or(CudaBackendError::ArenaNotWhereGeometryWasLaidOut {
+                arena_device_pointer: arena.device_pointer,
+                geometry_arena_device_pointer: arena_device_pointer,
+            })
+            .and_then(|()| {
+                Self::prepare_device_memory(
+                    &kernels,
+                    checkpoint,
+                    &memory,
+                    &vocabulary_token_ids,
+                    weight_upload_encodings,
+                )
+            })
+            .map(|()| Self {
+                kernels,
+                arena,
+                memory,
+                cache_capacity,
+                profile,
+                readout_row_sizes,
+                sequence_slots,
+                step_capacity,
+                forward_pass_purpose,
+                round_launches,
+                vocabulary_token_ids,
+                step_metadata_bytes,
+                delta_rule_chunking,
+            })
+    }
+
+    /// # Errors
+    ///
     /// Returns [`CudaBackendError::ForwardPassPurposeNeedsOtherLayoutScope`] when the purpose needs another memory layout than the loaded one, or the [`CudaBackendError`] of launches the step capacity cannot hold.
     pub fn repurposed(
         self,
@@ -212,6 +263,19 @@ impl CudaBackend {
                 round_launches,
                 ..self
             })
+    }
+
+    #[must_use]
+    pub fn repurposed_with_round_launches(
+        self,
+        forward_pass_purpose: CudaForwardPassPurpose,
+        round_launches: CudaRoundLaunches,
+    ) -> Self {
+        Self {
+            forward_pass_purpose,
+            round_launches,
+            ..self
+        }
     }
 
     /// # Errors
@@ -246,6 +310,48 @@ impl CudaBackend {
         let Self { kernels, arena, .. } = self;
 
         CudaKernelsAndArena { kernels, arena }
+    }
+
+    #[must_use]
+    pub fn into_unloaded(self) -> UnloadedCudaBackend {
+        let Self {
+            kernels,
+            arena,
+            memory,
+            cache_capacity,
+            profile,
+            readout_row_sizes,
+            sequence_slots,
+            step_capacity,
+            forward_pass_purpose,
+            round_launches,
+            vocabulary_token_ids,
+            step_metadata_bytes,
+            delta_rule_chunking,
+        } = self;
+
+        UnloadedCudaBackend {
+            geometry: CudaBackendGeometry {
+                arena_device_pointer: arena.device_pointer,
+                memory,
+                cache_capacity,
+                profile,
+                readout_row_sizes,
+                sequence_slots,
+                step_capacity,
+                forward_pass_purpose,
+                round_launches,
+                vocabulary_token_ids,
+                step_metadata_bytes,
+                delta_rule_chunking,
+            },
+            kernels_and_arena: CudaKernelsAndArena { kernels, arena },
+        }
+    }
+
+    #[must_use]
+    pub const fn round_launches(&self) -> &CudaRoundLaunches {
+        &self.round_launches
     }
 
     /// # Errors
@@ -541,6 +647,28 @@ impl CudaBackend {
             initial_saves
                 .iter()
                 .try_for_each(|save| self.save_snapshot(recurrent_state_pages, save))
+        })
+    }
+
+    fn prepare_device_memory(
+        kernels: &CudaKernels,
+        checkpoint: &ValidatedSafetensorsCheckpoint,
+        memory: &CudaMemoryLayout,
+        vocabulary_token_ids: &AllowedTokenIdSet,
+        weight_upload_encodings: &mut WeightUploadEncodings,
+    ) -> Result<(), CudaBackendError> {
+        Self::upload_weights(
+            kernels,
+            checkpoint,
+            &memory.weight_uploads,
+            weight_upload_encodings,
+        )
+        .and_then(|()| Self::upload_vocabulary_token_bits(kernels, memory, vocabulary_token_ids))
+        .and_then(|()| {
+            kernels
+                .device()
+                .zero_memory(&memory.workspace.attention.key_split_fold_counters)
+                .map_err(CudaBackendError::AttentionKeySplitFoldCountersNotZeroed)
         })
     }
 

@@ -24,7 +24,7 @@ pub struct CudaRoundLaunches {
 }
 
 impl CudaRoundLaunches {
-    pub fn of_memory_layout(
+    pub(crate) fn of_memory_layout(
         memory: &CudaMemoryLayout,
         step_capacity: &CudaStepCapacity,
         forward_pass_purpose: &CudaForwardPassPurpose,
@@ -65,7 +65,7 @@ impl CudaRoundLaunches {
         )
     }
 
-    pub fn with_forward_pass_of_purpose(
+    pub(crate) fn with_forward_pass_of_purpose(
         self,
         memory: &CudaMemoryLayout,
         step_capacity: &CudaStepCapacity,

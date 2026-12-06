@@ -9,6 +9,8 @@ pub mod cuda_backend;
 #[cfg(feature = "cuda")]
 pub mod cuda_backend_error;
 #[cfg(feature = "cuda")]
+pub mod cuda_backend_geometry;
+#[cfg(feature = "cuda")]
 pub mod cuda_backend_step_capacity;
 #[cfg(feature = "cuda")]
 pub mod cuda_calibration_statistic_regions;
@@ -37,7 +39,7 @@ mod cuda_readout_row_sizes;
 #[cfg(feature = "cuda")]
 mod cuda_returned_readout_plane;
 #[cfg(feature = "cuda")]
-mod cuda_round_launches;
+pub mod cuda_round_launches;
 #[cfg(feature = "cuda")]
 mod cuda_sequence_slot;
 #[cfg(feature = "cuda")]
@@ -102,5 +104,7 @@ mod step_metadata_region_write;
 mod step_plan;
 #[cfg(feature = "cuda")]
 mod token_mixer_steps;
+#[cfg(feature = "cuda")]
+pub mod unloaded_cuda_backend;
 #[cfg(feature = "cuda")]
 pub mod weight_upload_encodings;

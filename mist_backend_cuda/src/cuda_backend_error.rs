@@ -278,6 +278,13 @@ pub enum CudaBackendError {
     },
     #[error("recurrent state cannot be copied within the device")]
     StateNotCopied(#[source] CudaDriverError),
+    #[error(
+        "the arena starts at {arena_device_pointer:#x}, not at {geometry_arena_device_pointer:#x} where the reloaded geometry was laid out"
+    )]
+    ArenaNotWhereGeometryWasLaidOut {
+        arena_device_pointer: u64,
+        geometry_arena_device_pointer: u64,
+    },
     #[error("the fold counters of the attention key splits cannot be zeroed")]
     AttentionKeySplitFoldCountersNotZeroed(#[source] CudaDriverError),
     #[error("a sequence slot cannot be zeroed")]

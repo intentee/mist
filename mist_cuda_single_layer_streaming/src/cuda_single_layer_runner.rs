@@ -5,11 +5,14 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
+use mist_backend::backend::Backend;
 use mist_backend::backend_profile::BackendProfile;
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
+use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::cuda_kernels_and_arena::CudaKernelsAndArena;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
+use mist_backend_cuda::unloaded_cuda_backend::UnloadedCudaBackend;
 use mist_backend_cuda::weight_upload_encodings::WeightUploadEncodings;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
@@ -20,6 +23,7 @@ use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
+use mist_decoder_layout::map_tensor_names::MapTensorNames;
 use mist_inference_engine::completed_decision_rows::CompletedDecisionRows;
 use mist_inference_engine::decision_id::DecisionId;
 use mist_inference_engine::engine_step_events::EngineStepEvents;
@@ -31,10 +35,13 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 
+use crate::cached_layer_geometry::CachedLayerGeometry;
+use crate::canonically_named_layout::CanonicallyNamedLayout;
 use crate::cuda_decision_row_readouts::CudaDecisionRowReadouts;
 use crate::cuda_single_layer_pass::CudaSingleLayerPass;
 use crate::cuda_single_layer_requests::CudaSingleLayerRequests;
 use crate::cuda_single_layer_streaming_error::CudaSingleLayerStreamingError;
+use crate::purpose_round_launches::PurposeRoundLaunches;
 use crate::validated_requests_of_validation_context::ValidatedRequestsOfValidationContext;
 
 type SingleLayerEngine = InferenceEngine<CudaBackend, LlguidanceTokenConstraint>;
@@ -44,6 +51,7 @@ type ReadoutVectorsOfEachDecision = BTreeMap<DecisionId, Vec<DecisionRowReadoutV
 struct BackendAndReadoutsAfterPasses {
     backend: CudaBackend,
     readout_vectors_of_each_request_in_pass_order: Vec<Vec<DecisionRowReadoutVectors>>,
+    round_launches_of_each_purpose: Vec<PurposeRoundLaunches>,
 }
 
 #[derive(Clone)]
@@ -61,6 +69,7 @@ pub struct CudaSingleLayerRunner<'run> {
     weight_upload_encodings: WeightUploadEncodings,
     engine_plan_and_cache_capacity_of_each_profile: Vec<EnginePlanAndCacheCapacity>,
     arena_between_runs: Option<CudaDeviceAllocation>,
+    cached_layer_geometries: Vec<CachedLayerGeometry>,
 }
 
 impl<'run> CudaSingleLayerRunner<'run> {
@@ -86,6 +95,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
                 ),
             engine_plan_and_cache_capacity_of_each_profile: Vec::new(),
             arena_between_runs: None,
+            cached_layer_geometries: Vec::new(),
         }
     }
 
@@ -102,7 +112,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
 
     /// # Errors
     ///
-    /// Returns the [`CudaSingleLayerStreamingError`] of a single-layer backend the device cannot reserve, plan, load or repurpose, of a request or step the engine rejects or cannot run, or of a request whose decision rows never complete.
+    /// Returns the [`CudaSingleLayerStreamingError`] of a single-layer backend the device cannot reserve, plan, load, reload or repurpose, of a request or step the engine rejects or cannot run, or of a request whose decision rows never complete.
     pub fn run<'passes, 'requests>(
         &mut self,
         kernels: CudaKernels,
@@ -111,69 +121,84 @@ impl<'run> CudaSingleLayerRunner<'run> {
         first_pass: &mut CudaSingleLayerPass<'passes, 'requests>,
         later_passes: &mut [CudaSingleLayerPass<'passes, 'requests>],
     ) -> Result<CudaDecisionRowReadouts, CudaSingleLayerStreamingError> {
-        match self.arena_between_runs.take() {
-            Some(arena) => ReservedCudaBackend::in_arena(
+        let canonically_named_layout = CanonicallyNamedLayout::of_layout(single_layer_layout);
+        let first_pass_purpose = first_pass.forward_pass_purpose;
+        let cached_layer_geometry = self
+            .cached_layer_geometries
+            .iter()
+            .position(|cached| {
+                cached.canonically_named_layout == canonically_named_layout.layout
+                    && cached.first_pass_purpose == first_pass_purpose
+            })
+            .map(|index| self.cached_layer_geometries.swap_remove(index));
+
+        match (&cached_layer_geometry, self.arena_between_runs.take()) {
+            (Some(cached), Some(arena)) => self.reloaded_backend(
+                cached,
+                &canonically_named_layout,
                 CudaKernelsAndArena { kernels, arena },
-                single_layer_layout,
-                CudaLogitReadout::Disabled,
-                &CudaHiddenStateReadout::FinalHiddenStates,
-                &self.step_capacity,
-                first_pass.forward_pass_purpose,
+                checkpoint,
             ),
-            None => ReservedCudaBackend::reserve(
+            (_, arena) => self.loaded_backend(
                 kernels,
+                arena,
                 single_layer_layout,
-                CudaLogitReadout::Disabled,
-                &CudaHiddenStateReadout::FinalHiddenStates,
-                self.single_layer_memory_budget_bytes,
-                &self.step_capacity,
-                first_pass.forward_pass_purpose,
+                checkpoint,
+                first_pass_purpose,
             ),
         }
-        .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotReserved)
-        .and_then(|reserved_backend| {
-            self.engine_plan_and_cache_capacity_of_profile(&reserved_backend.fixed_memory.profile)
-                .and_then(
-                    |EnginePlanAndCacheCapacity {
-                         engine_plan,
-                         cache_capacity,
-                     }| {
-                        CudaBackend::load(
-                            reserved_backend,
-                            checkpoint,
-                            cache_capacity,
-                            Arc::clone(&self.row_index_token_ids),
-                            &mut self.weight_upload_encodings,
-                        )
-                        .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotLoaded)
-                        .and_then(|backend| {
-                            iter::once(first_pass)
-                                .chain(later_passes.iter_mut())
-                                .try_fold(
-                                    BackendAndReadoutsAfterPasses {
-                                        backend,
-                                        readout_vectors_of_each_request_in_pass_order: Vec::new(),
-                                    },
-                                    |backend_after_passes, pass| {
-                                        Self::backend_and_readouts_after_pass(
-                                            backend_after_passes,
-                                            &engine_plan,
-                                            pass,
-                                        )
-                                    },
+        .and_then(|backend| {
+            self.engine_plan_and_cache_capacity_of_profile(&backend.profile())
+                .and_then(|EnginePlanAndCacheCapacity { engine_plan, .. }| {
+                    iter::once(first_pass)
+                        .chain(later_passes.iter_mut())
+                        .try_fold(
+                            BackendAndReadoutsAfterPasses {
+                                backend,
+                                readout_vectors_of_each_request_in_pass_order: Vec::new(),
+                                round_launches_of_each_purpose: cached_layer_geometry
+                                    .as_ref()
+                                    .map_or_else(Vec::new, |cached| {
+                                        cached.round_launches_of_each_purpose.clone()
+                                    }),
+                            },
+                            |backend_after_passes, pass| {
+                                Self::backend_and_readouts_after_pass(
+                                    backend_after_passes,
+                                    &engine_plan,
+                                    pass,
                                 )
-                        })
-                    },
-                )
+                            },
+                        )
+                })
         })
         .map(
             |BackendAndReadoutsAfterPasses {
                  backend,
                  readout_vectors_of_each_request_in_pass_order,
+                 round_launches_of_each_purpose,
              }| {
-                let CudaKernelsAndArena { kernels, arena } = backend.into_kernels_and_arena();
+                let UnloadedCudaBackend {
+                    geometry,
+                    kernels_and_arena: CudaKernelsAndArena { kernels, arena },
+                } = backend.into_unloaded();
 
                 self.arena_between_runs = Some(arena);
+                self.cached_layer_geometries
+                    .push(cached_layer_geometry.map_or_else(
+                        || CachedLayerGeometry {
+                            canonically_named_layout: canonically_named_layout.layout,
+                            first_pass_purpose,
+                            tensor_names_in_first_use_order:
+                                canonically_named_layout.tensor_names_in_first_use_order,
+                            backend_geometry: geometry,
+                            round_launches_of_each_purpose: round_launches_of_each_purpose.clone(),
+                        },
+                        |cached| CachedLayerGeometry {
+                            round_launches_of_each_purpose: round_launches_of_each_purpose.clone(),
+                            ..cached
+                        },
+                    ));
 
                 CudaDecisionRowReadouts {
                     kernels,
@@ -200,27 +225,46 @@ impl<'run> CudaSingleLayerRunner<'run> {
         BackendAndReadoutsAfterPasses {
             backend,
             mut readout_vectors_of_each_request_in_pass_order,
+            mut round_launches_of_each_purpose,
         }: BackendAndReadoutsAfterPasses,
         engine_plan: &InferenceEnginePlan,
         pass: &mut CudaSingleLayerPass<'_, '_>,
     ) -> Result<BackendAndReadoutsAfterPasses, CudaSingleLayerStreamingError> {
-        backend
-            .repurposed(pass.forward_pass_purpose)
-            .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotRepurposed)
-            .and_then(|backend| {
-                SingleLayerEngine::new(backend, engine_plan)
-                    .map_err(CudaSingleLayerStreamingError::EngineNotCreated)
-            })
-            .and_then(|mut engine| {
-                Self::readout_vectors_of_each_request(&mut engine, pass).map(|pass_readouts| {
-                    readout_vectors_of_each_request_in_pass_order.extend(pass_readouts);
+        let forward_pass_purpose = pass.forward_pass_purpose;
+        let cached_round_launches = round_launches_of_each_purpose
+            .iter()
+            .find(|cached| cached.forward_pass_purpose == forward_pass_purpose)
+            .map(|cached| cached.round_launches.clone());
 
-                    BackendAndReadoutsAfterPasses {
-                        backend: engine.into_backend(),
-                        readout_vectors_of_each_request_in_pass_order,
-                    }
-                })
+        match cached_round_launches {
+            Some(round_launches) => {
+                Ok(backend.repurposed_with_round_launches(forward_pass_purpose, round_launches))
+            }
+            None => backend
+                .repurposed(forward_pass_purpose)
+                .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotRepurposed)
+                .inspect(|repurposed| {
+                    round_launches_of_each_purpose.push(PurposeRoundLaunches {
+                        forward_pass_purpose,
+                        round_launches: repurposed.round_launches().clone(),
+                    });
+                }),
+        }
+        .and_then(|backend| {
+            SingleLayerEngine::new(backend, engine_plan)
+                .map_err(CudaSingleLayerStreamingError::EngineNotCreated)
+        })
+        .and_then(|mut engine| {
+            Self::readout_vectors_of_each_request(&mut engine, pass).map(|pass_readouts| {
+                readout_vectors_of_each_request_in_pass_order.extend(pass_readouts);
+
+                BackendAndReadoutsAfterPasses {
+                    backend: engine.into_backend(),
+                    readout_vectors_of_each_request_in_pass_order,
+                    round_launches_of_each_purpose,
+                }
             })
+        })
     }
 
     fn engine_plan_and_cache_capacity_of_profile(
@@ -254,6 +298,49 @@ impl<'run> CudaSingleLayerRunner<'run> {
                         .push(engine_plan_and_cache_capacity.clone());
                 }),
         }
+    }
+
+    fn loaded_backend(
+        &mut self,
+        kernels: CudaKernels,
+        arena_between_runs: Option<CudaDeviceAllocation>,
+        single_layer_layout: &DecoderLayout,
+        checkpoint: &ValidatedSafetensorsCheckpoint,
+        first_pass_purpose: CudaForwardPassPurpose,
+    ) -> Result<CudaBackend, CudaSingleLayerStreamingError> {
+        match arena_between_runs {
+            Some(arena) => ReservedCudaBackend::in_arena(
+                CudaKernelsAndArena { kernels, arena },
+                single_layer_layout,
+                CudaLogitReadout::Disabled,
+                &CudaHiddenStateReadout::FinalHiddenStates,
+                &self.step_capacity,
+                first_pass_purpose,
+            ),
+            None => ReservedCudaBackend::reserve(
+                kernels,
+                single_layer_layout,
+                CudaLogitReadout::Disabled,
+                &CudaHiddenStateReadout::FinalHiddenStates,
+                self.single_layer_memory_budget_bytes,
+                &self.step_capacity,
+                first_pass_purpose,
+            ),
+        }
+        .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotReserved)
+        .and_then(|reserved_backend| {
+            self.engine_plan_and_cache_capacity_of_profile(&reserved_backend.fixed_memory.profile)
+                .and_then(|EnginePlanAndCacheCapacity { cache_capacity, .. }| {
+                    CudaBackend::load(
+                        reserved_backend,
+                        checkpoint,
+                        cache_capacity,
+                        Arc::clone(&self.row_index_token_ids),
+                        &mut self.weight_upload_encodings,
+                    )
+                    .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotLoaded)
+                })
+        })
     }
 
     fn readout_vectors_of_each_request(
@@ -325,6 +412,48 @@ impl<'run> CudaSingleLayerRunner<'run> {
                         })
                         .collect()
                 })
+            })
+    }
+
+    fn reloaded_backend(
+        &mut self,
+        CachedLayerGeometry {
+            tensor_names_in_first_use_order: cached_tensor_names,
+            backend_geometry,
+            ..
+        }: &CachedLayerGeometry,
+        CanonicallyNamedLayout {
+            tensor_names_in_first_use_order,
+            ..
+        }: &CanonicallyNamedLayout,
+        kernels_and_arena: CudaKernelsAndArena,
+        checkpoint: &ValidatedSafetensorsCheckpoint,
+    ) -> Result<CudaBackend, CudaSingleLayerStreamingError> {
+        let corresponding_tensor_names: BTreeMap<&str, &String> = cached_tensor_names
+            .iter()
+            .map(String::as_str)
+            .zip(tensor_names_in_first_use_order)
+            .collect();
+
+        backend_geometry
+            .clone()
+            .with_mapped_tensor_names(&|tensor_name: String| {
+                corresponding_tensor_names
+                    .get(tensor_name.as_str())
+                    .map(|&corresponding| corresponding.clone())
+                    .ok_or(tensor_name)
+            })
+            .map_err(CudaSingleLayerStreamingError::TensorNameWithoutCorrespondingName)
+            .and_then(|geometry| {
+                CudaBackend::reloaded(
+                    UnloadedCudaBackend {
+                        geometry,
+                        kernels_and_arena,
+                    },
+                    checkpoint,
+                    &mut self.weight_upload_encodings,
+                )
+                .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotReloaded)
             })
     }
 
