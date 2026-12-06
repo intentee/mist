@@ -4,6 +4,7 @@ use std::num::NonZeroU32;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_memory_layout::cuda_activation_store_and_kv_page_size::CudaActivationStoreAndKvPageSize;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
+use mist_cuda_memory_layout::cuda_kv_page_pool::CudaKvPagePool;
 use mist_cuda_memory_layout::cuda_layout_scope::CudaLayoutScope;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
@@ -40,7 +41,13 @@ fn with_eight_layers(architecture: &Qwen3_5Architecture) -> Qwen3_5Architecture 
 
 fn single_layer_memory_layout_of(
     single_layer: &DecoderLayout,
-    whole_model: &CudaMemoryLayout,
+    &CudaMemoryLayout {
+        end_device_pointer,
+        kv_page_pool: CudaKvPagePool {
+            bytes_per_kv_page, ..
+        },
+        ..
+    }: &CudaMemoryLayout,
 ) -> CudaMemoryLayout {
     CudaMemoryLayout::of_weights_and_workspace(
         single_layer,
@@ -50,7 +57,7 @@ fn single_layer_memory_layout_of(
         &CudaHiddenStateReadout::FinalHiddenStates,
         CudaLayoutScope::SingleLayer(CudaActivationStoreAndKvPageSize {
             activation_store: CudaDeviceRegion {
-                device_pointer: whole_model.end_device_pointer,
+                device_pointer: end_device_pointer,
                 byte_count: usize::try_from(
                     SINGLE_LAYER_ACTIVATION_ROWS
                         .get()
@@ -59,7 +66,7 @@ fn single_layer_memory_layout_of(
                 )
                 .unwrap(),
             },
-            whole_model_bytes_per_kv_page: whole_model.kv_page_pool.bytes_per_kv_page,
+            whole_model_bytes_per_kv_page: bytes_per_kv_page,
         }),
         0,
     )
