@@ -107,8 +107,8 @@ impl ProjectionOutputSegments {
 impl WithoutBuffers for ProjectionOutputSegments {
     fn without_buffers(self) -> Self {
         match self {
-            Self::Two(item_0) => Self::Two(item_0.without_buffers()),
-            Self::Four(item_0) => Self::Four(item_0.without_buffers()),
+            Self::Two(two) => Self::Two(two.without_buffers()),
+            Self::Four(four) => Self::Four(four.without_buffers()),
         }
     }
 }

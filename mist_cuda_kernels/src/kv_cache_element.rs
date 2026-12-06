@@ -75,7 +75,7 @@ impl WithoutBuffers for KvCacheElement {
     fn without_buffers(self) -> Self {
         match self {
             Self::Bf16 => Self::Bf16,
-            Self::Fp8E4m3(item_0) => Self::Fp8E4m3(item_0.without_buffers()),
+            Self::Fp8E4m3(fp8_e4m3) => Self::Fp8E4m3(fp8_e4m3.without_buffers()),
         }
     }
 }

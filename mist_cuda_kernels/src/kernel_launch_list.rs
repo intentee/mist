@@ -33,7 +33,7 @@ impl<TCountExpression: CountExpression> KernelLaunchList<TCountExpression> {
                     .iter()
                     .map(|geometry| geometry.round_planned_launches(&round_counts))
                     .collect(),
-                launches: self
+                single_launches: self
                     .launch_geometries
                     .iter()
                     .map(|geometry| geometry.round_planned_launch(&round_counts))

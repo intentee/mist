@@ -13,7 +13,7 @@ impl MapTensorNames for ProjectionAdaptation {
         map: &impl Fn(String) -> Result<String, TError>,
     ) -> Result<Self, TError> {
         match self {
-            Self::LowRank(item) => item.with_mapped_tensor_names(map).map(Self::LowRank),
+            Self::LowRank(low_rank) => low_rank.with_mapped_tensor_names(map).map(Self::LowRank),
             Self::Unadapted => Ok(Self::Unadapted),
         }
     }

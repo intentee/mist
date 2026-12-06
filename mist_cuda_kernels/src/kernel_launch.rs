@@ -410,76 +410,102 @@ impl KernelLaunch {
 impl<TCount> WithoutBuffers for KernelLaunch<TCount> {
     fn without_buffers(self) -> Self {
         match self {
-            Self::AddRmsNormAndQuantizeRows(item_0) => {
-                Self::AddRmsNormAndQuantizeRows(item_0.without_buffers())
+            Self::AddRmsNormAndQuantizeRows(add_rms_norm_and_quantize_rows) => {
+                Self::AddRmsNormAndQuantizeRows(add_rms_norm_and_quantize_rows.without_buffers())
             }
-            Self::AddRmsNormRows(item_0) => Self::AddRmsNormRows(item_0.without_buffers()),
-            Self::AttendHeads(item_0) => Self::AttendHeads(item_0.without_buffers()),
-            Self::Calibration(item_0) => Self::Calibration(item_0.without_buffers()),
-            Self::CombineExpertOutputs(item_0) => {
-                Self::CombineExpertOutputs(item_0.without_buffers())
+            Self::AddRmsNormRows(add_rms_norm_rows) => {
+                Self::AddRmsNormRows(add_rms_norm_rows.without_buffers())
             }
-            Self::DeriveRotaryCosinesAndSines(item_0) => {
-                Self::DeriveRotaryCosinesAndSines(item_0.without_buffers())
+            Self::AttendHeads(attend_heads) => Self::AttendHeads(attend_heads.without_buffers()),
+            Self::Calibration(calibration) => Self::Calibration(calibration.without_buffers()),
+            Self::CombineExpertOutputs(combine_expert_outputs) => {
+                Self::CombineExpertOutputs(combine_expert_outputs.without_buffers())
             }
-            Self::F32AffineRows(item_0) => Self::F32AffineRows(item_0.without_buffers()),
-            Self::F32LayerNormRows(item_0) => Self::F32LayerNormRows(item_0.without_buffers()),
-            Self::F32WeightLogitRows(item_0) => Self::F32WeightLogitRows(item_0.without_buffers()),
-            Self::PairedFp8E4m3AndBf16Projections(item_0) => {
-                Self::PairedFp8E4m3AndBf16Projections(item_0.without_buffers())
+            Self::DeriveRotaryCosinesAndSines(derive_rotary_cosines_and_sines) => {
+                Self::DeriveRotaryCosinesAndSines(derive_rotary_cosines_and_sines.without_buffers())
             }
-            Self::Fp8E4m3LinearRows(item_0) => Self::Fp8E4m3LinearRows(item_0.without_buffers()),
-            Self::Fp8E4m3SplitOutputLinearRows(item_0) => {
-                Self::Fp8E4m3SplitOutputLinearRows(item_0.without_buffers())
+            Self::F32AffineRows(f32_affine_rows) => {
+                Self::F32AffineRows(f32_affine_rows.without_buffers())
             }
-            Self::GatedDeltaRuleHeads(item_0) => {
-                Self::GatedDeltaRuleHeads(item_0.without_buffers())
+            Self::F32LayerNormRows(f32_layer_norm_rows) => {
+                Self::F32LayerNormRows(f32_layer_norm_rows.without_buffers())
             }
-            Self::GatedRmsNormRows(item_0) => Self::GatedRmsNormRows(item_0.without_buffers()),
-            Self::GatherEmbeddingRows(item_0) => {
-                Self::GatherEmbeddingRows(item_0.without_buffers())
+            Self::F32WeightLogitRows(f32_weight_logit_rows) => {
+                Self::F32WeightLogitRows(f32_weight_logit_rows.without_buffers())
             }
-            Self::GatherF32EmbeddingRows(item_0) => {
-                Self::GatherF32EmbeddingRows(item_0.without_buffers())
+            Self::PairedFp8E4m3AndBf16Projections(paired_fp8_e4m3_and_bf16_projections) => {
+                Self::PairedFp8E4m3AndBf16Projections(
+                    paired_fp8_e4m3_and_bf16_projections.without_buffers(),
+                )
             }
-            Self::GroupExpertAssignments(item_0) => {
-                Self::GroupExpertAssignments(item_0.without_buffers())
+            Self::Fp8E4m3LinearRows(fp8_e4m3_linear_rows) => {
+                Self::Fp8E4m3LinearRows(fp8_e4m3_linear_rows.without_buffers())
             }
-            Self::LayerNormRows(item_0) => Self::LayerNormRows(item_0.without_buffers()),
-            Self::LinearRows(item_0) => Self::LinearRows(item_0.without_buffers()),
-            Self::LogitRows(item_0) => Self::LogitRows(item_0.without_buffers()),
-            Self::LowRankUpdatedLinearRows(item_0) => {
-                Self::LowRankUpdatedLinearRows(item_0.without_buffers())
+            Self::Fp8E4m3SplitOutputLinearRows(fp8_e4m3_split_output_linear_rows) => {
+                Self::Fp8E4m3SplitOutputLinearRows(
+                    fp8_e4m3_split_output_linear_rows.without_buffers(),
+                )
             }
-            Self::NormalizeAndRotateAttentionHeads(item_0) => {
-                Self::NormalizeAndRotateAttentionHeads(item_0.without_buffers())
+            Self::GatedDeltaRuleHeads(gated_delta_rule_heads) => {
+                Self::GatedDeltaRuleHeads(gated_delta_rule_heads.without_buffers())
             }
-            Self::Nvfp4ExpertLinearRows(item_0) => {
-                Self::Nvfp4ExpertLinearRows(item_0.without_buffers())
+            Self::GatedRmsNormRows(gated_rms_norm_rows) => {
+                Self::GatedRmsNormRows(gated_rms_norm_rows.without_buffers())
             }
-            Self::Nvfp4LinearRows(item_0) => Self::Nvfp4LinearRows(item_0.without_buffers()),
-            Self::QuantizeFp8E4m3TokenRows(item_0) => {
-                Self::QuantizeFp8E4m3TokenRows(item_0.without_buffers())
+            Self::GatherEmbeddingRows(gather_embedding_rows) => {
+                Self::GatherEmbeddingRows(gather_embedding_rows.without_buffers())
             }
-            Self::SwigluAndQuantizeNvfp4GroupedRows(item_0) => {
-                Self::SwigluAndQuantizeNvfp4GroupedRows(item_0.without_buffers())
+            Self::GatherF32EmbeddingRows(gather_f32_embedding_rows) => {
+                Self::GatherF32EmbeddingRows(gather_f32_embedding_rows.without_buffers())
             }
-            Self::QuantizeNvfp4TokenRows(item_0) => {
-                Self::QuantizeNvfp4TokenRows(item_0.without_buffers())
+            Self::GroupExpertAssignments(group_expert_assignments) => {
+                Self::GroupExpertAssignments(group_expert_assignments.without_buffers())
             }
-            Self::RmsNormRows(item_0) => Self::RmsNormRows(item_0.without_buffers()),
-            Self::SplitOutputLinearRows(item_0) => {
-                Self::SplitOutputLinearRows(item_0.without_buffers())
+            Self::LayerNormRows(layer_norm_rows) => {
+                Self::LayerNormRows(layer_norm_rows.without_buffers())
             }
-            Self::RouteTokens(item_0) => Self::RouteTokens(item_0.without_buffers()),
-            Self::SigmoidGateElements(item_0) => {
-                Self::SigmoidGateElements(item_0.without_buffers())
+            Self::LinearRows(linear_rows) => Self::LinearRows(linear_rows.without_buffers()),
+            Self::LogitRows(logit_rows) => Self::LogitRows(logit_rows.without_buffers()),
+            Self::LowRankUpdatedLinearRows(low_rank_updated_linear_rows) => {
+                Self::LowRankUpdatedLinearRows(low_rank_updated_linear_rows.without_buffers())
             }
-            Self::SwigluAndQuantizeNvfp4Rows(item_0) => {
-                Self::SwigluAndQuantizeNvfp4Rows(item_0.without_buffers())
+            Self::NormalizeAndRotateAttentionHeads(normalize_and_rotate_attention_heads) => {
+                Self::NormalizeAndRotateAttentionHeads(
+                    normalize_and_rotate_attention_heads.without_buffers(),
+                )
             }
-            Self::SwigluRows(item_0) => Self::SwigluRows(item_0.without_buffers()),
-            Self::WriteKvCells(item_0) => Self::WriteKvCells(item_0.without_buffers()),
+            Self::Nvfp4ExpertLinearRows(nvfp4_expert_linear_rows) => {
+                Self::Nvfp4ExpertLinearRows(nvfp4_expert_linear_rows.without_buffers())
+            }
+            Self::Nvfp4LinearRows(nvfp4_linear_rows) => {
+                Self::Nvfp4LinearRows(nvfp4_linear_rows.without_buffers())
+            }
+            Self::QuantizeFp8E4m3TokenRows(quantize_fp8_e4m3_token_rows) => {
+                Self::QuantizeFp8E4m3TokenRows(quantize_fp8_e4m3_token_rows.without_buffers())
+            }
+            Self::SwigluAndQuantizeNvfp4GroupedRows(swiglu_and_quantize_nvfp4_grouped_rows) => {
+                Self::SwigluAndQuantizeNvfp4GroupedRows(
+                    swiglu_and_quantize_nvfp4_grouped_rows.without_buffers(),
+                )
+            }
+            Self::QuantizeNvfp4TokenRows(quantize_nvfp4_token_rows) => {
+                Self::QuantizeNvfp4TokenRows(quantize_nvfp4_token_rows.without_buffers())
+            }
+            Self::RmsNormRows(rms_norm_rows) => Self::RmsNormRows(rms_norm_rows.without_buffers()),
+            Self::SplitOutputLinearRows(split_output_linear_rows) => {
+                Self::SplitOutputLinearRows(split_output_linear_rows.without_buffers())
+            }
+            Self::RouteTokens(route_tokens) => Self::RouteTokens(route_tokens.without_buffers()),
+            Self::SigmoidGateElements(sigmoid_gate_elements) => {
+                Self::SigmoidGateElements(sigmoid_gate_elements.without_buffers())
+            }
+            Self::SwigluAndQuantizeNvfp4Rows(swiglu_and_quantize_nvfp4_rows) => {
+                Self::SwigluAndQuantizeNvfp4Rows(swiglu_and_quantize_nvfp4_rows.without_buffers())
+            }
+            Self::SwigluRows(swiglu_rows) => Self::SwigluRows(swiglu_rows.without_buffers()),
+            Self::WriteKvCells(write_kv_cells) => {
+                Self::WriteKvCells(write_kv_cells.without_buffers())
+            }
         }
     }
 }

@@ -25,7 +25,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
         round_counts: &TCountExpression::RoundCounts,
         RoundPlannedLaunches {
             delta_rule_inputs,
-            launches,
+            single_launches,
         }: &RoundPlannedLaunches,
     ) -> Result<(), CudaKernelsError> {
         match self {
@@ -38,10 +38,10 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
                 .ok_or(CudaKernelsError::DeltaRuleInputGeometryNotInRoundPlannedLaunches {
                     geometry_index: *geometry_index,
                 })
-                .and_then(|grids| {
+                .and_then(|planned_launches| {
                     let arguments = arguments.resolve(round_counts);
 
-                    match grids {
+                    match planned_launches {
                         DeltaRuleInputPlannedLaunches::ConvolutionThenChunkCoefficients {
                             convolution_and_token_gates,
                             head_normalization_and_chunk_coefficients,
@@ -65,7 +65,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
             Self::Single {
                 launch,
                 geometry_index,
-            } => launches
+            } => single_launches
                 .get(*geometry_index)
                 .copied()
                 .ok_or(CudaKernelsError::LaunchGeometryNotInRoundPlannedLaunches {

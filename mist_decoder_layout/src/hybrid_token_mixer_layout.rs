@@ -25,10 +25,10 @@ impl MapTensorNames for HybridTokenMixerLayout {
         map: &impl Fn(String) -> Result<String, TError>,
     ) -> Result<Self, TError> {
         match self {
-            Self::GatedDeltaNet(item) => {
-                item.with_mapped_tensor_names(map).map(Self::GatedDeltaNet)
-            }
-            Self::GatedFullAttention(item) => item
+            Self::GatedDeltaNet(gated_delta_net) => gated_delta_net
+                .with_mapped_tensor_names(map)
+                .map(Self::GatedDeltaNet),
+            Self::GatedFullAttention(gated_full_attention) => gated_full_attention
                 .with_mapped_tensor_names(map)
                 .map(Self::GatedFullAttention),
         }

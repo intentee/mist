@@ -27,11 +27,15 @@ impl MapTensorNames for ProjectionWeights {
         map: &impl Fn(String) -> Result<String, TError>,
     ) -> Result<Self, TError> {
         match self {
-            Self::Fp8E4m3PerOutputChannel(item) => item
+            Self::Fp8E4m3PerOutputChannel(fp8_e4m3_per_output_channel) => {
+                fp8_e4m3_per_output_channel
+                    .with_mapped_tensor_names(map)
+                    .map(Self::Fp8E4m3PerOutputChannel)
+            }
+            Self::Nvfp4(nvfp4) => nvfp4.with_mapped_tensor_names(map).map(Self::Nvfp4),
+            Self::Unquantized(unquantized) => unquantized
                 .with_mapped_tensor_names(map)
-                .map(Self::Fp8E4m3PerOutputChannel),
-            Self::Nvfp4(item) => item.with_mapped_tensor_names(map).map(Self::Nvfp4),
-            Self::Unquantized(item) => item.with_mapped_tensor_names(map).map(Self::Unquantized),
+                .map(Self::Unquantized),
         }
     }
 }

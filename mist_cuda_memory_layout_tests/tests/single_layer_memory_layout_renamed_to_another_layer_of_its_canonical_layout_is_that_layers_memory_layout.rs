@@ -1,0 +1,193 @@
+use std::collections::BTreeMap;
+use std::num::NonZeroU32;
+use std::num::NonZeroU64;
+
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_memory_layout::cuda_activation_store_and_kv_page_size::CudaActivationStoreAndKvPageSize;
+use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
+use mist_cuda_memory_layout::cuda_layout_scope::CudaLayoutScope;
+use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
+use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
+use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
+use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
+use mist_cuda_memory_layout_tests::tiny_token_granularity::tiny_token_granularity;
+use mist_decoder_layout::canonically_named_layout::CanonicallyNamedLayout;
+use mist_decoder_layout::decoder_layout::DecoderLayout;
+use mist_decoder_layout::map_tensor_names::MapTensorNames;
+use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
+use mist_dtype_f32::f32_dtype::F32Dtype;
+use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
+use mist_model_architecture::model_architecture::ModelArchitecture;
+use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
+use mist_model_architecture_qwen3_5::qwen3_5_layer_layout::Qwen3_5LayerLayout;
+use mist_model_architecture_qwen3_5::qwen3_5_layer_tensor::Qwen3_5LayerTensor;
+use mist_model_architecture_qwen3_5::qwen3_5_lm_head::Qwen3_5LmHead;
+use mist_model_architecture_qwen3_5_moe_tests::tiny_qwen3_5_moe_architecture::tiny_qwen3_5_moe_architecture;
+use mist_model_architecture_qwen3_5_tests::tiny_fp8_qwen3_5_architecture::tiny_fp8_qwen3_5_architecture;
+use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
+use mist_model_architecture_qwen3_tests::tiny_qwen3_architecture::tiny_qwen3_architecture;
+
+const SINGLE_LAYER_ACTIVATION_ROWS: NonZeroU32 = NonZeroU32::new(4).unwrap();
+
+struct SingleLayer {
+    layout: DecoderLayout,
+    canonically_named: CanonicallyNamedLayout,
+}
+
+fn with_eight_layers(architecture: &Qwen3_5Architecture) -> Qwen3_5Architecture {
+    Qwen3_5Architecture {
+        layer_layout: Qwen3_5LayerLayout {
+            layer_count: 8,
+            ..architecture.layer_layout
+        },
+        ..*architecture
+    }
+}
+
+fn single_layer_memory_layout_of(
+    single_layer: &DecoderLayout,
+    whole_model_bytes_per_kv_page: NonZeroU64,
+) -> CudaMemoryLayout {
+    CudaMemoryLayout::of_weights_and_workspace(
+        single_layer,
+        tiny_step_capacity(),
+        tiny_token_granularity(),
+        CudaLogitReadout::Disabled,
+        &CudaHiddenStateReadout::FinalHiddenStates,
+        CudaLayoutScope::SingleLayer(CudaActivationStoreAndKvPageSize {
+            activation_store: CudaDeviceRegion {
+                device_pointer: 1 << 30,
+                byte_count: usize::try_from(
+                    SINGLE_LAYER_ACTIVATION_ROWS
+                        .get()
+                        .saturating_mul(single_layer.embedding.width.get())
+                        .saturating_mul(2),
+                )
+                .unwrap(),
+            },
+            whole_model_bytes_per_kv_page,
+        }),
+        0,
+    )
+    .unwrap()
+    .place_kv_page_pool(tiny_cache_capacity())
+    .unwrap()
+}
+
+fn decoder_layouts_of_every_layer_kind() -> Vec<DecoderLayout> {
+    let lora_adapter_layout =
+        LoraAdapterLayout::new(NonZeroU32::MIN.saturating_add(1), 4.0, &F32Dtype);
+    vec![
+        tiny_qwen3_architecture()
+            .checked_decoder_layout_and_tensor_schemas()
+            .unwrap()
+            .decoder_layout,
+        with_eight_layers(&Qwen3_5Architecture {
+            lm_head: Qwen3_5LmHead::Untied,
+            ..tiny_qwen3_5_architecture()
+        })
+        .checked_decoder_layout_and_tensor_schemas()
+        .unwrap()
+        .decoder_layout,
+        with_eight_layers(&Qwen3_5Architecture {
+            lm_head: Qwen3_5LmHead::NotInModel,
+            ..tiny_fp8_qwen3_5_architecture()
+        })
+        .checked_decoder_layout_and_tensor_schemas()
+        .unwrap()
+        .decoder_layout,
+        with_eight_layers(&tiny_qwen3_5_moe_architecture())
+            .checked_decoder_layout_and_tensor_schemas()
+            .unwrap()
+            .decoder_layout,
+        with_eight_layers(&tiny_qwen3_5_architecture())
+            .checked_adapted_decoder_layout_and_tensor_schemas(&|layer_index, tensor| {
+                if tensor == Qwen3_5LayerTensor::SelfAttnQProj {
+                    ProjectionAdaptation::LowRank(Box::new(
+                        lora_adapter_layout.low_rank_adaptation_of_module(&format!(
+                            "layers.{layer_index}.self_attn.q_proj"
+                        )),
+                    ))
+                } else {
+                    ProjectionAdaptation::Unadapted
+                }
+            })
+            .unwrap()
+            .decoder_layout,
+    ]
+}
+
+fn assert_layers_of_one_canonical_layout_share_their_renamed_memory_layout(
+    decoder_layout: &DecoderLayout,
+) {
+    let whole_model_bytes_per_kv_page = CudaMemoryLayout::new(
+        decoder_layout,
+        tiny_step_capacity(),
+        tiny_token_granularity(),
+        CudaLogitReadout::Disabled,
+        &CudaHiddenStateReadout::FinalHiddenStates,
+        tiny_cache_capacity(),
+        0,
+    )
+    .unwrap()
+    .kv_page_pool
+    .bytes_per_kv_page;
+    let single_layers: Vec<SingleLayer> = (0..)
+        .map_while(|layer_index| {
+            decoder_layout.single_layer(layer_index, SINGLE_LAYER_ACTIVATION_ROWS)
+        })
+        .map(|layout| SingleLayer {
+            canonically_named: CanonicallyNamedLayout::of_layout(&layout),
+            layout,
+        })
+        .collect();
+    let mut same_layout_pairs: Vec<[&SingleLayer; 2]> = Vec::new();
+    let mut remaining = single_layers.as_slice();
+
+    while let Some((first, later)) = remaining.split_first() {
+        same_layout_pairs.extend(
+            later
+                .iter()
+                .filter(|second| second.canonically_named.layout == first.canonically_named.layout)
+                .map(|second| [first, second]),
+        );
+        remaining = later;
+    }
+
+    assert_ne!(same_layout_pairs.len(), 0);
+
+    for [first, second] in same_layout_pairs {
+        let tensor_name_of_each_canonical_name: BTreeMap<&String, &String> = second
+            .canonically_named
+            .canonical_name_of_each_tensor
+            .iter()
+            .map(|(tensor_name, canonical_name)| (canonical_name, tensor_name))
+            .collect();
+        let renamed = single_layer_memory_layout_of(&first.layout, whole_model_bytes_per_kv_page)
+            .with_mapped_tensor_names(&|tensor_name: String| {
+                first
+                    .canonically_named
+                    .canonical_name_of_each_tensor
+                    .get(&tensor_name)
+                    .and_then(|canonical_name| {
+                        tensor_name_of_each_canonical_name.get(canonical_name)
+                    })
+                    .map(|&corresponding| corresponding.clone())
+                    .ok_or(tensor_name)
+            })
+            .unwrap();
+
+        assert_eq!(
+            renamed,
+            single_layer_memory_layout_of(&second.layout, whole_model_bytes_per_kv_page)
+        );
+    }
+}
+
+#[test]
+fn single_layer_memory_layout_renamed_to_another_layer_of_its_canonical_layout_is_that_layers_memory_layout()
+ {
+    for decoder_layout in &decoder_layouts_of_every_layer_kind() {
+        assert_layers_of_one_canonical_layout_share_their_renamed_memory_layout(decoder_layout);
+    }
+}

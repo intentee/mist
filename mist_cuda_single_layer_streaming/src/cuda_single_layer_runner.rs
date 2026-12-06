@@ -7,6 +7,7 @@ use std::sync::Arc;
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_backend::backend::Backend;
 use mist_backend::backend_profile::BackendProfile;
+use mist_backend_cuda::arena_bound_cuda_backend_state::ArenaBoundCudaBackendState;
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_backend_parts::CudaBackendParts;
 use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
@@ -22,6 +23,7 @@ use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
+use mist_decoder_layout::canonically_named_layout::CanonicallyNamedLayout;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
 use mist_decoder_layout::map_tensor_names::MapTensorNames;
 use mist_inference_engine::completed_decision_rows::CompletedDecisionRows;
@@ -36,7 +38,6 @@ use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 
 use crate::cached_layer_backend::CachedLayerBackend;
-use crate::canonically_named_layout::CanonicallyNamedLayout;
 use crate::cuda_decision_row_readouts::CudaDecisionRowReadouts;
 use crate::cuda_single_layer_pass::CudaSingleLayerPass;
 use crate::cuda_single_layer_requests::CudaSingleLayerRequests;
@@ -132,7 +133,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
                      first_pass_purpose: cached_first_pass_purpose,
                      ..
                  }| {
-                    cached_layout.layout == canonically_named_layout.layout
+                    *cached_layout == canonically_named_layout.layout
                         && *cached_first_pass_purpose == first_pass_purpose
                 },
             )
@@ -141,7 +142,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
         match (&cached_layer_backend, self.arena_between_runs.take()) {
             (Some(cached), Some(arena)) => self.reloaded_backend(
                 cached,
-                &canonically_named_layout,
+                &canonically_named_layout.canonical_name_of_each_tensor,
                 CudaKernelsAndArena { kernels, arena },
                 checkpoint,
             ),
@@ -154,6 +155,9 @@ impl<'run> CudaSingleLayerRunner<'run> {
             ),
         }
         .and_then(|backend| {
+            let round_launches_of_each_purpose =
+                Self::round_launches_to_start_from(cached_layer_backend.as_ref(), &backend);
+
             self.engine_plan_and_cache_capacity_of_profile(&backend.profile())
                 .and_then(|EnginePlanAndCacheCapacity { engine_plan, .. }| {
                     iter::once(first_pass)
@@ -162,17 +166,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
                             BackendAndReadoutsAfterPasses {
                                 backend,
                                 readout_vectors_of_each_request_in_pass_order: Vec::new(),
-                                round_launches_of_each_purpose: cached_layer_backend
-                                    .as_ref()
-                                    .map_or_else(
-                                        Vec::new,
-                                        |CachedLayerBackend {
-                                             round_launches_of_other_purposes,
-                                             ..
-                                         }| {
-                                            round_launches_of_other_purposes.clone()
-                                        },
-                                    ),
+                                round_launches_of_each_purpose,
                             },
                             |backend_after_passes, pass| {
                                 Self::backend_and_readouts_after_pass(
@@ -184,7 +178,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
                         )
                 })
         })
-        .map(
+        .and_then(
             |BackendAndReadoutsAfterPasses {
                  backend,
                  readout_vectors_of_each_request_in_pass_order,
@@ -194,34 +188,19 @@ impl<'run> CudaSingleLayerRunner<'run> {
                     state,
                     kernels_and_arena: CudaKernelsAndArena { kernels, arena },
                 } = backend.into_parts();
-                let cache_entry = cached_layer_backend.unwrap_or_else(|| CachedLayerBackend {
-                    canonically_named_layout,
-                    first_pass_purpose,
-                    backend_state: state,
-                    round_launches_of_other_purposes: Vec::new(),
-                });
-                let purpose_of_cached_state = cache_entry.backend_state.forward_pass_purpose();
 
                 self.arena_between_runs = Some(arena);
-                self.cached_layer_backends.push(CachedLayerBackend {
-                    round_launches_of_other_purposes: round_launches_of_each_purpose
-                        .into_iter()
-                        .filter(
-                            |PurposeRoundLaunches {
-                                 forward_pass_purpose,
-                                 ..
-                             }| {
-                                *forward_pass_purpose != purpose_of_cached_state
-                            },
-                        )
-                        .collect(),
-                    ..cache_entry
-                });
-
-                CudaDecisionRowReadouts {
+                self.keep_layer_backend(
+                    cached_layer_backend,
+                    canonically_named_layout,
+                    first_pass_purpose,
+                    state,
+                    round_launches_of_each_purpose,
+                )
+                .map(|()| CudaDecisionRowReadouts {
                     kernels,
                     readout_vectors_of_each_request: readout_vectors_of_each_request_in_pass_order,
-                }
+                })
             },
         )
     }
@@ -321,6 +300,62 @@ impl<'run> CudaSingleLayerRunner<'run> {
                         .push(engine_plan_and_cache_capacity.clone());
                 }),
         }
+    }
+
+    fn keep_layer_backend(
+        &mut self,
+        cached_layer_backend: Option<CachedLayerBackend>,
+        CanonicallyNamedLayout {
+            layout: canonically_named_layout,
+            canonical_name_of_each_tensor,
+        }: CanonicallyNamedLayout,
+        first_pass_purpose: CudaForwardPassPurpose,
+        backend_state: ArenaBoundCudaBackendState,
+        round_launches_of_each_purpose: Vec<PurposeRoundLaunches>,
+    ) -> Result<(), CudaSingleLayerStreamingError> {
+        cached_layer_backend
+            .map_or_else(
+                || {
+                    backend_state
+                        .with_mapped_tensor_names(&|tensor_name: String| {
+                            canonical_name_of_each_tensor
+                                .get(&tensor_name)
+                                .cloned()
+                                .ok_or(tensor_name)
+                        })
+                        .map_err(
+                            CudaSingleLayerStreamingError::BackendStateTensorNameNotInLayerLayout,
+                        )
+                        .map(|canonically_named_backend_state| CachedLayerBackend {
+                            canonically_named_layout,
+                            first_pass_purpose,
+                            canonically_named_backend_state,
+                            round_launches_of_purposes_other_than_backend_state: Vec::new(),
+                        })
+                },
+                Ok,
+            )
+            .map(|cache_entry| {
+                let purpose_of_backend_state = cache_entry
+                    .canonically_named_backend_state
+                    .forward_pass_purpose();
+
+                self.cached_layer_backends.push(CachedLayerBackend {
+                    round_launches_of_purposes_other_than_backend_state:
+                        round_launches_of_each_purpose
+                            .into_iter()
+                            .filter(
+                                |PurposeRoundLaunches {
+                                     forward_pass_purpose,
+                                     ..
+                                 }| {
+                                    *forward_pass_purpose != purpose_of_backend_state
+                                },
+                            )
+                            .collect(),
+                    ..cache_entry
+                });
+            })
     }
 
     fn loaded_backend(
@@ -441,36 +476,28 @@ impl<'run> CudaSingleLayerRunner<'run> {
     fn reloaded_backend(
         &mut self,
         CachedLayerBackend {
-            canonically_named_layout:
-                CanonicallyNamedLayout {
-                    tensor_names_in_first_use_order: cached_tensor_names,
-                    ..
-                },
-            backend_state,
+            canonically_named_backend_state,
             ..
         }: &CachedLayerBackend,
-        CanonicallyNamedLayout {
-            tensor_names_in_first_use_order,
-            ..
-        }: &CanonicallyNamedLayout,
+        canonical_name_of_each_tensor: &BTreeMap<String, String>,
         kernels_and_arena: CudaKernelsAndArena,
         checkpoint: &ValidatedSafetensorsCheckpoint,
     ) -> Result<CudaBackend, CudaSingleLayerStreamingError> {
-        let corresponding_tensor_names: BTreeMap<&str, &String> = cached_tensor_names
-            .iter()
-            .map(String::as_str)
-            .zip(tensor_names_in_first_use_order)
-            .collect();
+        let tensor_name_of_each_canonical_name: BTreeMap<&str, &String> =
+            canonical_name_of_each_tensor
+                .iter()
+                .map(|(tensor_name, canonical_name)| (canonical_name.as_str(), tensor_name))
+                .collect();
 
-        backend_state
+        canonically_named_backend_state
             .clone()
-            .with_mapped_tensor_names(&|tensor_name: String| {
-                corresponding_tensor_names
-                    .get(tensor_name.as_str())
-                    .map(|&corresponding| corresponding.clone())
-                    .ok_or(tensor_name)
+            .with_mapped_tensor_names(&|canonical_name: String| {
+                tensor_name_of_each_canonical_name
+                    .get(canonical_name.as_str())
+                    .map(|&tensor_name| tensor_name.clone())
+                    .ok_or(canonical_name)
             })
-            .map_err(CudaSingleLayerStreamingError::CachedTensorNameWithoutLayerCounterpart)
+            .map_err(CudaSingleLayerStreamingError::CanonicalTensorNameNotInLayerLayout)
             .and_then(|state| {
                 CudaBackend::reloaded(
                     CudaBackendParts {
@@ -482,6 +509,26 @@ impl<'run> CudaSingleLayerRunner<'run> {
                 )
                 .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotReloaded)
             })
+    }
+
+    fn round_launches_to_start_from(
+        cached_layer_backend: Option<&CachedLayerBackend>,
+        backend: &CudaBackend,
+    ) -> Vec<PurposeRoundLaunches> {
+        cached_layer_backend
+            .map_or_else(
+                Vec::new,
+                |CachedLayerBackend {
+                     round_launches_of_purposes_other_than_backend_state,
+                     ..
+                 }| round_launches_of_purposes_other_than_backend_state.clone(),
+            )
+            .into_iter()
+            .chain(iter::once(PurposeRoundLaunches {
+                forward_pass_purpose: backend.forward_pass_purpose(),
+                round_launches: backend.round_launches().clone(),
+            }))
+            .collect()
     }
 
     fn step_collecting_decision_rows(

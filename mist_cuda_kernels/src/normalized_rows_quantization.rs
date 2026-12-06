@@ -18,7 +18,7 @@ pub enum NormalizedRowsQuantization {
 impl WithoutBuffers for NormalizedRowsQuantization {
     fn without_buffers(self) -> Self {
         match self {
-            Self::Fp8E4m3(item_0) => Self::Fp8E4m3(item_0.without_buffers()),
+            Self::Fp8E4m3(fp8_e4m3) => Self::Fp8E4m3(fp8_e4m3.without_buffers()),
             Self::Nvfp4 {
                 input_global_scale,
                 quantized_rows,

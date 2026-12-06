@@ -37,7 +37,7 @@ impl<TCount: CountExpression> Nvfp4ExpertInputRows<TCount> {
 impl<TCount> WithoutBuffers for Nvfp4ExpertInputRows<TCount> {
     fn without_buffers(self) -> Self {
         match self {
-            Self::GroupedRows(item_0) => Self::GroupedRows(item_0.without_buffers()),
+            Self::GroupedRows(grouped_rows) => Self::GroupedRows(grouped_rows.without_buffers()),
             Self::TokenRows {
                 token_rows,
                 token_count,

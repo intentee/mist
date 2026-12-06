@@ -176,7 +176,7 @@ impl CudaBackend {
 
     /// # Errors
     ///
-    /// Returns [`CudaBackendError::ArenaNotWhereStateWasLaidOut`] when the arena starts elsewhere than the arena the state was laid out in, or the [`CudaBackendError`] of weights that cannot be read, encoded or uploaded, of vocabulary token bits that cannot be uploaded or of device memory that cannot be cleared.
+    /// Returns [`CudaBackendError::ArenaNotWhereBackendStateWasLaidOut`] when the arena starts elsewhere than the arena the backend state was laid out in, or the [`CudaBackendError`] of weights that cannot be read, encoded or uploaded, of vocabulary token bits that cannot be uploaded or of device memory that cannot be cleared.
     pub fn reloaded(
         CudaBackendParts {
             state:
@@ -201,9 +201,9 @@ impl CudaBackend {
     ) -> Result<Self, CudaBackendError> {
         (arena.device_pointer == arena_device_pointer)
             .then_some(())
-            .ok_or(CudaBackendError::ArenaNotWhereStateWasLaidOut {
+            .ok_or(CudaBackendError::ArenaNotWhereBackendStateWasLaidOut {
                 arena_device_pointer: arena.device_pointer,
-                state_arena_device_pointer: arena_device_pointer,
+                backend_state_arena_device_pointer: arena_device_pointer,
             })
             .and_then(|()| {
                 Self::prepare_device_memory(
@@ -303,6 +303,11 @@ impl CudaBackend {
                 .map_err(CudaBackendError::KernelsNotUnloaded)
                 .and_then(|device| device.close().map_err(CudaBackendError::DeviceNotClosed))
         })
+    }
+
+    #[must_use]
+    pub const fn forward_pass_purpose(&self) -> CudaForwardPassPurpose {
+        self.forward_pass_purpose
     }
 
     #[must_use]

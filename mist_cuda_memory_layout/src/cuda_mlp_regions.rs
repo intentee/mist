@@ -15,8 +15,10 @@ impl MapTensorNames for CudaMlpRegions {
         map: &impl Fn(String) -> Result<String, TError>,
     ) -> Result<Self, TError> {
         match self {
-            Self::MixtureOfExperts(item) => Ok(Self::MixtureOfExperts(item)),
-            Self::Swiglu(item) => item.with_mapped_tensor_names(map).map(Self::Swiglu),
+            Self::MixtureOfExperts(mixture_of_experts) => {
+                Ok(Self::MixtureOfExperts(mixture_of_experts))
+            }
+            Self::Swiglu(swiglu) => swiglu.with_mapped_tensor_names(map).map(Self::Swiglu),
         }
     }
 }

@@ -49,10 +49,10 @@ impl MapTensorNames for DecoderStackLayout {
         map: &impl Fn(String) -> Result<String, TError>,
     ) -> Result<Self, TError> {
         match self {
-            Self::FullAttention(item) => {
-                item.with_mapped_tensor_names(map).map(Self::FullAttention)
-            }
-            Self::Hybrid(item) => item.with_mapped_tensor_names(map).map(Self::Hybrid),
+            Self::FullAttention(full_attention) => full_attention
+                .with_mapped_tensor_names(map)
+                .map(Self::FullAttention),
+            Self::Hybrid(hybrid) => hybrid.with_mapped_tensor_names(map).map(Self::Hybrid),
         }
     }
 }

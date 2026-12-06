@@ -1,5 +1,6 @@
 pub mod attention_heads_layout;
 pub mod attention_layout;
+pub mod canonically_named_layout;
 pub mod checked_layout_dimensions;
 mod constants;
 pub mod decoder_layer_layout;

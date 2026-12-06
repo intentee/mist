@@ -86,11 +86,15 @@ impl CalibrationKernelLaunch {
 impl<TCount> WithoutBuffers for CalibrationKernelLaunch<TCount> {
     fn without_buffers(self) -> Self {
         match self {
-            Self::AccumulateGram(item_0) => Self::AccumulateGram(item_0.without_buffers()),
-            Self::AccumulateRunningAbsoluteMaximum(item_0) => {
-                Self::AccumulateRunningAbsoluteMaximum(item_0.without_buffers())
+            Self::AccumulateGram(accumulate_gram) => {
+                Self::AccumulateGram(accumulate_gram.without_buffers())
             }
-            Self::Scatter(item_0) => Self::Scatter(item_0.without_buffers()),
+            Self::AccumulateRunningAbsoluteMaximum(accumulate_running_absolute_maximum) => {
+                Self::AccumulateRunningAbsoluteMaximum(
+                    accumulate_running_absolute_maximum.without_buffers(),
+                )
+            }
+            Self::Scatter(scatter) => Self::Scatter(scatter.without_buffers()),
         }
     }
 }

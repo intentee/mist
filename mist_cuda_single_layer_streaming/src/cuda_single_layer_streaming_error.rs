@@ -39,9 +39,13 @@ pub enum CudaSingleLayerStreamingError {
     #[error("a cached single-layer backend state cannot be reloaded into the arena")]
     SingleLayerBackendNotReloaded(#[source] CudaBackendError),
     #[error(
-        "the cached single-layer backend state names tensor {0}, which its layer's layout does not name, so the loaded layer has no counterpart for it"
+        "the single-layer backend state names tensor {0}, which its layer's layout does not name"
     )]
-    CachedTensorNameWithoutLayerCounterpart(String),
+    BackendStateTensorNameNotInLayerLayout(String),
+    #[error(
+        "the cached backend state names canonical tensor {0}, which no tensor of the loaded layer's layout has"
+    )]
+    CanonicalTensorNameNotInLayerLayout(String),
     #[error("the rendered requests hold no prompt token")]
     NoStoreRows,
     #[error("the engine failed while a request was submitted")]
