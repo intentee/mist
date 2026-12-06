@@ -34,6 +34,7 @@ constexpr std::uint32_t mma_fragment_accumulators_per_lane = 4;
 
 constexpr std::uint32_t staged_row_vectors_per_k_group = mma_k_group_row_bytes / sizeof(cute::uint128_t);
 constexpr std::uint32_t row_grid_tile_staging_warps = MIST_MMA_ROW_GRID_TILE_STAGING_WARPS;
+constexpr std::uint32_t row_grid_tile_staging_threads = row_grid_tile_staging_warps * threads_per_warp;
 /// Rows of one `ldmatrix` matrix: `SM75_U32x4_LDSM_N` issues `ldmatrix.sync.aligned.x4.m8n8.shared.b16` (vendored CUTLASS v4.8.1 `cute/arch/copy_sm75.hpp`).
 constexpr std::uint32_t ldmatrix_matrix_rows = 8;
 
@@ -110,7 +111,7 @@ struct MmaRowGridTileShape {
     static constexpr std::uint32_t chunk_buffer_count = ChunkBuffers;
     static constexpr std::uint32_t mma_warps = WarpsAlongOutputColumns * WarpsAlongRows;
     static constexpr std::uint32_t mma_threads = mma_warps * threads_per_warp;
-    static constexpr std::uint32_t threads = mma_threads + (row_grid_tile_staging_warps * threads_per_warp);
+    static constexpr std::uint32_t threads = mma_threads + row_grid_tile_staging_threads;
     static constexpr std::uint32_t staged_row_stride_vectors = ChunkInputColumnBytes / sizeof(cute::uint128_t);
 
     static_assert(RowFragmentsPerWarp % 2 == 0);
@@ -480,7 +481,7 @@ __device__ inline void accumulate_row_grid_chunk(
 struct RowGridChunkCopy {
     std::uint32_t chunk_first_input_column;
     std::uint32_t buffer_index;
-    std::uint32_t copying_lane;
+    std::uint32_t copying_thread_index;
 };
 
 template <typename Shape>
@@ -554,12 +555,12 @@ __device__ inline void stage_row_grid_chunks(
     const StageWeights stage_weights,
     const StageInputs stage_inputs)
 {
-    const std::uint32_t lane = threadIdx.x % threads_per_warp;
+    const std::uint32_t copying_thread_index = threadIdx.x - Shape::mma_threads;
     const std::uint32_t chunk_count = row_grid_input_column_chunk_count<Shape>(input_column_count);
     const std::uint32_t prefetched_chunk_count = lesser(Shape::chunk_buffer_count, chunk_count);
 
     for (std::uint32_t chunk = 0; chunk < prefetched_chunk_count; ++chunk) {
-        stage_weights(RowGridChunkCopy {chunk * Shape::chunk_input_columns, chunk, lane});
+        stage_weights(RowGridChunkCopy {chunk * Shape::chunk_input_columns, chunk, copying_thread_index});
     }
 
     cudaGridDependencySynchronize();
@@ -570,10 +571,10 @@ __device__ inline void stage_row_grid_chunks(
         if (chunk >= Shape::chunk_buffer_count) {
             cutlass::arch::ClusterBarrier::wait(
                 &staging.buffer_released_barriers[buffer_index], ((chunk / Shape::chunk_buffer_count) - 1) % 2);
-            stage_weights(RowGridChunkCopy {chunk * Shape::chunk_input_columns, buffer_index, lane});
+            stage_weights(RowGridChunkCopy {chunk * Shape::chunk_input_columns, buffer_index, copying_thread_index});
         }
 
-        stage_inputs(RowGridChunkCopy {chunk * Shape::chunk_input_columns, buffer_index, lane});
+        stage_inputs(RowGridChunkCopy {chunk * Shape::chunk_input_columns, buffer_index, copying_thread_index});
         cutlass::arch::cpasync_barrier_arrive_noinc(&staging.buffer_filled_barriers[buffer_index]);
     }
 
@@ -595,7 +596,7 @@ __device__ inline void stage_and_accumulate_row_grid_chunks(
     if (threadIdx.x == 0) {
 #pragma unroll
         for (std::uint32_t buffer_index = 0; buffer_index < Shape::chunk_buffer_count; ++buffer_index) {
-            cutlass::arch::ClusterBarrier::init(&staging.buffer_filled_barriers[buffer_index], threads_per_warp);
+            cutlass::arch::ClusterBarrier::init(&staging.buffer_filled_barriers[buffer_index], row_grid_tile_staging_threads);
             cutlass::arch::ClusterBarrier::init(&staging.buffer_released_barriers[buffer_index], Shape::mma_warps);
         }
 
@@ -627,22 +628,22 @@ __device__ inline void accumulate_row_grid_tile(
         mma_chain_segmentation_of<Shape::k_group_input_columns>(input_column_count),
         staging,
         [&](const RowGridChunkCopy chunk_copy) {
-            stage_rows_of_chunk<threads_per_warp, Shape::chunk_input_columns, RowXorSwizzledVectorPlacement>(
+            stage_rows_of_chunk<row_grid_tile_staging_threads, Shape::chunk_input_columns, RowXorSwizzledVectorPlacement>(
                 weight_rows.elements + (static_cast<std::uint64_t>(tile.first_column) * input_column_count.value),
                 RowCount {tile.column_count},
                 input_column_count,
                 chunk_copy.chunk_first_input_column,
                 staging.chunk_buffers[chunk_copy.buffer_index].weights,
-                chunk_copy.copying_lane);
+                chunk_copy.copying_thread_index);
         },
         [&](const RowGridChunkCopy chunk_copy) {
-            stage_rows_of_chunk<threads_per_warp, Shape::chunk_input_columns, RowXorSwizzledVectorPlacement>(
+            stage_rows_of_chunk<row_grid_tile_staging_threads, Shape::chunk_input_columns, RowXorSwizzledVectorPlacement>(
                 input_rows + (static_cast<std::uint64_t>(tile.first_row) * input_column_count.value),
                 RowCount {tile.row_count},
                 input_column_count,
                 chunk_copy.chunk_first_input_column,
                 staging.chunk_buffers[chunk_copy.buffer_index].inputs,
-                chunk_copy.copying_lane);
+                chunk_copy.copying_thread_index);
         },
         running_sum_of_segments,
         [&](const std::uint32_t buffer_index,
@@ -1059,23 +1060,24 @@ __device__ inline void project_tall_mma_tile(
 }
 
 template <typename Shape>
-__device__ inline void stage_chunk_of_every_segment(
+__device__ inline void stage_chunk_of_warp_segment(
     const WeightRows<const typename Shape::StagedElement> tile_weight_rows,
     const ProjectionTile tile,
     const InputColumnCount input_column_count,
     const MmaChainSegmentation segments,
-    const std::uint32_t chunk,
+    const std::uint32_t chunk_in_segment,
     typename Shape::StagedChunkWeights& staged_weights)
 {
     const std::uint32_t segment_columns = segments.k_groups_per_segment * Shape::k_group_input_columns;
-    constexpr std::uint32_t staged_vector_count = mma_chain_segment_count * Shape::columns * Shape::chunk_input_column_vectors;
+    constexpr std::uint32_t staged_vector_count = Shape::columns * Shape::chunk_input_column_vectors;
+    const std::uint32_t staged_segment = threadIdx.x / threads_per_warp;
 
-    for (std::uint32_t vector_index = threadIdx.x; vector_index < staged_vector_count; vector_index += Shape::threads) {
-        const std::uint32_t staged_segment = vector_index / (Shape::columns * Shape::chunk_input_column_vectors);
-        const std::uint32_t row = (vector_index / Shape::chunk_input_column_vectors) % Shape::columns;
+    for (std::uint32_t vector_index = threadIdx.x % threads_per_warp; vector_index < staged_vector_count;
+         vector_index += threads_per_warp) {
+        const std::uint32_t row = vector_index / Shape::chunk_input_column_vectors;
         const std::uint32_t chunk_column = (vector_index % Shape::chunk_input_column_vectors) * Shape::vector_elements;
         const std::uint32_t segment_first_column = staged_segment * segment_columns;
-        const std::uint32_t column = segment_first_column + (chunk * Shape::chunk_input_columns) + chunk_column;
+        const std::uint32_t column = segment_first_column + (chunk_in_segment * Shape::chunk_input_columns) + chunk_column;
         const bool holds_data = row < tile.column_count
             && column < lesser(segment_first_column + segment_columns, input_column_count.value);
 
@@ -1163,7 +1165,7 @@ __device__ inline void project_short_mma_tile(
     ChunkInputWords next_inputs;
 
     set_to_zero(segment_accumulators);
-    stage_chunk_of_every_segment<Shape>(tile_weight_rows, tile, input_column_count, segments, 0, staging.weights[0]);
+    stage_chunk_of_warp_segment<Shape>(tile_weight_rows, tile, input_column_count, segments, 0, staging.weights[0]);
     cudaGridDependencySynchronize();
     load_chunk_inputs<Shape>(inputs_of_row, first_lane_column, input_column_count, next_inputs);
 
@@ -1176,7 +1178,7 @@ __device__ inline void project_short_mma_tile(
         }
 
         if (chunk + 1 < chunk_count) {
-            stage_chunk_of_every_segment<Shape>(
+            stage_chunk_of_warp_segment<Shape>(
                 tile_weight_rows, tile, input_column_count, segments, chunk + 1, staging.weights[(chunk + 1) % 2]);
             load_chunk_inputs<Shape>(
                 inputs_of_row,
@@ -1188,13 +1190,13 @@ __device__ inline void project_short_mma_tile(
         }
 
         __pipeline_wait_prior(1);
-        __syncthreads();
+        __syncwarp();
         multiply_accumulate_staged_chunk<Shape>(
             staging.weights[chunk % 2],
             inputs,
             end_k_group > chunk_first_k_group ? end_k_group - chunk_first_k_group : 0,
             segment_accumulators);
-        __syncthreads();
+        __syncwarp();
     }
 
     stage_segment_sums<Shape>(staging, segment_accumulators);

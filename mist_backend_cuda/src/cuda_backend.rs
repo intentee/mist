@@ -86,7 +86,7 @@ pub struct CudaBackend {
 impl CudaBackend {
     /// # Errors
     ///
-    /// Returns the [`CudaBackendError`] of a capacity plan that does not fit the reserved memory or 32-bit indices, or of checkpoints whose weights cannot be uploaded exactly.
+    /// Returns the [`CudaBackendError`] of a KV page pool that cannot be placed, of laid-out memory past the reservation or 64 bits, of weights that cannot be read, encoded or uploaded, of vocabulary token bits that cannot be uploaded, of device memory that cannot be cleared, of readout row sizes or sequence-slot tables past their index widths or regions, or of round launches that cannot be built: kernel launches whose arguments are invalid at the capacity, calibration statistics at a mixture-of-experts layer or at an NVFP4 down projection's input, decay input rows not carved after the beta input rows, or a delta-net layer whose recurrent state fragments are missing or exceed 32 bits.
     pub fn load(
         reserved_backend: ReservedCudaBackend,
         checkpoint: &ValidatedSafetensorsCheckpoint,
@@ -233,7 +233,7 @@ impl CudaBackend {
 
     /// # Errors
     ///
-    /// Returns [`CudaBackendError::ForwardPassPurposeNeedsOtherLayoutScope`] when the purpose needs another memory layout than the loaded one, or the [`CudaBackendError`] of launches the step capacity cannot hold.
+    /// Returns [`CudaBackendError::ForwardPassPurposeNeedsOtherLayoutScope`] when the purpose needs another memory layout than the loaded one, or the [`CudaBackendError`] of a forward pass the purpose cannot be built for: kernel launches whose arguments are invalid at the capacity, calibration statistics at a mixture-of-experts layer or at an NVFP4 down projection's input, decay input rows not carved after the beta input rows, or a delta-net layer whose recurrent state fragments are missing or exceed 32 bits.
     pub fn repurposed_with_rebuilt_forward_pass_launches(
         self,
         forward_pass_purpose: CudaForwardPassPurpose,

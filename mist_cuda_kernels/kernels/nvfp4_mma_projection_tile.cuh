@@ -338,7 +338,7 @@ __device__ inline void project_nvfp4_tall_mma_tile(
 }
 
 template <typename Shape>
-__device__ inline void stage_nvfp4_chunk_of_every_segment(
+__device__ inline void stage_nvfp4_chunk_of_warp_segment(
     const Nvfp4RowOperands tile_weight_rows,
     const ProjectionTile tile,
     const InputColumnCount input_column_count,
@@ -348,13 +348,14 @@ __device__ inline void stage_nvfp4_chunk_of_every_segment(
     const std::uint32_t buffer)
 {
     constexpr std::uint32_t row_vectors = Shape::chunk_input_column_vectors + Shape::k_groups_per_chunk;
-    constexpr std::uint32_t staged_vector_count = mma_chain_segment_count * Shape::columns * row_vectors;
+    constexpr std::uint32_t staged_vector_count = Shape::columns * row_vectors;
     const std::uint32_t packed_row_bytes = input_column_count.value / nvfp4_elements_per_packed_byte;
     const std::uint32_t block_scale_row_bytes = input_column_count.value / nvfp4_elements_per_block;
+    const std::uint32_t staged_segment = threadIdx.x / threads_per_warp;
 
-    for (std::uint32_t vector_index = threadIdx.x; vector_index < staged_vector_count; vector_index += Shape::threads) {
-        const std::uint32_t staged_segment = vector_index / (Shape::columns * row_vectors);
-        const std::uint32_t row = (vector_index / row_vectors) % Shape::columns;
+    for (std::uint32_t vector_index = threadIdx.x % threads_per_warp; vector_index < staged_vector_count;
+         vector_index += threads_per_warp) {
+        const std::uint32_t row = vector_index / row_vectors;
         const std::uint32_t row_vector = vector_index % row_vectors;
         const std::uint32_t segment_first_k_group = staged_segment * segments.k_groups_per_segment;
         const std::uint32_t segment_end_k_group =
@@ -467,7 +468,7 @@ __device__ inline void project_nvfp4_short_mma_tile(
     ChunkInputs next_inputs;
 
     set_to_zero(segment_accumulators);
-    stage_nvfp4_chunk_of_every_segment<Shape>(tile_weight_rows, tile, input_column_count, segments, 0, staging, 0);
+    stage_nvfp4_chunk_of_warp_segment<Shape>(tile_weight_rows, tile, input_column_count, segments, 0, staging, 0);
     cudaGridDependencySynchronize();
     load_nvfp4_chunk_inputs<Shape>(row_operands, first_k_group, end_k_group, next_inputs);
 
@@ -480,7 +481,7 @@ __device__ inline void project_nvfp4_short_mma_tile(
         }
 
         if (chunk + 1 < chunk_count) {
-            stage_nvfp4_chunk_of_every_segment<Shape>(
+            stage_nvfp4_chunk_of_warp_segment<Shape>(
                 tile_weight_rows, tile, input_column_count, segments, chunk + 1, staging, (chunk + 1) % 2);
             load_nvfp4_chunk_inputs<Shape>(
                 row_operands, chunk_first_k_group + Shape::k_groups_per_chunk, end_k_group, next_inputs);
@@ -489,14 +490,14 @@ __device__ inline void project_nvfp4_short_mma_tile(
         }
 
         __pipeline_wait_prior(1);
-        __syncthreads();
+        __syncwarp();
         multiply_accumulate_nvfp4_staged_chunk<Shape>(
             staging,
             chunk % 2,
             inputs,
             end_k_group > chunk_first_k_group ? end_k_group - chunk_first_k_group : 0,
             segment_accumulators);
-        __syncthreads();
+        __syncwarp();
     }
 
     stage_segment_sums<Shape>(staging, segment_accumulators);
@@ -526,7 +527,7 @@ struct Nvfp4MmaRowGridTileShapeOf {
     static constexpr std::uint32_t chunk_buffer_count = ChunkBuffers;
     static constexpr std::uint32_t mma_warps = WarpsAlongOutputColumns * WarpsAlongRows;
     static constexpr std::uint32_t mma_threads = mma_warps * threads_per_warp;
-    static constexpr std::uint32_t threads = mma_threads + (row_grid_tile_staging_warps * threads_per_warp);
+    static constexpr std::uint32_t threads = mma_threads + row_grid_tile_staging_threads;
     static constexpr std::uint32_t staged_row_stride_vectors = ChunkRowPackedBytes / sizeof(cute::uint128_t);
 
     static_assert(staged_row_stride_vectors == RowXorSwizzledVectorPlacement::vectors_per_row);
@@ -670,36 +671,36 @@ __device__ inline void project_nvfp4_row_grid_tile_of_gathered_input_rows(
         segments,
         staging,
         [&](const RowGridChunkCopy chunk_copy) {
-            stage_rows_of_chunk<threads_per_warp, Shape::k_groups_per_chunk * mma_k_group_row_bytes, RowXorSwizzledVectorPlacement>(
+            stage_rows_of_chunk<row_grid_tile_staging_threads, Shape::k_groups_per_chunk * mma_k_group_row_bytes, RowXorSwizzledVectorPlacement>(
                 tile_weight_rows.packed_codes,
                 RowCount {tile.column_count},
                 packed_row_bytes,
                 chunk_copy.chunk_first_input_column / nvfp4_elements_per_packed_byte,
                 staging.chunk_buffers[chunk_copy.buffer_index].weights,
-                chunk_copy.copying_lane);
-            stage_block_scale_rows_of_chunk<threads_per_warp>(
+                chunk_copy.copying_thread_index);
+            stage_block_scale_rows_of_chunk<row_grid_tile_staging_threads>(
                 tile_weight_rows.block_scales,
                 RowCount {tile.column_count},
                 input_column_count,
                 chunk_copy.chunk_first_input_column / nvfp4_k_group_input_columns,
                 staging.chunk_buffers[chunk_copy.buffer_index].weight_block_scales,
-                chunk_copy.copying_lane);
+                chunk_copy.copying_thread_index);
         },
         [&](const RowGridChunkCopy chunk_copy) {
-            stage_rows_of_chunk_from_gathered_rows<threads_per_warp, Shape::k_groups_per_chunk * mma_k_group_row_bytes, RowXorSwizzledVectorPlacement>(
+            stage_rows_of_chunk_from_gathered_rows<row_grid_tile_staging_threads, Shape::k_groups_per_chunk * mma_k_group_row_bytes, RowXorSwizzledVectorPlacement>(
                 [&](const std::uint32_t tile_row) { return input_row_operands_of(tile_row).packed_codes; },
                 RowCount {tile.row_count},
                 packed_row_bytes,
                 chunk_copy.chunk_first_input_column / nvfp4_elements_per_packed_byte,
                 staging.chunk_buffers[chunk_copy.buffer_index].inputs,
-                chunk_copy.copying_lane);
-            stage_block_scale_rows_of_chunk_from_gathered_rows<threads_per_warp>(
+                chunk_copy.copying_thread_index);
+            stage_block_scale_rows_of_chunk_from_gathered_rows<row_grid_tile_staging_threads>(
                 [&](const std::uint32_t tile_row) { return input_row_operands_of(tile_row).block_scales; },
                 RowCount {tile.row_count},
                 input_column_count,
                 chunk_copy.chunk_first_input_column / nvfp4_k_group_input_columns,
                 staging.chunk_buffers[chunk_copy.buffer_index].input_block_scales,
-                chunk_copy.copying_lane);
+                chunk_copy.copying_thread_index);
         },
         running_sum_of_segments,
         [&](const std::uint32_t buffer_index,
