@@ -1647,6 +1647,8 @@ impl CudaKernels {
             gate_rows,
             scale,
             epsilon,
+            token_count,
+            heads_per_token,
             column_count,
             output_rows,
             ..
@@ -1655,6 +1657,7 @@ impl CudaKernels {
         dependent_launch: DependentLaunch,
     ) -> Result<(), CudaKernelsError> {
         let column_count = column_count.get();
+        let mut row_count_argument = token_count.get().saturating_mul(heads_per_token.get());
         let mut input_rows_pointer = input_rows.device_pointer;
         let mut gate_rows_pointer = gate_rows.device_pointer;
         let mut scale_pointer = scale.device_pointer;
@@ -1671,6 +1674,7 @@ impl CudaKernels {
                 (&raw mut scale_pointer).cast(),
                 (&raw mut epsilon_argument).cast(),
                 (&raw mut column_count_argument).cast(),
+                (&raw mut row_count_argument).cast(),
                 (&raw mut output_rows_pointer).cast(),
                 (&raw mut dependent_launch_argument).cast(),
             ],

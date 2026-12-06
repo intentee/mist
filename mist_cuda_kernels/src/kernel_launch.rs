@@ -8,6 +8,7 @@ use crate::calibration_kernel_launch::CalibrationKernelLaunch;
 use crate::combine_expert_outputs::CombineExpertOutputs;
 use crate::constants::F32_AFFINE_ROWS_KERNEL;
 use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
+use crate::constants::GATED_RMS_NORM_ROWS_PER_BLOCK;
 use crate::constants::LINEAR_ROWS_KERNEL;
 use crate::constants::ROUTER_LOGIT_ROWS_KERNEL;
 use crate::count_expression::CountExpression;
@@ -228,10 +229,12 @@ impl KernelLaunch {
             })
             | Self::AddRmsNormRows(AddRmsNormRows { column_count, .. })
             | Self::F32LayerNormRows(LayerNormRows { column_count, .. })
-            | Self::GatedRmsNormRows(GatedRmsNormRows { column_count, .. })
             | Self::LayerNormRows(LayerNormRows { column_count, .. })
             | Self::RmsNormRows(RmsNormRows { column_count, .. }) => {
                 FixedLaunchShape::whole_warp_row(*column_count)
+            }
+            Self::GatedRmsNormRows(_) => {
+                FixedLaunchShape::warp_rows_of(GATED_RMS_NORM_ROWS_PER_BLOCK)
             }
             Self::NormalizeAndRotateAttentionHeads(arguments) => arguments.fixed_launch_shape(),
             Self::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
@@ -311,7 +314,10 @@ impl KernelLaunch {
                 ..
             }) => fixed_shape.planned_launch(
                 CudaKernel::GatedRmsNormRows,
-                token_count.get().saturating_mul(heads_per_token.get()),
+                token_count
+                    .get()
+                    .saturating_mul(heads_per_token.get())
+                    .div_ceil(GATED_RMS_NORM_ROWS_PER_BLOCK.get()),
             ),
             Self::GatherEmbeddingRows(GatherEmbeddingRows { token_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::GatherEmbeddingRows, token_count.get())

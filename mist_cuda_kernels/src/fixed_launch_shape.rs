@@ -262,6 +262,14 @@ impl FixedLaunchShape {
         }
     }
 
+    pub(crate) const fn warp_rows_of(rows_per_block: NonZeroU32) -> Self {
+        Self {
+            block_count_y: 1,
+            threads_per_block: rows_per_block.get().saturating_mul(THREADS_PER_WARP),
+            row_tiling: RowTiling::Unavailable,
+        }
+    }
+
     pub(crate) const fn whole_warp_row(column_count: NonZeroU32) -> Self {
         Self {
             block_count_y: 1,
