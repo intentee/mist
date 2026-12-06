@@ -23,12 +23,13 @@ impl Nvfp4RowBlocks {
             ..
         }: Nvfp4RowBytes,
     ) -> Result<Self, CudaKernelsError> {
+        let [row_count, column_count] = [row_count.get(), column_count.get()];
+
         row_count
-            .get()
             .checked_mul(block_scale_byte_count.get())
-            .ok_or_else(|| CudaKernelsError::Nvfp4QuantizationBlockCountExceedsU32 {
-                row_count: row_count.get(),
-                column_count: column_count.get(),
+            .ok_or(CudaKernelsError::Nvfp4QuantizationBlockCountExceedsU32 {
+                row_count,
+                column_count,
             })
             .map(|block_count| Self { block_count })
     }
