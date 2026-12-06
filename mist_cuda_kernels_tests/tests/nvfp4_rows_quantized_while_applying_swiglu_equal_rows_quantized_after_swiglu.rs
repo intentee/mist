@@ -89,7 +89,7 @@ fn nvfp4_rows_quantized_while_applying_swiglu_equal_rows_quantized_after_swiglu(
         kernels
             .quantize_nvfp4_token_rows(QuantizeNvfp4TokenRows {
                 input_rows: *swiglu_rows,
-                row_count: NonZeroU32::new(row_count).unwrap(),
+                token_count: NonZeroU32::new(row_count).unwrap(),
                 row_bytes,
                 input_global_scale,
                 quantized_rows,

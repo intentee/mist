@@ -117,7 +117,7 @@ impl Nvfp4TokenRowsCase {
         kernels
             .quantize_nvfp4_token_rows(QuantizeNvfp4TokenRows {
                 input_rows: *input_rows,
-                row_count: self.row_count,
+                token_count: self.row_count,
                 row_bytes: self.row_bytes,
                 input_global_scale: *input_global_scale,
                 quantized_rows: quantized_rows.regions(),

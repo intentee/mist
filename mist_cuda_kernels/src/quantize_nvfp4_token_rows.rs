@@ -18,7 +18,7 @@ use crate::without_buffers::WithoutBuffers;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct QuantizeNvfp4TokenRows<TCount = NonZeroU32> {
     pub input_rows: CudaDeviceRegion,
-    pub row_count: TCount,
+    pub token_count: TCount,
     pub row_bytes: Nvfp4RowBytes,
     pub input_global_scale: CudaDeviceRegion,
     pub quantized_rows: Nvfp4QuantizedRows,
@@ -29,7 +29,7 @@ impl<TCount: CountExpression> QuantizeNvfp4TokenRows<TCount> {
     pub fn resolve(self, counts: &TCount::RoundCounts) -> QuantizeNvfp4TokenRows {
         let Self {
             input_rows,
-            row_count,
+            token_count,
             row_bytes,
             input_global_scale,
             quantized_rows,
@@ -37,7 +37,7 @@ impl<TCount: CountExpression> QuantizeNvfp4TokenRows<TCount> {
 
         QuantizeNvfp4TokenRows {
             input_rows,
-            row_count: row_count.resolve(counts),
+            token_count: token_count.resolve(counts),
             row_bytes,
             input_global_scale,
             quantized_rows,
@@ -52,7 +52,7 @@ impl QuantizeNvfp4TokenRows {
     ) -> PlannedKernelLaunch {
         fixed_shape.planned_launch(
             CudaKernel::QuantizeNvfp4TokenRows,
-            self.row_count
+            self.token_count
                 .get()
                 .saturating_mul(self.row_bytes.block_scale_byte_count.get())
                 .div_ceil(fixed_shape.threads_per_block),
@@ -62,7 +62,7 @@ impl QuantizeNvfp4TokenRows {
     pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
         let &Self {
             input_rows,
-            row_count,
+            token_count,
             row_bytes,
             input_global_scale,
             quantized_rows,
@@ -70,7 +70,7 @@ impl QuantizeNvfp4TokenRows {
 
         Nvfp4RowQuantization {
             input_rows,
-            row_count,
+            row_count: token_count,
             row_bytes,
             quantized_rows,
         }

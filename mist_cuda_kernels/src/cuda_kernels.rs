@@ -2444,7 +2444,7 @@ impl CudaKernels {
         &self,
         QuantizeNvfp4TokenRows {
             input_rows,
-            row_count,
+            token_count,
             row_bytes:
                 Nvfp4RowBytes {
                     columns: column_count,
@@ -2460,7 +2460,7 @@ impl CudaKernels {
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         let mut input_rows_pointer = input_rows.device_pointer;
-        let mut row_count_argument = row_count.get();
+        let mut row_count_argument = token_count.get();
         let mut column_count_argument = column_count.get();
         let mut input_global_scale_pointer = input_global_scale.device_pointer;
         let mut packed_code_rows_pointer = packed_code_rows.device_pointer;

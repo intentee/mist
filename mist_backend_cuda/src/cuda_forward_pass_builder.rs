@@ -941,7 +941,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         self.push_launch(&KernelLaunch::QuantizeNvfp4TokenRows(
             QuantizeNvfp4TokenRows {
                 input_rows: *input_rows,
-                row_count,
+                token_count: row_count,
                 row_bytes,
                 input_global_scale,
                 quantized_rows,
