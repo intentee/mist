@@ -38,4 +38,12 @@ impl LayoutCanonicalization {
             canonical_name_of_each_tensor: canonical_name_of_each_tensor.into_inner(),
         }
     }
+
+    #[must_use]
+    pub fn tensor_name_of_each_canonical_name(&self) -> BTreeMap<&str, &str> {
+        self.canonical_name_of_each_tensor
+            .iter()
+            .map(|(tensor_name, canonical_name)| (canonical_name.as_str(), tensor_name.as_str()))
+            .collect()
+    }
 }

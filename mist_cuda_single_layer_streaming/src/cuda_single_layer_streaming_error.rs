@@ -43,9 +43,9 @@ pub enum CudaSingleLayerStreamingError {
     )]
     BackendStateTensorNameNotInLayerLayout(String),
     #[error(
-        "the cached backend state names canonical tensor {0}, which no tensor of the loaded layer's layout has"
+        "the cached backend state names canonical tensor {0}, the canonical name of no tensor of the reloaded layer"
     )]
-    CanonicalTensorNameNotInLayerLayout(String),
+    CanonicalTensorNameOfNoLayerTensor(String),
     #[error("the rendered requests hold no prompt token")]
     NoStoreRows,
     #[error("the engine failed while a request was submitted")]

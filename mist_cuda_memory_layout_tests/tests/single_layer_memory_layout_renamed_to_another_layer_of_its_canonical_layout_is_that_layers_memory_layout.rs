@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
@@ -42,10 +41,12 @@ fn with_eight_layers(architecture: &Qwen3_5Architecture) -> Qwen3_5Architecture 
 fn single_layer_memory_layout_of(
     single_layer: &DecoderLayout,
     &CudaMemoryLayout {
-        end_device_pointer,
-        kv_page_pool: CudaKvPagePool {
-            bytes_per_kv_page, ..
-        },
+        end_device_pointer: whole_model_end_device_pointer,
+        kv_page_pool:
+            CudaKvPagePool {
+                bytes_per_kv_page: whole_model_bytes_per_kv_page,
+                ..
+            },
         ..
     }: &CudaMemoryLayout,
 ) -> CudaMemoryLayout {
@@ -57,7 +58,7 @@ fn single_layer_memory_layout_of(
         &CudaHiddenStateReadout::FinalHiddenStates,
         CudaLayoutScope::SingleLayer(CudaActivationStoreAndKvPageSize {
             activation_store: CudaDeviceRegion {
-                device_pointer: end_device_pointer,
+                device_pointer: whole_model_end_device_pointer,
                 byte_count: usize::try_from(
                     SINGLE_LAYER_ACTIVATION_ROWS
                         .get()
@@ -66,7 +67,7 @@ fn single_layer_memory_layout_of(
                 )
                 .unwrap(),
             },
-            whole_model_bytes_per_kv_page: bytes_per_kv_page,
+            whole_model_bytes_per_kv_page,
         }),
         0,
     )
@@ -121,7 +122,7 @@ fn decoder_layouts_of_every_layer_kind() -> Vec<DecoderLayout> {
 fn assert_layers_of_one_canonical_layout_share_their_renamed_memory_layout(
     decoder_layout: &DecoderLayout,
 ) {
-    let whole_model = CudaMemoryLayout::new(
+    let whole_model_memory_layout = CudaMemoryLayout::new(
         decoder_layout,
         tiny_step_capacity(),
         tiny_token_granularity(),
@@ -136,24 +137,24 @@ fn assert_layers_of_one_canonical_layout_share_their_renamed_memory_layout(
             decoder_layout.single_layer(layer_index, SINGLE_LAYER_ACTIVATION_ROWS)
         })
         .map(|layout| SingleLayer {
-            canonically_named: LayoutCanonicalization::of_layout(&layout),
+            canonicalization: LayoutCanonicalization::of_layout(&layout),
             layout,
         })
         .collect();
-    let mut same_layout_pairs: Vec<[&SingleLayer; 2]> = Vec::new();
+    let mut same_canonical_layout_pairs: Vec<[&SingleLayer; 2]> = Vec::new();
     let mut remaining = single_layers.as_slice();
 
     while let Some((first, later)) = remaining.split_first() {
-        same_layout_pairs.extend(
+        same_canonical_layout_pairs.extend(
             later
                 .iter()
                 .filter(
                     |SingleLayer {
-                         canonically_named: second_canonicalization,
+                         canonicalization: second_canonicalization,
                          ..
                      }| {
                         second_canonicalization.canonically_named_layout
-                            == first.canonically_named.canonically_named_layout
+                            == first.canonicalization.canonically_named_layout
                     },
                 )
                 .map(|second| [first, second]),
@@ -161,39 +162,35 @@ fn assert_layers_of_one_canonical_layout_share_their_renamed_memory_layout(
         remaining = later;
     }
 
-    assert_ne!(same_layout_pairs.len(), 0);
+    assert_ne!(same_canonical_layout_pairs.len(), 0);
 
-    for [first, second] in same_layout_pairs {
-        let tensor_name_of_each_canonical_name: BTreeMap<&String, &String> = second
-            .canonically_named
-            .canonical_name_of_each_tensor
-            .iter()
-            .map(|(tensor_name, canonical_name)| (canonical_name, tensor_name))
-            .collect();
-        let renamed = single_layer_memory_layout_of(&first.layout, &whole_model)
+    for [first, second] in same_canonical_layout_pairs {
+        let tensor_name_of_each_canonical_name =
+            second.canonicalization.tensor_name_of_each_canonical_name();
+        let renamed = single_layer_memory_layout_of(&first.layout, &whole_model_memory_layout)
             .with_mapped_tensor_names(&|tensor_name: String| {
                 first
-                    .canonically_named
+                    .canonicalization
                     .canonical_name_of_each_tensor
                     .get(&tensor_name)
                     .and_then(|canonical_name| {
-                        tensor_name_of_each_canonical_name.get(canonical_name)
+                        tensor_name_of_each_canonical_name.get(canonical_name.as_str())
                     })
-                    .map(|&corresponding| corresponding.clone())
+                    .map(|&corresponding| corresponding.to_owned())
                     .ok_or(tensor_name)
             })
             .unwrap();
 
         assert_eq!(
             renamed,
-            single_layer_memory_layout_of(&second.layout, &whole_model)
+            single_layer_memory_layout_of(&second.layout, &whole_model_memory_layout)
         );
     }
 }
 
 struct SingleLayer {
     layout: DecoderLayout,
-    canonically_named: LayoutCanonicalization,
+    canonicalization: LayoutCanonicalization,
 }
 
 #[test]

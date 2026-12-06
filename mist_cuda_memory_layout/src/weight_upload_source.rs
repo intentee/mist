@@ -78,8 +78,8 @@ impl MapTensorNames for WeightUploadSource {
                     tensor_name,
                     weight_form,
                 }),
-            Self::RotaryInverseFrequencies(rotary_position_embedding) => {
-                Ok(Self::RotaryInverseFrequencies(rotary_position_embedding))
+            source_without_tensor_names @ (Self::RotaryInverseFrequencies(_) | Self::Zeros) => {
+                Ok(source_without_tensor_names)
             }
             Self::TensorRows {
                 tensor_name,
@@ -94,7 +94,6 @@ impl MapTensorNames for WeightUploadSource {
                     row_ranges,
                     device_format,
                 }),
-            Self::Zeros => Ok(Self::Zeros),
         }
     }
 }

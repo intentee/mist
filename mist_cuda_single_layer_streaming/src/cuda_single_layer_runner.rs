@@ -113,7 +113,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
 
     /// # Errors
     ///
-    /// Returns the [`CudaSingleLayerStreamingError`] of a single-layer backend the device cannot reserve, plan, load, reload or repurpose, of a backend state that names a tensor its layer's layout does not, of a request or step the engine rejects or cannot run, or of a request whose decision rows never complete.
+    /// Returns the [`CudaSingleLayerStreamingError`] of a single-layer backend the device cannot reserve, plan, load, reload or repurpose, of a backend state that names a tensor its layer's layout does not, of an engine it cannot create over a backend, of a request or step the engine rejects or cannot run, or of a request whose decision rows never complete.
     pub fn run<'passes, 'requests>(
         &mut self,
         kernels: CudaKernels,
@@ -142,7 +142,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
         match (&cached_layer_backend, self.arena_between_runs.take()) {
             (Some(cached), Some(arena)) => self.reloaded_backend(
                 cached,
-                &layout_canonicalization.canonical_name_of_each_tensor,
+                &layout_canonicalization,
                 CudaKernelsAndArena { kernels, arena },
                 checkpoint,
             ),
@@ -479,25 +479,22 @@ impl<'run> CudaSingleLayerRunner<'run> {
             canonically_named_backend_state,
             ..
         }: &CachedLayerBackend,
-        canonical_name_of_each_tensor: &BTreeMap<String, String>,
+        layout_canonicalization: &LayoutCanonicalization,
         kernels_and_arena: CudaKernelsAndArena,
         checkpoint: &ValidatedSafetensorsCheckpoint,
     ) -> Result<CudaBackend, CudaSingleLayerStreamingError> {
-        let tensor_name_of_each_canonical_name: BTreeMap<&str, &String> =
-            canonical_name_of_each_tensor
-                .iter()
-                .map(|(tensor_name, canonical_name)| (canonical_name.as_str(), tensor_name))
-                .collect();
+        let tensor_name_of_each_canonical_name =
+            layout_canonicalization.tensor_name_of_each_canonical_name();
 
         canonically_named_backend_state
             .clone()
             .with_mapped_tensor_names(&|canonical_name: String| {
                 tensor_name_of_each_canonical_name
                     .get(canonical_name.as_str())
-                    .map(|&tensor_name| tensor_name.clone())
+                    .map(|&tensor_name| tensor_name.to_owned())
                     .ok_or(canonical_name)
             })
-            .map_err(CudaSingleLayerStreamingError::CanonicalTensorNameNotInLayerLayout)
+            .map_err(CudaSingleLayerStreamingError::CanonicalTensorNameOfNoLayerTensor)
             .and_then(|state| {
                 CudaBackend::reloaded(
                     CudaBackendParts {
