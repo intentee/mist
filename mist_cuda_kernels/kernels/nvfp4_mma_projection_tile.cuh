@@ -562,9 +562,22 @@ __device__ inline void stage_block_scale_rows_of_chunk_from_gathered_rows(
 {
     constexpr std::uint32_t k_groups_per_chunk = ChunkRowBlockScaleBytes / nvfp4_k_group_block_scale_bytes;
     const std::uint32_t k_group_count = input_column_count.value / nvfp4_k_group_input_columns;
-    const std::uint32_t staged_word_count = lesser(RowCapacity, row_count.value) * k_groups_per_chunk;
+    const std::uint32_t staged_row_count = lesser(RowCapacity, row_count.value);
 
-    for (std::uint32_t word_index = copying_thread_index; word_index < staged_word_count; word_index += Threads) {
+    static_assert(ChunkRowBlockScaleBytes == sizeof(uint4));
+
+    if ((input_column_count.value / nvfp4_elements_per_block) % ChunkRowBlockScaleBytes == 0) {
+        for (std::uint32_t row = copying_thread_index; row < staged_row_count; row += Threads) {
+            __pipeline_memcpy_async(
+                &staged[row][0],
+                block_scale_row_address_of(row) + (static_cast<std::uint64_t>(chunk_first_k_group) * nvfp4_k_group_block_scale_bytes),
+                ChunkRowBlockScaleBytes);
+        }
+
+        return;
+    }
+
+    for (std::uint32_t word_index = copying_thread_index; word_index < staged_row_count * k_groups_per_chunk; word_index += Threads) {
         const std::uint32_t row = word_index / k_groups_per_chunk;
         const std::uint32_t chunk_k_group = word_index % k_groups_per_chunk;
         const std::uint32_t k_group = chunk_first_k_group + chunk_k_group;
