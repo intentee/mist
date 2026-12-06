@@ -43,7 +43,7 @@ __device__ inline double widened_token_input(
     return widened_to_f64(columns.rows[(token * columns.row_column_count) + columns.first_column + head]);
 }
 
-__device__ inline DeltaRuleTokenGate derived_token_gate(
+__device__ inline DeltaRuleTokenGate derive_token_gate(
     const DeltaRuleTokenGateInputs& inputs,
     const DecayRates<const double> decay_rates,
     const DtBiases<const double> dt_biases,
@@ -61,7 +61,7 @@ __device__ inline DeltaRuleTokenGate derived_token_gate(
     };
 }
 
-__device__ inline void derive_token_gate(
+__device__ inline void derive_token_gate_into(
     const DeltaRuleTokenGateInputs& inputs,
     const DecayRates<const double> decay_rates,
     const DtBiases<const double> dt_biases,
@@ -74,7 +74,7 @@ __device__ inline void derive_token_gate(
         return;
     }
 
-    token_gates[token_head] = derived_token_gate(inputs, decay_rates, dt_biases, value_head_count, token_head);
+    token_gates[token_head] = derive_token_gate(inputs, decay_rates, dt_biases, value_head_count, token_head);
 }
 
 }

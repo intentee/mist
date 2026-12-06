@@ -5,10 +5,10 @@ use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
 use mist_cuda_kernels::convolution_states::ConvolutionStates;
 use mist_cuda_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
-use mist_cuda_kernels::convolve_delta_net_inputs_and_derive_chunk_coefficients::ConvolveDeltaNetInputsAndDeriveChunkCoefficients;
 use mist_cuda_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 use mist_cuda_kernels::delta_rule_head_normalization::DeltaRuleHeadNormalization;
 use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
+use mist_cuda_kernels::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
 use mist_cuda_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_cuda_kernels::token_row_columns::TokenRowColumns;
@@ -22,28 +22,28 @@ use crate::delta_rule_case_sequence::DeltaRuleCaseSequence;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
 use crate::token_gate_case::TokenGateCase;
 use crate::token_gate_input_placement::TokenGateInputPlacement;
-use crate::uploaded_delta_net_inputs::UploadedDeltaNetInputs;
+use crate::uploaded_delta_rule_input_case::UploadedDeltaRuleInputCase;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DeltaNetInputCase {
+pub struct DeltaRuleInputCase {
     pub sequences: Vec<DeltaRuleCaseSequence>,
     pub sequence_slot_count: NonZeroU32,
     pub query_key_head_count: NonZeroU32,
     pub value_head_count: NonZeroU32,
     pub key_dimension: NonZeroU32,
     pub value_dimension: NonZeroU32,
-    pub kernel_size: NonZeroU32,
+    pub convolution_kernel_size: NonZeroU32,
     pub seed: u64,
 }
 
-impl DeltaNetInputCase {
+impl DeltaRuleInputCase {
     /// # Errors
     ///
     /// Returns the [`CudaKernelsTestsError`] of dimensions that overflow, of a sequence count that is zero or does not fit `u32`, or of device memory that cannot be allocated or written.
     pub fn uploaded(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
-    ) -> Result<UploadedDeltaNetInputs, CudaKernelsTestsError> {
+    ) -> Result<UploadedDeltaRuleInputCase, CudaKernelsTestsError> {
         let mut generator = SplitMix64::new(self.seed);
         let token_count = u32::try_from(self.sequences.len())
             .ok()
@@ -63,35 +63,47 @@ impl DeltaNetInputCase {
             ConvolutionStates {
                 fragments,
                 channel_count,
-                kernel_size: self.kernel_size,
+                kernel_size: self.convolution_kernel_size,
             },
         )?;
-        let convolved = convolution_and_token_gates.convolution.outputs;
-        let token_gates = convolution_and_token_gates.token_gates.token_gates;
-        let output_allocations =
-            self.zeroed_coefficient_outputs(case_device_memory, token_count)?;
-        let arguments = ConvolveDeltaNetInputsAndDeriveChunkCoefficients {
-            convolution_and_token_gates,
-            chunk_coefficients: self.chunk_coefficients(
+        let head_normalization_and_chunk_coefficients = self
+            .head_normalization_and_chunk_coefficients(
                 case_device_memory,
                 &convolution_and_token_gates,
                 fragments,
-                &output_allocations,
-            )?,
-        };
+            )?;
+        let NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
+            normalized_queries,
+            normalized_keys,
+            chunk_coefficients:
+                DeltaRuleChunkCoefficients {
+                    key_coefficients,
+                    query_coefficients,
+                    decays_to_chunk_end,
+                    decays_since_chunk_start,
+                },
+            ..
+        } = head_normalization_and_chunk_coefficients;
 
-        Ok(UploadedDeltaNetInputs {
-            arguments,
-            observed_allocations: output_allocations
-                .into_iter()
-                .chain([
-                    CudaDeviceAllocation { region: convolved },
-                    CudaDeviceAllocation {
-                        region: token_gates,
-                    },
-                    states,
-                ])
-                .collect(),
+        Ok(UploadedDeltaRuleInputCase {
+            arguments: DeriveDeltaRuleInputs {
+                convolution_and_token_gates,
+                head_normalization_and_chunk_coefficients,
+            },
+            compared_allocations: [
+                convolution_and_token_gates.convolution.outputs,
+                convolution_and_token_gates.token_gates.token_gates,
+                normalized_queries,
+                normalized_keys,
+                key_coefficients,
+                query_coefficients,
+                decays_to_chunk_end,
+                decays_since_chunk_start,
+            ]
+            .into_iter()
+            .map(|region| CudaDeviceAllocation { region })
+            .chain([states])
+            .collect(),
         })
     }
 
@@ -119,7 +131,7 @@ impl DeltaNetInputCase {
             .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)
     }
 
-    fn chunk_coefficients(
+    fn head_normalization_and_chunk_coefficients(
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
         &ConvolveChannelsAndDeriveTokenGates {
@@ -134,23 +146,25 @@ impl DeltaNetInputCase {
             token_gates,
         }: &ConvolveChannelsAndDeriveTokenGates,
         fragments: RecurrentStateFragments,
-        [
-            normalized_queries,
-            normalized_keys,
-            key_coefficients,
-            query_coefficients,
-            decays_to_chunk_end,
-            decays_since_chunk_start,
-        ]: &[CudaDeviceAllocation; 6],
     ) -> Result<NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients, CudaKernelsTestsError> {
+        let query_key_width = Self::checked_product(self.query_key_head_count, self.key_dimension)?;
+        let chunk_coefficient_count = Self::checked_product(
+            self.value_head_count,
+            DeltaRuleChunkCoefficients::tokens_per_chunk(),
+        )?;
+        let zeroed = |elements_per_token: NonZeroU32, element_byte_count: usize| {
+            Self::byte_count(token_count, elements_per_token, element_byte_count)
+                .and_then(|byte_count| case_device_memory.uploaded(&vec![0; byte_count]))
+                .map(|allocation| *allocation)
+        };
+
         Ok(NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
             query_columns: TokenRowColumns {
                 rows: outputs,
                 row_column_count: channel_count,
                 first_column: 0,
             },
-            first_key_column: Self::checked_product(self.query_key_head_count, self.key_dimension)?
-                .get(),
+            first_key_column: query_key_width.get(),
             token_gates: token_gates.token_gates,
             token_positions: *case_device_memory.uploaded(
                 &self
@@ -184,13 +198,13 @@ impl DeltaNetInputCase {
                 epsilon: 1e-6,
                 query_scale: 0.25,
             },
-            normalized_queries: **normalized_queries,
-            normalized_keys: **normalized_keys,
+            normalized_queries: zeroed(query_key_width, size_of::<u16>())?,
+            normalized_keys: zeroed(query_key_width, size_of::<u16>())?,
             chunk_coefficients: DeltaRuleChunkCoefficients {
-                key_coefficients: **key_coefficients,
-                query_coefficients: **query_coefficients,
-                decays_to_chunk_end: **decays_to_chunk_end,
-                decays_since_chunk_start: **decays_since_chunk_start,
+                key_coefficients: zeroed(chunk_coefficient_count, size_of::<f32>())?,
+                query_coefficients: zeroed(chunk_coefficient_count, size_of::<f32>())?,
+                decays_to_chunk_end: zeroed(chunk_coefficient_count, size_of::<f32>())?,
+                decays_since_chunk_start: zeroed(self.value_head_count, size_of::<f32>())?,
             },
         })
     }
@@ -199,7 +213,7 @@ impl DeltaNetInputCase {
         let tokens_per_chunk = u64::from(DeltaRuleChunkCoefficients::tokens_per_chunk().get());
         let float_byte_count = |elements: u64| elements.saturating_mul(4);
         let [kernel_size, channel_count, key_dimension, value_dimension] = [
-            self.kernel_size,
+            self.convolution_kernel_size,
             channel_count,
             self.key_dimension,
             self.value_dimension,
@@ -270,7 +284,7 @@ impl DeltaNetInputCase {
             &Self::uniform_values(generator, token_count, channel_count, 1.0)?,
         ))?;
         let channel_kernels = case_device_memory.uploaded(
-            &Self::uniform_values(generator, channel_count, self.kernel_size, 0.5)?
+            &Self::uniform_values(generator, channel_count, self.convolution_kernel_size, 0.5)?
                 .iter()
                 .flat_map(|value| value.to_le_bytes())
                 .collect::<Vec<u8>>(),
@@ -369,30 +383,5 @@ impl DeltaNetInputCase {
                 .flat_map(|bf16_bytes| [0, 0].into_iter().chain(bf16_bytes.iter().copied()))
                 .collect::<Vec<u8>>(),
         )
-    }
-
-    fn zeroed_coefficient_outputs(
-        &self,
-        case_device_memory: KernelCaseDeviceMemory<'_>,
-        token_count: NonZeroU32,
-    ) -> Result<[CudaDeviceAllocation; 6], CudaKernelsTestsError> {
-        let query_key_width = Self::checked_product(self.query_key_head_count, self.key_dimension)?;
-        let chunk_coefficient_count = Self::checked_product(
-            self.value_head_count,
-            DeltaRuleChunkCoefficients::tokens_per_chunk(),
-        )?;
-        let zeroed = |elements_per_token: NonZeroU32, element_byte_count: usize| {
-            Self::byte_count(token_count, elements_per_token, element_byte_count)
-                .and_then(|byte_count| case_device_memory.uploaded(&vec![0; byte_count]))
-        };
-
-        Ok([
-            zeroed(query_key_width, size_of::<u16>())?,
-            zeroed(query_key_width, size_of::<u16>())?,
-            zeroed(chunk_coefficient_count, size_of::<f32>())?,
-            zeroed(chunk_coefficient_count, size_of::<f32>())?,
-            zeroed(chunk_coefficient_count, size_of::<f32>())?,
-            zeroed(self.value_head_count, size_of::<f32>())?,
-        ])
     }
 }

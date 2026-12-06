@@ -21,7 +21,7 @@ pub enum CudaKernel {
     AttendHeadsOverFp8E4m3KvCells,
     CombineExpertOutputs,
     ConvolveChannelsAndDeriveTokenGates,
-    ConvolveDeltaNetInputsAndDeriveChunkCoefficientsOfOneNewTokenPerSequence,
+    DeriveDeltaRuleInputsOfOneNewTokenPerSequence,
     DeriveRotaryCosinesAndSines,
     F32AffineRowTiles,
     F32AffineRows,
@@ -96,7 +96,7 @@ impl CudaKernel {
             Self::AttendHeadsOverFp8E4m3KvCells,
             Self::CombineExpertOutputs,
             Self::ConvolveChannelsAndDeriveTokenGates,
-            Self::ConvolveDeltaNetInputsAndDeriveChunkCoefficientsOfOneNewTokenPerSequence,
+            Self::DeriveDeltaRuleInputsOfOneNewTokenPerSequence,
             Self::DeriveRotaryCosinesAndSines,
             Self::F32AffineRowTiles,
             Self::F32AffineRows,
@@ -178,7 +178,7 @@ impl CudaKernel {
                 AttendHeadsOverFp8E4m3KvCells => "attend_heads_over_fp8_e4m3_kv_cells",
                 CombineExpertOutputs => "combine_expert_outputs",
                 ConvolveChannelsAndDeriveTokenGates => "convolve_channels_and_derive_token_gates",
-                ConvolveDeltaNetInputsAndDeriveChunkCoefficientsOfOneNewTokenPerSequence => "convolve_delta_net_inputs_and_derive_chunk_coefficients_of_one_new_token_per_sequence",
+                DeriveDeltaRuleInputsOfOneNewTokenPerSequence => "derive_delta_rule_inputs_of_one_new_token_per_sequence",
                 DeriveRotaryCosinesAndSines => "derive_rotary_cosines_and_sines",
                 F32AffineRowTiles => "f32_affine_row_tiles",
                 F32AffineRows => "f32_affine_rows",
@@ -280,8 +280,8 @@ impl CudaKernel {
             Self::ConvolveChannelsAndDeriveTokenGates => {
                 c"convolve_channels_and_derive_token_gates"
             }
-            Self::ConvolveDeltaNetInputsAndDeriveChunkCoefficientsOfOneNewTokenPerSequence => {
-                c"convolve_delta_net_inputs_and_derive_chunk_coefficients_of_one_new_token_per_sequence"
+            Self::DeriveDeltaRuleInputsOfOneNewTokenPerSequence => {
+                c"derive_delta_rule_inputs_of_one_new_token_per_sequence"
             }
             Self::DeriveRotaryCosinesAndSines => c"derive_rotary_cosines_and_sines",
             Self::F32AffineRowTiles => c"f32_affine_row_tiles",
@@ -382,7 +382,7 @@ impl CudaKernel {
             Self::AttendHeadsOverFp8E4m3KvCells => 4,
             Self::CombineExpertOutputs => 5,
             Self::ConvolveChannelsAndDeriveTokenGates => 6,
-            Self::ConvolveDeltaNetInputsAndDeriveChunkCoefficientsOfOneNewTokenPerSequence => 7,
+            Self::DeriveDeltaRuleInputsOfOneNewTokenPerSequence => 7,
             Self::DeriveRotaryCosinesAndSines => 8,
             Self::F32AffineRowTiles => 9,
             Self::F32AffineRows => 10,

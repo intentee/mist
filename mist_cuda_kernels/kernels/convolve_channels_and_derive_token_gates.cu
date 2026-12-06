@@ -69,7 +69,7 @@ extern "C" __global__ void convolve_channels_and_derive_token_gates(
         const std::uint64_t gate_block =
             (static_cast<std::uint64_t>(blockIdx.x - convolution_block_count) * gridDim.y) + blockIdx.y;
 
-        mist::derive_token_gate(
+        mist::derive_token_gate_into(
             mist::DeltaRuleTokenGateInputs {
                 mist::TokenRowColumns {
                     decay_inputs.elements, decay_input_token_row_column_count.value, first_decay_input_column.value},

@@ -39,8 +39,6 @@ pub mod convolution_states;
 #[cfg(feature = "cuda")]
 pub mod convolve_channels_and_derive_token_gates;
 #[cfg(feature = "cuda")]
-pub mod convolve_delta_net_inputs_and_derive_chunk_coefficients;
-#[cfg(feature = "cuda")]
 pub mod count_expression;
 #[cfg(feature = "cuda")]
 pub mod counts;
@@ -53,19 +51,21 @@ pub mod cuda_kernels;
 #[cfg(feature = "cuda")]
 pub mod cuda_kernels_error;
 #[cfg(feature = "cuda")]
-mod delta_net_input_launches;
-#[cfg(feature = "cuda")]
 pub mod delta_rule_chunk_coefficients;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_decay_parameters;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_head_normalization;
 #[cfg(feature = "cuda")]
+mod delta_rule_input_launches;
+#[cfg(feature = "cuda")]
 pub mod delta_rule_states;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_token_gate_inputs;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_token_inputs;
+#[cfg(feature = "cuda")]
+pub mod derive_delta_rule_inputs;
 #[cfg(feature = "cuda")]
 pub mod derive_delta_rule_token_gates;
 #[cfg(feature = "cuda")]
@@ -117,6 +117,8 @@ pub mod kernel_launch_list;
 #[cfg(feature = "cuda")]
 pub mod kernel_launch_list_builder;
 #[cfg(feature = "cuda")]
+mod kernel_launch_list_entry;
+#[cfg(feature = "cuda")]
 pub mod kv_cache_element;
 #[cfg(feature = "cuda")]
 pub mod kv_cells;
@@ -128,8 +130,6 @@ mod layer_norm_kernel;
 pub mod layer_norm_rows;
 #[cfg(feature = "cuda")]
 pub mod linear_rows;
-#[cfg(feature = "cuda")]
-mod listed_kernel_launch;
 #[cfg(feature = "cuda")]
 mod loaded_kernel;
 #[cfg(feature = "cuda")]

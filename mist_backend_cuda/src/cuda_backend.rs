@@ -307,7 +307,7 @@ impl CudaBackend {
 
         self.kernels
             .await_queued_kernels()
-            .map_err(CudaBackendError::RoundKernelsNotCompleted)
+            .map_err(CudaBackendError::RoundWorkNotCompleted)
             .and_then(|()| {
                 self.kernels
                     .device()
@@ -365,7 +365,7 @@ impl CudaBackend {
                             .and_then(|()| {
                                 self.kernels
                                     .await_queued_kernels()
-                                    .map_err(CudaBackendError::RoundKernelsNotCompleted)
+                                    .map_err(CudaBackendError::RoundWorkNotCompleted)
                             })
                     })
                 })

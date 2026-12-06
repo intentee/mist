@@ -26,7 +26,6 @@ use crate::constants::DYNAMIC_SHARED_MEMORY_BYTES_SYMBOL;
 use crate::constants::MAX_DYNAMIC_SHARED_SIZE_BYTES_ATTRIBUTE_ID;
 use crate::convolution_states::ConvolutionStates;
 use crate::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
-use crate::convolve_delta_net_inputs_and_derive_chunk_coefficients::ConvolveDeltaNetInputsAndDeriveChunkCoefficients;
 use crate::cu_launch_config::CuLaunchConfig;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -36,6 +35,7 @@ use crate::delta_rule_head_normalization::DeltaRuleHeadNormalization;
 use crate::delta_rule_states::DeltaRuleStates;
 use crate::delta_rule_token_gate_inputs::DeltaRuleTokenGateInputs;
 use crate::delta_rule_token_inputs::DeltaRuleTokenInputs;
+use crate::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
 use crate::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
 use crate::derive_rotary_cosines_and_sines::DeriveRotaryCosinesAndSines;
 use crate::expert_routing::ExpertRouting;
@@ -276,25 +276,29 @@ impl CudaKernels {
             .and_then(|()| self.await_kernel(planned.kernel))
     }
 
+    #[must_use]
+    pub const fn cuda_toolkit_version() -> CudaVersion {
+        include!(concat!(env!("OUT_DIR"), "/kernels_cuda_toolkit_version.rs"))
+    }
+
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of chunk coefficients that do not read the convolution's outputs, sequences and gates, of query and key channels that do not lead the convolved channels, of blocks past the grid limit, of any invalid argument of the convolution, the gate derivation or the chunk coefficients, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete, which includes a sequence of other than one new token.
-    pub fn convolve_delta_net_inputs_and_derive_chunk_coefficients_of_one_new_token_per_sequence(
+    pub fn derive_delta_rule_inputs_of_one_new_token_per_sequence(
         &self,
-        arguments: &ConvolveDeltaNetInputsAndDeriveChunkCoefficients,
+        arguments: &DeriveDeltaRuleInputs,
     ) -> Result<(), CudaKernelsError> {
         let fixed_shape = arguments.fixed_launch_shape();
         let planned = arguments.planned_launch(fixed_shape);
 
         arguments
             .validate(fixed_shape)
-            .and_then(|()| self.launch_convolve_delta_net_inputs_and_derive_chunk_coefficients_of_one_new_token_per_sequence(arguments, planned))
+            .and_then(|()| {
+                self.launch_derive_delta_rule_inputs_of_one_new_token_per_sequence(
+                    arguments, planned,
+                )
+            })
             .and_then(|()| self.await_kernel(planned.kernel))
-    }
-
-    #[must_use]
-    pub const fn cuda_toolkit_version() -> CudaVersion {
-        include!(concat!(env!("OUT_DIR"), "/kernels_cuda_toolkit_version.rs"))
     }
 
     /// # Errors
@@ -1181,16 +1185,16 @@ impl CudaKernels {
         )
     }
 
-    pub(crate) fn launch_convolve_delta_net_inputs_and_derive_chunk_coefficients_of_one_new_token_per_sequence(
+    pub(crate) fn launch_derive_delta_rule_inputs_of_one_new_token_per_sequence(
         &self,
-        &ConvolveDeltaNetInputsAndDeriveChunkCoefficients {
+        &DeriveDeltaRuleInputs {
             convolution_and_token_gates:
                 ConvolveChannelsAndDeriveTokenGates {
                     convolution,
                     token_gates,
                 },
-            chunk_coefficients,
-        }: &ConvolveDeltaNetInputsAndDeriveChunkCoefficients,
+            head_normalization_and_chunk_coefficients: chunk_coefficients,
+        }: &DeriveDeltaRuleInputs,
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         let convolution_fragments = convolution.states.fragments;

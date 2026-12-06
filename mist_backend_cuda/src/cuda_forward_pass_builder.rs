@@ -14,13 +14,13 @@ use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
 use mist_cuda_kernels::combine_expert_outputs::CombineExpertOutputs;
 use mist_cuda_kernels::convolution_states::ConvolutionStates;
 use mist_cuda_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
-use mist_cuda_kernels::convolve_delta_net_inputs_and_derive_chunk_coefficients::ConvolveDeltaNetInputsAndDeriveChunkCoefficients;
 use mist_cuda_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 use mist_cuda_kernels::delta_rule_decay_parameters::DeltaRuleDecayParameters;
 use mist_cuda_kernels::delta_rule_head_normalization::DeltaRuleHeadNormalization;
 use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
 use mist_cuda_kernels::delta_rule_token_gate_inputs::DeltaRuleTokenGateInputs;
 use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
+use mist_cuda_kernels::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
 use mist_cuda_kernels::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
 use mist_cuda_kernels::derive_rotary_cosines_and_sines::DeriveRotaryCosinesAndSines;
 use mist_cuda_kernels::expert_routing::ExpertRouting;
@@ -364,7 +364,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }))
     }
 
-    fn convolution_and_token_gates(
+    fn convolution_and_token_gate_arguments(
         &self,
         CudaDeltaNetRegions {
             layout:
@@ -736,7 +736,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         hidden_width,
                     )
                     .and_then(|()| {
-                        self.convolution_and_token_gates(
+                        self.convolution_and_token_gate_arguments(
                             delta_net,
                             weights,
                             gate_inputs,
@@ -1856,16 +1856,6 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             .map(|_| ())
     }
 
-    fn push_delta_net_inputs(
-        &self,
-        arguments: &ConvolveDeltaNetInputsAndDeriveChunkCoefficients<ForwardPassCountExpression>,
-    ) -> Result<(), CudaBackendError> {
-        self.launch_list_builder
-            .borrow_mut()
-            .push_delta_net_inputs(*arguments)
-            .map_err(CudaBackendError::KernelLaunchInvalidAtStepCapacity)
-    }
-
     fn push_delta_rule(
         &self,
         CudaDeltaNetRegions {
@@ -1926,28 +1916,29 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 value_dimension: *value_head_dimension,
             })
             .and_then(|states| {
-                self.push_delta_net_inputs(&ConvolveDeltaNetInputsAndDeriveChunkCoefficients {
+                self.push_delta_rule_input_launches(&DeriveDeltaRuleInputs {
                     convolution_and_token_gates: *convolution_and_token_gates,
-                    chunk_coefficients: NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
-                        query_columns: convolved_columns(0),
-                        first_key_column: queries_or_keys.get(),
-                        token_gates: delta_net.token_gates,
-                        token_positions,
-                        token_count: ROUND_TOKENS,
-                        sequences: self.slotted_sequences(),
-                        chunks: SegmentChunks {
-                            chunks: self.memory.workspace.metadata.delta_rule_chunks,
-                            chunk_count: ForwardPassCountExpression::DeltaRuleChunks,
+                    head_normalization_and_chunk_coefficients:
+                        NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
+                            query_columns: convolved_columns(0),
+                            first_key_column: queries_or_keys.get(),
+                            token_gates: delta_net.token_gates,
+                            token_positions,
+                            token_count: ROUND_TOKENS,
+                            sequences: self.slotted_sequences(),
+                            chunks: SegmentChunks {
+                                chunks: self.memory.workspace.metadata.delta_rule_chunks,
+                                chunk_count: ForwardPassCountExpression::DeltaRuleChunks,
+                            },
+                            states,
+                            normalization: DeltaRuleHeadNormalization {
+                                epsilon: *l2_norm_epsilon,
+                                query_scale: *query_scale,
+                            },
+                            normalized_queries: delta_net.normalized_queries,
+                            normalized_keys: delta_net.normalized_keys,
+                            chunk_coefficients,
                         },
-                        states,
-                        normalization: DeltaRuleHeadNormalization {
-                            epsilon: *l2_norm_epsilon,
-                            query_scale: *query_scale,
-                        },
-                        normalized_queries: delta_net.normalized_queries,
-                        normalized_keys: delta_net.normalized_keys,
-                        chunk_coefficients,
-                    },
                 })
                 .and_then(|()| {
                     self.push_launch(&KernelLaunch::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
@@ -1966,6 +1957,16 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     }))
                 })
             })
+    }
+
+    fn push_delta_rule_input_launches(
+        &self,
+        arguments: &DeriveDeltaRuleInputs<ForwardPassCountExpression>,
+    ) -> Result<(), CudaBackendError> {
+        self.launch_list_builder
+            .borrow_mut()
+            .push_delta_rule_input_launches(*arguments)
+            .map_err(CudaBackendError::KernelLaunchInvalidAtStepCapacity)
     }
 
     fn push_expert_projections(

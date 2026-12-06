@@ -14,7 +14,7 @@
 #include "kernel_arguments.cuh"
 #include "reductions.cuh"
 
-namespace mist::chunk_coefficient_derivation {
+namespace mist::delta_rule_chunk_coefficient_derivation {
 
 
 constexpr std::uint32_t chunk_tokens = mist::tokens_per_delta_rule_chunk;
@@ -257,8 +257,8 @@ __device__ inline void write_row_coefficients(
     }
 }
 
-template <bool NewRowGatesStagedByCaller>
-__device__ inline void derive_chunk_coefficients_of_head(
+template <bool NewTokenGatesStagedByCaller>
+__device__ inline void normalize_and_derive_chunk_coefficients_of_query_key_head(
     ChunkCoefficientStaging& staging,
     const __nv_bfloat16* const input_rows,
     const mist::InputTokenRowColumnCount input_token_row_column_count,
@@ -332,7 +332,7 @@ __device__ inline void derive_chunk_coefficients_of_head(
     if (thread_holds_value_head_in_group_row && chunk_row_of_thread < chunk.first_new_row) {
         staging.log_decays_since_chunk_start[value_head_in_group_of_thread][chunk_row_of_thread] =
             open_chunk_of_thread().log_decays_since_chunk_start[chunk_row_of_thread];
-    } else if (!NewRowGatesStagedByCaller && thread_holds_value_head_in_group_row && chunk_row_of_thread < chunk.row_end) {
+    } else if (!NewTokenGatesStagedByCaller && thread_holds_value_head_in_group_row && chunk_row_of_thread < chunk.row_end) {
         const mist::DeltaRuleTokenGate gate = token_gates
             [((chunk.first_new_token + chunk_row_of_thread - chunk.first_new_row) * value_head_count.value) + value_head_of_thread];
 

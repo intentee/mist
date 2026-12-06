@@ -142,7 +142,7 @@ const KERNEL_NAMES: [&str; 69] = [
     "attend_heads_over_fp8_e4m3_kv_cells",
     "combine_expert_outputs",
     "convolve_channels_and_derive_token_gates",
-    "convolve_delta_net_inputs_and_derive_chunk_coefficients_of_one_new_token_per_sequence",
+    "derive_delta_rule_inputs_of_one_new_token_per_sequence",
     "derive_rotary_cosines_and_sines",
     "f32_affine_row_tiles",
     "f32_affine_rows",

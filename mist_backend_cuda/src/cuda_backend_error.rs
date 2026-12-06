@@ -235,7 +235,7 @@ pub enum CudaBackendError {
     #[error("the readout rows of a step cannot be read from the device")]
     ReadoutNotRead(#[source] CudaDriverError),
     #[error("the queued forward-pass, readout and snapshot work of a round did not complete")]
-    RoundKernelsNotCompleted(#[source] CudaKernelsError),
+    RoundWorkNotCompleted(#[source] CudaKernelsError),
     #[error(
         "the snapshot of {snapshot_token_count} tokens is outside the step of sequence slot {sequence_slot}, which holds positions {first_new_token_position} to {first_new_token_position} + {new_token_count}"
     )]

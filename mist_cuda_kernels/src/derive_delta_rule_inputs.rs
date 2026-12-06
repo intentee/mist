@@ -18,36 +18,46 @@ use crate::row_tiling::RowTiling;
 use crate::token_row_columns::TokenRowColumns;
 
 #[derive(Clone, Copy, Debug)]
-pub struct ConvolveDeltaNetInputsAndDeriveChunkCoefficients<TCount = NonZeroU32> {
+pub struct DeriveDeltaRuleInputs<TCount = NonZeroU32> {
     pub convolution_and_token_gates: ConvolveChannelsAndDeriveTokenGates<TCount>,
-    pub chunk_coefficients: NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients<TCount>,
+    pub head_normalization_and_chunk_coefficients:
+        NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients<TCount>,
 }
 
-impl<TCount: CountExpression> ConvolveDeltaNetInputsAndDeriveChunkCoefficients<TCount> {
+impl<TCount: CountExpression> DeriveDeltaRuleInputs<TCount> {
     #[must_use]
-    pub fn resolve(
-        self,
-        counts: TCount::Counts,
-    ) -> ConvolveDeltaNetInputsAndDeriveChunkCoefficients {
+    pub fn resolve(self, counts: TCount::Counts) -> DeriveDeltaRuleInputs {
         let Self {
             convolution_and_token_gates,
-            chunk_coefficients,
+            head_normalization_and_chunk_coefficients,
         } = self;
 
-        ConvolveDeltaNetInputsAndDeriveChunkCoefficients {
+        DeriveDeltaRuleInputs {
             convolution_and_token_gates: convolution_and_token_gates.resolve(counts),
-            chunk_coefficients: chunk_coefficients.resolve(counts),
+            head_normalization_and_chunk_coefficients: head_normalization_and_chunk_coefficients
+                .resolve(counts),
         }
     }
 }
 
-impl ConvolveDeltaNetInputsAndDeriveChunkCoefficients {
+impl DeriveDeltaRuleInputs {
+    pub(crate) const fn each_sequence_has_one_new_token(&self) -> bool {
+        self.head_normalization_and_chunk_coefficients
+            .token_count
+            .get()
+            == self
+                .head_normalization_and_chunk_coefficients
+                .sequences
+                .sequence_count
+                .get()
+    }
+
     pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
-        let channel_threads = Self::channel_threads();
+        let channel_threads = Self::channel_thread_count();
         let DeltaRuleStates {
             query_key_head_count,
             ..
-        } = self.chunk_coefficients.states;
+        } = self.head_normalization_and_chunk_coefficients.states;
 
         FixedLaunchShape {
             block_count_y: query_key_head_count
@@ -58,18 +68,16 @@ impl ConvolveDeltaNetInputsAndDeriveChunkCoefficients {
         }
     }
 
-    pub(crate) const fn holds_one_new_token_per_sequence(&self) -> bool {
-        self.chunk_coefficients.token_count.get()
-            == self.chunk_coefficients.sequences.sequence_count.get()
-    }
-
     pub(crate) const fn planned_launch(
         &self,
         fixed_shape: FixedLaunchShape,
     ) -> PlannedKernelLaunch {
         fixed_shape.planned_launch(
-            CudaKernel::ConvolveDeltaNetInputsAndDeriveChunkCoefficientsOfOneNewTokenPerSequence,
-            self.chunk_coefficients.sequences.sequence_count.get(),
+            CudaKernel::DeriveDeltaRuleInputsOfOneNewTokenPerSequence,
+            self.head_normalization_and_chunk_coefficients
+                .sequences
+                .sequence_count
+                .get(),
         )
     }
 
@@ -83,10 +91,10 @@ impl ConvolveDeltaNetInputsAndDeriveChunkCoefficients {
                     .ensure_buffers()
             })
             .and_then(|()| self.convolution_and_token_gates.token_gates.validate())
-            .and_then(|()| self.chunk_coefficients.validate())
+            .and_then(|()| self.head_normalization_and_chunk_coefficients.validate())
     }
 
-    const fn channel_threads() -> c_uint {
+    const fn channel_thread_count() -> c_uint {
         DELTA_RULE_CHUNK_TOKENS
             .get()
             .saturating_mul(THREADS_PER_WARP)
@@ -97,12 +105,10 @@ impl ConvolveDeltaNetInputsAndDeriveChunkCoefficients {
     ) -> Result<(), CudaKernelsError> {
         (block_count_y <= MAX_GRID_BLOCK_COUNT_Y)
             .then_some(())
-            .ok_or(
-            CudaKernelsError::ConvolveDeltaNetInputsAndDeriveChunkCoefficientsBlocksPastGridLimit {
+            .ok_or(CudaKernelsError::DeriveDeltaRuleInputsBlocksPastGridLimit {
                 block_count_y,
                 max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
-            },
-        )
+            })
     }
 
     fn ensure_parts_read_each_other(&self) -> Result<(), CudaKernelsError> {
@@ -131,12 +137,12 @@ impl ConvolveDeltaNetInputsAndDeriveChunkCoefficients {
                 value_head_count, ..
             },
             ..
-        } = self.chunk_coefficients;
+        } = self.head_normalization_and_chunk_coefficients;
 
         (coefficient_input_rows == outputs && coefficient_input_row_column_count == channel_count)
             .then_some(())
             .ok_or(
-                CudaKernelsError::ConvolveDeltaNetInputsAndDeriveChunkCoefficientsInputsNotConvolutionOutputs {
+                CudaKernelsError::DeriveDeltaRuleInputsChunkCoefficientInputsNotConvolutionOutputs {
                     coefficient_input_rows,
                     convolution_outputs: outputs,
                     coefficient_input_row_column_count,
@@ -148,7 +154,7 @@ impl ConvolveDeltaNetInputsAndDeriveChunkCoefficients {
                     && coefficient_sequences.sequence_count == convolution_sequences.sequence_count)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::ConvolveDeltaNetInputsAndDeriveChunkCoefficientsSequenceCountsNotConvolutionCounts {
+                        CudaKernelsError::DeriveDeltaRuleInputsTokenAndSequenceCountsNotConvolutionCounts {
                             coefficient_token_count,
                             convolution_token_count,
                             coefficient_sequence_count: coefficient_sequences.sequence_count,
@@ -160,7 +166,7 @@ impl ConvolveDeltaNetInputsAndDeriveChunkCoefficients {
                 (coefficient_sequences.token_starts == convolution_sequences.token_starts)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::ConvolveDeltaNetInputsAndDeriveChunkCoefficientsSequenceTokenStartsNotConvolutionTokenStarts {
+                        CudaKernelsError::DeriveDeltaRuleInputsSequenceTokenStartsNotConvolutionSequenceTokenStarts {
                             coefficient_token_starts: coefficient_sequences.token_starts,
                             convolution_token_starts: convolution_sequences.token_starts,
                         },
@@ -170,7 +176,7 @@ impl ConvolveDeltaNetInputsAndDeriveChunkCoefficients {
                 (coefficient_sequences.token_counts == convolution_sequences.token_counts)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::ConvolveDeltaNetInputsAndDeriveChunkCoefficientsSequenceTokenCountsNotConvolutionTokenCounts {
+                        CudaKernelsError::DeriveDeltaRuleInputsSequenceTokenCountsNotConvolutionSequenceTokenCounts {
                             coefficient_token_counts: coefficient_sequences.token_counts,
                             convolution_token_counts: convolution_sequences.token_counts,
                         },
@@ -180,7 +186,7 @@ impl ConvolveDeltaNetInputsAndDeriveChunkCoefficients {
                 (coefficient_sequences.sequence_slots == convolution_sequences.sequence_slots)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::ConvolveDeltaNetInputsAndDeriveChunkCoefficientsSequenceSlotsNotConvolutionSequenceSlots {
+                        CudaKernelsError::DeriveDeltaRuleInputsSequenceSlotsNotConvolutionSequenceSlots {
                             coefficient_sequence_slots: coefficient_sequences.sequence_slots,
                             convolution_sequence_slots: convolution_sequences.sequence_slots,
                         },
@@ -191,7 +197,7 @@ impl ConvolveDeltaNetInputsAndDeriveChunkCoefficients {
                     && value_head_count == derived_token_gates.value_head_count)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::ConvolveDeltaNetInputsAndDeriveChunkCoefficientsGatesNotDerivedGates {
+                        CudaKernelsError::DeriveDeltaRuleInputsGatesNotDerivedGates {
                             coefficient_token_gates,
                             derived_token_gates: derived_token_gates.token_gates,
                             coefficient_value_head_count: value_head_count,
@@ -216,7 +222,7 @@ impl ConvolveDeltaNetInputsAndDeriveChunkCoefficients {
                     ..
                 },
             ..
-        } = self.chunk_coefficients;
+        } = self.head_normalization_and_chunk_coefficients;
         let channel_count = self
             .convolution_and_token_gates
             .convolution
@@ -226,14 +232,14 @@ impl ConvolveDeltaNetInputsAndDeriveChunkCoefficients {
         let query_key_width = query_key_head_count
             .get()
             .saturating_mul(key_dimension.get());
-        let channel_threads = Self::channel_threads();
+        let channel_threads = Self::channel_thread_count();
 
         (first_query_column == 0
             && first_key_column == query_key_width
             && query_key_width.saturating_mul(2) <= channel_count)
             .then_some(())
             .ok_or(
-                CudaKernelsError::ConvolveDeltaNetInputsAndDeriveChunkCoefficientsQueryAndKeyChannelsNotLeading {
+                CudaKernelsError::DeriveDeltaRuleInputsQueryAndKeyChannelsNotFirst {
                     first_query_column,
                     first_key_column,
                     query_key_width,
@@ -244,7 +250,7 @@ impl ConvolveDeltaNetInputsAndDeriveChunkCoefficients {
                 (key_dimension.get().saturating_mul(2) <= channel_threads)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::ConvolveDeltaNetInputsAndDeriveChunkCoefficientsHeadChannelsPastBlockThreads {
+                        CudaKernelsError::DeriveDeltaRuleInputsQueryKeyHeadChannelsPastChannelThreads {
                             key_dimension,
                             channel_threads,
                         },
@@ -257,7 +263,7 @@ impl ConvolveDeltaNetInputsAndDeriveChunkCoefficients {
             query_key_head_count,
             key_dimension,
             ..
-        } = self.chunk_coefficients.states;
+        } = self.head_normalization_and_chunk_coefficients.states;
 
         self.convolution_and_token_gates
             .convolution

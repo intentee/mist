@@ -7,7 +7,7 @@
 #include "delta_rule_token_gate.cuh"
 #include "kernel_arguments.cuh"
 
-extern "C" __global__ void __launch_bounds__(mist::chunk_coefficient_derivation::threads_per_block)
+extern "C" __global__ void __launch_bounds__(mist::delta_rule_chunk_coefficient_derivation::threads_per_block)
     normalize_delta_rule_heads_and_derive_chunk_coefficients(
 
     const __nv_bfloat16* const input_rows,
@@ -42,9 +42,9 @@ extern "C" __global__ void __launch_bounds__(mist::chunk_coefficient_derivation:
 {
     cudaGridDependencySynchronize();
 
-    __shared__ mist::chunk_coefficient_derivation::ChunkCoefficientStaging staging;
+    __shared__ mist::delta_rule_chunk_coefficient_derivation::ChunkCoefficientStaging staging;
 
-    mist::chunk_coefficient_derivation::derive_chunk_coefficients_of_head<false>(
+    mist::delta_rule_chunk_coefficient_derivation::normalize_and_derive_chunk_coefficients_of_query_key_head<false>(
         staging,
         input_rows,
         input_token_row_column_count,

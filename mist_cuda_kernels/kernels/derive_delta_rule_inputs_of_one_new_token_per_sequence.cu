@@ -13,15 +13,15 @@
 
 namespace {
 
-constexpr unsigned int channel_threads = mist::chunk_coefficient_derivation::threads_per_block;
-constexpr unsigned int threads_per_block = channel_threads + mist::threads_per_warp;
+constexpr unsigned int channel_thread_count = mist::delta_rule_chunk_coefficient_derivation::threads_per_block;
+constexpr unsigned int threads_per_block = channel_thread_count + mist::threads_per_warp;
 /// The pinned nvcc 13.2 compiles `__syncthreads` to `bar.sync 0`, so the channel threads synchronize among themselves on barrier 1.
-constexpr unsigned int convolved_channels_barrier = 1;
+constexpr unsigned int channel_threads_barrier = 1;
 
 }
 
 extern "C" __global__ void __launch_bounds__(threads_per_block)
-    convolve_delta_net_inputs_and_derive_chunk_coefficients_of_one_new_token_per_sequence(
+    derive_delta_rule_inputs_of_one_new_token_per_sequence(
         const __nv_bfloat16* const inputs,
         const float* const channel_kernels,
         const mist::SequenceTokenStarts<const std::uint32_t> sequence_token_starts,
@@ -72,7 +72,7 @@ extern "C" __global__ void __launch_bounds__(threads_per_block)
 {
     cudaGridDependencySynchronize();
 
-    __shared__ mist::chunk_coefficient_derivation::ChunkCoefficientStaging staging;
+    __shared__ mist::delta_rule_chunk_coefficient_derivation::ChunkCoefficientStaging staging;
 
     const mist::DeltaRuleSequence sequence = mist::delta_rule_sequence(
         sequence_token_starts,
@@ -109,9 +109,9 @@ extern "C" __global__ void __launch_bounds__(threads_per_block)
     const std::uint32_t query_key_channel_count = query_key_head_count.value * key_dimension.value;
 
     if (blockIdx.y >= query_key_head_count.value) {
-        if (threadIdx.x < channel_threads) {
+        if (threadIdx.x < channel_thread_count) {
             convolve_channel(
-                first_key_column.value + query_key_channel_count + ((blockIdx.y - query_key_head_count.value) * channel_threads) +
+                first_key_column.value + query_key_channel_count + ((blockIdx.y - query_key_head_count.value) * channel_thread_count) +
                 threadIdx.x);
         }
 
@@ -121,23 +121,23 @@ extern "C" __global__ void __launch_bounds__(threads_per_block)
     const std::uint32_t query_key_head = blockIdx.y;
     const std::uint32_t head_first_channel = query_key_head * key_dimension.value;
 
-    if (threadIdx.x < channel_threads) {
+    if (threadIdx.x < channel_thread_count) {
         if (threadIdx.x < key_dimension.value) {
             convolve_channel(first_query_column.value + head_first_channel + threadIdx.x);
         } else if (threadIdx.x < 2 * key_dimension.value) {
             convolve_channel(first_key_column.value + head_first_channel + threadIdx.x - key_dimension.value);
         }
 
-        __barrier_sync_count(convolved_channels_barrier, channel_threads);
+        __barrier_sync_count(channel_threads_barrier, channel_thread_count);
     } else {
         const std::uint32_t value_heads_per_query_key_head = value_head_count.value / query_key_head_count.value;
-        const std::uint32_t value_head_in_group = threadIdx.x - channel_threads;
+        const std::uint32_t value_head_in_group = threadIdx.x - channel_thread_count;
 
         if (value_head_in_group < value_heads_per_query_key_head) {
             const std::uint64_t token_head = (static_cast<std::uint64_t>(sequence.first_token) * value_head_count.value) +
                                              (static_cast<std::uint64_t>(query_key_head) * value_heads_per_query_key_head) +
                                              value_head_in_group;
-            const mist::DeltaRuleTokenGate gate = mist::derived_token_gate(
+            const mist::DeltaRuleTokenGate gate = mist::derive_token_gate(
                 mist::DeltaRuleTokenGateInputs {
                     mist::TokenRowColumns {decay_inputs.elements, decay_input_token_row_column_count.value, first_decay_input_column.value},
                     mist::TokenRowColumns {beta_inputs.elements, beta_input_token_row_column_count.value, first_beta_input_column.value},
@@ -153,7 +153,7 @@ extern "C" __global__ void __launch_bounds__(threads_per_block)
         }
     }
 
-    mist::chunk_coefficient_derivation::derive_chunk_coefficients_of_head<true>(
+    mist::delta_rule_chunk_coefficient_derivation::normalize_and_derive_chunk_coefficients_of_query_key_head<true>(
         staging,
         coefficient_input_rows,
         coefficient_input_token_row_column_count,
