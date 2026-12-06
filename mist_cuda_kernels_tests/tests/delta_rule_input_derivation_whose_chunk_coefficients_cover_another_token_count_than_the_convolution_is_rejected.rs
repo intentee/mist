@@ -1,0 +1,53 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
+use mist_cuda_kernels_tests::delta_rule_case_sequence::DeltaRuleCaseSequence;
+use mist_cuda_kernels_tests::delta_rule_input_case::DeltaRuleInputCase;
+use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
+
+#[test]
+fn delta_rule_input_derivation_whose_chunk_coefficients_cover_another_token_count_than_the_convolution_is_rejected()
+ {
+    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let case_device_memory = KernelCaseDeviceMemory {
+        device: kernels.device(),
+    };
+    let sequences = vec![DeltaRuleCaseSequence {
+        first_position: 9,
+        token_start: 0,
+        token_count: 1,
+        sequence_slot: 0,
+    }];
+    let mut uploaded = DeltaRuleInputCase {
+        sequences,
+        sequence_slot_count: NonZeroU32::MIN,
+        query_key_head_count: NonZeroU32::MIN,
+        value_head_count: NonZeroU32::MIN,
+        key_dimension: NonZeroU32::new(32).unwrap(),
+        value_dimension: NonZeroU32::new(32).unwrap(),
+        convolution_kernel_size: NonZeroU32::new(4).unwrap(),
+        seed: 23,
+    }
+    .uploaded(case_device_memory)
+    .unwrap();
+    let other_token_count = NonZeroU32::new(2).unwrap();
+
+    uploaded
+        .arguments
+        .head_normalization_and_chunk_coefficients
+        .token_count = other_token_count;
+
+    assert!(matches!(
+        kernels.derive_delta_rule_inputs_of_one_new_token_per_sequence(&uploaded.arguments),
+        Err(
+            CudaKernelsError::DeriveDeltaRuleInputsTokenAndSequenceCountNotConvolutionTokenAndSequenceCount {
+                coefficient_token_count,
+                convolution_token_count,
+                ..
+            }
+        ) if coefficient_token_count == other_token_count
+            && convolution_token_count == NonZeroU32::MIN
+    ));
+}

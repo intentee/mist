@@ -1,5 +1,6 @@
 #![cfg(feature = "cuda")]
 
+mod a_backend_state_reloaded_into_another_arena_is_rejected;
 mod a_backend_that_fails_to_load_returns_its_device_memory;
 mod a_single_layer_backend_repurposed_for_serving_is_rejected;
 mod backend_reports_its_embedding_rows_and_batch_rows;
@@ -46,6 +47,7 @@ mod snapshot_token_count_outside_the_step_is_rejected;
 mod step_without_readouts_returns_no_vectors;
 mod tied_f32_logits_project_final_hidden_states_onto_the_f32_embedding_rows;
 mod tied_logits_project_final_hidden_states_onto_the_embedding_rows;
+mod token_id_outside_the_embedding_traps_a_round_without_readouts;
 mod token_id_outside_the_embedding_traps_the_forward_pass;
 mod ungated_attention_prefill_split_across_steps_gives_identical_logits;
 mod unloaded_backend_returns_kernels_that_load_another_backend;

@@ -712,6 +712,11 @@ impl CudaBackend {
             })
             .and_then(|()| self.read_out_logits(logit_readouts, readouts, highest_readouts))
             .and_then(|()| match &self.round_launches.hidden_state_readout {
+                CudaHiddenStateReadoutLaunches::FinalHiddenStates
+                    if hidden_state_readouts.is_empty() =>
+                {
+                    Ok(())
+                }
                 CudaHiddenStateReadoutLaunches::FinalHiddenStates => self
                     .downloaded(
                         &workspace.readout_rows,
