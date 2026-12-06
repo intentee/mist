@@ -4,6 +4,7 @@ use mist_attention_query_tile::attention_query_tile::AttentionQueryTile;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
+use crate::attention_kernel_choice::AttentionKernelChoice;
 use crate::attention_key_splits::AttentionKeySplits;
 use crate::attention_tiling::AttentionTiling;
 use crate::buffer_requirement::BufferRequirement;
@@ -16,7 +17,6 @@ use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::kv_cells::KvCells;
 use crate::launch_shape::LaunchShape;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
-use crate::query_tile_attention::QueryTileAttention;
 use crate::token_key_ranges::TokenKeyRanges;
 use crate::without_buffers::WithoutBuffers;
 
@@ -124,7 +124,7 @@ impl AttendHeads {
 
         if query_tile_count == token_count {
             PlannedKernelLaunch {
-                kernel: element.attention_kernel(),
+                kernel: element.decode_round_attention_kernel(),
                 shape: LaunchShape {
                     block_count_x,
                     block_count_y: key_value_head_count.get().saturating_mul(
@@ -138,10 +138,10 @@ impl AttendHeads {
                 },
             }
         } else {
-            let QueryTileAttention {
+            let AttentionKernelChoice {
                 kernel,
                 row_blocks_per_thread_block,
-            } = element.query_tile_attention();
+            } = element.multi_token_tile_round_attention_kernel();
 
             PlannedKernelLaunch {
                 kernel,

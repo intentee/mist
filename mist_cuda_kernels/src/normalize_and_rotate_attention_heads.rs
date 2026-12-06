@@ -59,7 +59,7 @@ impl NormalizeAndRotateAttentionHeads {
                 .head_count
                 .saturating_add(self.key_heads.head_count.get())
                 .get(),
-            ..FixedLaunchShape::whole_warp_row(self.head_column_count)
+            ..FixedLaunchShape::block_per_row_in_whole_warps(self.head_column_count)
         }
     }
 

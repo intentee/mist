@@ -8,9 +8,9 @@
 #include "kernel_arguments.cuh"
 #include "kv_cache_element.cuh"
 
-extern "C" __device__ const std::uint32_t dynamic_shared_memory_bytes = sizeof(mist::AttendHeadsStaging<__nv_bfloat16, MIST_ATTENTION_BF16_ROW_BLOCKS_PER_THREAD_BLOCK>);
+extern "C" __device__ const std::uint32_t dynamic_shared_memory_bytes = sizeof(mist::AttendHeadsStaging<__nv_bfloat16, MIST_ATTENTION_ROW_BLOCKS_PER_PAIRED_THREAD_BLOCK>);
 
-extern "C" __global__ void __launch_bounds__(mist::attention_threads * MIST_ATTENTION_BF16_ROW_BLOCKS_PER_THREAD_BLOCK) attend_heads_over_bf16_kv_cells_in_row_block_groups(
+extern "C" __global__ void __launch_bounds__(mist::attention_threads * MIST_ATTENTION_ROW_BLOCKS_PER_PAIRED_THREAD_BLOCK) attend_heads_over_bf16_kv_cells_in_row_block_pairs(
     const mist::Queries<const __nv_bfloat16> queries,
     const mist::KeyCells<const __nv_bfloat16> key_cells,
     const mist::ValueCells<const __nv_bfloat16> value_cells,
@@ -37,7 +37,7 @@ extern "C" __global__ void __launch_bounds__(mist::attention_threads * MIST_ATTE
 {
     cudaGridDependencySynchronize();
 
-    extern __shared__ __align__(sizeof(uint4)) mist::AttendHeadsStaging<__nv_bfloat16, MIST_ATTENTION_BF16_ROW_BLOCKS_PER_THREAD_BLOCK> staging[];
+    extern __shared__ __align__(sizeof(uint4)) mist::AttendHeadsStaging<__nv_bfloat16, MIST_ATTENTION_ROW_BLOCKS_PER_PAIRED_THREAD_BLOCK> staging[];
 
     mist::attend_heads_of(
         staging[0],

@@ -8,7 +8,7 @@ use crate::calibration_kernel_launch::CalibrationKernelLaunch;
 use crate::combine_expert_outputs::CombineExpertOutputs;
 use crate::constants::F32_AFFINE_ROWS_KERNEL;
 use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
-use crate::constants::GATED_RMS_NORM_ROWS_PER_BLOCK;
+use crate::constants::GATED_RMS_NORM_ROWS_PER_THREAD_BLOCK;
 use crate::constants::LINEAR_ROWS_KERNEL;
 use crate::constants::ROUTER_LOGIT_ROWS_KERNEL;
 use crate::count_expression::CountExpression;
@@ -231,10 +231,10 @@ impl KernelLaunch {
             | Self::F32LayerNormRows(LayerNormRows { column_count, .. })
             | Self::LayerNormRows(LayerNormRows { column_count, .. })
             | Self::RmsNormRows(RmsNormRows { column_count, .. }) => {
-                FixedLaunchShape::whole_warp_row(*column_count)
+                FixedLaunchShape::block_per_row_in_whole_warps(*column_count)
             }
             Self::GatedRmsNormRows(_) => {
-                FixedLaunchShape::warp_rows_of(GATED_RMS_NORM_ROWS_PER_BLOCK)
+                FixedLaunchShape::warp_per_row(GATED_RMS_NORM_ROWS_PER_THREAD_BLOCK)
             }
             Self::NormalizeAndRotateAttentionHeads(arguments) => arguments.fixed_launch_shape(),
             Self::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
@@ -254,7 +254,7 @@ impl KernelLaunch {
             Self::CombineExpertOutputs(CombineExpertOutputs { column_count, .. })
             | Self::GatherEmbeddingRows(GatherEmbeddingRows { column_count, .. })
             | Self::GatherF32EmbeddingRows(GatherEmbeddingRows { column_count, .. }) => {
-                FixedLaunchShape::capped_row(*column_count)
+                FixedLaunchShape::block_per_row(*column_count)
             }
             Self::SplitOutputLinearRows(arguments) => arguments.fixed_launch_shape(),
             Self::WriteKvCells(WriteKvCells {
@@ -317,7 +317,7 @@ impl KernelLaunch {
                 token_count
                     .get()
                     .saturating_mul(heads_per_token.get())
-                    .div_ceil(GATED_RMS_NORM_ROWS_PER_BLOCK.get()),
+                    .div_ceil(GATED_RMS_NORM_ROWS_PER_THREAD_BLOCK.get()),
             ),
             Self::GatherEmbeddingRows(GatherEmbeddingRows { token_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::GatherEmbeddingRows, token_count.get())

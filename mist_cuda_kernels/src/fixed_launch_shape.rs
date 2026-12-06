@@ -65,7 +65,7 @@ impl FixedLaunchShape {
         }
     }
 
-    pub(crate) const fn capped_row(column_count: NonZeroU32) -> Self {
+    pub(crate) const fn block_per_row(column_count: NonZeroU32) -> Self {
         Self {
             block_count_y: 1,
             threads_per_block: Self::capped_threads(column_count.get()),
@@ -262,15 +262,15 @@ impl FixedLaunchShape {
         }
     }
 
-    pub(crate) const fn warp_rows_of(rows_per_block: NonZeroU32) -> Self {
+    pub(crate) const fn warp_per_row(rows_per_thread_block: NonZeroU32) -> Self {
         Self {
             block_count_y: 1,
-            threads_per_block: rows_per_block.get().saturating_mul(THREADS_PER_WARP),
+            threads_per_block: rows_per_thread_block.get().saturating_mul(THREADS_PER_WARP),
             row_tiling: RowTiling::Unavailable,
         }
     }
 
-    pub(crate) const fn whole_warp_row(column_count: NonZeroU32) -> Self {
+    pub(crate) const fn block_per_row_in_whole_warps(column_count: NonZeroU32) -> Self {
         Self {
             block_count_y: 1,
             threads_per_block: Self::capped_threads(column_count.get())

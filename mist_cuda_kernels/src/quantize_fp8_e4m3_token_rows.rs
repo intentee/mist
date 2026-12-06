@@ -44,7 +44,9 @@ impl<TCount: CountExpression> QuantizeFp8E4m3TokenRows<TCount> {
 
 impl QuantizeFp8E4m3TokenRows {
     pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
-        FixedLaunchShape::whole_warp_row(self.column_count.div_ceil(BF16_ELEMENTS_PER_VECTOR_LOAD))
+        FixedLaunchShape::block_per_row_in_whole_warps(
+            self.column_count.div_ceil(BF16_ELEMENTS_PER_VECTOR_LOAD),
+        )
     }
 
     pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {

@@ -2,7 +2,7 @@ use std::ffi::CStr;
 
 use crate::kernel_dynamic_shared_memory::KernelDynamicSharedMemory;
 
-macro_rules! kernel_files {
+macro_rules! kernel_cubins_and_function_names {
     ([$($variant:ident => $kernel_name:literal),* $(,)?]) => {
         impl CudaKernel {
             #[must_use]
@@ -97,7 +97,7 @@ pub enum CudaKernel {
     SweepGptqColumnBlockToNvfp4,
     UpdateCholeskyTrailingRows,
     RoundDoublesToFloats,
-    AttendHeadsOverBf16KvCellsInRowBlockGroups,
+    AttendHeadsOverBf16KvCellsInRowBlockPairs,
 }
 
 impl CudaKernel {
@@ -173,7 +173,7 @@ impl CudaKernel {
             Self::SweepGptqColumnBlockToNvfp4,
             Self::UpdateCholeskyTrailingRows,
             Self::RoundDoublesToFloats,
-            Self::AttendHeadsOverBf16KvCellsInRowBlockGroups,
+            Self::AttendHeadsOverBf16KvCellsInRowBlockPairs,
         ]
     }
 
@@ -187,7 +187,7 @@ impl CudaKernel {
         if matches!(
             self,
             Self::AttendHeadsOverBf16KvCells
-                | Self::AttendHeadsOverBf16KvCellsInRowBlockGroups
+                | Self::AttendHeadsOverBf16KvCellsInRowBlockPairs
                 | Self::AttendHeadsOverFp8E4m3KvCells
                 | Self::PairedFp8E4m3AndBf16ProjectionsMmaShortTiles
                 | Self::PairedFp8E4m3AndBf16ProjectionsMmaRowGridTiles
@@ -279,12 +279,12 @@ impl CudaKernel {
             Self::SweepGptqColumnBlockToNvfp4 => 66,
             Self::UpdateCholeskyTrailingRows => 67,
             Self::RoundDoublesToFloats => 68,
-            Self::AttendHeadsOverBf16KvCellsInRowBlockGroups => 69,
+            Self::AttendHeadsOverBf16KvCellsInRowBlockPairs => 69,
         }
     }
 }
 
-kernel_files!([
+kernel_cubins_and_function_names!([
     AddRmsNormAndQuantizeFp8E4m3Rows => "add_rms_norm_and_quantize_fp8_e4m3_rows",
     AddRmsNormAndQuantizeNvfp4Rows => "add_rms_norm_and_quantize_nvfp4_rows",
     AddRmsNormRows => "add_rms_norm_rows",
@@ -354,7 +354,7 @@ kernel_files!([
     SweepGptqColumnBlockToNvfp4 => "sweep_gptq_column_block_to_nvfp4",
     UpdateCholeskyTrailingRows => "update_cholesky_trailing_rows",
     RoundDoublesToFloats => "round_doubles_to_floats",
-    AttendHeadsOverBf16KvCellsInRowBlockGroups => "attend_heads_over_bf16_kv_cells_in_row_block_groups",
+    AttendHeadsOverBf16KvCellsInRowBlockPairs => "attend_heads_over_bf16_kv_cells_in_row_block_pairs",
 ]);
 
 #[cfg(test)]

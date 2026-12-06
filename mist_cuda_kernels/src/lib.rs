@@ -15,6 +15,8 @@ pub mod attend_heads;
 #[cfg(feature = "cuda")]
 pub mod attention_head_normalization;
 #[cfg(feature = "cuda")]
+mod attention_kernel_choice;
+#[cfg(feature = "cuda")]
 pub mod attention_key_splits;
 #[cfg(feature = "cuda")]
 mod attention_tiling;
@@ -200,8 +202,6 @@ mod projection_tile;
 pub mod quantize_fp8_e4m3_token_rows;
 #[cfg(feature = "cuda")]
 pub mod quantize_nvfp4_token_rows;
-#[cfg(feature = "cuda")]
-mod query_tile_attention;
 #[cfg(feature = "cuda")]
 pub mod readout_gather_count_expression;
 #[cfg(feature = "cuda")]

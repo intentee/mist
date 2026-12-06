@@ -45,9 +45,9 @@ impl CalibrationKernelLaunch {
             Self::AccumulateRunningAbsoluteMaximum(AccumulateRunningAbsoluteMaximumOfRows {
                 column_count,
                 ..
-            }) => FixedLaunchShape::whole_warp_row(*column_count),
+            }) => FixedLaunchShape::block_per_row_in_whole_warps(*column_count),
             Self::Scatter(ScatterRows { column_count, .. }) => {
-                FixedLaunchShape::capped_row(*column_count)
+                FixedLaunchShape::block_per_row(*column_count)
             }
         }
     }

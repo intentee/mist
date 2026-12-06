@@ -133,13 +133,13 @@ __device__ inline std::uint32_t lane_of_thread()
     return threadIdx.x % threads_per_warp;
 }
 
-__device__ inline std::uint32_t warp_of_thread()
+__device__ inline std::uint32_t warp_in_row_block()
 {
     return (threadIdx.x / threads_per_warp) % attention_warps;
 }
 
 template <std::uint32_t RowBlocks>
-__device__ inline std::uint32_t row_block_of_thread()
+__device__ inline std::uint32_t row_block_of_warp()
 {
     return RowBlocks == 1 ? 0 : threadIdx.x / attention_threads;
 }
@@ -296,7 +296,7 @@ __device__ void stage_block_queries(
         const bool in_block = block_row < rows.row_count;
 
         __pipeline_memcpy_async(
-            &staging.queries[row_block_of_thread<RowBlocks>()][block_row][first_column],
+            &staging.queries[row_block_of_warp<RowBlocks>()][block_row][first_column],
             in_block ? &queries.elements[(query_tensor_row_of(rows, block_row, query_head_count) * head_column_count.value) + first_column]
                      : queries.elements,
             sizeof(uint4),
@@ -371,14 +371,14 @@ __device__ void score_warp_keys(
     for (std::uint32_t k_step = 0; k_step < head_column_count.value / attention_mma_k; ++k_step) {
         const std::uint32_t lower_column = (k_step * attention_mma_k) + column_in_quad;
         const std::uint32_t upper_column = lower_column + attention_mma_half_k;
-        const std::uint32_t lower_row_lower_k = adjacent_elements_word(&staging.queries[row_block_of_thread<RowBlocks>()][quad][lower_column]);
-        const std::uint32_t upper_row_lower_k = adjacent_elements_word(&staging.queries[row_block_of_thread<RowBlocks>()][quad + attention_lane_row_stride][lower_column]);
-        const std::uint32_t lower_row_upper_k = adjacent_elements_word(&staging.queries[row_block_of_thread<RowBlocks>()][quad][upper_column]);
-        const std::uint32_t upper_row_upper_k = adjacent_elements_word(&staging.queries[row_block_of_thread<RowBlocks>()][quad + attention_lane_row_stride][upper_column]);
+        const std::uint32_t lower_row_lower_k = adjacent_elements_word(&staging.queries[row_block_of_warp<RowBlocks>()][quad][lower_column]);
+        const std::uint32_t upper_row_lower_k = adjacent_elements_word(&staging.queries[row_block_of_warp<RowBlocks>()][quad + attention_lane_row_stride][lower_column]);
+        const std::uint32_t lower_row_upper_k = adjacent_elements_word(&staging.queries[row_block_of_warp<RowBlocks>()][quad][upper_column]);
+        const std::uint32_t upper_row_upper_k = adjacent_elements_word(&staging.queries[row_block_of_warp<RowBlocks>()][quad + attention_lane_row_stride][upper_column]);
 
 #pragma unroll
         for (std::uint32_t column_tile = 0; column_tile < attention_score_column_tiles_per_warp; ++column_tile) {
-            const std::uint32_t key = (warp_of_thread() * attention_keys_per_warp) + (column_tile * attention_mma_columns) + quad;
+            const std::uint32_t key = (warp_in_row_block() * attention_keys_per_warp) + (column_tile * attention_mma_columns) + quad;
             AttentionAccumulators& tile_scores = scores[column_tile];
 
             AttentionMmaInstruction::fma(
@@ -402,7 +402,7 @@ __device__ void score_warp_keys(
 
 __device__ inline std::uint32_t warp_key_of_accumulator(const std::uint32_t column_tile, const std::uint32_t accumulator)
 {
-    return (warp_of_thread() * attention_keys_per_warp) + (column_tile * attention_mma_columns) +
+    return (warp_in_row_block() * attention_keys_per_warp) + (column_tile * attention_mma_columns) +
            (lane_in_quad() * attention_elements_per_operand_word) + (accumulator % attention_elements_per_operand_word);
 }
 
@@ -447,7 +447,7 @@ __device__ void stage_warp_row_score_maxima(
         }
 
         if (lane_in_quad() == 0) {
-            staging.warp_row_score_maxima[row_block_of_thread<RowBlocks>()][warp_of_thread()][quad_of_lane() + (lane_row * attention_lane_row_stride)] = maximum;
+            staging.warp_row_score_maxima[row_block_of_warp<RowBlocks>()][warp_in_row_block()][quad_of_lane() + (lane_row * attention_lane_row_stride)] = maximum;
         }
     }
 }
@@ -488,11 +488,11 @@ __device__ void weigh_warp_keys(
 #pragma unroll
     for (std::uint32_t lane_row = 0; lane_row < attention_rows_per_lane; ++lane_row) {
         const std::uint32_t block_row = quad_of_lane() + (lane_row * attention_lane_row_stride);
-        float tile_maximum = staging.warp_row_score_maxima[row_block_of_thread<RowBlocks>()][0][block_row];
+        float tile_maximum = staging.warp_row_score_maxima[row_block_of_warp<RowBlocks>()][0][block_row];
 
 #pragma unroll
         for (std::uint32_t warp = 1; warp < attention_warps; ++warp) {
-            tile_maximum = fmaxf(tile_maximum, staging.warp_row_score_maxima[row_block_of_thread<RowBlocks>()][warp][block_row]);
+            tile_maximum = fmaxf(tile_maximum, staging.warp_row_score_maxima[row_block_of_warp<RowBlocks>()][warp][block_row]);
         }
 
         const float new_maximum = starts_key_split(key_tile) ? tile_maximum : fmaxf(states.score_maxima[lane_row], tile_maximum);
@@ -512,7 +512,7 @@ __device__ void weigh_warp_keys(
                 __float2bfloat16_rn(expf(__fsub_rn(scores[column_tile][first_accumulator + 1], states.score_maxima[lane_row]))));
 
             std::memcpy(
-                &staging.score_exponentials[row_block_of_thread<RowBlocks>()][quad_of_lane() + (lane_row * attention_lane_row_stride)]
+                &staging.score_exponentials[row_block_of_warp<RowBlocks>()][quad_of_lane() + (lane_row * attention_lane_row_stride)]
                                     [warp_key_of_accumulator(column_tile, first_accumulator)],
                 &weights,
                 sizeof(weights));
@@ -532,17 +532,17 @@ __device__ void accumulate_weighted_values(
 {
     const std::uint32_t quad = quad_of_lane();
     const std::uint32_t key_in_quad = lane_in_quad() * attention_elements_per_operand_word;
-    const std::uint32_t first_warp_column = warp_of_thread() * value_column_tile_count * attention_mma_columns;
+    const std::uint32_t first_warp_column = warp_in_row_block() * value_column_tile_count * attention_mma_columns;
     const std::uint32_t pair_of_ones = paired_elements_word(__float2bfloat16_rn(1.0F), __float2bfloat16_rn(1.0F));
 
 #pragma unroll
     for (std::uint32_t k_step = 0; k_step < attention_value_mma_k_steps; ++k_step) {
         const std::uint32_t lower_key = (k_step * attention_mma_k) + key_in_quad;
         const std::uint32_t upper_key = lower_key + attention_mma_half_k;
-        const std::uint32_t lower_row_lower_k = adjacent_elements_word(&staging.score_exponentials[row_block_of_thread<RowBlocks>()][quad][lower_key]);
-        const std::uint32_t upper_row_lower_k = adjacent_elements_word(&staging.score_exponentials[row_block_of_thread<RowBlocks>()][quad + attention_lane_row_stride][lower_key]);
-        const std::uint32_t lower_row_upper_k = adjacent_elements_word(&staging.score_exponentials[row_block_of_thread<RowBlocks>()][quad][upper_key]);
-        const std::uint32_t upper_row_upper_k = adjacent_elements_word(&staging.score_exponentials[row_block_of_thread<RowBlocks>()][quad + attention_lane_row_stride][upper_key]);
+        const std::uint32_t lower_row_lower_k = adjacent_elements_word(&staging.score_exponentials[row_block_of_warp<RowBlocks>()][quad][lower_key]);
+        const std::uint32_t upper_row_lower_k = adjacent_elements_word(&staging.score_exponentials[row_block_of_warp<RowBlocks>()][quad + attention_lane_row_stride][lower_key]);
+        const std::uint32_t lower_row_upper_k = adjacent_elements_word(&staging.score_exponentials[row_block_of_warp<RowBlocks>()][quad][upper_key]);
+        const std::uint32_t upper_row_upper_k = adjacent_elements_word(&staging.score_exponentials[row_block_of_warp<RowBlocks>()][quad + attention_lane_row_stride][upper_key]);
 
 #pragma unroll
         for (std::uint32_t column_tile = 0; column_tile < attention_max_value_column_tiles_per_warp; ++column_tile) {
@@ -595,7 +595,7 @@ __device__ void store_normalized_outputs(
     const std::uint32_t value_column_tile_count,
     const HeadColumnCount head_column_count)
 {
-    const std::uint32_t first_warp_column = warp_of_thread() * value_column_tile_count * attention_mma_columns;
+    const std::uint32_t first_warp_column = warp_in_row_block() * value_column_tile_count * attention_mma_columns;
 
 #pragma unroll
     for (std::uint32_t lane_row = 0; lane_row < attention_rows_per_lane; ++lane_row) {
@@ -695,7 +695,7 @@ __device__ inline void fold_key_split(
 
 __device__ inline std::uint32_t warp_value_column(const std::uint32_t value_column_tile_count, const std::uint32_t column_tile)
 {
-    return (warp_of_thread() * value_column_tile_count * attention_mma_columns) + (column_tile * attention_mma_columns) +
+    return (warp_in_row_block() * value_column_tile_count * attention_mma_columns) + (column_tile * attention_mma_columns) +
            (lane_in_quad() * attention_elements_per_operand_word);
 }
 
@@ -726,7 +726,7 @@ __device__ inline void store_key_split_partial(
             const std::uint64_t record = key_split_record_of(partials, lane_rows.query_tensor_rows[lane_row], query_head_count, key_split);
             const std::uint32_t first_accumulator = lane_row * attention_elements_per_operand_word;
 
-            if (warp_of_thread() == 0 && lane_in_quad() == 0) {
+            if (warp_in_row_block() == 0 && lane_in_quad() == 0) {
                 partials.score_maxima.elements[record] = states.score_maxima[lane_row];
                 partials.weight_sums.elements[record] = states.weight_sums[first_accumulator];
             }
@@ -925,11 +925,11 @@ __device__ void attend_heads_of(
     const AttentionQueryTile tile = validated_query_tile(query_tiles, tile_index, token_count);
     const std::uint32_t query_heads_per_key_value_head = query_head_count.value / key_value_head_count.value;
     const std::uint32_t key_value_head = blockIdx.y % key_value_head_count.value;
-    const std::uint32_t first_thread_block_row_in_tile = (blockIdx.y / key_value_head_count.value) * RowBlocks * attention_mma_rows;
-    const std::uint32_t first_row_in_tile = first_thread_block_row_in_tile + (row_block_of_thread<RowBlocks>() * attention_mma_rows);
+    const std::uint32_t first_row_of_thread_block_in_tile = (blockIdx.y / key_value_head_count.value) * RowBlocks * attention_mma_rows;
+    const std::uint32_t first_row_of_row_block_in_tile = first_row_of_thread_block_in_tile + (row_block_of_warp<RowBlocks>() * attention_mma_rows);
     const std::uint32_t tile_row_count = tile.token_count * query_heads_per_key_value_head;
 
-    if (first_thread_block_row_in_tile >= tile_row_count) {
+    if (first_row_of_thread_block_in_tile >= tile_row_count) {
         return;
     }
 
@@ -941,16 +941,16 @@ __device__ void attend_heads_of(
 
     const AttentionBlockRows rows {
         tile.first_token,
-        first_row_in_tile,
-        first_row_in_tile < tile_row_count ? min(attention_mma_rows, tile_row_count - first_row_in_tile) : 0,
+        first_row_of_row_block_in_tile,
+        first_row_of_row_block_in_tile < tile_row_count ? min(attention_mma_rows, tile_row_count - first_row_of_row_block_in_tile) : 0,
         query_heads_per_key_value_head,
         key_value_head,
     };
     const std::uint32_t last_position = last_block_row_position(
         AttentionBlockRows {
             tile.first_token,
-            first_thread_block_row_in_tile,
-            min(RowBlocks * attention_mma_rows, tile_row_count - first_thread_block_row_in_tile),
+            first_row_of_thread_block_in_tile,
+            min(RowBlocks * attention_mma_rows, tile_row_count - first_row_of_thread_block_in_tile),
             query_heads_per_key_value_head,
             key_value_head,
         },

@@ -39,8 +39,9 @@ pub(crate) const FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD: c_uin
     ));
 /// Threads of one convolution channel block: 2,048-token prefills measured fastest at 128 against 256, 512 and 1,024 (TODO.md, "Convolution channel blocks of 128 threads").
 pub(crate) const CONVOLUTION_CHANNEL_BLOCK_THREADS: c_uint = 128;
-/// Rows of one gated RMS norm block, a warp each: 4 / 8 / 16 / 32 rows measured 49.4 / 49.7 / 50.8 / 71.7 µs per call on the 27B and 14.0 / 13.8 / 14.0 / 18.9 µs on the 0.8B at 2,048 tokens (TODO.md, "Gated RMS norm a warp per row").
-pub(crate) const GATED_RMS_NORM_ROWS_PER_BLOCK: NonZeroU32 = NonZeroU32::MIN.saturating_add(7);
+/// Rows of one gated RMS norm thread block, a warp each: 4 / 8 / 16 / 32 rows measured 49.4 / 49.7 / 50.8 / 71.7 µs per call on the 27B and 14.0 / 13.8 / 14.0 / 18.9 µs on the 0.8B at 2,048 tokens (TODO.md, "Gated RMS norm a warp per row").
+pub(crate) const GATED_RMS_NORM_ROWS_PER_THREAD_BLOCK: NonZeroU32 =
+    NonZeroU32::MIN.saturating_add(7);
 /// Threads per warp: `warp_size` = 32 in CUDA 13.2's CCCL `cuda/__device/arch_traits.h`.
 pub const THREADS_PER_WARP: c_uint = 32;
 /// Warp schedulers per multiprocessor: each SM has four sub partitions with a warp scheduler each (Nsight Compute Profiling Guide of CUDA 13.2, "Hardware Model", "Streaming Multiprocessor").
