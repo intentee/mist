@@ -9,6 +9,7 @@ use crate::constants::LAYER_NORM_ROWS_KERNEL;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::layer_norm_kernel::LayerNormKernel;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LayerNormRows<TCount = NonZeroU32> {
@@ -104,5 +105,17 @@ impl LayerNormRows {
         ]
         .into_iter()
         .try_for_each(BufferRequirement::ensure_satisfied)
+    }
+}
+
+impl<TCount> WithoutBuffers for LayerNormRows<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            input_rows: self.input_rows.without_buffers(),
+            weight: self.weight.without_buffers(),
+            bias: self.bias.without_buffers(),
+            output_rows: self.output_rows.without_buffers(),
+            ..self
+        }
     }
 }

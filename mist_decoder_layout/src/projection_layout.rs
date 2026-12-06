@@ -1,6 +1,7 @@
 use mist_dtype::dtype::Dtype;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
+use crate::map_tensor_names::MapTensorNames;
 use crate::projection_shape::ProjectionShape;
 use crate::projection_weights::ProjectionWeights;
 use crate::unquantized_projection_weights::UnquantizedProjectionWeights;
@@ -45,5 +46,19 @@ impl ProjectionLayout {
                 unquantized_weight_dtype,
             )]),
         }
+    }
+}
+
+impl MapTensorNames for ProjectionLayout {
+    fn with_mapped_tensor_names<TError>(
+        self,
+        map: &impl Fn(String) -> Result<String, TError>,
+    ) -> Result<Self, TError> {
+        Ok(self).and_then(|value| {
+            value
+                .weights
+                .with_mapped_tensor_names(map)
+                .map(|weights| Self { weights, ..value })
+        })
     }
 }

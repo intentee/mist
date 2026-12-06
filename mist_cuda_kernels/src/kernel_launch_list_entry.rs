@@ -1,20 +1,20 @@
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::delta_rule_input_grids::DeltaRuleInputGrids;
+use crate::delta_rule_input_planned_launches::DeltaRuleInputPlannedLaunches;
 use crate::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
 use crate::kernel_launch::KernelLaunch;
-use crate::round_grids::RoundGrids;
+use crate::round_planned_launches::RoundPlannedLaunches;
 
 #[derive(Clone, Debug)]
 pub enum KernelLaunchListEntry<TCountExpression: CountExpression> {
     DeltaRuleInputs {
         arguments: Box<DeriveDeltaRuleInputs<TCountExpression>>,
-        geometry: usize,
+        geometry_index: usize,
     },
     Single {
         launch: Box<KernelLaunch<TCountExpression>>,
-        geometry: usize,
+        geometry_index: usize,
     },
 }
 
@@ -23,26 +23,26 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
         &self,
         kernels: &CudaKernels,
         round_counts: &TCountExpression::RoundCounts,
-        RoundGrids {
+        RoundPlannedLaunches {
             delta_rule_inputs,
             launches,
-        }: &RoundGrids,
+        }: &RoundPlannedLaunches,
     ) -> Result<(), CudaKernelsError> {
         match self {
             Self::DeltaRuleInputs {
                 arguments,
-                geometry,
+                geometry_index,
             } => delta_rule_inputs
-                .get(*geometry)
+                .get(*geometry_index)
                 .copied()
-                .ok_or(CudaKernelsError::DeltaRuleInputGeometryNotInRoundGrids {
-                    geometry: *geometry,
+                .ok_or(CudaKernelsError::DeltaRuleInputGeometryNotInRoundPlannedLaunches {
+                    geometry_index: *geometry_index,
                 })
                 .and_then(|grids| {
                     let arguments = arguments.resolve(round_counts);
 
                     match grids {
-                        DeltaRuleInputGrids::ConvolutionThenChunkCoefficients {
+                        DeltaRuleInputPlannedLaunches::ConvolutionThenChunkCoefficients {
                             convolution_and_token_gates,
                             head_normalization_and_chunk_coefficients,
                         } => kernels
@@ -56,17 +56,20 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
                                     head_normalization_and_chunk_coefficients,
                                 )
                             }),
-                        DeltaRuleInputGrids::OneNewTokenPerSequence(planned) => kernels
+                        DeltaRuleInputPlannedLaunches::OneNewTokenPerSequence(planned) => kernels
                             .launch_derive_delta_rule_inputs_of_one_new_token_per_sequence(
                                 &arguments, planned,
                             ),
                     }
                 }),
-            Self::Single { launch, geometry } => launches
-                .get(*geometry)
+            Self::Single {
+                launch,
+                geometry_index,
+            } => launches
+                .get(*geometry_index)
                 .copied()
-                .ok_or(CudaKernelsError::LaunchGeometryNotInRoundGrids {
-                    geometry: *geometry,
+                .ok_or(CudaKernelsError::LaunchGeometryNotInRoundPlannedLaunches {
+                    geometry_index: *geometry_index,
                 })
                 .and_then(|planned| kernels.launch_kernel(&launch.resolve(round_counts), planned)),
         }

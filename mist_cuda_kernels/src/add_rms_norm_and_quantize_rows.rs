@@ -12,6 +12,7 @@ use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::normalized_rows_quantization::NormalizedRowsQuantization;
 use crate::nvfp4_row_quantization::Nvfp4RowQuantization;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AddRmsNormAndQuantizeRows<TCount = NonZeroU32> {
@@ -110,5 +111,14 @@ impl AddRmsNormAndQuantizeRows {
                     .ensure_satisfied()
                 }),
         })
+    }
+}
+
+impl<TCount> WithoutBuffers for AddRmsNormAndQuantizeRows<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            norm: self.norm.without_buffers(),
+            quantization: self.quantization.without_buffers(),
+        }
     }
 }

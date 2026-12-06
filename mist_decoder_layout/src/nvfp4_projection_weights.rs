@@ -4,6 +4,7 @@ use mist_dtype_u8::u8_dtype::U8Dtype;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
+use crate::map_tensor_names::MapTensorNames;
 use crate::nvfp4_projection_tensor_names::Nvfp4ProjectionTensorNames;
 use crate::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
 
@@ -63,5 +64,32 @@ impl Nvfp4ProjectionWeights {
             ),
             TensorSchemaEntry::new(input_global_scale.clone(), vec![1], &F32Dtype),
         ]
+    }
+}
+
+impl MapTensorNames for Nvfp4ProjectionWeights {
+    fn with_mapped_tensor_names<TError>(
+        self,
+        map: &impl Fn(String) -> Result<String, TError>,
+    ) -> Result<Self, TError> {
+        Ok(self)
+            .and_then(|value| {
+                value
+                    .module_name
+                    .with_mapped_tensor_names(map)
+                    .map(|module_name| Self {
+                        module_name,
+                        ..value
+                    })
+            })
+            .and_then(|value| {
+                value
+                    .tensor_names
+                    .with_mapped_tensor_names(map)
+                    .map(|tensor_names| Self {
+                        tensor_names,
+                        ..value
+                    })
+            })
     }
 }

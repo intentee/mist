@@ -7,6 +7,7 @@ use crate::buffer_requirement::BufferRequirement;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ScatterRows<TCount = NonZeroU32> {
@@ -80,5 +81,16 @@ impl ScatterRows {
         ]
         .into_iter()
         .try_for_each(BufferRequirement::ensure_satisfied)
+    }
+}
+
+impl<TCount> WithoutBuffers for ScatterRows<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            rows: self.rows.without_buffers(),
+            destination_row_indices: self.destination_row_indices.without_buffers(),
+            destination_rows: self.destination_rows.without_buffers(),
+            ..self
+        }
     }
 }

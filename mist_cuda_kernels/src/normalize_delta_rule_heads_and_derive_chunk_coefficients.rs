@@ -23,6 +23,7 @@ use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::segment_chunks::SegmentChunks;
 use crate::slotted_sequences::SlottedSequences;
 use crate::token_row_columns::TokenRowColumns;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients<TCount = NonZeroU32> {
@@ -325,5 +326,22 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                 ))
                 .try_for_each(BufferRequirement::ensure_satisfied)
             })
+    }
+}
+
+impl<TCount> WithoutBuffers for NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            query_columns: self.query_columns.without_buffers(),
+            token_gates: self.token_gates.without_buffers(),
+            token_positions: self.token_positions.without_buffers(),
+            sequences: self.sequences.without_buffers(),
+            chunks: self.chunks.without_buffers(),
+            states: self.states.without_buffers(),
+            normalized_queries: self.normalized_queries.without_buffers(),
+            normalized_keys: self.normalized_keys.without_buffers(),
+            chunk_coefficients: self.chunk_coefficients.without_buffers(),
+            ..self
+        }
     }
 }

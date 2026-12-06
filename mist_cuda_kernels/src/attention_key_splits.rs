@@ -8,6 +8,7 @@ use crate::constants::ATTENTION_TILING;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AttentionKeySplits<TCount = NonZeroU32> {
@@ -127,5 +128,18 @@ impl AttentionKeySplits {
                 .into_iter()
                 .try_for_each(BufferRequirement::ensure_satisfied)
             })
+    }
+}
+
+impl<TCount> WithoutBuffers for AttentionKeySplits<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            partial_weighted_values: self.partial_weighted_values.without_buffers(),
+            partial_score_maxima: self.partial_score_maxima.without_buffers(),
+            partial_weight_sums: self.partial_weight_sums.without_buffers(),
+            fold_counters: self.fold_counters.without_buffers(),
+            token_key_split_offsets: self.token_key_split_offsets.without_buffers(),
+            ..self
+        }
     }
 }

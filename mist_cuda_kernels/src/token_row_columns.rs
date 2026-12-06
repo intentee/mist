@@ -7,6 +7,7 @@ use crate::buffer_requirement::BufferRequirement;
 use crate::constants::PROJECTION_TILE;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TokenRowColumns {
@@ -64,5 +65,14 @@ impl TokenRowColumns {
                 }
                 .ensure_satisfied()
             })
+    }
+}
+
+impl WithoutBuffers for TokenRowColumns {
+    fn without_buffers(self) -> Self {
+        Self {
+            rows: self.rows.without_buffers(),
+            ..self
+        }
     }
 }

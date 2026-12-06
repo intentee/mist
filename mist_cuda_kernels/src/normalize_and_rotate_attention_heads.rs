@@ -13,6 +13,7 @@ use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NormalizeAndRotateAttentionHeads<TCount = NonZeroU32> {
@@ -192,5 +193,17 @@ impl NormalizeAndRotateAttentionHeads {
                         },
                     )
             })
+    }
+}
+
+impl<TCount> WithoutBuffers for NormalizeAndRotateAttentionHeads<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            query_heads: self.query_heads.without_buffers(),
+            key_heads: self.key_heads.without_buffers(),
+            rotary_cosines: self.rotary_cosines.without_buffers(),
+            rotary_sines: self.rotary_sines.without_buffers(),
+            ..self
+        }
     }
 }

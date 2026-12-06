@@ -20,6 +20,7 @@ use crate::delta_rule_states::DeltaRuleStates;
 use crate::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::slotted_sequences::SlottedSequences;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GatedDeltaRuleHeads<TCount = NonZeroU32> {
@@ -339,5 +340,17 @@ impl GatedDeltaRuleHeads {
         checked_region_byte_count(&[element_count], size_of::<f32>()).is_some_and(|byte_count| {
             byte_count.is_multiple_of(usize::from(PROJECTION_TILE.vector_load_bytes))
         })
+    }
+}
+
+impl<TCount> WithoutBuffers for GatedDeltaRuleHeads<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            token_inputs: self.token_inputs.without_buffers(),
+            chunk_coefficients: self.chunk_coefficients.without_buffers(),
+            sequences: self.sequences.without_buffers(),
+            states: self.states.without_buffers(),
+            outputs: self.outputs.without_buffers(),
+        }
     }
 }

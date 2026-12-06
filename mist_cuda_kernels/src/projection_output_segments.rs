@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 use crate::constants::SPLIT_OUTPUT_SEGMENT_COUNT;
 use crate::projection_output_segment::ProjectionOutputSegment;
 use crate::projection_output_segments_parameter::ProjectionOutputSegmentsParameter;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProjectionOutputSegments {
@@ -100,5 +101,14 @@ impl ProjectionOutputSegments {
                  ..
              }| output_column_count.saturating_add(segment_column_count.get()),
         )
+    }
+}
+
+impl WithoutBuffers for ProjectionOutputSegments {
+    fn without_buffers(self) -> Self {
+        match self {
+            Self::Two(item_0) => Self::Two(item_0.without_buffers()),
+            Self::Four(item_0) => Self::Four(item_0.without_buffers()),
+        }
     }
 }

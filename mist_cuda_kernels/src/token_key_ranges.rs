@@ -7,6 +7,7 @@ use crate::buffer_requirement::BufferRequirement;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TokenKeyRanges<TCount = NonZeroU32> {
@@ -76,5 +77,16 @@ impl TokenKeyRanges {
             }
             .ensure_satisfied()
         })
+    }
+}
+
+impl<TCount> WithoutBuffers for TokenKeyRanges<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            page_table: self.page_table.without_buffers(),
+            token_page_table_offsets: self.token_page_table_offsets.without_buffers(),
+            token_positions: self.token_positions.without_buffers(),
+            ..self
+        }
     }
 }

@@ -7,6 +7,7 @@ use crate::buffer_requirement::BufferRequirement;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AccumulateRunningAbsoluteMaximumOfRows<TCount = NonZeroU32> {
@@ -61,5 +62,15 @@ impl AccumulateRunningAbsoluteMaximumOfRows {
         ]
         .into_iter()
         .try_for_each(BufferRequirement::ensure_satisfied)
+    }
+}
+
+impl<TCount> WithoutBuffers for AccumulateRunningAbsoluteMaximumOfRows<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            rows: self.rows.without_buffers(),
+            running_maximum: self.running_maximum.without_buffers(),
+            ..self
+        }
     }
 }

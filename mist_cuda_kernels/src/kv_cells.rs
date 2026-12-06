@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::kv_cache_element::KvCacheElement;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct KvCells {
@@ -32,5 +33,16 @@ impl KvCells {
                     .and_then(|element_byte_count| element_count.checked_mul(element_byte_count))
             })
             .and_then(|byte_count| usize::try_from(byte_count).ok())
+    }
+}
+
+impl WithoutBuffers for KvCells {
+    fn without_buffers(self) -> Self {
+        Self {
+            key_cells: self.key_cells.without_buffers(),
+            value_cells: self.value_cells.without_buffers(),
+            element: self.element.without_buffers(),
+            ..self
+        }
     }
 }

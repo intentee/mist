@@ -326,12 +326,14 @@ pub enum CudaKernelsError {
     HighestVocabularyLogitBytesNotWholeRows { byte_count: usize },
     #[error("the {kernel:?} kernel is not among the loaded kernels")]
     KernelAbsentFromLoadedKernels { kernel: CudaKernel },
-    #[error("a listed launch names geometry {geometry}, which the round's grids do not hold")]
-    LaunchGeometryNotInRoundGrids { geometry: usize },
     #[error(
-        "listed delta-rule input launches name geometry {geometry}, which the round's grids do not hold"
+        "a listed launch names geometry {geometry_index}, which the round's planned launches do not hold"
     )]
-    DeltaRuleInputGeometryNotInRoundGrids { geometry: usize },
+    LaunchGeometryNotInRoundPlannedLaunches { geometry_index: usize },
+    #[error(
+        "listed delta-rule input launches name geometry {geometry_index}, which the round's planned launches do not hold"
+    )]
+    DeltaRuleInputGeometryNotInRoundPlannedLaunches { geometry_index: usize },
     #[error("the {buffer:?} buffer needs a byte count that overflows usize")]
     KernelBufferRequiredByteCountOverflow { buffer: KernelBufferArgument },
     #[error(

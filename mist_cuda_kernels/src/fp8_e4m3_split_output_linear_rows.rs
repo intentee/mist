@@ -16,6 +16,7 @@ use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::projection_output_segment::ProjectionOutputSegment;
 use crate::projection_output_segments::ProjectionOutputSegments;
 use crate::row_tiling::RowTiling;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Fp8E4m3SplitOutputLinearRows<TCount = NonZeroU32> {
@@ -164,5 +165,16 @@ impl Fp8E4m3SplitOutputLinearRows {
             },
         ))
         .try_for_each(BufferRequirement::ensure_satisfied)
+    }
+}
+
+impl<TCount> WithoutBuffers for Fp8E4m3SplitOutputLinearRows<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            input_rows: self.input_rows.without_buffers(),
+            weight: self.weight.without_buffers(),
+            output_segments: self.output_segments.without_buffers(),
+            ..self
+        }
     }
 }

@@ -1,3 +1,5 @@
+use mist_decoder_layout::map_tensor_names::MapTensorNames;
+
 use crate::cuda_full_attention_regions::CudaFullAttentionRegions;
 use crate::cuda_hybrid_stack_regions::CudaHybridStackRegions;
 use crate::cuda_layer_regions::CudaLayerRegions;
@@ -11,4 +13,20 @@ pub enum CudaDecoderStackRegions<
         Vec<CudaLayerRegions<CudaFullAttentionRegions<TLayerKeyOrValueSliceOfEveryKvPage>>>,
     ),
     Hybrid(CudaHybridStackRegions<TLayerKeyOrValueSliceOfEveryKvPage>),
+}
+
+impl<TLayerKeyOrValueSliceOfEveryKvPage> MapTensorNames
+    for CudaDecoderStackRegions<TLayerKeyOrValueSliceOfEveryKvPage>
+{
+    fn with_mapped_tensor_names<TError>(
+        self,
+        map: &impl Fn(String) -> Result<String, TError>,
+    ) -> Result<Self, TError> {
+        match self {
+            Self::FullAttention(item) => {
+                item.with_mapped_tensor_names(map).map(Self::FullAttention)
+            }
+            Self::Hybrid(item) => item.with_mapped_tensor_names(map).map(Self::Hybrid),
+        }
+    }
 }

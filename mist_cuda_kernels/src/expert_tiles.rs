@@ -5,6 +5,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExpertTiles {
@@ -55,5 +56,16 @@ impl ExpertTiles {
                 required_byte_count: Some(size_of::<u32>()),
             },
         ]
+    }
+}
+
+impl WithoutBuffers for ExpertTiles {
+    fn without_buffers(self) -> Self {
+        Self {
+            experts: self.experts.without_buffers(),
+            first_rows: self.first_rows.without_buffers(),
+            row_counts: self.row_counts.without_buffers(),
+            count: self.count.without_buffers(),
+        }
     }
 }

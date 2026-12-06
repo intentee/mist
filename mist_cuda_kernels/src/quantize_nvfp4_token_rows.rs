@@ -13,6 +13,7 @@ use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use crate::nvfp4_row_quantization::Nvfp4RowQuantization;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct QuantizeNvfp4TokenRows<TCount = NonZeroU32> {
@@ -86,5 +87,16 @@ impl QuantizeNvfp4TokenRows {
             }
             .ensure_satisfied()
         })
+    }
+}
+
+impl<TCount> WithoutBuffers for QuantizeNvfp4TokenRows<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            input_rows: self.input_rows.without_buffers(),
+            input_global_scale: self.input_global_scale.without_buffers(),
+            quantized_rows: self.quantized_rows.without_buffers(),
+            ..self
+        }
     }
 }

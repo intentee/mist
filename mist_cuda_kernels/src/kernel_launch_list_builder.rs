@@ -53,11 +53,14 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
         let launch_without_buffers = launch.without_buffers();
         let step_capacity = &self.step_capacity;
         let ListedGeometry {
-            index: geometry,
+            index: geometry_index,
             geometry: LaunchGeometry { fixed_shape, .. },
         } = ListedGeometry::found_or_appended(
             &mut self.launch_geometries,
-            |known| known.launch_without_buffers == launch_without_buffers,
+            |LaunchGeometry {
+                 launch_without_buffers: known,
+                 ..
+             }| *known == launch_without_buffers,
             || LaunchGeometry {
                 launch_without_buffers,
                 fixed_shape: launch_without_buffers
@@ -72,7 +75,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             .map(|()| {
                 self.launches.push(KernelLaunchListEntry::Single {
                     launch: Box::new(launch),
-                    geometry,
+                    geometry_index,
                 });
             })
     }
@@ -87,16 +90,19 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
         let arguments_without_buffers = arguments.without_buffers();
         let step_capacity = &self.step_capacity;
         let ListedGeometry {
-            index: geometry,
+            index: geometry_index,
             geometry:
                 DeltaRuleInputGeometry {
                     convolution_and_token_gates_shape,
-                    one_new_token_per_sequence_launch_shape,
+                    one_new_token_per_sequence_shape,
                     ..
                 },
         } = ListedGeometry::found_or_appended(
             &mut self.delta_rule_input_geometries,
-            |known| known.arguments_without_buffers == arguments_without_buffers,
+            |DeltaRuleInputGeometry {
+                 arguments_without_buffers: known,
+                 ..
+             }| *known == arguments_without_buffers,
             || {
                 let at_capacity = arguments_without_buffers.resolve(step_capacity);
 
@@ -108,7 +114,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
                     head_normalization_and_chunk_coefficients_shape: at_capacity
                         .head_normalization_and_chunk_coefficients
                         .fixed_launch_shape(),
-                    one_new_token_per_sequence_launch_shape: at_capacity.fixed_launch_shape(),
+                    one_new_token_per_sequence_shape: at_capacity.fixed_launch_shape(),
                 }
             },
         );
@@ -122,11 +128,11 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
                     .head_normalization_and_chunk_coefficients
                     .validate()
             })
-            .and_then(|()| at_capacity.validate(one_new_token_per_sequence_launch_shape))
+            .and_then(|()| at_capacity.validate(one_new_token_per_sequence_shape))
             .map(|()| {
                 self.launches.push(KernelLaunchListEntry::DeltaRuleInputs {
                     arguments: Box::new(arguments),
-                    geometry,
+                    geometry_index,
                 });
             })
     }

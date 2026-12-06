@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 use std::num::NonZeroU64;
 
 use mist_decoder_layout::decoder_layout::DecoderLayout;
+use mist_decoder_layout::map_tensor_names::MapTensorNames;
 
 use crate::arena_cursor::ArenaCursor;
 use crate::constants::FIXED_REGION_ALIGNMENT;
@@ -213,5 +214,46 @@ impl CudaMemoryLayout {
             base_device_pointer,
         )
         .and_then(|fixed_layout| fixed_layout.place_kv_page_pool(cache_capacity))
+    }
+}
+
+impl<TLayerKeyOrValueSliceOfEveryKvPage, TKvPagePool> MapTensorNames
+    for CudaMemoryLayout<TLayerKeyOrValueSliceOfEveryKvPage, TKvPagePool>
+{
+    fn with_mapped_tensor_names<TError>(
+        self,
+        map: &impl Fn(String) -> Result<String, TError>,
+    ) -> Result<Self, TError> {
+        Ok(self)
+            .and_then(|value| {
+                value
+                    .embedding
+                    .with_mapped_tensor_names(map)
+                    .map(|embedding| Self { embedding, ..value })
+            })
+            .and_then(|value| {
+                value
+                    .layers
+                    .with_mapped_tensor_names(map)
+                    .map(|layers| Self { layers, ..value })
+            })
+            .and_then(|value| {
+                value
+                    .final_norm
+                    .with_mapped_tensor_names(map)
+                    .map(|final_norm| Self {
+                        final_norm,
+                        ..value
+                    })
+            })
+            .and_then(|value| {
+                value
+                    .weight_uploads
+                    .with_mapped_tensor_names(map)
+                    .map(|weight_uploads| Self {
+                        weight_uploads,
+                        ..value
+                    })
+            })
     }
 }

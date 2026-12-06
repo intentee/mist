@@ -13,6 +13,7 @@ use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::projection_kernel::ProjectionKernel;
 use crate::row_tiling::RowTiling;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LinearRows<TCount = NonZeroU32> {
@@ -159,5 +160,16 @@ impl LinearRows {
                 .into_iter()
                 .try_for_each(BufferRequirement::ensure_satisfied)
             })
+    }
+}
+
+impl<TCount> WithoutBuffers for LinearRows<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            input_rows: self.input_rows.without_buffers(),
+            weight: self.weight.without_buffers(),
+            output_rows: self.output_rows.without_buffers(),
+            ..self
+        }
     }
 }

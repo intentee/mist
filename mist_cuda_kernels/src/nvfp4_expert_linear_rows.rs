@@ -17,6 +17,7 @@ use crate::nvfp4_expert_input_rows::Nvfp4ExpertInputRows;
 use crate::nvfp4_expert_weights::Nvfp4ExpertWeights;
 use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Nvfp4ExpertLinearRows<TCount = NonZeroU32> {
@@ -263,5 +264,17 @@ impl Nvfp4ExpertLinearRows {
             self.weights.packed_rows,
             self.weights.block_scale_rows,
         ]
+    }
+}
+
+impl<TCount> WithoutBuffers for Nvfp4ExpertLinearRows<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            input_rows: self.input_rows.without_buffers(),
+            weights: self.weights.without_buffers(),
+            expert_tiles: self.expert_tiles.without_buffers(),
+            output_rows: self.output_rows.without_buffers(),
+            ..self
+        }
     }
 }

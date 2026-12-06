@@ -10,6 +10,7 @@ use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::row_tiling::RowTiling;
 use crate::scatter_rows::ScatterRows;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CalibrationKernelLaunch<TCount = NonZeroU32> {
@@ -78,6 +79,18 @@ impl CalibrationKernelLaunch {
             Self::AccumulateGram(arguments) => arguments.validate(),
             Self::AccumulateRunningAbsoluteMaximum(arguments) => arguments.validate(),
             Self::Scatter(arguments) => arguments.validate(),
+        }
+    }
+}
+
+impl<TCount> WithoutBuffers for CalibrationKernelLaunch<TCount> {
+    fn without_buffers(self) -> Self {
+        match self {
+            Self::AccumulateGram(item_0) => Self::AccumulateGram(item_0.without_buffers()),
+            Self::AccumulateRunningAbsoluteMaximum(item_0) => {
+                Self::AccumulateRunningAbsoluteMaximum(item_0.without_buffers())
+            }
+            Self::Scatter(item_0) => Self::Scatter(item_0.without_buffers()),
         }
     }
 }

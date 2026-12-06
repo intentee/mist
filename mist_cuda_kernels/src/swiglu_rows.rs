@@ -12,6 +12,7 @@ use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::token_row_columns::TokenRowColumns;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SwigluRows<TCount = NonZeroU32> {
@@ -145,5 +146,16 @@ impl SwigluRows {
                         argument_not_vector_aligned(KernelBufferArgument::SwigluRowsOutputRows)
                     })
             })
+    }
+}
+
+impl<TCount> WithoutBuffers for SwigluRows<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            gate: self.gate.without_buffers(),
+            up: self.up.without_buffers(),
+            output_rows: self.output_rows.without_buffers(),
+            ..self
+        }
     }
 }

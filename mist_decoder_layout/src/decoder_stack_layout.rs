@@ -1,6 +1,7 @@
 use crate::decoder_layer_layout::DecoderLayerLayout;
 use crate::full_attention_layout::FullAttentionLayout;
 use crate::hybrid_stack_layout::HybridStackLayout;
+use crate::map_tensor_names::MapTensorNames;
 use crate::projection_layout::ProjectionLayout;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -38,6 +39,20 @@ impl DecoderStackLayout {
                     })
                 })
             }
+        }
+    }
+}
+
+impl MapTensorNames for DecoderStackLayout {
+    fn with_mapped_tensor_names<TError>(
+        self,
+        map: &impl Fn(String) -> Result<String, TError>,
+    ) -> Result<Self, TError> {
+        match self {
+            Self::FullAttention(item) => {
+                item.with_mapped_tensor_names(map).map(Self::FullAttention)
+            }
+            Self::Hybrid(item) => item.with_mapped_tensor_names(map).map(Self::Hybrid),
         }
     }
 }

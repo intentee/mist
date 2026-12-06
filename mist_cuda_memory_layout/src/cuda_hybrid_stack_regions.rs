@@ -1,3 +1,5 @@
+use mist_decoder_layout::map_tensor_names::MapTensorNames;
+
 use crate::cuda_delta_net_regions::CudaDeltaNetRegions;
 use crate::cuda_hybrid_token_mixer_regions::CudaHybridTokenMixerRegions;
 use crate::cuda_layer_regions::CudaLayerRegions;
@@ -10,4 +12,20 @@ pub struct CudaHybridStackRegions<
     pub delta_net: Box<CudaDeltaNetRegions>,
     pub layers:
         Vec<CudaLayerRegions<CudaHybridTokenMixerRegions<TLayerKeyOrValueSliceOfEveryKvPage>>>,
+}
+
+impl<TLayerKeyOrValueSliceOfEveryKvPage> MapTensorNames
+    for CudaHybridStackRegions<TLayerKeyOrValueSliceOfEveryKvPage>
+{
+    fn with_mapped_tensor_names<TError>(
+        self,
+        map: &impl Fn(String) -> Result<String, TError>,
+    ) -> Result<Self, TError> {
+        Ok(self).and_then(|value| {
+            value
+                .layers
+                .with_mapped_tensor_names(map)
+                .map(|layers| Self { layers, ..value })
+        })
+    }
 }

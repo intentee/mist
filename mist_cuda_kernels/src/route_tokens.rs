@@ -9,6 +9,7 @@ use crate::cuda_kernels_error::CudaKernelsError;
 use crate::expert_routing::ExpertRouting;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::token_row_columns::TokenRowColumns;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RouteTokens<TCount = NonZeroU32> {
@@ -99,5 +100,17 @@ impl RouteTokens {
                 .into_iter()
                 .try_for_each(BufferRequirement::ensure_satisfied)
             })
+    }
+}
+
+impl<TCount> WithoutBuffers for RouteTokens<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            router_logits: self.router_logits.without_buffers(),
+            shared_expert_gate_logits: self.shared_expert_gate_logits.without_buffers(),
+            token_experts: self.token_experts.without_buffers(),
+            token_expert_routing_weights: self.token_expert_routing_weights.without_buffers(),
+            ..self
+        }
     }
 }

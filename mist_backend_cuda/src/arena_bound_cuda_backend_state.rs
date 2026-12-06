@@ -14,7 +14,7 @@ use crate::cuda_sequence_slots::CudaSequenceSlots;
 use crate::delta_rule_chunking::DeltaRuleChunking;
 
 #[derive(Clone, Debug)]
-pub struct CudaBackendGeometry {
+pub struct ArenaBoundCudaBackendState {
     pub(crate) arena_device_pointer: u64,
     pub(crate) memory: CudaMemoryLayout,
     pub(crate) cache_capacity: CudaCacheCapacity,
@@ -29,7 +29,14 @@ pub struct CudaBackendGeometry {
     pub(crate) delta_rule_chunking: DeltaRuleChunking,
 }
 
-impl MapTensorNames for CudaBackendGeometry {
+impl ArenaBoundCudaBackendState {
+    #[must_use]
+    pub const fn forward_pass_purpose(&self) -> CudaForwardPassPurpose {
+        self.forward_pass_purpose
+    }
+}
+
+impl MapTensorNames for ArenaBoundCudaBackendState {
     fn with_mapped_tensor_names<TError>(
         self,
         map: &impl Fn(String) -> Result<String, TError>,

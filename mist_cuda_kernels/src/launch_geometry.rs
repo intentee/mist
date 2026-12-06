@@ -10,7 +10,10 @@ pub struct LaunchGeometry<TCountExpression: CountExpression> {
 }
 
 impl<TCountExpression: CountExpression> LaunchGeometry<TCountExpression> {
-    pub fn round_grid(&self, round_counts: &TCountExpression::RoundCounts) -> PlannedKernelLaunch {
+    pub fn round_planned_launch(
+        &self,
+        round_counts: &TCountExpression::RoundCounts,
+    ) -> PlannedKernelLaunch {
         self.launch_without_buffers
             .resolve(round_counts)
             .planned_launch(self.fixed_shape)

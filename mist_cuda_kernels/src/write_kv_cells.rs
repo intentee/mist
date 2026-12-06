@@ -11,6 +11,7 @@ use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::kv_cells::KvCells;
 use crate::token_key_ranges::TokenKeyRanges;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WriteKvCells<TCount = NonZeroU32> {
@@ -128,5 +129,17 @@ impl WriteKvCells {
                     KernelBufferArgument::WriteKvCellsValueScale,
                 )
             })
+    }
+}
+
+impl<TCount> WithoutBuffers for WriteKvCells<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            new_keys: self.new_keys.without_buffers(),
+            new_values: self.new_values.without_buffers(),
+            kv_cells: self.kv_cells.without_buffers(),
+            token_key_ranges: self.token_key_ranges.without_buffers(),
+            ..self
+        }
     }
 }

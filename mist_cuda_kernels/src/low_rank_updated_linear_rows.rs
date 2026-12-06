@@ -13,6 +13,7 @@ use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::linear_rows::LinearRows;
 use crate::row_tiling::RowTiling;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LowRankUpdatedLinearRows<TCount = NonZeroU32> {
@@ -142,5 +143,16 @@ impl LowRankUpdatedLinearRows {
                 .into_iter()
                 .try_for_each(BufferRequirement::ensure_satisfied)
             })
+    }
+}
+
+impl<TCount> WithoutBuffers for LowRankUpdatedLinearRows<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            linear_rows: self.linear_rows.without_buffers(),
+            low_rank_rows: self.low_rank_rows.without_buffers(),
+            up_weight: self.up_weight.without_buffers(),
+            ..self
+        }
     }
 }

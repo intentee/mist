@@ -11,6 +11,7 @@ use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DeriveRotaryCosinesAndSines<TCount = NonZeroU32> {
@@ -111,5 +112,17 @@ impl DeriveRotaryCosinesAndSines {
                 .into_iter()
                 .try_for_each(BufferRequirement::ensure_satisfied)
             })
+    }
+}
+
+impl<TCount> WithoutBuffers for DeriveRotaryCosinesAndSines<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            positions: self.positions.without_buffers(),
+            inverse_frequencies: self.inverse_frequencies.without_buffers(),
+            rotary_cosines: self.rotary_cosines.without_buffers(),
+            rotary_sines: self.rotary_sines.without_buffers(),
+            ..self
+        }
     }
 }

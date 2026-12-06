@@ -14,6 +14,7 @@ use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use crate::nvfp4_weight::Nvfp4Weight;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Nvfp4LinearRows<TCount = NonZeroU32> {
@@ -183,5 +184,17 @@ impl Nvfp4LinearRows {
                 ),
             },
         ]
+    }
+}
+
+impl<TCount> WithoutBuffers for Nvfp4LinearRows<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            input_rows: self.input_rows.without_buffers(),
+            weight: self.weight.without_buffers(),
+            accumulator_scales: self.accumulator_scales.without_buffers(),
+            output_rows: self.output_rows.without_buffers(),
+            ..self
+        }
     }
 }

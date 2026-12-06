@@ -9,6 +9,7 @@ use crate::constants::GATHER_F32_EMBEDDING_ROWS_KERNEL;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::gather_kernel::GatherKernel;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GatherEmbeddingRows<TCount = NonZeroU32> {
@@ -98,5 +99,16 @@ impl GatherEmbeddingRows {
         ]
         .into_iter()
         .try_for_each(BufferRequirement::ensure_satisfied)
+    }
+}
+
+impl<TCount> WithoutBuffers for GatherEmbeddingRows<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            embedding_rows: self.embedding_rows.without_buffers(),
+            token_ids: self.token_ids.without_buffers(),
+            gathered_rows: self.gathered_rows.without_buffers(),
+            ..self
+        }
     }
 }

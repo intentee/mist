@@ -3,6 +3,7 @@ use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::static_kv_cache_scales::StaticKvCacheScales;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum KvCacheElement {
@@ -66,6 +67,15 @@ impl KvCacheElement {
         match self {
             Self::Bf16 => CudaKernel::WriteBf16KvCells,
             Self::Fp8E4m3(_) => CudaKernel::WriteFp8E4m3KvCells,
+        }
+    }
+}
+
+impl WithoutBuffers for KvCacheElement {
+    fn without_buffers(self) -> Self {
+        match self {
+            Self::Bf16 => Self::Bf16,
+            Self::Fp8E4m3(item_0) => Self::Fp8E4m3(item_0.without_buffers()),
         }
     }
 }

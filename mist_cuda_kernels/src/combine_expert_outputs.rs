@@ -7,6 +7,7 @@ use crate::buffer_requirement::BufferRequirement;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CombineExpertOutputs<TCount = NonZeroU32> {
@@ -97,5 +98,17 @@ impl CombineExpertOutputs {
         ]
         .into_iter()
         .try_for_each(BufferRequirement::ensure_satisfied)
+    }
+}
+
+impl<TCount> WithoutBuffers for CombineExpertOutputs<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            token_expert_routing_weights: self.token_expert_routing_weights.without_buffers(),
+            assignment_grouped_row_indices: self.assignment_grouped_row_indices.without_buffers(),
+            expert_output_rows: self.expert_output_rows.without_buffers(),
+            output_rows: self.output_rows.without_buffers(),
+            ..self
+        }
     }
 }

@@ -10,6 +10,7 @@ use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_decay_parameters::DeltaRuleDecayParameters;
 use crate::delta_rule_token_gate_inputs::DeltaRuleTokenGateInputs;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DeriveDeltaRuleTokenGates<TCount = NonZeroU32> {
@@ -117,5 +118,16 @@ impl DeriveDeltaRuleTokenGates {
                 .into_iter()
                 .try_for_each(BufferRequirement::ensure_satisfied)
             })
+    }
+}
+
+impl<TCount> WithoutBuffers for DeriveDeltaRuleTokenGates<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            gate_inputs: self.gate_inputs.without_buffers(),
+            decay_parameters: self.decay_parameters.without_buffers(),
+            token_gates: self.token_gates.without_buffers(),
+            ..self
+        }
     }
 }

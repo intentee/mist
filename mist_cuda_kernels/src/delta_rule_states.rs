@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::recurrent_state_fragments::RecurrentStateFragments;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DeltaRuleStates {
@@ -50,5 +51,14 @@ impl DeltaRuleStates {
         self.fragments
             .validate(self.value_head_count.get(), value_head_argument)
             .and_then(|()| self.validate_chunk_fragments([open_chunk_argument, chunk_key_argument]))
+    }
+}
+
+impl WithoutBuffers for DeltaRuleStates {
+    fn without_buffers(self) -> Self {
+        Self {
+            fragments: self.fragments.without_buffers(),
+            ..self
+        }
     }
 }

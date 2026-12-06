@@ -9,6 +9,7 @@ use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::linear_rows::LinearRows;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AffineRows<TCount = NonZeroU32> {
@@ -43,5 +44,14 @@ impl AffineRows {
             }
             .ensure_satisfied()
         })
+    }
+}
+
+impl<TCount> WithoutBuffers for AffineRows<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            projection: self.projection.without_buffers(),
+            bias: self.bias.without_buffers(),
+        }
     }
 }

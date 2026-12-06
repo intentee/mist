@@ -9,6 +9,7 @@ use crate::constants::MAX_THREADS_PER_BLOCK;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AddRmsNormRows<TCount = NonZeroU32> {
@@ -108,5 +109,18 @@ impl AddRmsNormRows {
                 .into_iter()
                 .try_for_each(BufferRequirement::ensure_satisfied)
             })
+    }
+}
+
+impl<TCount> WithoutBuffers for AddRmsNormRows<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            residual_rows: self.residual_rows.without_buffers(),
+            branch_rows: self.branch_rows.without_buffers(),
+            sum_rows: self.sum_rows.without_buffers(),
+            scale: self.scale.without_buffers(),
+            normalized_rows: self.normalized_rows.without_buffers(),
+            ..self
+        }
     }
 }

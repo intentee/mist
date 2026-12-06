@@ -17,6 +17,7 @@ use crate::kv_cells::KvCells;
 use crate::launch_shape::LaunchShape;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::token_key_ranges::TokenKeyRanges;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AttendHeads<TCount = NonZeroU32> {
@@ -313,6 +314,20 @@ impl AttendHeads {
                         max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
                     })
             })
+    }
+}
+
+impl<TCount> WithoutBuffers for AttendHeads<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            queries: self.queries.without_buffers(),
+            query_tiles: self.query_tiles.without_buffers(),
+            kv_cells: self.kv_cells.without_buffers(),
+            token_key_ranges: self.token_key_ranges.without_buffers(),
+            key_splits: self.key_splits.without_buffers(),
+            output: self.output.without_buffers(),
+            ..self
+        }
     }
 }
 

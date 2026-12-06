@@ -14,6 +14,7 @@ use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::segment_chunks::SegmentChunks;
 use crate::slotted_sequences::SlottedSequences;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CausalConvolveChannels<TCount = NonZeroU32> {
@@ -179,5 +180,19 @@ impl CausalConvolveChannels {
                         },
                     )
             })
+    }
+}
+
+impl<TCount> WithoutBuffers for CausalConvolveChannels<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            inputs: self.inputs.without_buffers(),
+            channel_kernels: self.channel_kernels.without_buffers(),
+            sequences: self.sequences.without_buffers(),
+            token_chunks: self.token_chunks.without_buffers(),
+            states: self.states.without_buffers(),
+            outputs: self.outputs.without_buffers(),
+            ..self
+        }
     }
 }

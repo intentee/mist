@@ -17,8 +17,13 @@ impl ForwardPassRoundCounts {
             .token_products
             .borrow()
             .iter()
-            .find(|token_product| token_product.multiplier == multiplier)
-            .map(|token_product| token_product.product);
+            .find(
+                |TokenProduct {
+                     multiplier: known_multiplier,
+                     ..
+                 }| *known_multiplier == multiplier,
+            )
+            .map(|&TokenProduct { product, .. }| product);
 
         memoized_product.unwrap_or_else(|| {
             let product = self.counts.tokens.saturating_mul(multiplier);

@@ -8,6 +8,7 @@ use crate::buffer_requirement::BufferRequirement;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SegmentChunks<TCount = NonZeroU32> {
@@ -49,5 +50,14 @@ impl SegmentChunks {
             ),
         }
         .ensure_satisfied()
+    }
+}
+
+impl<TCount> WithoutBuffers for SegmentChunks<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            chunks: self.chunks.without_buffers(),
+            ..self
+        }
     }
 }

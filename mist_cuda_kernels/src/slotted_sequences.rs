@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::count_expression::CountExpression;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SlottedSequences<TCount = NonZeroU32> {
@@ -27,6 +28,17 @@ impl<TCount: CountExpression> SlottedSequences<TCount> {
             token_counts,
             sequence_slots,
             sequence_count: sequence_count.resolve(counts),
+        }
+    }
+}
+
+impl<TCount> WithoutBuffers for SlottedSequences<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            token_starts: self.token_starts.without_buffers(),
+            token_counts: self.token_counts.without_buffers(),
+            sequence_slots: self.sequence_slots.without_buffers(),
+            ..self
         }
     }
 }

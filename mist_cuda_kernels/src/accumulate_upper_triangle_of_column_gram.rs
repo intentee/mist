@@ -9,6 +9,7 @@ use crate::constants::OFFLINE_QUANTIZATION_KERNEL_SHAPES;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AccumulateUpperTriangleOfColumnGram<TCount = NonZeroU32> {
@@ -97,5 +98,15 @@ impl AccumulateUpperTriangleOfColumnGram {
                 .into_iter()
                 .try_for_each(BufferRequirement::ensure_satisfied)
             })
+    }
+}
+
+impl<TCount> WithoutBuffers for AccumulateUpperTriangleOfColumnGram<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            rows: self.rows.without_buffers(),
+            gram: self.gram.without_buffers(),
+            ..self
+        }
     }
 }

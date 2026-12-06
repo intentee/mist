@@ -15,6 +15,7 @@ use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use crate::nvfp4_row_blocks::Nvfp4RowBlocks;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::token_row_columns::TokenRowColumns;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SwigluAndQuantizeNvfp4Rows<TCount = NonZeroU32> {
@@ -147,5 +148,17 @@ impl SwigluAndQuantizeNvfp4Rows {
                         },
                     )
             })
+    }
+}
+
+impl<TCount> WithoutBuffers for SwigluAndQuantizeNvfp4Rows<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            gate: self.gate.without_buffers(),
+            up: self.up.without_buffers(),
+            input_global_scale: self.input_global_scale.without_buffers(),
+            quantized_rows: self.quantized_rows.without_buffers(),
+            ..self
+        }
     }
 }

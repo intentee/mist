@@ -6,6 +6,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::DELTA_RULE_CHUNK_TOKENS;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DeltaRuleChunkCoefficients {
@@ -72,5 +73,16 @@ impl DeltaRuleChunkCoefficients {
                 ),
             },
         ]
+    }
+}
+
+impl WithoutBuffers for DeltaRuleChunkCoefficients {
+    fn without_buffers(self) -> Self {
+        Self {
+            key_coefficients: self.key_coefficients.without_buffers(),
+            query_coefficients: self.query_coefficients.without_buffers(),
+            decays_to_chunk_end: self.decays_to_chunk_end.without_buffers(),
+            decays_since_chunk_start: self.decays_since_chunk_start.without_buffers(),
+        }
     }
 }

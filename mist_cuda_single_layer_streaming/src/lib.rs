@@ -1,7 +1,7 @@
 #[cfg(feature = "cuda")]
 pub mod activation_store_requests;
 #[cfg(feature = "cuda")]
-mod cached_layer_geometry;
+mod cached_layer_backend;
 #[cfg(feature = "cuda")]
 mod canonically_named_layout;
 #[cfg(feature = "cuda")]

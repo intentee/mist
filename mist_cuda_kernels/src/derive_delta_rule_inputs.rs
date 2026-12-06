@@ -16,6 +16,7 @@ use crate::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDe
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::row_tiling::RowTiling;
 use crate::token_row_columns::TokenRowColumns;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DeriveDeltaRuleInputs<TCount = NonZeroU32> {
@@ -276,5 +277,16 @@ impl DeriveDeltaRuleInputs {
                     .saturating_mul(key_dimension.get())
                     .saturating_mul(2),
             )
+    }
+}
+
+impl<TCount> WithoutBuffers for DeriveDeltaRuleInputs<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            convolution_and_token_gates: self.convolution_and_token_gates.without_buffers(),
+            head_normalization_and_chunk_coefficients: self
+                .head_normalization_and_chunk_coefficients
+                .without_buffers(),
+        }
     }
 }

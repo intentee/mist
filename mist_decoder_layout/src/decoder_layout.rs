@@ -6,6 +6,7 @@ use crate::attention_layout::AttentionLayout;
 use crate::decoder_stack_layout::DecoderStackLayout;
 use crate::embedding_layout::EmbeddingLayout;
 use crate::lm_head_layout::LmHeadLayout;
+use crate::map_tensor_names::MapTensorNames;
 use crate::projection_layout::ProjectionLayout;
 use crate::rms_norm_layout::RmsNormLayout;
 
@@ -41,5 +42,41 @@ impl DecoderLayout {
             final_norm: self.final_norm.clone(),
             lm_head: self.lm_head.clone(),
         })
+    }
+}
+
+impl MapTensorNames for DecoderLayout {
+    fn with_mapped_tensor_names<TError>(
+        self,
+        map: &impl Fn(String) -> Result<String, TError>,
+    ) -> Result<Self, TError> {
+        Ok(self)
+            .and_then(|value| {
+                value
+                    .embedding
+                    .with_mapped_tensor_names(map)
+                    .map(|embedding| Self { embedding, ..value })
+            })
+            .and_then(|value| {
+                value
+                    .layers
+                    .with_mapped_tensor_names(map)
+                    .map(|layers| Self { layers, ..value })
+            })
+            .and_then(|value| {
+                value
+                    .final_norm
+                    .with_mapped_tensor_names(map)
+                    .map(|final_norm| Self {
+                        final_norm,
+                        ..value
+                    })
+            })
+            .and_then(|value| {
+                value
+                    .lm_head
+                    .with_mapped_tensor_names(map)
+                    .map(|lm_head| Self { lm_head, ..value })
+            })
     }
 }

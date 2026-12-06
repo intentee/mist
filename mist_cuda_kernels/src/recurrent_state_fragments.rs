@@ -6,6 +6,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use crate::buffer_requirement::BufferRequirement;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RecurrentStateFragments {
@@ -48,5 +49,14 @@ impl RecurrentStateFragments {
                 }
                 .ensure_satisfied()
             })
+    }
+}
+
+impl WithoutBuffers for RecurrentStateFragments {
+    fn without_buffers(self) -> Self {
+        Self {
+            addresses: self.addresses.without_buffers(),
+            ..self
+        }
     }
 }

@@ -9,6 +9,7 @@ use crate::cuda_kernels_error::CudaKernelsError;
 use crate::expert_routing::ExpertRouting;
 use crate::expert_tiles::ExpertTiles;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GroupExpertAssignments<TCount = NonZeroU32> {
@@ -88,5 +89,17 @@ impl GroupExpertAssignments {
             ))
             .try_for_each(BufferRequirement::ensure_satisfied)
         })
+    }
+}
+
+impl<TCount> WithoutBuffers for GroupExpertAssignments<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            token_experts: self.token_experts.without_buffers(),
+            grouped_row_token_indices: self.grouped_row_token_indices.without_buffers(),
+            assignment_grouped_row_indices: self.assignment_grouped_row_indices.without_buffers(),
+            expert_tiles: self.expert_tiles.without_buffers(),
+            ..self
+        }
     }
 }

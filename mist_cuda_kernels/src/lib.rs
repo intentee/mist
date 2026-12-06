@@ -59,7 +59,7 @@ pub mod delta_rule_head_normalization;
 #[cfg(feature = "cuda")]
 mod delta_rule_input_geometry;
 #[cfg(feature = "cuda")]
-mod delta_rule_input_grids;
+mod delta_rule_input_planned_launches;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_states;
 #[cfg(feature = "cuda")]
@@ -215,7 +215,7 @@ pub mod round_counts;
 #[cfg(feature = "cuda")]
 pub mod round_doubles_to_floats;
 #[cfg(feature = "cuda")]
-mod round_grids;
+mod round_planned_launches;
 #[cfg(feature = "cuda")]
 pub mod route_tokens;
 #[cfg(feature = "cuda")]

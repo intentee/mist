@@ -13,6 +13,7 @@ use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct QuantizeFp8E4m3TokenRows<TCount = NonZeroU32> {
@@ -149,5 +150,15 @@ impl QuantizeFp8E4m3TokenRows {
                         )
                     })
             })
+    }
+}
+
+impl<TCount> WithoutBuffers for QuantizeFp8E4m3TokenRows<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            input_rows: self.input_rows.without_buffers(),
+            quantized_rows: self.quantized_rows.without_buffers(),
+            ..self
+        }
     }
 }

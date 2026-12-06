@@ -4,6 +4,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::count_expression::CountExpression;
 use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Nvfp4ExpertInputRows<TCount> {
@@ -28,6 +29,23 @@ impl<TCount: CountExpression> Nvfp4ExpertInputRows<TCount> {
                 token_rows,
                 token_count: token_count.resolve(counts),
                 grouped_row_token_indices,
+            },
+        }
+    }
+}
+
+impl<TCount> WithoutBuffers for Nvfp4ExpertInputRows<TCount> {
+    fn without_buffers(self) -> Self {
+        match self {
+            Self::GroupedRows(item_0) => Self::GroupedRows(item_0.without_buffers()),
+            Self::TokenRows {
+                token_rows,
+                token_count,
+                grouped_row_token_indices,
+            } => Self::TokenRows {
+                token_rows: token_rows.without_buffers(),
+                token_count,
+                grouped_row_token_indices: grouped_row_token_indices.without_buffers(),
             },
         }
     }

@@ -10,6 +10,7 @@ use crate::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::segment_chunks::SegmentChunks;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ConvolveChannelsAndDeriveTokenGates<TCount = NonZeroU32> {
@@ -68,5 +69,14 @@ impl ConvolveChannelsAndDeriveTokenGates {
                 .div_ceil(THREADS_PER_WARP)
                 .div_ceil(block_count_y),
         )
+    }
+}
+
+impl<TCount> WithoutBuffers for ConvolveChannelsAndDeriveTokenGates<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            convolution: self.convolution.without_buffers(),
+            token_gates: self.token_gates.without_buffers(),
+        }
     }
 }

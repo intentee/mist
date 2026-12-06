@@ -37,8 +37,9 @@ use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_token_sampler::highest_logit::HighestLogit;
 use mist_token_sampler::token_logit::TokenLogit;
 
+use crate::arena_bound_cuda_backend_state::ArenaBoundCudaBackendState;
 use crate::cuda_backend_error::CudaBackendError;
-use crate::cuda_backend_geometry::CudaBackendGeometry;
+use crate::cuda_backend_parts::CudaBackendParts;
 use crate::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use crate::cuda_fixed_memory::CudaFixedMemory;
 use crate::cuda_forward_pass_purpose::CudaForwardPassPurpose;
@@ -63,7 +64,6 @@ use crate::round_segment::RoundSegment;
 use crate::sequence_segment::SequenceSegment;
 use crate::step_metadata_region_write::StepMetadataRegionWrite;
 use crate::step_plan::StepPlan;
-use crate::unloaded_cuda_backend::UnloadedCudaBackend;
 use crate::weight_upload_encodings::WeightUploadEncodings;
 
 #[derive(Debug)]
@@ -176,11 +176,11 @@ impl CudaBackend {
 
     /// # Errors
     ///
-    /// Returns [`CudaBackendError::ArenaNotWhereGeometryWasLaidOut`] when the arena starts elsewhere than the arena the geometry was laid out in, or the [`CudaBackendError`] of weights that cannot be read, encoded or uploaded or of device memory that cannot be cleared.
+    /// Returns [`CudaBackendError::ArenaNotWhereStateWasLaidOut`] when the arena starts elsewhere than the arena the state was laid out in, or the [`CudaBackendError`] of weights that cannot be read, encoded or uploaded, of vocabulary token bits that cannot be uploaded or of device memory that cannot be cleared.
     pub fn reloaded(
-        UnloadedCudaBackend {
-            geometry:
-                CudaBackendGeometry {
+        CudaBackendParts {
+            state:
+                ArenaBoundCudaBackendState {
                     arena_device_pointer,
                     memory,
                     cache_capacity,
@@ -195,15 +195,15 @@ impl CudaBackend {
                     delta_rule_chunking,
                 },
             kernels_and_arena: CudaKernelsAndArena { kernels, arena },
-        }: UnloadedCudaBackend,
+        }: CudaBackendParts,
         checkpoint: &ValidatedSafetensorsCheckpoint,
         weight_upload_encodings: &mut WeightUploadEncodings,
     ) -> Result<Self, CudaBackendError> {
         (arena.device_pointer == arena_device_pointer)
             .then_some(())
-            .ok_or(CudaBackendError::ArenaNotWhereGeometryWasLaidOut {
+            .ok_or(CudaBackendError::ArenaNotWhereStateWasLaidOut {
                 arena_device_pointer: arena.device_pointer,
-                geometry_arena_device_pointer: arena_device_pointer,
+                state_arena_device_pointer: arena_device_pointer,
             })
             .and_then(|()| {
                 Self::prepare_device_memory(
@@ -313,7 +313,7 @@ impl CudaBackend {
     }
 
     #[must_use]
-    pub fn into_unloaded(self) -> UnloadedCudaBackend {
+    pub fn into_parts(self) -> CudaBackendParts {
         let Self {
             kernels,
             arena,
@@ -330,8 +330,8 @@ impl CudaBackend {
             delta_rule_chunking,
         } = self;
 
-        UnloadedCudaBackend {
-            geometry: CudaBackendGeometry {
+        CudaBackendParts {
+            state: ArenaBoundCudaBackendState {
                 arena_device_pointer: arena.device_pointer,
                 memory,
                 cache_capacity,
@@ -615,6 +615,28 @@ impl CudaBackend {
             .map(|addresses| addresses.concat())
     }
 
+    fn prepare_device_memory(
+        kernels: &CudaKernels,
+        checkpoint: &ValidatedSafetensorsCheckpoint,
+        memory: &CudaMemoryLayout,
+        vocabulary_token_ids: &AllowedTokenIdSet,
+        weight_upload_encodings: &mut WeightUploadEncodings,
+    ) -> Result<(), CudaBackendError> {
+        Self::upload_weights(
+            kernels,
+            checkpoint,
+            &memory.weight_uploads,
+            weight_upload_encodings,
+        )
+        .and_then(|()| Self::upload_vocabulary_token_bits(kernels, memory, vocabulary_token_ids))
+        .and_then(|()| {
+            kernels
+                .device()
+                .zero_memory(&memory.workspace.attention.key_split_fold_counters)
+                .map_err(CudaBackendError::AttentionKeySplitFoldCountersNotZeroed)
+        })
+    }
+
     fn prepare_state(
         &self,
         PlannedSequence {
@@ -647,28 +669,6 @@ impl CudaBackend {
             initial_saves
                 .iter()
                 .try_for_each(|save| self.save_snapshot(recurrent_state_pages, save))
-        })
-    }
-
-    fn prepare_device_memory(
-        kernels: &CudaKernels,
-        checkpoint: &ValidatedSafetensorsCheckpoint,
-        memory: &CudaMemoryLayout,
-        vocabulary_token_ids: &AllowedTokenIdSet,
-        weight_upload_encodings: &mut WeightUploadEncodings,
-    ) -> Result<(), CudaBackendError> {
-        Self::upload_weights(
-            kernels,
-            checkpoint,
-            &memory.weight_uploads,
-            weight_upload_encodings,
-        )
-        .and_then(|()| Self::upload_vocabulary_token_bits(kernels, memory, vocabulary_token_ids))
-        .and_then(|()| {
-            kernels
-                .device()
-                .zero_memory(&memory.workspace.attention.key_split_fold_counters)
-                .map_err(CudaBackendError::AttentionKeySplitFoldCountersNotZeroed)
         })
     }
 

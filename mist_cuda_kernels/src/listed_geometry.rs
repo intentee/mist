@@ -6,14 +6,14 @@ pub struct ListedGeometry<TGeometry> {
 impl<TGeometry: Copy> ListedGeometry<TGeometry> {
     pub fn found_or_appended(
         geometries: &mut Vec<TGeometry>,
-        is_geometry: impl Fn(&TGeometry) -> bool,
+        is_sought: impl Fn(&TGeometry) -> bool,
         new_geometry: impl FnOnce() -> TGeometry,
     ) -> Self {
         geometries
             .iter()
             .copied()
             .enumerate()
-            .find(|(_, known)| is_geometry(known))
+            .find(|(_, known)| is_sought(known))
             .map_or_else(
                 || {
                     let geometry = new_geometry();

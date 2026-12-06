@@ -4,6 +4,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::count_expression::CountExpression;
 use crate::token_row_columns::TokenRowColumns;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DeltaRuleTokenInputs<TCount = NonZeroU32> {
@@ -34,6 +35,19 @@ impl<TCount: CountExpression> DeltaRuleTokenInputs<TCount> {
             token_gates,
             token_positions,
             token_count: token_count.resolve(counts),
+        }
+    }
+}
+
+impl<TCount> WithoutBuffers for DeltaRuleTokenInputs<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            queries: self.queries.without_buffers(),
+            keys: self.keys.without_buffers(),
+            values: self.values.without_buffers(),
+            token_gates: self.token_gates.without_buffers(),
+            token_positions: self.token_positions.without_buffers(),
+            ..self
         }
     }
 }

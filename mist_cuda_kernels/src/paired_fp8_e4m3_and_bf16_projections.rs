@@ -13,6 +13,7 @@ use crate::linear_rows::LinearRows;
 use crate::paired_bf16_projection::PairedBf16Projection;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::row_tiling::RowTiling;
+use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PairedFp8E4m3AndBf16Projections<TCount = NonZeroU32> {
@@ -113,6 +114,15 @@ impl PairedFp8E4m3AndBf16Projections {
         ) {
             (row_tiling @ RowTiling::Available { .. }, RowTiling::Available { .. }) => row_tiling,
             (RowTiling::Unavailable, _) | (_, RowTiling::Unavailable) => RowTiling::Unavailable,
+        }
+    }
+}
+
+impl<TCount> WithoutBuffers for PairedFp8E4m3AndBf16Projections<TCount> {
+    fn without_buffers(self) -> Self {
+        Self {
+            fp8_e4m3: self.fp8_e4m3.without_buffers(),
+            bf16: self.bf16.without_buffers(),
         }
     }
 }

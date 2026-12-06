@@ -1,4 +1,6 @@
 #[cfg(feature = "cuda")]
+pub mod arena_bound_cuda_backend_state;
+#[cfg(feature = "cuda")]
 mod assigned_sequence_pages;
 #[cfg(feature = "cuda")]
 mod attention_shape;
@@ -9,7 +11,7 @@ pub mod cuda_backend;
 #[cfg(feature = "cuda")]
 pub mod cuda_backend_error;
 #[cfg(feature = "cuda")]
-pub mod cuda_backend_geometry;
+pub mod cuda_backend_parts;
 #[cfg(feature = "cuda")]
 pub mod cuda_backend_step_capacity;
 #[cfg(feature = "cuda")]
@@ -104,7 +106,5 @@ mod step_metadata_region_write;
 mod step_plan;
 #[cfg(feature = "cuda")]
 mod token_mixer_steps;
-#[cfg(feature = "cuda")]
-pub mod unloaded_cuda_backend;
 #[cfg(feature = "cuda")]
 pub mod weight_upload_encodings;
