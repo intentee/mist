@@ -49,8 +49,8 @@ pub enum CudaBackendError {
     DeviceMemoryNotLaidOut(#[source] CudaMemoryLayoutError),
     #[error("the device of the backend cannot be closed")]
     DeviceNotClosed(#[source] CudaDriverError),
-    #[error("the forward pass of a step fails")]
-    ForwardPassFailed(#[source] CudaKernelsError),
+    #[error("the forward pass of a round cannot be queued")]
+    ForwardPassNotEnqueued(#[source] CudaKernelsError),
     #[error(
         "the forward pass purpose lays out memory as {needed_layout_scope:?}, but the backend is loaded as {loaded_layout_scope:?}"
     )]
@@ -232,10 +232,10 @@ pub enum CudaBackendError {
     ReadoutBytesNotDecodable,
     #[error("a width of the decoder does not fit usize")]
     WidthExceedsUsize(#[source] TryFromIntError),
-    #[error("the queued readout kernels of a round did not complete")]
-    ReadoutKernelsNotCompleted(#[source] CudaKernelsError),
     #[error("the readout rows of a step cannot be read from the device")]
     ReadoutNotRead(#[source] CudaDriverError),
+    #[error("the queued forward-pass, readout and snapshot work of a round did not complete")]
+    RoundKernelsNotCompleted(#[source] CudaKernelsError),
     #[error(
         "the snapshot of {snapshot_token_count} tokens is outside the step of sequence slot {sequence_slot}, which holds positions {first_new_token_position} to {first_new_token_position} + {new_token_count}"
     )]

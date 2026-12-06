@@ -30,7 +30,7 @@ fn token_id_outside_the_embedding_traps_the_forward_pass() {
                 vec![3, 32]
             )],
         ),
-        Err(CudaBackendError::ForwardPassFailed(
+        Err(CudaBackendError::RoundKernelsNotCompleted(
             CudaKernelsError::QueuedKernelsNotCompleted {
                 status: CudaStatus { code: 719 }
             }

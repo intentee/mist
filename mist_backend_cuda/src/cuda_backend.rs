@@ -307,7 +307,7 @@ impl CudaBackend {
 
         self.kernels
             .await_queued_kernels()
-            .map_err(CudaBackendError::ReadoutKernelsNotCompleted)
+            .map_err(CudaBackendError::RoundKernelsNotCompleted)
             .and_then(|()| {
                 self.kernels
                     .device()
@@ -343,7 +343,7 @@ impl CudaBackend {
                             .and_then(|()| {
                                 self.round_launches
                                     .forward_pass
-                                    .launch_all_and_await(
+                                    .enqueue_all(
                                         &self.kernels,
                                         ForwardPassCounts {
                                             tokens: round.token_count,
@@ -356,12 +356,17 @@ impl CudaBackend {
                                                 .attention_key_split_thread_blocks_per_token,
                                         },
                                     )
-                                    .map_err(CudaBackendError::ForwardPassFailed)
+                                    .map_err(CudaBackendError::ForwardPassNotEnqueued)
                             })
                             .and_then(|()| {
                                 self.read_out(&round, &mut readouts, &mut highest_readouts)
                             })
                             .and_then(|()| self.save_round_snapshots(&round))
+                            .and_then(|()| {
+                                self.kernels
+                                    .await_queued_kernels()
+                                    .map_err(CudaBackendError::RoundKernelsNotCompleted)
+                            })
                     })
                 })
             })
