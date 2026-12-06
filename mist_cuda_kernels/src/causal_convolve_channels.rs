@@ -5,6 +5,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_segment_chunk::segment_chunk::SegmentChunk;
 
 use crate::buffer_requirement::BufferRequirement;
+use crate::constants::CONVOLUTION_MAX_KERNEL_SIZE;
 use crate::constants::CONVOLUTION_TOKEN_CHUNK_TOKENS;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::convolution_states::ConvolutionStates;
@@ -159,7 +160,6 @@ impl CausalConvolveChannels {
         }: FixedLaunchShape,
     ) -> Result<(), CudaKernelsError> {
         let kernel_size = self.states.kernel_size.get();
-        let history_token_count = kernel_size.saturating_sub(1);
 
         (channel_block_count <= MAX_GRID_BLOCK_COUNT_Y)
             .then_some(())
@@ -170,13 +170,12 @@ impl CausalConvolveChannels {
                 },
             )
             .and_then(|()| {
-                (history_token_count <= CONVOLUTION_TOKEN_CHUNK_TOKENS)
+                (kernel_size <= CONVOLUTION_MAX_KERNEL_SIZE)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::CausalConvolveChannelsHistoryLongerThanTokenChunk {
+                        CudaKernelsError::CausalConvolveChannelsKernelLongerThanItsMaximum {
                             kernel_size,
-                            history_token_count,
-                            token_chunk_tokens: CONVOLUTION_TOKEN_CHUNK_TOKENS,
+                            max_kernel_size: CONVOLUTION_MAX_KERNEL_SIZE,
                         },
                     )
             })

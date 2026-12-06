@@ -410,12 +410,11 @@ pub enum CudaKernelsError {
         max_grid_block_count_y: u32,
     },
     #[error(
-        "convolve_channels_and_derive_token_gates reads {history_token_count} earlier tokens of a convolution kernel of size {kernel_size}, more than its token chunk of {token_chunk_tokens} holds"
+        "convolve_channels_and_derive_token_gates holds convolution kernels of at most {max_kernel_size} taps in registers, not {kernel_size}"
     )]
-    CausalConvolveChannelsHistoryLongerThanTokenChunk {
+    CausalConvolveChannelsKernelLongerThanItsMaximum {
         kernel_size: u32,
-        history_token_count: u32,
-        token_chunk_tokens: u32,
+        max_kernel_size: u32,
     },
     #[error(
         "derive_delta_rule_inputs_of_one_new_token_per_sequence needs {block_count_y} blocks along y, above the grid limit of {max_grid_block_count_y}"

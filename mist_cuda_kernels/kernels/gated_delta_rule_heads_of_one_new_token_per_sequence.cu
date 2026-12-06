@@ -155,17 +155,17 @@ extern "C" __global__ void __launch_bounds__(mist::delta_rule_max_threads_per_bl
         earlier_query_coefficients[earlier_row] = row_is_earlier ? row_query_coefficients[earlier_row] : 0.0F;
     }
 
-    mist::DeltaRulePartRows projected_rows[projection_count];
+    mist::DeltaRulePartRows key_and_query_rows[projection_count];
     float projections[projection_count];
 
-    unpack_part_rows(packed_key_rows, projected_rows[key_projection]);
-    unpack_part_rows(packed_query_rows, projected_rows[query_projection]);
+    unpack_part_rows(packed_key_rows, key_and_query_rows[key_projection]);
+    unpack_part_rows(packed_query_rows, key_and_query_rows[query_projection]);
     mist::project_delta_rule_part_state(
         state,
         [&](const std::uint32_t projection, const std::uint32_t pair) {
             const std::uint32_t even_part_row = 2 * pair;
 
-            return mist::DeltaRulePartRowPair {projected_rows[projection][even_part_row], projected_rows[projection][even_part_row + 1]};
+            return mist::DeltaRulePartRowPair {key_and_query_rows[projection][even_part_row], key_and_query_rows[projection][even_part_row + 1]};
         },
         projections);
     mist::sum_delta_rule_column_parts_of_projections(projections, column_part);
@@ -216,6 +216,6 @@ extern "C" __global__ void __launch_bounds__(mist::delta_rule_max_threads_per_bl
         mist::add_chunk_row_to_delta_rule_state(state, earlier_keys, row_decays_to_chunk_end[earlier_row], earlier_deltas[earlier_row]);
     }
 
-    mist::add_chunk_row_to_delta_rule_state(state, projected_rows[key_projection], row_decays_to_chunk_end[rows_before_final_row_of_chunk], delta);
+    mist::add_chunk_row_to_delta_rule_state(state, key_and_query_rows[key_projection], row_decays_to_chunk_end[rows_before_final_row_of_chunk], delta);
     mist::store_delta_rule_part_state(state, column_part, key_dimension.value, column_state);
 }

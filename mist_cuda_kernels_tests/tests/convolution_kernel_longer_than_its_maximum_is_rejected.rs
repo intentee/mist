@@ -9,10 +9,10 @@ use mist_cuda_kernels_tests::delta_rule_case_sequence::DeltaRuleCaseSequence;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 
 #[test]
-fn convolution_reading_more_history_than_a_token_chunk_holds_is_rejected() {
+fn convolution_kernel_longer_than_its_maximum_is_rejected() {
     let case = ConvolutionCase {
         inputs: vec![0.0; 2],
-        channel_kernels: vec![0.0; 66],
+        channel_kernels: vec![0.0; 5],
         sequences: vec![DeltaRuleCaseSequence {
             first_position: 0,
             token_start: 0,
@@ -22,7 +22,7 @@ fn convolution_reading_more_history_than_a_token_chunk_holds_is_rejected() {
         token_count: NonZeroU32::new(2).unwrap(),
         sequence_slot_count: NonZeroU32::MIN,
         channel_count: NonZeroU32::MIN,
-        kernel_size: NonZeroU32::new(66).unwrap(),
+        kernel_size: NonZeroU32::new(5).unwrap(),
     };
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let case_device_memory = KernelCaseDeviceMemory {
@@ -33,10 +33,9 @@ fn convolution_reading_more_history_than_a_token_chunk_holds_is_rejected() {
     assert!(matches!(
         case.kernel_outputs(case_device_memory, &kernels, &states),
         Err(CudaKernelsTestsError::KernelNotRun(
-            CudaKernelsError::CausalConvolveChannelsHistoryLongerThanTokenChunk {
-                kernel_size: 66,
-                history_token_count: 65,
-                token_chunk_tokens: 64,
+            CudaKernelsError::CausalConvolveChannelsKernelLongerThanItsMaximum {
+                kernel_size: 5,
+                max_kernel_size: 4,
             }
         ))
     ));

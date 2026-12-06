@@ -116,7 +116,6 @@ __device__ void copy_bf16_elements_async(void* const destination, const void* co
     }
 }
 
-
 __device__ std::uint32_t bf16_elements_per_copy(const std::uint32_t row_element_count)
 {
     return row_element_count % bf16_per_vector == 0 ? bf16_per_vector : bf16_per_half_vector;
@@ -147,7 +146,7 @@ __device__ void stage_token_rows(
     }
 }
 
-__device__ void zero_token_rows_outside_chunk(StagedChunk& staged, const mist::DeltaRuleChunk chunk)
+__device__ void zero_unstaged_token_rows(StagedChunk& staged, const mist::DeltaRuleChunk chunk)
 {
     constexpr std::uint32_t vectors_per_row = staged_key_row_elements / bf16_per_vector;
     const uint4 zero = make_uint4(0U, 0U, 0U, 0U);
@@ -443,7 +442,7 @@ __device__ void stage_chunk(
     }
 
     if (chunk.first_new_row != 0 || !mist::delta_rule_chunk_completes(chunk)) {
-        zero_token_rows_outside_chunk(staged, chunk);
+        zero_unstaged_token_rows(staged, chunk);
     }
 }
 

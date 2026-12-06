@@ -33,8 +33,8 @@ struct DeltaRuleColumnPart {
 };
 
 struct DeltaRulePartRowPair {
-    float even_part_row;
-    float odd_part_row;
+    float even;
+    float odd;
 };
 
 __device__ inline DeltaRulePartRowPair unpacked_bf16_pair(const unsigned int pair)
@@ -51,8 +51,8 @@ __device__ inline void unpack_bf16_pair(const unsigned int pair, float* const el
 {
     const DeltaRulePartRowPair unpacked = unpacked_bf16_pair(pair);
 
-    elements[0] = unpacked.even_part_row;
-    elements[1] = unpacked.odd_part_row;
+    elements[0] = unpacked.even;
+    elements[1] = unpacked.odd;
 }
 
 __device__ inline void unpack_bf16_vector(const uint4 vector, float* const elements)
@@ -103,21 +103,21 @@ __device__ inline void project_delta_rule_part_state(
 #pragma unroll
     for (std::uint32_t pair = 0; pair < delta_rule_part_rows / 2; ++pair) {
         const std::uint32_t even_part_row = 2 * pair;
-        DeltaRulePartRowPair pairs[ProjectionCount];
+        DeltaRulePartRowPair pair_of_projection[ProjectionCount];
 
 #pragma unroll
         for (std::uint32_t projection = 0; projection < ProjectionCount; ++projection) {
-            pairs[projection] = part_row_pair_of(projection, pair);
+            pair_of_projection[projection] = part_row_pair_of(projection, pair);
         }
 
 #pragma unroll
         for (std::uint32_t projection = 0; projection < ProjectionCount; ++projection) {
-            projections[projection] = __fmaf_rn(state[even_part_row], pairs[projection].even_part_row, projections[projection]);
+            projections[projection] = __fmaf_rn(state[even_part_row], pair_of_projection[projection].even, projections[projection]);
         }
 
 #pragma unroll
         for (std::uint32_t projection = 0; projection < ProjectionCount; ++projection) {
-            projections[projection] = __fmaf_rn(state[even_part_row + 1], pairs[projection].odd_part_row, projections[projection]);
+            projections[projection] = __fmaf_rn(state[even_part_row + 1], pair_of_projection[projection].odd, projections[projection]);
         }
     }
 }

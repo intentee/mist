@@ -37,6 +37,8 @@ pub(crate) const FP8_E4M3_TOKEN_QUANTIZATION_MAX_INPUT_VECTORS_PER_THREAD: c_uin
         env!("OUT_DIR"),
         "/fp8_e4m3_token_quantization_max_input_vectors_per_thread.rs"
     ));
+/// Threads of one convolution channel block: 2,048-token prefills measured fastest at 128 against 256, 512 and 1,024 (TODO.md, "Convolution channel blocks of 128 threads").
+pub(crate) const CONVOLUTION_CHANNEL_BLOCK_THREADS: c_uint = 128;
 /// Threads per warp: `warp_size` = 32 in CUDA 13.2's CCCL `cuda/__device/arch_traits.h`.
 pub const THREADS_PER_WARP: c_uint = 32;
 /// Warp schedulers per multiprocessor: each SM has four sub partitions with a warp scheduler each (Nsight Compute Profiling Guide of CUDA 13.2, "Hardware Model", "Streaming Multiprocessor").
@@ -74,6 +76,9 @@ pub(crate) const CONVOLUTION_TOKEN_CHUNK_TOKENS: c_uint = include!(concat!(
     env!("OUT_DIR"),
     "/convolution_token_chunk_tokens.rs"
 ));
+/// The build script's `CONVOLUTION_MAX_KERNEL_SIZE` (`build/kernel_cubins.rs`), whose doc states its source.
+pub(crate) const CONVOLUTION_MAX_KERNEL_SIZE: c_uint =
+    include!(concat!(env!("OUT_DIR"), "/convolution_max_kernel_size.rs"));
 /// The build script's `DELTA_RULE_CHUNK_TOKENS` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const DELTA_RULE_CHUNK_TOKENS: NonZeroU32 =
     include!(concat!(env!("OUT_DIR"), "/tokens_per_delta_rule_chunk.rs"));

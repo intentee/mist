@@ -4,6 +4,7 @@ use std::num::NonZeroU32;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::constants::ATTENTION_TILING;
+use crate::constants::CONVOLUTION_CHANNEL_BLOCK_THREADS;
 use crate::constants::DELTA_RULE_BLOCK_COLUMNS;
 use crate::constants::DELTA_RULE_CHUNK_TOKENS;
 use crate::constants::DELTA_RULE_COLUMN_PART_ROWS;
@@ -72,8 +73,12 @@ impl FixedLaunchShape {
         }
     }
 
-    pub(crate) const fn channel_blocks_of_at_least_one_warp(channel_count: NonZeroU32) -> Self {
-        let channel_threads = Self::capped_threads(channel_count.get());
+    pub(crate) const fn convolution_channel_blocks(channel_count: NonZeroU32) -> Self {
+        let channel_threads = if channel_count.get() < CONVOLUTION_CHANNEL_BLOCK_THREADS {
+            channel_count.get()
+        } else {
+            CONVOLUTION_CHANNEL_BLOCK_THREADS
+        };
         let threads_per_block = if channel_threads < THREADS_PER_WARP {
             THREADS_PER_WARP
         } else {

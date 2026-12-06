@@ -12,6 +12,9 @@
 namespace mist {
 
 constexpr std::uint32_t convolution_token_chunk_tokens = MIST_CONVOLUTION_TOKEN_CHUNK_TOKENS;
+constexpr std::uint32_t convolution_max_kernel_size = MIST_CONVOLUTION_MAX_KERNEL_SIZE;
+
+static_assert(convolution_max_kernel_size - 1 <= convolution_token_chunk_tokens);
 
 __device__ inline void convolve_sequence_channel(
     const __nv_bfloat16* const inputs,
@@ -54,27 +57,52 @@ __device__ inline void convolve_sequence_channel(
     }
 
     const std::uint32_t chunk_end_offset = lesser(chunk_first_offset + convolution_token_chunk_tokens, sequence_token_count);
+    const std::uint32_t first_tap_slot = convolution_max_kernel_size - kernel_size.value;
+    const auto input_at = [&](const std::uint64_t sequence_offset) {
+        return __bfloat162float(inputs[((static_cast<std::uint64_t>(first_token) + sequence_offset) * channel_count.value) + channel]);
+    };
+    float tap_slots[convolution_max_kernel_size];
+    float input_window[convolution_max_kernel_size];
+
+#pragma unroll
+    for (std::uint32_t slot = 0; slot < convolution_max_kernel_size; ++slot) {
+        tap_slots[slot] =
+            slot >= first_tap_slot ? channel_kernels[(static_cast<std::uint64_t>(channel) * kernel_size.value) + (slot - first_tap_slot)] : 0.0F;
+    }
+
+#pragma unroll
+    for (std::uint32_t slot = 0; slot + 1 < convolution_max_kernel_size; ++slot) {
+        const std::int64_t relative =
+            static_cast<std::int64_t>(chunk_first_offset) + static_cast<std::int64_t>(slot) - (static_cast<std::int64_t>(convolution_max_kernel_size) - 1);
+
+        if (slot < first_tap_slot) {
+            input_window[slot] = 0.0F;
+        } else if (relative >= 0) {
+            input_window[slot] = input_at(static_cast<std::uint64_t>(relative));
+        } else {
+            input_window[slot] = state[(static_cast<std::uint64_t>(history_length + relative) * channel_count.value) + channel];
+        }
+    }
 
     for (std::uint32_t offset = chunk_first_offset; offset < chunk_end_offset; ++offset) {
         float sum = 0.0F;
 
-        for (std::uint32_t tap = 0; tap < kernel_size.value; ++tap) {
-            const std::int64_t relative =
-                static_cast<std::int64_t>(offset) + static_cast<std::int64_t>(tap) - history_length;
-            const float input =
-                relative >= 0
-                    ? __bfloat162float(
-                          inputs[((static_cast<std::uint64_t>(first_token) +
-                                  static_cast<std::uint64_t>(relative)) *
-                                     channel_count.value) +
-                                 channel])
-                    : state[(static_cast<std::uint64_t>(history_length + relative) * channel_count.value) + channel];
+        input_window[convolution_max_kernel_size - 1] = input_at(offset);
 
-            sum = __fmaf_rn(channel_kernels[(static_cast<std::uint64_t>(channel) * kernel_size.value) + tap], input, sum);
+#pragma unroll
+        for (std::uint32_t slot = 0; slot < convolution_max_kernel_size; ++slot) {
+            if (slot >= first_tap_slot) {
+                sum = __fmaf_rn(tap_slots[slot], input_window[slot], sum);
+            }
         }
 
         outputs[((static_cast<std::uint64_t>(first_token) + offset) * channel_count.value) + channel] =
             __float2bfloat16_rn(__fmul_rn(sum, sigmoid(sum)));
+
+#pragma unroll
+        for (std::uint32_t slot = 0; slot + 1 < convolution_max_kernel_size; ++slot) {
+            input_window[slot] = input_window[slot + 1];
+        }
     }
 
     if (segment_token_chunk.chunk_of_segment != 0U) {

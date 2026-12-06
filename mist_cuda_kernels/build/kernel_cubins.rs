@@ -87,6 +87,8 @@ const DELTA_RULE_BLOCK_COLUMNS: u32 = 16;
 const DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION: u32 = 128;
 /// Tokens of one convolution chunk: 32 and 64 measured equal and 128 slower, and 64 launches fewer empty blocks (TODO.md, "Chunk sweep: 32 / 64 / 128 tokens").
 const CONVOLUTION_TOKEN_CHUNK_TOKENS: u32 = 64;
+/// The longest convolution kernel a channel thread holds in registers: the catalogue's longest, 4 taps, which every linear-attention variant declares (`mist_model_variant_qwen3_5_0_8b`, `mist_model_variant_qwen3_6_35b_a3b`, `mist_model_variant_qwen3_8_27b`, `mist_model_variant_clef_flash`).
+const CONVOLUTION_MAX_KERNEL_SIZE: u32 = 4;
 /// Keys of one attention key tile, folded at absolute positions, as chosen with tensor-core attention (commit `9c56d4f`; TODO.md, "keys are folded in 64-key tiles at absolute positions").
 const ATTENTION_KEY_TILE_KEYS: u32 = 64;
 /// Keys of one attention key split: 512 cost 1% of prefill against 256 for half its workspace, and 1,024 was slower (TODO.md, "Split size sweep on the 0.8B").
@@ -503,6 +505,10 @@ impl KernelCubins {
                 value: i64::from(CONVOLUTION_TOKEN_CHUNK_TOKENS),
             },
             MacroDefinition {
+                name: "MIST_CONVOLUTION_MAX_KERNEL_SIZE".to_owned(),
+                value: i64::from(CONVOLUTION_MAX_KERNEL_SIZE),
+            },
+            MacroDefinition {
                 name: "MIST_MAX_EXPERT_COUNT".to_owned(),
                 value: i64::from(MAX_EXPERT_COUNT),
             },
@@ -724,6 +730,13 @@ impl KernelCubins {
                 format!("{CONVOLUTION_TOKEN_CHUNK_TOKENS}"),
             )
             .map_err(KernelBuildScriptError::ConvolutionTokenChunkTokensNotWritten)
+        })
+        .and_then(|()| {
+            fs::write(
+                self.out_dir.join("convolution_max_kernel_size.rs"),
+                format!("{CONVOLUTION_MAX_KERNEL_SIZE}"),
+            )
+            .map_err(KernelBuildScriptError::ConvolutionMaxKernelSizeNotWritten)
         })
         .and_then(|()| {
             fs::write(

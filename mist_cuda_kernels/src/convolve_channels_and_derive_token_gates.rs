@@ -34,7 +34,7 @@ impl<TCount: CountExpression> ConvolveChannelsAndDeriveTokenGates<TCount> {
 
 impl ConvolveChannelsAndDeriveTokenGates {
     pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
-        FixedLaunchShape::channel_blocks_of_at_least_one_warp(self.convolution.states.channel_count)
+        FixedLaunchShape::convolution_channel_blocks(self.convolution.states.channel_count)
     }
 
     pub(crate) const fn planned_launch(
