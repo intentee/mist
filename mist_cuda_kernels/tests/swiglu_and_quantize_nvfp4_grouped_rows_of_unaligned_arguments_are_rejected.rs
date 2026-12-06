@@ -9,6 +9,7 @@ use mist_cuda_kernels::kernel_buffer_argument::KernelBufferArgument;
 use mist_cuda_kernels::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use mist_cuda_kernels::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
 use mist_cuda_kernels::token_row_columns::TokenRowColumns;
+use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 #[test]
 fn swiglu_and_quantize_nvfp4_grouped_rows_of_unaligned_arguments_are_rejected() {
@@ -33,7 +34,7 @@ fn swiglu_and_quantize_nvfp4_grouped_rows_of_unaligned_arguments_are_rejected() 
         match kernels.swiglu_and_quantize_nvfp4_grouped_rows(SwigluAndQuantizeNvfp4GroupedRows {
             gate,
             up,
-            column_count: NonZeroU32::new(16).unwrap(),
+            row_bytes: Nvfp4RowBytes::of_input_columns(NonZeroU32::new(16).unwrap()).unwrap(),
             expert_down_input_global_scales: *allocation,
             routing: ExpertRouting {
                 expert_count: NonZeroU32::MIN,

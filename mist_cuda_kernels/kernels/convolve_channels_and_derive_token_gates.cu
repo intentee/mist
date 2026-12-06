@@ -34,7 +34,7 @@ extern "C" __global__ void convolve_channels_and_derive_token_gates(
     const mist::FirstBetaInputColumn first_beta_input_column,
     const mist::DecayRates<const double> decay_rates,
     const mist::DtBiases<const double> dt_biases,
-    const mist::ElementCount token_head_count,
+    const mist::ElementCount token_value_head_count,
     const mist::ValueHeadCount value_head_count,
     mist::DeltaRuleTokenGate* const token_gates)
 {
@@ -78,7 +78,7 @@ extern "C" __global__ void convolve_channels_and_derive_token_gates(
             },
             decay_rates,
             dt_biases,
-            token_head_count,
+            token_value_head_count,
             value_head_count,
             token_gates,
             (gate_block * mist::threads_per_warp) + threadIdx.x);

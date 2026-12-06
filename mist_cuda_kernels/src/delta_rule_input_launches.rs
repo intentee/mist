@@ -9,7 +9,7 @@ pub struct DeltaRuleInputLaunches<TCountExpression: CountExpression> {
     pub arguments: DeriveDeltaRuleInputs<TCountExpression>,
     pub convolution_and_token_gates_shape: FixedLaunchShape,
     pub head_normalization_and_chunk_coefficients_shape: FixedLaunchShape,
-    pub fused_launch_shape: FixedLaunchShape,
+    pub one_new_token_per_sequence_launch_shape: FixedLaunchShape,
 }
 
 impl<TCountExpression: CountExpression> DeltaRuleInputLaunches<TCountExpression> {
@@ -23,7 +23,7 @@ impl<TCountExpression: CountExpression> DeltaRuleInputLaunches<TCountExpression>
         if arguments.each_sequence_has_one_new_token() {
             kernels.launch_derive_delta_rule_inputs_of_one_new_token_per_sequence(
                 &arguments,
-                arguments.planned_launch(self.fused_launch_shape),
+                arguments.planned_launch(self.one_new_token_per_sequence_launch_shape),
             )
         } else {
             kernels

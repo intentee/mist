@@ -48,10 +48,10 @@ __device__ inline DeltaRuleTokenGate derive_token_gate(
     const DecayRates<const double> decay_rates,
     const DtBiases<const double> dt_biases,
     const ValueHeadCount value_head_count,
-    const std::uint64_t token_head)
+    const std::uint64_t token_value_head)
 {
-    const std::uint64_t token = token_head / value_head_count.value;
-    const std::uint64_t head = token_head % value_head_count.value;
+    const std::uint64_t token = token_value_head / value_head_count.value;
+    const std::uint64_t head = token_value_head % value_head_count.value;
 
     return DeltaRuleTokenGate {
         __double2float_rn(__dmul_rn(
@@ -65,16 +65,16 @@ __device__ inline void derive_token_gate_into(
     const DeltaRuleTokenGateInputs& inputs,
     const DecayRates<const double> decay_rates,
     const DtBiases<const double> dt_biases,
-    const ElementCount token_head_count,
+    const ElementCount token_value_head_count,
     const ValueHeadCount value_head_count,
     DeltaRuleTokenGate* const token_gates,
-    const std::uint64_t token_head)
+    const std::uint64_t token_value_head)
 {
-    if (token_head >= token_head_count.value) {
+    if (token_value_head >= token_value_head_count.value) {
         return;
     }
 
-    token_gates[token_head] = derive_token_gate(inputs, decay_rates, dt_biases, value_head_count, token_head);
+    token_gates[token_value_head] = derive_token_gate(inputs, decay_rates, dt_biases, value_head_count, token_value_head);
 }
 
 }

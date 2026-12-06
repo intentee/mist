@@ -11,6 +11,7 @@ use mist_decoder_layout::layout_with_schema_entries::LayoutWithSchemaEntries;
 use mist_decoder_layout::lm_head_layout::LmHeadLayout;
 use mist_decoder_layout::mlp_layout::MlpLayout;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
+use mist_decoder_layout::projection_input_width::ProjectionInputWidth;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::projection_weights::ProjectionWeights;
@@ -69,38 +70,33 @@ impl Qwen3Architecture {
                 query_head_count,
                 key_value_head_count,
                 head_dimension,
-            ]| Qwen3DecoderShapes {
-                embedding_row_count,
-                hidden_width,
-                mlp_expansion: ProjectionShape {
-                    input_width: hidden_width,
-                    output_width: intermediate_width,
-                },
-                mlp_contraction: ProjectionShape {
-                    input_width: intermediate_width,
-                    output_width: hidden_width,
-                },
-                attention_query: ProjectionShape {
-                    input_width: hidden_width,
-                    output_width: query_width,
-                },
-                attention_key_or_value: ProjectionShape {
-                    input_width: hidden_width,
-                    output_width: key_or_value_width,
-                },
-                attention_output: ProjectionShape {
-                    input_width: query_width,
-                    output_width: hidden_width,
-                },
-                attention_heads: AttentionHeadsLayout {
-                    query_head_count,
-                    key_value_head_count,
-                    head_dimension,
-                },
-                rotary_position_embedding: RotaryPositionEmbeddingLayout {
-                    base: attention.rotary_position_embedding_base,
-                    rotated_dimensions_per_head: head_dimension,
-                },
+            ]| {
+                let hidden = ProjectionInputWidth::of_width(hidden_width);
+
+                Qwen3DecoderShapes {
+                    embedding_row_count,
+                    hidden_width,
+                    mlp_expansion: ProjectionShape::of_input(hidden, intermediate_width),
+                    mlp_contraction: ProjectionShape::of_input(
+                        ProjectionInputWidth::of_width(intermediate_width),
+                        hidden_width,
+                    ),
+                    attention_query: ProjectionShape::of_input(hidden, query_width),
+                    attention_key_or_value: ProjectionShape::of_input(hidden, key_or_value_width),
+                    attention_output: ProjectionShape::of_input(
+                        ProjectionInputWidth::of_width(query_width),
+                        hidden_width,
+                    ),
+                    attention_heads: AttentionHeadsLayout {
+                        query_head_count,
+                        key_value_head_count,
+                        head_dimension,
+                    },
+                    rotary_position_embedding: RotaryPositionEmbeddingLayout {
+                        base: attention.rotary_position_embedding_base,
+                        rotated_dimensions_per_head: head_dimension,
+                    },
+                }
             },
         )
         .filter(
@@ -143,6 +139,7 @@ impl Qwen3Architecture {
         let weight_shape = |ProjectionShape {
                                 input_width,
                                 output_width,
+                                ..
                             }: ProjectionShape| {
             vec![u64::from(output_width.get()), u64::from(input_width.get())]
         };

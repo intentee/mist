@@ -1979,6 +1979,7 @@ dependencies = [
  "mist_dtype_f32",
  "mist_highest_vocabulary_logit_row",
  "mist_model_variant",
+ "mist_nvfp4_row_bytes",
  "mist_nvfp4_token_quantization",
  "mist_readout_program",
  "mist_rotary_inverse_frequencies",

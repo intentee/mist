@@ -113,7 +113,7 @@ extern "C" __global__ void __launch_bounds__(mist::delta_rule_max_threads_per_bl
     const std::uint64_t sequence_fragments =
         static_cast<std::uint64_t>(sequence.sequence_slot) * fragments_per_sequence_slot.value;
     const std::uint32_t row = sequence.first_token_chunk_row;
-    const std::uint64_t token_head = (static_cast<std::uint64_t>(sequence.first_token) * value_head_count) + value_head;
+    const std::uint64_t token_value_head = (static_cast<std::uint64_t>(sequence.first_token) * value_head_count) + value_head;
     const std::uint64_t query_key_head_first_entry =
         ((static_cast<std::uint64_t>(sequence.first_token) * query_key_head_count.value) + query_key_head) * key_dimension.value;
     float* const column_state =
@@ -123,13 +123,13 @@ extern "C" __global__ void __launch_bounds__(mist::delta_rule_max_threads_per_bl
         value_head_fragments.elements[sequence_fragments + first_open_chunk_rows_fragment.value + value_head], value_dimension);
     const __nv_bfloat16* const cached_keys =
         open_chunk_key_fragments.elements[sequence_fragments + first_open_chunk_keys_fragment.value + query_key_head];
-    const float* const row_key_coefficients = &key_coefficients.elements[token_head * chunk_tokens];
-    const float* const row_query_coefficients = &query_coefficients.elements[token_head * chunk_tokens];
+    const float* const row_key_coefficients = &key_coefficients.elements[token_value_head * chunk_tokens];
+    const float* const row_query_coefficients = &query_coefficients.elements[token_value_head * chunk_tokens];
     const __nv_bfloat16 bf16_value = values.elements
         [(static_cast<std::uint64_t>(sequence.first_token) * value_token_row_column_count.value) + first_value_column.value +
          (static_cast<std::uint64_t>(value_head) * value_dimension.value) + column_part.column];
-    const float beta = token_gates[token_head].beta;
-    const float decay = decays_since_chunk_start.elements[token_head];
+    const float beta = token_gates[token_value_head].beta;
+    const float decay = decays_since_chunk_start.elements[token_value_head];
     const float row_query_coefficient = row_query_coefficients[row];
     mist::DeltaRulePartRows state;
     PackedPartRows packed_key_rows;
@@ -176,7 +176,7 @@ extern "C" __global__ void __launch_bounds__(mist::delta_rule_max_threads_per_bl
     output = mist::delta_rule_output_with_chunk_row_term(output, row_query_coefficient, delta);
 
     if (column_part.part == 0) {
-        outputs[(token_head * value_dimension.value) + column_part.column] = __float2bfloat16_rn(output);
+        outputs[(token_value_head * value_dimension.value) + column_part.column] = __float2bfloat16_rn(output);
 
         if (row < rows_before_final_row_of_chunk) {
             open_chunk.deltas[(static_cast<std::uint64_t>(row) * value_dimension.value) + column_part.column] = delta;
@@ -187,7 +187,7 @@ extern "C" __global__ void __launch_bounds__(mist::delta_rule_max_threads_per_bl
         return;
     }
 
-    const float* const row_decays_to_chunk_end = &decays_to_chunk_end.elements[token_head * chunk_tokens];
+    const float* const row_decays_to_chunk_end = &decays_to_chunk_end.elements[token_value_head * chunk_tokens];
     PackedPartRows packed_earlier_row_keys[rows_before_final_row_of_chunk];
 
 #pragma unroll

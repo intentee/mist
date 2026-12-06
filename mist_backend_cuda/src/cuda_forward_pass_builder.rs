@@ -129,6 +129,7 @@ use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::shared_delta_net_layout::SharedDeltaNetLayout;
 use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
 use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
+use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::attention_shape::AttentionShape;
 use crate::constants::TOKENS_PER_KV_PAGE;
@@ -280,7 +281,10 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     fp8_e4m3_token_rows,
                 })
             }
-            ProjectionInputQuantization::Nvfp4 { input_global_scale } => {
+            ProjectionInputQuantization::Nvfp4 {
+                input_global_scale,
+                row_bytes,
+            } => {
                 let nvfp4_quantized_rows = self.nvfp4_quantized_rows();
 
                 self.push_launch(&KernelLaunch::AddRmsNormAndQuantizeRows(
@@ -289,6 +293,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         quantization: NormalizedRowsQuantization::Nvfp4 {
                             input_global_scale,
                             quantized_rows: nvfp4_quantized_rows,
+                            row_bytes,
                         },
                     },
                 ))
@@ -364,7 +369,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }))
     }
 
-    fn convolution_and_token_gate_arguments(
+    fn convolution_and_token_gates_arguments(
         &self,
         CudaDeltaNetRegions {
             layout:
@@ -558,7 +563,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         &self,
         input: ProjectionInput<'_>,
         row_count: ForwardPassCountExpression,
-        column_count: NonZeroU32,
+        row_bytes: Nvfp4RowBytes,
         input_global_scale: CudaDeviceRegion,
     ) -> Result<Nvfp4QuantizedRows, CudaBackendError> {
         match input {
@@ -569,12 +574,9 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             ProjectionInput::Bf16(rows)
             | ProjectionInput::Fp8E4m3 {
                 bf16_rows: rows, ..
-            } => self.nvfp4_token_rows_quantized_from(
-                rows,
-                row_count,
-                column_count,
-                input_global_scale,
-            ),
+            } => {
+                self.nvfp4_token_rows_quantized_from(rows, row_count, row_bytes, input_global_scale)
+            }
         }
     }
 
@@ -736,7 +738,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         hidden_width,
                     )
                     .and_then(|()| {
-                        self.convolution_and_token_gate_arguments(
+                        self.convolution_and_token_gates_arguments(
                             delta_net,
                             weights,
                             gate_inputs,
@@ -805,13 +807,19 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
     fn mlp_input_quantization(mlp: &CudaMlpRegions) -> ProjectionInputQuantization {
         match mlp {
-            CudaMlpRegions::MixtureOfExperts(CudaMixtureOfExpertsRegions {
-                expert_input_global_scales:
-                    CudaNvfp4ExpertInputGlobalScaleRegions { gate_and_up, .. },
-                ..
-            }) => ProjectionInputQuantization::Nvfp4 {
-                input_global_scale: *gate_and_up,
-            },
+            CudaMlpRegions::MixtureOfExperts(mixture_of_experts) => {
+                let CudaMixtureOfExpertsRegions {
+                    expert_gate_and_up_projections,
+                    expert_input_global_scales:
+                        CudaNvfp4ExpertInputGlobalScaleRegions { gate_and_up, .. },
+                    ..
+                } = &**mixture_of_experts;
+
+                ProjectionInputQuantization::Nvfp4 {
+                    input_global_scale: *gate_and_up,
+                    row_bytes: expert_gate_and_up_projections.input_row_bytes,
+                }
+            }
             CudaMlpRegions::Swiglu(swiglu) => match &swiglu.weights.gate_and_up {
                 CudaMlpGateAndUpWeights::Fused {
                     weights: CudaMlpFusedGateAndUpWeights::Bf16 { .. },
@@ -820,11 +828,14 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 CudaMlpGateAndUpWeights::Fused {
                     weights:
                         CudaMlpFusedGateAndUpWeights::Nvfp4 {
-                            input_global_scale, ..
+                            input_global_scale,
+                            input_row_bytes,
+                            ..
                         },
                     ..
                 } => ProjectionInputQuantization::Nvfp4 {
                     input_global_scale: *input_global_scale,
+                    row_bytes: *input_row_bytes,
                 },
                 CudaMlpGateAndUpWeights::Separate(separate) => {
                     separate.projection_input_quantization
@@ -947,7 +958,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         &self,
         input_rows: &CudaDeviceRegion,
         row_count: ForwardPassCountExpression,
-        column_count: NonZeroU32,
+        row_bytes: Nvfp4RowBytes,
         input_global_scale: CudaDeviceRegion,
     ) -> Result<Nvfp4QuantizedRows, CudaBackendError> {
         let quantized_rows = self.nvfp4_quantized_rows();
@@ -956,7 +967,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             QuantizeNvfp4TokenRows {
                 input_rows: *input_rows,
                 row_count,
-                column_count,
+                row_bytes,
                 input_global_scale,
                 quantized_rows,
             },
@@ -1014,7 +1025,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 .ensure_nvfp4_quantized_rows(
                     input,
                     row_count,
-                    input_column_count,
+                    nvfp4_weights.input_row_bytes,
                     nvfp4_weights.input_global_scale,
                 )
                 .and_then(|nvfp4_quantized_rows| {
@@ -1022,7 +1033,6 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         nvfp4_quantized_rows,
                         nvfp4_weights,
                         row_count,
-                        input_column_count,
                         outputs,
                     )
                 }),
@@ -1527,8 +1537,14 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     },
                 input_global_scale,
                 accumulator_scales,
+                input_row_bytes,
             } => self
-                .ensure_nvfp4_quantized_rows(input, ROUND_TOKENS, hidden_width, input_global_scale)
+                .ensure_nvfp4_quantized_rows(
+                    input,
+                    ROUND_TOKENS,
+                    input_row_bytes,
+                    input_global_scale,
+                )
                 .and_then(|nvfp4_quantized_rows| {
                     self.push_launch(&KernelLaunch::Nvfp4LinearRows(Nvfp4LinearRows {
                         input_rows: nvfp4_quantized_rows,
@@ -1539,7 +1555,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         accumulator_scales,
                         output_columns_per_accumulator_scale: intermediate_width,
                         row_count: ROUND_TOKENS,
-                        input_column_count: hidden_width,
+                        input_row_bytes,
                         output_column_count,
                         output_rows: gate_and_up_rows,
                     }))
@@ -1646,6 +1662,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 ProjectionShape {
                     input_width,
                     output_width,
+                    ..
                 },
             ..
         }: &ProjectionLayout,
@@ -1670,10 +1687,10 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         CudaNvfp4ProjectionWeights {
             pieces,
             accumulator_scale,
+            input_row_bytes,
             ..
         }: &CudaNvfp4ProjectionWeights<PIECE_COUNT>,
         row_count: ForwardPassCountExpression,
-        input_column_count: NonZeroU32,
         outputs: [ProjectionOutput<'_>; PIECE_COUNT],
     ) -> Result<(), CudaBackendError> {
         pieces.iter().zip(outputs).try_for_each(
@@ -1696,7 +1713,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     accumulator_scales: *accumulator_scale,
                     output_columns_per_accumulator_scale: output_width,
                     row_count,
-                    input_column_count,
+                    input_row_bytes: *input_row_bytes,
                     output_column_count: output_width,
                     output_rows: *output_rows,
                 }))
@@ -1719,11 +1736,14 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     bf16_rows: input_rows,
                     fp8_e4m3_token_rows,
                 }),
-            ProjectionInputQuantization::Nvfp4 { input_global_scale } => self
+            ProjectionInputQuantization::Nvfp4 {
+                input_global_scale,
+                row_bytes,
+            } => self
                 .nvfp4_token_rows_quantized_from(
                     input_rows,
                     row_count,
-                    column_count,
+                    row_bytes,
                     input_global_scale,
                 )
                 .map(|nvfp4_quantized_rows| ProjectionInput::Nvfp4 {
@@ -1989,7 +2009,6 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         input: ProjectionInput<'_>,
         routing_with_shared_expert: ExpertRouting,
         assignment_rows: ForwardPassCountExpression,
-        hidden_width: NonZeroU32,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace.mixture_of_experts;
         let expert_projection =
@@ -2000,8 +2019,8 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                  accumulator_scales,
                  output_column_count,
                  output_columns_per_accumulator_scale,
+                 input_row_bytes,
              }: &CudaNvfp4ExpertWeightRegions,
-             input_column_count: NonZeroU32,
              output_rows: CudaDeviceRegion| {
                 self.push_launch(&KernelLaunch::Nvfp4ExpertLinearRows(
                     Nvfp4ExpertLinearRows {
@@ -2015,7 +2034,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         routing: routing_with_shared_expert,
                         expert_tiles: self.expert_tiles(),
                         assignment_count: assignment_rows,
-                        input_column_count,
+                        input_row_bytes,
                         output_column_count,
                         output_rows,
                     },
@@ -2038,7 +2057,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         self.ensure_nvfp4_quantized_rows(
             input,
             ROUND_TOKENS,
-            hidden_width,
+            expert_gate_and_up_projections.input_row_bytes,
             *gate_and_up_input_global_scale,
         )
         .and_then(|token_rows| {
@@ -2049,7 +2068,6 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     grouped_row_token_indices: workspace.grouped_row_token_indices,
                 },
                 expert_gate_and_up_projections,
-                hidden_width,
                 workspace.expert_gate_and_up_outputs,
             )
         })
@@ -2058,7 +2076,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 SwigluAndQuantizeNvfp4GroupedRows {
                     gate: gate_and_up_columns(0),
                     up: gate_and_up_columns(expert_intermediate_width.get()),
-                    column_count: *expert_intermediate_width,
+                    row_bytes: expert_down_projections.input_row_bytes,
                     expert_down_input_global_scales: *down_input_global_scales,
                     routing: routing_with_shared_expert,
                     expert_tiles: self.expert_tiles(),
@@ -2071,7 +2089,6 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             expert_projection(
                 Nvfp4ExpertInputRows::GroupedRows(down_inputs),
                 expert_down_projections,
-                *expert_intermediate_width,
                 workspace.expert_outputs,
             )
         })
@@ -2176,7 +2193,6 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 input,
                 routing_with_shared_expert,
                 assignment_rows,
-                hidden_width,
             )
         })
         .and_then(|()| {
@@ -2208,7 +2224,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                             gate,
                             up,
                             row_count: ROUND_TOKENS,
-                            column_count: intermediate_width,
+                            row_bytes: nvfp4_weights.input_row_bytes,
                             input_global_scale: nvfp4_weights.input_global_scale,
                             quantized_rows,
                         },
@@ -2219,7 +2235,6 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         quantized_rows,
                         nvfp4_weights,
                         ROUND_TOKENS,
-                        down_layout.shape.input_width,
                         [ProjectionOutput {
                             output_width: down_layout.shape.output_width,
                             output_rows,

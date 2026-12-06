@@ -9,6 +9,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_status::CudaStatus;
 use mist_cuda_driver_api::cuda_version::CudaVersion;
+use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::accumulate_gptq_block_errors_into_pending_updates::AccumulateGptqBlockErrorsIntoPendingUpdates;
 use crate::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
@@ -853,6 +854,7 @@ impl CudaKernels {
                         packed_code_rows,
                         block_scale_rows,
                     },
+                ..
             } => vec![
                 input_global_scale.device_pointer,
                 packed_code_rows.device_pointer,
@@ -2160,7 +2162,11 @@ impl CudaKernels {
                     row_counts: tile_row_counts,
                     count: tile_count,
                 },
-            input_column_count,
+            input_row_bytes:
+                Nvfp4RowBytes {
+                    input_width: input_column_count,
+                    ..
+                },
             output_column_count,
             output_rows,
             ..
@@ -2254,7 +2260,11 @@ impl CudaKernels {
             accumulator_scales,
             output_columns_per_accumulator_scale,
             row_count,
-            input_column_count,
+            input_row_bytes:
+                Nvfp4RowBytes {
+                    input_width: input_column_count,
+                    ..
+                },
             output_column_count,
             output_rows,
         }: Nvfp4LinearRows,
@@ -2417,7 +2427,11 @@ impl CudaKernels {
         QuantizeNvfp4TokenRows {
             input_rows,
             row_count,
-            column_count,
+            row_bytes:
+                Nvfp4RowBytes {
+                    input_width: column_count,
+                    ..
+                },
             input_global_scale,
             quantized_rows:
                 Nvfp4QuantizedRows {
@@ -2694,7 +2708,11 @@ impl CudaKernels {
         SwigluAndQuantizeNvfp4GroupedRows {
             gate,
             up,
-            column_count,
+            row_bytes:
+                Nvfp4RowBytes {
+                    input_width: column_count,
+                    ..
+                },
             expert_down_input_global_scales,
             expert_tiles:
                 ExpertTiles {
@@ -2763,7 +2781,11 @@ impl CudaKernels {
             gate,
             up,
             row_count,
-            column_count,
+            row_bytes:
+                Nvfp4RowBytes {
+                    input_width: column_count,
+                    ..
+                },
             input_global_scale,
             quantized_rows:
                 Nvfp4QuantizedRows {

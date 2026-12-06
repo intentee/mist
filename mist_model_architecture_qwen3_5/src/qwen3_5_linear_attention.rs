@@ -1,7 +1,6 @@
-use std::num::NonZeroU32;
-
 use mist_decoder_layout::checked_layout_dimensions::checked_layout_dimensions;
 use mist_decoder_layout::delta_rule_heads_layout::DeltaRuleHeadsLayout;
+use mist_decoder_layout::projection_input_width::ProjectionInputWidth;
 use mist_decoder_layout::projection_shape::ProjectionShape;
 
 use crate::qwen3_5_delta_net_shapes::Qwen3_5DeltaNetShapes;
@@ -59,7 +58,7 @@ impl Qwen3_5LinearAttention {
 
     pub(crate) fn checked_decoder_shapes(
         &self,
-        hidden_width: NonZeroU32,
+        hidden: ProjectionInputWidth,
     ) -> Option<Qwen3_5DeltaNetShapes> {
         checked_layout_dimensions([
             self.checked_convolution_channels(),
@@ -80,22 +79,13 @@ impl Qwen3_5LinearAttention {
                 value_head_dimension,
                 convolution_kernel_size,
             ]| Qwen3_5DeltaNetShapes {
-                query_key_value: ProjectionShape {
-                    input_width: hidden_width,
-                    output_width: convolution_channel_count,
-                },
-                output_gate: ProjectionShape {
-                    input_width: hidden_width,
-                    output_width: value_width,
-                },
-                per_value_head: ProjectionShape {
-                    input_width: hidden_width,
-                    output_width: value_head_count,
-                },
-                output: ProjectionShape {
-                    input_width: value_width,
-                    output_width: hidden_width,
-                },
+                query_key_value: ProjectionShape::of_input(hidden, convolution_channel_count),
+                output_gate: ProjectionShape::of_input(hidden, value_width),
+                per_value_head: ProjectionShape::of_input(hidden, value_head_count),
+                output: ProjectionShape::of_input(
+                    ProjectionInputWidth::of_width(value_width),
+                    hidden.width(),
+                ),
                 heads: DeltaRuleHeadsLayout {
                     query_key_head_count,
                     query_key_head_dimension,

@@ -35,6 +35,7 @@ impl Nvfp4ProjectionWeights {
         Nvfp4RowBytes {
             packed_byte_count,
             block_scale_byte_count,
+            ..
         }: Nvfp4RowBytes,
     ) -> [TensorSchemaEntry; 4] {
         let Nvfp4ProjectionTensorNames {

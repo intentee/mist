@@ -25,7 +25,7 @@ pub struct Nvfp4ExpertLinearRows<TCount = NonZeroU32> {
     pub routing: ExpertRouting,
     pub expert_tiles: ExpertTiles,
     pub assignment_count: TCount,
-    pub input_column_count: NonZeroU32,
+    pub input_row_bytes: Nvfp4RowBytes,
     pub output_column_count: NonZeroU32,
     pub output_rows: CudaDeviceRegion,
 }
@@ -39,7 +39,7 @@ impl<TCount: CountExpression> Nvfp4ExpertLinearRows<TCount> {
             routing,
             expert_tiles,
             assignment_count,
-            input_column_count,
+            input_row_bytes,
             output_column_count,
             output_rows,
         } = self;
@@ -50,7 +50,7 @@ impl<TCount: CountExpression> Nvfp4ExpertLinearRows<TCount> {
             routing,
             expert_tiles,
             assignment_count: assignment_count.resolve(counts),
-            input_column_count,
+            input_row_bytes,
             output_column_count,
             output_rows,
         }
@@ -77,39 +77,32 @@ impl Nvfp4ExpertLinearRows {
 
         self.routing
             .validate()
-            .and_then(|()| PROJECTION_TILE.nvfp4_mma_row_bytes(kernel, self.input_column_count))
-            .and_then(|row_bytes| {
-                fixed_shape
-                    .ensure_projection_grid(kernel)
-                    .and_then(|()| self.ensure_whole_tile_accumulator_scales())
-                    .and_then(|()| {
-                        PROJECTION_TILE
-                            .ensure_mma_operands_vector_aligned(kernel, &self.mma_operands())
-                    })
-                    .and_then(|()| {
-                        self.buffer_requirements(row_bytes)
-                            .into_iter()
-                            .chain(self.expert_tiles.requirements(
-                                self.routing.max_tile_count(self.assignment_count),
-                                [
-                                    KernelBufferArgument::Nvfp4ExpertLinearRowsTileExperts,
-                                    KernelBufferArgument::Nvfp4ExpertLinearRowsTileFirstRows,
-                                    KernelBufferArgument::Nvfp4ExpertLinearRowsTileRowCounts,
-                                    KernelBufferArgument::Nvfp4ExpertLinearRowsTileCount,
-                                ],
-                            ))
-                            .try_for_each(BufferRequirement::ensure_satisfied)
-                    })
+            .and_then(|()| {
+                PROJECTION_TILE
+                    .ensure_nvfp4_mma_input_columns_whole_k_groups(kernel, self.input_row_bytes)
+            })
+            .and_then(|()| fixed_shape.ensure_projection_grid(kernel))
+            .and_then(|()| self.ensure_whole_tile_accumulator_scales())
+            .and_then(|()| {
+                PROJECTION_TILE.ensure_mma_operands_vector_aligned(kernel, &self.mma_operands())
+            })
+            .and_then(|()| {
+                self.buffer_requirements()
+                    .into_iter()
+                    .chain(self.expert_tiles.requirements(
+                        self.routing.max_tile_count(self.assignment_count),
+                        [
+                            KernelBufferArgument::Nvfp4ExpertLinearRowsTileExperts,
+                            KernelBufferArgument::Nvfp4ExpertLinearRowsTileFirstRows,
+                            KernelBufferArgument::Nvfp4ExpertLinearRowsTileRowCounts,
+                            KernelBufferArgument::Nvfp4ExpertLinearRowsTileCount,
+                        ],
+                    ))
+                    .try_for_each(BufferRequirement::ensure_satisfied)
             })
     }
 
-    fn buffer_requirements(
-        &self,
-        Nvfp4RowBytes {
-            packed_byte_count,
-            block_scale_byte_count,
-        }: Nvfp4RowBytes,
-    ) -> Vec<BufferRequirement> {
+    fn buffer_requirements(&self) -> Vec<BufferRequirement> {
         let &Self {
             input_rows,
             weights:
@@ -121,6 +114,12 @@ impl Nvfp4ExpertLinearRows {
                 },
             routing,
             assignment_count,
+            input_row_bytes:
+                Nvfp4RowBytes {
+                    packed_byte_count,
+                    block_scale_byte_count,
+                    ..
+                },
             output_column_count,
             output_rows,
             ..
@@ -136,20 +135,6 @@ impl Nvfp4ExpertLinearRows {
         let input_row_count = match input_rows {
             Nvfp4ExpertInputRows::GroupedRows(_) => assignment_count,
             Nvfp4ExpertInputRows::TokenRows { token_count, .. } => token_count,
-        };
-        let token_indices = match input_rows {
-            Nvfp4ExpertInputRows::GroupedRows(_) => Vec::new(),
-            Nvfp4ExpertInputRows::TokenRows {
-                grouped_row_token_indices,
-                ..
-            } => vec![BufferRequirement {
-                argument: KernelBufferArgument::Nvfp4ExpertLinearRowsGroupedRowTokenIndices,
-                allocation: grouped_row_token_indices,
-                required_byte_count: checked_region_byte_count(
-                    &[assignment_count.get()],
-                    size_of::<u32>(),
-                ),
-            }],
         };
 
         [
@@ -206,7 +191,7 @@ impl Nvfp4ExpertLinearRows {
             },
         ]
         .into_iter()
-        .chain(token_indices)
+        .chain(self.grouped_row_token_indices_requirement())
         .collect()
     }
 
@@ -231,6 +216,23 @@ impl Nvfp4ExpertLinearRows {
                 tile_column_count,
             },
         )
+    }
+
+    fn grouped_row_token_indices_requirement(&self) -> Option<BufferRequirement> {
+        match self.input_rows {
+            Nvfp4ExpertInputRows::GroupedRows(_) => None,
+            Nvfp4ExpertInputRows::TokenRows {
+                grouped_row_token_indices,
+                ..
+            } => Some(BufferRequirement {
+                argument: KernelBufferArgument::Nvfp4ExpertLinearRowsGroupedRowTokenIndices,
+                allocation: grouped_row_token_indices,
+                required_byte_count: checked_region_byte_count(
+                    &[self.assignment_count.get()],
+                    size_of::<u32>(),
+                ),
+            }),
+        }
     }
 
     const fn input_token_rows(&self) -> Nvfp4QuantizedRows {

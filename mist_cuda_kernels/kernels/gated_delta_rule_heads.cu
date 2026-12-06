@@ -175,32 +175,32 @@ __device__ void stage_chunk_coefficients(StagedChunk& staged, const HeadChunkInp
         const std::uint32_t first_coefficient = (vector % vectors_per_row) * floats_per_vector;
 
         if (row >= chunk.first_new_row && row < chunk.row_end) {
-            const std::uint64_t token_head =
+            const std::uint64_t token_value_head =
                 ((chunk.first_new_token + static_cast<std::uint64_t>(row) - chunk.first_new_row) * inputs.value_head_count) +
                 inputs.value_head;
 
             __pipeline_memcpy_async(
                 &staged.key_coefficients[row][first_coefficient],
-                &inputs.coefficients.key_coefficients[(token_head * chunk_tokens) + first_coefficient],
+                &inputs.coefficients.key_coefficients[(token_value_head * chunk_tokens) + first_coefficient],
                 sizeof(float4));
             __pipeline_memcpy_async(
                 &staged.query_coefficients[row][first_coefficient],
-                &inputs.coefficients.query_coefficients[(token_head * chunk_tokens) + first_coefficient],
+                &inputs.coefficients.query_coefficients[(token_value_head * chunk_tokens) + first_coefficient],
                 sizeof(float4));
 
             if (row == chunk_tokens - 1) {
                 __pipeline_memcpy_async(
                     &staged.decays_to_chunk_end[first_coefficient],
-                    &inputs.coefficients.decays_to_chunk_end[(token_head * chunk_tokens) + first_coefficient],
+                    &inputs.coefficients.decays_to_chunk_end[(token_value_head * chunk_tokens) + first_coefficient],
                     sizeof(float4));
             }
 
             if (first_coefficient == 0) {
                 __pipeline_memcpy_async(
                     &staged.decays_since_chunk_start[row],
-                    &inputs.coefficients.decays_since_chunk_start[token_head],
+                    &inputs.coefficients.decays_since_chunk_start[token_value_head],
                     sizeof(float));
-                __pipeline_memcpy_async(&staged.gates[row], &inputs.token_gates[token_head], sizeof(mist::DeltaRuleTokenGate));
+                __pipeline_memcpy_async(&staged.gates[row], &inputs.token_gates[token_value_head], sizeof(mist::DeltaRuleTokenGate));
             }
         }
     }

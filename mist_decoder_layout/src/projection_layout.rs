@@ -1,5 +1,4 @@
 use mist_dtype::dtype::Dtype;
-use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
 use crate::projection_shape::ProjectionShape;
@@ -21,6 +20,7 @@ impl ProjectionLayout {
         let ProjectionShape {
             input_width,
             output_width,
+            ..
         } = self.shape;
         let output_width = u64::from(output_width.get());
 
@@ -31,7 +31,7 @@ impl ProjectionLayout {
                     .into(),
             ),
             ProjectionWeights::Nvfp4(weights) => {
-                Nvfp4RowBytes::of_input_columns(input_width).map(|row_bytes| {
+                self.shape.input_nvfp4_row_bytes().map(|row_bytes| {
                     weights
                         .consumed_schema_entries(output_width, row_bytes)
                         .into()

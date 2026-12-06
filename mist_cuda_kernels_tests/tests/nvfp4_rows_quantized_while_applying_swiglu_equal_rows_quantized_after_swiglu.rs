@@ -13,6 +13,7 @@ use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
+use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 
 #[test]
@@ -45,9 +46,16 @@ fn nvfp4_rows_quantized_while_applying_swiglu_equal_rows_quantized_after_swiglu(
         .uploaded(&F32Dtype.encode_from_f32(&[global_scale, reciprocal_global_scale]))
         .unwrap();
     let element_count = usize::try_from(row_count * column_count).unwrap();
+    let row_bytes =
+        Nvfp4RowBytes::of_input_columns(NonZeroU32::new(column_count).unwrap()).unwrap();
+    let rows_of = |row_byte_count: NonZeroU32| {
+        *case_device_memory
+            .allocated(usize::try_from(row_count * row_byte_count.get()).unwrap())
+            .unwrap()
+    };
     let quantized_rows = || Nvfp4QuantizedRows {
-        packed_code_rows: *case_device_memory.allocated(element_count / 2).unwrap(),
-        block_scale_rows: *case_device_memory.allocated(element_count / 16).unwrap(),
+        packed_code_rows: rows_of(row_bytes.packed_byte_count),
+        block_scale_rows: rows_of(row_bytes.block_scale_byte_count),
     };
     let gate_and_up_columns = |first_column: u32| TokenRowColumns {
         rows: *rows,
@@ -82,7 +90,7 @@ fn nvfp4_rows_quantized_while_applying_swiglu_equal_rows_quantized_after_swiglu(
             .quantize_nvfp4_token_rows(QuantizeNvfp4TokenRows {
                 input_rows: *swiglu_rows,
                 row_count: NonZeroU32::new(row_count).unwrap(),
-                column_count: NonZeroU32::new(column_count).unwrap(),
+                row_bytes,
                 input_global_scale,
                 quantized_rows,
             })
@@ -98,7 +106,7 @@ fn nvfp4_rows_quantized_while_applying_swiglu_equal_rows_quantized_after_swiglu(
                 gate: gate_and_up_columns(0),
                 up: gate_and_up_columns(column_count),
                 row_count: NonZeroU32::new(row_count).unwrap(),
-                column_count: NonZeroU32::new(column_count).unwrap(),
+                row_bytes,
                 input_global_scale,
                 quantized_rows,
             })

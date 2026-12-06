@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::PROJECTION_TILE;
@@ -14,7 +15,7 @@ use crate::nvfp4_row_blocks::Nvfp4RowBlocks;
 pub struct Nvfp4RowQuantization {
     pub input_rows: CudaDeviceRegion,
     pub row_count: NonZeroU32,
-    pub column_count: NonZeroU32,
+    pub row_bytes: Nvfp4RowBytes,
     pub quantized_rows: Nvfp4QuantizedRows,
 }
 
@@ -30,11 +31,15 @@ impl Nvfp4RowQuantization {
         let Self {
             input_rows,
             row_count,
-            column_count,
+            row_bytes:
+                row_bytes @ Nvfp4RowBytes {
+                    input_width: column_count,
+                    ..
+                },
             quantized_rows,
         } = self;
 
-        Nvfp4RowBlocks::of_rows(row_count, column_count)
+        Nvfp4RowBlocks::of_rows(row_count, row_bytes)
             .and_then(|blocks| {
                 (PROJECTION_TILE.admits_vector_loads(input_rows, column_count, size_of::<u16>())
                     && quantized_rows

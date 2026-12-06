@@ -1,9 +1,8 @@
-use std::num::NonZeroU32;
-
 use mist_decoder_layout::checked_layout_dimensions::checked_layout_dimensions;
 use mist_decoder_layout::layout_with_schema_entries::LayoutWithSchemaEntries;
 use mist_decoder_layout::mlp_layout::MlpLayout;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
+use mist_decoder_layout::projection_input_width::ProjectionInputWidth;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
@@ -23,19 +22,16 @@ impl Qwen3_5Mlp for Qwen3_5SwigluMlp {
     fn checked_mlp_of_each_layer(
         &self,
         modules_of_each_layer: &[Qwen3_5LayerModules<'_>],
-        hidden_width: NonZeroU32,
+        hidden: ProjectionInputWidth,
         adaptation_of_projection: &dyn Fn(usize, Qwen3_5LayerTensor) -> ProjectionAdaptation,
     ) -> Option<Vec<LayoutWithSchemaEntries<MlpLayout>>> {
         checked_layout_dimensions([Some(self.intermediate_size)]).and_then(
             |[intermediate_width]| {
-                let expansion = ProjectionShape {
-                    input_width: hidden_width,
-                    output_width: intermediate_width,
-                };
-                let contraction = ProjectionShape {
-                    input_width: intermediate_width,
-                    output_width: hidden_width,
-                };
+                let expansion = ProjectionShape::of_input(hidden, intermediate_width);
+                let contraction = ProjectionShape::of_input(
+                    ProjectionInputWidth::of_width(intermediate_width),
+                    hidden.width(),
+                );
 
                 modules_of_each_layer
                     .iter()

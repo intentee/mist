@@ -31,6 +31,7 @@ impl LoraAdaptedDecoder<'_> {
                                  ProjectionShape {
                                      input_width,
                                      output_width,
+                                     ..
                                  },
                              weights,
                          }| match weights {

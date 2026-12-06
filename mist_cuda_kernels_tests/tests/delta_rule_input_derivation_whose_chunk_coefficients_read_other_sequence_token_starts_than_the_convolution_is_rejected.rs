@@ -8,7 +8,7 @@ use mist_cuda_kernels_tests::delta_rule_input_case::DeltaRuleInputCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 
 #[test]
-fn delta_rule_input_derivation_whose_chunk_coefficients_read_other_sequences_than_the_convolution_is_rejected()
+fn delta_rule_input_derivation_whose_chunk_coefficients_read_other_sequence_token_starts_than_the_convolution_is_rejected()
  {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let case_device_memory = KernelCaseDeviceMemory {

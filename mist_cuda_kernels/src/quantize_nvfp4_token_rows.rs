@@ -18,7 +18,7 @@ use crate::planned_kernel_launch::PlannedKernelLaunch;
 pub struct QuantizeNvfp4TokenRows<TCount = NonZeroU32> {
     pub input_rows: CudaDeviceRegion,
     pub row_count: TCount,
-    pub column_count: NonZeroU32,
+    pub row_bytes: Nvfp4RowBytes,
     pub input_global_scale: CudaDeviceRegion,
     pub quantized_rows: Nvfp4QuantizedRows,
 }
@@ -29,7 +29,7 @@ impl<TCount: CountExpression> QuantizeNvfp4TokenRows<TCount> {
         let Self {
             input_rows,
             row_count,
-            column_count,
+            row_bytes,
             input_global_scale,
             quantized_rows,
         } = self;
@@ -37,7 +37,7 @@ impl<TCount: CountExpression> QuantizeNvfp4TokenRows<TCount> {
         QuantizeNvfp4TokenRows {
             input_rows,
             row_count: row_count.resolve(counts),
-            column_count,
+            row_bytes,
             input_global_scale,
             quantized_rows,
         }
@@ -45,12 +45,15 @@ impl<TCount: CountExpression> QuantizeNvfp4TokenRows<TCount> {
 }
 
 impl QuantizeNvfp4TokenRows {
-    pub(crate) fn planned_launch(&self, fixed_shape: FixedLaunchShape) -> PlannedKernelLaunch {
+    pub(crate) const fn planned_launch(
+        &self,
+        fixed_shape: FixedLaunchShape,
+    ) -> PlannedKernelLaunch {
         fixed_shape.planned_launch(
             CudaKernel::QuantizeNvfp4TokenRows,
             self.row_count
                 .get()
-                .saturating_mul(self.column_count.get() / Nvfp4RowBytes::block_element_count())
+                .saturating_mul(self.row_bytes.block_scale_byte_count.get())
                 .div_ceil(fixed_shape.threads_per_block),
         )
     }
@@ -59,7 +62,7 @@ impl QuantizeNvfp4TokenRows {
         let &Self {
             input_rows,
             row_count,
-            column_count,
+            row_bytes,
             input_global_scale,
             quantized_rows,
         } = self;
@@ -67,7 +70,7 @@ impl QuantizeNvfp4TokenRows {
         Nvfp4RowQuantization {
             input_rows,
             row_count,
-            column_count,
+            row_bytes,
             quantized_rows,
         }
         .validate([

@@ -336,6 +336,13 @@ pub enum CudaKernelsError {
         max_column_count: u32,
     },
     #[error(
+        "the NVFP4 row bytes of add_rms_norm_and_quantize_nvfp4_rows are of {row_bytes_input_width} input columns, not the normalized rows' {norm_column_count}"
+    )]
+    AddRmsNormAndQuantizeNvfp4RowBytesNotOfNormColumns {
+        norm_column_count: NonZeroU32,
+        row_bytes_input_width: NonZeroU32,
+    },
+    #[error(
         "the {buffer:?} buffer needs {required_byte_count} bytes, but its allocation holds {allocation_byte_count}"
     )]
     KernelBufferTooSmall {
@@ -412,7 +419,7 @@ pub enum CudaKernelsError {
     #[error(
         "the chunk coefficients read the gates {coefficient_token_gates:?} of {coefficient_value_head_count} value heads, not the gates {derived_token_gates:?} derived for {derived_value_head_count} value heads in the same launch"
     )]
-    DeriveDeltaRuleInputsGatesNotDerivedGates {
+    DeriveDeltaRuleInputsTokenGatesNotConvolutionTokenGates {
         coefficient_token_gates: CudaDeviceRegion,
         derived_token_gates: CudaDeviceRegion,
         coefficient_value_head_count: NonZeroU32,
@@ -421,7 +428,7 @@ pub enum CudaKernelsError {
     #[error(
         "a block convolves the query and key channels of one head with two channels per thread of {channel_threads}, fewer than the {key_dimension} key dimensions need"
     )]
-    DeriveDeltaRuleInputsQueryKeyHeadChannelsPastChannelThreads {
+    DeriveDeltaRuleInputsQueryAndKeyChannelsOfHeadPastChannelThreadCount {
         key_dimension: NonZeroU32,
         channel_threads: u32,
     },
@@ -446,7 +453,7 @@ pub enum CudaKernelsError {
     #[error(
         "the chunk coefficients read {coefficient_token_count} tokens of {coefficient_sequence_count} sequences, not the convolution's {convolution_token_count} tokens of {convolution_sequence_count} sequences"
     )]
-    DeriveDeltaRuleInputsTokenAndSequenceCountsNotConvolutionCounts {
+    DeriveDeltaRuleInputsRoundCountsNotConvolutionRoundCounts {
         coefficient_token_count: NonZeroU32,
         convolution_token_count: NonZeroU32,
         coefficient_sequence_count: NonZeroU32,
@@ -559,13 +566,6 @@ pub enum CudaKernelsError {
         "the operands of {kernel:?} are not 16-byte aligned rows, which its tensor-core tiles stage"
     )]
     MmaOperandsNotVectorAligned { kernel: CudaKernel },
-    #[error(
-        "{column_count} token row columns are not whole NVFP4 blocks of {block_element_count} elements"
-    )]
-    Nvfp4QuantizationColumnsNotWholeBlocks {
-        column_count: u32,
-        block_element_count: u32,
-    },
     #[error(
         "{row_count} token rows of {column_count} columns hold more NVFP4 blocks than u32 counts"
     )]

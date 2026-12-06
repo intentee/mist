@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 
 use crate::buffer_requirement::BufferRequirement;
@@ -23,7 +24,7 @@ use crate::token_row_columns::TokenRowColumns;
 pub struct SwigluAndQuantizeNvfp4GroupedRows<TCount = NonZeroU32> {
     pub gate: TokenRowColumns,
     pub up: TokenRowColumns,
-    pub column_count: NonZeroU32,
+    pub row_bytes: Nvfp4RowBytes,
     pub expert_down_input_global_scales: CudaDeviceRegion,
     pub routing: ExpertRouting,
     pub expert_tiles: ExpertTiles,
@@ -37,7 +38,7 @@ impl<TCount: CountExpression> SwigluAndQuantizeNvfp4GroupedRows<TCount> {
         let Self {
             gate,
             up,
-            column_count,
+            row_bytes,
             expert_down_input_global_scales,
             routing,
             expert_tiles,
@@ -48,7 +49,7 @@ impl<TCount: CountExpression> SwigluAndQuantizeNvfp4GroupedRows<TCount> {
         SwigluAndQuantizeNvfp4GroupedRows {
             gate,
             up,
-            column_count,
+            row_bytes,
             expert_down_input_global_scales,
             routing,
             expert_tiles,
@@ -59,9 +60,9 @@ impl<TCount: CountExpression> SwigluAndQuantizeNvfp4GroupedRows<TCount> {
 }
 
 impl SwigluAndQuantizeNvfp4GroupedRows {
-    pub(crate) fn fixed_launch_shape(&self) -> FixedLaunchShape {
+    pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
         FixedLaunchShape::thread_per_expert_tile_nvfp4_block_in_blocks_of_one_warp_per_scheduler(
-            self.column_count,
+            self.row_bytes,
         )
     }
 
@@ -79,7 +80,7 @@ impl SwigluAndQuantizeNvfp4GroupedRows {
         let &Self {
             gate,
             up,
-            column_count,
+            row_bytes,
             expert_down_input_global_scales,
             routing,
             expert_tiles,
@@ -89,20 +90,20 @@ impl SwigluAndQuantizeNvfp4GroupedRows {
 
         routing
             .validate()
-            .and_then(|()| Nvfp4RowBlocks::of_rows(assignment_count, column_count))
+            .and_then(|()| Nvfp4RowBlocks::of_rows(assignment_count, row_bytes))
             .and_then(|blocks| self.ensure_vector_loads().map(|()| blocks))
             .and_then(|blocks| {
                 gate.ensure_holds(
                     KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsGateRows,
                     assignment_count,
-                    u64::from(column_count.get()),
+                    u64::from(row_bytes.input_width.get()),
                     size_of::<u16>(),
                 )
                 .and_then(|()| {
                     up.ensure_holds(
                         KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsUpRows,
                         assignment_count,
-                        u64::from(column_count.get()),
+                        u64::from(row_bytes.input_width.get()),
                         size_of::<u16>(),
                     )
                 })

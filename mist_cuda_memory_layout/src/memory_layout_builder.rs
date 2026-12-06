@@ -153,6 +153,7 @@ impl MemoryLayoutBuilder {
             widest_low_rank: 0,
             widest_fp8_e4m3_input_column_count: 0,
             widest_nvfp4_input_row_bytes: Nvfp4RowBytes {
+                input_width: NonZeroU32::MIN,
                 packed_byte_count: NonZeroU32::MIN,
                 block_scale_byte_count: NonZeroU32::MIN,
             },
@@ -161,7 +162,8 @@ impl MemoryLayoutBuilder {
             widest_mixture_of_experts: MixtureOfExpertsWidths {
                 routed_and_shared_expert_count: 0,
                 routed_and_shared_experts_per_token: 0,
-                expert_intermediate_width: 0,
+                expert_down_input_packed_byte_count: 0,
+                expert_down_input_block_scale_byte_count: 0,
                 expert_gate_and_up_width: 0,
             },
             bytes_per_kv_page: 0,
@@ -1537,9 +1539,9 @@ impl MemoryLayoutBuilder {
             post_attention_norm: self.rms_norm_regions(post_attention_norm, width),
             mlp: match mlp {
                 MlpLayout::MixtureOfExperts(mixture_of_experts) => {
-                    CudaMlpRegions::MixtureOfExperts(
+                    CudaMlpRegions::MixtureOfExperts(Box::new(
                         self.mixture_of_experts_regions(mixture_of_experts),
-                    )
+                    ))
                 }
                 MlpLayout::Swiglu(swiglu) => {
                     CudaMlpRegions::Swiglu(Box::new(self.swiglu_mlp_regions(swiglu)))
@@ -1554,6 +1556,7 @@ impl MemoryLayoutBuilder {
             router_tensor_name,
             experts_per_token,
             expert_gate_or_up_shape,
+            expert_down_shape,
             experts,
             shared_expert,
             shared_expert_gate_tensor_name,
@@ -1562,6 +1565,7 @@ impl MemoryLayoutBuilder {
         let ProjectionShape {
             input_width: hidden_width,
             output_width: expert_intermediate_width,
+            ..
         } = *expert_gate_or_up_shape;
         let expert_count = self.fixed_cursor.checked_nonzero(
             u32::try_from(experts.len()).ok().and_then(NonZeroU32::new),
@@ -1576,7 +1580,11 @@ impl MemoryLayoutBuilder {
         let routed_and_shared_experts: Vec<Nvfp4SwigluExpert> = experts
             .iter()
             .cloned()
-            .chain([self.nvfp4_shared_expert(shared_expert, *expert_gate_or_up_shape)])
+            .chain([self.nvfp4_shared_expert(
+                shared_expert,
+                *expert_gate_or_up_shape,
+                *expert_down_shape,
+            )])
             .collect();
         let ConcatenatedRowsRegion {
             region: router_and_shared_expert_gate,
@@ -1604,8 +1612,8 @@ impl MemoryLayoutBuilder {
             CudaMemoryLayoutError::WidthOverflow,
         );
 
-        let hidden_row_bytes = self.nvfp4_expert_input_row_bytes(hidden_width);
-        let intermediate_row_bytes = self.nvfp4_expert_input_row_bytes(expert_intermediate_width);
+        let hidden_row_bytes = self.nvfp4_expert_input_row_bytes(*expert_gate_or_up_shape);
+        let intermediate_row_bytes = self.nvfp4_expert_input_row_bytes(*expert_down_shape);
         let expert_gate_and_up_width = self.fixed_cursor.checked_nonzero(
             expert_intermediate_width.checked_add(expert_intermediate_width.get()),
             CudaMemoryLayoutError::WidthOverflow,
@@ -1617,24 +1625,17 @@ impl MemoryLayoutBuilder {
                 .widest(MixtureOfExpertsWidths {
                     routed_and_shared_expert_count: routed_and_shared_expert_count.get(),
                     routed_and_shared_experts_per_token: routed_and_shared_experts_per_token.get(),
-                    expert_intermediate_width: expert_intermediate_width.get(),
+                    expert_down_input_packed_byte_count: intermediate_row_bytes
+                        .packed_byte_count
+                        .get(),
+                    expert_down_input_block_scale_byte_count: intermediate_row_bytes
+                        .block_scale_byte_count
+                        .get(),
                     expert_gate_and_up_width: expert_gate_and_up_width.get(),
                 });
 
-        let expert_input_global_scales = CudaNvfp4ExpertInputGlobalScaleRegions {
-            gate_and_up: self.nvfp4_input_global_scales(vec![
-                routed_and_shared_experts
-                    .iter()
-                    .flat_map(|Nvfp4SwigluExpert { gate, up, .. }| [gate.clone(), up.clone()])
-                    .collect(),
-            ]),
-            down_per_expert: self.nvfp4_input_global_scales(
-                routed_and_shared_experts
-                    .iter()
-                    .map(|Nvfp4SwigluExpert { down, .. }| vec![down.clone()])
-                    .collect(),
-            ),
-        };
+        let expert_input_global_scales =
+            self.nvfp4_expert_input_global_scales(&routed_and_shared_experts);
 
         CudaMixtureOfExpertsRegions {
             router_and_shared_expert_gate,
@@ -1669,7 +1670,8 @@ impl MemoryLayoutBuilder {
         let MixtureOfExpertsWidths {
             routed_and_shared_expert_count,
             routed_and_shared_experts_per_token,
-            expert_intermediate_width,
+            expert_down_input_packed_byte_count,
+            expert_down_input_block_scale_byte_count,
             expert_gate_and_up_width,
         } = self.widest_mixture_of_experts;
         let routes_experts = routed_and_shared_experts_per_token != 0;
@@ -1705,18 +1707,12 @@ impl MemoryLayoutBuilder {
                 .bf16_activations(assignments, expert_gate_and_up_width),
             expert_down_inputs: CudaNvfp4InputRegions {
                 packed_code_rows: self.fixed_cursor.region_of_elements(
-                    &[
-                        assignments,
-                        expert_intermediate_width / Nvfp4RowBytes::elements_per_packed_byte(),
-                    ],
+                    &[assignments, expert_down_input_packed_byte_count],
                     size_of::<u8>(),
                     FIXED_REGION_ALIGNMENT,
                 ),
                 block_scale_rows: self.fixed_cursor.region_of_elements(
-                    &[
-                        assignments,
-                        expert_intermediate_width / Nvfp4RowBytes::block_element_count(),
-                    ],
+                    &[assignments, expert_down_input_block_scale_byte_count],
                     size_of::<u8>(),
                     FIXED_REGION_ALIGNMENT,
                 ),
@@ -1861,15 +1857,36 @@ impl MemoryLayoutBuilder {
         region
     }
 
-    fn nvfp4_expert_input_row_bytes(&mut self, input_width: NonZeroU32) -> Nvfp4RowBytes {
-        Nvfp4RowBytes::of_input_columns(input_width).unwrap_or_else(|| {
+    fn nvfp4_expert_input_global_scales(
+        &mut self,
+        routed_and_shared_experts: &[Nvfp4SwigluExpert],
+    ) -> CudaNvfp4ExpertInputGlobalScaleRegions {
+        CudaNvfp4ExpertInputGlobalScaleRegions {
+            gate_and_up: self.nvfp4_input_global_scales(vec![
+                routed_and_shared_experts
+                    .iter()
+                    .flat_map(|Nvfp4SwigluExpert { gate, up, .. }| [gate.clone(), up.clone()])
+                    .collect(),
+            ]),
+            down_per_expert: self.nvfp4_input_global_scales(
+                routed_and_shared_experts
+                    .iter()
+                    .map(|Nvfp4SwigluExpert { down, .. }| vec![down.clone()])
+                    .collect(),
+            ),
+        }
+    }
+
+    fn nvfp4_expert_input_row_bytes(&mut self, expert_shape: ProjectionShape) -> Nvfp4RowBytes {
+        expert_shape.input_nvfp4_row_bytes().unwrap_or_else(|| {
             self.fixed_cursor
                 .reject(CudaMemoryLayoutError::Nvfp4ExpertInputNotWholeBlocks {
-                    input_width: input_width.get(),
+                    input_width: expert_shape.input_width.get(),
                     block_element_count: Nvfp4RowBytes::block_element_count().get(),
                 });
 
             Nvfp4RowBytes {
+                input_width: NonZeroU32::MIN,
                 packed_byte_count: NonZeroU32::MIN,
                 block_scale_byte_count: NonZeroU32::MIN,
             }
@@ -1882,9 +1899,10 @@ impl MemoryLayoutBuilder {
         projections_of_expert: fn(&Nvfp4SwigluExpert) -> Vec<&Nvfp4ProjectionWeights>,
         output_columns_per_accumulator_scale: NonZeroU32,
         output_column_count: NonZeroU32,
-        Nvfp4RowBytes {
+        input_row_bytes @ Nvfp4RowBytes {
             packed_byte_count,
             block_scale_byte_count,
+            ..
         }: Nvfp4RowBytes,
     ) -> CudaNvfp4ExpertWeightRegions {
         let rows = vec![RowRange {
@@ -1929,6 +1947,7 @@ impl MemoryLayoutBuilder {
                 .nvfp4_accumulator_scales(projections.into_iter().cloned().collect()),
             output_column_count,
             output_columns_per_accumulator_scale,
+            input_row_bytes,
         }
     }
 
@@ -1936,9 +1955,9 @@ impl MemoryLayoutBuilder {
         &mut self,
         gate_and_up_weights @ [gate_weights, up_weights]: [&Nvfp4ProjectionWeights; 2],
         [
-            ProjectionShape {
-                input_width,
+            gate_shape @ ProjectionShape {
                 output_width: gate_width,
+                ..
             },
             ProjectionShape {
                 output_width: up_width,
@@ -1947,7 +1966,7 @@ impl MemoryLayoutBuilder {
         ]: [ProjectionShape; 2],
         input_global_scale: CudaDeviceRegion,
     ) -> CudaMlpGateAndUpWeights {
-        let row_bytes = self.nvfp4_projection_row_bytes(gate_weights, input_width);
+        let row_bytes = self.nvfp4_projection_row_bytes(gate_weights, gate_shape);
         let row_ranges_of = |tensor_name_of: fn(&Nvfp4ProjectionWeights) -> &String| {
             vec![
                 TensorRowRanges {
@@ -1994,6 +2013,7 @@ impl MemoryLayoutBuilder {
                 input_global_scale,
                 accumulator_scales: self
                     .nvfp4_accumulator_scales(gate_and_up_weights.into_iter().cloned().collect()),
+                input_row_bytes: row_bytes,
             },
             output_column_count: self.fixed_cursor.checked_nonzero(
                 gate_width.checked_add(up_width.get()),
@@ -2062,11 +2082,11 @@ impl MemoryLayoutBuilder {
     fn nvfp4_projection_pieces<const PIECE_COUNT: usize>(
         &mut self,
         nvfp4_weights: &Nvfp4ProjectionWeights,
-        input_width: NonZeroU32,
+        shape: ProjectionShape,
         piece_row_ranges: [Vec<RowRange>; PIECE_COUNT],
         input_global_scale: CudaDeviceRegion,
     ) -> CudaNvfp4ProjectionWeights<PIECE_COUNT> {
-        let row_bytes = self.nvfp4_projection_row_bytes(nvfp4_weights, input_width);
+        let row_bytes = self.nvfp4_projection_row_bytes(nvfp4_weights, shape);
         let accumulator_scale = self.nvfp4_accumulator_scales(vec![nvfp4_weights.clone()]);
 
         self.reserve_nvfp4_input_row_bytes(row_bytes);
@@ -2088,23 +2108,25 @@ impl MemoryLayoutBuilder {
             }),
             input_global_scale,
             accumulator_scale,
+            input_row_bytes: row_bytes,
         }
     }
 
     fn nvfp4_projection_row_bytes(
         &mut self,
         Nvfp4ProjectionWeights { module_name, .. }: &Nvfp4ProjectionWeights,
-        input_width: NonZeroU32,
+        shape: ProjectionShape,
     ) -> Nvfp4RowBytes {
-        Nvfp4RowBytes::of_input_columns(input_width).unwrap_or_else(|| {
+        shape.input_nvfp4_row_bytes().unwrap_or_else(|| {
             self.fixed_cursor
                 .reject(CudaMemoryLayoutError::Nvfp4ProjectionInputNotWholeBlocks {
                     module_name: module_name.clone(),
-                    input_width: input_width.get(),
+                    input_width: shape.input_width.get(),
                     block_element_count: Nvfp4RowBytes::block_element_count().get(),
                 });
 
             Nvfp4RowBytes {
+                input_width: NonZeroU32::MIN,
                 packed_byte_count: NonZeroU32::MIN,
                 block_scale_byte_count: NonZeroU32::MIN,
             }
@@ -2115,16 +2137,8 @@ impl MemoryLayoutBuilder {
         &mut self,
         SwigluMlpLayout { gate, up, down }: &SwigluMlpLayout,
         expert_gate_or_up_shape: ProjectionShape,
+        expert_down_shape: ProjectionShape,
     ) -> Nvfp4SwigluExpert {
-        let ProjectionShape {
-            input_width: hidden_width,
-            output_width: expert_intermediate_width,
-        } = expert_gate_or_up_shape;
-        let expert_down_shape = ProjectionShape {
-            input_width: expert_intermediate_width,
-            output_width: hidden_width,
-        };
-
         Nvfp4SwigluExpert {
             gate: self.nvfp4_shared_expert_projection(gate, expert_gate_or_up_shape),
             up: self.nvfp4_shared_expert_projection(up, expert_gate_or_up_shape),
@@ -2185,7 +2199,7 @@ impl MemoryLayoutBuilder {
         &mut self,
         ProjectionLayout {
             weights,
-            shape: ProjectionShape { input_width, .. },
+            shape: shape @ ProjectionShape { input_width, .. },
         }: &ProjectionLayout,
         piece_row_ranges: [Vec<RowRange>; PIECE_COUNT],
         projections_sharing_the_input: &[&ProjectionLayout],
@@ -2204,7 +2218,7 @@ impl MemoryLayoutBuilder {
 
                 CudaProjectionWeights::Nvfp4(self.nvfp4_projection_pieces(
                     nvfp4_weights,
-                    *input_width,
+                    *shape,
                     piece_row_ranges,
                     input_global_scale,
                 ))
@@ -2355,11 +2369,16 @@ impl MemoryLayoutBuilder {
     fn reserve_nvfp4_input_row_bytes(
         &mut self,
         Nvfp4RowBytes {
+            input_width,
             packed_byte_count,
             block_scale_byte_count,
         }: Nvfp4RowBytes,
     ) {
         self.widest_nvfp4_input_row_bytes = Nvfp4RowBytes {
+            input_width: self
+                .widest_nvfp4_input_row_bytes
+                .input_width
+                .max(input_width),
             packed_byte_count: self
                 .widest_nvfp4_input_row_bytes
                 .packed_byte_count
@@ -2410,13 +2429,14 @@ impl MemoryLayoutBuilder {
     ) -> ProjectionInputQuantization {
         let input_quantizations = projections_sharing_the_input
             .iter()
-            .map(|ProjectionLayout { weights, .. }| match weights {
+            .map(|ProjectionLayout { weights, shape }| match weights {
                 ProjectionWeights::Fp8E4m3PerOutputChannel(_) => {
                     ProjectionInputQuantization::Fp8E4m3
                 }
-                ProjectionWeights::Nvfp4(_) => ProjectionInputQuantization::Nvfp4 {
+                ProjectionWeights::Nvfp4(nvfp4_weights) => ProjectionInputQuantization::Nvfp4 {
                     input_global_scale: self
                         .nvfp4_input_global_scale(projections_sharing_the_input),
+                    row_bytes: self.nvfp4_projection_row_bytes(nvfp4_weights, *shape),
                 },
                 ProjectionWeights::Unquantized(_) => ProjectionInputQuantization::Bf16,
             })

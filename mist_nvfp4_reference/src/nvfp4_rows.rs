@@ -19,6 +19,7 @@ impl Nvfp4Rows {
         Nvfp4RowBytes {
             packed_byte_count,
             block_scale_byte_count,
+            ..
         }: Nvfp4RowBytes,
         global_scale: f32,
     ) -> Self {

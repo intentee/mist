@@ -16,6 +16,7 @@ use mist_decoder_layout::lm_head_layout::LmHeadLayout;
 use mist_decoder_layout::mlp_layout::MlpLayout;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_decoder_layout::projection_format::ProjectionFormat;
+use mist_decoder_layout::projection_input_width::ProjectionInputWidth;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::rms_norm_layout::RmsNormLayout;
@@ -97,12 +98,14 @@ impl Qwen3_5Architecture {
     fn checked_decoder_shapes(&self) -> Option<Qwen3_5DecoderShapes> {
         checked_layout_dimensions([Some(self.embedding_rows), Some(self.hidden_size)]).and_then(
             |[embedding_row_count, hidden_width]| {
+                let hidden = ProjectionInputWidth::of_width(hidden_width);
+
                 self.full_attention
-                    .checked_decoder_shapes(hidden_width)
-                    .zip(self.linear_attention.checked_decoder_shapes(hidden_width))
+                    .checked_decoder_shapes(hidden)
+                    .zip(self.linear_attention.checked_decoder_shapes(hidden))
                     .map(|(attention, delta_net)| Qwen3_5DecoderShapes {
                         embedding_row_count,
-                        hidden_width,
+                        hidden,
                         attention,
                         delta_net,
                     })
@@ -153,7 +156,7 @@ impl Qwen3_5Architecture {
         self.mlp
             .checked_mlp_of_each_layer(
                 &modules_of_each_layer,
-                shapes.hidden_width,
+                shapes.hidden,
                 adaptation_of_projection,
             )
             .and_then(|mlp_of_each_layer| {
@@ -177,7 +180,7 @@ impl Qwen3_5Architecture {
     fn decoder_layer(
         &self,
         Qwen3_5DecoderShapes {
-            hidden_width,
+            hidden,
             attention,
             delta_net,
             ..
@@ -203,7 +206,7 @@ impl Qwen3_5Architecture {
             modules,
             Qwen3_5LayerParameter::InputLayernorm,
             RmsNormWeightForm::ZeroCentered,
-            *hidden_width,
+            hidden.width(),
         );
         let LayoutWithSchemaEntries {
             layout: post_attention_norm,
@@ -212,7 +215,7 @@ impl Qwen3_5Architecture {
             modules,
             Qwen3_5LayerParameter::PostAttentionLayernorm,
             RmsNormWeightForm::ZeroCentered,
-            *hidden_width,
+            hidden.width(),
         );
         let token_mixer = match layer_kind {
             Qwen3_5LayerKind::FullAttention => self
@@ -250,13 +253,14 @@ impl Qwen3_5Architecture {
         &self,
         &Qwen3_5DecoderShapes {
             embedding_row_count,
-            hidden_width,
+            hidden,
             attention,
             delta_net,
         }: &Qwen3_5DecoderShapes,
         layers: Vec<LayoutWithSchemaEntries<DecoderLayerLayout<HybridTokenMixerLayout>>>,
         ignored: TensorSchema,
     ) -> DecoderLayoutAndTensorSchemas {
+        let hidden_width = hidden.width();
         let Qwen3_5CheckpointWeightDtypes {
             embedding,
             projections,

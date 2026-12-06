@@ -47,6 +47,8 @@ impl Nvfp4LinearRowsCase {
                 usize::try_from(input_column_count.get())
                     .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?,
             );
+        let row_bytes = Nvfp4RowBytes::of_input_columns(input_column_count)
+            .ok_or(CudaKernelsTestsError::Nvfp4InputColumnsNotWholeBlocks)?;
 
         Ok(Self {
             token_rows: Nvfp4TokenRowsCase {
@@ -54,14 +56,13 @@ impl Nvfp4LinearRowsCase {
                     .map(|_| generator.next_uniform_f32_from_minus_one_inclusive_to_one_exclusive())
                     .collect(),
                 row_count,
-                column_count: input_column_count,
+                row_bytes,
                 input_global_scale,
             },
             weight: Nvfp4Rows::seeded(
                 29,
                 output_column_count.get(),
-                Nvfp4RowBytes::of_input_columns(input_column_count)
-                    .ok_or(CudaKernelsTestsError::Nvfp4InputColumnsNotWholeBlocks)?,
+                row_bytes,
                 weight_global_scale,
             ),
             accumulator_scales: vec![
@@ -107,7 +108,7 @@ impl Nvfp4LinearRowsCase {
                 accumulator_scales: *accumulator_scales,
                 output_columns_per_accumulator_scale: self.output_columns_per_accumulator_scale,
                 row_count: self.token_rows.row_count,
-                input_column_count: self.token_rows.column_count,
+                input_row_bytes: self.token_rows.row_bytes,
                 output_column_count: self.output_column_count,
                 output_rows: *output_rows,
             })
@@ -131,8 +132,8 @@ impl Nvfp4LinearRowsCase {
         let Nvfp4RowBytes {
             packed_byte_count,
             block_scale_byte_count,
-        } = Nvfp4RowBytes::of_input_columns(self.token_rows.column_count)
-            .ok_or(CudaKernelsTestsError::Nvfp4InputColumnsNotWholeBlocks)?;
+            ..
+        } = self.token_rows.row_bytes;
         let packed_row_bytes = usize::try_from(packed_byte_count.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
         let block_scale_row_bytes = usize::try_from(block_scale_byte_count.get())

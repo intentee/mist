@@ -78,25 +78,37 @@ impl AddRmsNormAndQuantizeRows {
             NormalizedRowsQuantization::Nvfp4 {
                 input_global_scale,
                 quantized_rows,
-            } => Nvfp4RowQuantization {
-                input_rows: normalized_rows,
-                row_count,
-                column_count,
-                quantized_rows,
-            }
-            .validate([
-                KernelBufferArgument::AddRmsNormRowsNormalizedRows,
-                KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4PackedCodeRows,
-                KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4BlockScaleRows,
-            ])
-            .and_then(|()| {
-                BufferRequirement {
-                    argument: KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4InputGlobalScale,
-                    allocation: input_global_scale,
-                    required_byte_count: Some(size_of::<Nvfp4InputGlobalScale>()),
-                }
-                .ensure_satisfied()
-            }),
+                row_bytes,
+            } => (row_bytes.input_width == column_count)
+                .then_some(())
+                .ok_or(
+                    CudaKernelsError::AddRmsNormAndQuantizeNvfp4RowBytesNotOfNormColumns {
+                        norm_column_count: column_count,
+                        row_bytes_input_width: row_bytes.input_width,
+                    },
+                )
+                .and_then(|()| {
+                    Nvfp4RowQuantization {
+                        input_rows: normalized_rows,
+                        row_count,
+                        row_bytes,
+                        quantized_rows,
+                    }
+                    .validate([
+                        KernelBufferArgument::AddRmsNormRowsNormalizedRows,
+                        KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4PackedCodeRows,
+                        KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4BlockScaleRows,
+                    ])
+                })
+                .and_then(|()| {
+                    BufferRequirement {
+                        argument:
+                            KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4InputGlobalScale,
+                        allocation: input_global_scale,
+                        required_byte_count: Some(size_of::<Nvfp4InputGlobalScale>()),
+                    }
+                    .ensure_satisfied()
+                }),
         })
     }
 }

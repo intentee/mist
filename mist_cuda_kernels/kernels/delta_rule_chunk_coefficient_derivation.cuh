@@ -227,7 +227,7 @@ __device__ inline void write_row_coefficients(
     const ChunkCoefficientStaging& staging,
     const mist::DeltaRuleChunkCoefficients coefficients,
     const ValueHeadInGroupChunkRow value_head_in_group_row,
-    const std::uint64_t token_head)
+    const std::uint64_t token_value_head)
 {
     const std::uint32_t row = value_head_in_group_row.row;
     const float(&log_decays_since_chunk_start)[chunk_tokens] = staging.log_decays_since_chunk_start[value_head_in_group_row.value_head_in_group];
@@ -239,7 +239,7 @@ __device__ inline void write_row_coefficients(
     }
 
     const float decay = expf(__fsub_rn(log_decays_since_chunk_start[row], log_decays_since_chunk_start[lane]));
-    const std::uint64_t coefficient = (token_head * chunk_tokens) + lane;
+    const std::uint64_t coefficient = (token_value_head * chunk_tokens) + lane;
 
     if (lane < row) {
         coefficients.key_coefficients[coefficient] =
@@ -253,7 +253,7 @@ __device__ inline void write_row_coefficients(
     }
 
     if (lane == 0) {
-        coefficients.decays_since_chunk_start[token_head] = expf(log_decays_since_chunk_start[row]);
+        coefficients.decays_since_chunk_start[token_value_head] = expf(log_decays_since_chunk_start[row]);
     }
 }
 

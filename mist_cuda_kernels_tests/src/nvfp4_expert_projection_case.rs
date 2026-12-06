@@ -29,7 +29,7 @@ use crate::nvfp4_token_rows_case::Nvfp4TokenRowsCase;
 #[derive(Clone, Debug)]
 pub struct Nvfp4ExpertProjectionCase {
     pub assignments: ExpertAssignmentsCase,
-    pub input_column_count: NonZeroU32,
+    pub input_row_bytes: Nvfp4RowBytes,
     pub output_column_count: NonZeroU32,
     pub output_columns_per_accumulator_scale: NonZeroU32,
 }
@@ -46,7 +46,7 @@ impl Nvfp4ExpertProjectionCase {
         let token_rows = Nvfp4TokenRowsCase {
             input_rows: self.seeded_rows(self.assignments.token_count, 59)?,
             row_count: self.assignments.token_count,
-            column_count: self.input_column_count,
+            row_bytes: self.input_row_bytes,
             input_global_scale: Nvfp4InputGlobalScale::of_global_scale(131.0),
         };
         let grouped = self
@@ -60,7 +60,8 @@ impl Nvfp4ExpertProjectionCase {
         let Nvfp4RowBytes {
             packed_byte_count,
             block_scale_byte_count,
-        } = self.row_bytes()?;
+            ..
+        } = self.input_row_bytes;
         let gathered = |rows: &[u8], row_byte_count: NonZeroU32| {
             usize::try_from(row_byte_count.get())
                 .map_err(CudaKernelsTestsError::DimensionExceedsUsize)
@@ -121,7 +122,7 @@ impl Nvfp4ExpertProjectionCase {
             .assignments
             .kernel_grouped_assignments(case_device_memory, kernels)?;
         let grouped_experts = self.assignments.reference_grouped_experts();
-        let input_columns = usize::try_from(self.input_column_count.get())
+        let input_columns = usize::try_from(self.input_row_bytes.input_width.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
         let emulated_inputs = Bf16Dtype
             .decode_to_f32(&Bf16Dtype.encode_from_f32(&grouped_inputs))
@@ -189,7 +190,8 @@ impl Nvfp4ExpertProjectionCase {
         let Nvfp4RowBytes {
             packed_byte_count,
             block_scale_byte_count,
-        } = self.row_bytes()?;
+            ..
+        } = self.input_row_bytes;
         let [packed_row_bytes, block_scale_row_bytes] = [packed_byte_count, block_scale_byte_count]
             .map(|row_byte_count| usize::try_from(row_byte_count.get()));
         let packed_row_bytes =
@@ -259,7 +261,7 @@ impl Nvfp4ExpertProjectionCase {
     }
 
     fn expert_weights(&self) -> Result<Vec<Vec<Nvfp4Rows>>, CudaKernelsTestsError> {
-        let row_bytes = self.row_bytes()?;
+        let row_bytes = self.input_row_bytes;
 
         (0..self.assignments.routing.expert_count.get())
             .map(|expert| {
@@ -351,7 +353,7 @@ impl Nvfp4ExpertProjectionCase {
                 routing: self.assignments.routing,
                 expert_tiles: grouped.expert_tiles(),
                 assignment_count: self.assignment_count()?,
-                input_column_count: self.input_column_count,
+                input_row_bytes: self.input_row_bytes,
                 output_column_count: self.output_column_count,
                 output_rows: *output_rows,
             })
@@ -367,11 +369,6 @@ impl Nvfp4ExpertProjectionCase {
         })
     }
 
-    fn row_bytes(&self) -> Result<Nvfp4RowBytes, CudaKernelsTestsError> {
-        Nvfp4RowBytes::of_input_columns(self.input_column_count)
-            .ok_or(CudaKernelsTestsError::Nvfp4InputColumnsNotWholeBlocks)
-    }
-
     fn seeded_rows(
         &self,
         row_count: NonZeroU32,
@@ -381,7 +378,7 @@ impl Nvfp4ExpertProjectionCase {
         let element_count = usize::try_from(row_count.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?
             .saturating_mul(
-                usize::try_from(self.input_column_count.get())
+                usize::try_from(self.input_row_bytes.input_width.get())
                     .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?,
             );
 

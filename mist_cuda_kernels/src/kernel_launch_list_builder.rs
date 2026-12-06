@@ -63,7 +63,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
         let head_normalization_and_chunk_coefficients_shape = at_capacity
             .head_normalization_and_chunk_coefficients
             .fixed_launch_shape();
-        let fused_launch_shape = at_capacity.fixed_launch_shape();
+        let one_new_token_per_sequence_launch_shape = at_capacity.fixed_launch_shape();
 
         at_capacity
             .convolution_and_token_gates
@@ -73,7 +73,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
                     .head_normalization_and_chunk_coefficients
                     .validate()
             })
-            .and_then(|()| at_capacity.validate(fused_launch_shape))
+            .and_then(|()| at_capacity.validate(one_new_token_per_sequence_launch_shape))
             .map(|()| {
                 self.launches
                     .push(KernelLaunchListEntry::DeltaNetInputs(Box::new(
@@ -81,7 +81,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
                             arguments,
                             convolution_and_token_gates_shape,
                             head_normalization_and_chunk_coefficients_shape,
-                            fused_launch_shape,
+                            one_new_token_per_sequence_launch_shape,
                         },
                     )));
             })

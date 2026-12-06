@@ -22,7 +22,7 @@ pub struct Nvfp4LinearRows<TCount = NonZeroU32> {
     pub accumulator_scales: CudaDeviceRegion,
     pub output_columns_per_accumulator_scale: NonZeroU32,
     pub row_count: TCount,
-    pub input_column_count: NonZeroU32,
+    pub input_row_bytes: Nvfp4RowBytes,
     pub output_column_count: NonZeroU32,
     pub output_rows: CudaDeviceRegion,
 }
@@ -36,7 +36,7 @@ impl<TCount: CountExpression> Nvfp4LinearRows<TCount> {
             accumulator_scales,
             output_columns_per_accumulator_scale,
             row_count,
-            input_column_count,
+            input_row_bytes,
             output_column_count,
             output_rows,
         } = self;
@@ -47,7 +47,7 @@ impl<TCount: CountExpression> Nvfp4LinearRows<TCount> {
             accumulator_scales,
             output_columns_per_accumulator_scale,
             row_count: row_count.resolve(counts),
-            input_column_count,
+            input_row_bytes,
             output_column_count,
             output_rows,
         }
@@ -86,36 +86,27 @@ impl Nvfp4LinearRows {
         let kernel = self.planned_launch(fixed_shape).kernel;
 
         PROJECTION_TILE
-            .nvfp4_mma_row_bytes(kernel, self.input_column_count)
-            .and_then(|row_bytes| {
-                fixed_shape
-                    .ensure_projection_grid(kernel)
-                    .and_then(|()| {
-                        PROJECTION_TILE.ensure_mma_operands_vector_aligned(
-                            kernel,
-                            &[
-                                self.input_rows.packed_code_rows,
-                                self.input_rows.block_scale_rows,
-                                self.weight.packed_rows,
-                                self.weight.block_scale_rows,
-                            ],
-                        )
-                    })
-                    .and_then(|()| {
-                        self.buffer_requirements(row_bytes)
-                            .into_iter()
-                            .try_for_each(BufferRequirement::ensure_satisfied)
-                    })
+            .ensure_nvfp4_mma_input_columns_whole_k_groups(kernel, self.input_row_bytes)
+            .and_then(|()| fixed_shape.ensure_projection_grid(kernel))
+            .and_then(|()| {
+                PROJECTION_TILE.ensure_mma_operands_vector_aligned(
+                    kernel,
+                    &[
+                        self.input_rows.packed_code_rows,
+                        self.input_rows.block_scale_rows,
+                        self.weight.packed_rows,
+                        self.weight.block_scale_rows,
+                    ],
+                )
+            })
+            .and_then(|()| {
+                self.buffer_requirements()
+                    .into_iter()
+                    .try_for_each(BufferRequirement::ensure_satisfied)
             })
     }
 
-    fn buffer_requirements(
-        &self,
-        Nvfp4RowBytes {
-            packed_byte_count,
-            block_scale_byte_count,
-        }: Nvfp4RowBytes,
-    ) -> [BufferRequirement; 6] {
+    fn buffer_requirements(&self) -> [BufferRequirement; 6] {
         let &Self {
             input_rows:
                 Nvfp4QuantizedRows {
@@ -130,9 +121,14 @@ impl Nvfp4LinearRows {
             accumulator_scales,
             output_columns_per_accumulator_scale,
             row_count,
+            input_row_bytes:
+                Nvfp4RowBytes {
+                    packed_byte_count,
+                    block_scale_byte_count,
+                    ..
+                },
             output_column_count,
             output_rows,
-            ..
         } = self;
 
         [

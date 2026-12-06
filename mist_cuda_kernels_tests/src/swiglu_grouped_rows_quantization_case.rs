@@ -7,6 +7,7 @@ use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
+use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use mist_nvfp4_token_quantization::nvfp4_token_row::Nvfp4TokenRow;
 use mist_split_mix64::split_mix64::SplitMix64;
@@ -21,7 +22,7 @@ use crate::nvfp4_quantized_row_allocations::Nvfp4QuantizedRowAllocations;
 #[derive(Clone, Debug)]
 pub struct SwigluGroupedRowsQuantizationCase {
     pub assignments: ExpertAssignmentsCase,
-    pub column_count: NonZeroU32,
+    pub row_bytes: Nvfp4RowBytes,
     pub expert_input_global_scales: Vec<Nvfp4InputGlobalScale>,
 }
 
@@ -59,41 +60,50 @@ impl SwigluGroupedRowsQuantizationCase {
                     .collect::<Vec<f32>>(),
             ),
         )?;
-        let row_column_count = self
-            .column_count
-            .checked_add(self.column_count.get())
+        let Nvfp4RowBytes {
+            input_width: column_count,
+            packed_byte_count,
+            block_scale_byte_count,
+        } = self.row_bytes;
+        let row_column_count = column_count
+            .checked_add(column_count.get())
             .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?;
         let gate_and_up_columns = |first_column: u32| TokenRowColumns {
             rows: *rows,
             row_column_count,
             first_column,
         };
-        let element_count = usize::try_from(
-            assignment_count
-                .get()
-                .saturating_mul(self.column_count.get()),
-        )
-        .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
+        let assignment_rows_of = |row_element_count: NonZeroU32| {
+            usize::try_from(
+                assignment_count
+                    .get()
+                    .saturating_mul(row_element_count.get()),
+            )
+            .map_err(CudaKernelsTestsError::DimensionExceedsUsize)
+        };
+        let element_count = assignment_rows_of(column_count)?;
         let swiglu_rows =
             case_device_memory.allocated(element_count.saturating_mul(size_of::<u16>()))?;
         let quantized_rows = Nvfp4QuantizedRowAllocations {
-            packed_code_rows: case_device_memory.allocated(element_count / 2)?,
-            block_scale_rows: case_device_memory.allocated(element_count / 16)?,
+            packed_code_rows: case_device_memory
+                .allocated(assignment_rows_of(packed_byte_count)?)?,
+            block_scale_rows: case_device_memory
+                .allocated(assignment_rows_of(block_scale_byte_count)?)?,
         };
 
         kernels
             .swiglu_rows(SwigluRows {
                 gate: gate_and_up_columns(0),
-                up: gate_and_up_columns(self.column_count.get()),
+                up: gate_and_up_columns(column_count.get()),
                 row_count: assignment_count,
-                column_count: self.column_count,
+                column_count,
                 output_rows: *swiglu_rows,
             })
             .and_then(|()| {
                 kernels.swiglu_and_quantize_nvfp4_grouped_rows(SwigluAndQuantizeNvfp4GroupedRows {
                     gate: gate_and_up_columns(0),
-                    up: gate_and_up_columns(self.column_count.get()),
-                    column_count: self.column_count,
+                    up: gate_and_up_columns(column_count.get()),
+                    row_bytes: self.row_bytes,
                     expert_down_input_global_scales: *expert_input_global_scales,
                     routing: self.assignments.routing,
                     expert_tiles: grouped.expert_tiles(),
@@ -119,7 +129,7 @@ impl SwigluGroupedRowsQuantizationCase {
         assignment_count: NonZeroU32,
     ) -> Result<Vec<f32>, CudaKernelsTestsError> {
         let mut generator = SplitMix64::new(61);
-        let column_count = usize::try_from(self.column_count.get())
+        let column_count = usize::try_from(self.row_bytes.input_width.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
         let row_count = usize::try_from(assignment_count.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
@@ -144,7 +154,7 @@ impl SwigluGroupedRowsQuantizationCase {
         &self,
         swiglu_row_bytes: &[u8],
     ) -> Result<Vec<u8>, CudaKernelsTestsError> {
-        let column_count = usize::try_from(self.column_count.get())
+        let column_count = usize::try_from(self.row_bytes.input_width.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
         let host_rows = Bf16Dtype
             .decode_to_f32(swiglu_row_bytes)

@@ -17,30 +17,22 @@ pub struct Nvfp4RowBlocks {
 impl Nvfp4RowBlocks {
     pub(crate) fn of_rows(
         row_count: NonZeroU32,
-        column_count: NonZeroU32,
+        Nvfp4RowBytes {
+            input_width: column_count,
+            block_scale_byte_count,
+            ..
+        }: Nvfp4RowBytes,
     ) -> Result<Self, CudaKernelsError> {
-        let [row_count_value, column_count_value] = [row_count.get(), column_count.get()];
-
-        Nvfp4RowBytes::of_input_columns(column_count)
-            .ok_or(CudaKernelsError::Nvfp4QuantizationColumnsNotWholeBlocks {
-                column_count: column_count_value,
-                block_element_count: Nvfp4RowBytes::block_element_count().get(),
+        row_count
+            .get()
+            .checked_mul(block_scale_byte_count.get())
+            .ok_or_else(|| CudaKernelsError::Nvfp4QuantizationBlockCountExceedsU32 {
+                row_count: row_count.get(),
+                column_count: column_count.get(),
             })
-            .and_then(
-                |Nvfp4RowBytes {
-                     block_scale_byte_count,
-                     ..
-                 }| {
-                    row_count_value
-                        .checked_mul(block_scale_byte_count.get())
-                        .ok_or(CudaKernelsError::Nvfp4QuantizationBlockCountExceedsU32 {
-                            row_count: row_count_value,
-                            column_count: column_count_value,
-                        })
-                },
-            )
             .map(|block_count| Self { block_count })
     }
+
     pub(crate) fn ensure_held_by(
         self,
         Nvfp4QuantizedRows {

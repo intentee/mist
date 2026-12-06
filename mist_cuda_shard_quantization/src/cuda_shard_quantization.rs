@@ -294,9 +294,10 @@ impl CudaShardQuantization<'_> {
     fn projection_workspace_size(
         QuantizedProjection {
             shape:
-                ProjectionShape {
+                shape @ ProjectionShape {
                     input_width,
                     output_width,
+                    ..
                 },
             target,
             ..
@@ -304,7 +305,8 @@ impl CudaShardQuantization<'_> {
     ) -> Result<CudaGptqWorkspaceSize, CudaShardQuantizationError> {
         match target {
             QuantizedProjectionTarget::Fp8E4m3PerOutputChannel(_) => Ok(NonZeroU32::MIN),
-            QuantizedProjectionTarget::Nvfp4(_) => Nvfp4RowBytes::of_input_columns(*input_width)
+            QuantizedProjectionTarget::Nvfp4(_) => shape
+                .input_nvfp4_row_bytes()
                 .map(
                     |Nvfp4RowBytes {
                          block_scale_byte_count,

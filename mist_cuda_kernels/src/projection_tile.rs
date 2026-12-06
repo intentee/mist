@@ -60,26 +60,26 @@ impl ProjectionTile {
             .ok_or(CudaKernelsError::MmaOperandsNotVectorAligned { kernel })
     }
 
-    pub(crate) fn nvfp4_mma_row_bytes(
+    pub(crate) fn ensure_nvfp4_mma_input_columns_whole_k_groups(
         self,
         kernel: CudaKernel,
-        input_column_count: NonZeroU32,
-    ) -> Result<Nvfp4RowBytes, CudaKernelsError> {
+        Nvfp4RowBytes {
+            input_width: input_column_count,
+            ..
+        }: Nvfp4RowBytes,
+    ) -> Result<(), CudaKernelsError> {
         let k_group_input_columns = self
             .mma_k_group_row_bytes
             .saturating_mul(Nvfp4RowBytes::elements_per_packed_byte().get());
-        let input_columns_not_whole_k_groups =
-            CudaKernelsError::Nvfp4MmaInputColumnsNotWholeKGroups {
-                kernel,
-                input_column_count: input_column_count.get(),
-                k_group_input_columns,
-            };
 
         input_column_count
             .get()
             .is_multiple_of(k_group_input_columns)
-            .then(|| Nvfp4RowBytes::of_input_columns(input_column_count))
-            .flatten()
-            .ok_or(input_columns_not_whole_k_groups)
+            .then_some(())
+            .ok_or_else(|| CudaKernelsError::Nvfp4MmaInputColumnsNotWholeKGroups {
+                kernel,
+                input_column_count: input_column_count.get(),
+                k_group_input_columns,
+            })
     }
 }

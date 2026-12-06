@@ -8,6 +8,7 @@ use mist_cuda_kernels_tests::cuda_kernels_tests_error::CudaKernelsTestsError;
 use mist_cuda_kernels_tests::expert_assignments_case::ExpertAssignmentsCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::nvfp4_expert_projection_case::Nvfp4ExpertProjectionCase;
+use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 #[test]
 fn nvfp4_expert_accumulator_scales_splitting_a_column_tile_are_rejected() {
@@ -22,7 +23,8 @@ fn nvfp4_expert_accumulator_scales_splitting_a_column_tile_are_rejected() {
                     experts_per_token: NonZeroU32::MIN,
                 },
             ),
-            input_column_count: NonZeroU32::new(256).unwrap(),
+            input_row_bytes: Nvfp4RowBytes::of_input_columns(NonZeroU32::new(256).unwrap())
+                .unwrap(),
             output_column_count: NonZeroU32::new(48).unwrap(),
             output_columns_per_accumulator_scale: NonZeroU32::new(24).unwrap(),
         }

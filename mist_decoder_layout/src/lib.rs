@@ -25,6 +25,7 @@ pub mod nvfp4_swiglu_expert;
 pub mod nvfp4_weight_global_scale_form;
 pub mod projection_adaptation;
 pub mod projection_format;
+pub mod projection_input_width;
 pub mod projection_layout;
 pub mod projection_shape;
 pub mod projection_weights;

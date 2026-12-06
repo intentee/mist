@@ -7,6 +7,7 @@ use mist_cuda_kernels_tests::expert_assignments_case::ExpertAssignmentsCase;
 use mist_cuda_kernels_tests::kernel_and_emulated_outputs::KernelAndEmulatedOutputs;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 use mist_cuda_kernels_tests::nvfp4_expert_projection_case::Nvfp4ExpertProjectionCase;
+use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 #[test]
 fn nvfp4_expert_tiles_of_skewed_assignments_are_all_projected() {
@@ -23,7 +24,7 @@ fn nvfp4_expert_tiles_of_skewed_assignments_are_all_projected() {
             },
             token_experts: [vec![0; 40], vec![1, 2, 3]].concat(),
         },
-        input_column_count: NonZeroU32::new(256).unwrap(),
+        input_row_bytes: Nvfp4RowBytes::of_input_columns(NonZeroU32::new(256).unwrap()).unwrap(),
         output_column_count: NonZeroU32::new(160).unwrap(),
         output_columns_per_accumulator_scale: NonZeroU32::new(160).unwrap(),
     }

@@ -18,7 +18,7 @@ use crate::nvfp4_quantized_row_allocations::Nvfp4QuantizedRowAllocations;
 pub struct Nvfp4TokenRowsCase {
     pub input_rows: Vec<f32>,
     pub row_count: NonZeroU32,
-    pub column_count: NonZeroU32,
+    pub row_bytes: Nvfp4RowBytes,
     pub input_global_scale: Nvfp4InputGlobalScale,
 }
 
@@ -52,7 +52,7 @@ impl Nvfp4TokenRowsCase {
         let input_rows = Bf16Dtype
             .decode_to_f32(&Bf16Dtype.encode_from_f32(&self.input_rows))
             .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotDtypeMultiple)?;
-        let column_count = usize::try_from(self.column_count.get())
+        let column_count = usize::try_from(self.row_bytes.input_width.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
 
         input_rows
@@ -91,8 +91,8 @@ impl Nvfp4TokenRowsCase {
         let Nvfp4RowBytes {
             packed_byte_count,
             block_scale_byte_count,
-        } = Nvfp4RowBytes::of_input_columns(self.column_count)
-            .ok_or(CudaKernelsTestsError::Nvfp4InputColumnsNotWholeBlocks)?;
+            ..
+        } = self.row_bytes;
         let row_count = usize::try_from(self.row_count.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
         let allocated_rows = |row_byte_count: NonZeroU32| {
@@ -118,7 +118,7 @@ impl Nvfp4TokenRowsCase {
             .quantize_nvfp4_token_rows(QuantizeNvfp4TokenRows {
                 input_rows: *input_rows,
                 row_count: self.row_count,
-                column_count: self.column_count,
+                row_bytes: self.row_bytes,
                 input_global_scale: *input_global_scale,
                 quantized_rows: quantized_rows.regions(),
             })
