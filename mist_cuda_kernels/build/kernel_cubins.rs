@@ -134,7 +134,7 @@ const GPTQ_PENDING_UPDATE_STAGED_BLOCK_POSITIONS: u32 = 64;
 /// Threads along each side of a GPTQ pending-update tile: 16 x 16 threads each own a 4 x 4 block of the 64 x 64 tile.
 const GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE: u32 = 16;
 
-const KERNEL_NAMES: [&str; 68] = [
+const KERNEL_NAMES: [&str; 69] = [
     "add_rms_norm_and_quantize_fp8_e4m3_rows",
     "add_rms_norm_and_quantize_nvfp4_rows",
     "add_rms_norm_rows",
@@ -142,6 +142,7 @@ const KERNEL_NAMES: [&str; 68] = [
     "attend_heads_over_fp8_e4m3_kv_cells",
     "combine_expert_outputs",
     "convolve_channels_and_derive_token_gates",
+    "convolve_delta_net_inputs_and_derive_chunk_coefficients_of_one_new_token_per_sequence",
     "derive_rotary_cosines_and_sines",
     "f32_affine_row_tiles",
     "f32_affine_rows",

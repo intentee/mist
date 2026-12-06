@@ -64,12 +64,7 @@ impl CausalConvolveChannels {
         })
     }
 
-    pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
-        self.ensure_shape(fixed_shape)
-            .and_then(|()| self.ensure_buffers())
-    }
-
-    fn ensure_buffers(&self) -> Result<(), CudaKernelsError> {
+    pub(crate) fn ensure_buffers(&self) -> Result<(), CudaKernelsError> {
         let &Self {
             inputs,
             channel_kernels,
@@ -148,6 +143,11 @@ impl CausalConvolveChannels {
                 KernelBufferArgument::CausalConvolveChannelsStateFragmentAddresses,
             )
         })
+    }
+
+    pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
+        self.ensure_shape(fixed_shape)
+            .and_then(|()| self.ensure_buffers())
     }
 
     fn ensure_shape(

@@ -4,6 +4,7 @@ use std::num::TryFromIntError;
 
 use thiserror::Error;
 
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_status::CudaStatus;
@@ -400,6 +401,77 @@ pub enum CudaKernelsError {
         kernel_size: u32,
         history_token_count: u32,
         token_chunk_tokens: u32,
+    },
+    #[error(
+        "convolve_delta_net_inputs_and_derive_chunk_coefficients_of_one_new_token_per_sequence needs {block_count_y} blocks along y, above the grid limit of {max_grid_block_count_y}"
+    )]
+    ConvolveDeltaNetInputsAndDeriveChunkCoefficientsBlocksPastGridLimit {
+        block_count_y: u32,
+        max_grid_block_count_y: u32,
+    },
+    #[error(
+        "the chunk coefficients read the gates {coefficient_token_gates:?} of {coefficient_value_head_count} value heads, not the gates {derived_token_gates:?} derived for {derived_value_head_count} value heads in the same launch"
+    )]
+    ConvolveDeltaNetInputsAndDeriveChunkCoefficientsGatesNotDerivedGates {
+        coefficient_token_gates: CudaDeviceRegion,
+        derived_token_gates: CudaDeviceRegion,
+        coefficient_value_head_count: NonZeroU32,
+        derived_value_head_count: NonZeroU32,
+    },
+    #[error(
+        "a block convolves the query and key channels of one head with two channels per thread of {channel_threads}, fewer than the {key_dimension} key dimensions need"
+    )]
+    ConvolveDeltaNetInputsAndDeriveChunkCoefficientsHeadChannelsPastBlockThreads {
+        key_dimension: NonZeroU32,
+        channel_threads: u32,
+    },
+    #[error(
+        "the chunk coefficients read rows {coefficient_input_rows:?} of {coefficient_input_row_column_count} columns, not the convolution's outputs {convolution_outputs:?} of {convolution_channel_count} channels"
+    )]
+    ConvolveDeltaNetInputsAndDeriveChunkCoefficientsInputsNotConvolutionOutputs {
+        coefficient_input_rows: CudaDeviceRegion,
+        convolution_outputs: CudaDeviceRegion,
+        coefficient_input_row_column_count: NonZeroU32,
+        convolution_channel_count: NonZeroU32,
+    },
+    #[error(
+        "the query and key channels must lead the {channel_count} convolved channels, queries at 0 and keys at {query_key_width}, but they start at {first_query_column} and {first_key_column}"
+    )]
+    ConvolveDeltaNetInputsAndDeriveChunkCoefficientsQueryAndKeyChannelsNotLeading {
+        first_query_column: u32,
+        first_key_column: u32,
+        query_key_width: u32,
+        channel_count: u32,
+    },
+    #[error(
+        "the chunk coefficients read {coefficient_token_count} tokens of {coefficient_sequence_count} sequences, not the convolution's {convolution_token_count} tokens of {convolution_sequence_count} sequences"
+    )]
+    ConvolveDeltaNetInputsAndDeriveChunkCoefficientsSequenceCountsNotConvolutionCounts {
+        coefficient_token_count: NonZeroU32,
+        convolution_token_count: NonZeroU32,
+        coefficient_sequence_count: NonZeroU32,
+        convolution_sequence_count: NonZeroU32,
+    },
+    #[error(
+        "the chunk coefficients read the sequence slots {coefficient_sequence_slots:?}, not the convolution's {convolution_sequence_slots:?}"
+    )]
+    ConvolveDeltaNetInputsAndDeriveChunkCoefficientsSequenceSlotsNotConvolutionSequenceSlots {
+        coefficient_sequence_slots: CudaDeviceRegion,
+        convolution_sequence_slots: CudaDeviceRegion,
+    },
+    #[error(
+        "the chunk coefficients read the sequence token counts {coefficient_token_counts:?}, not the convolution's {convolution_token_counts:?}"
+    )]
+    ConvolveDeltaNetInputsAndDeriveChunkCoefficientsSequenceTokenCountsNotConvolutionTokenCounts {
+        coefficient_token_counts: CudaDeviceRegion,
+        convolution_token_counts: CudaDeviceRegion,
+    },
+    #[error(
+        "the chunk coefficients read the sequence token starts {coefficient_token_starts:?}, not the convolution's {convolution_token_starts:?}"
+    )]
+    ConvolveDeltaNetInputsAndDeriveChunkCoefficientsSequenceTokenStartsNotConvolutionTokenStarts {
+        coefficient_token_starts: CudaDeviceRegion,
+        convolution_token_starts: CudaDeviceRegion,
     },
     #[error(
         "an NVFP4 expert projection shares each accumulator scale among {output_columns_per_accumulator_scale} of its {output_column_count} output columns, which is not a whole number of tiles of {tile_column_count} columns dividing them"

@@ -14,6 +14,7 @@ use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
 use mist_cuda_kernels::combine_expert_outputs::CombineExpertOutputs;
 use mist_cuda_kernels::convolution_states::ConvolutionStates;
 use mist_cuda_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
+use mist_cuda_kernels::convolve_delta_net_inputs_and_derive_chunk_coefficients::ConvolveDeltaNetInputsAndDeriveChunkCoefficients;
 use mist_cuda_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 use mist_cuda_kernels::delta_rule_decay_parameters::DeltaRuleDecayParameters;
 use mist_cuda_kernels::delta_rule_head_normalization::DeltaRuleHeadNormalization;
@@ -363,7 +364,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }))
     }
 
-    fn convolve_delta_net_inputs_and_derive_token_gates(
+    fn convolution_and_token_gates(
         &self,
         CudaDeltaNetRegions {
             layout:
@@ -391,39 +392,36 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }: &CudaDeltaNetWeightRegions,
         gate_inputs: DeltaRuleTokenGateInputs,
         CudaRecurrentStateFragmentIndices { convolution, .. }: CudaRecurrentStateFragmentIndices,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<ConvolveChannelsAndDeriveTokenGates<ForwardPassCountExpression>, CudaBackendError>
+    {
         self.recurrent_state_fragments(convolution)
-            .and_then(|fragments| {
-                self.push_launch(&KernelLaunch::ConvolveChannelsAndDeriveTokenGates(
-                    ConvolveChannelsAndDeriveTokenGates {
-                        convolution: CausalConvolveChannels {
-                            inputs: delta_net.queries_keys_values,
-                            channel_kernels: *convolution_weights,
-                            token_count: ROUND_TOKENS,
-                            sequences: self.slotted_sequences(),
-                            token_chunks: SegmentChunks {
-                                chunks: self.memory.workspace.metadata.convolution_token_chunks,
-                                chunk_count: ForwardPassCountExpression::ConvolutionTokenChunks,
-                            },
-                            states: ConvolutionStates {
-                                fragments,
-                                channel_count: *queries_keys_values,
-                                kernel_size: *convolution_kernel_size,
-                            },
-                            outputs: delta_net.convolved_queries_keys_values,
-                        },
-                        token_gates: DeriveDeltaRuleTokenGates {
-                            gate_inputs,
-                            decay_parameters: DeltaRuleDecayParameters {
-                                decay_rates: *decay_rates,
-                                dt_biases: *dt_biases,
-                            },
-                            token_count: ROUND_TOKENS,
-                            value_head_count: *value_head_count,
-                            token_gates: delta_net.token_gates,
-                        },
+            .map(|fragments| ConvolveChannelsAndDeriveTokenGates {
+                convolution: CausalConvolveChannels {
+                    inputs: delta_net.queries_keys_values,
+                    channel_kernels: *convolution_weights,
+                    token_count: ROUND_TOKENS,
+                    sequences: self.slotted_sequences(),
+                    token_chunks: SegmentChunks {
+                        chunks: self.memory.workspace.metadata.convolution_token_chunks,
+                        chunk_count: ForwardPassCountExpression::ConvolutionTokenChunks,
                     },
-                ))
+                    states: ConvolutionStates {
+                        fragments,
+                        channel_count: *queries_keys_values,
+                        kernel_size: *convolution_kernel_size,
+                    },
+                    outputs: delta_net.convolved_queries_keys_values,
+                },
+                token_gates: DeriveDeltaRuleTokenGates {
+                    gate_inputs,
+                    decay_parameters: DeltaRuleDecayParameters {
+                        decay_rates: *decay_rates,
+                        dt_biases: *dt_biases,
+                    },
+                    token_count: ROUND_TOKENS,
+                    value_head_count: *value_head_count,
+                    token_gates: delta_net.token_gates,
+                },
             })
     }
 
@@ -738,14 +736,20 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         hidden_width,
                     )
                     .and_then(|()| {
-                        self.convolve_delta_net_inputs_and_derive_token_gates(
+                        self.convolution_and_token_gates(
                             delta_net,
                             weights,
                             gate_inputs,
                             *state_fragments,
                         )
                     })
-                    .and_then(|()| self.push_delta_rule(delta_net, *state_fragments))
+                    .and_then(|convolution_and_token_gates| {
+                        self.push_delta_rule(
+                            delta_net,
+                            &convolution_and_token_gates,
+                            *state_fragments,
+                        )
+                    })
                     .and_then(|()| {
                         self.project_delta_net_outputs(
                             layout,
@@ -1852,6 +1856,16 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             .map(|_| ())
     }
 
+    fn push_delta_net_inputs(
+        &self,
+        arguments: &ConvolveDeltaNetInputsAndDeriveChunkCoefficients<ForwardPassCountExpression>,
+    ) -> Result<(), CudaBackendError> {
+        self.launch_list_builder
+            .borrow_mut()
+            .push_delta_net_inputs(*arguments)
+            .map_err(CudaBackendError::KernelLaunchInvalidAtStepCapacity)
+    }
+
     fn push_delta_rule(
         &self,
         CudaDeltaNetRegions {
@@ -1878,6 +1892,9 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             workspace: delta_net,
             ..
         }: &CudaDeltaNetRegions,
+        convolution_and_token_gates: &ConvolveChannelsAndDeriveTokenGates<
+            ForwardPassCountExpression,
+        >,
         CudaRecurrentStateFragmentIndices {
             first_delta_rule_head,
             first_open_chunk_rows,
@@ -1909,30 +1926,29 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 value_dimension: *value_head_dimension,
             })
             .and_then(|states| {
-                self.push_launch(
-                    &KernelLaunch::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(
-                        NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
-                            query_columns: convolved_columns(0),
-                            first_key_column: queries_or_keys.get(),
-                            token_gates: delta_net.token_gates,
-                            token_positions,
-                            token_count: ROUND_TOKENS,
-                            sequences: self.slotted_sequences(),
-                            chunks: SegmentChunks {
-                                chunks: self.memory.workspace.metadata.delta_rule_chunks,
-                                chunk_count: ForwardPassCountExpression::DeltaRuleChunks,
-                            },
-                            states,
-                            normalization: DeltaRuleHeadNormalization {
-                                epsilon: *l2_norm_epsilon,
-                                query_scale: *query_scale,
-                            },
-                            normalized_queries: delta_net.normalized_queries,
-                            normalized_keys: delta_net.normalized_keys,
-                            chunk_coefficients,
+                self.push_delta_net_inputs(&ConvolveDeltaNetInputsAndDeriveChunkCoefficients {
+                    convolution_and_token_gates: *convolution_and_token_gates,
+                    chunk_coefficients: NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
+                        query_columns: convolved_columns(0),
+                        first_key_column: queries_or_keys.get(),
+                        token_gates: delta_net.token_gates,
+                        token_positions,
+                        token_count: ROUND_TOKENS,
+                        sequences: self.slotted_sequences(),
+                        chunks: SegmentChunks {
+                            chunks: self.memory.workspace.metadata.delta_rule_chunks,
+                            chunk_count: ForwardPassCountExpression::DeltaRuleChunks,
                         },
-                    ),
-                )
+                        states,
+                        normalization: DeltaRuleHeadNormalization {
+                            epsilon: *l2_norm_epsilon,
+                            query_scale: *query_scale,
+                        },
+                        normalized_queries: delta_net.normalized_queries,
+                        normalized_keys: delta_net.normalized_keys,
+                        chunk_coefficients,
+                    },
+                })
                 .and_then(|()| {
                     self.push_launch(&KernelLaunch::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
                         token_inputs: DeltaRuleTokenInputs {

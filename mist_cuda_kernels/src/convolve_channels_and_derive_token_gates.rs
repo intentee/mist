@@ -4,9 +4,11 @@ use std::num::NonZeroU32;
 use crate::causal_convolve_channels::CausalConvolveChannels;
 use crate::constants::THREADS_PER_WARP;
 use crate::count_expression::CountExpression;
+use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
 use crate::fixed_launch_shape::FixedLaunchShape;
+use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::segment_chunks::SegmentChunks;
 
 #[derive(Clone, Copy, Debug)]
@@ -31,7 +33,27 @@ impl<TCount: CountExpression> ConvolveChannelsAndDeriveTokenGates<TCount> {
 }
 
 impl ConvolveChannelsAndDeriveTokenGates {
-    pub(crate) const fn saturating_block_count_x(
+    pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
+        FixedLaunchShape::channel_blocks_of_at_least_one_warp(self.convolution.states.channel_count)
+    }
+
+    pub(crate) const fn planned_launch(
+        &self,
+        fixed_shape: FixedLaunchShape,
+    ) -> PlannedKernelLaunch {
+        fixed_shape.planned_launch(
+            CudaKernel::ConvolveChannelsAndDeriveTokenGates,
+            self.saturating_block_count_x(fixed_shape),
+        )
+    }
+
+    pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
+        self.convolution
+            .validate(fixed_shape)
+            .and_then(|()| self.token_gates.validate())
+    }
+
+    const fn saturating_block_count_x(
         &self,
         FixedLaunchShape { block_count_y, .. }: FixedLaunchShape,
     ) -> c_uint {
@@ -46,11 +68,5 @@ impl ConvolveChannelsAndDeriveTokenGates {
                 .div_ceil(THREADS_PER_WARP)
                 .div_ceil(block_count_y),
         )
-    }
-
-    pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
-        self.convolution
-            .validate(fixed_shape)
-            .and_then(|()| self.token_gates.validate())
     }
 }

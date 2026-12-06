@@ -26,6 +26,8 @@ pub mod convolution_case;
 #[cfg(feature = "cuda")]
 pub mod cuda_kernels_tests_error;
 #[cfg(feature = "cuda")]
+pub mod delta_net_input_case;
+#[cfg(feature = "cuda")]
 pub mod delta_rule_case_sequence;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_case_states;
@@ -115,5 +117,7 @@ pub mod tensor_core_attention_rounding_bound;
 #[cfg(feature = "cuda")]
 pub mod token_gate_case;
 pub mod token_gate_input_placement;
+#[cfg(feature = "cuda")]
+pub mod uploaded_delta_net_inputs;
 #[cfg(feature = "cuda")]
 pub mod value_with_error_bound;

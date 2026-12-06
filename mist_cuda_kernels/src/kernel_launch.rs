@@ -5,14 +5,11 @@ use crate::add_rms_norm_rows::AddRmsNormRows;
 use crate::affine_rows::AffineRows;
 use crate::attend_heads::AttendHeads;
 use crate::calibration_kernel_launch::CalibrationKernelLaunch;
-use crate::causal_convolve_channels::CausalConvolveChannels;
 use crate::combine_expert_outputs::CombineExpertOutputs;
 use crate::constants::F32_AFFINE_ROWS_KERNEL;
 use crate::constants::F32_WEIGHT_LOGIT_ROWS_KERNEL;
 use crate::constants::LINEAR_ROWS_KERNEL;
 use crate::constants::ROUTER_LOGIT_ROWS_KERNEL;
-use crate::convolution_states::ConvolutionStates;
-use crate::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -30,7 +27,6 @@ use crate::layer_norm_rows::LayerNormRows;
 use crate::linear_rows::LinearRows;
 use crate::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
 use crate::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHeads;
-use crate::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 use crate::nvfp4_expert_linear_rows::Nvfp4ExpertLinearRows;
 use crate::nvfp4_linear_rows::Nvfp4LinearRows;
 use crate::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
@@ -53,7 +49,6 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
     AttendHeads(AttendHeads<TCount>),
     Calibration(CalibrationKernelLaunch<TCount>),
     CombineExpertOutputs(CombineExpertOutputs<TCount>),
-    ConvolveChannelsAndDeriveTokenGates(ConvolveChannelsAndDeriveTokenGates<TCount>),
     DeriveRotaryCosinesAndSines(DeriveRotaryCosinesAndSines<TCount>),
     F32AffineRows(AffineRows<TCount>),
     F32LayerNormRows(LayerNormRows<TCount>),
@@ -71,9 +66,6 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
     LogitRows(LinearRows<TCount>),
     LowRankUpdatedLinearRows(LowRankUpdatedLinearRows<TCount>),
     NormalizeAndRotateAttentionHeads(NormalizeAndRotateAttentionHeads<TCount>),
-    NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(
-        NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients<TCount>,
-    ),
     Nvfp4ExpertLinearRows(Nvfp4ExpertLinearRows<TCount>),
     Nvfp4LinearRows(Nvfp4LinearRows<TCount>),
     QuantizeFp8E4m3TokenRows(QuantizeFp8E4m3TokenRows<TCount>),
@@ -101,9 +93,6 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             Self::AttendHeads(arguments) => KernelLaunch::AttendHeads(arguments.resolve(counts)),
             Self::CombineExpertOutputs(arguments) => {
                 KernelLaunch::CombineExpertOutputs(arguments.resolve(counts))
-            }
-            Self::ConvolveChannelsAndDeriveTokenGates(arguments) => {
-                KernelLaunch::ConvolveChannelsAndDeriveTokenGates(arguments.resolve(counts))
             }
             Self::DeriveRotaryCosinesAndSines(arguments) => {
                 KernelLaunch::DeriveRotaryCosinesAndSines(arguments.resolve(counts))
@@ -151,11 +140,6 @@ impl<TCount: CountExpression> KernelLaunch<TCount> {
             }
             Self::NormalizeAndRotateAttentionHeads(arguments) => {
                 KernelLaunch::NormalizeAndRotateAttentionHeads(arguments.resolve(counts))
-            }
-            Self::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(arguments) => {
-                KernelLaunch::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(
-                    arguments.resolve(counts),
-                )
             }
             Self::Nvfp4ExpertLinearRows(arguments) => {
                 KernelLaunch::Nvfp4ExpertLinearRows(arguments.resolve(counts))
@@ -216,14 +200,6 @@ impl KernelLaunch {
                 rotated_pair_count,
                 ..
             }) => FixedLaunchShape::grid(NonZeroU32::MIN, *rotated_pair_count),
-            Self::ConvolveChannelsAndDeriveTokenGates(ConvolveChannelsAndDeriveTokenGates {
-                convolution:
-                    CausalConvolveChannels {
-                        states: ConvolutionStates { channel_count, .. },
-                        ..
-                    },
-                ..
-            }) => FixedLaunchShape::channel_blocks_of_at_least_one_warp(*channel_count),
             Self::SwigluAndQuantizeNvfp4Rows(_) => {
                 FixedLaunchShape::elementwise_blocks_of_one_warp_per_scheduler()
             }
@@ -257,9 +233,6 @@ impl KernelLaunch {
                 FixedLaunchShape::whole_warp_row(*column_count)
             }
             Self::NormalizeAndRotateAttentionHeads(arguments) => arguments.fixed_launch_shape(),
-            Self::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(arguments) => {
-                FixedLaunchShape::delta_rule_chunk_warps(arguments.states.query_key_head_count)
-            }
             Self::GatedDeltaRuleHeads(GatedDeltaRuleHeads {
                 states:
                     DeltaRuleStates {
@@ -301,10 +274,6 @@ impl KernelLaunch {
                 fixed_shape.planned_launch(CudaKernel::AddRmsNormRows, row_count.get())
             }
             Self::AttendHeads(arguments) => arguments.planned_launch(fixed_shape),
-            Self::ConvolveChannelsAndDeriveTokenGates(arguments) => fixed_shape.planned_launch(
-                CudaKernel::ConvolveChannelsAndDeriveTokenGates,
-                arguments.saturating_block_count_x(fixed_shape),
-            ),
             Self::DeriveRotaryCosinesAndSines(arguments) => arguments.planned_launch(fixed_shape),
             Self::CombineExpertOutputs(CombineExpertOutputs { token_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::CombineExpertOutputs, token_count.get())
@@ -347,11 +316,6 @@ impl KernelLaunch {
             Self::NormalizeAndRotateAttentionHeads(arguments) => {
                 arguments.planned_launch(fixed_shape)
             }
-            Self::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(arguments) => fixed_shape
-                .planned_launch(
-                    CudaKernel::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
-                    arguments.saturating_block_count_x(),
-                ),
             Self::LayerNormRows(LayerNormRows { row_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::LayerNormRows, row_count.get())
             }
@@ -402,7 +366,6 @@ impl KernelLaunch {
             Self::AddRmsNormRows(arguments) => arguments.validate(),
             Self::AttendHeads(arguments) => arguments.validate(),
             Self::CombineExpertOutputs(arguments) => arguments.validate(),
-            Self::ConvolveChannelsAndDeriveTokenGates(arguments) => arguments.validate(fixed_shape),
             Self::DeriveRotaryCosinesAndSines(arguments) => arguments.validate(),
             Self::GroupExpertAssignments(arguments) => arguments.validate(),
             Self::LogitRows(arguments) => {
@@ -428,9 +391,6 @@ impl KernelLaunch {
             Self::LinearRows(arguments) => arguments.validate_linear_rows(fixed_shape),
             Self::LowRankUpdatedLinearRows(arguments) => arguments.validate(fixed_shape),
             Self::NormalizeAndRotateAttentionHeads(arguments) => arguments.validate(),
-            Self::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(arguments) => {
-                arguments.validate()
-            }
             Self::Nvfp4LinearRows(arguments) => arguments.validate(fixed_shape),
             Self::Calibration(launch) => launch.validate(),
             Self::QuantizeFp8E4m3TokenRows(arguments) => arguments.validate(),

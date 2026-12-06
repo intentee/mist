@@ -1,4 +1,3 @@
-use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
@@ -13,11 +12,14 @@ use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::PROJECTION_TILE;
 use crate::constants::THREADS_PER_WARP;
 use crate::count_expression::CountExpression;
+use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 use crate::delta_rule_head_normalization::DeltaRuleHeadNormalization;
 use crate::delta_rule_states::DeltaRuleStates;
+use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::segment_chunks::SegmentChunks;
 use crate::slotted_sequences::SlottedSequences;
 use crate::token_row_columns::TokenRowColumns;
@@ -91,8 +93,18 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
             })
     }
 
-    pub(crate) const fn saturating_block_count_x(&self) -> c_uint {
-        self.chunks.chunk_count.get()
+    pub(crate) const fn fixed_launch_shape(&self) -> FixedLaunchShape {
+        FixedLaunchShape::delta_rule_chunk_warps(self.states.query_key_head_count)
+    }
+
+    pub(crate) const fn planned_launch(
+        &self,
+        fixed_shape: FixedLaunchShape,
+    ) -> PlannedKernelLaunch {
+        fixed_shape.planned_launch(
+            CudaKernel::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
+            self.chunks.chunk_count.get(),
+        )
     }
 
     pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {

@@ -26,6 +26,7 @@ use crate::constants::DYNAMIC_SHARED_MEMORY_BYTES_SYMBOL;
 use crate::constants::MAX_DYNAMIC_SHARED_SIZE_BYTES_ATTRIBUTE_ID;
 use crate::convolution_states::ConvolutionStates;
 use crate::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
+use crate::convolve_delta_net_inputs_and_derive_chunk_coefficients::ConvolveDeltaNetInputsAndDeriveChunkCoefficients;
 use crate::cu_launch_config::CuLaunchConfig;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -261,9 +262,34 @@ impl CudaKernels {
         &self,
         convolve_channels_and_derive_token_gates: &ConvolveChannelsAndDeriveTokenGates,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(&KernelLaunch::ConvolveChannelsAndDeriveTokenGates(
-            *convolve_channels_and_derive_token_gates,
-        ))
+        let fixed_shape = convolve_channels_and_derive_token_gates.fixed_launch_shape();
+        let planned = convolve_channels_and_derive_token_gates.planned_launch(fixed_shape);
+
+        convolve_channels_and_derive_token_gates
+            .validate(fixed_shape)
+            .and_then(|()| {
+                self.launch_convolve_channels_and_derive_token_gates(
+                    convolve_channels_and_derive_token_gates,
+                    planned,
+                )
+            })
+            .and_then(|()| self.await_kernel(planned.kernel))
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsError`] of chunk coefficients that do not read the convolution's outputs, sequences and gates, of query and key channels that do not lead the convolved channels, of blocks past the grid limit, of any invalid argument of the convolution, the gate derivation or the chunk coefficients, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete, which includes a sequence of other than one new token.
+    pub fn convolve_delta_net_inputs_and_derive_chunk_coefficients_of_one_new_token_per_sequence(
+        &self,
+        arguments: &ConvolveDeltaNetInputsAndDeriveChunkCoefficients,
+    ) -> Result<(), CudaKernelsError> {
+        let fixed_shape = arguments.fixed_launch_shape();
+        let planned = arguments.planned_launch(fixed_shape);
+
+        arguments
+            .validate(fixed_shape)
+            .and_then(|()| self.launch_convolve_delta_net_inputs_and_derive_chunk_coefficients_of_one_new_token_per_sequence(arguments, planned))
+            .and_then(|()| self.await_kernel(planned.kernel))
     }
 
     #[must_use]
@@ -475,11 +501,19 @@ impl CudaKernels {
         &self,
         normalize_delta_rule_heads_and_derive_chunk_coefficients: &NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
     ) -> Result<(), CudaKernelsError> {
-        self.validated_launch(
-            &KernelLaunch::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(
-                *normalize_delta_rule_heads_and_derive_chunk_coefficients,
-            ),
-        )
+        let planned = normalize_delta_rule_heads_and_derive_chunk_coefficients.planned_launch(
+            normalize_delta_rule_heads_and_derive_chunk_coefficients.fixed_launch_shape(),
+        );
+
+        normalize_delta_rule_heads_and_derive_chunk_coefficients
+            .validate()
+            .and_then(|()| {
+                self.launch_normalize_delta_rule_heads_and_derive_chunk_coefficients(
+                    normalize_delta_rule_heads_and_derive_chunk_coefficients,
+                    planned,
+                )
+            })
+            .and_then(|()| self.await_kernel(planned.kernel))
     }
 
     /// # Errors
@@ -1147,6 +1181,101 @@ impl CudaKernels {
         )
     }
 
+    pub(crate) fn launch_convolve_delta_net_inputs_and_derive_chunk_coefficients_of_one_new_token_per_sequence(
+        &self,
+        &ConvolveDeltaNetInputsAndDeriveChunkCoefficients {
+            convolution_and_token_gates:
+                ConvolveChannelsAndDeriveTokenGates {
+                    convolution,
+                    token_gates,
+                },
+            chunk_coefficients,
+        }: &ConvolveDeltaNetInputsAndDeriveChunkCoefficients,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        let convolution_fragments = convolution.states.fragments;
+        let delta_rule_fragments = chunk_coefficients.states.fragments;
+        let gate_inputs = token_gates.gate_inputs;
+        let mut pointers = [
+            convolution.inputs.device_pointer,
+            convolution.channel_kernels.device_pointer,
+            convolution.sequences.token_starts.device_pointer,
+            convolution.sequences.token_counts.device_pointer,
+            convolution.sequences.sequence_slots.device_pointer,
+            convolution_fragments.addresses.device_pointer,
+            convolution.outputs.device_pointer,
+            gate_inputs.decay_inputs.rows.device_pointer,
+            gate_inputs.beta_inputs.rows.device_pointer,
+            token_gates.decay_parameters.decay_rates.device_pointer,
+            token_gates.decay_parameters.dt_biases.device_pointer,
+            token_gates.token_gates.device_pointer,
+            chunk_coefficients.query_columns.rows.device_pointer,
+            chunk_coefficients.token_positions.device_pointer,
+            delta_rule_fragments.addresses.device_pointer,
+            delta_rule_fragments.addresses.device_pointer,
+            chunk_coefficients.normalized_queries.device_pointer,
+            chunk_coefficients.normalized_keys.device_pointer,
+            chunk_coefficients
+                .chunk_coefficients
+                .key_coefficients
+                .device_pointer,
+            chunk_coefficients
+                .chunk_coefficients
+                .query_coefficients
+                .device_pointer,
+            chunk_coefficients
+                .chunk_coefficients
+                .decays_to_chunk_end
+                .device_pointer,
+            chunk_coefficients
+                .chunk_coefficients
+                .decays_since_chunk_start
+                .device_pointer,
+        ];
+        let mut words = [
+            convolution.sequences.sequence_count.get(),
+            convolution.token_count.get(),
+            convolution_fragments.sequence_slot_count.get(),
+            convolution.states.channel_count.get(),
+            convolution.states.kernel_size.get(),
+            convolution_fragments.fragments_per_sequence_slot.get(),
+            convolution_fragments.first_fragment,
+            gate_inputs.decay_inputs.row_column_count.get(),
+            gate_inputs.decay_inputs.first_column,
+            gate_inputs.beta_inputs.row_column_count.get(),
+            gate_inputs.beta_inputs.first_column,
+            chunk_coefficients.query_columns.row_column_count.get(),
+            chunk_coefficients.query_columns.first_column,
+            chunk_coefficients.first_key_column,
+            delta_rule_fragments.sequence_slot_count.get(),
+            chunk_coefficients.states.query_key_head_count.get(),
+            chunk_coefficients.states.value_head_count.get(),
+            chunk_coefficients.states.key_dimension.get(),
+            chunk_coefficients.states.value_dimension.get(),
+            delta_rule_fragments.fragments_per_sequence_slot.get(),
+            chunk_coefficients.states.first_open_chunk_rows_fragment,
+            chunk_coefficients.states.first_open_chunk_keys_fragment,
+        ];
+        let mut normalization = [
+            chunk_coefficients.normalization.epsilon,
+            chunk_coefficients.normalization.query_scale,
+        ];
+
+        self.launch(
+            planned,
+            &mut pointers
+                .iter_mut()
+                .map(|pointer| ptr::from_mut(pointer).cast())
+                .chain(words.iter_mut().map(|word| ptr::from_mut(word).cast()))
+                .chain(
+                    normalization
+                        .iter_mut()
+                        .map(|value| ptr::from_mut(value).cast()),
+                )
+                .collect::<Vec<*mut c_void>>(),
+        )
+    }
+
     pub(crate) fn launch_derive_rotary_cosines_and_sines(
         &self,
         DeriveRotaryCosinesAndSines {
@@ -1671,9 +1800,6 @@ impl CudaKernels {
             KernelLaunch::CombineExpertOutputs(arguments) => {
                 self.launch_combine_expert_outputs(arguments, planned)
             }
-            KernelLaunch::ConvolveChannelsAndDeriveTokenGates(arguments) => {
-                self.launch_convolve_channels_and_derive_token_gates(&arguments, planned)
-            }
             KernelLaunch::DeriveRotaryCosinesAndSines(arguments) => {
                 self.launch_derive_rotary_cosines_and_sines(arguments, planned)
             }
@@ -1722,10 +1848,6 @@ impl CudaKernels {
             KernelLaunch::NormalizeAndRotateAttentionHeads(arguments) => {
                 self.launch_normalize_and_rotate_attention_heads(arguments, planned)
             }
-            KernelLaunch::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients(arguments) => self
-                .launch_normalize_delta_rule_heads_and_derive_chunk_coefficients(
-                    &arguments, planned,
-                ),
             KernelLaunch::Nvfp4ExpertLinearRows(arguments) => {
                 self.launch_nvfp4_expert_linear_rows(arguments, planned)
             }
