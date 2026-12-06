@@ -136,61 +136,59 @@ fn assert_layers_of_one_canonical_layout_share_their_renamed_memory_layout(
         .map_while(|layer_index| {
             decoder_layout.single_layer(layer_index, SINGLE_LAYER_ACTIVATION_ROWS)
         })
-        .map(|layout| SingleLayer {
-            canonicalization: LayoutCanonicalization::of_layout(&layout),
-            layout,
+        .map(|single_layer_decoder_layout| SingleLayer {
+            canonicalization: LayoutCanonicalization::of_layout(&single_layer_decoder_layout),
+            memory_layout: single_layer_memory_layout_of(
+                &single_layer_decoder_layout,
+                &whole_model_memory_layout,
+            ),
         })
         .collect();
-    let mut same_canonical_layout_pairs: Vec<[&SingleLayer; 2]> = Vec::new();
+    let mut compared_pair_count: usize = 0;
     let mut remaining = single_layers.as_slice();
 
-    while let Some((first, later)) = remaining.split_first() {
-        same_canonical_layout_pairs.extend(
-            later
-                .iter()
-                .filter(
-                    |SingleLayer {
-                         canonicalization: second_canonicalization,
-                         ..
-                     }| {
-                        second_canonicalization.canonically_named_layout
-                            == first.canonicalization.canonically_named_layout
-                    },
-                )
-                .map(|second| [first, second]),
-        );
-        remaining = later;
-    }
-
-    assert_ne!(same_canonical_layout_pairs.len(), 0);
-
-    for [first, second] in same_canonical_layout_pairs {
+    while let Some((second, earlier)) = remaining.split_last() {
         let tensor_name_of_each_canonical_name =
             second.canonicalization.tensor_name_of_each_canonical_name();
-        let renamed = single_layer_memory_layout_of(&first.layout, &whole_model_memory_layout)
-            .with_mapped_tensor_names(&|tensor_name: String| {
-                first
-                    .canonicalization
-                    .canonical_name_of_each_tensor
-                    .get(&tensor_name)
-                    .and_then(|canonical_name| {
-                        tensor_name_of_each_canonical_name.get(canonical_name.as_str())
-                    })
-                    .map(|&corresponding| corresponding.to_owned())
-                    .ok_or(tensor_name)
-            })
-            .unwrap();
 
-        assert_eq!(
-            renamed,
-            single_layer_memory_layout_of(&second.layout, &whole_model_memory_layout)
-        );
+        for first in earlier.iter().filter(
+            |SingleLayer {
+                 canonicalization: first_canonicalization,
+                 ..
+             }| {
+                first_canonicalization.canonically_named_layout
+                    == second.canonicalization.canonically_named_layout
+            },
+        ) {
+            let renamed = first
+                .memory_layout
+                .clone()
+                .with_mapped_tensor_names(&|tensor_name: String| {
+                    first
+                        .canonicalization
+                        .canonical_name_of_each_tensor
+                        .get(&tensor_name)
+                        .and_then(|canonical_name| {
+                            tensor_name_of_each_canonical_name.get(canonical_name.as_str())
+                        })
+                        .map(|&corresponding_tensor_name| corresponding_tensor_name.to_owned())
+                        .ok_or(tensor_name)
+                })
+                .unwrap();
+
+            assert_eq!(renamed, second.memory_layout);
+            compared_pair_count = compared_pair_count.saturating_add(1);
+        }
+
+        remaining = earlier;
     }
+
+    assert_ne!(compared_pair_count, 0);
 }
 
 struct SingleLayer {
-    layout: DecoderLayout,
     canonicalization: LayoutCanonicalization,
+    memory_layout: CudaMemoryLayout,
 }
 
 #[test]

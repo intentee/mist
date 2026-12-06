@@ -238,10 +238,6 @@ impl CudaBackend {
         self,
         forward_pass_purpose: CudaForwardPassPurpose,
     ) -> Result<Self, CudaBackendError> {
-        if forward_pass_purpose == self.forward_pass_purpose {
-            return Ok(self);
-        }
-
         let loaded_layout_scope = self.forward_pass_purpose.layout_scope();
         let needed_layout_scope = forward_pass_purpose.layout_scope();
 

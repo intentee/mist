@@ -113,7 +113,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
 
     /// # Errors
     ///
-    /// Returns the [`CudaSingleLayerStreamingError`] of a single-layer backend the device cannot reserve, plan, load, reload or repurpose, of a backend state that names a tensor its layer's layout does not, of an engine it cannot create over a backend, of a request or step the engine rejects or cannot run, or of a request whose decision rows never complete.
+    /// Returns the [`CudaSingleLayerStreamingError`] of a single-layer backend the device cannot reserve, plan, load, reload or repurpose, of a backend state that names a tensor its layer's layout does not, of a cached backend state that names a canonical tensor its layer's layout canonicalization does not hold, of an engine it cannot create over a backend, of a request or step the engine rejects or cannot run, or of a request whose decision rows never complete.
     pub fn run<'passes, 'requests>(
         &mut self,
         kernels: CudaKernels,
@@ -494,7 +494,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
                     .map(|&tensor_name| tensor_name.to_owned())
                     .ok_or(canonical_name)
             })
-            .map_err(CudaSingleLayerStreamingError::CanonicalTensorNameOfNoLayerTensor)
+            .map_err(CudaSingleLayerStreamingError::CanonicalTensorNameNotInLayoutCanonicalization)
             .and_then(|state| {
                 CudaBackend::reloaded(
                     CudaBackendParts {
