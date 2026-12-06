@@ -23,19 +23,6 @@ impl KvCacheElement {
         }
     }
 
-    pub(crate) const fn multi_token_tile_round_attention_kernel(self) -> AttentionKernelChoice {
-        match self {
-            Self::Bf16 => AttentionKernelChoice {
-                kernel: CudaKernel::AttendHeadsOverBf16KvCellsInRowBlockPairs,
-                row_blocks_per_thread_block: ATTENTION_TILING.row_blocks_per_paired_thread_block,
-            },
-            Self::Fp8E4m3(_) => AttentionKernelChoice {
-                kernel: CudaKernel::AttendHeadsOverFp8E4m3KvCells,
-                row_blocks_per_thread_block: NonZeroU32::MIN,
-            },
-        }
-    }
-
     pub(crate) const fn element_byte_count(self) -> usize {
         match self {
             Self::Bf16 => size_of::<u16>(),
@@ -67,6 +54,19 @@ impl KvCacheElement {
             ]
             .into_iter()
             .try_for_each(BufferRequirement::ensure_satisfied),
+        }
+    }
+
+    pub(crate) const fn multi_token_tile_round_attention_kernel(self) -> AttentionKernelChoice {
+        match self {
+            Self::Bf16 => AttentionKernelChoice {
+                kernel: CudaKernel::AttendHeadsOverBf16KvCellsInRowBlockPairs,
+                row_blocks_per_thread_block: ATTENTION_TILING.row_blocks_per_paired_thread_block,
+            },
+            Self::Fp8E4m3(_) => AttentionKernelChoice {
+                kernel: CudaKernel::AttendHeadsOverFp8E4m3KvCells,
+                row_blocks_per_thread_block: NonZeroU32::MIN,
+            },
         }
     }
 

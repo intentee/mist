@@ -50,6 +50,23 @@ impl FixedLaunchShape {
         }
     }
 
+    pub(crate) const fn block_per_row(column_count: NonZeroU32) -> Self {
+        Self {
+            block_count_y: 1,
+            threads_per_block: Self::capped_threads(column_count.get()),
+            row_tiling: RowTiling::Unavailable,
+        }
+    }
+
+    pub(crate) const fn block_per_row_in_whole_warps(column_count: NonZeroU32) -> Self {
+        Self {
+            block_count_y: 1,
+            threads_per_block: Self::capped_threads(column_count.get())
+                .next_multiple_of(THREADS_PER_WARP),
+            row_tiling: RowTiling::Unavailable,
+        }
+    }
+
     pub(crate) const fn blocks_of_one_warp_per_scheduler(thread_count: NonZeroU32) -> Self {
         let scheduler_threads = WARP_SCHEDULERS_PER_MULTIPROCESSOR.saturating_mul(THREADS_PER_WARP);
         let threads_per_block = if thread_count.get() < scheduler_threads {
@@ -61,14 +78,6 @@ impl FixedLaunchShape {
         Self {
             block_count_y: thread_count.get().div_ceil(threads_per_block),
             threads_per_block,
-            row_tiling: RowTiling::Unavailable,
-        }
-    }
-
-    pub(crate) const fn block_per_row(column_count: NonZeroU32) -> Self {
-        Self {
-            block_count_y: 1,
-            threads_per_block: Self::capped_threads(column_count.get()),
             row_tiling: RowTiling::Unavailable,
         }
     }
@@ -266,15 +275,6 @@ impl FixedLaunchShape {
         Self {
             block_count_y: 1,
             threads_per_block: rows_per_thread_block.get().saturating_mul(THREADS_PER_WARP),
-            row_tiling: RowTiling::Unavailable,
-        }
-    }
-
-    pub(crate) const fn block_per_row_in_whole_warps(column_count: NonZeroU32) -> Self {
-        Self {
-            block_count_y: 1,
-            threads_per_block: Self::capped_threads(column_count.get())
-                .next_multiple_of(THREADS_PER_WARP),
             row_tiling: RowTiling::Unavailable,
         }
     }

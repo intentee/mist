@@ -100,7 +100,12 @@ impl AttendHeads {
         )
     }
 
-    pub(crate) fn planned_launch(&self, fixed_shape: FixedLaunchShape) -> PlannedKernelLaunch {
+    pub(crate) fn planned_launch(
+        &self,
+        FixedLaunchShape {
+            threads_per_block, ..
+        }: FixedLaunchShape,
+    ) -> PlannedKernelLaunch {
         let &Self {
             query_head_count,
             token_count,
@@ -134,7 +139,7 @@ impl AttendHeads {
                             key_value_head_count,
                         ),
                     ),
-                    threads_per_block: fixed_shape.threads_per_block,
+                    threads_per_block,
                 },
             }
         } else {
@@ -156,8 +161,7 @@ impl AttendHeads {
                             )
                             .div_ceil(row_blocks_per_thread_block.get()),
                     ),
-                    threads_per_block: fixed_shape
-                        .threads_per_block
+                    threads_per_block: threads_per_block
                         .saturating_mul(row_blocks_per_thread_block.get()),
                 },
             }

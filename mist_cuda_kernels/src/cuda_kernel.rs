@@ -2,8 +2,10 @@ use std::ffi::CStr;
 
 use crate::kernel_dynamic_shared_memory::KernelDynamicSharedMemory;
 
+include!(concat!(env!("OUT_DIR"), "/kernel_function_names.rs"));
+
 macro_rules! kernel_cubins_and_function_names {
-    ([$($variant:ident => $kernel_name:literal),* $(,)?]) => {
+    ([$($variant:ident => $kernel_name:tt),* $(,)?]) => {
         impl CudaKernel {
             #[must_use]
             pub const fn cubin(self) -> &'static [u8] {
@@ -17,14 +19,85 @@ macro_rules! kernel_cubins_and_function_names {
             #[must_use]
             pub const fn function_name(self) -> &'static CStr {
                 match self {
-                    $(Self::$variant => {
-                        include!(concat!(env!("OUT_DIR"), "/", $kernel_name, ".function_name.rs"))
-                    })*
+                    $(Self::$variant => kernel_function_name!($kernel_name),)*
                 }
             }
         }
     };
 }
+
+kernel_cubins_and_function_names!([
+    AddRmsNormAndQuantizeFp8E4m3Rows => "add_rms_norm_and_quantize_fp8_e4m3_rows",
+    AddRmsNormAndQuantizeNvfp4Rows => "add_rms_norm_and_quantize_nvfp4_rows",
+    AddRmsNormRows => "add_rms_norm_rows",
+    AttendHeadsOverBf16KvCells => "attend_heads_over_bf16_kv_cells",
+    AttendHeadsOverFp8E4m3KvCells => "attend_heads_over_fp8_e4m3_kv_cells",
+    CombineExpertOutputs => "combine_expert_outputs",
+    ConvolveChannelsAndDeriveTokenGates => "convolve_channels_and_derive_token_gates",
+    DeriveDeltaRuleInputsOfOneNewTokenPerSequence => "derive_delta_rule_inputs_of_one_new_token_per_sequence",
+    DeriveRotaryCosinesAndSines => "derive_rotary_cosines_and_sines",
+    F32AffineRowTiles => "f32_affine_row_tiles",
+    F32AffineRows => "f32_affine_rows",
+    F32LayerNormRows => "f32_layer_norm_rows",
+    F32WeightLogitRowTiles => "f32_weight_logit_row_tiles",
+    F32WeightLogitRows => "f32_weight_logit_rows",
+    Fp8E4m3LinearMmaShortTiles => "fp8_e4m3_linear_mma_short_tiles",
+    Fp8E4m3LinearMmaRowGridTiles => "fp8_e4m3_linear_mma_row_grid_tiles",
+    Fp8E4m3LinearMmaTallTiles => "fp8_e4m3_linear_mma_tall_tiles",
+    Fp8E4m3SplitOutputLinearMmaShortTiles => "fp8_e4m3_split_output_linear_mma_short_tiles",
+    Fp8E4m3SplitOutputLinearMmaRowGridTiles => "fp8_e4m3_split_output_linear_mma_row_grid_tiles",
+    Fp8E4m3SplitOutputLinearMmaTallTiles => "fp8_e4m3_split_output_linear_mma_tall_tiles",
+    GatedDeltaRuleHeads => "gated_delta_rule_heads",
+    GatedDeltaRuleHeadsOfOneNewTokenPerSequence => "gated_delta_rule_heads_of_one_new_token_per_sequence",
+    GatedRmsNormRows => "gated_rms_norm_rows",
+    GatherEmbeddingRows => "gather_embedding_rows",
+    GatherF32EmbeddingRows => "gather_f32_embedding_rows",
+    GroupExpertAssignments => "group_expert_assignments",
+    HighestVocabularyLogitRows => "highest_vocabulary_logit_rows",
+    LayerNormRows => "layer_norm_rows",
+    LinearMmaShortTiles => "linear_mma_short_tiles",
+    LinearMmaRowGridTiles => "linear_mma_row_grid_tiles",
+    LinearMmaTallTiles => "linear_mma_tall_tiles",
+    LogitMmaShortTiles => "logit_mma_short_tiles",
+    LogitMmaRowGridTiles => "logit_mma_row_grid_tiles",
+    LogitMmaTallTiles => "logit_mma_tall_tiles",
+    LowRankUpdatedLinearRowTiles => "low_rank_updated_linear_row_tiles",
+    LowRankUpdatedLinearRows => "low_rank_updated_linear_rows",
+    NormalizeAndRotateAttentionHeads => "normalize_and_rotate_attention_heads",
+    NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients => "normalize_delta_rule_heads_and_derive_chunk_coefficients",
+    Nvfp4ExpertLinearMmaTiles => "nvfp4_expert_linear_mma_tiles",
+    Nvfp4ExpertLinearMmaTilesGatheringTokenRows => "nvfp4_expert_linear_mma_tiles_gathering_token_rows",
+    Nvfp4LinearMmaShortTiles => "nvfp4_linear_mma_short_tiles",
+    Nvfp4LinearMmaRowGridTiles => "nvfp4_linear_mma_row_grid_tiles",
+    Nvfp4LinearMmaTallTiles => "nvfp4_linear_mma_tall_tiles",
+    PairedFp8E4m3AndBf16ProjectionsMmaShortTiles => "paired_fp8_e4m3_and_bf16_projections_mma_short_tiles",
+    PairedFp8E4m3AndBf16ProjectionsMmaRowGridTiles => "paired_fp8_e4m3_and_bf16_projections_mma_row_grid_tiles",
+    PairedFp8E4m3AndBf16ProjectionsMmaTallTiles => "paired_fp8_e4m3_and_bf16_projections_mma_tall_tiles",
+    QuantizeFp8E4m3TokenRows => "quantize_fp8_e4m3_token_rows",
+    QuantizeNvfp4TokenRows => "quantize_nvfp4_token_rows",
+    RmsNormRows => "rms_norm_rows",
+    RouteTokens => "route_tokens",
+    SplitOutputLinearMmaShortTiles => "split_output_linear_mma_short_tiles",
+    SplitOutputLinearMmaRowGridTiles => "split_output_linear_mma_row_grid_tiles",
+    SplitOutputLinearMmaTallTiles => "split_output_linear_mma_tall_tiles",
+    SigmoidGateElements => "sigmoid_gate_elements",
+    SwigluAndQuantizeNvfp4GroupedRows => "swiglu_and_quantize_nvfp4_grouped_rows",
+    SwigluAndQuantizeNvfp4Rows => "swiglu_and_quantize_nvfp4_rows",
+    SwigluRows => "swiglu_rows",
+    WriteBf16KvCells => "write_bf16_kv_cells",
+    WriteFp8E4m3KvCells => "write_fp8_e4m3_kv_cells",
+    AccumulateRunningAbsoluteMaximumOfRows => "accumulate_running_absolute_maximum_of_rows",
+    AccumulateGptqBlockErrorsIntoPendingUpdates => "accumulate_gptq_block_errors_into_pending_updates",
+    AccumulateUpperTriangleOfColumnGram => "accumulate_upper_triangle_of_column_gram",
+    FactorCholeskyDiagonalBlock => "factor_cholesky_diagonal_block",
+    ScatterRows => "scatter_rows",
+    SolveCholeskyPanel => "solve_cholesky_panel",
+    SweepGptqColumnBlockToFp8E4m3 => "sweep_gptq_column_block_to_fp8_e4m3",
+    SweepGptqColumnBlockToNvfp4 => "sweep_gptq_column_block_to_nvfp4",
+    UpdateCholeskyTrailingRows => "update_cholesky_trailing_rows",
+    RoundDoublesToFloats => "round_doubles_to_floats",
+    AttendHeadsOverBf16KvCellsInRowBlockPairs => "attend_heads_over_bf16_kv_cells_in_row_block_pairs",
+]);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CudaKernel {
@@ -283,79 +356,6 @@ impl CudaKernel {
         }
     }
 }
-
-kernel_cubins_and_function_names!([
-    AddRmsNormAndQuantizeFp8E4m3Rows => "add_rms_norm_and_quantize_fp8_e4m3_rows",
-    AddRmsNormAndQuantizeNvfp4Rows => "add_rms_norm_and_quantize_nvfp4_rows",
-    AddRmsNormRows => "add_rms_norm_rows",
-    AttendHeadsOverBf16KvCells => "attend_heads_over_bf16_kv_cells",
-    AttendHeadsOverFp8E4m3KvCells => "attend_heads_over_fp8_e4m3_kv_cells",
-    CombineExpertOutputs => "combine_expert_outputs",
-    ConvolveChannelsAndDeriveTokenGates => "convolve_channels_and_derive_token_gates",
-    DeriveDeltaRuleInputsOfOneNewTokenPerSequence => "derive_delta_rule_inputs_of_one_new_token_per_sequence",
-    DeriveRotaryCosinesAndSines => "derive_rotary_cosines_and_sines",
-    F32AffineRowTiles => "f32_affine_row_tiles",
-    F32AffineRows => "f32_affine_rows",
-    F32LayerNormRows => "f32_layer_norm_rows",
-    F32WeightLogitRowTiles => "f32_weight_logit_row_tiles",
-    F32WeightLogitRows => "f32_weight_logit_rows",
-    Fp8E4m3LinearMmaShortTiles => "fp8_e4m3_linear_mma_short_tiles",
-    Fp8E4m3LinearMmaRowGridTiles => "fp8_e4m3_linear_mma_row_grid_tiles",
-    Fp8E4m3LinearMmaTallTiles => "fp8_e4m3_linear_mma_tall_tiles",
-    Fp8E4m3SplitOutputLinearMmaShortTiles => "fp8_e4m3_split_output_linear_mma_short_tiles",
-    Fp8E4m3SplitOutputLinearMmaRowGridTiles => "fp8_e4m3_split_output_linear_mma_row_grid_tiles",
-    Fp8E4m3SplitOutputLinearMmaTallTiles => "fp8_e4m3_split_output_linear_mma_tall_tiles",
-    GatedDeltaRuleHeads => "gated_delta_rule_heads",
-    GatedDeltaRuleHeadsOfOneNewTokenPerSequence => "gated_delta_rule_heads_of_one_new_token_per_sequence",
-    GatedRmsNormRows => "gated_rms_norm_rows",
-    GatherEmbeddingRows => "gather_embedding_rows",
-    GatherF32EmbeddingRows => "gather_f32_embedding_rows",
-    GroupExpertAssignments => "group_expert_assignments",
-    HighestVocabularyLogitRows => "highest_vocabulary_logit_rows",
-    LayerNormRows => "layer_norm_rows",
-    LinearMmaShortTiles => "linear_mma_short_tiles",
-    LinearMmaRowGridTiles => "linear_mma_row_grid_tiles",
-    LinearMmaTallTiles => "linear_mma_tall_tiles",
-    LogitMmaShortTiles => "logit_mma_short_tiles",
-    LogitMmaRowGridTiles => "logit_mma_row_grid_tiles",
-    LogitMmaTallTiles => "logit_mma_tall_tiles",
-    LowRankUpdatedLinearRowTiles => "low_rank_updated_linear_row_tiles",
-    LowRankUpdatedLinearRows => "low_rank_updated_linear_rows",
-    NormalizeAndRotateAttentionHeads => "normalize_and_rotate_attention_heads",
-    NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients => "normalize_delta_rule_heads_and_derive_chunk_coefficients",
-    Nvfp4ExpertLinearMmaTiles => "nvfp4_expert_linear_mma_tiles",
-    Nvfp4ExpertLinearMmaTilesGatheringTokenRows => "nvfp4_expert_linear_mma_tiles_gathering_token_rows",
-    Nvfp4LinearMmaShortTiles => "nvfp4_linear_mma_short_tiles",
-    Nvfp4LinearMmaRowGridTiles => "nvfp4_linear_mma_row_grid_tiles",
-    Nvfp4LinearMmaTallTiles => "nvfp4_linear_mma_tall_tiles",
-    PairedFp8E4m3AndBf16ProjectionsMmaShortTiles => "paired_fp8_e4m3_and_bf16_projections_mma_short_tiles",
-    PairedFp8E4m3AndBf16ProjectionsMmaRowGridTiles => "paired_fp8_e4m3_and_bf16_projections_mma_row_grid_tiles",
-    PairedFp8E4m3AndBf16ProjectionsMmaTallTiles => "paired_fp8_e4m3_and_bf16_projections_mma_tall_tiles",
-    QuantizeFp8E4m3TokenRows => "quantize_fp8_e4m3_token_rows",
-    QuantizeNvfp4TokenRows => "quantize_nvfp4_token_rows",
-    RmsNormRows => "rms_norm_rows",
-    RouteTokens => "route_tokens",
-    SplitOutputLinearMmaShortTiles => "split_output_linear_mma_short_tiles",
-    SplitOutputLinearMmaRowGridTiles => "split_output_linear_mma_row_grid_tiles",
-    SplitOutputLinearMmaTallTiles => "split_output_linear_mma_tall_tiles",
-    SigmoidGateElements => "sigmoid_gate_elements",
-    SwigluAndQuantizeNvfp4GroupedRows => "swiglu_and_quantize_nvfp4_grouped_rows",
-    SwigluAndQuantizeNvfp4Rows => "swiglu_and_quantize_nvfp4_rows",
-    SwigluRows => "swiglu_rows",
-    WriteBf16KvCells => "write_bf16_kv_cells",
-    WriteFp8E4m3KvCells => "write_fp8_e4m3_kv_cells",
-    AccumulateRunningAbsoluteMaximumOfRows => "accumulate_running_absolute_maximum_of_rows",
-    AccumulateGptqBlockErrorsIntoPendingUpdates => "accumulate_gptq_block_errors_into_pending_updates",
-    AccumulateUpperTriangleOfColumnGram => "accumulate_upper_triangle_of_column_gram",
-    FactorCholeskyDiagonalBlock => "factor_cholesky_diagonal_block",
-    ScatterRows => "scatter_rows",
-    SolveCholeskyPanel => "solve_cholesky_panel",
-    SweepGptqColumnBlockToFp8E4m3 => "sweep_gptq_column_block_to_fp8_e4m3",
-    SweepGptqColumnBlockToNvfp4 => "sweep_gptq_column_block_to_nvfp4",
-    UpdateCholeskyTrailingRows => "update_cholesky_trailing_rows",
-    RoundDoublesToFloats => "round_doubles_to_floats",
-    AttendHeadsOverBf16KvCellsInRowBlockPairs => "attend_heads_over_bf16_kv_cells_in_row_block_pairs",
-]);
 
 #[cfg(test)]
 mod tests {

@@ -12,12 +12,8 @@ pub enum KernelBuildScriptError {
     #[error("a CUDA kernel cannot be compiled")]
     KernelNotCompiled(#[source] CudaBuildError),
     #[cfg(target_os = "linux")]
-    #[error("the function name of the CUDA kernel {kernel_name} cannot be written for the library")]
-    KernelFunctionNameNotWritten {
-        kernel_name: &'static str,
-        #[source]
-        source: std::io::Error,
-    },
+    #[error("the function names of the CUDA kernels cannot be written for the library")]
+    KernelFunctionNamesNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
     #[error("the CUDA version of the kernels cannot be written for the library")]
     KernelsCudaToolkitVersionNotWritten(#[source] std::io::Error),

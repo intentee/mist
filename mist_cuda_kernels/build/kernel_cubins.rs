@@ -285,21 +285,6 @@ impl KernelCubins {
             .and_then(|()| self.write_generated_rust_constants(cuda_toolkit))
     }
 
-    fn write_kernel_function_names(&self) -> Result<(), KernelBuildScriptError> {
-        KERNEL_NAMES.into_iter().try_for_each(|kernel_name| {
-            fs::write(
-                self.out_dir.join(format!("{kernel_name}.function_name.rs")),
-                format!("c\"{kernel_name}\""),
-            )
-            .map_err(
-                |source| KernelBuildScriptError::KernelFunctionNameNotWritten {
-                    kernel_name,
-                    source,
-                },
-            )
-        })
-    }
-
     fn all_kernel_macro_definitions() -> Vec<MacroDefinition> {
         [
             Self::attention_macro_definitions(),
@@ -772,5 +757,28 @@ impl KernelCubins {
             )
             .map_err(KernelBuildScriptError::AttentionTilingNotWritten)
         })
+    }
+
+    fn write_kernel_function_names(&self) -> Result<(), KernelBuildScriptError> {
+        fs::write(
+            self.out_dir.join("kernel_function_names.rs"),
+            format!(
+                "macro_rules! kernel_function_name {{\n{}}}\n",
+                KERNEL_NAMES
+                    .iter()
+                    .map(|kernel_name| {
+                        [
+                            "    (\"",
+                            kernel_name,
+                            "\") => { c\"",
+                            kernel_name,
+                            "\" };\n",
+                        ]
+                        .concat()
+                    })
+                    .collect::<String>()
+            ),
+        )
+        .map_err(KernelBuildScriptError::KernelFunctionNamesNotWritten)
     }
 }
