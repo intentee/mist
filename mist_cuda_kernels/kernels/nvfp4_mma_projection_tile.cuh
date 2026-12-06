@@ -414,7 +414,7 @@ __device__ inline void multiply_accumulate_nvfp4_staged_chunk(
     const typename Shape::Staging& staging,
     const std::uint32_t buffer,
     const typename Shape::ChunkInputs& inputs,
-    const std::uint32_t chunk_k_groups_in_segment,
+    const std::uint32_t segment_k_groups_from_chunk_start,
     typename Shape::Accumulators& segment_accumulators)
 {
     const std::uint32_t lane = threadIdx.x % threads_per_warp;
@@ -424,7 +424,7 @@ __device__ inline void multiply_accumulate_nvfp4_staged_chunk(
 
 #pragma unroll
     for (std::uint32_t chunk_k_group = 0; chunk_k_group < Shape::k_groups_per_chunk; ++chunk_k_group) {
-        if (chunk_k_group < chunk_k_groups_in_segment) {
+        if (chunk_k_group < segment_k_groups_from_chunk_start) {
             const std::uint32_t k_group_byte = chunk_k_group * mma_k_group_row_bytes;
 
             multiply_accumulate_nvfp4_k_group(

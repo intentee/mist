@@ -1111,7 +1111,7 @@ template <typename Shape>
 __device__ inline void multiply_accumulate_staged_chunk(
     const typename Shape::StagedChunkWeights& staged_weights,
     const typename Shape::ChunkInputWords& inputs,
-    const std::uint32_t chunk_k_groups_in_segment,
+    const std::uint32_t segment_k_groups_from_chunk_start,
     typename Shape::Accumulators& segment_accumulators)
 {
     const std::uint32_t lane = threadIdx.x % threads_per_warp;
@@ -1121,7 +1121,7 @@ __device__ inline void multiply_accumulate_staged_chunk(
 
 #pragma unroll
     for (std::uint32_t chunk_group = 0; chunk_group < Shape::k_groups_per_chunk; ++chunk_group) {
-        if (chunk_group < chunk_k_groups_in_segment) {
+        if (chunk_group < segment_k_groups_from_chunk_start) {
             const std::uint32_t column = (chunk_group * Shape::k_group_input_columns) + lane_first_input_column;
 
             multiply_accumulate_mma_k_group<Shape>(
