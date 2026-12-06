@@ -134,7 +134,7 @@ pub struct MemoryLayoutBuilder {
     weight_uploads: Vec<WeightUpload>,
     widest_low_rank: u32,
     widest_fp8_e4m3_input_column_count: u32,
-    widest_nvfp4_input_row_bytes: Nvfp4RowBytes,
+    widest_nvfp4_input_row_bytes: Option<Nvfp4RowBytes>,
     nvfp4_input_global_scales_by_tensor_names: BTreeMap<Vec<String>, CudaDeviceRegion>,
     widest_intermediate_width: u32,
     widest_mixture_of_experts: MixtureOfExpertsWidths,
@@ -153,13 +153,13 @@ impl MemoryLayoutBuilder {
             weight_uploads: Vec::new(),
             widest_low_rank: 0,
             widest_fp8_e4m3_input_column_count: 0,
-            widest_nvfp4_input_row_bytes: Nvfp4RowBytes::of_one_block(),
+            widest_nvfp4_input_row_bytes: None,
             nvfp4_input_global_scales_by_tensor_names: BTreeMap::new(),
             widest_intermediate_width: 0,
             widest_mixture_of_experts: MixtureOfExpertsWidths {
                 routed_and_shared_expert_count: 0,
                 routed_and_shared_experts_per_token: 0,
-                expert_down_input_row_bytes: Nvfp4RowBytes::of_one_block(),
+                expert_down_input_row_bytes: None,
                 expert_gate_and_up_width: 0,
             },
             bytes_per_kv_page: 0,
@@ -546,7 +546,8 @@ impl MemoryLayoutBuilder {
                 packed_code_rows: self.fixed_cursor.region_of_elements(
                     &[
                         tokens,
-                        self.widest_nvfp4_input_row_bytes.packed_byte_count().get(),
+                        self.widest_nvfp4_input_row_bytes
+                            .map_or(0, |row_bytes| row_bytes.packed_byte_count().get()),
                     ],
                     size_of::<u8>(),
                     FIXED_REGION_ALIGNMENT,
@@ -555,8 +556,7 @@ impl MemoryLayoutBuilder {
                     &[
                         tokens,
                         self.widest_nvfp4_input_row_bytes
-                            .block_scale_byte_count()
-                            .get(),
+                            .map_or(0, |row_bytes| row_bytes.block_scale_byte_count().get()),
                     ],
                     size_of::<u8>(),
                     FIXED_REGION_ALIGNMENT,
@@ -1619,7 +1619,7 @@ impl MemoryLayoutBuilder {
                 .widest(MixtureOfExpertsWidths {
                     routed_and_shared_expert_count: routed_and_shared_expert_count.get(),
                     routed_and_shared_experts_per_token: routed_and_shared_experts_per_token.get(),
-                    expert_down_input_row_bytes: intermediate_row_bytes,
+                    expert_down_input_row_bytes: Some(intermediate_row_bytes),
                     expert_gate_and_up_width: expert_gate_and_up_width.get(),
                 });
 
@@ -1662,9 +1662,10 @@ impl MemoryLayoutBuilder {
             expert_down_input_row_bytes,
             expert_gate_and_up_width,
         } = self.widest_mixture_of_experts;
-        let expert_down_input_packed_byte_count = expert_down_input_row_bytes.packed_byte_count();
-        let expert_down_input_block_scale_byte_count =
-            expert_down_input_row_bytes.block_scale_byte_count();
+        let expert_down_input_packed_byte_count =
+            expert_down_input_row_bytes.map_or(0, |row_bytes| row_bytes.packed_byte_count().get());
+        let expert_down_input_block_scale_byte_count = expert_down_input_row_bytes
+            .map_or(0, |row_bytes| row_bytes.block_scale_byte_count().get());
         let routes_experts = routed_and_shared_experts_per_token != 0;
         let routed_tokens = if routes_experts { tokens } else { 0 };
         let assignments = self
@@ -1698,12 +1699,12 @@ impl MemoryLayoutBuilder {
                 .bf16_activations(assignments, expert_gate_and_up_width),
             expert_down_inputs: CudaNvfp4InputRegions {
                 packed_code_rows: self.fixed_cursor.region_of_elements(
-                    &[assignments, expert_down_input_packed_byte_count.get()],
+                    &[assignments, expert_down_input_packed_byte_count],
                     size_of::<u8>(),
                     FIXED_REGION_ALIGNMENT,
                 ),
                 block_scale_rows: self.fixed_cursor.region_of_elements(
-                    &[assignments, expert_down_input_block_scale_byte_count.get()],
+                    &[assignments, expert_down_input_block_scale_byte_count],
                     size_of::<u8>(),
                     FIXED_REGION_ALIGNMENT,
                 ),
@@ -2348,7 +2349,10 @@ impl MemoryLayoutBuilder {
     }
 
     const fn reserve_nvfp4_input_row_bytes(&mut self, row_bytes: Nvfp4RowBytes) {
-        self.widest_nvfp4_input_row_bytes = self.widest_nvfp4_input_row_bytes.widest(row_bytes);
+        self.widest_nvfp4_input_row_bytes = Some(match self.widest_nvfp4_input_row_bytes {
+            Some(widest) => widest.widest(row_bytes),
+            None => row_bytes,
+        });
     }
 
     fn scalar_region_converted_to_f32(&mut self, tensor_name: &str) -> CudaDeviceRegion {

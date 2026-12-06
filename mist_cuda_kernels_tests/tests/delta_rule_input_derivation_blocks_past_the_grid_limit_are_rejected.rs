@@ -8,7 +8,7 @@ use mist_cuda_kernels_tests::delta_rule_input_case::DeltaRuleInputCase;
 use mist_cuda_kernels_tests::kernel_case_device_memory::KernelCaseDeviceMemory;
 
 #[test]
-fn delta_rule_input_derivation_whose_blocks_pass_the_grid_limit_is_rejected() {
+fn delta_rule_input_derivation_blocks_past_the_grid_limit_are_rejected() {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let mut uploaded = DeltaRuleInputCase {
         sequences: vec![DeltaRuleCaseSequence {

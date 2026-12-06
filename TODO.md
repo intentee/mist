@@ -401,9 +401,9 @@ Done in the working tree (uncommitted; the user commits):
         - At c = 16 / 24 (`logs/compare-trigger-c16/runs.log`, two alternating runs each): 0.8B +0.3–1.2%, 27B −0.1–0.3%. At one and eight requests every decode round holds at most 8 tokens, hence the limit; the unconditional runs also triggered in prefill rounds.
         - Gated by tokens, measured at c = 1 / 8 / 32 / 64 (`logs/compare-trigger-gated-tokens/`): 27B 68.9 / 476.5 / 1,125.7 / 997.0, 0.8B 682 / 4,732 / 12,052 / 16,751, 35B 245.1 / 1,230.6 / 2,884.5 / 4,043.2. 80 generations each of the 0.8B, 35B and 27B are byte-identical.
     - **Independent audit of the seventh batch** (`bfbeda6..dc6a9ee`, a fresh reviewer against every rule). Fixed, each verified in the code:
-      - The single-layer runner held its arena and the layer backends cached in it as separate fields, so a failed run could leave cached launches addressing an arena it no longer held. `ArenaBetweenRuns` now owns both.
+      - The single-layer runner held its arena and the layer backends cached in it as separate fields, so a failed run could leave cached launches addressing an arena it no longer held. `ArenaAndCachedLayerBackends` now owns both.
       - `SequenceSegment::token_count` is a `NonZeroU32` (segment ends strictly increase from zero), so a round whose token count equals its sequence count has exactly one new token per sequence, which the fused delta-rule input launch relies on.
-      - A readout download's wait reports `QueuedWorkNotCompletedBeforeReadoutDownload`, apart from the round's closing `RoundWorkNotCompleted`. A round without hidden-state readouts no longer downloads zero bytes, which had waited for the round's work a second time.
+      - A readout download's wait reports `WorkQueuedBeforeReadoutDownloadNotCompleted`, apart from the round's closing `RoundWorkNotCompleted`. A round without hidden-state readouts no longer downloads zero bytes, which had waited for the round's work a second time.
       - `Nvfp4RowBytes` is built only from its input columns (private fields), so its byte counts always match the columns the kernels derive their strides from; the layout builder's placeholders are `Nvfp4RowBytes::of_one_block`.
       - The early dependent launch is decided once per round in `ForwardPassRoundCounts`, not per launch.
       - Rejection tests for the fused delta-rule input launch's seven remaining checks, for a backend state reloaded into another arena, and for a trap in a round without readouts.
@@ -412,6 +412,11 @@ Done in the working tree (uncommitted; the user commits):
       - An arena dropped by a failed reload is not a leak: device memory belongs to the primary context, which the last handle's drop releases, and `device_release_verified_after` checks that after every use, failed or not.
       - `LaunchGeometryNotInRoundPlannedLaunches`, `DeltaRuleInputGeometryNotInRoundPlannedLaunches` and the runner's two tensor-name errors guard invariants the code establishes itself (an index into the list it was built with, a canonicalization of the same layout); they stay typed failures rather than unreachable branches.
       - Each public function's `# Errors` lists its own failures, so `CudaBackend::load`, its repurposing and the forward-pass builder repeat the build failures.
+    - **Blind naming round 205** (`073faa3..a9ff47d`):
+      - `ArenaAndCachedLayerBackends` (was `ArenaBetweenRuns`, which named one of its two fields) and `WorkQueuedBeforeReadoutDownloadNotCompleted` (was `QueuedWorkNotCompletedBeforeReadoutDownload`, which read as a statement about the download).
+      - The trap tests are named for what tells them apart: `token_id_outside_the_embedding_traps_a_round_with_readouts` and `..._without_readouts`; `delta_rule_input_derivation_blocks_past_the_grid_limit_are_rejected` follows its siblings' "past the grid limit".
+      - Messages: both await failures name all the work queued before them, including a step's state preparation (its device-to-device copies and zeroing return before they complete); an empty sequence segment says its end is not after its first new token.
+      - Fixed, with a failing test first: the layout builder seeded its widest NVFP4 input with one block, so a model without NVFP4 projections reserved 9 bytes of NVFP4 input per token for nothing. The widest NVFP4 input and expert down input now start absent and reserve no bytes until a projection declares one (`model_without_nvfp4_projections_reserves_no_nvfp4_input_rows`).
     - **Prefill-heavy comparison** (2,048 prompt tokens, 16 output; `logs/prefill-2048-2026-12-06-ea1c498/`). Output tok/s at c = 1 / 8:
 
       | Model | mist | vLLM | mist / vLLM |

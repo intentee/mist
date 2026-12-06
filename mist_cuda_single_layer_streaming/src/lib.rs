@@ -1,7 +1,7 @@
 #[cfg(feature = "cuda")]
 pub mod activation_store_requests;
 #[cfg(feature = "cuda")]
-mod arena_between_runs;
+mod arena_and_cached_layer_backends;
 #[cfg(feature = "cuda")]
 mod cached_layer_backend;
 #[cfg(feature = "cuda")]

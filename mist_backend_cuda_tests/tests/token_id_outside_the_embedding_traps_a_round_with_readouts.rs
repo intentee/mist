@@ -11,7 +11,7 @@ use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 
 #[test]
-fn token_id_outside_the_embedding_traps_the_forward_pass() {
+fn token_id_outside_the_embedding_traps_a_round_with_readouts() {
     let mut backend = tiny_cuda_backend(
         &tiny_cuda_qwen3_5_architecture(),
         CudaLogitReadout::Enabled,
@@ -31,7 +31,7 @@ fn token_id_outside_the_embedding_traps_the_forward_pass() {
             )],
         ),
         Err(
-            CudaBackendError::QueuedWorkNotCompletedBeforeReadoutDownload(
+            CudaBackendError::WorkQueuedBeforeReadoutDownloadNotCompleted(
                 CudaKernelsError::QueuedKernelsNotCompleted {
                     status: CudaStatus { code: 719 }
                 }
