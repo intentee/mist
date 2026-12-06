@@ -17,7 +17,7 @@ use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::row_tiling::RowTiling;
 use crate::token_row_columns::TokenRowColumns;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DeriveDeltaRuleInputs<TCount = NonZeroU32> {
     pub convolution_and_token_gates: ConvolveChannelsAndDeriveTokenGates<TCount>,
     pub head_normalization_and_chunk_coefficients:
@@ -26,7 +26,7 @@ pub struct DeriveDeltaRuleInputs<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> DeriveDeltaRuleInputs<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> DeriveDeltaRuleInputs {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> DeriveDeltaRuleInputs {
         let Self {
             convolution_and_token_gates,
             head_normalization_and_chunk_coefficients,

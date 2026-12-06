@@ -42,7 +42,7 @@ use crate::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
 use crate::swiglu_rows::SwigluRows;
 use crate::write_kv_cells::WriteKvCells;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum KernelLaunch<TCount = NonZeroU32> {
     AddRmsNormAndQuantizeRows(AddRmsNormAndQuantizeRows<TCount>),
     AddRmsNormRows(AddRmsNormRows<TCount>),
@@ -82,7 +82,7 @@ pub enum KernelLaunch<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> KernelLaunch<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> KernelLaunch {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> KernelLaunch {
         match self {
             Self::AddRmsNormAndQuantizeRows(arguments) => {
                 KernelLaunch::AddRmsNormAndQuantizeRows(arguments.resolve(counts))

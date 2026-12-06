@@ -15,7 +15,7 @@ use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::projection_kernel::ProjectionKernel;
 use crate::row_tiling::RowTiling;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Fp8E4m3LinearRows<TCount = NonZeroU32> {
     pub input_rows: Fp8E4m3TokenRows,
     pub weight: Fp8E4m3Weight,
@@ -27,7 +27,7 @@ pub struct Fp8E4m3LinearRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> Fp8E4m3LinearRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> Fp8E4m3LinearRows {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> Fp8E4m3LinearRows {
         let Self {
             input_rows,
             weight,

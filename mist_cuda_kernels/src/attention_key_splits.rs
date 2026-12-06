@@ -9,7 +9,7 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AttentionKeySplits<TCount = NonZeroU32> {
     pub partial_weighted_values: CudaDeviceRegion,
     pub partial_score_maxima: CudaDeviceRegion,
@@ -22,7 +22,7 @@ pub struct AttentionKeySplits<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> AttentionKeySplits<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> AttentionKeySplits {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> AttentionKeySplits {
         let Self {
             partial_weighted_values,
             partial_score_maxima,

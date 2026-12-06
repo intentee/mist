@@ -11,7 +11,7 @@ use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::segment_chunks::SegmentChunks;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ConvolveChannelsAndDeriveTokenGates<TCount = NonZeroU32> {
     pub convolution: CausalConvolveChannels<TCount>,
     pub token_gates: DeriveDeltaRuleTokenGates<TCount>,
@@ -19,7 +19,7 @@ pub struct ConvolveChannelsAndDeriveTokenGates<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> ConvolveChannelsAndDeriveTokenGates<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> ConvolveChannelsAndDeriveTokenGates {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> ConvolveChannelsAndDeriveTokenGates {
         let Self {
             convolution,
             token_gates,

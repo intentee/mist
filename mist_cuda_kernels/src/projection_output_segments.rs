@@ -4,7 +4,7 @@ use crate::constants::SPLIT_OUTPUT_SEGMENT_COUNT;
 use crate::projection_output_segment::ProjectionOutputSegment;
 use crate::projection_output_segments_parameter::ProjectionOutputSegmentsParameter;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProjectionOutputSegments {
     Two([ProjectionOutputSegment; 2]),
     Four([ProjectionOutputSegment; SPLIT_OUTPUT_SEGMENT_COUNT]),

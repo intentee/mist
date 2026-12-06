@@ -1,9 +1,11 @@
 use std::num::NonZeroU32;
 
 use crate::counts::Counts;
+use crate::round_counts::RoundCounts;
 
-pub trait CountExpression: Copy {
+pub trait CountExpression: Copy + PartialEq {
     type Counts: Counts;
+    type RoundCounts: RoundCounts<Counts = Self::Counts>;
 
-    fn resolve(self, counts: Self::Counts) -> NonZeroU32;
+    fn resolve(self, round_counts: &Self::RoundCounts) -> NonZeroU32;
 }

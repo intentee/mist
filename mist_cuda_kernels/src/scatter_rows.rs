@@ -8,7 +8,7 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ScatterRows<TCount = NonZeroU32> {
     pub rows: CudaDeviceRegion,
     pub row_count: TCount,
@@ -20,7 +20,7 @@ pub struct ScatterRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> ScatterRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> ScatterRows {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> ScatterRows {
         let Self {
             rows,
             row_count,

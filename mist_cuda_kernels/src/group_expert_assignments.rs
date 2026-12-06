@@ -10,7 +10,7 @@ use crate::expert_routing::ExpertRouting;
 use crate::expert_tiles::ExpertTiles;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GroupExpertAssignments<TCount = NonZeroU32> {
     pub token_experts: CudaDeviceRegion,
     pub routing: ExpertRouting,
@@ -22,7 +22,7 @@ pub struct GroupExpertAssignments<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> GroupExpertAssignments<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> GroupExpertAssignments {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> GroupExpertAssignments {
         let Self {
             token_experts,
             routing,

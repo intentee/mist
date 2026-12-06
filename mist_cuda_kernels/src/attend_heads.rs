@@ -18,7 +18,7 @@ use crate::launch_shape::LaunchShape;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::token_key_ranges::TokenKeyRanges;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AttendHeads<TCount = NonZeroU32> {
     pub queries: CudaDeviceRegion,
     pub query_head_count: NonZeroU32,
@@ -34,7 +34,7 @@ pub struct AttendHeads<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> AttendHeads<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> AttendHeads {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> AttendHeads {
         let Self {
             queries,
             query_head_count,

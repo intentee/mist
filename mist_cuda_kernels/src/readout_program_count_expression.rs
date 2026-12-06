@@ -10,8 +10,9 @@ pub enum ReadoutProgramCountExpression {
 
 impl CountExpression for ReadoutProgramCountExpression {
     type Counts = ReadoutProgramCounts;
+    type RoundCounts = ReadoutProgramCounts;
 
-    fn resolve(self, ReadoutProgramCounts { chunk_rows }: ReadoutProgramCounts) -> NonZeroU32 {
+    fn resolve(self, &ReadoutProgramCounts { chunk_rows }: &ReadoutProgramCounts) -> NonZeroU32 {
         match self {
             Self::ChunkRows => chunk_rows,
         }

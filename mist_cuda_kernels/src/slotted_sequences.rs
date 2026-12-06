@@ -4,7 +4,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::count_expression::CountExpression;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SlottedSequences<TCount = NonZeroU32> {
     pub token_starts: CudaDeviceRegion,
     pub token_counts: CudaDeviceRegion,
@@ -14,7 +14,7 @@ pub struct SlottedSequences<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> SlottedSequences<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> SlottedSequences {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> SlottedSequences {
         let Self {
             token_starts,
             token_counts,

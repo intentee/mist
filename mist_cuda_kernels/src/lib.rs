@@ -57,7 +57,9 @@ pub mod delta_rule_decay_parameters;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_head_normalization;
 #[cfg(feature = "cuda")]
-mod delta_rule_input_launches;
+mod delta_rule_input_geometry;
+#[cfg(feature = "cuda")]
+mod delta_rule_input_grids;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_states;
 #[cfg(feature = "cuda")]
@@ -82,6 +84,8 @@ mod fixed_launch_shape;
 pub mod forward_pass_count_expression;
 #[cfg(feature = "cuda")]
 pub mod forward_pass_counts;
+#[cfg(feature = "cuda")]
+pub mod forward_pass_round_counts;
 #[cfg(feature = "cuda")]
 pub mod fp8_e4m3_linear_rows;
 #[cfg(feature = "cuda")]
@@ -123,6 +127,8 @@ pub mod kv_cache_element;
 #[cfg(feature = "cuda")]
 pub mod kv_cells;
 #[cfg(feature = "cuda")]
+mod launch_geometry;
+#[cfg(feature = "cuda")]
 mod launch_shape;
 #[cfg(feature = "cuda")]
 mod layer_norm_kernel;
@@ -130,6 +136,8 @@ mod layer_norm_kernel;
 pub mod layer_norm_rows;
 #[cfg(feature = "cuda")]
 pub mod linear_rows;
+#[cfg(feature = "cuda")]
+mod listed_geometry;
 #[cfg(feature = "cuda")]
 mod loaded_kernel;
 #[cfg(feature = "cuda")]
@@ -203,7 +211,11 @@ pub mod recurrent_state_fragments;
 #[cfg(feature = "cuda")]
 pub mod rms_norm_rows;
 #[cfg(feature = "cuda")]
+pub mod round_counts;
+#[cfg(feature = "cuda")]
 pub mod round_doubles_to_floats;
+#[cfg(feature = "cuda")]
+mod round_grids;
 #[cfg(feature = "cuda")]
 pub mod route_tokens;
 #[cfg(feature = "cuda")]
@@ -212,8 +224,6 @@ mod row_tiling;
 pub mod scatter_rows;
 #[cfg(feature = "cuda")]
 pub mod segment_chunks;
-#[cfg(feature = "cuda")]
-mod shaped_kernel_launch;
 #[cfg(feature = "cuda")]
 pub mod sigmoid_gate_elements;
 #[cfg(feature = "cuda")]
@@ -233,6 +243,10 @@ pub mod swiglu_rows;
 #[cfg(feature = "cuda")]
 pub mod token_key_ranges;
 #[cfg(feature = "cuda")]
+mod token_product;
+#[cfg(feature = "cuda")]
 pub mod token_row_columns;
+#[cfg(feature = "cuda")]
+mod without_buffers;
 #[cfg(feature = "cuda")]
 pub mod write_kv_cells;

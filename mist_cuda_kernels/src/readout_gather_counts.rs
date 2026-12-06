@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 
 use crate::counts::Counts;
 use crate::cuda_kernels_error::CudaKernelsError;
+use crate::round_counts::RoundCounts;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReadoutGatherCounts {
@@ -39,5 +40,17 @@ impl Counts for ReadoutGatherCounts {
         } else {
             Ok(())
         }
+    }
+}
+
+impl RoundCounts for ReadoutGatherCounts {
+    type Counts = Self;
+
+    fn of_counts(counts: Self) -> Self {
+        counts
+    }
+
+    fn counts(&self) -> Self {
+        *self
     }
 }

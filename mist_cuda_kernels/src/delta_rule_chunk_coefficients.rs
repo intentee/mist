@@ -7,7 +7,7 @@ use crate::buffer_requirement::BufferRequirement;
 use crate::constants::DELTA_RULE_CHUNK_TOKENS;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DeltaRuleChunkCoefficients {
     pub key_coefficients: CudaDeviceRegion,
     pub query_coefficients: CudaDeviceRegion,

@@ -11,7 +11,7 @@ use crate::delta_rule_decay_parameters::DeltaRuleDecayParameters;
 use crate::delta_rule_token_gate_inputs::DeltaRuleTokenGateInputs;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DeriveDeltaRuleTokenGates<TCount = NonZeroU32> {
     pub gate_inputs: DeltaRuleTokenGateInputs,
     pub decay_parameters: DeltaRuleDecayParameters,
@@ -22,7 +22,7 @@ pub struct DeriveDeltaRuleTokenGates<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> DeriveDeltaRuleTokenGates<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> DeriveDeltaRuleTokenGates {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> DeriveDeltaRuleTokenGates {
         let Self {
             gate_inputs,
             decay_parameters,

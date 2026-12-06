@@ -15,7 +15,7 @@ use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::segment_chunks::SegmentChunks;
 use crate::slotted_sequences::SlottedSequences;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CausalConvolveChannels<TCount = NonZeroU32> {
     pub inputs: CudaDeviceRegion,
     pub channel_kernels: CudaDeviceRegion,
@@ -28,7 +28,7 @@ pub struct CausalConvolveChannels<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> CausalConvolveChannels<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> CausalConvolveChannels {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> CausalConvolveChannels {
         let Self {
             inputs,
             channel_kernels,

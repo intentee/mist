@@ -10,7 +10,7 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::layer_norm_kernel::LayerNormKernel;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LayerNormRows<TCount = NonZeroU32> {
     pub input_rows: CudaDeviceRegion,
     pub weight: CudaDeviceRegion,
@@ -23,7 +23,7 @@ pub struct LayerNormRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> LayerNormRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> LayerNormRows {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> LayerNormRows {
         let Self {
             input_rows,
             weight,

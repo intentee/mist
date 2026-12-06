@@ -10,7 +10,7 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::gather_kernel::GatherKernel;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GatherEmbeddingRows<TCount = NonZeroU32> {
     pub embedding_rows: CudaDeviceRegion,
     pub embedding_row_count: TCount,
@@ -22,7 +22,7 @@ pub struct GatherEmbeddingRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> GatherEmbeddingRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> GatherEmbeddingRows {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> GatherEmbeddingRows {
         let Self {
             embedding_rows,
             embedding_row_count,

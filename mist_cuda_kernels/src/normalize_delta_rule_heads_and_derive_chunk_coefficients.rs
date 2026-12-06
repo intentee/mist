@@ -24,7 +24,7 @@ use crate::segment_chunks::SegmentChunks;
 use crate::slotted_sequences::SlottedSequences;
 use crate::token_row_columns::TokenRowColumns;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients<TCount = NonZeroU32> {
     pub query_columns: TokenRowColumns,
     pub first_key_column: u32,
@@ -44,7 +44,7 @@ impl<TCount: CountExpression> NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients<
     #[must_use]
     pub fn resolve(
         self,
-        counts: TCount::Counts,
+        counts: &TCount::RoundCounts,
     ) -> NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
         let Self {
             query_columns,

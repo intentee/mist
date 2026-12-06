@@ -12,7 +12,7 @@ use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DeriveRotaryCosinesAndSines<TCount = NonZeroU32> {
     pub positions: CudaDeviceRegion,
     pub inverse_frequencies: CudaDeviceRegion,
@@ -24,7 +24,7 @@ pub struct DeriveRotaryCosinesAndSines<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> DeriveRotaryCosinesAndSines<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> DeriveRotaryCosinesAndSines {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> DeriveRotaryCosinesAndSines {
         let Self {
             positions,
             inverse_frequencies,

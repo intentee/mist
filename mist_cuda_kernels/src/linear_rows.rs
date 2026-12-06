@@ -14,7 +14,7 @@ use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::projection_kernel::ProjectionKernel;
 use crate::row_tiling::RowTiling;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LinearRows<TCount = NonZeroU32> {
     pub input_rows: CudaDeviceRegion,
     pub weight: CudaDeviceRegion,
@@ -26,7 +26,7 @@ pub struct LinearRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> LinearRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> LinearRows {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> LinearRows {
         let Self {
             input_rows,
             weight,

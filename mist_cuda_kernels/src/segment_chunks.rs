@@ -9,7 +9,7 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SegmentChunks<TCount = NonZeroU32> {
     pub chunks: CudaDeviceRegion,
     pub chunk_count: TCount,
@@ -17,7 +17,7 @@ pub struct SegmentChunks<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> SegmentChunks<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> SegmentChunks {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> SegmentChunks {
         let Self {
             chunks,
             chunk_count,

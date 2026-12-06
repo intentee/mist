@@ -10,7 +10,7 @@ use crate::expert_routing::ExpertRouting;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::token_row_columns::TokenRowColumns;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RouteTokens<TCount = NonZeroU32> {
     pub router_logits: TokenRowColumns,
     pub shared_expert_gate_logits: TokenRowColumns,
@@ -22,7 +22,7 @@ pub struct RouteTokens<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> RouteTokens<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> RouteTokens {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> RouteTokens {
         let Self {
             router_logits,
             shared_expert_gate_logits,

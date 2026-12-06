@@ -14,7 +14,7 @@ use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::linear_rows::LinearRows;
 use crate::row_tiling::RowTiling;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LowRankUpdatedLinearRows<TCount = NonZeroU32> {
     pub linear_rows: LinearRows<TCount>,
     pub low_rank_rows: CudaDeviceRegion,
@@ -25,7 +25,7 @@ pub struct LowRankUpdatedLinearRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> LowRankUpdatedLinearRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> LowRankUpdatedLinearRows {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> LowRankUpdatedLinearRows {
         let Self {
             linear_rows,
             low_rank_rows,

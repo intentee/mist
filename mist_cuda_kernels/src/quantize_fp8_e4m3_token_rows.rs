@@ -14,7 +14,7 @@ use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct QuantizeFp8E4m3TokenRows<TCount = NonZeroU32> {
     pub input_rows: CudaDeviceRegion,
     pub row_count: TCount,
@@ -24,7 +24,7 @@ pub struct QuantizeFp8E4m3TokenRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> QuantizeFp8E4m3TokenRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> QuantizeFp8E4m3TokenRows {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> QuantizeFp8E4m3TokenRows {
         let Self {
             input_rows,
             row_count,

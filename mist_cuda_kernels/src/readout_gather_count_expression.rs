@@ -11,13 +11,14 @@ pub enum ReadoutGatherCountExpression {
 
 impl CountExpression for ReadoutGatherCountExpression {
     type Counts = ReadoutGatherCounts;
+    type RoundCounts = ReadoutGatherCounts;
 
     fn resolve(
         self,
-        ReadoutGatherCounts {
+        &ReadoutGatherCounts {
             final_hidden_state_rows,
             readout_rows,
-        }: ReadoutGatherCounts,
+        }: &ReadoutGatherCounts,
     ) -> NonZeroU32 {
         match self {
             Self::FinalHiddenRows => final_hidden_state_rows,

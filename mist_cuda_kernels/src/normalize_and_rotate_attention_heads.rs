@@ -14,7 +14,7 @@ use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NormalizeAndRotateAttentionHeads<TCount = NonZeroU32> {
     pub query_heads: AttentionHeadNormalization,
     pub key_heads: AttentionHeadNormalization,
@@ -27,7 +27,7 @@ pub struct NormalizeAndRotateAttentionHeads<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> NormalizeAndRotateAttentionHeads<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> NormalizeAndRotateAttentionHeads {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> NormalizeAndRotateAttentionHeads {
         let Self {
             query_heads,
             key_heads,

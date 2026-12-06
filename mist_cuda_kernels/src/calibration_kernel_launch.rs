@@ -11,7 +11,7 @@ use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::row_tiling::RowTiling;
 use crate::scatter_rows::ScatterRows;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CalibrationKernelLaunch<TCount = NonZeroU32> {
     AccumulateGram(AccumulateUpperTriangleOfColumnGram<TCount>),
     AccumulateRunningAbsoluteMaximum(AccumulateRunningAbsoluteMaximumOfRows<TCount>),
@@ -20,7 +20,7 @@ pub enum CalibrationKernelLaunch<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> CalibrationKernelLaunch<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> CalibrationKernelLaunch {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> CalibrationKernelLaunch {
         match self {
             Self::AccumulateGram(arguments) => {
                 CalibrationKernelLaunch::AccumulateGram(arguments.resolve(counts))

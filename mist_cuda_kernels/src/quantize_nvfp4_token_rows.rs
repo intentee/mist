@@ -14,7 +14,7 @@ use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use crate::nvfp4_row_quantization::Nvfp4RowQuantization;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct QuantizeNvfp4TokenRows<TCount = NonZeroU32> {
     pub input_rows: CudaDeviceRegion,
     pub row_count: TCount,
@@ -25,7 +25,7 @@ pub struct QuantizeNvfp4TokenRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> QuantizeNvfp4TokenRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> QuantizeNvfp4TokenRows {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> QuantizeNvfp4TokenRows {
         let Self {
             input_rows,
             row_count,

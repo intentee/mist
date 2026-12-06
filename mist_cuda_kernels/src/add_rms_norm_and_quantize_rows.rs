@@ -13,7 +13,7 @@ use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::normalized_rows_quantization::NormalizedRowsQuantization;
 use crate::nvfp4_row_quantization::Nvfp4RowQuantization;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AddRmsNormAndQuantizeRows<TCount = NonZeroU32> {
     pub norm: AddRmsNormRows<TCount>,
     pub quantization: NormalizedRowsQuantization,
@@ -21,7 +21,7 @@ pub struct AddRmsNormAndQuantizeRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> AddRmsNormAndQuantizeRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> AddRmsNormAndQuantizeRows {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> AddRmsNormAndQuantizeRows {
         let Self { norm, quantization } = self;
 
         AddRmsNormAndQuantizeRows {

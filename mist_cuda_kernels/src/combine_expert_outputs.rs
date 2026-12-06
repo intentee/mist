@@ -8,7 +8,7 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CombineExpertOutputs<TCount = NonZeroU32> {
     pub token_expert_routing_weights: CudaDeviceRegion,
     pub assignment_grouped_row_indices: CudaDeviceRegion,
@@ -21,7 +21,7 @@ pub struct CombineExpertOutputs<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> CombineExpertOutputs<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> CombineExpertOutputs {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> CombineExpertOutputs {
         let Self {
             token_expert_routing_weights,
             assignment_grouped_row_indices,

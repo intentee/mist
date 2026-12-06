@@ -15,7 +15,7 @@ use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use crate::nvfp4_weight::Nvfp4Weight;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Nvfp4LinearRows<TCount = NonZeroU32> {
     pub input_rows: Nvfp4QuantizedRows,
     pub weight: Nvfp4Weight,
@@ -29,7 +29,7 @@ pub struct Nvfp4LinearRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> Nvfp4LinearRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> Nvfp4LinearRows {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> Nvfp4LinearRows {
         let Self {
             input_rows,
             weight,

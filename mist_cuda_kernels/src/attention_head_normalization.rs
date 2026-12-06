@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AttentionHeadNormalization {
     pub input_rows: CudaDeviceRegion,
     pub scale: CudaDeviceRegion,

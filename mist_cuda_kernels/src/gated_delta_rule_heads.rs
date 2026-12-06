@@ -21,7 +21,7 @@ use crate::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::slotted_sequences::SlottedSequences;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GatedDeltaRuleHeads<TCount = NonZeroU32> {
     pub token_inputs: DeltaRuleTokenInputs<TCount>,
     pub chunk_coefficients: DeltaRuleChunkCoefficients,
@@ -32,7 +32,7 @@ pub struct GatedDeltaRuleHeads<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> GatedDeltaRuleHeads<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> GatedDeltaRuleHeads {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> GatedDeltaRuleHeads {
         let Self {
             token_inputs,
             chunk_coefficients,

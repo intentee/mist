@@ -13,7 +13,7 @@ use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::token_row_columns::TokenRowColumns;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SwigluRows<TCount = NonZeroU32> {
     pub gate: TokenRowColumns,
     pub up: TokenRowColumns,
@@ -24,7 +24,7 @@ pub struct SwigluRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> SwigluRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> SwigluRows {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> SwigluRows {
         let Self {
             gate,
             up,

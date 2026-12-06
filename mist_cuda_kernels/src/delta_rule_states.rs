@@ -4,7 +4,7 @@ use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::recurrent_state_fragments::RecurrentStateFragments;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DeltaRuleStates {
     pub fragments: RecurrentStateFragments,
     pub first_open_chunk_rows_fragment: u32,

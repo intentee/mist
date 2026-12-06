@@ -10,7 +10,7 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AddRmsNormRows<TCount = NonZeroU32> {
     pub residual_rows: CudaDeviceRegion,
     pub branch_rows: CudaDeviceRegion,
@@ -24,7 +24,7 @@ pub struct AddRmsNormRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> AddRmsNormRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> AddRmsNormRows {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> AddRmsNormRows {
         let Self {
             residual_rows,
             branch_rows,

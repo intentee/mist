@@ -17,7 +17,7 @@ use crate::projection_output_segment::ProjectionOutputSegment;
 use crate::projection_output_segments::ProjectionOutputSegments;
 use crate::row_tiling::RowTiling;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Fp8E4m3SplitOutputLinearRows<TCount = NonZeroU32> {
     pub input_rows: Fp8E4m3TokenRows,
     pub weight: Fp8E4m3Weight,
@@ -28,7 +28,7 @@ pub struct Fp8E4m3SplitOutputLinearRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> Fp8E4m3SplitOutputLinearRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> Fp8E4m3SplitOutputLinearRows {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> Fp8E4m3SplitOutputLinearRows {
         let Self {
             input_rows,
             weight,

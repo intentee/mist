@@ -5,7 +5,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use crate::count_expression::CountExpression;
 use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Nvfp4ExpertInputRows<TCount> {
     GroupedRows(Nvfp4QuantizedRows),
     TokenRows {
@@ -17,7 +17,7 @@ pub enum Nvfp4ExpertInputRows<TCount> {
 
 impl<TCount: CountExpression> Nvfp4ExpertInputRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> Nvfp4ExpertInputRows<NonZeroU32> {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> Nvfp4ExpertInputRows<NonZeroU32> {
         match self {
             Self::GroupedRows(grouped_rows) => Nvfp4ExpertInputRows::GroupedRows(grouped_rows),
             Self::TokenRows {

@@ -8,7 +8,7 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TokenKeyRanges<TCount = NonZeroU32> {
     pub page_table: CudaDeviceRegion,
     pub page_table_entry_count: TCount,
@@ -18,7 +18,7 @@ pub struct TokenKeyRanges<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> TokenKeyRanges<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> TokenKeyRanges {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> TokenKeyRanges {
         let Self {
             page_table,
             page_table_entry_count,

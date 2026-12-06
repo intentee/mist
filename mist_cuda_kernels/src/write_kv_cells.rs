@@ -12,7 +12,7 @@ use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::kv_cells::KvCells;
 use crate::token_key_ranges::TokenKeyRanges;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WriteKvCells<TCount = NonZeroU32> {
     pub new_keys: CudaDeviceRegion,
     pub new_values: CudaDeviceRegion,
@@ -23,7 +23,7 @@ pub struct WriteKvCells<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> WriteKvCells<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> WriteKvCells {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> WriteKvCells {
         let Self {
             new_keys,
             new_values,

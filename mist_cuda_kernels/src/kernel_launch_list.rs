@@ -2,11 +2,17 @@ use crate::count_expression::CountExpression;
 use crate::counts::Counts;
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
+use crate::delta_rule_input_geometry::DeltaRuleInputGeometry;
 use crate::kernel_launch_list_entry::KernelLaunchListEntry;
+use crate::launch_geometry::LaunchGeometry;
+use crate::round_counts::RoundCounts;
+use crate::round_grids::RoundGrids;
 
 #[derive(Clone, Debug)]
 pub struct KernelLaunchList<TCountExpression: CountExpression> {
     pub(crate) step_capacity: TCountExpression::Counts,
+    pub(crate) delta_rule_input_geometries: Vec<DeltaRuleInputGeometry<TCountExpression>>,
+    pub(crate) launch_geometries: Vec<LaunchGeometry<TCountExpression>>,
     pub(crate) launches: Vec<KernelLaunchListEntry<TCountExpression>>,
 }
 
@@ -20,9 +26,23 @@ impl<TCountExpression: CountExpression> KernelLaunchList<TCountExpression> {
         counts: TCountExpression::Counts,
     ) -> Result<(), CudaKernelsError> {
         counts.ensure_within(self.step_capacity).and_then(|()| {
-            self.launches
-                .iter()
-                .try_for_each(|listed_launch| listed_launch.enqueue(kernels, counts))
+            let round_counts = TCountExpression::RoundCounts::of_counts(counts);
+            let round_grids = RoundGrids {
+                delta_rule_inputs: self
+                    .delta_rule_input_geometries
+                    .iter()
+                    .map(|geometry| geometry.round_grids(&round_counts))
+                    .collect(),
+                launches: self
+                    .launch_geometries
+                    .iter()
+                    .map(|geometry| geometry.round_grid(&round_counts))
+                    .collect(),
+            };
+
+            self.launches.iter().try_for_each(|listed_launch| {
+                listed_launch.enqueue(kernels, &round_counts, &round_grids)
+            })
         })
     }
 

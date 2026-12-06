@@ -2,6 +2,8 @@ use std::num::NonZeroU32;
 
 use crate::count_expression::CountExpression;
 use crate::forward_pass_counts::ForwardPassCounts;
+use crate::forward_pass_round_counts::ForwardPassRoundCounts;
+use crate::round_counts::RoundCounts;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ForwardPassCountExpression {
@@ -16,18 +18,18 @@ pub enum ForwardPassCountExpression {
 
 impl CountExpression for ForwardPassCountExpression {
     type Counts = ForwardPassCounts;
+    type RoundCounts = ForwardPassRoundCounts;
 
-    fn resolve(
-        self,
-        ForwardPassCounts {
-            tokens,
+    fn resolve(self, round_counts: &ForwardPassRoundCounts) -> NonZeroU32 {
+        let ForwardPassCounts {
             sequences,
             attention_query_tiles,
             attention_key_split_thread_blocks_per_token,
             delta_rule_chunks,
             convolution_token_chunks,
-        }: ForwardPassCounts,
-    ) -> NonZeroU32 {
+            ..
+        } = round_counts.counts();
+
         match self {
             Self::AttentionKeySplitThreadBlocksPerToken => {
                 attention_key_split_thread_blocks_per_token
@@ -37,7 +39,7 @@ impl CountExpression for ForwardPassCountExpression {
             Self::DeltaRuleChunks => delta_rule_chunks,
             Self::Fixed(count) => count,
             Self::Sequences => sequences,
-            Self::TokensMultipliedBy(multiple) => tokens.saturating_mul(multiple),
+            Self::TokensMultipliedBy(multiplier) => round_counts.tokens_multiplied_by(multiplier),
         }
     }
 }

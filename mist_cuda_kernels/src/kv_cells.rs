@@ -4,7 +4,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::kv_cache_element::KvCacheElement;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct KvCells {
     pub key_cells: CudaDeviceRegion,
     pub value_cells: CudaDeviceRegion,

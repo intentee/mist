@@ -7,7 +7,7 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SigmoidGateElements<TCount = NonZeroU32> {
     pub values: CudaDeviceRegion,
     pub gates: CudaDeviceRegion,
@@ -17,7 +17,7 @@ pub struct SigmoidGateElements<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> SigmoidGateElements<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> SigmoidGateElements {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> SigmoidGateElements {
         let Self {
             values,
             gates,

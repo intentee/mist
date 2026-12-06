@@ -15,7 +15,7 @@ use crate::projection_output_segment::ProjectionOutputSegment;
 use crate::projection_output_segments::ProjectionOutputSegments;
 use crate::row_tiling::RowTiling;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SplitOutputLinearRows<TCount = NonZeroU32> {
     pub input_rows: CudaDeviceRegion,
     pub weight: CudaDeviceRegion,
@@ -26,7 +26,7 @@ pub struct SplitOutputLinearRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> SplitOutputLinearRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> SplitOutputLinearRows {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> SplitOutputLinearRows {
         let Self {
             input_rows,
             weight,

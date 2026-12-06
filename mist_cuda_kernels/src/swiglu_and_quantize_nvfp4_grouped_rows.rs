@@ -20,7 +20,7 @@ use crate::nvfp4_row_blocks::Nvfp4RowBlocks;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::token_row_columns::TokenRowColumns;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SwigluAndQuantizeNvfp4GroupedRows<TCount = NonZeroU32> {
     pub gate: TokenRowColumns,
     pub up: TokenRowColumns,
@@ -34,7 +34,7 @@ pub struct SwigluAndQuantizeNvfp4GroupedRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> SwigluAndQuantizeNvfp4GroupedRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> SwigluAndQuantizeNvfp4GroupedRows {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> SwigluAndQuantizeNvfp4GroupedRows {
         let Self {
             gate,
             up,

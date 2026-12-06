@@ -5,7 +5,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use crate::count_expression::CountExpression;
 use crate::token_row_columns::TokenRowColumns;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DeltaRuleTokenInputs<TCount = NonZeroU32> {
     pub queries: CudaDeviceRegion,
     pub keys: CudaDeviceRegion,
@@ -17,7 +17,7 @@ pub struct DeltaRuleTokenInputs<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> DeltaRuleTokenInputs<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> DeltaRuleTokenInputs {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> DeltaRuleTokenInputs {
         let Self {
             queries,
             keys,

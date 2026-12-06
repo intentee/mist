@@ -10,7 +10,7 @@ use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::linear_rows::LinearRows;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AffineRows<TCount = NonZeroU32> {
     pub projection: LinearRows<TCount>,
     pub bias: CudaDeviceRegion,
@@ -18,7 +18,7 @@ pub struct AffineRows<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> AffineRows<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> AffineRows {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> AffineRows {
         let Self { projection, bias } = self;
 
         AffineRows {

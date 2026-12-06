@@ -14,7 +14,7 @@ use crate::paired_bf16_projection::PairedBf16Projection;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::row_tiling::RowTiling;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PairedFp8E4m3AndBf16Projections<TCount = NonZeroU32> {
     pub fp8_e4m3: Fp8E4m3SplitOutputLinearRows<TCount>,
     pub bf16: PairedBf16Projection,
@@ -22,7 +22,7 @@ pub struct PairedFp8E4m3AndBf16Projections<TCount = NonZeroU32> {
 
 impl<TCount: CountExpression> PairedFp8E4m3AndBf16Projections<TCount> {
     #[must_use]
-    pub fn resolve(self, counts: TCount::Counts) -> PairedFp8E4m3AndBf16Projections {
+    pub fn resolve(self, counts: &TCount::RoundCounts) -> PairedFp8E4m3AndBf16Projections {
         let Self { fp8_e4m3, bf16 } = self;
 
         PairedFp8E4m3AndBf16Projections {

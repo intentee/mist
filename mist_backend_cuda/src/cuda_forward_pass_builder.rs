@@ -161,7 +161,7 @@ pub struct CudaForwardPassBuilder<'backend> {
 
 impl<'backend> CudaForwardPassBuilder<'backend> {
     #[must_use]
-    pub const fn new(
+    pub fn new(
         memory: &'backend CudaMemoryLayout,
         step_capacity: ForwardPassCounts,
         kv_page_table_entry_count: NonZeroU32,

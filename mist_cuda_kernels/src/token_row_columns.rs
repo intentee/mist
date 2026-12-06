@@ -8,7 +8,7 @@ use crate::constants::PROJECTION_TILE;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TokenRowColumns {
     pub rows: CudaDeviceRegion,
     pub row_column_count: NonZeroU32,
