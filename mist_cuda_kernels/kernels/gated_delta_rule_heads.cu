@@ -1,8 +1,11 @@
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 #include <cuda_bf16.h>
 #include <cuda_device_runtime_api.h>
 #include <cuda_pipeline_primitives.h>
+#include <vector_functions.h>
 #include <vector_types.h>
 
 #include "delta_rule_chunks.cuh"
@@ -26,6 +29,7 @@ constexpr std::uint32_t shared_memory_bank_bytes = 4;
 constexpr std::uint32_t bf16_per_bank_row =
     shared_memory_banks * shared_memory_bank_bytes / static_cast<std::uint32_t>(sizeof(__nv_bfloat16));
 constexpr std::uint32_t staged_key_row_elements = max_key_dimension + (bf16_per_vector * (max_key_dimension / bf16_per_bank_row));
+constexpr std::uint32_t bf16_pairs_per_vector = bf16_per_vector / 2;
 using PartRows = mist::DeltaRulePartRows;
 using ColumnPart = mist::DeltaRuleColumnPart;
 using StagedKeyRow = __nv_bfloat16[staged_key_row_elements];
@@ -112,6 +116,7 @@ __device__ void copy_bf16_elements_async(void* const destination, const void* co
     }
 }
 
+
 __device__ std::uint32_t bf16_elements_per_copy(const std::uint32_t row_element_count)
 {
     return row_element_count % bf16_per_vector == 0 ? bf16_per_vector : bf16_per_half_vector;
@@ -138,6 +143,25 @@ __device__ void stage_token_rows(
 
             copy_bf16_elements_async(&staged.keys[row][staged_key_column(first_column)], &rows.keys[element], elements_per_copy);
             copy_bf16_elements_async(&staged.queries[row][staged_key_column(first_column)], &rows.queries[element], elements_per_copy);
+        }
+    }
+}
+
+__device__ void zero_token_rows_outside_chunk(StagedChunk& staged, const mist::DeltaRuleChunk chunk)
+{
+    constexpr std::uint32_t vectors_per_row = staged_key_row_elements / bf16_per_vector;
+    const uint4 zero = make_uint4(0U, 0U, 0U, 0U);
+
+    for (std::uint32_t vector = threadIdx.x; vector < chunk_tokens * vectors_per_row; vector += blockDim.x) {
+        const std::uint32_t row = vector / vectors_per_row;
+        const std::size_t first_element = static_cast<std::size_t>(vector % vectors_per_row) * bf16_per_vector;
+
+        if (row < chunk.first_new_row || row >= chunk.row_end) {
+            std::memcpy(__builtin_assume_aligned(&staged.queries[row][first_element], sizeof(uint4)), &zero, sizeof(uint4));
+
+            if (row >= chunk.row_end || !mist::delta_rule_chunk_completes(chunk)) {
+                std::memcpy(__builtin_assume_aligned(&staged.keys[row][first_element], sizeof(uint4)), &zero, sizeof(uint4));
+            }
         }
     }
 }
@@ -243,27 +267,58 @@ __device__ void stage_open_chunk_rows(
     }
 }
 
-template <bool WholeChunk>
+struct PackedPartRows {
+    uint4 vectors[part_rows / bf16_per_vector];
+};
+
+__device__ PackedPartRows loaded_packed_part_rows(const StagedKeyRow& row, const std::uint32_t part)
+{
+    PackedPartRows packed {};
+
+#pragma unroll
+    for (std::uint32_t vector = 0; vector < part_rows / bf16_per_vector; ++vector) {
+        packed.vectors[vector] = mist::loaded_bf16_vector(&row[staged_key_column((part * part_rows) + (vector * bf16_per_vector))]);
+    }
+
+    return packed;
+}
+
+__device__ mist::DeltaRulePartRowPair part_row_pair_of(const PackedPartRows& packed, const std::uint32_t pair)
+{
+    const uint4 vector = packed.vectors[pair / bf16_pairs_per_vector];
+    const unsigned int pairs[bf16_pairs_per_vector] = {vector.x, vector.y, vector.z, vector.w};
+
+    return mist::unpacked_bf16_pair(pairs[pair % bf16_pairs_per_vector]);
+}
+
+__device__ void project_state_onto_staged_rows(
+    const StagedKeyRow (&rows)[chunk_tokens],
+    const PartRows& state,
+    const ColumnPart column_part,
+    ChunkRowValues& projections)
+{
+    PackedPartRows packed[chunk_tokens];
+
+#pragma unroll
+    for (std::uint32_t row = 0; row < chunk_tokens; ++row) {
+        packed[row] = loaded_packed_part_rows(rows[row], column_part.part);
+    }
+
+    mist::project_delta_rule_part_state(
+        state,
+        [&](const std::uint32_t projection, const std::uint32_t pair) { return part_row_pair_of(packed[projection], pair); },
+        projections);
+    mist::sum_delta_rule_column_parts_of_projections(projections, column_part);
+}
+
 __device__ void project_state_onto_chunk_rows(
     const StagedChunk& staged,
     const PartRows& state,
-    const mist::DeltaRuleChunk chunk,
     const ColumnPart column_part,
     ChunkStateProjections& projections)
 {
-#pragma unroll
-    for (std::uint32_t row = 0; row < chunk_tokens; ++row) {
-        if (WholeChunk || (row >= chunk.first_new_row && row < chunk.row_end)) {
-            PartRows keys;
-            PartRows queries;
-
-            load_part_rows(staged.keys[row], column_part.part, keys);
-            load_part_rows(staged.queries[row], column_part.part, queries);
-            projections.onto_keys[row] = mist::sum_delta_rule_column_parts(mist::delta_rule_partial_state_projection(state, keys), column_part);
-            projections.onto_queries[row] =
-                mist::sum_delta_rule_column_parts(mist::delta_rule_partial_state_projection(state, queries), column_part);
-        }
-    }
+    project_state_onto_staged_rows(staged.keys, state, column_part, projections.onto_keys);
+    project_state_onto_staged_rows(staged.queries, state, column_part, projections.onto_queries);
 }
 
 template <bool WholeChunk>
@@ -386,6 +441,10 @@ __device__ void stage_chunk(
     if (chunk.first_new_row != 0) {
         stage_open_chunk_rows(staging, staged, cache, chunk, block, inputs.token_rows.key_dimension);
     }
+
+    if (chunk.first_new_row != 0 || !mist::delta_rule_chunk_completes(chunk)) {
+        zero_token_rows_outside_chunk(staged, chunk);
+    }
 }
 
 }
@@ -498,12 +557,12 @@ extern "C" __global__ void __launch_bounds__(mist::delta_rule_max_threads_per_bl
         __syncthreads();
 
         if (chunk.first_new_row == 0 && mist::delta_rule_chunk_completes(chunk)) {
-            project_state_onto_chunk_rows<true>(staged, state, chunk, column_part, projections);
+            project_state_onto_chunk_rows(staged, state, column_part, projections);
             solve_chunk_deltas_and_outputs<true>(
                 staging, staged, projections, chunk, column_part, solution);
             store_chunk_outputs_and_deltas<true>(solution, cache, chunk, column_part, outputs, inputs);
         } else {
-            project_state_onto_chunk_rows<false>(staged, state, chunk, column_part, projections);
+            project_state_onto_chunk_rows(staged, state, column_part, projections);
             solve_chunk_deltas_and_outputs<false>(
                 staging, staged, projections, chunk, column_part, solution);
             store_chunk_outputs_and_deltas<false>(solution, cache, chunk, column_part, outputs, inputs);

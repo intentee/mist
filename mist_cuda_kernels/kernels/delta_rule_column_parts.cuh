@@ -32,15 +32,27 @@ struct DeltaRuleColumnPart {
     std::uint32_t parts_per_column;
 };
 
-__device__ inline void unpack_bf16_pair(const unsigned int pair, float* const elements)
+struct DeltaRulePartRowPair {
+    float even_part_row;
+    float odd_part_row;
+};
+
+__device__ inline DeltaRulePartRowPair unpacked_bf16_pair(const unsigned int pair)
 {
     /// A BF16 is the high 16 bits of an F32, so the pair's low element widens by a 16-bit shift (CUDA 13.2's `cuda_bf16.hpp`: `shl.b32 low_a, %1, 16`).
     constexpr std::uint32_t low_bf16_shift = 16;
     /// The pair's high element already sits in the high 16 bits of an F32 (CUDA 13.2's `cuda_bf16.hpp`: `and.b32 high_a, %1, 0xffff0000U`).
     constexpr unsigned int high_bf16_mask = 0xFFFF0000U;
 
-    elements[0] = __uint_as_float(pair << low_bf16_shift);
-    elements[1] = __uint_as_float(pair & high_bf16_mask);
+    return DeltaRulePartRowPair {__uint_as_float(pair << low_bf16_shift), __uint_as_float(pair & high_bf16_mask)};
+}
+
+__device__ inline void unpack_bf16_pair(const unsigned int pair, float* const elements)
+{
+    const DeltaRulePartRowPair unpacked = unpacked_bf16_pair(pair);
+
+    elements[0] = unpacked.even_part_row;
+    elements[1] = unpacked.odd_part_row;
 }
 
 __device__ inline void unpack_bf16_vector(const uint4 vector, float* const elements)
@@ -62,28 +74,52 @@ __device__ inline uint4 loaded_bf16_vector(const __nv_bfloat16* const elements)
     return vector;
 }
 
-__device__ inline float sum_delta_rule_column_parts(float part_sum, const DeltaRuleColumnPart column_part)
+template <std::uint32_t ProjectionCount>
+__device__ inline void sum_delta_rule_column_parts_of_projections(float (&projections)[ProjectionCount], const DeltaRuleColumnPart column_part)
 {
 #pragma unroll
     for (unsigned int lane_offset = delta_rule_max_parts_per_column / 2; lane_offset > 0; lane_offset /= 2) {
         if (lane_offset < column_part.parts_per_column) {
-            part_sum = __fadd_rn(part_sum, __shfl_xor_sync(full_warp_mask, part_sum, static_cast<int>(lane_offset)));
+#pragma unroll
+            for (std::uint32_t projection = 0; projection < ProjectionCount; ++projection) {
+                projections[projection] =
+                    __fadd_rn(projections[projection], __shfl_xor_sync(full_warp_mask, projections[projection], static_cast<int>(lane_offset)));
+            }
         }
     }
-
-    return part_sum;
 }
 
-__device__ inline float delta_rule_partial_state_projection(const DeltaRulePartRows& state, const DeltaRulePartRows& rows)
+template <std::uint32_t ProjectionCount, typename PartRowPairOf>
+__device__ inline void project_delta_rule_part_state(
+    const DeltaRulePartRows& state,
+    const PartRowPairOf part_row_pair_of,
+    float (&projections)[ProjectionCount])
 {
-    float projection = 0.0F;
-
 #pragma unroll
-    for (std::uint32_t part_row = 0; part_row < delta_rule_part_rows; ++part_row) {
-        projection = __fmaf_rn(state[part_row], rows[part_row], projection);
+    for (std::uint32_t projection = 0; projection < ProjectionCount; ++projection) {
+        projections[projection] = 0.0F;
     }
 
-    return projection;
+#pragma unroll
+    for (std::uint32_t pair = 0; pair < delta_rule_part_rows / 2; ++pair) {
+        const std::uint32_t even_part_row = 2 * pair;
+        DeltaRulePartRowPair pairs[ProjectionCount];
+
+#pragma unroll
+        for (std::uint32_t projection = 0; projection < ProjectionCount; ++projection) {
+            pairs[projection] = part_row_pair_of(projection, pair);
+        }
+
+#pragma unroll
+        for (std::uint32_t projection = 0; projection < ProjectionCount; ++projection) {
+            projections[projection] = __fmaf_rn(state[even_part_row], pairs[projection].even_part_row, projections[projection]);
+        }
+
+#pragma unroll
+        for (std::uint32_t projection = 0; projection < ProjectionCount; ++projection) {
+            projections[projection] = __fmaf_rn(state[even_part_row + 1], pairs[projection].odd_part_row, projections[projection]);
+        }
+    }
 }
 
 __device__ inline float delta_rule_scaled_value_residual(const float beta, const float value, const float decay, const float key_projection)

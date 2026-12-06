@@ -2,7 +2,6 @@ use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
 use crate::causal_convolve_channels::CausalConvolveChannels;
-use crate::constants::THREADS_PER_WARP;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -56,7 +55,11 @@ impl ConvolveChannelsAndDeriveTokenGates {
 
     const fn saturating_block_count_x(
         &self,
-        FixedLaunchShape { block_count_y, .. }: FixedLaunchShape,
+        FixedLaunchShape {
+            block_count_y,
+            threads_per_block,
+            ..
+        }: FixedLaunchShape,
     ) -> c_uint {
         let CausalConvolveChannels {
             token_chunks: SegmentChunks { chunk_count, .. },
@@ -66,7 +69,7 @@ impl ConvolveChannelsAndDeriveTokenGates {
         chunk_count.get().saturating_add(
             self.token_gates
                 .saturating_token_gate_count()
-                .div_ceil(THREADS_PER_WARP)
+                .div_ceil(threads_per_block)
                 .div_ceil(block_count_y),
         )
     }

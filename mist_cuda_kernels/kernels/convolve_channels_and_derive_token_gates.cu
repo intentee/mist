@@ -7,7 +7,6 @@
 #include "delta_rule_token_gate.cuh"
 #include "delta_rule_token_gate_derivation.cuh"
 #include "kernel_arguments.cuh"
-#include "reductions.cuh"
 
 extern "C" __global__ void convolve_channels_and_derive_token_gates(
     const __nv_bfloat16* const inputs,
@@ -65,7 +64,7 @@ extern "C" __global__ void convolve_channels_and_derive_token_gates(
             outputs,
             segment_token_chunk,
             (blockIdx.y * blockDim.x) + threadIdx.x);
-    } else if (threadIdx.x < mist::threads_per_warp) {
+    } else {
         const std::uint64_t gate_block =
             (static_cast<std::uint64_t>(blockIdx.x - convolution_block_count) * gridDim.y) + blockIdx.y;
 
@@ -81,6 +80,6 @@ extern "C" __global__ void convolve_channels_and_derive_token_gates(
             token_value_head_count,
             value_head_count,
             token_gates,
-            (gate_block * mist::threads_per_warp) + threadIdx.x);
+            (gate_block * blockDim.x) + threadIdx.x);
     }
 }
