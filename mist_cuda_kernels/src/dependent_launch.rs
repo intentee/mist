@@ -1,7 +1,7 @@
 use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
-/// The most tokens of a round whose norm, SwiGLU and FP8 token quantization kernels let the next projection launch right after their dependency sync: with unconditional triggers, rounds of at most 8 tokens gained 0.7–2.7% at one and eight requests on the 0.8B, 35B and 27B, 16 and 24 tokens were neutral on the 27B (+0.3–1.2% on the 0.8B), and 32 tokens lost on all three (TODO.md, "Dependents launched early in small rounds").
+/// The most tokens of a round whose norm, `SwiGLU` and FP8 token quantization kernels let the next projection launch right after their dependency sync: with unconditional triggers, rounds of at most 8 tokens gained 0.7–2.7% at one and eight requests on the 0.8B, 35B and 27B, 16 and 24 tokens were neutral on the 27B (+0.3–1.2% on the 0.8B), and 32 tokens lost on all three (TODO.md, "Dependents launched early in small rounds").
 const EARLY_DEPENDENT_LAUNCH_MAX_ROUND_TOKENS: u32 = 8;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
