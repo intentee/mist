@@ -26,6 +26,7 @@ use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
 use mist_decoder_layout::nvfp4_swiglu_expert::Nvfp4SwigluExpert;
 use mist_decoder_layout::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
+use mist_decoder_layout::projection_input_width::ProjectionInputWidth;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_shape::ProjectionShape;
 use mist_decoder_layout::projection_weights::ProjectionWeights;
@@ -1613,8 +1614,8 @@ impl MemoryLayoutBuilder {
             CudaMemoryLayoutError::WidthOverflow,
         );
 
-        let hidden_row_bytes = self.nvfp4_expert_input_row_bytes(expert_gate_or_up_shape);
-        let intermediate_row_bytes = self.nvfp4_expert_input_row_bytes(expert_down_shape);
+        let hidden_row_bytes = self.nvfp4_expert_input_row_bytes(expert_widths.hidden);
+        let intermediate_row_bytes = self.nvfp4_expert_input_row_bytes(expert_widths.intermediate);
         let expert_gate_and_up_width = self.fixed_cursor.checked_nonzero(
             expert_intermediate_width.checked_add(expert_intermediate_width.get()),
             CudaMemoryLayoutError::WidthOverflow,
@@ -1877,23 +1878,20 @@ impl MemoryLayoutBuilder {
         }
     }
 
-    fn nvfp4_expert_input_row_bytes(&mut self, expert_shape: ProjectionShape) -> Nvfp4RowBytes {
-        expert_shape
-            .input_width
-            .nvfp4_row_bytes()
-            .unwrap_or_else(|| {
-                self.fixed_cursor
-                    .reject(CudaMemoryLayoutError::Nvfp4ExpertInputNotWholeBlocks {
-                        input_width: expert_shape.input_width.columns().get(),
-                        block_element_count: Nvfp4RowBytes::block_element_count().get(),
-                    });
+    fn nvfp4_expert_input_row_bytes(&mut self, input_width: ProjectionInputWidth) -> Nvfp4RowBytes {
+        input_width.nvfp4_row_bytes().unwrap_or_else(|| {
+            self.fixed_cursor
+                .reject(CudaMemoryLayoutError::Nvfp4ExpertInputNotWholeBlocks {
+                    input_width: input_width.columns().get(),
+                    block_element_count: Nvfp4RowBytes::block_element_count().get(),
+                });
 
-                Nvfp4RowBytes {
-                    columns: NonZeroU32::MIN,
-                    packed_byte_count: NonZeroU32::MIN,
-                    block_scale_byte_count: NonZeroU32::MIN,
-                }
-            })
+            Nvfp4RowBytes {
+                columns: NonZeroU32::MIN,
+                packed_byte_count: NonZeroU32::MIN,
+                block_scale_byte_count: NonZeroU32::MIN,
+            }
+        })
     }
 
     fn nvfp4_expert_weight_regions(
@@ -1958,9 +1956,9 @@ impl MemoryLayoutBuilder {
         &mut self,
         gate_and_up_weights @ [gate_weights, up_weights]: [&Nvfp4ProjectionWeights; 2],
         [
-            gate_shape @ ProjectionShape {
+            ProjectionShape {
+                input_width,
                 output_width: gate_width,
-                ..
             },
             ProjectionShape {
                 output_width: up_width,
@@ -1969,7 +1967,7 @@ impl MemoryLayoutBuilder {
         ]: [ProjectionShape; 2],
         input_global_scale: CudaDeviceRegion,
     ) -> CudaMlpGateAndUpWeights {
-        let row_bytes = self.nvfp4_projection_row_bytes(gate_weights, gate_shape);
+        let row_bytes = self.nvfp4_projection_row_bytes(gate_weights, input_width);
         let row_ranges_of = |tensor_name_of: fn(&Nvfp4ProjectionWeights) -> &String| {
             vec![
                 TensorRowRanges {
@@ -2085,11 +2083,11 @@ impl MemoryLayoutBuilder {
     fn nvfp4_projection_pieces<const PIECE_COUNT: usize>(
         &mut self,
         nvfp4_weights: &Nvfp4ProjectionWeights,
-        shape: ProjectionShape,
+        input_width: ProjectionInputWidth,
         piece_row_ranges: [Vec<RowRange>; PIECE_COUNT],
         input_global_scale: CudaDeviceRegion,
     ) -> CudaNvfp4ProjectionWeights<PIECE_COUNT> {
-        let row_bytes = self.nvfp4_projection_row_bytes(nvfp4_weights, shape);
+        let row_bytes = self.nvfp4_projection_row_bytes(nvfp4_weights, input_width);
         let accumulator_scale = self.nvfp4_accumulator_scales(vec![nvfp4_weights.clone()]);
 
         self.reserve_nvfp4_input_row_bytes(row_bytes);
@@ -2118,13 +2116,13 @@ impl MemoryLayoutBuilder {
     fn nvfp4_projection_row_bytes(
         &mut self,
         Nvfp4ProjectionWeights { module_name, .. }: &Nvfp4ProjectionWeights,
-        shape: ProjectionShape,
+        input_width: ProjectionInputWidth,
     ) -> Nvfp4RowBytes {
-        shape.input_width.nvfp4_row_bytes().unwrap_or_else(|| {
+        input_width.nvfp4_row_bytes().unwrap_or_else(|| {
             self.fixed_cursor
                 .reject(CudaMemoryLayoutError::Nvfp4ProjectionInputNotWholeBlocks {
                     module_name: module_name.clone(),
-                    input_width: shape.input_width.columns().get(),
+                    input_width: input_width.columns().get(),
                     block_element_count: Nvfp4RowBytes::block_element_count().get(),
                 });
 
@@ -2202,7 +2200,7 @@ impl MemoryLayoutBuilder {
         &mut self,
         ProjectionLayout {
             weights,
-            shape: shape @ ProjectionShape { input_width, .. },
+            shape: ProjectionShape { input_width, .. },
         }: &ProjectionLayout,
         piece_row_ranges: [Vec<RowRange>; PIECE_COUNT],
         projections_sharing_the_input: &[&ProjectionLayout],
@@ -2221,7 +2219,7 @@ impl MemoryLayoutBuilder {
 
                 CudaProjectionWeights::Nvfp4(self.nvfp4_projection_pieces(
                     nvfp4_weights,
-                    *shape,
+                    *input_width,
                     piece_row_ranges,
                     input_global_scale,
                 ))
@@ -2419,7 +2417,8 @@ impl MemoryLayoutBuilder {
                 ProjectionWeights::Nvfp4(nvfp4_weights) => ProjectionInputQuantization::Nvfp4 {
                     input_global_scale: self
                         .nvfp4_input_global_scale(projections_sharing_the_input),
-                    input_row_bytes: self.nvfp4_projection_row_bytes(nvfp4_weights, *shape),
+                    input_row_bytes: self
+                        .nvfp4_projection_row_bytes(nvfp4_weights, shape.input_width),
                 },
                 ProjectionWeights::Unquantized(_) => ProjectionInputQuantization::Bf16,
             })

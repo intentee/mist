@@ -29,6 +29,15 @@ impl Nvfp4RowBytes {
     }
 
     #[must_use]
+    pub const fn widest(self, other: Self) -> Self {
+        if other.columns.get() > self.columns.get() {
+            other
+        } else {
+            self
+        }
+    }
+
+    #[must_use]
     pub const fn block_element_count() -> NonZeroU32 {
         NVFP4_ELEMENTS_PER_BLOCK
     }
@@ -36,15 +45,6 @@ impl Nvfp4RowBytes {
     #[must_use]
     pub const fn elements_per_packed_byte() -> NonZeroU32 {
         NVFP4_ELEMENTS_PER_PACKED_BYTE
-    }
-
-    #[must_use]
-    pub const fn widest(self, other: Self) -> Self {
-        if other.columns.get() > self.columns.get() {
-            other
-        } else {
-            self
-        }
     }
 }
 

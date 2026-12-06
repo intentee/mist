@@ -30,9 +30,8 @@ use crate::swiglu_projection_paths::SwigluProjectionPaths;
 struct LayerInvariantExpertLayout {
     expert_count: NonZeroU32,
     experts_per_token: NonZeroU32,
-    expert_widths: ExpertProjectionWidths,
-    expert_gate_or_up_row_bytes: Nvfp4RowBytes,
-    expert_down_row_bytes: Nvfp4RowBytes,
+    expert_hidden_row_bytes: Nvfp4RowBytes,
+    expert_intermediate_row_bytes: Nvfp4RowBytes,
     projection_paths_of_each_expert: Vec<SwigluProjectionPaths>,
     shared_expert_widths: ExpertProjectionWidths,
     shared_expert_projection_paths: SwigluProjectionPaths,
@@ -67,22 +66,18 @@ impl Qwen3_5MixtureOfExperts {
                 expert_intermediate_width,
                 shared_expert_intermediate_width,
             ]| {
-                let expert_widths = ExpertProjectionWidths {
-                    hidden,
-                    intermediate: ProjectionInputWidth::of_columns(expert_intermediate_width),
-                };
-
-                expert_widths
-                    .hidden
+                hidden
                     .nvfp4_row_bytes()
-                    .zip(expert_widths.intermediate.nvfp4_row_bytes())
-                    .map(|(expert_gate_or_up_row_bytes, expert_down_row_bytes)| {
+                    .zip(
+                        ProjectionInputWidth::of_columns(expert_intermediate_width)
+                            .nvfp4_row_bytes(),
+                    )
+                    .map(|(expert_hidden_row_bytes, expert_intermediate_row_bytes)| {
                         LayerInvariantExpertLayout {
                             expert_count,
                             experts_per_token,
-                            expert_widths,
-                            expert_gate_or_up_row_bytes,
-                            expert_down_row_bytes,
+                            expert_hidden_row_bytes,
+                            expert_intermediate_row_bytes,
                             projection_paths_of_each_expert: (0..expert_count.get())
                                 .map(|expert_index| {
                                     SwigluProjectionPaths::of_module(&format!(
@@ -110,9 +105,8 @@ impl Qwen3_5MixtureOfExperts {
         LayerInvariantExpertLayout {
             expert_count,
             experts_per_token,
-            expert_widths,
-            expert_gate_or_up_row_bytes,
-            expert_down_row_bytes,
+            expert_hidden_row_bytes,
+            expert_intermediate_row_bytes,
             projection_paths_of_each_expert,
             shared_expert_widths,
             shared_expert_projection_paths:
@@ -125,8 +119,12 @@ impl Qwen3_5MixtureOfExperts {
         modules: &Qwen3_5LayerModules<'_>,
     ) -> Option<LayoutWithSchemaEntries<MlpLayout>> {
         let unquantized_dtype = modules.unquantized_projection_dtype;
-        let hidden = u64::from(expert_widths.hidden.columns().get());
-        let expert_intermediate = u64::from(expert_widths.intermediate.columns().get());
+        let expert_widths = ExpertProjectionWidths {
+            hidden: ProjectionInputWidth::of_nvfp4_row_bytes(*expert_hidden_row_bytes),
+            intermediate: ProjectionInputWidth::of_nvfp4_row_bytes(*expert_intermediate_row_bytes),
+        };
+        let hidden = u64::from(expert_hidden_row_bytes.columns.get());
+        let expert_intermediate = u64::from(expert_intermediate_row_bytes.columns.get());
         let router_tensor_name = modules.unquantized_tensor_name(ROUTER_MODULE_PATH);
         let shared_expert_gate_tensor_name =
             modules.unquantized_tensor_name(SHARED_EXPERT_GATE_MODULE_PATH);
@@ -180,16 +178,18 @@ impl Qwen3_5MixtureOfExperts {
                 experts
                     .iter()
                     .flat_map(|Nvfp4SwigluExpert { gate, up, down }| {
-                        gate.consumed_schema_entries(
-                            expert_intermediate,
-                            *expert_gate_or_up_row_bytes,
-                        )
-                        .into_iter()
-                        .chain(up.consumed_schema_entries(
-                            expert_intermediate,
-                            *expert_gate_or_up_row_bytes,
-                        ))
-                        .chain(down.consumed_schema_entries(hidden, *expert_down_row_bytes))
+                        gate.consumed_schema_entries(expert_intermediate, *expert_hidden_row_bytes)
+                            .into_iter()
+                            .chain(up.consumed_schema_entries(
+                                expert_intermediate,
+                                *expert_hidden_row_bytes,
+                            ))
+                            .chain(
+                                down.consumed_schema_entries(
+                                    hidden,
+                                    *expert_intermediate_row_bytes,
+                                ),
+                            )
                     }),
             )
             .chain(shared_expert_schema_entries)
@@ -204,7 +204,7 @@ impl Qwen3_5MixtureOfExperts {
                 layout: MlpLayout::MixtureOfExperts(MixtureOfExpertsLayout {
                     router_tensor_name,
                     experts_per_token: *experts_per_token,
-                    expert_widths: *expert_widths,
+                    expert_widths,
                     experts,
                     shared_expert,
                     shared_expert_gate_tensor_name,
