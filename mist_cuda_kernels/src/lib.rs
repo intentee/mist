@@ -67,7 +67,7 @@ pub mod delta_rule_token_gate_inputs;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_token_inputs;
 #[cfg(feature = "cuda")]
-mod dependent_launch;
+pub mod dependent_launch;
 #[cfg(feature = "cuda")]
 pub mod derive_delta_rule_inputs;
 #[cfg(feature = "cuda")]

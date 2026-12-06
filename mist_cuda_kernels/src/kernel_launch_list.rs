@@ -40,8 +40,15 @@ impl<TCountExpression: CountExpression> KernelLaunchList<TCountExpression> {
                     .collect(),
             };
 
+            let dependent_launch = round_counts.dependent_launch();
+
             self.launches.iter().try_for_each(|listed_launch| {
-                listed_launch.enqueue(kernels, &round_counts, &round_planned_launches)
+                listed_launch.enqueue(
+                    kernels,
+                    &round_counts,
+                    &round_planned_launches,
+                    dependent_launch,
+                )
             })
         })
     }

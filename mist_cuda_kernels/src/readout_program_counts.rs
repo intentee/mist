@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 
 use crate::counts::Counts;
 use crate::cuda_kernels_error::CudaKernelsError;
+use crate::dependent_launch::DependentLaunch;
 use crate::round_counts::RoundCounts;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -38,5 +39,9 @@ impl RoundCounts for ReadoutProgramCounts {
 
     fn counts(&self) -> Self {
         *self
+    }
+
+    fn dependent_launch(&self) -> DependentLaunch {
+        DependentLaunch::AtCompletion
     }
 }

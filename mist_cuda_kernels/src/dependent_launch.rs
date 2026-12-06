@@ -11,7 +11,8 @@ pub enum DependentLaunch {
 }
 
 impl DependentLaunch {
-    pub const fn of_round_tokens(round_tokens: NonZeroU32) -> Self {
+    #[must_use]
+    pub(crate) const fn of_round_tokens(round_tokens: NonZeroU32) -> Self {
         if round_tokens.get() <= EARLY_DEPENDENT_LAUNCH_MAX_ROUND_TOKENS {
             Self::AfterDependencySync
         } else {
@@ -19,7 +20,8 @@ impl DependentLaunch {
         }
     }
 
-    pub const fn kernel_parameter(self) -> c_uint {
+    #[must_use]
+    pub(crate) const fn kernel_parameter(self) -> c_uint {
         match self {
             Self::AfterDependencySync => 1,
             Self::AtCompletion => 0,

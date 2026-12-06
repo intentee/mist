@@ -2,6 +2,7 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernels::CudaKernels;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::delta_rule_input_planned_launches::DeltaRuleInputPlannedLaunches;
+use crate::dependent_launch::DependentLaunch;
 use crate::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
 use crate::kernel_launch::KernelLaunch;
 use crate::round_planned_launches::RoundPlannedLaunches;
@@ -27,6 +28,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
             delta_rule_inputs,
             single_launches,
         }: &RoundPlannedLaunches,
+        dependent_launch: DependentLaunch,
     ) -> Result<(), CudaKernelsError> {
         match self {
             Self::DeltaRuleInputs {
@@ -71,7 +73,9 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
                 .ok_or(CudaKernelsError::LaunchGeometryNotInRoundPlannedLaunches {
                     geometry_index: *geometry_index,
                 })
-                .and_then(|planned| kernels.launch_kernel(&launch.resolve(round_counts), planned)),
+                .and_then(|planned| {
+                    kernels.launch_kernel(&launch.resolve(round_counts), planned, dependent_launch)
+                }),
         }
     }
 }

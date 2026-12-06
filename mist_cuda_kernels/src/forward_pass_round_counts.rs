@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::num::NonZeroU32;
 
+use crate::dependent_launch::DependentLaunch;
 use crate::forward_pass_counts::ForwardPassCounts;
 use crate::round_counts::RoundCounts;
 use crate::token_product::TokenProduct;
@@ -8,6 +9,7 @@ use crate::token_product::TokenProduct;
 #[derive(Clone, Debug)]
 pub struct ForwardPassRoundCounts {
     counts: ForwardPassCounts,
+    dependent_launch: DependentLaunch,
     token_products: RefCell<Vec<TokenProduct>>,
 }
 
@@ -44,12 +46,17 @@ impl RoundCounts for ForwardPassRoundCounts {
     fn of_counts(counts: ForwardPassCounts) -> Self {
         Self {
             counts,
+            dependent_launch: DependentLaunch::of_round_tokens(counts.tokens),
             token_products: RefCell::new(Vec::new()),
         }
     }
 
     fn counts(&self) -> ForwardPassCounts {
         self.counts
+    }
+
+    fn dependent_launch(&self) -> DependentLaunch {
+        self.dependent_launch
     }
 }
 
