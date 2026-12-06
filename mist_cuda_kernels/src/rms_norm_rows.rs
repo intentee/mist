@@ -14,7 +14,7 @@ pub struct RmsNormRows<TCount = NonZeroU32> {
     pub input_rows: CudaDeviceRegion,
     pub scale: CudaDeviceRegion,
     pub epsilon: f64,
-    pub row_count: TCount,
+    pub token_count: TCount,
     pub column_count: NonZeroU32,
     pub output_rows: CudaDeviceRegion,
 }
@@ -26,7 +26,7 @@ impl<TCount: CountExpression> RmsNormRows<TCount> {
             input_rows,
             scale,
             epsilon,
-            row_count,
+            token_count,
             column_count,
             output_rows,
         } = self;
@@ -35,7 +35,7 @@ impl<TCount: CountExpression> RmsNormRows<TCount> {
             input_rows,
             scale,
             epsilon,
-            row_count: row_count.resolve(counts),
+            token_count: token_count.resolve(counts),
             column_count,
             output_rows,
         }
@@ -47,14 +47,14 @@ impl RmsNormRows {
         let &Self {
             input_rows,
             scale,
-            row_count,
+            token_count,
             column_count,
             output_rows,
             ..
         } = self;
 
         let rows_byte_count =
-            checked_region_byte_count(&[row_count.get(), column_count.get()], size_of::<u16>());
+            checked_region_byte_count(&[token_count.get(), column_count.get()], size_of::<u16>());
 
         BufferRequirement {
             argument: KernelBufferArgument::RmsNormRowsInputRows,

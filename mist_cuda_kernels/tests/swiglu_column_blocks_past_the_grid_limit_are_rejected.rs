@@ -21,7 +21,7 @@ fn swiglu_column_blocks_past_the_grid_limit_are_rejected() {
         kernels.swiglu_rows(SwigluRows {
             gate: columns,
             up: columns,
-            row_count: NonZeroU32::MIN,
+            token_count: NonZeroU32::MIN,
             column_count,
             output_rows: *allocation,
         }),

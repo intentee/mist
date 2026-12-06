@@ -50,7 +50,7 @@ fn fp8_e4m3_rows_quantized_while_normalizing_equal_rows_quantized_after_normaliz
         kernels
             .quantize_fp8_e4m3_token_rows(QuantizeFp8E4m3TokenRows {
                 input_rows: norm.normalized_rows,
-                row_count,
+                token_count: row_count,
                 column_count,
                 quantized_rows,
             })

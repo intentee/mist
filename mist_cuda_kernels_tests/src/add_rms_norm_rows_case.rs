@@ -94,7 +94,7 @@ impl AddRmsNormRowsCase {
                 sum_rows: *sum_rows,
                 scale: *scale,
                 epsilon: f64::from(self.epsilon),
-                row_count: self.row_count,
+                token_count: self.row_count,
                 column_count: self.column_count,
                 normalized_rows: *normalized_rows,
             })
@@ -142,7 +142,7 @@ impl AddRmsNormRowsCase {
             sum_rows: *case_device_memory.allocated(residual_bytes.len())?,
             scale: *case_device_memory.uploaded(&scale_bytes)?,
             epsilon: f64::from(self.epsilon),
-            row_count: self.row_count,
+            token_count: self.row_count,
             column_count: self.column_count,
             normalized_rows: *case_device_memory.allocated(residual_bytes.len())?,
         })

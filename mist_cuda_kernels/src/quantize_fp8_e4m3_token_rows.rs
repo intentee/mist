@@ -18,7 +18,7 @@ use crate::without_buffers::WithoutBuffers;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct QuantizeFp8E4m3TokenRows<TCount = NonZeroU32> {
     pub input_rows: CudaDeviceRegion,
-    pub row_count: TCount,
+    pub token_count: TCount,
     pub column_count: NonZeroU32,
     pub quantized_rows: Fp8E4m3TokenRows,
 }
@@ -28,14 +28,14 @@ impl<TCount: CountExpression> QuantizeFp8E4m3TokenRows<TCount> {
     pub fn resolve(self, counts: &TCount::RoundCounts) -> QuantizeFp8E4m3TokenRows {
         let Self {
             input_rows,
-            row_count,
+            token_count,
             column_count,
             quantized_rows,
         } = self;
 
         QuantizeFp8E4m3TokenRows {
             input_rows,
-            row_count: row_count.resolve(counts),
+            token_count: token_count.resolve(counts),
             column_count,
             quantized_rows,
         }
@@ -55,7 +55,7 @@ impl QuantizeFp8E4m3TokenRows {
     fn ensure_buffers(&self) -> Result<(), CudaKernelsError> {
         let &Self {
             input_rows,
-            row_count,
+            token_count,
             column_count,
             quantized_rows:
                 Fp8E4m3TokenRows {
@@ -69,7 +69,7 @@ impl QuantizeFp8E4m3TokenRows {
                 argument: KernelBufferArgument::QuantizeFp8E4m3TokenRowsInputRows,
                 allocation: input_rows,
                 required_byte_count: checked_region_byte_count(
-                    &[row_count.get(), column_count.get()],
+                    &[token_count.get(), column_count.get()],
                     size_of::<u16>(),
                 ),
             },
@@ -77,7 +77,7 @@ impl QuantizeFp8E4m3TokenRows {
                 argument: KernelBufferArgument::QuantizeFp8E4m3TokenRowsCodeRows,
                 allocation: code_rows,
                 required_byte_count: checked_region_byte_count(
-                    &[row_count.get(), column_count.get()],
+                    &[token_count.get(), column_count.get()],
                     size_of::<u8>(),
                 ),
             },
@@ -85,7 +85,7 @@ impl QuantizeFp8E4m3TokenRows {
                 argument: KernelBufferArgument::QuantizeFp8E4m3TokenRowsTokenScales,
                 allocation: token_scales,
                 required_byte_count: checked_region_byte_count(
-                    &[row_count.get()],
+                    &[token_count.get()],
                     size_of::<f32>(),
                 ),
             },

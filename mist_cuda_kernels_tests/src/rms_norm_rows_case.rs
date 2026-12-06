@@ -46,7 +46,7 @@ impl RmsNormRowsCase {
                                     input_rows: *input_rows,
                                     scale: *scale,
                                     epsilon: f64::from(self.epsilon),
-                                    row_count: self.row_count,
+                                    token_count: self.row_count,
                                     column_count: self.column_count,
                                     output_rows: *output_rows,
                                 })

@@ -26,7 +26,7 @@ fn swiglu_rows_of_unaligned_arguments_are_rejected() {
             .swiglu_rows(SwigluRows {
                 gate,
                 up,
-                row_count: NonZeroU32::MIN,
+                token_count: NonZeroU32::MIN,
                 column_count: NonZeroU32::new(8).unwrap(),
                 output_rows,
             }) {

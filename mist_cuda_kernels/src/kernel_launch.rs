@@ -269,10 +269,10 @@ impl KernelLaunch {
     pub(crate) fn planned_launch(&self, fixed_shape: FixedLaunchShape) -> PlannedKernelLaunch {
         match self {
             Self::AddRmsNormAndQuantizeRows(arguments) => {
-                fixed_shape.planned_launch(arguments.kernel(), arguments.norm.row_count.get())
+                fixed_shape.planned_launch(arguments.kernel(), arguments.norm.token_count.get())
             }
-            Self::AddRmsNormRows(AddRmsNormRows { row_count, .. }) => {
-                fixed_shape.planned_launch(CudaKernel::AddRmsNormRows, row_count.get())
+            Self::AddRmsNormRows(AddRmsNormRows { token_count, .. }) => {
+                fixed_shape.planned_launch(CudaKernel::AddRmsNormRows, token_count.get())
             }
             Self::AttendHeads(arguments) => arguments.planned_launch(fixed_shape),
             Self::DeriveRotaryCosinesAndSines(arguments) => arguments.planned_launch(fixed_shape),
@@ -338,22 +338,22 @@ impl KernelLaunch {
             ),
             Self::Nvfp4LinearRows(arguments) => arguments.planned_launch(fixed_shape),
             Self::Calibration(launch) => launch.planned_launch(fixed_shape),
-            Self::QuantizeFp8E4m3TokenRows(QuantizeFp8E4m3TokenRows { row_count, .. }) => {
-                fixed_shape.planned_launch(CudaKernel::QuantizeFp8E4m3TokenRows, row_count.get())
+            Self::QuantizeFp8E4m3TokenRows(QuantizeFp8E4m3TokenRows { token_count, .. }) => {
+                fixed_shape.planned_launch(CudaKernel::QuantizeFp8E4m3TokenRows, token_count.get())
             }
             Self::SwigluAndQuantizeNvfp4GroupedRows(arguments) => {
                 arguments.planned_launch(fixed_shape)
             }
             Self::QuantizeNvfp4TokenRows(arguments) => arguments.planned_launch(fixed_shape),
-            Self::RmsNormRows(RmsNormRows { row_count, .. }) => {
-                fixed_shape.planned_launch(CudaKernel::RmsNormRows, row_count.get())
+            Self::RmsNormRows(RmsNormRows { token_count, .. }) => {
+                fixed_shape.planned_launch(CudaKernel::RmsNormRows, token_count.get())
             }
             Self::SplitOutputLinearRows(arguments) => arguments.planned_launch(fixed_shape),
             Self::SigmoidGateElements(SigmoidGateElements { element_count, .. }) => fixed_shape
                 .planned_elementwise_launch(CudaKernel::SigmoidGateElements, *element_count),
             Self::SwigluAndQuantizeNvfp4Rows(arguments) => arguments.planned_launch(fixed_shape),
-            Self::SwigluRows(SwigluRows { row_count, .. }) => {
-                fixed_shape.planned_launch(CudaKernel::SwigluRows, row_count.get())
+            Self::SwigluRows(SwigluRows { token_count, .. }) => {
+                fixed_shape.planned_launch(CudaKernel::SwigluRows, token_count.get())
             }
             Self::WriteKvCells(WriteKvCells {
                 token_count,

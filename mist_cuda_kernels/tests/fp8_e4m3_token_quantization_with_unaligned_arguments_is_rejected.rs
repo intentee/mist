@@ -17,7 +17,7 @@ fn fp8_e4m3_token_quantization_with_unaligned_arguments_is_rejected() {
         |input_rows: CudaDeviceRegion, code_rows: CudaDeviceRegion| match kernels
             .quantize_fp8_e4m3_token_rows(QuantizeFp8E4m3TokenRows {
                 input_rows,
-                row_count: NonZeroU32::MIN,
+                token_count: NonZeroU32::MIN,
                 column_count: NonZeroU32::new(8).unwrap(),
                 quantized_rows: Fp8E4m3TokenRows {
                     code_rows,

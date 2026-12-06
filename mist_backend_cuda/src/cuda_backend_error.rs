@@ -158,7 +158,7 @@ pub enum CudaBackendError {
         kv_page_count: u32,
     },
     #[error("a decoder with gated DeltaNet layers lays out no recurrent state fragment")]
-    DeltaNetLayerWithoutRecurrentStateFragments,
+    DeltaNetDecoderWithoutRecurrentStateFragments,
     #[error(
         "the decay input rows after the beta input rows cannot be carved out of the token gate input region"
     )]

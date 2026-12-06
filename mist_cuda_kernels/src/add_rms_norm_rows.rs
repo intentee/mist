@@ -18,7 +18,7 @@ pub struct AddRmsNormRows<TCount = NonZeroU32> {
     pub sum_rows: CudaDeviceRegion,
     pub scale: CudaDeviceRegion,
     pub epsilon: f64,
-    pub row_count: TCount,
+    pub token_count: TCount,
     pub column_count: NonZeroU32,
     pub normalized_rows: CudaDeviceRegion,
 }
@@ -32,7 +32,7 @@ impl<TCount: CountExpression> AddRmsNormRows<TCount> {
             sum_rows,
             scale,
             epsilon,
-            row_count,
+            token_count,
             column_count,
             normalized_rows,
         } = self;
@@ -43,7 +43,7 @@ impl<TCount: CountExpression> AddRmsNormRows<TCount> {
             sum_rows,
             scale,
             epsilon,
-            row_count: row_count.resolve(counts),
+            token_count: token_count.resolve(counts),
             column_count,
             normalized_rows,
         }
@@ -57,13 +57,13 @@ impl AddRmsNormRows {
             branch_rows,
             sum_rows,
             scale,
-            row_count,
+            token_count,
             column_count,
             normalized_rows,
             ..
         } = self;
         let rows_byte_count =
-            checked_region_byte_count(&[row_count.get(), column_count.get()], size_of::<u16>());
+            checked_region_byte_count(&[token_count.get(), column_count.get()], size_of::<u16>());
         let max_column_count =
             MAX_THREADS_PER_BLOCK.saturating_mul(ADD_RMS_NORM_MAX_COLUMNS_PER_THREAD);
 

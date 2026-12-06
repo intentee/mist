@@ -830,7 +830,7 @@ impl CudaKernels {
                     epsilon,
                     column_count,
                     normalized_rows,
-                    row_count,
+                    token_count,
                     ..
                 },
             quantization,
@@ -864,7 +864,7 @@ impl CudaKernels {
             ],
         };
         let mut dependent_launch_argument =
-            DependentLaunch::of_round_tokens(row_count).kernel_parameter();
+            DependentLaunch::of_round_tokens(token_count).kernel_parameter();
         let mut kernel_parameters: Vec<*mut c_void> = vec![
             (&raw mut residual_rows_pointer).cast(),
             (&raw mut branch_rows_pointer).cast(),
@@ -896,7 +896,7 @@ impl CudaKernels {
             epsilon,
             column_count,
             normalized_rows,
-            row_count,
+            token_count,
             ..
         }: AddRmsNormRows,
         planned: PlannedKernelLaunch,
@@ -910,7 +910,7 @@ impl CudaKernels {
         let mut normalized_rows_pointer = normalized_rows.device_pointer;
 
         let mut dependent_launch_argument =
-            DependentLaunch::of_round_tokens(row_count).kernel_parameter();
+            DependentLaunch::of_round_tokens(token_count).kernel_parameter();
         self.launch(
             planned,
             &mut [
@@ -2416,7 +2416,7 @@ impl CudaKernels {
                     code_rows,
                     token_scales,
                 },
-            row_count,
+            token_count,
             ..
         }: QuantizeFp8E4m3TokenRows,
         planned: PlannedKernelLaunch,
@@ -2427,7 +2427,7 @@ impl CudaKernels {
         let mut token_scales_pointer = token_scales.device_pointer;
 
         let mut dependent_launch_argument =
-            DependentLaunch::of_round_tokens(row_count).kernel_parameter();
+            DependentLaunch::of_round_tokens(token_count).kernel_parameter();
         self.launch(
             planned,
             &mut [
@@ -2487,7 +2487,7 @@ impl CudaKernels {
             epsilon,
             column_count,
             output_rows,
-            row_count,
+            token_count,
             ..
         }: RmsNormRows,
         planned: PlannedKernelLaunch,
@@ -2499,7 +2499,7 @@ impl CudaKernels {
         let mut output_rows_pointer = output_rows.device_pointer;
 
         let mut dependent_launch_argument =
-            DependentLaunch::of_round_tokens(row_count).kernel_parameter();
+            DependentLaunch::of_round_tokens(token_count).kernel_parameter();
         self.launch(
             planned,
             &mut [
@@ -2802,7 +2802,7 @@ impl CudaKernels {
         SwigluAndQuantizeNvfp4Rows {
             gate,
             up,
-            row_count,
+            token_count,
             row_bytes:
                 Nvfp4RowBytes {
                     columns: column_count,
@@ -2827,7 +2827,7 @@ impl CudaKernels {
             gate.first_column,
             up.row_column_count.get(),
             up.first_column,
-            row_count.get(),
+            token_count.get(),
             column_count.get(),
         ];
         let [
@@ -2840,7 +2840,7 @@ impl CudaKernels {
         ] = &mut counts;
 
         let mut dependent_launch_argument =
-            DependentLaunch::of_round_tokens(row_count).kernel_parameter();
+            DependentLaunch::of_round_tokens(token_count).kernel_parameter();
         self.launch(
             planned,
             &mut [
@@ -2867,7 +2867,7 @@ impl CudaKernels {
             up,
             column_count,
             output_rows,
-            row_count,
+            token_count,
             ..
         }: SwigluRows,
         planned: PlannedKernelLaunch,
@@ -2891,7 +2891,7 @@ impl CudaKernels {
         ] = &mut counts;
 
         let mut dependent_launch_argument =
-            DependentLaunch::of_round_tokens(row_count).kernel_parameter();
+            DependentLaunch::of_round_tokens(token_count).kernel_parameter();
         self.launch(
             planned,
             &mut [

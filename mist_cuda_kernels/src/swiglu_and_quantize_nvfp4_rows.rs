@@ -21,7 +21,7 @@ use crate::without_buffers::WithoutBuffers;
 pub struct SwigluAndQuantizeNvfp4Rows<TCount = NonZeroU32> {
     pub gate: TokenRowColumns,
     pub up: TokenRowColumns,
-    pub row_count: TCount,
+    pub token_count: TCount,
     pub row_bytes: Nvfp4RowBytes,
     pub input_global_scale: CudaDeviceRegion,
     pub quantized_rows: Nvfp4QuantizedRows,
@@ -33,7 +33,7 @@ impl<TCount: CountExpression> SwigluAndQuantizeNvfp4Rows<TCount> {
         let Self {
             gate,
             up,
-            row_count,
+            token_count,
             row_bytes,
             input_global_scale,
             quantized_rows,
@@ -42,7 +42,7 @@ impl<TCount: CountExpression> SwigluAndQuantizeNvfp4Rows<TCount> {
         SwigluAndQuantizeNvfp4Rows {
             gate,
             up,
-            row_count: row_count.resolve(counts),
+            token_count: token_count.resolve(counts),
             row_bytes,
             input_global_scale,
             quantized_rows,
@@ -57,7 +57,7 @@ impl SwigluAndQuantizeNvfp4Rows {
     ) -> PlannedKernelLaunch {
         fixed_shape.planned_launch(
             CudaKernel::SwigluAndQuantizeNvfp4Rows,
-            self.row_count
+            self.token_count
                 .get()
                 .saturating_mul(self.row_bytes.block_scale_byte_count.get())
                 .div_ceil(fixed_shape.threads_per_block),
@@ -68,25 +68,25 @@ impl SwigluAndQuantizeNvfp4Rows {
         let &Self {
             gate,
             up,
-            row_count,
+            token_count,
             row_bytes,
             input_global_scale,
             quantized_rows,
         } = self;
 
-        Nvfp4RowBlocks::of_rows(row_count, row_bytes)
+        Nvfp4RowBlocks::of_rows(token_count, row_bytes)
             .and_then(|blocks| self.ensure_vector_loads().map(|()| blocks))
             .and_then(|blocks| {
                 gate.ensure_holds(
                     KernelBufferArgument::SwigluAndQuantizeNvfp4RowsGateRows,
-                    row_count,
+                    token_count,
                     u64::from(row_bytes.columns.get()),
                     size_of::<u16>(),
                 )
                 .and_then(|()| {
                     up.ensure_holds(
                         KernelBufferArgument::SwigluAndQuantizeNvfp4RowsUpRows,
-                        row_count,
+                        token_count,
                         u64::from(row_bytes.columns.get()),
                         size_of::<u16>(),
                     )

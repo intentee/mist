@@ -44,7 +44,7 @@ fn swiglu_rows_match_the_reference_within_their_rounding_bound() {
         .swiglu_rows(SwigluRows {
             gate: gate_and_up_columns(0),
             up: gate_and_up_columns(column_count),
-            row_count: NonZeroU32::new(row_count).unwrap(),
+            token_count: NonZeroU32::new(row_count).unwrap(),
             column_count: NonZeroU32::new(column_count).unwrap(),
             output_rows: *output_rows,
         })

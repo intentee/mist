@@ -214,7 +214,7 @@ impl Fp8E4m3LinearRowsCase {
         kernels
             .quantize_fp8_e4m3_token_rows(QuantizeFp8E4m3TokenRows {
                 input_rows: *input_rows,
-                row_count: self.row_count,
+                token_count: self.row_count,
                 column_count: self.input_column_count,
                 quantized_rows: Fp8E4m3TokenRows {
                     code_rows: *code_rows,

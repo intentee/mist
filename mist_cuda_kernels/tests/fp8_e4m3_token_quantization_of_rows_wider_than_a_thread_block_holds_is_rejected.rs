@@ -14,7 +14,7 @@ fn fp8_e4m3_token_quantization_of_rows_wider_than_a_thread_block_holds_is_reject
     assert!(matches!(
         kernels.quantize_fp8_e4m3_token_rows(QuantizeFp8E4m3TokenRows {
             input_rows: *allocation,
-            row_count: NonZeroU32::MIN,
+            token_count: NonZeroU32::MIN,
             column_count: NonZeroU32::new(24_584).unwrap(),
             quantized_rows: Fp8E4m3TokenRows {
                 code_rows: *allocation,

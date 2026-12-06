@@ -17,7 +17,7 @@ fn add_rms_norm_rows_wider_than_a_block_holds_are_rejected() {
             sum_rows: *allocation,
             scale: *allocation,
             epsilon: 1e-6,
-            row_count: NonZeroU32::MIN,
+            token_count: NonZeroU32::MIN,
             column_count: NonZeroU32::new(5_121).unwrap(),
             normalized_rows: *allocation,
         }),

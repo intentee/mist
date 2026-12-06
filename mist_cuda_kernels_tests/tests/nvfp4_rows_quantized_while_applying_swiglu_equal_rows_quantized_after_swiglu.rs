@@ -81,7 +81,7 @@ fn nvfp4_rows_quantized_while_applying_swiglu_equal_rows_quantized_after_swiglu(
             .swiglu_rows(SwigluRows {
                 gate: gate_and_up_columns(0),
                 up: gate_and_up_columns(column_count),
-                row_count: NonZeroU32::new(row_count).unwrap(),
+                token_count: NonZeroU32::new(row_count).unwrap(),
                 column_count: NonZeroU32::new(column_count).unwrap(),
                 output_rows: *swiglu_rows,
             })
@@ -105,7 +105,7 @@ fn nvfp4_rows_quantized_while_applying_swiglu_equal_rows_quantized_after_swiglu(
             .swiglu_and_quantize_nvfp4_rows(SwigluAndQuantizeNvfp4Rows {
                 gate: gate_and_up_columns(0),
                 up: gate_and_up_columns(column_count),
-                row_count: NonZeroU32::new(row_count).unwrap(),
+                token_count: NonZeroU32::new(row_count).unwrap(),
                 row_bytes,
                 input_global_scale,
                 quantized_rows,

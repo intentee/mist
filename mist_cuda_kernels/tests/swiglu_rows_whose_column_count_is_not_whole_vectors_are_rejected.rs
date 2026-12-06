@@ -20,7 +20,7 @@ fn swiglu_rows_whose_column_count_is_not_whole_vectors_are_rejected() {
         kernels.swiglu_rows(SwigluRows {
             gate: columns,
             up: columns,
-            row_count: NonZeroU32::MIN,
+            token_count: NonZeroU32::MIN,
             column_count: NonZeroU32::new(12).unwrap(),
             output_rows: *allocation,
         }),

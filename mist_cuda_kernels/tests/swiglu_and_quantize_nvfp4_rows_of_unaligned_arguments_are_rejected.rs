@@ -31,7 +31,7 @@ fn swiglu_and_quantize_nvfp4_rows_of_unaligned_arguments_are_rejected() {
             match kernels.swiglu_and_quantize_nvfp4_rows(SwigluAndQuantizeNvfp4Rows {
                 gate,
                 up,
-                row_count: NonZeroU32::MIN,
+                token_count: NonZeroU32::MIN,
                 row_bytes: Nvfp4RowBytes::of_input_columns(NonZeroU32::new(16).unwrap()).unwrap(),
                 input_global_scale: *allocation,
                 quantized_rows,

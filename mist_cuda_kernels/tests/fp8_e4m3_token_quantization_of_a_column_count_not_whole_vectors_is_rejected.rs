@@ -14,7 +14,7 @@ fn fp8_e4m3_token_quantization_of_a_column_count_not_whole_vectors_is_rejected()
     assert!(matches!(
         kernels.quantize_fp8_e4m3_token_rows(QuantizeFp8E4m3TokenRows {
             input_rows: *allocation,
-            row_count: NonZeroU32::MIN,
+            token_count: NonZeroU32::MIN,
             column_count: NonZeroU32::new(12).unwrap(),
             quantized_rows: Fp8E4m3TokenRows {
                 code_rows: *allocation,

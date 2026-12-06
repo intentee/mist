@@ -44,7 +44,7 @@ impl AddRmsNormAndQuantizeRows {
         let &Self {
             norm:
                 norm @ AddRmsNormRows {
-                    row_count,
+                    token_count,
                     column_count,
                     normalized_rows,
                     ..
@@ -61,7 +61,7 @@ impl AddRmsNormAndQuantizeRows {
                     argument: KernelBufferArgument::AddRmsNormAndQuantizeRowsFp8E4m3CodeRows,
                     allocation: code_rows,
                     required_byte_count: checked_region_byte_count(
-                        &[row_count.get(), column_count.get()],
+                        &[token_count.get(), column_count.get()],
                         size_of::<u8>(),
                     ),
                 },
@@ -69,7 +69,7 @@ impl AddRmsNormAndQuantizeRows {
                     argument: KernelBufferArgument::AddRmsNormAndQuantizeRowsFp8E4m3TokenScales,
                     allocation: token_scales,
                     required_byte_count: checked_region_byte_count(
-                        &[row_count.get()],
+                        &[token_count.get()],
                         size_of::<f32>(),
                     ),
                 },
@@ -91,7 +91,7 @@ impl AddRmsNormAndQuantizeRows {
                 .and_then(|()| {
                     Nvfp4RowQuantization {
                         input_rows: normalized_rows,
-                        row_count,
+                        row_count: token_count,
                         row_bytes,
                         quantized_rows,
                     }

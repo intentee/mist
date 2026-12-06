@@ -18,7 +18,7 @@ use crate::without_buffers::WithoutBuffers;
 pub struct SwigluRows<TCount = NonZeroU32> {
     pub gate: TokenRowColumns,
     pub up: TokenRowColumns,
-    pub row_count: TCount,
+    pub token_count: TCount,
     pub column_count: NonZeroU32,
     pub output_rows: CudaDeviceRegion,
 }
@@ -29,7 +29,7 @@ impl<TCount: CountExpression> SwigluRows<TCount> {
         let Self {
             gate,
             up,
-            row_count,
+            token_count,
             column_count,
             output_rows,
         } = self;
@@ -37,7 +37,7 @@ impl<TCount: CountExpression> SwigluRows<TCount> {
         SwigluRows {
             gate,
             up,
-            row_count: row_count.resolve(counts),
+            token_count: token_count.resolve(counts),
             column_count,
             output_rows,
         }
@@ -73,21 +73,21 @@ impl SwigluRows {
         let &Self {
             gate,
             up,
-            row_count,
+            token_count,
             column_count,
             output_rows,
         } = self;
 
         gate.ensure_holds(
             KernelBufferArgument::SwigluRowsGateRows,
-            row_count,
+            token_count,
             u64::from(column_count.get()),
             size_of::<u16>(),
         )
         .and_then(|()| {
             up.ensure_holds(
                 KernelBufferArgument::SwigluRowsUpRows,
-                row_count,
+                token_count,
                 u64::from(column_count.get()),
                 size_of::<u16>(),
             )
@@ -97,7 +97,7 @@ impl SwigluRows {
                 argument: KernelBufferArgument::SwigluRowsOutputRows,
                 allocation: output_rows,
                 required_byte_count: checked_region_byte_count(
-                    &[row_count.get(), column_count.get()],
+                    &[token_count.get(), column_count.get()],
                     size_of::<u16>(),
                 ),
             }

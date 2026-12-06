@@ -258,7 +258,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             sum_rows,
             scale: *scale,
             epsilon: layout.epsilon,
-            row_count: ROUND_TOKENS,
+            token_count: ROUND_TOKENS,
             column_count: hidden_width,
             normalized_rows: *normalized_rows,
         };
@@ -596,7 +596,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         self.push_launch(&KernelLaunch::QuantizeFp8E4m3TokenRows(
             QuantizeFp8E4m3TokenRows {
                 input_rows: *input_rows,
-                row_count,
+                token_count: row_count,
                 column_count,
                 quantized_rows,
             },
@@ -2193,7 +2193,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         SwigluAndQuantizeNvfp4Rows {
                             gate,
                             up,
-                            row_count: ROUND_TOKENS,
+                            token_count: ROUND_TOKENS,
                             row_bytes: nvfp4_weights.input_row_bytes,
                             input_global_scale: nvfp4_weights.input_global_scale,
                             quantized_rows,
@@ -2216,7 +2216,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 .push_launch(&KernelLaunch::SwigluRows(SwigluRows {
                     gate,
                     up,
-                    row_count: ROUND_TOKENS,
+                    token_count: ROUND_TOKENS,
                     column_count: intermediate_width,
                     output_rows: swiglu_rows,
                 }))
@@ -2408,7 +2408,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             .map_err(CudaBackendError::RecurrentStateFragmentCountExceedsU32)
             .and_then(|fragment_count| {
                 NonZeroU32::new(fragment_count)
-                    .ok_or(CudaBackendError::DeltaNetLayerWithoutRecurrentStateFragments)
+                    .ok_or(CudaBackendError::DeltaNetDecoderWithoutRecurrentStateFragments)
             })
             .map(|fragments_per_sequence_slot| RecurrentStateFragments {
                 addresses: self.memory.workspace.recurrent_state_fragment_addresses,
@@ -2460,7 +2460,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             input_rows: *input_rows,
             scale: *scale,
             epsilon,
-            row_count,
+            token_count: row_count,
             column_count,
             output_rows: *output_rows,
         }))

@@ -95,7 +95,7 @@ impl SwigluGroupedRowsQuantizationCase {
             .swiglu_rows(SwigluRows {
                 gate: gate_and_up_columns(0),
                 up: gate_and_up_columns(column_count.get()),
-                row_count: assignment_count,
+                token_count: assignment_count,
                 column_count,
                 output_rows: *swiglu_rows,
             })

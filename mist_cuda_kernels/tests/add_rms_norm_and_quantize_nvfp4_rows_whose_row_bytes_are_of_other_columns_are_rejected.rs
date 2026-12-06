@@ -24,7 +24,7 @@ fn add_rms_norm_and_quantize_nvfp4_rows_whose_row_bytes_are_of_other_columns_are
                 sum_rows: *allocation,
                 scale: *allocation,
                 epsilon: 1e-6,
-                row_count: NonZeroU32::MIN,
+                token_count: NonZeroU32::MIN,
                 column_count: norm_column_count,
                 normalized_rows: *allocation,
             },
