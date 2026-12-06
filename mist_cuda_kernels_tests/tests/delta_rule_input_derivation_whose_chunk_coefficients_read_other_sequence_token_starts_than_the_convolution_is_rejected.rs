@@ -32,14 +32,16 @@ fn delta_rule_input_derivation_whose_chunk_coefficients_read_other_sequence_toke
     }
     .uploaded(case_device_memory)
     .unwrap();
-    let other_sequences = case_device_memory
+    let other_token_starts = case_device_memory
         .uploaded_slotted_sequences(&sequences)
-        .unwrap();
+        .unwrap()
+        .token_starts;
 
     uploaded
         .arguments
         .head_normalization_and_chunk_coefficients
-        .sequences = other_sequences;
+        .sequences
+        .token_starts = other_token_starts;
 
     assert!(matches!(
         kernels
@@ -51,6 +53,6 @@ fn delta_rule_input_derivation_whose_chunk_coefficients_read_other_sequence_toke
                 coefficient_token_starts,
                 ..
             }
-        ) if coefficient_token_starts == other_sequences.token_starts
+        ) if coefficient_token_starts == other_token_starts
     ));
 }

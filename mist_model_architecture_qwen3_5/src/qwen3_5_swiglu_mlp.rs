@@ -27,11 +27,14 @@ impl Qwen3_5Mlp for Qwen3_5SwigluMlp {
     ) -> Option<Vec<LayoutWithSchemaEntries<MlpLayout>>> {
         checked_layout_dimensions([Some(self.intermediate_size)]).and_then(
             |[intermediate_width]| {
-                let expansion = ProjectionShape::of_input(hidden, intermediate_width);
-                let contraction = ProjectionShape::of_input(
-                    ProjectionInputWidth::of_width(intermediate_width),
-                    hidden.width(),
-                );
+                let expansion = ProjectionShape {
+                    input_width: hidden,
+                    output_width: intermediate_width,
+                };
+                let contraction = ProjectionShape {
+                    input_width: ProjectionInputWidth::of_columns(intermediate_width),
+                    output_width: hidden.columns(),
+                };
 
                 modules_of_each_layer
                     .iter()

@@ -33,7 +33,7 @@ impl Nvfp4RowQuantization {
             row_count,
             row_bytes:
                 row_bytes @ Nvfp4RowBytes {
-                    input_width: column_count,
+                    columns: column_count,
                     ..
                 },
             quantized_rows,

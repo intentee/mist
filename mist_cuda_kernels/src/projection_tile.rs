@@ -64,7 +64,7 @@ impl ProjectionTile {
         self,
         kernel: CudaKernel,
         Nvfp4RowBytes {
-            input_width: input_column_count,
+            columns: input_column_count,
             ..
         }: Nvfp4RowBytes,
     ) -> Result<(), CudaKernelsError> {

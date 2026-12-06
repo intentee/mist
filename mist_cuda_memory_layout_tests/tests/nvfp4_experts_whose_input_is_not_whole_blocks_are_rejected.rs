@@ -11,6 +11,7 @@ use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
 use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
 use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
 use mist_decoder_layout::mlp_layout::MlpLayout;
+use mist_decoder_layout::projection_input_width::ProjectionInputWidth;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5_moe_tests::tiny_qwen3_5_moe_architecture::tiny_qwen3_5_moe_architecture;
 
@@ -27,13 +28,13 @@ fn nvfp4_experts_whose_input_is_not_whole_blocks_are_rejected() {
             ..
         }) = layers.first_mut()
     {
-        let input_width = NonZeroU32::new(40).unwrap();
+        let input_width = ProjectionInputWidth::of_columns(NonZeroU32::new(40).unwrap());
         let shared_expert = &mut mixture_of_experts.shared_expert;
 
-        mixture_of_experts.expert_gate_or_up_shape.input_width = input_width;
+        mixture_of_experts.expert_widths.hidden = input_width;
         shared_expert.gate.shape.input_width = input_width;
         shared_expert.up.shape.input_width = input_width;
-        shared_expert.down.shape.output_width = input_width;
+        shared_expert.down.shape.output_width = input_width.columns();
     }
 
     assert_eq!(

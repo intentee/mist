@@ -198,7 +198,7 @@ impl QuantizationPlan {
         }?;
 
         Self::projections_reading_one_input(
-            source_query_projection.shape.input_width,
+            source_query_projection.shape.input_width.columns(),
             &[
                 source_query_projection,
                 source_key_projection,
@@ -212,7 +212,7 @@ impl QuantizationPlan {
         )
         .and_then(|input| {
             Self::projections_reading_one_input(
-                source_output_projection.shape.input_width,
+                source_output_projection.shape.input_width.columns(),
                 &[source_output_projection],
                 &[target_output_projection],
             )
@@ -234,7 +234,11 @@ impl QuantizationPlan {
                 HybridTokenMixerLayout::GatedDeltaNet(source),
                 HybridTokenMixerLayout::GatedDeltaNet(target),
             ) => Self::projections_reading_one_input(
-                source.query_key_value_projection.shape.input_width,
+                source
+                    .query_key_value_projection
+                    .shape
+                    .input_width
+                    .columns(),
                 &[
                     &source.query_key_value_projection,
                     &source.output_gate_projection,
@@ -250,7 +254,7 @@ impl QuantizationPlan {
             )
             .and_then(|input| {
                 Self::projections_reading_one_input(
-                    source.output_projection.shape.input_width,
+                    source.output_projection.shape.input_width.columns(),
                     &[&source.output_projection],
                     &[&target.output_projection],
                 )
@@ -312,13 +316,13 @@ impl QuantizationPlan {
                      kv_cache_scales,
                  }| {
                     Self::projections_reading_one_input(
-                        source_gate.shape.input_width,
+                        source_gate.shape.input_width.columns(),
                         &[source_gate, source_up],
                         &[target_gate, target_up],
                     )
                     .and_then(|gate_and_up_projection_input| {
                         Self::projections_reading_one_input(
-                            source_down.shape.input_width,
+                            source_down.shape.input_width.columns(),
                             &[source_down],
                             &[target_down],
                         )

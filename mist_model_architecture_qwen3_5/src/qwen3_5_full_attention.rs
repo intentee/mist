@@ -55,12 +55,18 @@ impl Qwen3_5FullAttention {
                 head_dimension,
                 rotated_dimensions_per_head,
             ]| Qwen3_5AttentionShapes {
-                query_and_gate: ProjectionShape::of_input(hidden, query_and_gate_width),
-                key_or_value: ProjectionShape::of_input(hidden, key_or_value_width),
-                output: ProjectionShape::of_input(
-                    ProjectionInputWidth::of_width(query_width),
-                    hidden.width(),
-                ),
+                query_and_gate: ProjectionShape {
+                    input_width: hidden,
+                    output_width: query_and_gate_width,
+                },
+                key_or_value: ProjectionShape {
+                    input_width: hidden,
+                    output_width: key_or_value_width,
+                },
+                output: ProjectionShape {
+                    input_width: ProjectionInputWidth::of_columns(query_width),
+                    output_width: hidden.columns(),
+                },
                 heads: AttentionHeadsLayout {
                     query_head_count,
                     key_value_head_count,

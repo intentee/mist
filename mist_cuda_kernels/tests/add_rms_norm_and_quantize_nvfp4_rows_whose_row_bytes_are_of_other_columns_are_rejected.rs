@@ -14,7 +14,7 @@ fn add_rms_norm_and_quantize_nvfp4_rows_whose_row_bytes_are_of_other_columns_are
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let allocation = kernels.device().allocate_memory(128).unwrap();
     let norm_column_count = NonZeroU32::new(32).unwrap();
-    let row_bytes_input_width = NonZeroU32::new(16).unwrap();
+    let row_bytes_column_count = NonZeroU32::new(16).unwrap();
 
     assert!(matches!(
         kernels.add_rms_norm_and_quantize_rows(AddRmsNormAndQuantizeRows {
@@ -34,13 +34,13 @@ fn add_rms_norm_and_quantize_nvfp4_rows_whose_row_bytes_are_of_other_columns_are
                     packed_code_rows: *allocation,
                     block_scale_rows: *allocation,
                 },
-                row_bytes: Nvfp4RowBytes::of_input_columns(row_bytes_input_width).unwrap(),
+                row_bytes: Nvfp4RowBytes::of_input_columns(row_bytes_column_count).unwrap(),
             },
         }),
         Err(CudaKernelsError::AddRmsNormAndQuantizeNvfp4RowBytesNotOfNormColumns {
             norm_column_count: actual_norm_column_count,
-            row_bytes_input_width: actual_row_bytes_input_width,
+            row_bytes_column_count: actual_row_bytes_column_count,
         }) if actual_norm_column_count == norm_column_count
-            && actual_row_bytes_input_width == row_bytes_input_width
+            && actual_row_bytes_column_count == row_bytes_column_count
     ));
 }

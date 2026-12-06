@@ -18,7 +18,7 @@ impl Nvfp4RowBlocks {
     pub(crate) fn of_rows(
         row_count: NonZeroU32,
         Nvfp4RowBytes {
-            input_width: column_count,
+            columns: column_count,
             block_scale_byte_count,
             ..
         }: Nvfp4RowBytes,

@@ -50,7 +50,7 @@ impl LoraAdaptedDecoder<'_> {
                                 vec![
                                     TensorSchemaEntry::new(
                                         down_tensor_name.clone(),
-                                        vec![rank, u64::from(input_width.get())],
+                                        vec![rank, u64::from(input_width.columns().get())],
                                         self.lora_adapter_layout.dtype,
                                     ),
                                     TensorSchemaEntry::new(

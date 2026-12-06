@@ -2164,7 +2164,7 @@ impl CudaKernels {
                 },
             input_row_bytes:
                 Nvfp4RowBytes {
-                    input_width: input_column_count,
+                    columns: input_column_count,
                     ..
                 },
             output_column_count,
@@ -2262,7 +2262,7 @@ impl CudaKernels {
             row_count,
             input_row_bytes:
                 Nvfp4RowBytes {
-                    input_width: input_column_count,
+                    columns: input_column_count,
                     ..
                 },
             output_column_count,
@@ -2429,7 +2429,7 @@ impl CudaKernels {
             row_count,
             row_bytes:
                 Nvfp4RowBytes {
-                    input_width: column_count,
+                    columns: column_count,
                     ..
                 },
             input_global_scale,
@@ -2710,7 +2710,7 @@ impl CudaKernels {
             up,
             row_bytes:
                 Nvfp4RowBytes {
-                    input_width: column_count,
+                    columns: column_count,
                     ..
                 },
             expert_down_input_global_scales,
@@ -2783,7 +2783,7 @@ impl CudaKernels {
             row_count,
             row_bytes:
                 Nvfp4RowBytes {
-                    input_width: column_count,
+                    columns: column_count,
                     ..
                 },
             input_global_scale,

@@ -11,6 +11,7 @@ use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
 use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
 use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
 use mist_decoder_layout::mlp_layout::MlpLayout;
+use mist_decoder_layout::projection_input_width::ProjectionInputWidth;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5_tests::tiny_nvfp4_qwen3_5_architecture::tiny_nvfp4_qwen3_5_architecture;
 
@@ -27,7 +28,7 @@ fn nvfp4_projection_whose_input_is_not_whole_blocks_is_rejected() {
             ..
         }) = layers.first_mut()
     {
-        mlp.gate.shape.input_width = NonZeroU32::new(40).unwrap();
+        mlp.gate.shape.input_width = ProjectionInputWidth::of_columns(NonZeroU32::new(40).unwrap());
     }
 
     assert_eq!(

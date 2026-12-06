@@ -98,7 +98,7 @@ impl Qwen3_5Architecture {
     fn checked_decoder_shapes(&self) -> Option<Qwen3_5DecoderShapes> {
         checked_layout_dimensions([Some(self.embedding_rows), Some(self.hidden_size)]).and_then(
             |[embedding_row_count, hidden_width]| {
-                let hidden = ProjectionInputWidth::of_width(hidden_width);
+                let hidden = ProjectionInputWidth::of_columns(hidden_width);
 
                 self.full_attention
                     .checked_decoder_shapes(hidden)
@@ -206,7 +206,7 @@ impl Qwen3_5Architecture {
             modules,
             Qwen3_5LayerParameter::InputLayernorm,
             RmsNormWeightForm::ZeroCentered,
-            hidden.width(),
+            hidden.columns(),
         );
         let LayoutWithSchemaEntries {
             layout: post_attention_norm,
@@ -215,7 +215,7 @@ impl Qwen3_5Architecture {
             modules,
             Qwen3_5LayerParameter::PostAttentionLayernorm,
             RmsNormWeightForm::ZeroCentered,
-            hidden.width(),
+            hidden.columns(),
         );
         let token_mixer = match layer_kind {
             Qwen3_5LayerKind::FullAttention => self
@@ -260,7 +260,7 @@ impl Qwen3_5Architecture {
         layers: Vec<LayoutWithSchemaEntries<DecoderLayerLayout<HybridTokenMixerLayout>>>,
         ignored: TensorSchema,
     ) -> DecoderLayoutAndTensorSchemas {
-        let hidden_width = hidden.width();
+        let hidden_width = hidden.columns();
         let Qwen3_5CheckpointWeightDtypes {
             embedding,
             projections,

@@ -71,22 +71,31 @@ impl Qwen3Architecture {
                 key_value_head_count,
                 head_dimension,
             ]| {
-                let hidden = ProjectionInputWidth::of_width(hidden_width);
+                let hidden = ProjectionInputWidth::of_columns(hidden_width);
 
                 Qwen3DecoderShapes {
                     embedding_row_count,
                     hidden_width,
-                    mlp_expansion: ProjectionShape::of_input(hidden, intermediate_width),
-                    mlp_contraction: ProjectionShape::of_input(
-                        ProjectionInputWidth::of_width(intermediate_width),
-                        hidden_width,
-                    ),
-                    attention_query: ProjectionShape::of_input(hidden, query_width),
-                    attention_key_or_value: ProjectionShape::of_input(hidden, key_or_value_width),
-                    attention_output: ProjectionShape::of_input(
-                        ProjectionInputWidth::of_width(query_width),
-                        hidden_width,
-                    ),
+                    mlp_expansion: ProjectionShape {
+                        input_width: hidden,
+                        output_width: intermediate_width,
+                    },
+                    mlp_contraction: ProjectionShape {
+                        input_width: ProjectionInputWidth::of_columns(intermediate_width),
+                        output_width: hidden_width,
+                    },
+                    attention_query: ProjectionShape {
+                        input_width: hidden,
+                        output_width: query_width,
+                    },
+                    attention_key_or_value: ProjectionShape {
+                        input_width: hidden,
+                        output_width: key_or_value_width,
+                    },
+                    attention_output: ProjectionShape {
+                        input_width: ProjectionInputWidth::of_columns(query_width),
+                        output_width: hidden_width,
+                    },
                     attention_heads: AttentionHeadsLayout {
                         query_head_count,
                         key_value_head_count,
@@ -141,7 +150,10 @@ impl Qwen3Architecture {
                                 output_width,
                                 ..
                             }: ProjectionShape| {
-            vec![u64::from(output_width.get()), u64::from(input_width.get())]
+            vec![
+                u64::from(output_width.get()),
+                u64::from(input_width.columns().get()),
+            ]
         };
         let hidden = vec![u64::from(hidden_width.get())];
         let head_dimension = vec![u64::from(attention_heads.head_dimension.get())];

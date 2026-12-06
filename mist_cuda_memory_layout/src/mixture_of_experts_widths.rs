@@ -1,9 +1,10 @@
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MixtureOfExpertsWidths {
     pub routed_and_shared_expert_count: u32,
     pub routed_and_shared_experts_per_token: u32,
-    pub expert_down_input_packed_byte_count: u32,
-    pub expert_down_input_block_scale_byte_count: u32,
+    pub expert_down_input_row_bytes: Nvfp4RowBytes,
     pub expert_gate_and_up_width: u32,
 }
 
@@ -14,8 +15,7 @@ impl MixtureOfExpertsWidths {
         Self {
             routed_and_shared_expert_count,
             routed_and_shared_experts_per_token,
-            expert_down_input_packed_byte_count,
-            expert_down_input_block_scale_byte_count,
+            expert_down_input_row_bytes,
             expert_gate_and_up_width,
         }: Self,
     ) -> Self {
@@ -26,12 +26,9 @@ impl MixtureOfExpertsWidths {
             routed_and_shared_experts_per_token: self
                 .routed_and_shared_experts_per_token
                 .max(routed_and_shared_experts_per_token),
-            expert_down_input_packed_byte_count: self
-                .expert_down_input_packed_byte_count
-                .max(expert_down_input_packed_byte_count),
-            expert_down_input_block_scale_byte_count: self
-                .expert_down_input_block_scale_byte_count
-                .max(expert_down_input_block_scale_byte_count),
+            expert_down_input_row_bytes: self
+                .expert_down_input_row_bytes
+                .widest(expert_down_input_row_bytes),
             expert_gate_and_up_width: self.expert_gate_and_up_width.max(expert_gate_and_up_width),
         }
     }

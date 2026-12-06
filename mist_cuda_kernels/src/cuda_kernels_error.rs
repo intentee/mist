@@ -336,11 +336,11 @@ pub enum CudaKernelsError {
         max_column_count: u32,
     },
     #[error(
-        "the NVFP4 row bytes of add_rms_norm_and_quantize_nvfp4_rows are of {row_bytes_input_width} input columns, not the normalized rows' {norm_column_count}"
+        "the NVFP4 row bytes of add_rms_norm_and_quantize_nvfp4_rows are of {row_bytes_column_count} columns, not the normalized rows' {norm_column_count}"
     )]
     AddRmsNormAndQuantizeNvfp4RowBytesNotOfNormColumns {
         norm_column_count: NonZeroU32,
-        row_bytes_input_width: NonZeroU32,
+        row_bytes_column_count: NonZeroU32,
     },
     #[error(
         "the {buffer:?} buffer needs {required_byte_count} bytes, but its allocation holds {allocation_byte_count}"
@@ -419,18 +419,18 @@ pub enum CudaKernelsError {
     #[error(
         "the chunk coefficients read the gates {coefficient_token_gates:?} of {coefficient_value_head_count} value heads, not the gates {derived_token_gates:?} derived for {derived_value_head_count} value heads in the same launch"
     )]
-    DeriveDeltaRuleInputsTokenGatesNotConvolutionTokenGates {
+    DeriveDeltaRuleInputsTokenGatesNotDerivedTokenGates {
         coefficient_token_gates: CudaDeviceRegion,
         derived_token_gates: CudaDeviceRegion,
         coefficient_value_head_count: NonZeroU32,
         derived_value_head_count: NonZeroU32,
     },
     #[error(
-        "a block convolves the query and key channels of one head with two channels per thread of {channel_threads}, fewer than the {key_dimension} key dimensions need"
+        "a block convolves one head's query and key channels, twice its {key_dimension} key dimensions, with one channel per thread, but has {channel_thread_count} channel threads"
     )]
     DeriveDeltaRuleInputsQueryAndKeyChannelsOfHeadPastChannelThreadCount {
         key_dimension: NonZeroU32,
-        channel_threads: u32,
+        channel_thread_count: u32,
     },
     #[error(
         "the chunk coefficients read rows {coefficient_input_rows:?} of {coefficient_input_row_column_count} columns, not the convolution's outputs {convolution_outputs:?} of {convolution_channel_count} channels"
@@ -453,7 +453,7 @@ pub enum CudaKernelsError {
     #[error(
         "the chunk coefficients read {coefficient_token_count} tokens of {coefficient_sequence_count} sequences, not the convolution's {convolution_token_count} tokens of {convolution_sequence_count} sequences"
     )]
-    DeriveDeltaRuleInputsRoundCountsNotConvolutionRoundCounts {
+    DeriveDeltaRuleInputsTokenAndSequenceCountNotConvolutionTokenAndSequenceCount {
         coefficient_token_count: NonZeroU32,
         convolution_token_count: NonZeroU32,
         coefficient_sequence_count: NonZeroU32,

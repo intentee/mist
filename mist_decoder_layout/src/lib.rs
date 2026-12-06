@@ -7,6 +7,7 @@ pub mod decoder_layout;
 pub mod decoder_stack_layout;
 pub mod delta_rule_heads_layout;
 pub mod embedding_layout;
+pub mod expert_projection_widths;
 pub mod fp8_e4m3_projection_tensor_names;
 pub mod fp8_e4m3_projection_weights;
 pub mod full_attention_layout;

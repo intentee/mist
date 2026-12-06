@@ -27,11 +27,11 @@ impl ProjectionLayout {
         match &self.weights {
             ProjectionWeights::Fp8E4m3PerOutputChannel(weights) => Some(
                 weights
-                    .consumed_schema_entries(output_width, u64::from(input_width.get()))
+                    .consumed_schema_entries(output_width, u64::from(input_width.columns().get()))
                     .into(),
             ),
             ProjectionWeights::Nvfp4(weights) => {
-                self.shape.input_nvfp4_row_bytes().map(|row_bytes| {
+                self.shape.input_width.nvfp4_row_bytes().map(|row_bytes| {
                     weights
                         .consumed_schema_entries(output_width, row_bytes)
                         .into()
@@ -41,7 +41,7 @@ impl ProjectionLayout {
                 tensor_name, ..
             }) => Some(vec![TensorSchemaEntry::new(
                 tensor_name.clone(),
-                vec![output_width, u64::from(input_width.get())],
+                vec![output_width, u64::from(input_width.columns().get())],
                 unquantized_weight_dtype,
             )]),
         }

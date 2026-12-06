@@ -52,7 +52,7 @@ impl Nvfp4TokenRowsCase {
         let input_rows = Bf16Dtype
             .decode_to_f32(&Bf16Dtype.encode_from_f32(&self.input_rows))
             .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotDtypeMultiple)?;
-        let column_count = usize::try_from(self.row_bytes.input_width.get())
+        let column_count = usize::try_from(self.row_bytes.columns.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
 
         input_rows

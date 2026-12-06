@@ -79,13 +79,22 @@ impl Qwen3_5LinearAttention {
                 value_head_dimension,
                 convolution_kernel_size,
             ]| Qwen3_5DeltaNetShapes {
-                query_key_value: ProjectionShape::of_input(hidden, convolution_channel_count),
-                output_gate: ProjectionShape::of_input(hidden, value_width),
-                per_value_head: ProjectionShape::of_input(hidden, value_head_count),
-                output: ProjectionShape::of_input(
-                    ProjectionInputWidth::of_width(value_width),
-                    hidden.width(),
-                ),
+                query_key_value: ProjectionShape {
+                    input_width: hidden,
+                    output_width: convolution_channel_count,
+                },
+                output_gate: ProjectionShape {
+                    input_width: hidden,
+                    output_width: value_width,
+                },
+                per_value_head: ProjectionShape {
+                    input_width: hidden,
+                    output_width: value_head_count,
+                },
+                output: ProjectionShape {
+                    input_width: ProjectionInputWidth::of_columns(value_width),
+                    output_width: hidden.columns(),
+                },
                 heads: DeltaRuleHeadsLayout {
                     query_key_head_count,
                     query_key_head_dimension,

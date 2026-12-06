@@ -122,7 +122,7 @@ impl Nvfp4ExpertProjectionCase {
             .assignments
             .kernel_grouped_assignments(case_device_memory, kernels)?;
         let grouped_experts = self.assignments.reference_grouped_experts();
-        let input_columns = usize::try_from(self.input_row_bytes.input_width.get())
+        let input_columns = usize::try_from(self.input_row_bytes.columns.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
         let emulated_inputs = Bf16Dtype
             .decode_to_f32(&Bf16Dtype.encode_from_f32(&grouped_inputs))
@@ -378,7 +378,7 @@ impl Nvfp4ExpertProjectionCase {
         let element_count = usize::try_from(row_count.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?
             .saturating_mul(
-                usize::try_from(self.input_row_bytes.input_width.get())
+                usize::try_from(self.input_row_bytes.columns.get())
                     .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?,
             );
 

@@ -116,7 +116,7 @@ impl ReferenceTensorValues {
             shape: ProjectionShape { input_width, .. },
         }: &ProjectionLayout,
     ) -> Result<DenseMatrix, ReferenceTransformerError> {
-        reference_dimension(*input_width).and_then(|column_count| match weights {
+        reference_dimension(input_width.columns()).and_then(|column_count| match weights {
             ProjectionWeights::Fp8E4m3PerOutputChannel(Fp8E4m3ProjectionWeights {
                 module_name,
                 ..

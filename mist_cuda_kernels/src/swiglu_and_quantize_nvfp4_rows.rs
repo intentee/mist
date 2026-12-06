@@ -79,14 +79,14 @@ impl SwigluAndQuantizeNvfp4Rows {
                 gate.ensure_holds(
                     KernelBufferArgument::SwigluAndQuantizeNvfp4RowsGateRows,
                     row_count,
-                    u64::from(row_bytes.input_width.get()),
+                    u64::from(row_bytes.columns.get()),
                     size_of::<u16>(),
                 )
                 .and_then(|()| {
                     up.ensure_holds(
                         KernelBufferArgument::SwigluAndQuantizeNvfp4RowsUpRows,
                         row_count,
-                        u64::from(row_bytes.input_width.get()),
+                        u64::from(row_bytes.columns.get()),
                         size_of::<u16>(),
                     )
                 })

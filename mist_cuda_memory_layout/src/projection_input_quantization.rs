@@ -7,6 +7,6 @@ pub enum ProjectionInputQuantization {
     Fp8E4m3,
     Nvfp4 {
         input_global_scale: CudaDeviceRegion,
-        row_bytes: Nvfp4RowBytes,
+        input_row_bytes: Nvfp4RowBytes,
     },
 }

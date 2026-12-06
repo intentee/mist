@@ -294,34 +294,33 @@ impl CudaShardQuantization<'_> {
     fn projection_workspace_size(
         QuantizedProjection {
             shape:
-                shape @ ProjectionShape {
-                    input_width,
+                ProjectionShape {
+                    input_width: projection_input_width,
                     output_width,
-                    ..
                 },
             target,
             ..
         }: &QuantizedProjection,
     ) -> Result<CudaGptqWorkspaceSize, CudaShardQuantizationError> {
+        let input_width = projection_input_width.columns();
+
         match target {
             QuantizedProjectionTarget::Fp8E4m3PerOutputChannel(_) => Ok(NonZeroU32::MIN),
-            QuantizedProjectionTarget::Nvfp4(_) => shape
-                .input_nvfp4_row_bytes()
+            QuantizedProjectionTarget::Nvfp4(_) => projection_input_width
+                .nvfp4_row_bytes()
                 .map(
                     |Nvfp4RowBytes {
                          block_scale_byte_count,
                          ..
                      }| block_scale_byte_count,
                 )
-                .ok_or(CudaShardQuantizationError::Nvfp4ColumnsNotWholeBlocks {
-                    input_width: *input_width,
-                }),
+                .ok_or(CudaShardQuantizationError::Nvfp4ColumnsNotWholeBlocks { input_width }),
         }
         .and_then(|group_scales_per_row| {
             NonZeroUsize::try_from(*output_width)
                 .ok()
                 .and_then(|rows| {
-                    NonZeroUsize::try_from(*input_width)
+                    NonZeroUsize::try_from(input_width)
                         .ok()
                         .and_then(|columns| rows.checked_mul(columns))
                         .zip(
@@ -332,7 +331,7 @@ impl CudaShardQuantization<'_> {
                 })
                 .map(
                     |(tensor_weight_count, tensor_group_scale_count)| CudaGptqWorkspaceSize {
-                        hessian_columns: *input_width,
+                        hessian_columns: input_width,
                         tensor_weight_count,
                         tensor_group_scale_count,
                     },
@@ -340,7 +339,7 @@ impl CudaShardQuantization<'_> {
                 .ok_or(
                     CudaShardQuantizationError::ProjectionWorkspaceExceedsUsize {
                         output_width: *output_width,
-                        input_width: *input_width,
+                        input_width,
                     },
                 )
         })

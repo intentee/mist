@@ -79,12 +79,12 @@ impl AddRmsNormAndQuantizeRows {
                 input_global_scale,
                 quantized_rows,
                 row_bytes,
-            } => (row_bytes.input_width == column_count)
+            } => (row_bytes.columns == column_count)
                 .then_some(())
                 .ok_or(
                     CudaKernelsError::AddRmsNormAndQuantizeNvfp4RowBytesNotOfNormColumns {
                         norm_column_count: column_count,
-                        row_bytes_input_width: row_bytes.input_width,
+                        row_bytes_column_count: row_bytes.columns,
                     },
                 )
                 .and_then(|()| {
