@@ -6,6 +6,7 @@
 #include <vector_types.h>
 
 #include "activations.cuh"
+#include "dependent_launch.cuh"
 #include "kernel_arguments.cuh"
 
 namespace {
@@ -31,9 +32,11 @@ extern "C" __global__ void swiglu_rows(
     const mist::UpTokenRowColumnCount up_token_row_column_count,
     const mist::FirstUpColumn first_up_column,
     const mist::ColumnCount column_count,
-    __nv_bfloat16* const output_rows)
+    __nv_bfloat16* const output_rows,
+    const mist::DependentLaunch dependent_launch)
 {
     cudaGridDependencySynchronize();
+    mist::allow_dependent_launch_if_after_dependency_sync(dependent_launch);
 
     const std::uint64_t row = blockIdx.x;
     const std::uint32_t first_column = ((blockIdx.y * blockDim.x) + threadIdx.x) * bf16_elements_per_vector_load;

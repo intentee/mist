@@ -305,9 +305,14 @@ impl KernelLaunch {
             }
             Self::GatedDeltaRuleHeads(arguments) => fixed_shape
                 .planned_launch(arguments.kernel(), arguments.sequences.sequence_count.get()),
-            Self::GatedRmsNormRows(GatedRmsNormRows { row_count, .. }) => {
-                fixed_shape.planned_launch(CudaKernel::GatedRmsNormRows, row_count.get())
-            }
+            Self::GatedRmsNormRows(GatedRmsNormRows {
+                token_count,
+                heads_per_token,
+                ..
+            }) => fixed_shape.planned_launch(
+                CudaKernel::GatedRmsNormRows,
+                token_count.get().saturating_mul(heads_per_token.get()),
+            ),
             Self::GatherEmbeddingRows(GatherEmbeddingRows { token_count, .. }) => {
                 fixed_shape.planned_launch(CudaKernel::GatherEmbeddingRows, token_count.get())
             }

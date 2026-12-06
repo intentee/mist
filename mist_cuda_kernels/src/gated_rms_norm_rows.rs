@@ -15,7 +15,8 @@ pub struct GatedRmsNormRows<TCount = NonZeroU32> {
     pub gate_rows: CudaDeviceRegion,
     pub scale: CudaDeviceRegion,
     pub epsilon: f64,
-    pub row_count: TCount,
+    pub token_count: TCount,
+    pub heads_per_token: NonZeroU32,
     pub column_count: NonZeroU32,
     pub output_rows: CudaDeviceRegion,
 }
@@ -28,7 +29,8 @@ impl<TCount: CountExpression> GatedRmsNormRows<TCount> {
             gate_rows,
             scale,
             epsilon,
-            row_count,
+            token_count,
+            heads_per_token,
             column_count,
             output_rows,
         } = self;
@@ -38,7 +40,8 @@ impl<TCount: CountExpression> GatedRmsNormRows<TCount> {
             gate_rows,
             scale,
             epsilon,
-            row_count: row_count.resolve(counts),
+            token_count: token_count.resolve(counts),
+            heads_per_token,
             column_count,
             output_rows,
         }
@@ -51,15 +54,19 @@ impl GatedRmsNormRows {
             input_rows,
             gate_rows,
             scale,
-            row_count,
+            token_count,
+            heads_per_token,
             column_count,
             output_rows,
             ..
         } = self;
 
-        let [row_count, column_count] = [row_count.get(), column_count.get()];
-        let rows_byte_count =
-            checked_region_byte_count(&[row_count, column_count], size_of::<u16>());
+        let [token_count, heads_per_token, column_count] =
+            [token_count.get(), heads_per_token.get(), column_count.get()];
+        let rows_byte_count = checked_region_byte_count(
+            &[token_count, heads_per_token, column_count],
+            size_of::<u16>(),
+        );
 
         [
             BufferRequirement {

@@ -6,6 +6,7 @@
 #include <cuda_fp8.h>
 
 #include "add_rms_norm_row.cuh"
+#include "dependent_launch.cuh"
 #include "fp8_e4m3_token_quantization.cuh"
 #include "kernel_arguments.cuh"
 #include "reductions.cuh"
@@ -66,9 +67,11 @@ extern "C" __global__ void add_rms_norm_and_quantize_fp8_e4m3_rows(
     const mist::SumRows<__nv_bfloat16> sum_rows,
     const mist::NormalizedRows<__nv_bfloat16> normalized_rows,
     __nv_fp8_e4m3* const code_rows,
-    float* const token_scales)
+    float* const token_scales,
+    const mist::DependentLaunch dependent_launch)
 {
     cudaGridDependencySynchronize();
+    mist::allow_dependent_launch_if_after_dependency_sync(dependent_launch);
 
     __shared__ RowReductionScratch scratch;
 

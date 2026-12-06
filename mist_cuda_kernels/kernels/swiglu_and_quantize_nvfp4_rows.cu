@@ -4,6 +4,7 @@
 #include <cuda_device_runtime_api.h>
 #include <cuda_fp8.h>
 
+#include "dependent_launch.cuh"
 #include "kernel_arguments.cuh"
 #include "nvfp4.cuh"
 #include "nvfp4_block_quantization.cuh"
@@ -20,9 +21,11 @@ extern "C" __global__ void swiglu_and_quantize_nvfp4_rows(
     const mist::ColumnCount column_count,
     const mist::Nvfp4InputGlobalScale* const input_global_scale,
     std::uint8_t* const packed_code_rows,
-    __nv_fp8_e4m3* const block_scale_rows)
+    __nv_fp8_e4m3* const block_scale_rows,
+    const mist::DependentLaunch dependent_launch)
 {
     cudaGridDependencySynchronize();
+    mist::allow_dependent_launch_if_after_dependency_sync(dependent_launch);
 
     const std::uint32_t blocks_per_row = column_count.value / mist::nvfp4_elements_per_block;
     const std::uint64_t block_count = static_cast<std::uint64_t>(row_count.value) * blocks_per_row;

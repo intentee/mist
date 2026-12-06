@@ -3,6 +3,7 @@
 #include <cuda_bf16.h>
 #include <cuda_device_runtime_api.h>
 
+#include "dependent_launch.cuh"
 #include "inverse_root_mean_square.cuh"
 #include "kernel_arguments.cuh"
 #include "activations.cuh"
@@ -14,9 +15,11 @@ extern "C" __global__ void gated_rms_norm_rows(
     const float* const scale,
     const double epsilon,
     const std::uint32_t column_count,
-    __nv_bfloat16* const output_rows)
+    __nv_bfloat16* const output_rows,
+    const mist::DependentLaunch dependent_launch)
 {
     cudaGridDependencySynchronize();
+    mist::allow_dependent_launch_if_after_dependency_sync(dependent_launch);
 
     __shared__ mist::BlockReductionScratch<float> warp_sums;
 

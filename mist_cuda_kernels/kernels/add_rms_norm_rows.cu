@@ -4,6 +4,7 @@
 #include <cuda_device_runtime_api.h>
 
 #include "add_rms_norm_row.cuh"
+#include "dependent_launch.cuh"
 #include "kernel_arguments.cuh"
 #include "reductions.cuh"
 #include "thread_strides.cuh"
@@ -15,9 +16,11 @@ extern "C" __global__ void add_rms_norm_rows(
     const double epsilon,
     const std::uint32_t column_count,
     const mist::SumRows<__nv_bfloat16> sum_rows,
-    const mist::NormalizedRows<__nv_bfloat16> normalized_rows)
+    const mist::NormalizedRows<__nv_bfloat16> normalized_rows,
+    const mist::DependentLaunch dependent_launch)
 {
     cudaGridDependencySynchronize();
+    mist::allow_dependent_launch_if_after_dependency_sync(dependent_launch);
 
     __shared__ mist::BlockReductionScratch<float> warp_sums;
 

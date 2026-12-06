@@ -7,6 +7,7 @@
 #include <cuda_fp8.h>
 #include <vector_types.h>
 
+#include "dependent_launch.cuh"
 #include "fp8_e4m3_token_quantization.cuh"
 #include "kernel_arguments.cuh"
 #include "reductions.cuh"
@@ -89,9 +90,11 @@ extern "C" __global__ void quantize_fp8_e4m3_token_rows(
     const __nv_bfloat16* const input_rows,
     const mist::ColumnCount column_count,
     __nv_fp8_e4m3* const code_rows,
-    float* const token_scales)
+    float* const token_scales,
+    const mist::DependentLaunch dependent_launch)
 {
     cudaGridDependencySynchronize();
+    mist::allow_dependent_launch_if_after_dependency_sync(dependent_launch);
 
     __shared__ mist::BlockReductionScratch<float> warp_maxima;
 

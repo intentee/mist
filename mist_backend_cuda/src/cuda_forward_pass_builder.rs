@@ -138,7 +138,6 @@ use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_calibration_statistic_regions::CudaCalibrationStatisticRegions;
 use crate::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use crate::cuda_input_statistic_regions::CudaInputStatisticRegions;
-use crate::delta_net_shape::DeltaNetShape;
 use crate::projection_input::ProjectionInput;
 use crate::projection_output::ProjectionOutput;
 use crate::residual_addition_rows::ResidualAdditionRows;
@@ -431,24 +430,6 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             })
     }
 
-    const fn delta_net_shape(
-        CudaDeltaNetRegions {
-            layout:
-                SharedDeltaNetLayout {
-                    heads:
-                        DeltaRuleHeadsLayout {
-                            value_head_count, ..
-                        },
-                    ..
-                },
-            ..
-        }: &CudaDeltaNetRegions,
-    ) -> DeltaNetShape {
-        DeltaNetShape {
-            token_value_heads: ForwardPassCountExpression::TokensMultipliedBy(*value_head_count),
-        }
-    }
-
     fn delta_rule_token_gate_inputs(
         GatedDeltaNetLayout {
             beta_projection,
@@ -718,7 +699,6 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         hidden_width: NonZeroU32,
         attention_shape: AttentionShape,
         delta_net: &CudaDeltaNetRegions,
-        delta_net_shape: DeltaNetShape,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
         let attention = &workspace.attention;
@@ -754,13 +734,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         )
                     })
                     .and_then(|()| {
-                        self.project_delta_net_outputs(
-                            layout,
-                            delta_net,
-                            weights,
-                            ROUND_TOKENS,
-                            delta_net_shape,
-                        )
+                        self.project_delta_net_outputs(layout, delta_net, weights, ROUND_TOKENS)
                     })
                 }),
             CudaHybridTokenMixerRegions::GatedFullAttention {
@@ -1356,6 +1330,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 SharedDeltaNetLayout {
                     heads:
                         DeltaRuleHeadsLayout {
+                            value_head_count,
                             value_head_dimension,
                             ..
                         },
@@ -1368,9 +1343,6 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             norm_scale, output, ..
         }: &CudaDeltaNetWeightRegions,
         token_count: ForwardPassCountExpression,
-        DeltaNetShape {
-            token_value_heads, ..
-        }: DeltaNetShape,
     ) -> Result<(), CudaBackendError> {
         let workspace = &self.memory.workspace;
 
@@ -1379,7 +1351,8 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             gate_rows: delta_net.output_gates,
             scale: *norm_scale,
             epsilon: output_norm.epsilon,
-            row_count: token_value_heads,
+            token_count,
+            heads_per_token: *value_head_count,
             column_count: *value_head_dimension,
             output_rows: delta_net.normalized_outputs,
         }))
@@ -1802,10 +1775,8 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         },
                     },
                 ),
-            CudaDecoderStackRegions::Hybrid(CudaHybridStackRegions { delta_net, layers }) => {
-                let delta_net_shape = Self::delta_net_shape(delta_net);
-
-                self.push_decoder_stack_with_token_mixer(
+            CudaDecoderStackRegions::Hybrid(CudaHybridStackRegions { delta_net, layers }) => self
+                .push_decoder_stack_with_token_mixer(
                     layers,
                     final_norm,
                     hidden_width,
@@ -1818,12 +1789,10 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                                 hidden_width,
                                 attention_shape,
                                 delta_net,
-                                delta_net_shape,
                             )
                         },
                     },
-                )
-            }
+                ),
         }
     }
 

@@ -8,6 +8,7 @@
 #include <vector_functions.h>
 
 #include "add_rms_norm_row.cuh"
+#include "dependent_launch.cuh"
 #include "kernel_arguments.cuh"
 #include "nvfp4.cuh"
 #include "nvfp4_block_quantization.cuh"
@@ -70,9 +71,11 @@ extern "C" __global__ void add_rms_norm_and_quantize_nvfp4_rows(
     const mist::NormalizedRows<__nv_bfloat16> normalized_rows,
     const mist::Nvfp4InputGlobalScale* const input_global_scale,
     std::uint8_t* const packed_code_rows,
-    __nv_fp8_e4m3* const block_scale_rows)
+    __nv_fp8_e4m3* const block_scale_rows,
+    const mist::DependentLaunch dependent_launch)
 {
     cudaGridDependencySynchronize();
+    mist::allow_dependent_launch_if_after_dependency_sync(dependent_launch);
 
     __shared__ mist::BlockReductionScratch<float> warp_sums;
 
