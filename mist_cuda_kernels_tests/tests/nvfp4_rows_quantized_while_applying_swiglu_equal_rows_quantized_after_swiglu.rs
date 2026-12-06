@@ -54,8 +54,8 @@ fn nvfp4_rows_quantized_while_applying_swiglu_equal_rows_quantized_after_swiglu(
             .unwrap()
     };
     let quantized_rows = || Nvfp4QuantizedRows {
-        packed_code_rows: rows_of(row_bytes.packed_byte_count),
-        block_scale_rows: rows_of(row_bytes.block_scale_byte_count),
+        packed_code_rows: rows_of(row_bytes.packed_byte_count()),
+        block_scale_rows: rows_of(row_bytes.block_scale_byte_count()),
     };
     let gate_and_up_columns = |first_column: u32| TokenRowColumns {
         rows: *rows,

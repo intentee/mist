@@ -308,12 +308,7 @@ impl CudaShardQuantization<'_> {
             QuantizedProjectionTarget::Fp8E4m3PerOutputChannel(_) => Ok(NonZeroU32::MIN),
             QuantizedProjectionTarget::Nvfp4(_) => projection_input_width
                 .nvfp4_row_bytes()
-                .map(
-                    |Nvfp4RowBytes {
-                         block_scale_byte_count,
-                         ..
-                     }| block_scale_byte_count,
-                )
+                .map(Nvfp4RowBytes::block_scale_byte_count)
                 .ok_or(CudaShardQuantizationError::Nvfp4ColumnsNotWholeBlocks { input_width }),
         }
         .and_then(|group_scales_per_row| {

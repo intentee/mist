@@ -5,3 +5,6 @@ pub const NVFP4_ELEMENTS_PER_PACKED_BYTE: NonZeroU32 = NonZeroU32::MIN.saturatin
 
 /// The elements one NVFP4 block scale covers: the 16-element blocks of the models spec, the `group_size` 16 of the `nvfp4-pack-quantized` group in `config.json` of `RedHatAI/Qwen3.8-27B-NVFP4@5dd2bd1f`.
 pub const NVFP4_ELEMENTS_PER_BLOCK: NonZeroU32 = NonZeroU32::MIN.saturating_add(15);
+
+/// The bytes one block's packed codes take: the 16 elements of `NVFP4_ELEMENTS_PER_BLOCK` at the 2 per byte of `NVFP4_ELEMENTS_PER_PACKED_BYTE`.
+pub const NVFP4_PACKED_BYTES_PER_BLOCK: NonZeroU32 = NonZeroU32::MIN.saturating_add(7);

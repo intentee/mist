@@ -44,8 +44,8 @@ fn nvfp4_rows_quantized_while_normalizing_equal_rows_quantized_after_normalizing
             .unwrap()
     };
     let quantized_rows = || Nvfp4QuantizedRows {
-        packed_code_rows: rows_of(row_bytes.packed_byte_count),
-        block_scale_rows: rows_of(row_bytes.block_scale_byte_count),
+        packed_code_rows: rows_of(row_bytes.packed_byte_count()),
+        block_scale_rows: rows_of(row_bytes.block_scale_byte_count()),
     };
     let outputs_of = |AddRmsNormRows {
                           sum_rows,

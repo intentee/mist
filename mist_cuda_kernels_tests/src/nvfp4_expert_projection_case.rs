@@ -57,11 +57,8 @@ impl Nvfp4ExpertProjectionCase {
             packed_code_rows,
             block_scale_rows,
         } = token_rows.emulated_quantized_rows()?;
-        let Nvfp4RowBytes {
-            packed_byte_count,
-            block_scale_byte_count,
-            ..
-        } = self.input_row_bytes;
+        let packed_byte_count = self.input_row_bytes.packed_byte_count();
+        let block_scale_byte_count = self.input_row_bytes.block_scale_byte_count();
         let gathered = |rows: &[u8], row_byte_count: NonZeroU32| {
             usize::try_from(row_byte_count.get())
                 .map_err(CudaKernelsTestsError::DimensionExceedsUsize)
@@ -122,7 +119,7 @@ impl Nvfp4ExpertProjectionCase {
             .assignments
             .kernel_grouped_assignments(case_device_memory, kernels)?;
         let grouped_experts = self.assignments.reference_grouped_experts();
-        let input_columns = usize::try_from(self.input_row_bytes.columns.get())
+        let input_columns = usize::try_from(self.input_row_bytes.columns().get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
         let emulated_inputs = Bf16Dtype
             .decode_to_f32(&Bf16Dtype.encode_from_f32(&grouped_inputs))
@@ -187,11 +184,8 @@ impl Nvfp4ExpertProjectionCase {
         expert_weights: &[Vec<Nvfp4Rows>],
         accumulator_scales: &[f32],
     ) -> Result<Vec<u8>, CudaKernelsTestsError> {
-        let Nvfp4RowBytes {
-            packed_byte_count,
-            block_scale_byte_count,
-            ..
-        } = self.input_row_bytes;
+        let packed_byte_count = self.input_row_bytes.packed_byte_count();
+        let block_scale_byte_count = self.input_row_bytes.block_scale_byte_count();
         let [packed_row_bytes, block_scale_row_bytes] = [packed_byte_count, block_scale_byte_count]
             .map(|row_byte_count| usize::try_from(row_byte_count.get()));
         let packed_row_bytes =
@@ -378,7 +372,7 @@ impl Nvfp4ExpertProjectionCase {
         let element_count = usize::try_from(row_count.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?
             .saturating_mul(
-                usize::try_from(self.input_row_bytes.columns.get())
+                usize::try_from(self.input_row_bytes.columns().get())
                     .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?,
             );
 

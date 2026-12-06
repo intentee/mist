@@ -153,21 +153,13 @@ impl MemoryLayoutBuilder {
             weight_uploads: Vec::new(),
             widest_low_rank: 0,
             widest_fp8_e4m3_input_column_count: 0,
-            widest_nvfp4_input_row_bytes: Nvfp4RowBytes {
-                columns: NonZeroU32::MIN,
-                packed_byte_count: NonZeroU32::MIN,
-                block_scale_byte_count: NonZeroU32::MIN,
-            },
+            widest_nvfp4_input_row_bytes: Nvfp4RowBytes::of_one_block(),
             nvfp4_input_global_scales_by_tensor_names: BTreeMap::new(),
             widest_intermediate_width: 0,
             widest_mixture_of_experts: MixtureOfExpertsWidths {
                 routed_and_shared_expert_count: 0,
                 routed_and_shared_experts_per_token: 0,
-                expert_down_input_row_bytes: Nvfp4RowBytes {
-                    columns: NonZeroU32::MIN,
-                    packed_byte_count: NonZeroU32::MIN,
-                    block_scale_byte_count: NonZeroU32::MIN,
-                },
+                expert_down_input_row_bytes: Nvfp4RowBytes::of_one_block(),
                 expert_gate_and_up_width: 0,
             },
             bytes_per_kv_page: 0,
@@ -554,7 +546,7 @@ impl MemoryLayoutBuilder {
                 packed_code_rows: self.fixed_cursor.region_of_elements(
                     &[
                         tokens,
-                        self.widest_nvfp4_input_row_bytes.packed_byte_count.get(),
+                        self.widest_nvfp4_input_row_bytes.packed_byte_count().get(),
                     ],
                     size_of::<u8>(),
                     FIXED_REGION_ALIGNMENT,
@@ -563,7 +555,7 @@ impl MemoryLayoutBuilder {
                     &[
                         tokens,
                         self.widest_nvfp4_input_row_bytes
-                            .block_scale_byte_count
+                            .block_scale_byte_count()
                             .get(),
                     ],
                     size_of::<u8>(),
@@ -1667,14 +1659,12 @@ impl MemoryLayoutBuilder {
         let MixtureOfExpertsWidths {
             routed_and_shared_expert_count,
             routed_and_shared_experts_per_token,
-            expert_down_input_row_bytes:
-                Nvfp4RowBytes {
-                    packed_byte_count: expert_down_input_packed_byte_count,
-                    block_scale_byte_count: expert_down_input_block_scale_byte_count,
-                    ..
-                },
+            expert_down_input_row_bytes,
             expert_gate_and_up_width,
         } = self.widest_mixture_of_experts;
+        let expert_down_input_packed_byte_count = expert_down_input_row_bytes.packed_byte_count();
+        let expert_down_input_block_scale_byte_count =
+            expert_down_input_row_bytes.block_scale_byte_count();
         let routes_experts = routed_and_shared_experts_per_token != 0;
         let routed_tokens = if routes_experts { tokens } else { 0 };
         let assignments = self
@@ -1886,11 +1876,7 @@ impl MemoryLayoutBuilder {
                     block_element_count: Nvfp4RowBytes::block_element_count().get(),
                 });
 
-            Nvfp4RowBytes {
-                columns: NonZeroU32::MIN,
-                packed_byte_count: NonZeroU32::MIN,
-                block_scale_byte_count: NonZeroU32::MIN,
-            }
+            Nvfp4RowBytes::of_one_block()
         })
     }
 
@@ -1900,12 +1886,10 @@ impl MemoryLayoutBuilder {
         projections_of_expert: fn(&Nvfp4SwigluExpert) -> Vec<&Nvfp4ProjectionWeights>,
         output_columns_per_accumulator_scale: NonZeroU32,
         output_column_count: NonZeroU32,
-        input_row_bytes @ Nvfp4RowBytes {
-            packed_byte_count,
-            block_scale_byte_count,
-            ..
-        }: Nvfp4RowBytes,
+        input_row_bytes: Nvfp4RowBytes,
     ) -> CudaNvfp4ExpertWeightRegions {
+        let packed_byte_count = input_row_bytes.packed_byte_count();
+        let block_scale_byte_count = input_row_bytes.block_scale_byte_count();
         let rows = vec![RowRange {
             first_row: 0,
             row_count: output_columns_per_accumulator_scale.get(),
@@ -1997,7 +1981,7 @@ impl MemoryLayoutBuilder {
                             row_ranges_of(|Nvfp4ProjectionWeights { tensor_names, .. }| {
                                 &tensor_names.packed
                             }),
-                            row_bytes.packed_byte_count,
+                            row_bytes.packed_byte_count(),
                             DeviceWeightFormat::StoredBytes,
                         )
                         .region,
@@ -2006,7 +1990,7 @@ impl MemoryLayoutBuilder {
                             row_ranges_of(|Nvfp4ProjectionWeights { tensor_names, .. }| {
                                 &tensor_names.block_scale
                             }),
-                            row_bytes.block_scale_byte_count,
+                            row_bytes.block_scale_byte_count(),
                             DeviceWeightFormat::StoredBytes,
                         )
                         .region,
@@ -2096,13 +2080,13 @@ impl MemoryLayoutBuilder {
             pieces: piece_row_ranges.map(|row_ranges| CudaNvfp4WeightRows {
                 packed_rows: self.tensor_rows(
                     &nvfp4_weights.tensor_names.packed,
-                    row_bytes.packed_byte_count,
+                    row_bytes.packed_byte_count(),
                     row_ranges.clone(),
                     DeviceWeightFormat::StoredBytes,
                 ),
                 block_scale_rows: self.tensor_rows(
                     &nvfp4_weights.tensor_names.block_scale,
-                    row_bytes.block_scale_byte_count,
+                    row_bytes.block_scale_byte_count(),
                     row_ranges,
                     DeviceWeightFormat::StoredBytes,
                 ),
@@ -2126,11 +2110,7 @@ impl MemoryLayoutBuilder {
                     block_element_count: Nvfp4RowBytes::block_element_count().get(),
                 });
 
-            Nvfp4RowBytes {
-                columns: NonZeroU32::MIN,
-                packed_byte_count: NonZeroU32::MIN,
-                block_scale_byte_count: NonZeroU32::MIN,
-            }
+            Nvfp4RowBytes::of_one_block()
         })
     }
 

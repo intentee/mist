@@ -229,11 +229,10 @@ impl FixedLaunchShape {
     }
 
     pub(crate) const fn thread_per_expert_tile_nvfp4_block_in_blocks_of_one_warp_per_scheduler(
-        Nvfp4RowBytes {
-            block_scale_byte_count,
-            ..
-        }: Nvfp4RowBytes,
+        row_bytes: Nvfp4RowBytes,
     ) -> Self {
+        let block_scale_byte_count = row_bytes.block_scale_byte_count();
+
         let threads_per_block = WARP_SCHEDULERS_PER_MULTIPROCESSOR.saturating_mul(THREADS_PER_WARP);
 
         Self {

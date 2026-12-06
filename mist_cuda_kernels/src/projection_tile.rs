@@ -63,11 +63,10 @@ impl ProjectionTile {
     pub(crate) fn ensure_nvfp4_mma_input_columns_whole_k_groups(
         self,
         kernel: CudaKernel,
-        Nvfp4RowBytes {
-            columns: input_column_count,
-            ..
-        }: Nvfp4RowBytes,
+        row_bytes: Nvfp4RowBytes,
     ) -> Result<(), CudaKernelsError> {
+        let input_column_count = row_bytes.columns();
+
         let k_group_input_columns = self
             .mma_k_group_row_bytes
             .saturating_mul(Nvfp4RowBytes::elements_per_packed_byte().get());

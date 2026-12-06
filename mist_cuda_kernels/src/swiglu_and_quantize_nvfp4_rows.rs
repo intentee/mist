@@ -59,7 +59,7 @@ impl SwigluAndQuantizeNvfp4Rows {
             CudaKernel::SwigluAndQuantizeNvfp4Rows,
             self.token_count
                 .get()
-                .saturating_mul(self.row_bytes.block_scale_byte_count.get())
+                .saturating_mul(self.row_bytes.block_scale_byte_count().get())
                 .div_ceil(fixed_shape.threads_per_block),
         )
     }
@@ -80,14 +80,14 @@ impl SwigluAndQuantizeNvfp4Rows {
                 gate.ensure_holds(
                     KernelBufferArgument::SwigluAndQuantizeNvfp4RowsGateRows,
                     token_count,
-                    u64::from(row_bytes.columns.get()),
+                    u64::from(row_bytes.columns().get()),
                     size_of::<u16>(),
                 )
                 .and_then(|()| {
                     up.ensure_holds(
                         KernelBufferArgument::SwigluAndQuantizeNvfp4RowsUpRows,
                         token_count,
-                        u64::from(row_bytes.columns.get()),
+                        u64::from(row_bytes.columns().get()),
                         size_of::<u16>(),
                     )
                 })

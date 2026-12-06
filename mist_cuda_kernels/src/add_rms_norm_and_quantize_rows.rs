@@ -80,36 +80,42 @@ impl AddRmsNormAndQuantizeRows {
                 input_global_scale,
                 quantized_rows,
                 row_bytes,
-            } => (row_bytes.columns == column_count)
-                .then_some(())
-                .ok_or(
-                    CudaKernelsError::AddRmsNormAndQuantizeNvfp4RowBytesNotOfNormColumns {
-                        norm_column_count: column_count,
-                        row_bytes_column_count: row_bytes.columns,
-                    },
-                )
-                .and_then(|()| {
-                    Nvfp4RowQuantization {
-                        input_rows: normalized_rows,
-                        row_count: token_count,
-                        row_bytes,
-                        quantized_rows,
-                    }
-                    .validate([
-                        KernelBufferArgument::AddRmsNormRowsNormalizedRows,
-                        KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4PackedCodeRows,
-                        KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4BlockScaleRows,
-                    ])
-                })
-                .and_then(|()| {
-                    BufferRequirement {
-                        argument:
-                            KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4InputGlobalScale,
-                        allocation: input_global_scale,
-                        required_byte_count: Some(size_of::<Nvfp4InputGlobalScale>()),
-                    }
-                    .ensure_satisfied()
-                }),
+            } => {
+                let row_bytes_column_count = row_bytes.columns();
+
+                (row_bytes_column_count == column_count)
+                    .then_some(())
+                    .ok_or(
+                        CudaKernelsError::AddRmsNormAndQuantizeNvfp4RowBytesNotOfNormColumns {
+                            norm_column_count: column_count,
+                            row_bytes_column_count,
+                        },
+                    )
+                    .and_then(|()| {
+                        Nvfp4RowQuantization {
+                            input_rows: normalized_rows,
+                            row_count: token_count,
+                            row_bytes,
+                            quantized_rows,
+                        }
+                        .validate([
+                            KernelBufferArgument::AddRmsNormRowsNormalizedRows,
+                            KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4PackedCodeRows,
+                            KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4BlockScaleRows,
+                        ])
+                    })
+                    .and_then(|()| {
+                        let argument =
+                            KernelBufferArgument::AddRmsNormAndQuantizeRowsNvfp4InputGlobalScale;
+
+                        BufferRequirement {
+                            argument,
+                            allocation: input_global_scale,
+                            required_byte_count: Some(size_of::<Nvfp4InputGlobalScale>()),
+                        }
+                        .ensure_satisfied()
+                    })
+            }
         })
     }
 }

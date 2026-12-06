@@ -20,7 +20,7 @@ impl ProjectionInputWidth {
     #[must_use]
     pub const fn of_nvfp4_row_bytes(nvfp4_row_bytes: Nvfp4RowBytes) -> Self {
         Self {
-            columns: nvfp4_row_bytes.columns,
+            columns: nvfp4_row_bytes.columns(),
             nvfp4_row_bytes: Some(nvfp4_row_bytes),
         }
     }

@@ -115,16 +115,13 @@ impl Nvfp4ExpertLinearRows {
                 },
             routing,
             assignment_count,
-            input_row_bytes:
-                Nvfp4RowBytes {
-                    packed_byte_count,
-                    block_scale_byte_count,
-                    ..
-                },
+            input_row_bytes,
             output_column_count,
             output_rows,
             ..
         } = self;
+        let packed_byte_count = input_row_bytes.packed_byte_count();
+        let block_scale_byte_count = input_row_bytes.block_scale_byte_count();
         let expert_weight_rows = routing
             .expert_count
             .get()

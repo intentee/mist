@@ -2,12 +2,13 @@ use std::num::NonZeroU32;
 
 use crate::constants::NVFP4_ELEMENTS_PER_BLOCK;
 use crate::constants::NVFP4_ELEMENTS_PER_PACKED_BYTE;
+use crate::constants::NVFP4_PACKED_BYTES_PER_BLOCK;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Nvfp4RowBytes {
-    pub columns: NonZeroU32,
-    pub packed_byte_count: NonZeroU32,
-    pub block_scale_byte_count: NonZeroU32,
+    columns: NonZeroU32,
+    packed_byte_count: NonZeroU32,
+    block_scale_byte_count: NonZeroU32,
 }
 
 impl Nvfp4RowBytes {
@@ -29,6 +30,15 @@ impl Nvfp4RowBytes {
     }
 
     #[must_use]
+    pub const fn of_one_block() -> Self {
+        Self {
+            columns: NVFP4_ELEMENTS_PER_BLOCK,
+            packed_byte_count: NVFP4_PACKED_BYTES_PER_BLOCK,
+            block_scale_byte_count: NonZeroU32::MIN,
+        }
+    }
+
+    #[must_use]
     pub const fn widest(self, other: Self) -> Self {
         if other.columns.get() > self.columns.get() {
             other
@@ -43,8 +53,23 @@ impl Nvfp4RowBytes {
     }
 
     #[must_use]
+    pub const fn block_scale_byte_count(self) -> NonZeroU32 {
+        self.block_scale_byte_count
+    }
+
+    #[must_use]
+    pub const fn columns(self) -> NonZeroU32 {
+        self.columns
+    }
+
+    #[must_use]
     pub const fn elements_per_packed_byte() -> NonZeroU32 {
         NVFP4_ELEMENTS_PER_PACKED_BYTE
+    }
+
+    #[must_use]
+    pub const fn packed_byte_count(self) -> NonZeroU32 {
+        self.packed_byte_count
     }
 }
 
@@ -63,6 +88,14 @@ mod tests {
                 packed_byte_count: NonZeroU32::new(1_024).unwrap(),
                 block_scale_byte_count: NonZeroU32::new(128).unwrap(),
             })
+        );
+    }
+
+    #[test]
+    fn one_block_has_the_row_bytes_of_its_input_columns() {
+        assert_eq!(
+            Some(Nvfp4RowBytes::of_one_block()),
+            Nvfp4RowBytes::of_input_columns(Nvfp4RowBytes::block_element_count())
         );
     }
 

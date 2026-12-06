@@ -16,20 +16,16 @@ impl Nvfp4Rows {
     pub fn seeded(
         seed: u64,
         output_row_count: u32,
-        Nvfp4RowBytes {
-            packed_byte_count,
-            block_scale_byte_count,
-            ..
-        }: Nvfp4RowBytes,
+        row_bytes: Nvfp4RowBytes,
         global_scale: f32,
     ) -> Self {
         let mut generator = SplitMix64::new(seed);
         let packed_rows = (0..u64::from(output_row_count)
-            .saturating_mul(u64::from(packed_byte_count.get())))
+            .saturating_mul(u64::from(row_bytes.packed_byte_count().get())))
             .map(|_| generator.next_u64().to_le_bytes()[0])
             .collect();
         let block_scale_rows = (0..u64::from(output_row_count)
-            .saturating_mul(u64::from(block_scale_byte_count.get())))
+            .saturating_mul(u64::from(row_bytes.block_scale_byte_count().get())))
             .map(|_| {
                 let [offset, ..] =
                     (generator.next_u64() % SEEDED_BLOCK_SCALE_CODE_COUNT).to_le_bytes();

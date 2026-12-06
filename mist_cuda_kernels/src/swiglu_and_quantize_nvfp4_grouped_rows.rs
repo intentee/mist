@@ -97,14 +97,14 @@ impl SwigluAndQuantizeNvfp4GroupedRows {
                 gate.ensure_holds(
                     KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsGateRows,
                     assignment_count,
-                    u64::from(row_bytes.columns.get()),
+                    u64::from(row_bytes.columns().get()),
                     size_of::<u16>(),
                 )
                 .and_then(|()| {
                     up.ensure_holds(
                         KernelBufferArgument::SwigluAndQuantizeNvfp4GroupedRowsUpRows,
                         assignment_count,
-                        u64::from(row_bytes.columns.get()),
+                        u64::from(row_bytes.columns().get()),
                         size_of::<u16>(),
                     )
                 })

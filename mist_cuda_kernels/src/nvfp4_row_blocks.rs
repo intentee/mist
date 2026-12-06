@@ -17,12 +17,11 @@ pub struct Nvfp4RowBlocks {
 impl Nvfp4RowBlocks {
     pub(crate) fn of_rows(
         row_count: NonZeroU32,
-        Nvfp4RowBytes {
-            columns: column_count,
-            block_scale_byte_count,
-            ..
-        }: Nvfp4RowBytes,
+        row_bytes: Nvfp4RowBytes,
     ) -> Result<Self, CudaKernelsError> {
+        let column_count = row_bytes.columns();
+        let block_scale_byte_count = row_bytes.block_scale_byte_count();
+
         let [row_count, column_count] = [row_count.get(), column_count.get()];
 
         row_count

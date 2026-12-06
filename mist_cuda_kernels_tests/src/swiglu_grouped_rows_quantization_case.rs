@@ -60,11 +60,9 @@ impl SwigluGroupedRowsQuantizationCase {
                     .collect::<Vec<f32>>(),
             ),
         )?;
-        let Nvfp4RowBytes {
-            columns: column_count,
-            packed_byte_count,
-            block_scale_byte_count,
-        } = self.row_bytes;
+        let column_count = self.row_bytes.columns();
+        let packed_byte_count = self.row_bytes.packed_byte_count();
+        let block_scale_byte_count = self.row_bytes.block_scale_byte_count();
         let row_column_count = column_count
             .checked_add(column_count.get())
             .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)?;
@@ -129,7 +127,7 @@ impl SwigluGroupedRowsQuantizationCase {
         assignment_count: NonZeroU32,
     ) -> Result<Vec<f32>, CudaKernelsTestsError> {
         let mut generator = SplitMix64::new(61);
-        let column_count = usize::try_from(self.row_bytes.columns.get())
+        let column_count = usize::try_from(self.row_bytes.columns().get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
         let row_count = usize::try_from(assignment_count.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
@@ -154,7 +152,7 @@ impl SwigluGroupedRowsQuantizationCase {
         &self,
         swiglu_row_bytes: &[u8],
     ) -> Result<Vec<u8>, CudaKernelsTestsError> {
-        let column_count = usize::try_from(self.row_bytes.columns.get())
+        let column_count = usize::try_from(self.row_bytes.columns().get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
         let host_rows = Bf16Dtype
             .decode_to_f32(swiglu_row_bytes)

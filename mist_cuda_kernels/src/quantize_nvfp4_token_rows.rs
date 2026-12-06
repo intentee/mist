@@ -54,7 +54,7 @@ impl QuantizeNvfp4TokenRows {
             CudaKernel::QuantizeNvfp4TokenRows,
             self.token_count
                 .get()
-                .saturating_mul(self.row_bytes.block_scale_byte_count.get())
+                .saturating_mul(self.row_bytes.block_scale_byte_count().get())
                 .div_ceil(fixed_shape.threads_per_block),
         )
     }

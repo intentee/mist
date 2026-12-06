@@ -123,8 +123,8 @@ impl Qwen3_5MixtureOfExperts {
             hidden: ProjectionInputWidth::of_nvfp4_row_bytes(*expert_hidden_row_bytes),
             intermediate: ProjectionInputWidth::of_nvfp4_row_bytes(*expert_intermediate_row_bytes),
         };
-        let hidden = u64::from(expert_hidden_row_bytes.columns.get());
-        let expert_intermediate = u64::from(expert_intermediate_row_bytes.columns.get());
+        let hidden = u64::from(expert_hidden_row_bytes.columns().get());
+        let expert_intermediate = u64::from(expert_intermediate_row_bytes.columns().get());
         let router_tensor_name = modules.unquantized_tensor_name(ROUTER_MODULE_PATH);
         let shared_expert_gate_tensor_name =
             modules.unquantized_tensor_name(SHARED_EXPERT_GATE_MODULE_PATH);

@@ -52,7 +52,7 @@ impl Nvfp4TokenRowsCase {
         let input_rows = Bf16Dtype
             .decode_to_f32(&Bf16Dtype.encode_from_f32(&self.input_rows))
             .ok_or(CudaKernelsTestsError::EncodedOperandByteCountNotDtypeMultiple)?;
-        let column_count = usize::try_from(self.row_bytes.columns.get())
+        let column_count = usize::try_from(self.row_bytes.columns().get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
 
         input_rows
@@ -88,11 +88,8 @@ impl Nvfp4TokenRowsCase {
             global_scale,
             reciprocal_global_scale,
         } = self.input_global_scale;
-        let Nvfp4RowBytes {
-            packed_byte_count,
-            block_scale_byte_count,
-            ..
-        } = self.row_bytes;
+        let packed_byte_count = self.row_bytes.packed_byte_count();
+        let block_scale_byte_count = self.row_bytes.block_scale_byte_count();
         let row_count = usize::try_from(self.row_count.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
         let allocated_rows = |row_byte_count: NonZeroU32| {

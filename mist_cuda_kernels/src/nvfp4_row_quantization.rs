@@ -31,13 +31,10 @@ impl Nvfp4RowQuantization {
         let Self {
             input_rows,
             row_count,
-            row_bytes:
-                row_bytes @ Nvfp4RowBytes {
-                    columns: column_count,
-                    ..
-                },
+            row_bytes,
             quantized_rows,
         } = self;
+        let column_count = row_bytes.columns();
 
         Nvfp4RowBlocks::of_rows(row_count, row_bytes)
             .and_then(|blocks| {

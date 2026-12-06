@@ -122,15 +122,12 @@ impl Nvfp4LinearRows {
             accumulator_scales,
             output_columns_per_accumulator_scale,
             row_count,
-            input_row_bytes:
-                Nvfp4RowBytes {
-                    packed_byte_count,
-                    block_scale_byte_count,
-                    ..
-                },
+            input_row_bytes,
             output_column_count,
             output_rows,
         } = self;
+        let packed_byte_count = input_row_bytes.packed_byte_count();
+        let block_scale_byte_count = input_row_bytes.block_scale_byte_count();
 
         [
             BufferRequirement {

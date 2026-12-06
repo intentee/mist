@@ -33,11 +33,7 @@ impl Nvfp4ProjectionWeights {
     pub fn consumed_schema_entries(
         &self,
         output_width: u64,
-        Nvfp4RowBytes {
-            packed_byte_count,
-            block_scale_byte_count,
-            ..
-        }: Nvfp4RowBytes,
+        row_bytes: Nvfp4RowBytes,
     ) -> [TensorSchemaEntry; 4] {
         let Nvfp4ProjectionTensorNames {
             packed,
@@ -49,12 +45,15 @@ impl Nvfp4ProjectionWeights {
         [
             TensorSchemaEntry::new(
                 packed.clone(),
-                vec![output_width, u64::from(packed_byte_count.get())],
+                vec![output_width, u64::from(row_bytes.packed_byte_count().get())],
                 &U8Dtype,
             ),
             TensorSchemaEntry::new(
                 block_scale.clone(),
-                vec![output_width, u64::from(block_scale_byte_count.get())],
+                vec![
+                    output_width,
+                    u64::from(row_bytes.block_scale_byte_count().get()),
+                ],
                 &F8E4m3Dtype,
             ),
             TensorSchemaEntry::new(

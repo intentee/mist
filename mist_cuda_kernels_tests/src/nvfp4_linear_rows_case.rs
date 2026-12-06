@@ -129,11 +129,8 @@ impl Nvfp4LinearRowsCase {
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
         let output_column_count = usize::try_from(self.output_column_count.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
-        let Nvfp4RowBytes {
-            packed_byte_count,
-            block_scale_byte_count,
-            ..
-        } = self.token_rows.row_bytes;
+        let packed_byte_count = self.token_rows.row_bytes.packed_byte_count();
+        let block_scale_byte_count = self.token_rows.row_bytes.block_scale_byte_count();
         let packed_row_bytes = usize::try_from(packed_byte_count.get())
             .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?;
         let block_scale_row_bytes = usize::try_from(block_scale_byte_count.get())
