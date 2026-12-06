@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
-use std::num::NonZeroU64;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_memory_layout::cuda_activation_store_and_kv_page_size::CudaActivationStoreAndKvPageSize;
@@ -11,8 +10,8 @@ use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_memory_layout_tests::tiny_token_granularity::tiny_token_granularity;
-use mist_decoder_layout::canonically_named_layout::CanonicallyNamedLayout;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
+use mist_decoder_layout::layout_canonicalization::LayoutCanonicalization;
 use mist_decoder_layout::map_tensor_names::MapTensorNames;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -29,11 +28,6 @@ use mist_model_architecture_qwen3_tests::tiny_qwen3_architecture::tiny_qwen3_arc
 
 const SINGLE_LAYER_ACTIVATION_ROWS: NonZeroU32 = NonZeroU32::new(4).unwrap();
 
-struct SingleLayer {
-    layout: DecoderLayout,
-    canonically_named: CanonicallyNamedLayout,
-}
-
 fn with_eight_layers(architecture: &Qwen3_5Architecture) -> Qwen3_5Architecture {
     Qwen3_5Architecture {
         layer_layout: Qwen3_5LayerLayout {
@@ -46,7 +40,7 @@ fn with_eight_layers(architecture: &Qwen3_5Architecture) -> Qwen3_5Architecture 
 
 fn single_layer_memory_layout_of(
     single_layer: &DecoderLayout,
-    whole_model_bytes_per_kv_page: NonZeroU64,
+    whole_model: &CudaMemoryLayout,
 ) -> CudaMemoryLayout {
     CudaMemoryLayout::of_weights_and_workspace(
         single_layer,
@@ -56,16 +50,16 @@ fn single_layer_memory_layout_of(
         &CudaHiddenStateReadout::FinalHiddenStates,
         CudaLayoutScope::SingleLayer(CudaActivationStoreAndKvPageSize {
             activation_store: CudaDeviceRegion {
-                device_pointer: 1 << 30,
+                device_pointer: whole_model.end_device_pointer,
                 byte_count: usize::try_from(
                     SINGLE_LAYER_ACTIVATION_ROWS
                         .get()
                         .saturating_mul(single_layer.embedding.width.get())
-                        .saturating_mul(2),
+                        .saturating_mul(u32::try_from(size_of::<u16>()).unwrap()),
                 )
                 .unwrap(),
             },
-            whole_model_bytes_per_kv_page,
+            whole_model_bytes_per_kv_page: whole_model.kv_page_pool.bytes_per_kv_page,
         }),
         0,
     )
@@ -120,7 +114,7 @@ fn decoder_layouts_of_every_layer_kind() -> Vec<DecoderLayout> {
 fn assert_layers_of_one_canonical_layout_share_their_renamed_memory_layout(
     decoder_layout: &DecoderLayout,
 ) {
-    let whole_model_bytes_per_kv_page = CudaMemoryLayout::new(
+    let whole_model = CudaMemoryLayout::new(
         decoder_layout,
         tiny_step_capacity(),
         tiny_token_granularity(),
@@ -129,15 +123,13 @@ fn assert_layers_of_one_canonical_layout_share_their_renamed_memory_layout(
         tiny_cache_capacity(),
         0,
     )
-    .unwrap()
-    .kv_page_pool
-    .bytes_per_kv_page;
+    .unwrap();
     let single_layers: Vec<SingleLayer> = (0..)
         .map_while(|layer_index| {
             decoder_layout.single_layer(layer_index, SINGLE_LAYER_ACTIVATION_ROWS)
         })
         .map(|layout| SingleLayer {
-            canonically_named: CanonicallyNamedLayout::of_layout(&layout),
+            canonically_named: LayoutCanonicalization::of_layout(&layout),
             layout,
         })
         .collect();
@@ -148,7 +140,15 @@ fn assert_layers_of_one_canonical_layout_share_their_renamed_memory_layout(
         same_layout_pairs.extend(
             later
                 .iter()
-                .filter(|second| second.canonically_named.layout == first.canonically_named.layout)
+                .filter(
+                    |SingleLayer {
+                         canonically_named: second_canonicalization,
+                         ..
+                     }| {
+                        second_canonicalization.canonically_named_layout
+                            == first.canonically_named.canonically_named_layout
+                    },
+                )
                 .map(|second| [first, second]),
         );
         remaining = later;
@@ -163,7 +163,7 @@ fn assert_layers_of_one_canonical_layout_share_their_renamed_memory_layout(
             .iter()
             .map(|(tensor_name, canonical_name)| (canonical_name, tensor_name))
             .collect();
-        let renamed = single_layer_memory_layout_of(&first.layout, whole_model_bytes_per_kv_page)
+        let renamed = single_layer_memory_layout_of(&first.layout, &whole_model)
             .with_mapped_tensor_names(&|tensor_name: String| {
                 first
                     .canonically_named
@@ -179,9 +179,14 @@ fn assert_layers_of_one_canonical_layout_share_their_renamed_memory_layout(
 
         assert_eq!(
             renamed,
-            single_layer_memory_layout_of(&second.layout, whole_model_bytes_per_kv_page)
+            single_layer_memory_layout_of(&second.layout, &whole_model)
         );
     }
+}
+
+struct SingleLayer {
+    layout: DecoderLayout,
+    canonically_named: LayoutCanonicalization,
 }
 
 #[test]

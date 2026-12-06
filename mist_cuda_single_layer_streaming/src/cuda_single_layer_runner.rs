@@ -23,8 +23,8 @@ use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_decision_rows::decision_row_readout_vectors::DecisionRowReadoutVectors;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
-use mist_decoder_layout::canonically_named_layout::CanonicallyNamedLayout;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
+use mist_decoder_layout::layout_canonicalization::LayoutCanonicalization;
 use mist_decoder_layout::map_tensor_names::MapTensorNames;
 use mist_inference_engine::completed_decision_rows::CompletedDecisionRows;
 use mist_inference_engine::decision_id::DecisionId;
@@ -113,7 +113,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
 
     /// # Errors
     ///
-    /// Returns the [`CudaSingleLayerStreamingError`] of a single-layer backend the device cannot reserve, plan, load, reload or repurpose, of a request or step the engine rejects or cannot run, or of a request whose decision rows never complete.
+    /// Returns the [`CudaSingleLayerStreamingError`] of a single-layer backend the device cannot reserve, plan, load, reload or repurpose, of a backend state that names a tensor its layer's layout does not, of a request or step the engine rejects or cannot run, or of a request whose decision rows never complete.
     pub fn run<'passes, 'requests>(
         &mut self,
         kernels: CudaKernels,
@@ -122,7 +122,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
         first_pass: &mut CudaSingleLayerPass<'passes, 'requests>,
         later_passes: &mut [CudaSingleLayerPass<'passes, 'requests>],
     ) -> Result<CudaDecisionRowReadouts, CudaSingleLayerStreamingError> {
-        let canonically_named_layout = CanonicallyNamedLayout::of_layout(single_layer_layout);
+        let layout_canonicalization = LayoutCanonicalization::of_layout(single_layer_layout);
         let first_pass_purpose = first_pass.forward_pass_purpose;
         let cached_layer_backend = self
             .cached_layer_backends
@@ -133,7 +133,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
                      first_pass_purpose: cached_first_pass_purpose,
                      ..
                  }| {
-                    *cached_layout == canonically_named_layout.layout
+                    *cached_layout == layout_canonicalization.canonically_named_layout
                         && *cached_first_pass_purpose == first_pass_purpose
                 },
             )
@@ -142,7 +142,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
         match (&cached_layer_backend, self.arena_between_runs.take()) {
             (Some(cached), Some(arena)) => self.reloaded_backend(
                 cached,
-                &canonically_named_layout.canonical_name_of_each_tensor,
+                &layout_canonicalization.canonical_name_of_each_tensor,
                 CudaKernelsAndArena { kernels, arena },
                 checkpoint,
             ),
@@ -192,7 +192,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
                 self.arena_between_runs = Some(arena);
                 self.keep_layer_backend(
                     cached_layer_backend,
-                    canonically_named_layout,
+                    layout_canonicalization,
                     first_pass_purpose,
                     state,
                     round_launches_of_each_purpose,
@@ -305,10 +305,10 @@ impl<'run> CudaSingleLayerRunner<'run> {
     fn keep_layer_backend(
         &mut self,
         cached_layer_backend: Option<CachedLayerBackend>,
-        CanonicallyNamedLayout {
-            layout: canonically_named_layout,
+        LayoutCanonicalization {
+            canonically_named_layout,
             canonical_name_of_each_tensor,
-        }: CanonicallyNamedLayout,
+        }: LayoutCanonicalization,
         first_pass_purpose: CudaForwardPassPurpose,
         backend_state: ArenaBoundCudaBackendState,
         round_launches_of_each_purpose: Vec<PurposeRoundLaunches>,

@@ -6,12 +6,12 @@ use crate::decoder_layout::DecoderLayout;
 use crate::map_tensor_names::MapTensorNames;
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct CanonicallyNamedLayout {
-    pub layout: DecoderLayout,
+pub struct LayoutCanonicalization {
+    pub canonically_named_layout: DecoderLayout,
     pub canonical_name_of_each_tensor: BTreeMap<String, String>,
 }
 
-impl CanonicallyNamedLayout {
+impl LayoutCanonicalization {
     #[must_use]
     pub fn of_layout(layout: &DecoderLayout) -> Self {
         let canonical_name_of_each_tensor = RefCell::new(BTreeMap::<String, String>::new());
@@ -34,7 +34,7 @@ impl CanonicallyNamedLayout {
             });
 
         Self {
-            layout: canonically_named,
+            canonically_named_layout: canonically_named,
             canonical_name_of_each_tensor: canonical_name_of_each_tensor.into_inner(),
         }
     }

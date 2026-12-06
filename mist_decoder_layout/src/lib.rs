@@ -1,6 +1,5 @@
 pub mod attention_heads_layout;
 pub mod attention_layout;
-pub mod canonically_named_layout;
 pub mod checked_layout_dimensions;
 mod constants;
 pub mod decoder_layer_layout;
@@ -16,6 +15,7 @@ pub mod gated_delta_net_layout;
 pub mod hybrid_stack_layout;
 pub mod hybrid_token_mixer_layout;
 pub mod kv_cache_scale_tensors;
+pub mod layout_canonicalization;
 pub mod layout_with_schema_entries;
 pub mod lm_head_layout;
 pub mod low_rank_adaptation;
