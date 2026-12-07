@@ -153,6 +153,12 @@ pub mod logit_projection_weight_dtype;
 #[cfg(feature = "cuda")]
 pub mod low_rank_updated_linear_rows;
 #[cfg(feature = "cuda")]
+mod mid_segment_snapshot_save_buffer_arguments;
+#[cfg(feature = "cuda")]
+pub mod mid_segment_snapshot_saves;
+#[cfg(feature = "cuda")]
+mod mid_segment_snapshot_saves_parameter;
+#[cfg(feature = "cuda")]
 mod mixture_of_experts_limits;
 #[cfg(feature = "cuda")]
 pub mod mma_row_grid_tile;

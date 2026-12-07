@@ -11,6 +11,7 @@
 #include "delta_rule_chunks.cuh"
 #include "delta_rule_column_parts.cuh"
 #include "delta_rule_token_gate.cuh"
+#include "mid_segment_snapshot_saves.cuh"
 #include "kernel_arguments.cuh"
 
 namespace {
@@ -474,6 +475,7 @@ extern "C" __global__ void __launch_bounds__(mist::delta_rule_max_threads_per_bl
     const mist::FirstRecurrentStateFragment first_value_head_fragment,
     const mist::FirstOpenChunkRowsFragment first_open_chunk_rows_fragment,
     const mist::FirstOpenChunkKeysFragment first_open_chunk_keys_fragment,
+    const mist::MidSegmentSnapshotSaves mid_segment_snapshot_saves,
     __nv_bfloat16* const outputs)
 {
     cudaGridDependencySynchronize();
@@ -524,6 +526,7 @@ extern "C" __global__ void __launch_bounds__(mist::delta_rule_max_threads_per_bl
     };
     float* const column_state = &cache.state[static_cast<std::uint64_t>(column_part.column) * key_dimension.value];
     const std::uint32_t chunk_count = mist::delta_rule_chunk_count(sequence);
+    const mist::MidSegmentSnapshotIndexRange snapshot_range = mist::mid_segment_snapshot_range_of(mid_segment_snapshot_saves, blockIdx.x);
     PartRows state;
     bool state_advanced = false;
 
@@ -535,44 +538,65 @@ extern "C" __global__ void __launch_bounds__(mist::delta_rule_max_threads_per_bl
     stage_chunk(staging, staging.chunks[0], inputs, cache, mist::delta_rule_chunk(sequence, 0), block);
     __pipeline_commit();
 
-    for (std::uint32_t chunk_ordinal = 0; chunk_ordinal < chunk_count; ++chunk_ordinal) {
-        const mist::DeltaRuleChunk chunk = mist::delta_rule_chunk(sequence, chunk_ordinal);
-        const StagedChunk& staged = staging.chunks[chunk_ordinal % 2];
-        ChunkStateProjections projections {};
-        ChunkSolution solution {};
+    std::uint32_t chunk_ordinal = 0;
 
-        if (chunk_ordinal + 1 < chunk_count) {
-            stage_chunk(
-                staging,
-                staging.chunks[(chunk_ordinal + 1) % 2],
-                inputs,
-                cache,
-                mist::delta_rule_chunk(sequence, chunk_ordinal + 1),
-                block);
+    for (std::uint32_t pass_snapshot = snapshot_range.first; pass_snapshot <= snapshot_range.end; ++pass_snapshot) {
+        const bool pass_ends_at_snapshot = pass_snapshot < snapshot_range.end;
+        const std::uint32_t pass_chunk_end = pass_ends_at_snapshot
+            ? mist::delta_rule_chunks_completed_by(sequence, mid_segment_snapshot_saves.snapshot_token_counts_in_segment[pass_snapshot])
+            : chunk_count;
+
+        if (pass_chunk_end < chunk_ordinal) {
+            __trap();
         }
 
-        __pipeline_commit();
-        __pipeline_wait_prior(1);
-        __syncthreads();
+        for (; chunk_ordinal < pass_chunk_end; ++chunk_ordinal) {
+            const mist::DeltaRuleChunk chunk = mist::delta_rule_chunk(sequence, chunk_ordinal);
+            const StagedChunk& staged = staging.chunks[chunk_ordinal % 2];
+            ChunkStateProjections projections {};
+            ChunkSolution solution {};
 
-        if (chunk.first_new_row == 0 && mist::delta_rule_chunk_completes(chunk)) {
-            project_state_onto_chunk_rows(staged, state, column_part, projections);
-            solve_chunk_deltas_and_outputs<true>(
-                staging, staged, projections, chunk, column_part, solution);
-            store_chunk_outputs_and_deltas<true>(solution, cache, chunk, column_part, outputs, inputs);
-        } else {
-            project_state_onto_chunk_rows(staged, state, column_part, projections);
-            solve_chunk_deltas_and_outputs<false>(
-                staging, staged, projections, chunk, column_part, solution);
-            store_chunk_outputs_and_deltas<false>(solution, cache, chunk, column_part, outputs, inputs);
+            if (chunk_ordinal + 1 < chunk_count) {
+                stage_chunk(
+                    staging,
+                    staging.chunks[(chunk_ordinal + 1) % 2],
+                    inputs,
+                    cache,
+                    mist::delta_rule_chunk(sequence, chunk_ordinal + 1),
+                    block);
+            }
+
+            __pipeline_commit();
+            __pipeline_wait_prior(1);
+            __syncthreads();
+
+            if (chunk.first_new_row == 0 && mist::delta_rule_chunk_completes(chunk)) {
+                project_state_onto_chunk_rows(staged, state, column_part, projections);
+                solve_chunk_deltas_and_outputs<true>(
+                    staging, staged, projections, chunk, column_part, solution);
+                store_chunk_outputs_and_deltas<true>(solution, cache, chunk, column_part, outputs, inputs);
+            } else {
+                project_state_onto_chunk_rows(staged, state, column_part, projections);
+                solve_chunk_deltas_and_outputs<false>(
+                    staging, staged, projections, chunk, column_part, solution);
+                store_chunk_outputs_and_deltas<false>(solution, cache, chunk, column_part, outputs, inputs);
+            }
+
+            if (mist::delta_rule_chunk_completes(chunk)) {
+                advance_state_past_chunk(staged, solution.deltas, column_part, state);
+                state_advanced = true;
+            }
+
+            __syncthreads();
         }
 
-        if (mist::delta_rule_chunk_completes(chunk)) {
-            advance_state_past_chunk(staged, solution.deltas, column_part, state);
-            state_advanced = true;
-        }
+        if (pass_ends_at_snapshot) {
+            float* const snapshot_state = mist::mid_segment_snapshot_fragment_destination(
+                mid_segment_snapshot_saves, pass_snapshot, fragments_per_sequence_slot.value, first_value_head_fragment.value + value_head);
 
-        __syncthreads();
+            mist::store_delta_rule_part_state(
+                state, column_part, key_dimension.value, &snapshot_state[static_cast<std::uint64_t>(column_part.column) * key_dimension.value]);
+        }
     }
 
     if (state_advanced) {

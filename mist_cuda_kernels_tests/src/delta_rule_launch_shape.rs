@@ -6,6 +6,7 @@ use mist_cuda_kernels::delta_rule_head_normalization::DeltaRuleHeadNormalization
 use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
 use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use mist_cuda_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
+use mist_cuda_kernels::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
 use mist_cuda_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_cuda_kernels::segment_chunks::SegmentChunks;
@@ -34,6 +35,13 @@ impl DeltaRuleLaunchShape {
             chunk_coefficients: self.chunk_coefficients(),
             sequences: self.sequences(),
             states: self.states(),
+            mid_segment_snapshot_saves: MidSegmentSnapshotSaves {
+                sequence_snapshot_starts: self.placeholder_buffer,
+                sequence_snapshot_counts: self.placeholder_buffer,
+                snapshot_token_counts_in_segment: self.placeholder_buffer,
+                fragment_addresses: self.placeholder_buffer,
+                snapshot_capacity: NonZeroU32::MIN,
+            },
             outputs: self.placeholder_buffer,
         }
     }

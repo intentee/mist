@@ -41,10 +41,15 @@ impl CudaBackendStepCapacity {
                         attention_key_split_record_capacity: AttendHeads::key_split_record_capacity(
                             max_kv_pages_per_sequence.saturating_mul(TOKENS_PER_KV_PAGE),
                         ),
+                        mid_segment_snapshot_capacity: Self::mid_segment_snapshot_capacity(),
                     })
             })
             .and_then(|device| {
                 HostStepCapacity::of_cuda_step_capacity(&device).map(|host| Self { device, host })
             })
+    }
+    /// The engine saves snapshots at multiples of the snapshot interval, at least one KV page long; those strictly inside a round's segments number at most one per segment plus one per KV page of the round's token budget.
+    const fn mid_segment_snapshot_capacity() -> NonZeroU32 {
+        MAX_BATCH_ROWS.saturating_add(STEP_TOKEN_BUDGET.get().div_ceil(TOKENS_PER_KV_PAGE.get()))
     }
 }

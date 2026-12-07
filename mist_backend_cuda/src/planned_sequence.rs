@@ -16,6 +16,7 @@ use crate::cuda_sequence_slot_pages::CudaSequenceSlotPages;
 use crate::cuda_sequence_slot_tables::CudaSequenceSlotTables;
 use crate::cuda_sequence_slots::CudaSequenceSlots;
 use crate::delta_rule_chunking::DeltaRuleChunking;
+use crate::mid_segment_snapshot_save::MidSegmentSnapshotSave;
 use crate::planned_sequence_pages::PlannedSequencePages;
 use crate::readout_kind::ReadoutKind;
 use crate::readout_request::ReadoutRequest;
@@ -269,6 +270,42 @@ impl<'step> PlannedSequence<'step> {
             })
     }
 
+    fn mid_segment_saves_in_token_order(
+        offset_saves: &[SnapshotSaveAtOffset<'step>],
+        segment_first_new_token_offset: u32,
+        segment_end_new_token_offset: u32,
+    ) -> Vec<MidSegmentSnapshotSave<'step>> {
+        let mut mid_segment_saves: Vec<MidSegmentSnapshotSave<'step>> = offset_saves
+            .iter()
+            .filter_map(
+                |&SnapshotSaveAtOffset {
+                     new_token_offset,
+                     save,
+                 }| {
+                    new_token_offset
+                        .checked_sub(segment_first_new_token_offset)
+                        .filter(|&snapshot_token_count_in_segment| {
+                            snapshot_token_count_in_segment > 0
+                                && new_token_offset < segment_end_new_token_offset
+                        })
+                        .map(|snapshot_token_count_in_segment| MidSegmentSnapshotSave {
+                            snapshot_token_count_in_segment,
+                            snapshot_save: save,
+                        })
+                },
+            )
+            .collect();
+
+        mid_segment_saves.sort_by_key(
+            |&MidSegmentSnapshotSave {
+                 snapshot_token_count_in_segment,
+                 ..
+             }| snapshot_token_count_in_segment,
+        );
+
+        mid_segment_saves
+    }
+
     fn readout_requests(
         ScheduledSequence {
             sequence_slot,
@@ -316,6 +353,22 @@ impl<'step> PlannedSequence<'step> {
         }
     }
 
+    fn saves_at_new_token_offset(
+        offset_saves: &[SnapshotSaveAtOffset<'step>],
+        new_token_offset: u32,
+    ) -> Vec<&'step RecurrentStateSnapshotSave> {
+        offset_saves
+            .iter()
+            .filter(
+                |&&SnapshotSaveAtOffset {
+                     new_token_offset: save_offset,
+                     ..
+                 }| save_offset == new_token_offset,
+            )
+            .map(|&SnapshotSaveAtOffset { save, .. }| save)
+            .collect()
+    }
+
     fn segments(
         ScheduledSequence {
             sequence_slot,
@@ -346,22 +399,13 @@ impl<'step> PlannedSequence<'step> {
             })
             .collect::<Result<Vec<SnapshotSaveAtOffset<'step>>, CudaBackendError>>()
             .and_then(|offset_saves| {
-                let saves_at = |new_token_offset: u32| -> Vec<&'step RecurrentStateSnapshotSave> {
-                    offset_saves
-                        .iter()
-                        .filter(
-                            |&&SnapshotSaveAtOffset {
-                                 new_token_offset: save_offset,
-                                 ..
-                             }| save_offset == new_token_offset,
-                        )
-                        .map(|&SnapshotSaveAtOffset { save, .. }| save)
-                        .collect()
-                };
                 let segment_ends = delta_rule_chunking.segment_ends_split_at_last_chunk_starts(
                     *first_new_token_position,
                     offset_saves
                         .iter()
+                        .filter(|&&SnapshotSaveAtOffset { save, .. }| {
+                            !delta_rule_chunking.allows_mid_segment_snapshot_at(save.token_count)
+                        })
                         .map(
                             |&SnapshotSaveAtOffset {
                                  new_token_offset, ..
@@ -398,7 +442,15 @@ impl<'step> PlannedSequence<'step> {
                                         )
                                     })
                                     .collect(),
-                                    saves: saves_at(segment_end),
+                                    end_of_segment_saves: Self::saves_at_new_token_offset(
+                                        &offset_saves,
+                                        segment_end,
+                                    ),
+                                    mid_segment_saves: Self::mid_segment_saves_in_token_order(
+                                        &offset_saves,
+                                        first_new_token_offset,
+                                        segment_end,
+                                    ),
                                 }
                             })
                             .ok_or(CudaBackendError::SequenceSegmentWithoutTokens {
@@ -409,7 +461,7 @@ impl<'step> PlannedSequence<'step> {
                     })
                     .collect::<Result<Vec<SequenceSegment<'step>>, CudaBackendError>>()
                     .map(|segments| SegmentedSequence {
-                        initial_saves: saves_at(0),
+                        initial_saves: Self::saves_at_new_token_offset(&offset_saves, 0),
                         segments,
                     })
             })

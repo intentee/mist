@@ -42,6 +42,7 @@ use mist_cuda_kernels::kv_cache_element::KvCacheElement;
 use mist_cuda_kernels::kv_cells::KvCells;
 use mist_cuda_kernels::linear_rows::LinearRows;
 use mist_cuda_kernels::low_rank_updated_linear_rows::LowRankUpdatedLinearRows;
+use mist_cuda_kernels::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
 use mist_cuda_kernels::normalize_and_rotate_attention_heads::NormalizeAndRotateAttentionHeads;
 use mist_cuda_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 use mist_cuda_kernels::normalized_rows_quantization::NormalizedRowsQuantization;
@@ -154,6 +155,7 @@ pub struct CudaForwardPassBuilder<'backend> {
     sequence_slot_count: NonZeroU32,
     kv_page_table_entry_count: NonZeroU32,
     attention_key_split_record_capacity: NonZeroU32,
+    mid_segment_snapshot_capacity: NonZeroU32,
     launch_list_builder: RefCell<KernelLaunchListBuilder<ForwardPassCountExpression>>,
     forward_pass_purpose: &'backend CudaForwardPassPurpose,
 }
@@ -164,6 +166,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         memory: &'backend CudaMemoryLayout,
         step_capacity: ForwardPassCounts,
         kv_page_table_entry_count: NonZeroU32,
+        mid_segment_snapshot_capacity: NonZeroU32,
         forward_pass_purpose: &'backend CudaForwardPassPurpose,
     ) -> Self {
         Self {
@@ -172,6 +175,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             kv_page_table_entry_count,
             attention_key_split_record_capacity: step_capacity
                 .attention_key_split_thread_blocks_per_token,
+            mid_segment_snapshot_capacity,
             launch_list_builder: RefCell::new(KernelLaunchListBuilder::new(step_capacity)),
             forward_pass_purpose,
         }
@@ -415,6 +419,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         channel_count: *queries_keys_values,
                         kernel_size: *convolution_kernel_size,
                     },
+                    mid_segment_snapshot_saves: self.mid_segment_snapshot_saves(),
                     outputs: delta_net.convolved_queries_keys_values,
                 },
                 token_gates: DeriveDeltaRuleTokenGates {
@@ -634,6 +639,18 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                     separate_input_projections.projection_input_quantization
                 }
             },
+        }
+    }
+
+    const fn mid_segment_snapshot_saves(&self) -> MidSegmentSnapshotSaves {
+        let metadata = &self.memory.workspace.metadata;
+
+        MidSegmentSnapshotSaves {
+            sequence_snapshot_starts: metadata.sequence_mid_segment_snapshot_starts,
+            sequence_snapshot_counts: metadata.sequence_mid_segment_snapshot_counts,
+            snapshot_token_counts_in_segment: metadata.mid_segment_snapshot_token_counts_in_segment,
+            fragment_addresses: metadata.mid_segment_snapshot_fragment_addresses,
+            snapshot_capacity: self.mid_segment_snapshot_capacity,
         }
     }
 
@@ -1943,6 +1960,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                         chunk_coefficients,
                         sequences: self.slotted_sequences(),
                         states,
+                        mid_segment_snapshot_saves: self.mid_segment_snapshot_saves(),
                         outputs: delta_net.delta_outputs,
                     }))
                 })

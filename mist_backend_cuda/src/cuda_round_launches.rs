@@ -86,6 +86,7 @@ impl CudaRoundLaunches {
             batch_row_capacity,
             kv_page_table_entry_count,
             attention_key_split_record_capacity,
+            mid_segment_snapshot_capacity,
             ..
         }: &CudaStepCapacity,
         forward_pass_purpose: &CudaForwardPassPurpose,
@@ -101,6 +102,7 @@ impl CudaRoundLaunches {
                 attention_key_split_thread_blocks_per_token: attention_key_split_record_capacity,
             },
             kv_page_table_entry_count,
+            mid_segment_snapshot_capacity,
             forward_pass_purpose,
         )
         .into_launch_list()

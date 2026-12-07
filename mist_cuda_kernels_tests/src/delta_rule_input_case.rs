@@ -307,6 +307,11 @@ impl DeltaRuleInputCase {
                 token_chunks: case_device_memory
                     .uploaded_convolution_token_chunks(&self.sequences)?,
                 states,
+                mid_segment_snapshot_saves: case_device_memory
+                    .uploaded_empty_mid_segment_snapshot_saves(
+                        &self.sequences,
+                        states.fragments.fragments_per_sequence_slot,
+                    )?,
                 outputs: *outputs,
             },
             token_gates,

@@ -5,6 +5,8 @@ use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
 use mist_cuda_kernels::convolution_states::ConvolutionStates;
 use mist_cuda_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
+use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -69,7 +71,33 @@ impl ConvolutionCase {
         kernels: &CudaKernels,
         states: &CudaDeviceAllocation,
     ) -> Result<Vec<f64>, CudaKernelsTestsError> {
-        let convolution = self.uploaded_convolution(case_device_memory, states)?;
+        case_device_memory
+            .uploaded_empty_mid_segment_snapshot_saves(&self.sequences, NonZeroU32::MIN)
+            .and_then(|mid_segment_snapshot_saves| {
+                self.kernel_outputs_saving_mid_segment_snapshots(
+                    case_device_memory,
+                    kernels,
+                    states,
+                    mid_segment_snapshot_saves,
+                )
+            })
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of a sequence count that is zero or does not fit `u32`, of device memory that cannot be allocated, written or read, or of a kernel that does not run.
+    pub fn kernel_outputs_saving_mid_segment_snapshots(
+        &self,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+        kernels: &CudaKernels,
+        states: &CudaDeviceAllocation,
+        mid_segment_snapshot_saves: MidSegmentSnapshotSaves,
+    ) -> Result<Vec<f64>, CudaKernelsTestsError> {
+        let convolution = self.uploaded_convolution_saving_mid_segment_snapshots(
+            case_device_memory,
+            states,
+            mid_segment_snapshot_saves,
+        )?;
         let token_gates = TokenGateCase::zeroed(self.token_count, NonZeroU32::MIN)?
             .uploaded_derivation(case_device_memory, TokenGateInputPlacement::SeparateRows)?;
 
@@ -174,6 +202,26 @@ impl ConvolutionCase {
         case_device_memory: KernelCaseDeviceMemory<'_>,
         states: &CudaDeviceAllocation,
     ) -> Result<CausalConvolveChannels, CudaKernelsTestsError> {
+        case_device_memory
+            .uploaded_empty_mid_segment_snapshot_saves(&self.sequences, NonZeroU32::MIN)
+            .and_then(|mid_segment_snapshot_saves| {
+                self.uploaded_convolution_saving_mid_segment_snapshots(
+                    case_device_memory,
+                    states,
+                    mid_segment_snapshot_saves,
+                )
+            })
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of a sequence count that is zero or does not fit `u32`, or of device memory that cannot be allocated or written.
+    pub fn uploaded_convolution_saving_mid_segment_snapshots(
+        &self,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+        states: &CudaDeviceAllocation,
+        mid_segment_snapshot_saves: MidSegmentSnapshotSaves,
+    ) -> Result<CausalConvolveChannels, CudaKernelsTestsError> {
         let input_bytes = Bf16Dtype.encode_from_f32(&self.inputs);
         let inputs = case_device_memory.uploaded(&input_bytes)?;
         let channel_kernels =
@@ -188,17 +236,32 @@ impl ConvolutionCase {
             sequences,
             token_chunks: case_device_memory.uploaded_convolution_token_chunks(&self.sequences)?,
             states: ConvolutionStates {
-                fragments: case_device_memory.uploaded_contiguous_recurrent_state_fragments(
-                    states,
-                    self.sequence_slot_count,
-                    NonZeroU32::MIN,
-                    self.state_byte_count_per_sequence_slot()?,
-                )?,
+                fragments: self.uploaded_state_fragments(case_device_memory, states)?,
                 channel_count: self.channel_count,
                 kernel_size: self.kernel_size,
             },
+            mid_segment_snapshot_saves,
             outputs: *outputs,
         })
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of a state size or fragment address that overflows, or of device memory that cannot be allocated or written.
+    pub fn uploaded_state_fragments(
+        &self,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+        states: &CudaDeviceAllocation,
+    ) -> Result<RecurrentStateFragments, CudaKernelsTestsError> {
+        self.state_byte_count_per_sequence_slot()
+            .and_then(|state_byte_count| {
+                case_device_memory.uploaded_contiguous_recurrent_state_fragments(
+                    states,
+                    self.sequence_slot_count,
+                    NonZeroU32::MIN,
+                    state_byte_count,
+                )
+            })
     }
 
     /// # Errors

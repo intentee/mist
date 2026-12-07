@@ -422,6 +422,14 @@ struct RecurrentStateFragments {
     Element* elements;
 };
 
+struct MidSegmentSnapshotSaves {
+    const std::uint32_t* sequence_snapshot_starts;
+    const std::uint32_t* sequence_snapshot_counts;
+    const std::uint32_t* snapshot_token_counts_in_segment;
+    float* const* fragments;
+    std::uint32_t snapshot_capacity;
+};
+
 struct RecurrentStateFragmentsPerSequenceSlot {
     std::uint32_t value;
 };

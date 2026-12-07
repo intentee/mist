@@ -6,6 +6,7 @@
 #include <cuda_bf16.h>
 
 #include "activations.cuh"
+#include "mid_segment_snapshot_saves.cuh"
 #include "kernel_arguments.cuh"
 #include "linear_dot_row_tiles.cuh"
 
@@ -16,6 +17,64 @@ constexpr std::uint32_t convolution_max_kernel_size = MIST_CONVOLUTION_MAX_KERNE
 
 static_assert(convolution_max_kernel_size - 1 <= convolution_token_chunk_tokens);
 
+struct ConvolutionHistorySource {
+    const __nv_bfloat16* round_inputs;
+    std::uint64_t segment_first_round_token;
+    std::uint32_t channel_count;
+    std::int64_t history_row_count;
+    const float* history_before_segment;
+    std::uint32_t channel;
+};
+
+__device__ inline void store_convolution_history_before(
+    const ConvolutionHistorySource& source, float* const destination, const std::uint32_t token_count_in_segment)
+{
+    for (std::int64_t row = 0; row < source.history_row_count; ++row) {
+        const std::int64_t relative = static_cast<std::int64_t>(token_count_in_segment) - source.history_row_count + row;
+
+        destination[(static_cast<std::uint64_t>(row) * source.channel_count) + source.channel] =
+            relative >= 0
+                ? __bfloat162float(
+                      source.round_inputs
+                          [((source.segment_first_round_token + static_cast<std::uint64_t>(relative)) * source.channel_count) + source.channel])
+                : source.history_before_segment
+                      [(static_cast<std::uint64_t>(row + token_count_in_segment) * source.channel_count) + source.channel];
+    }
+}
+
+struct ConvolutionSegment {
+    std::uint32_t sequence;
+    std::uint32_t token_count;
+};
+
+struct MidSegmentConvolutionSnapshotSaves {
+    MidSegmentSnapshotSaves saves;
+    RecurrentStateFragmentsPerSequenceSlot fragments_per_snapshot;
+    FirstRecurrentStateFragment convolution_fragment;
+};
+
+__device__ inline void store_mid_segment_convolution_snapshots(
+    const ConvolutionHistorySource& history_source, const ConvolutionSegment segment, const MidSegmentConvolutionSnapshotSaves& mid_segment_snapshot_saves)
+{
+    const MidSegmentSnapshotSaves& saves = mid_segment_snapshot_saves.saves;
+    const MidSegmentSnapshotIndexRange snapshot_range = mid_segment_snapshot_range_of(saves, segment.sequence);
+
+    for (std::uint32_t snapshot = snapshot_range.first; snapshot < snapshot_range.end; ++snapshot) {
+        const std::uint32_t snapshot_token_count_in_segment = saves.snapshot_token_counts_in_segment[snapshot];
+
+        if (snapshot_token_count_in_segment == 0U || snapshot_token_count_in_segment >= segment.token_count) {
+            __trap();
+        }
+
+        store_convolution_history_before(
+            history_source,
+            mid_segment_snapshot_fragment_destination(
+                saves, snapshot, mid_segment_snapshot_saves.fragments_per_snapshot.value, mid_segment_snapshot_saves.convolution_fragment.value),
+            snapshot_token_count_in_segment);
+    }
+}
+
+template <typename... OptionalMidSegmentConvolutionSnapshotSaves>
 __device__ inline void convolve_sequence_channel(
     const __nv_bfloat16* const inputs,
     const float* const channel_kernels,
@@ -31,7 +90,8 @@ __device__ inline void convolve_sequence_channel(
     const FirstRecurrentStateFragment convolution_fragment,
     __nv_bfloat16* const outputs,
     const SegmentChunk segment_token_chunk,
-    const std::uint32_t channel)
+    const std::uint32_t channel,
+    const OptionalMidSegmentConvolutionSnapshotSaves&... optional_mid_segment_convolution_snapshot_saves)
 {
     if (channel >= channel_count.value) {
         return;
@@ -109,19 +169,12 @@ __device__ inline void convolve_sequence_channel(
         return;
     }
 
-    for (std::int64_t row = 0; row < history_length; ++row) {
-        const std::int64_t relative =
-            static_cast<std::int64_t>(sequence_token_count) - history_length + row;
+    const ConvolutionHistorySource history_source {inputs, first_token, channel_count.value, history_length, state, channel};
 
-        state[(static_cast<std::uint64_t>(row) * channel_count.value) + channel] =
-            relative >= 0
-                ? __bfloat162float(
-                      inputs[((static_cast<std::uint64_t>(first_token) +
-                              static_cast<std::uint64_t>(relative)) *
-                                 channel_count.value) +
-                             channel])
-                : state[(static_cast<std::uint64_t>(row + sequence_token_count) * channel_count.value) + channel];
-    }
+    (store_mid_segment_convolution_snapshots(
+         history_source, ConvolutionSegment {segment_token_chunk.sequence, sequence_token_count}, optional_mid_segment_convolution_snapshot_saves),
+     ...);
+    store_convolution_history_before(history_source, state, sequence_token_count);
 }
 
 }

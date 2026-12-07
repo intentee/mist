@@ -11,6 +11,7 @@ use mist_cuda_kernels::delta_rule_head_normalization::DeltaRuleHeadNormalization
 use mist_cuda_kernels::delta_rule_states::DeltaRuleStates;
 use mist_cuda_kernels::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use mist_cuda_kernels::gated_delta_rule_heads::GatedDeltaRuleHeads;
+use mist_cuda_kernels::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
 use mist_cuda_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_cuda_kernels::token_row_columns::TokenRowColumns;
@@ -185,12 +186,37 @@ impl GatedDeltaRuleCase {
         &self,
         case_device_memory: KernelCaseDeviceMemory<'_>,
         kernels: &CudaKernels,
+        states: &DeltaRuleCaseStates,
+    ) -> Result<DeltaRuleKernelResults, CudaKernelsTestsError> {
+        case_device_memory
+            .uploaded_empty_mid_segment_snapshot_saves(
+                &self.sequences,
+                states.fragments.fragments_per_sequence_slot,
+            )
+            .and_then(|mid_segment_snapshot_saves| {
+                self.run_kernels_saving_mid_segment_snapshots(
+                    case_device_memory,
+                    kernels,
+                    states,
+                    mid_segment_snapshot_saves,
+                )
+            })
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of a sequence count that is zero or does not fit `u32`, of device memory that cannot be allocated, written or read, or of a kernel that does not run.
+    pub fn run_kernels_saving_mid_segment_snapshots(
+        &self,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+        kernels: &CudaKernels,
         &DeltaRuleCaseStates {
             fragments,
             first_open_chunk_rows_fragment,
             first_open_chunk_keys_fragment,
             ..
         }: &DeltaRuleCaseStates,
+        mid_segment_snapshot_saves: MidSegmentSnapshotSaves,
     ) -> Result<DeltaRuleKernelResults, CudaKernelsTestsError> {
         let value_head_count = self.token_gates.value_head_count;
         let query_or_key_width = self
@@ -275,6 +301,7 @@ impl GatedDeltaRuleCase {
                 chunk_coefficients,
                 sequences,
                 states: delta_rule_states,
+                mid_segment_snapshot_saves,
                 outputs: *outputs,
             })
             .map_err(CudaKernelsTestsError::KernelNotRun)?;

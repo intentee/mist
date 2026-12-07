@@ -1,5 +1,7 @@
 use std::num::NonZeroU32;
 
+use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
+
 use crate::cuda_backend_error::CudaBackendError;
 use crate::round_batch_builder::RoundBatchBuilder;
 use crate::round_key_splits::RoundKeySplits;
@@ -20,6 +22,7 @@ pub struct RoundBatch<'plan, 'step> {
     pub attention_key_split_thread_blocks_per_token: NonZeroU32,
     pub logit_readouts: Vec<RoundReadout>,
     pub hidden_state_readouts: Vec<RoundReadout>,
+    pub mid_segment_snapshot_saves: Vec<&'step RecurrentStateSnapshotSave>,
 }
 
 impl<'plan, 'step> RoundBatch<'plan, 'step> {
@@ -57,6 +60,7 @@ impl<'plan, 'step> RoundBatch<'plan, 'step> {
             logit_readouts,
             hidden_state_readouts,
             token_count,
+            mid_segment_snapshot_saves,
             ..
         } = builder;
 
@@ -104,6 +108,7 @@ impl<'plan, 'step> RoundBatch<'plan, 'step> {
                                             attention_key_split_thread_blocks_per_token,
                                             logit_readouts,
                                             hidden_state_readouts,
+                                            mid_segment_snapshot_saves,
                                         })
                                     })
                             })

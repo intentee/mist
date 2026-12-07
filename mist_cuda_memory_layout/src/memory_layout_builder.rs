@@ -498,6 +498,7 @@ impl MemoryLayoutBuilder {
             batch_row_capacity,
             kv_page_table_entry_count,
             attention_key_split_record_capacity,
+            mid_segment_snapshot_capacity,
             ..
         }: CudaStepCapacity,
     ) -> CudaStepWorkspaceRegions {
@@ -505,7 +506,11 @@ impl MemoryLayoutBuilder {
         let intermediate_width = self.widest_intermediate_width;
 
         CudaStepWorkspaceRegions {
-            metadata: self.step_metadata_regions(tokens, batch_row_capacity.get()),
+            metadata: self.step_metadata_regions(
+                tokens,
+                batch_row_capacity.get(),
+                mid_segment_snapshot_capacity,
+            ),
             kv_page_tables: self.u32_elements(kv_page_table_entry_count.get()),
             recurrent_state_fragment_addresses: self
                 .recurrent_state_fragment_address_table(batch_row_capacity),
@@ -1257,6 +1262,13 @@ impl MemoryLayoutBuilder {
                 row_count: output_width.get(),
             }],
         }
+    }
+
+    fn fragments_per_recurrent_state(&mut self) -> u32 {
+        self.fixed_cursor.checked_value(
+            u32::try_from(self.recurrent_state_fragment_byte_counts.len()).ok(),
+            CudaMemoryLayoutError::RecurrentStateFragmentCountExceedsU32,
+        )
     }
 
     fn gated_attention_input_projections(
@@ -2336,10 +2348,7 @@ impl MemoryLayoutBuilder {
         &mut self,
         batch_row_capacity: NonZeroU32,
     ) -> CudaDeviceRegion {
-        let fragment_count = self.fixed_cursor.checked_value(
-            u32::try_from(self.recurrent_state_fragment_byte_counts.len()).ok(),
-            CudaMemoryLayoutError::RecurrentStateFragmentCountExceedsU32,
-        );
+        let fragment_count = self.fragments_per_recurrent_state();
 
         self.fixed_cursor.region_of_elements(
             &[batch_row_capacity.get(), fragment_count],
@@ -2432,7 +2441,13 @@ impl MemoryLayoutBuilder {
         }
     }
 
-    fn step_metadata_regions(&mut self, tokens: u32, batch_rows: u32) -> CudaStepMetadataRegions {
+    fn step_metadata_regions(
+        &mut self,
+        tokens: u32,
+        batch_rows: u32,
+        mid_segment_snapshot_capacity: NonZeroU32,
+    ) -> CudaStepMetadataRegions {
+        let fragment_count = self.fragments_per_recurrent_state();
         let token_ids = self.u32_elements(tokens);
         let token_positions = self.u32_elements(tokens);
         let token_page_table_offsets = self.u32_elements(tokens);
@@ -2455,21 +2470,18 @@ impl MemoryLayoutBuilder {
             size_of::<SegmentChunk>(),
             FIXED_REGION_ALIGNMENT,
         );
+        let sequence_mid_segment_snapshot_starts = self.u32_elements(batch_rows);
+        let sequence_mid_segment_snapshot_counts = self.u32_elements(batch_rows);
+        let mid_segment_snapshot_token_counts_in_segment =
+            self.u32_elements(mid_segment_snapshot_capacity.get());
         let token_key_split_offsets = self.u32_elements(tokens);
-        let span_byte_count = self.fixed_cursor.checked_value(
-            u64::try_from(token_key_split_offsets.byte_count)
-                .ok()
-                .and_then(|byte_count| {
-                    token_key_split_offsets
-                        .device_pointer
-                        .checked_add(byte_count)
-                })
-                .and_then(|end_device_pointer| {
-                    end_device_pointer.checked_sub(token_ids.device_pointer)
-                })
-                .and_then(|byte_count| u32::try_from(byte_count).ok()),
-            CudaMemoryLayoutError::StepMetadataSpanByteCountExceedsU32,
+        let mid_segment_snapshot_fragment_addresses = self.fixed_cursor.region_of_elements(
+            &[mid_segment_snapshot_capacity.get(), fragment_count],
+            size_of::<u64>(),
+            FIXED_REGION_ALIGNMENT,
         );
+        let span_byte_count =
+            self.step_metadata_span_byte_count(token_ids, mid_segment_snapshot_fragment_addresses);
         let span_device_pointer = token_ids.device_pointer;
         let mut span_offset = |CudaDeviceRegion { device_pointer, .. }: CudaDeviceRegion| {
             self.fixed_cursor.checked_value(
@@ -2490,6 +2502,14 @@ impl MemoryLayoutBuilder {
             attention_query_tiles: span_offset(attention_query_tiles),
             delta_rule_chunks: span_offset(delta_rule_chunks),
             convolution_token_chunks: span_offset(convolution_token_chunks),
+            sequence_mid_segment_snapshot_starts: span_offset(sequence_mid_segment_snapshot_starts),
+            sequence_mid_segment_snapshot_counts: span_offset(sequence_mid_segment_snapshot_counts),
+            mid_segment_snapshot_token_counts_in_segment: span_offset(
+                mid_segment_snapshot_token_counts_in_segment,
+            ),
+            mid_segment_snapshot_fragment_addresses: span_offset(
+                mid_segment_snapshot_fragment_addresses,
+            ),
             token_key_split_offsets: span_offset(token_key_split_offsets),
         };
 
@@ -2510,9 +2530,34 @@ impl MemoryLayoutBuilder {
             attention_query_tiles,
             delta_rule_chunks,
             convolution_token_chunks,
+            sequence_mid_segment_snapshot_starts,
+            sequence_mid_segment_snapshot_counts,
+            mid_segment_snapshot_token_counts_in_segment,
+            mid_segment_snapshot_fragment_addresses,
             token_key_split_offsets,
             region_byte_offsets,
         }
+    }
+
+    fn step_metadata_span_byte_count(
+        &mut self,
+        CudaDeviceRegion {
+            device_pointer: first_device_pointer,
+            ..
+        }: CudaDeviceRegion,
+        CudaDeviceRegion {
+            device_pointer: last_device_pointer,
+            byte_count: last_byte_count,
+        }: CudaDeviceRegion,
+    ) -> u32 {
+        self.fixed_cursor.checked_value(
+            u64::try_from(last_byte_count)
+                .ok()
+                .and_then(|byte_count| last_device_pointer.checked_add(byte_count))
+                .and_then(|end_device_pointer| end_device_pointer.checked_sub(first_device_pointer))
+                .and_then(|byte_count| u32::try_from(byte_count).ok()),
+            CudaMemoryLayoutError::StepMetadataSpanByteCountExceedsU32,
+        )
     }
 
     fn swiglu_mlp_regions(&mut self, swiglu: &SwigluMlpLayout) -> CudaSwigluMlpRegions {

@@ -1,8 +1,10 @@
 use std::num::NonZeroU32;
 
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
+use mist_cuda_kernels::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
 use mist_cuda_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 use mist_cuda_kernels::recurrent_state_fragments::RecurrentStateFragments;
 use mist_cuda_kernels::segment_chunks::SegmentChunks;
@@ -163,6 +165,76 @@ impl KernelCaseDeviceMemory<'_> {
                 .collect()
             },
         )
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of a fragment table that does not fit `usize`, or of device memory that cannot be allocated or written.
+    pub fn uploaded_empty_mid_segment_snapshot_saves(
+        self,
+        sequences: &[DeltaRuleCaseSequence],
+        fragments_per_snapshot: NonZeroU32,
+    ) -> Result<MidSegmentSnapshotSaves, CudaKernelsTestsError> {
+        let fragment_addresses = self.allocated(
+            usize::try_from(fragments_per_snapshot.get())
+                .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?
+                .saturating_mul(size_of::<u64>()),
+        )?;
+
+        self.uploaded_mid_segment_snapshot_saves(
+            &vec![Vec::new(); sequences.len()],
+            *fragment_addresses,
+        )
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of a snapshot count that does not fit `u32`, or of device memory that cannot be allocated or written.
+    pub fn uploaded_mid_segment_snapshot_saves(
+        self,
+        sequence_snapshot_token_counts_in_segment: &[Vec<u32>],
+        fragment_addresses: CudaDeviceRegion,
+    ) -> Result<MidSegmentSnapshotSaves, CudaKernelsTestsError> {
+        let words = |values: &[u32]| -> Vec<u8> {
+            values.iter().copied().flat_map(u32::to_le_bytes).collect()
+        };
+        let counts = sequence_snapshot_token_counts_in_segment
+            .iter()
+            .map(|snapshot_token_counts_in_segment| {
+                u32::try_from(snapshot_token_counts_in_segment.len())
+            })
+            .collect::<Result<Vec<u32>, _>>()
+            .map_err(CudaKernelsTestsError::MidSegmentSnapshotCountExceedsU32)?;
+        let first_snapshots: Vec<u32> = counts
+            .iter()
+            .scan(0_u32, |next_first, &count| {
+                let first = *next_first;
+
+                *next_first = next_first.saturating_add(count);
+
+                Some(first)
+            })
+            .collect();
+        let mut snapshot_token_counts_in_segment =
+            sequence_snapshot_token_counts_in_segment.concat();
+        let snapshot_capacity = u32::try_from(snapshot_token_counts_in_segment.len())
+            .map_err(CudaKernelsTestsError::MidSegmentSnapshotCountExceedsU32)
+            .map(|count| NonZeroU32::MIN.saturating_add(count.saturating_sub(1)))?;
+
+        snapshot_token_counts_in_segment.resize(
+            usize::try_from(snapshot_capacity.get())
+                .map_err(CudaKernelsTestsError::DimensionExceedsUsize)?,
+            0,
+        );
+
+        Ok(MidSegmentSnapshotSaves {
+            sequence_snapshot_starts: *self.uploaded(&words(&first_snapshots))?,
+            sequence_snapshot_counts: *self.uploaded(&words(&counts))?,
+            snapshot_token_counts_in_segment: *self
+                .uploaded(&words(&snapshot_token_counts_in_segment))?,
+            fragment_addresses,
+            snapshot_capacity,
+        })
     }
 
     /// # Errors

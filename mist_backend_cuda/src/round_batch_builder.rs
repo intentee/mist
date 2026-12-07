@@ -2,7 +2,10 @@ use mist_cuda_kernels::attend_heads::AttendHeads;
 use mist_cuda_kernels::causal_convolve_channels::CausalConvolveChannels;
 use mist_cuda_kernels::normalize_delta_rule_heads_and_derive_chunk_coefficients::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients;
 
+use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
+
 use crate::cuda_sequence_slot_tables::CudaSequenceSlotTables;
+use crate::mid_segment_snapshot_save::MidSegmentSnapshotSave;
 use crate::planned_sequence::PlannedSequence;
 use crate::readout_key::ReadoutKey;
 use crate::readout_kind::ReadoutKind;
@@ -14,16 +17,17 @@ use crate::segment_token::SegmentToken;
 use crate::sequence_segment::SequenceSegment;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RoundBatchBuilder {
+pub struct RoundBatchBuilder<'step> {
     pub metadata: RoundMetadata,
     pub logit_readouts: Vec<RoundReadout>,
     pub highest_logit_readouts: Vec<RoundReadout>,
     pub hidden_state_readouts: Vec<RoundReadout>,
     pub token_count: u32,
     pub sequence_count: u32,
+    pub mid_segment_snapshot_saves: Vec<&'step RecurrentStateSnapshotSave>,
 }
 
-impl RoundBatchBuilder {
+impl<'step> RoundBatchBuilder<'step> {
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -38,6 +42,9 @@ impl RoundBatchBuilder {
                 attention_query_tiles: Vec::new(),
                 delta_rule_chunks: Vec::new(),
                 convolution_token_chunks: Vec::new(),
+                sequence_mid_segment_snapshot_starts: Vec::new(),
+                sequence_mid_segment_snapshot_counts: Vec::new(),
+                mid_segment_snapshot_token_counts_in_segment: Vec::new(),
                 token_key_split_offsets: Vec::new(),
             },
             logit_readouts: Vec::new(),
@@ -45,6 +52,7 @@ impl RoundBatchBuilder {
             hidden_state_readouts: Vec::new(),
             token_count: 0,
             sequence_count: 0,
+            mid_segment_snapshot_saves: Vec::new(),
         }
     }
 
@@ -78,9 +86,10 @@ impl RoundBatchBuilder {
                     first_new_token_offset,
                     token_count: segment_token_count,
                     tokens,
+                    mid_segment_saves,
                     ..
                 },
-        }: &RoundSegment<'_, '_>,
+        }: &RoundSegment<'_, 'step>,
     ) {
         for &SegmentToken {
             token_id, position, ..
@@ -144,6 +153,34 @@ impl RoundBatchBuilder {
                 segment_token_count.get(),
             ),
         );
+        let first_mid_segment_snapshot = self
+            .metadata
+            .sequence_mid_segment_snapshot_starts
+            .last()
+            .zip(self.metadata.sequence_mid_segment_snapshot_counts.last())
+            .map_or(0, |(&start, &count)| start.saturating_add(count));
+        let mut segment_mid_segment_snapshot_count: u32 = 0;
+
+        for &MidSegmentSnapshotSave {
+            snapshot_token_count_in_segment,
+            snapshot_save,
+        } in mid_segment_saves
+        {
+            self.metadata
+                .mid_segment_snapshot_token_counts_in_segment
+                .push(snapshot_token_count_in_segment);
+            self.mid_segment_snapshot_saves.push(snapshot_save);
+            segment_mid_segment_snapshot_count =
+                segment_mid_segment_snapshot_count.saturating_add(1);
+        }
+
+        self.metadata
+            .sequence_mid_segment_snapshot_starts
+            .push(first_mid_segment_snapshot);
+        self.metadata
+            .sequence_mid_segment_snapshot_counts
+            .push(segment_mid_segment_snapshot_count);
+
         self.metadata.sequence_token_starts.push(self.token_count);
         self.metadata
             .sequence_token_counts

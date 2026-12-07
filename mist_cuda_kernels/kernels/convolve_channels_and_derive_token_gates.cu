@@ -24,6 +24,7 @@ extern "C" __global__ void convolve_channels_and_derive_token_gates(
     const mist::RecurrentStateFragments<float* const> recurrent_state_fragments,
     const mist::RecurrentStateFragmentsPerSequenceSlot fragments_per_sequence_slot,
     const mist::FirstRecurrentStateFragment convolution_fragment,
+    const mist::MidSegmentSnapshotSaves mid_segment_snapshot_saves,
     __nv_bfloat16* const outputs,
     const mist::DecayInputs<const __nv_bfloat16> decay_inputs,
     const mist::DecayInputTokenRowColumnCount decay_input_token_row_column_count,
@@ -63,7 +64,8 @@ extern "C" __global__ void convolve_channels_and_derive_token_gates(
             convolution_fragment,
             outputs,
             segment_token_chunk,
-            (blockIdx.y * blockDim.x) + threadIdx.x);
+            (blockIdx.y * blockDim.x) + threadIdx.x,
+            mist::MidSegmentConvolutionSnapshotSaves {mid_segment_snapshot_saves, fragments_per_sequence_slot, convolution_fragment});
     } else {
         const std::uint64_t gate_block =
             (static_cast<std::uint64_t>(blockIdx.x - convolution_block_count) * gridDim.y) + blockIdx.y;

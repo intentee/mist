@@ -10,5 +10,9 @@ pub struct CudaStepMetadataRegionByteOffsets {
     pub attention_query_tiles: usize,
     pub delta_rule_chunks: usize,
     pub convolution_token_chunks: usize,
+    pub sequence_mid_segment_snapshot_starts: usize,
+    pub sequence_mid_segment_snapshot_counts: usize,
+    pub mid_segment_snapshot_token_counts_in_segment: usize,
+    pub mid_segment_snapshot_fragment_addresses: usize,
     pub token_key_split_offsets: usize,
 }

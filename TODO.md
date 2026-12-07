@@ -448,6 +448,35 @@ Done in the working tree (uncommitted; the user commits):
       | Qwen3.8-27B | 35.4 / 59.2 | 39.7 / 78.8 | 0.89 / 0.75 |
 
       **Open:** the 27B and the 0.8B at one request stay below vLLM. The 0.8B's 2,048-token prompt runs as two rounds, 1,856 + 192 tokens, because a recurrent-state snapshot falls at 29 pages; the 192-token round costs 4.2 ms, its GEMMs and attention filling 48 of 170 SMs. Tall tiles for calls up to 256 rows made that round 4.70 against 4.17 ms (`logs/timeline-prefill2048-qwen3.5-0.8b-{fp8-tma-prod,tall256}.txt`), so 64 stays (`MMA_TALL_TILES_MAX_CALL_ROWS`).
+    - **Mid-segment snapshots** (2026-12-07): a recurrent-state snapshot that falls on a delta-rule chunk boundary strictly inside a segment is now written by the kernels during the round. The backend used to end the segment there and copy the state pages afterwards, so the 0.8B's 2,048-token prompt ran as 1,856 + 192 tokens; it is now one round.
+      - Kernels: `gated_delta_rule_heads` runs its chunk loop in passes, one per snapshot of the segment and one for the rest, and stores each head's state between passes. `delta_rule_chunks_completed_by` traps on a token count that is not a chunk boundary inside the segment or that goes back. The convolution writes each snapshot's history rows with the function that writes its end state (`store_convolution_history_before`). The decode kernels take no snapshot argument.
+      - Storing inside the chunk loop instead measured 419 against 348 µs per call on the 0.8B (92 registers against 106; ptxas scheduled the loop differently), so the loop body is unchanged and the store sits between passes (349 µs, 106 registers).
+      - Host: saves on a chunk boundary inside a segment become `mid_segment_saves`, sorted by token count as the passes require (a test requesting them in reverse order trapped before the sort). Other saves still end their segment (`DeltaRuleChunking::allows_mid_segment_snapshot_at`), so mid-chunk snapshots keep working unchanged. A round holds at most 288 mid-segment snapshots, `MAX_BATCH_ROWS + STEP_TOKEN_BUDGET / TOKENS_PER_KV_PAGE`: the engine saves at multiples of the snapshot interval, which is at least one KV page. More is `RoundMidSegmentSnapshotsPastCapacity`.
+      - Memory: per-sequence snapshot starts and counts, token counts, and a fragment-address table (288 × the state's fragments × 8 bytes: 2.03 MB for the 0.8B's 882 fragments) in the step metadata span. The KV pools lose 2–4 pages: 0.8B 35,704 → 35,702, 35B 5,292 → 5,288, Clef Flash 6,503 → 6,500.
+      - Each round uploaded the whole metadata span, so with the table in it the 0.8B lost 18% at c = 1 (675 → 555 tok/s, `logs/ab-regression-08b/`). The table now sits last and a round uploads only up to the furthest byte it wrote.
+      - Tests: each snapshot equals the state of a launch that ends at it (delta rule from a mid-chunk start; convolution at an offset shorter than its history and in a later token chunk). A chunk-boundary snapshot resumes another sequence slot with identical logits, as do two requested out of token order. A round over the capacity is rejected.
+      - 80 generations each of the 0.8B, 35B and 27B are byte-identical to `40e5200`'s (`logs/identity-*-recompute-r6-e2.json`). The 0.8B's 2,048-token prefill takes 22.9 ms of kernel time in one round, against 20.4 + 4.2 ms in the 1,856- and 192-token rounds, the same as the unsplit experiment that saved no snapshot (22.9 ms) (`logs/timeline-prefill2048-qwen3.5-0.8b-{mist-fp8-tma-prod,r6-final_mist,r6-e2,mist-unsplit-rounds}.txt`).
+      - **Open: decode depends on where the workspace lies.** Shifting the unchanged `0dfa852` workspace by 4 KB costs 1.2% at c = 8 (4,680 → 4,622 tok/s, `logs/ab-pad4k-08b/`). The snapshot regions shift it by about 2 MB: −0.4% / −1.6% / −1.2% at c = 1 / 8 / 32 against `0dfa852` (`logs/ab-metadata-prefix-08b/`). The kernels that slow down are the decode GEMMs, whose SASS is identical (`linear_mma_short_tiles` +2%, `split_output_linear_mma_short_tiles` +3%, `logs/timeline-c8-08b-*.txt`). Aligning the workspace to 2 MiB does not remove it (`logs/ab-align2m-08b/`). Next: Nsight's L2 and DRAM counters of a decode GEMM in both layouts.
+    - **Comparison at c = 1 / 8 / 16 / 32 / 64** (mist and vLLM in one run, after the mid-segment snapshots). Output tok/s:
+      - 2,048 prompt tokens, 16 output (`logs/prefill-2048-2026-12-07-mid-segment-e2/`):
+
+        | Model | mist | vLLM | mist / vLLM |
+        |---|---|---|---|
+        | Qwen3.5-0.8B | 338 / 634 / 1,041 / 1,055 / 1,066 | 346 / 618 / 1,000 / 1,078 / 1,107 | 0.98 / 1.03 / 1.04 / 0.98 / 0.96 |
+        | Qwen3.6-35B-A3B | 118 / 179 / 194 / 197 / 196 | 121 / 165 / 231 / 157 / 156 | 0.97 / 1.08 / 0.84 / 1.25 / 1.25 |
+        | Qwen3.8-27B | 35.1 / 58.5 / 62.0 / 62.4 / rejected | 38.8 / 77.2 / 74.4 / 74.5 / 74.3 | 0.90 / 0.76 / 0.83 / 0.84 / — |
+
+        At c = 64 the 27B rejects requests with 429. Each 2,064-token request reserves 33 KV pages plus 81 recurrent-state pages, and the running requests plus the queue (one device's worth, `mist_capacity.md`) hold fewer than 64 of them. vLLM queues them instead.
+      - 128 prompt and 128 output tokens (`logs/table-2026-12-07-mid-segment-e2/`):
+
+        | Model | mist | vLLM | mist / vLLM |
+        |---|---|---|---|
+        | Qwen3.5-0.8B | 672 / 4,593 / 7,513 / 12,062 / 16,931 | 605 / 3,783 / 5,730 / 11,492 / 16,037 | 1.11 / 1.21 / 1.31 / 1.05 / 1.06 |
+        | Qwen3.6-35B-A3B | 243 / 1,230 / 1,920 / 2,884 / 4,070 | 201 / 1,035 / 1,649 / 2,628 / 3,251 | 1.21 / 1.19 / 1.16 / 1.10 / 1.25 |
+        | Qwen3.8-27B | 68.6 / 479 / 782 / 1,123 / 1,003 | 65.5 / 455 / 737 / 750 / 764 | 1.05 / 1.05 / 1.06 / 1.50 / 1.31 |
+
+        Concurrency clause (per-request P1 decode against half the c = 1 speed): mist holds up to c = 32 / 8 / 32 (0.8B / 35B / 27B), vLLM up to 32 / 8 / 8. At c = 16 the 35B's P1 is 116.6 against mist's threshold of 121.4 tok/s, and vLLM's is 98.7 against 100.4. In the previous run vLLM's was 100.4 against 100.2, so the 35B at c = 16 is the clause's closest point (`logs/table-2026-12-07-mid-segment-final/`).
+      - **Open:** the 27B's prefill stays at 0.76–0.90 of vLLM's at every concurrency, the 35B's at c = 16 is 0.84, and the 0.8B's at c = 1, 32 and 64 is 0.96–0.98.
     - **Prefill-heavy comparison** (2,048 prompt tokens, 16 output; `logs/prefill-2048-2026-12-06-ea1c498/`). Output tok/s at c = 1 / 8:
 
       | Model | mist | vLLM | mist / vLLM |
@@ -1717,6 +1746,10 @@ Extracted from the session transcript: slash-command arguments (`/discuss`, `/pl
 
 After these, the only messages were the stop hook's goal check-ins, which repeat the eleven goals of section 2.
 
+**2026-12-07**
+
+> always check up to 64 concurrent requests, so 1,8,16,32,64 concurrent
+
 ## 2. Standing goals, verbatim (the stop hook checks all eleven)
 
 1. make sure the plan is implemented
@@ -1780,6 +1813,7 @@ After these, the only messages were the stop hook's goal check-ins, which repeat
 - **Identity check for every performance change.**
   - Run `tools/collect.sh` with base and new binaries for 24 generations of the 35B (`MODEL=qwen3.6-35b-a3b`, 8 concurrent) and 40 of the 0.8B (`C=13 N=40`), then `cmp` the token-id files.
   - Also run the CUDA kernel and backend tests: `cargo nextest run --features cuda -p mist_cuda_kernels -p mist_cuda_kernels_tests -p mist_backend_cuda_tests`.
+- **Compare with vLLM at c = 1, 8, 16, 32 and 64** (the user, 2026-12-07), for the 128 / 128 table and the 2,048-token prefill table alike.
 - **Benchmark with distinct prompts.**
   - An earlier local script sent one identical prompt from every client, so the 35B's concurrent requests routed to the same few experts and the MoE profiles were wrong.
   - `tools/closed_loop_bench.py` seeds a distinct prompt per request: 128 input tokens, 128 greedy output tokens, closed loop at concurrency C, with 4·C requests (16 at C = 1).
@@ -1948,6 +1982,7 @@ It uses BF16 and FP4 tensor cores throughout, plus CUDA graphs.
 5. **35B capacity:** the full-context reservation caps the 35B at 26 concurrent sequences, so 64 concurrent requests get 429.
 6. **Benchmark client:** token-id prompts, or let mist completions accept text so `vllm bench serve` can drive mist. The spec currently rejects text prompts, `completion_of_a_text_prompt_is_rejected`.
 7. **macOS (goal 10):** testable only on a Mac, never by cross-compiling.
+8. **27B prefill queue:** at 64 concurrent 2,064-token requests the 27B rejects some with 429, because running requests plus one device's worth of queued reservations (`mist_capacity.md`) hold fewer than 64. Keep the bound, or let the queue hold more (2026-12-07).
 
 ## 9. The fused convolution and gate-derivation launch (done in `7beec92`, see the weekend session)
 

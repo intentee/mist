@@ -13,6 +13,8 @@ use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::mid_segment_snapshot_save_buffer_arguments::MidSegmentSnapshotSaveBufferArguments;
+use crate::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
 use crate::segment_chunks::SegmentChunks;
 use crate::slotted_sequences::SlottedSequences;
 use crate::without_buffers::WithoutBuffers;
@@ -25,6 +27,7 @@ pub struct CausalConvolveChannels<TCount = NonZeroU32> {
     pub sequences: SlottedSequences<TCount>,
     pub token_chunks: SegmentChunks<TCount>,
     pub states: ConvolutionStates,
+    pub mid_segment_snapshot_saves: MidSegmentSnapshotSaves,
     pub outputs: CudaDeviceRegion,
 }
 
@@ -38,6 +41,7 @@ impl<TCount: CountExpression> CausalConvolveChannels<TCount> {
             sequences,
             token_chunks,
             states,
+            mid_segment_snapshot_saves,
             outputs,
         } = self;
 
@@ -48,6 +52,7 @@ impl<TCount: CountExpression> CausalConvolveChannels<TCount> {
             sequences: sequences.resolve(counts),
             token_chunks: token_chunks.resolve(counts),
             states,
+            mid_segment_snapshot_saves,
             outputs,
         }
     }
@@ -85,6 +90,7 @@ impl CausalConvolveChannels {
                     channel_count,
                     kernel_size,
                 },
+            mid_segment_snapshot_saves,
             outputs,
         } = self;
         let [token_count, channel_count, kernel_size, sequence_count] = [
@@ -145,6 +151,21 @@ impl CausalConvolveChannels {
                 KernelBufferArgument::CausalConvolveChannelsStateFragmentAddresses,
             )
         })
+        .and_then(|()| {
+            mid_segment_snapshot_saves.validate(
+                sequence_count,
+                fragments.fragments_per_sequence_slot,
+                MidSegmentSnapshotSaveBufferArguments {
+                    sequence_snapshot_starts:
+                        KernelBufferArgument::CausalConvolveChannelsSequenceMidSegmentSnapshotStarts,
+                    sequence_snapshot_counts:
+                        KernelBufferArgument::CausalConvolveChannelsSequenceMidSegmentSnapshotCounts,
+                    snapshot_token_counts_in_segment: KernelBufferArgument::CausalConvolveChannelsMidSegmentSnapshotTokenCountsInSegment,
+                    fragment_addresses:
+                        KernelBufferArgument::CausalConvolveChannelsMidSegmentSnapshotFragmentAddresses,
+                },
+            )
+        })
     }
 
     pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
@@ -190,6 +211,7 @@ impl<TCount> WithoutBuffers for CausalConvolveChannels<TCount> {
             sequences: self.sequences.without_buffers(),
             token_chunks: self.token_chunks.without_buffers(),
             states: self.states.without_buffers(),
+            mid_segment_snapshot_saves: self.mid_segment_snapshot_saves.without_buffers(),
             outputs: self.outputs.without_buffers(),
             ..self
         }

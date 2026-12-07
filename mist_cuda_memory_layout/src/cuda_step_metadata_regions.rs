@@ -15,6 +15,10 @@ pub struct CudaStepMetadataRegions {
     pub attention_query_tiles: CudaDeviceRegion,
     pub delta_rule_chunks: CudaDeviceRegion,
     pub convolution_token_chunks: CudaDeviceRegion,
+    pub sequence_mid_segment_snapshot_starts: CudaDeviceRegion,
+    pub sequence_mid_segment_snapshot_counts: CudaDeviceRegion,
+    pub mid_segment_snapshot_token_counts_in_segment: CudaDeviceRegion,
+    pub mid_segment_snapshot_fragment_addresses: CudaDeviceRegion,
     pub token_key_split_offsets: CudaDeviceRegion,
     pub region_byte_offsets: CudaStepMetadataRegionByteOffsets,
 }

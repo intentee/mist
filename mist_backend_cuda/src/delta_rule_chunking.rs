@@ -25,6 +25,16 @@ impl DeltaRuleChunking {
     }
 
     #[must_use]
+    pub const fn allows_mid_segment_snapshot_at(self, snapshot_token_count: u32) -> bool {
+        match self {
+            Self::NoDeltaRuleLayers => true,
+            Self::Chunked { tokens_per_chunk } => {
+                snapshot_token_count.is_multiple_of(tokens_per_chunk.get())
+            }
+        }
+    }
+
+    #[must_use]
     pub fn segment_ends_split_at_last_chunk_starts(
         self,
         first_new_token_position: u32,
@@ -66,6 +76,22 @@ mod tests {
         DeltaRuleChunking::Chunked {
             tokens_per_chunk: NonZeroU32::new(8).unwrap(),
         }
+    }
+
+    #[test]
+    fn delta_rule_layers_allow_mid_segment_snapshots_only_at_multiples_of_tokens_per_chunk() {
+        assert_eq!(
+            [
+                eight_token_chunks().allows_mid_segment_snapshot_at(296),
+                eight_token_chunks().allows_mid_segment_snapshot_at(301),
+            ],
+            [true, false]
+        );
+    }
+
+    #[test]
+    fn models_without_delta_rule_layers_allow_mid_segment_snapshots_at_any_position() {
+        assert!(DeltaRuleChunking::NoDeltaRuleLayers.allows_mid_segment_snapshot_at(301));
     }
 
     #[test]

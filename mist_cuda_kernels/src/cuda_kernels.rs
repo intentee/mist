@@ -1115,6 +1115,7 @@ impl CudaKernels {
                             channel_count,
                             kernel_size,
                         },
+                    mid_segment_snapshot_saves,
                     outputs,
                 },
             token_gates:
@@ -1151,6 +1152,7 @@ impl CudaKernels {
         let mut fragment_addresses_pointer = addresses.device_pointer;
         let mut fragments_per_sequence_slot_argument = fragments_per_sequence_slot.get();
         let mut first_fragment_argument = first_fragment;
+        let mut mid_segment_snapshot_saves_argument = mid_segment_snapshot_saves.kernel_parameter();
         let mut outputs_pointer = outputs.device_pointer;
         let mut decay_inputs_pointer = decay_inputs.rows.device_pointer;
         let mut decay_input_token_row_column_count_argument = decay_inputs.row_column_count.get();
@@ -1182,6 +1184,7 @@ impl CudaKernels {
                 (&raw mut fragment_addresses_pointer).cast(),
                 (&raw mut fragments_per_sequence_slot_argument).cast(),
                 (&raw mut first_fragment_argument).cast(),
+                (&raw mut mid_segment_snapshot_saves_argument).cast(),
                 (&raw mut outputs_pointer).cast(),
                 (&raw mut decay_inputs_pointer).cast(),
                 (&raw mut decay_input_token_row_column_count_argument).cast(),
@@ -1579,6 +1582,7 @@ impl CudaKernels {
                     value_dimension,
                     ..
                 },
+            mid_segment_snapshot_saves,
             outputs,
         }: &GatedDeltaRuleHeads,
         planned: PlannedKernelLaunch,
@@ -1647,37 +1651,42 @@ impl CudaKernels {
             first_open_chunk_keys_fragment_argument,
         ] = &mut fragment_counts;
 
-        self.launch(
-            planned,
-            &mut [
-                ptr::from_mut(queries_pointer).cast(),
-                ptr::from_mut(keys_pointer).cast(),
-                ptr::from_mut(values_pointer).cast(),
-                ptr::from_mut(value_row_column_count_argument).cast(),
-                ptr::from_mut(first_value_column_argument).cast(),
-                ptr::from_mut(token_gates_pointer).cast(),
-                ptr::from_mut(key_coefficients_pointer).cast(),
-                ptr::from_mut(query_coefficients_pointer).cast(),
-                ptr::from_mut(decays_to_chunk_end_pointer).cast(),
-                ptr::from_mut(decays_since_chunk_start_pointer).cast(),
-                ptr::from_mut(token_positions_pointer).cast(),
-                ptr::from_mut(token_starts_pointer).cast(),
-                ptr::from_mut(token_counts_pointer).cast(),
-                ptr::from_mut(sequence_slots_pointer).cast(),
-                ptr::from_mut(token_count_argument).cast(),
-                ptr::from_mut(sequence_slot_count_argument).cast(),
-                ptr::from_mut(query_key_head_count_argument).cast(),
-                ptr::from_mut(key_dimension_argument).cast(),
-                ptr::from_mut(value_dimension_argument).cast(),
-                ptr::from_mut(value_head_fragments_pointer).cast(),
-                ptr::from_mut(chunk_key_fragments_pointer).cast(),
-                ptr::from_mut(fragments_per_sequence_slot_argument).cast(),
-                ptr::from_mut(first_value_head_fragment_argument).cast(),
-                ptr::from_mut(first_open_chunk_rows_fragment_argument).cast(),
-                ptr::from_mut(first_open_chunk_keys_fragment_argument).cast(),
-                (&raw mut outputs_pointer).cast(),
-            ],
-        )
+        let mut mid_segment_snapshot_saves_argument = mid_segment_snapshot_saves.kernel_parameter();
+        let mut kernel_parameters = vec![
+            ptr::from_mut(queries_pointer).cast(),
+            ptr::from_mut(keys_pointer).cast(),
+            ptr::from_mut(values_pointer).cast(),
+            ptr::from_mut(value_row_column_count_argument).cast(),
+            ptr::from_mut(first_value_column_argument).cast(),
+            ptr::from_mut(token_gates_pointer).cast(),
+            ptr::from_mut(key_coefficients_pointer).cast(),
+            ptr::from_mut(query_coefficients_pointer).cast(),
+            ptr::from_mut(decays_to_chunk_end_pointer).cast(),
+            ptr::from_mut(decays_since_chunk_start_pointer).cast(),
+            ptr::from_mut(token_positions_pointer).cast(),
+            ptr::from_mut(token_starts_pointer).cast(),
+            ptr::from_mut(token_counts_pointer).cast(),
+            ptr::from_mut(sequence_slots_pointer).cast(),
+            ptr::from_mut(token_count_argument).cast(),
+            ptr::from_mut(sequence_slot_count_argument).cast(),
+            ptr::from_mut(query_key_head_count_argument).cast(),
+            ptr::from_mut(key_dimension_argument).cast(),
+            ptr::from_mut(value_dimension_argument).cast(),
+            ptr::from_mut(value_head_fragments_pointer).cast(),
+            ptr::from_mut(chunk_key_fragments_pointer).cast(),
+            ptr::from_mut(fragments_per_sequence_slot_argument).cast(),
+            ptr::from_mut(first_value_head_fragment_argument).cast(),
+            ptr::from_mut(first_open_chunk_rows_fragment_argument).cast(),
+            ptr::from_mut(first_open_chunk_keys_fragment_argument).cast(),
+        ];
+
+        if planned.kernel == CudaKernel::GatedDeltaRuleHeads {
+            kernel_parameters.push((&raw mut mid_segment_snapshot_saves_argument).cast());
+        }
+
+        kernel_parameters.push((&raw mut outputs_pointer).cast());
+
+        self.launch(planned, &mut kernel_parameters)
     }
 
     pub(crate) fn launch_gated_rms_norm_rows(

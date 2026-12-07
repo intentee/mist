@@ -46,6 +46,8 @@ pub enum CudaKernelsTestsError {
     ExpertOutsideTheCase { expert: u32 },
     #[error("the token {token} is outside the tokens of the case")]
     TokenOutsideTheCase { token: u32 },
+    #[error("a mid-segment snapshot count does not fit 32 bits")]
+    MidSegmentSnapshotCountExceedsU32(#[source] TryFromIntError),
     #[error("a dimension of a kernel case does not fit usize")]
     DimensionExceedsUsize(#[source] TryFromIntError),
     #[error(

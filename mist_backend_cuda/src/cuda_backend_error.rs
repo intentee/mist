@@ -247,6 +247,13 @@ pub enum CudaBackendError {
         segment_end: u32,
     },
     #[error(
+        "a round saves {mid_segment_snapshot_count} snapshots inside its segments, past the step's {mid_segment_snapshot_capacity}"
+    )]
+    RoundMidSegmentSnapshotsPastCapacity {
+        mid_segment_snapshot_count: usize,
+        mid_segment_snapshot_capacity: NonZeroU32,
+    },
+    #[error(
         "the snapshot of {snapshot_token_count} tokens is outside the step of sequence slot {sequence_slot}, which holds positions {first_new_token_position} to {first_new_token_position} + {new_token_count}"
     )]
     SnapshotTokenCountOutsideStep {

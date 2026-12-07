@@ -57,6 +57,8 @@ mod encoded_weight_upload;
 #[cfg(feature = "cuda")]
 mod host_step_capacity;
 #[cfg(feature = "cuda")]
+pub mod mid_segment_snapshot_save;
+#[cfg(feature = "cuda")]
 pub mod planned_cuda_backend;
 #[cfg(feature = "cuda")]
 mod planned_sequence;

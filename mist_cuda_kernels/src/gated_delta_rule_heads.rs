@@ -19,6 +19,8 @@ use crate::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 use crate::delta_rule_states::DeltaRuleStates;
 use crate::delta_rule_token_inputs::DeltaRuleTokenInputs;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::mid_segment_snapshot_save_buffer_arguments::MidSegmentSnapshotSaveBufferArguments;
+use crate::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
 use crate::slotted_sequences::SlottedSequences;
 use crate::without_buffers::WithoutBuffers;
 
@@ -28,6 +30,7 @@ pub struct GatedDeltaRuleHeads<TCount = NonZeroU32> {
     pub chunk_coefficients: DeltaRuleChunkCoefficients,
     pub sequences: SlottedSequences<TCount>,
     pub states: DeltaRuleStates,
+    pub mid_segment_snapshot_saves: MidSegmentSnapshotSaves,
     pub outputs: CudaDeviceRegion,
 }
 
@@ -39,6 +42,7 @@ impl<TCount: CountExpression> GatedDeltaRuleHeads<TCount> {
             chunk_coefficients,
             sequences,
             states,
+            mid_segment_snapshot_saves,
             outputs,
         } = self;
 
@@ -47,6 +51,7 @@ impl<TCount: CountExpression> GatedDeltaRuleHeads<TCount> {
             chunk_coefficients,
             sequences: sequences.resolve(counts),
             states,
+            mid_segment_snapshot_saves,
             outputs,
         }
     }
@@ -204,6 +209,7 @@ impl GatedDeltaRuleHeads {
                     sequence_count,
                 },
             states,
+            mid_segment_snapshot_saves,
             ..
         } = self;
         let sequence_byte_count =
@@ -234,6 +240,22 @@ impl GatedDeltaRuleHeads {
                 KernelBufferArgument::GatedDeltaRuleHeadsOpenChunkRowsFragmentAddresses,
                 KernelBufferArgument::GatedDeltaRuleHeadsOpenChunkKeysFragmentAddresses,
             ])
+        })
+        .and_then(|()| {
+            mid_segment_snapshot_saves.validate(
+                sequence_count.get(),
+                states.fragments.fragments_per_sequence_slot,
+                MidSegmentSnapshotSaveBufferArguments {
+                    sequence_snapshot_starts:
+                        KernelBufferArgument::GatedDeltaRuleHeadsSequenceMidSegmentSnapshotStarts,
+                    sequence_snapshot_counts:
+                        KernelBufferArgument::GatedDeltaRuleHeadsSequenceMidSegmentSnapshotCounts,
+                    snapshot_token_counts_in_segment:
+                        KernelBufferArgument::GatedDeltaRuleHeadsMidSegmentSnapshotTokenCountsInSegment,
+                    fragment_addresses:
+                        KernelBufferArgument::GatedDeltaRuleHeadsMidSegmentSnapshotFragmentAddresses,
+                },
+            )
         })
     }
 
@@ -350,6 +372,7 @@ impl<TCount> WithoutBuffers for GatedDeltaRuleHeads<TCount> {
             chunk_coefficients: self.chunk_coefficients.without_buffers(),
             sequences: self.sequences.without_buffers(),
             states: self.states.without_buffers(),
+            mid_segment_snapshot_saves: self.mid_segment_snapshot_saves.without_buffers(),
             outputs: self.outputs.without_buffers(),
         }
     }

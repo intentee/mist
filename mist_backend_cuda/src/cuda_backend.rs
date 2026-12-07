@@ -26,6 +26,7 @@ use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_memory_layout::cuda_logit_regions::CudaLogitRegions;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_recurrent_state_fragment_placement::CudaRecurrentStateFragmentPlacement;
+use mist_cuda_memory_layout::cuda_step_metadata_regions::CudaStepMetadataRegions;
 use mist_cuda_memory_layout::region_copy::RegionCopy;
 use mist_cuda_memory_layout::weight_upload::WeightUpload;
 use mist_dtype::dtype::Dtype;
@@ -59,6 +60,7 @@ use crate::readout_kind::ReadoutKind;
 use crate::readout_request::ReadoutRequest;
 use crate::reserved_cuda_backend::ReservedCudaBackend;
 use crate::round_batch::RoundBatch;
+use crate::round_metadata::RoundMetadata;
 use crate::round_readout::RoundReadout;
 use crate::round_segment::RoundSegment;
 use crate::sequence_segment::SequenceSegment;
@@ -582,38 +584,88 @@ impl CudaBackend {
             .map_err(CudaBackendError::KvPageRegionNotCarved)
     }
 
-    fn little_endian_recurrent_state_fragment_addresses(
+    fn mid_segment_snapshot_fragment_address_words(
         &self,
-        recurrent_state_pages: &[u32],
-    ) -> Result<Vec<u8>, CudaBackendError> {
-        self.memory
-            .recurrent_state_fragment_map
-            .placements
-            .iter()
-            .map(
-                |&CudaRecurrentStateFragmentPlacement {
-                     ordinal_among_recurrent_state_pages,
-                     byte_offset_in_kv_page,
-                 }| {
-                    usize::try_from(ordinal_among_recurrent_state_pages)
-                        .ok()
-                        .and_then(|ordinal_among_recurrent_state_pages| {
-                            recurrent_state_pages.get(ordinal_among_recurrent_state_pages)
-                        })
-                        .ok_or(CudaBackendError::RecurrentStatePageOrdinalPastAssignment {
-                            ordinal_among_recurrent_state_pages,
-                        })
-                        .and_then(|&kv_page| self.kv_page_region(kv_page))
-                        .and_then(|CudaDeviceRegion { device_pointer, .. }| {
-                            device_pointer
-                                .checked_add(byte_offset_in_kv_page)
-                                .ok_or(CudaBackendError::RecurrentStateFragmentAddressOverflow)
-                        })
-                        .map(u64::to_le_bytes)
-                },
-            )
-            .collect::<Result<Vec<[u8; 8]>, CudaBackendError>>()
-            .map(|addresses| addresses.concat())
+        mid_segment_snapshot_saves: &[&RecurrentStateSnapshotSave],
+    ) -> Result<Vec<u32>, CudaBackendError> {
+        let mid_segment_snapshot_capacity = self.step_capacity.device.mid_segment_snapshot_capacity;
+
+        u32::try_from(mid_segment_snapshot_saves.len())
+            .ok()
+            .filter(|&mid_segment_snapshot_count| {
+                mid_segment_snapshot_count <= mid_segment_snapshot_capacity.get()
+            })
+            .ok_or(CudaBackendError::RoundMidSegmentSnapshotsPastCapacity {
+                mid_segment_snapshot_count: mid_segment_snapshot_saves.len(),
+                mid_segment_snapshot_capacity,
+            })
+            .and_then(|_| {
+                mid_segment_snapshot_saves
+                    .iter()
+                    .map(
+                        |RecurrentStateSnapshotSave {
+                             snapshot_kv_pages, ..
+                         }| {
+                            self.recurrent_state_fragment_addresses(snapshot_kv_pages)
+                        },
+                    )
+                    .collect::<Result<Vec<Vec<u64>>, CudaBackendError>>()
+                    .map(|addresses| {
+                        addresses
+                            .into_iter()
+                            .flatten()
+                            .flat_map(|address| {
+                                let [b0, b1, b2, b3, b4, b5, b6, b7] = address.to_le_bytes();
+
+                                [
+                                    u32::from_le_bytes([b0, b1, b2, b3]),
+                                    u32::from_le_bytes([b4, b5, b6, b7]),
+                                ]
+                            })
+                            .collect()
+                    })
+            })
+    }
+
+    fn mid_segment_snapshot_region_writes<'values>(
+        CudaStepMetadataRegions {
+            sequence_mid_segment_snapshot_starts: snapshot_starts_region,
+            sequence_mid_segment_snapshot_counts: snapshot_counts_region,
+            mid_segment_snapshot_token_counts_in_segment: token_offsets_region,
+            mid_segment_snapshot_fragment_addresses: fragment_addresses_region,
+            region_byte_offsets,
+            ..
+        }: &CudaStepMetadataRegions,
+        RoundMetadata {
+            sequence_mid_segment_snapshot_starts,
+            sequence_mid_segment_snapshot_counts,
+            mid_segment_snapshot_token_counts_in_segment,
+            ..
+        }: &'values RoundMetadata,
+        mid_segment_snapshot_fragment_address_words: &'values [u32],
+    ) -> [StepMetadataRegionWrite<'values>; 4] {
+        [
+            StepMetadataRegionWrite::for_region(
+                snapshot_starts_region,
+                region_byte_offsets.sequence_mid_segment_snapshot_starts,
+                sequence_mid_segment_snapshot_starts,
+            ),
+            StepMetadataRegionWrite::for_region(
+                snapshot_counts_region,
+                region_byte_offsets.sequence_mid_segment_snapshot_counts,
+                sequence_mid_segment_snapshot_counts,
+            ),
+            StepMetadataRegionWrite::for_region(
+                token_offsets_region,
+                region_byte_offsets.mid_segment_snapshot_token_counts_in_segment,
+                mid_segment_snapshot_token_counts_in_segment,
+            ),
+            StepMetadataRegionWrite::for_region(
+                fragment_addresses_region,
+                region_byte_offsets.mid_segment_snapshot_fragment_addresses,
+                mid_segment_snapshot_fragment_address_words,
+            ),
+        ]
     }
 
     fn prepare_device_memory(
@@ -972,6 +1024,38 @@ impl CudaBackend {
             .map(drop)
     }
 
+    fn recurrent_state_fragment_addresses(
+        &self,
+        recurrent_state_pages: &[u32],
+    ) -> Result<Vec<u64>, CudaBackendError> {
+        self.memory
+            .recurrent_state_fragment_map
+            .placements
+            .iter()
+            .map(
+                |&CudaRecurrentStateFragmentPlacement {
+                     ordinal_among_recurrent_state_pages,
+                     byte_offset_in_kv_page,
+                 }| {
+                    usize::try_from(ordinal_among_recurrent_state_pages)
+                        .ok()
+                        .and_then(|ordinal_among_recurrent_state_pages| {
+                            recurrent_state_pages.get(ordinal_among_recurrent_state_pages)
+                        })
+                        .ok_or(CudaBackendError::RecurrentStatePageOrdinalPastAssignment {
+                            ordinal_among_recurrent_state_pages,
+                        })
+                        .and_then(|&kv_page| self.kv_page_region(kv_page))
+                        .and_then(|CudaDeviceRegion { device_pointer, .. }| {
+                            device_pointer
+                                .checked_add(byte_offset_in_kv_page)
+                                .ok_or(CudaBackendError::RecurrentStateFragmentAddressOverflow)
+                        })
+                },
+            )
+            .collect()
+    }
+
     fn save_round_snapshots(
         &self,
         RoundBatch { segments, .. }: &RoundBatch<'_, '_>,
@@ -979,10 +1063,14 @@ impl CudaBackend {
         segments.iter().try_for_each(
             |RoundSegment {
                  planned,
-                 segment: SequenceSegment { saves, .. },
+                 segment:
+                     SequenceSegment {
+                         end_of_segment_saves,
+                         ..
+                     },
                  ..
              }| {
-                saves
+                end_of_segment_saves
                     .iter()
                     .try_for_each(|save| self.save_snapshot(planned.recurrent_state_pages, save))
             },
@@ -1027,7 +1115,13 @@ impl CudaBackend {
                 )
                 .map_err(CudaBackendError::KvPageTableNotWritten)
                 .and_then(|()| {
-                    self.little_endian_recurrent_state_fragment_addresses(recurrent_state_pages)
+                    self.recurrent_state_fragment_addresses(recurrent_state_pages)
+                        .map(|addresses| {
+                            addresses
+                                .into_iter()
+                                .flat_map(u64::to_le_bytes)
+                                .collect::<Vec<u8>>()
+                        })
                         .and_then(|address_bytes| {
                             self.kernels
                                 .device()
@@ -1047,7 +1141,27 @@ impl CudaBackend {
 
     fn upload_metadata(
         &self,
-        RoundBatch { metadata, .. }: &RoundBatch<'_, '_>,
+        RoundBatch {
+            metadata,
+            mid_segment_snapshot_saves,
+            ..
+        }: &RoundBatch<'_, '_>,
+        step_metadata_bytes: &mut [u8],
+    ) -> Result<(), CudaBackendError> {
+        self.mid_segment_snapshot_fragment_address_words(mid_segment_snapshot_saves)
+            .and_then(|mid_segment_snapshot_fragment_address_words| {
+                self.upload_metadata_regions(
+                    metadata,
+                    &mid_segment_snapshot_fragment_address_words,
+                    step_metadata_bytes,
+                )
+            })
+    }
+
+    fn upload_metadata_regions(
+        &self,
+        metadata: &RoundMetadata,
+        mid_segment_snapshot_fragment_address_words: &[u32],
         step_metadata_bytes: &mut [u8],
     ) -> Result<(), CudaBackendError> {
         let regions = &self.memory.workspace.metadata;
@@ -1067,14 +1181,7 @@ impl CudaBackend {
             .iter()
             .flat_map(|chunk| chunk.to_device_words())
             .collect();
-        let region_write =
-            |&CudaDeviceRegion { byte_count, .. }, region_byte_offset: usize, values| {
-                StepMetadataRegionWrite {
-                    region_byte_offset,
-                    region_byte_count: byte_count,
-                    values,
-                }
-            };
+        let region_write = StepMetadataRegionWrite::for_region;
 
         [
             region_write(
@@ -1134,11 +1241,28 @@ impl CudaBackend {
             ),
         ]
         .into_iter()
-        .try_for_each(|region_write| Self::write_metadata_region(step_metadata_bytes, region_write))
-        .and_then(|()| {
+        .chain(Self::mid_segment_snapshot_region_writes(
+            regions,
+            metadata,
+            mid_segment_snapshot_fragment_address_words,
+        ))
+        .try_fold(0_usize, |furthest_written_end_in_span, region_write| {
+            Self::write_metadata_region(step_metadata_bytes, region_write)
+                .map(|written_end_in_span| furthest_written_end_in_span.max(written_end_in_span))
+        })
+        .and_then(|furthest_written_end_in_span| {
+            step_metadata_bytes
+                .get(..furthest_written_end_in_span)
+                .ok_or(CudaBackendError::StepMetadataRegionPastItsSpan {
+                    region_offset: 0,
+                    value_byte_count: furthest_written_end_in_span,
+                    span_byte_count: step_metadata_bytes.len(),
+                })
+        })
+        .and_then(|written_bytes| {
             self.kernels
                 .device()
-                .copy_to_device(&regions.span, 0, step_metadata_bytes)
+                .copy_to_device(&regions.span, 0, written_bytes)
                 .map_err(CudaBackendError::StepMetadataNotWritten)
         })
     }
@@ -1210,12 +1334,13 @@ impl CudaBackend {
     fn write_metadata_region(
         step_metadata_bytes: &mut [u8],
         StepMetadataRegionWrite {
-            region_byte_offset: region_offset,
+            region_byte_offset_in_span: region_offset,
             region_byte_count,
             values,
         }: StepMetadataRegionWrite<'_>,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<usize, CudaBackendError> {
         let value_byte_count = values.len().saturating_mul(size_of::<u32>());
+        let written_end_in_span = region_offset.saturating_add(value_byte_count);
         let span_byte_count = step_metadata_bytes.len();
 
         (value_byte_count <= region_byte_count)
@@ -1227,7 +1352,7 @@ impl CudaBackend {
             })
             .and_then(|region_offset| {
                 step_metadata_bytes
-                    .get_mut(region_offset..region_offset.saturating_add(value_byte_count))
+                    .get_mut(region_offset..written_end_in_span)
                     .ok_or(CudaBackendError::StepMetadataRegionPastItsSpan {
                         region_offset,
                         value_byte_count,
@@ -1243,6 +1368,8 @@ impl CudaBackend {
                     .for_each(|(value_bytes, value)| {
                         *value_bytes = value.to_le_bytes();
                     });
+
+                written_end_in_span
             })
     }
 }
