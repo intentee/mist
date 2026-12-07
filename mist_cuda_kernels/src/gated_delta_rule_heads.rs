@@ -5,7 +5,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 
 use crate::buffer_requirement::BufferRequirement;
-use crate::constants::DELTA_RULE_BF16_PER_STAGED_COPY;
+use crate::constants::DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
 use crate::constants::DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION;
 use crate::constants::DELTA_RULE_TILE_COLUMNS;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
@@ -91,15 +91,15 @@ impl GatedDeltaRuleHeads {
             value_dimension.get(),
         ];
         let tiles_per_head = value_dimension.div_ceil(DELTA_RULE_TILE_COLUMNS.get());
-        let bf16_per_copy = DELTA_RULE_BF16_PER_STAGED_COPY;
+        let bf16_per_smallest_copy = DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
 
         value_dimension
-            .is_multiple_of(bf16_per_copy)
+            .is_multiple_of(bf16_per_smallest_copy)
             .then_some(())
             .ok_or(
                 CudaKernelsError::GatedDeltaRuleHeadsValueDimensionNotWholeCopies {
                     value_dimension,
-                    bf16_per_copy,
+                    bf16_per_smallest_copy,
                 },
             )
             .and_then(|()| {
@@ -129,15 +129,15 @@ impl GatedDeltaRuleHeads {
 
     fn ensure_key_dimension(&self) -> Result<(), CudaKernelsError> {
         let key_dimension = self.states.key_dimension.get();
-        let bf16_per_copy = DELTA_RULE_BF16_PER_STAGED_COPY;
+        let bf16_per_smallest_copy = DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
 
         key_dimension
-            .is_multiple_of(bf16_per_copy)
+            .is_multiple_of(bf16_per_smallest_copy)
             .then_some(())
             .ok_or(
                 CudaKernelsError::GatedDeltaRuleHeadsKeyDimensionNotWholeCopies {
                     key_dimension,
-                    bf16_per_copy,
+                    bf16_per_smallest_copy,
                 },
             )
             .and_then(|()| {

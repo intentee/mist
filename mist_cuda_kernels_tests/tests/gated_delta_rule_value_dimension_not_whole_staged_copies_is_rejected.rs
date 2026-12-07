@@ -27,7 +27,7 @@ fn gated_delta_rule_value_dimension_not_whole_staged_copies_is_rejected() {
         Err(
             CudaKernelsError::GatedDeltaRuleHeadsValueDimensionNotWholeCopies {
                 value_dimension: 42,
-                bf16_per_copy: 4
+                bf16_per_smallest_copy: 4
             }
         )
     ));

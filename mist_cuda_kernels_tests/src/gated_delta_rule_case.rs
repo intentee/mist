@@ -125,7 +125,7 @@ impl GatedDeltaRuleCase {
         let replay = DeltaRuleReplay {
             tokens_per_chunk: DeltaRuleChunkCoefficients::tokens_per_chunk(),
             key_dot_rounding_depth: self.key_dimension.get(),
-            state_projection: self.state_projection()?,
+            state_projection_dot: self.state_projection_dot()?,
             value_dimension,
         };
         let bf16_unit_roundoff = RoundingErrorBound::bf16_unit_roundoff();
@@ -635,10 +635,10 @@ impl GatedDeltaRuleCase {
             .collect())
     }
 
-    /// The kernel projects each warp's keys in one chain of K steps of the chunk's rows (`static_assert(chunk_rows == k_step)` in
+    /// The kernel projects each warp's keys in one chain of K steps of the chunk's rows (`static_assert(chunk_rows == mma_k)` in
     /// `delta_rule_tensor_core_chunk.cuh`), the low and then the high BF16 parts of the state per step, and adds the two warps' chains;
     /// steps past the key dimension add exact zeros and lose nothing (`project_warp_state`).
-    fn state_projection(&self) -> Result<SplitBf16MmaDot, CudaKernelsTestsError> {
+    fn state_projection_dot(&self) -> Result<SplitBf16MmaDot, CudaKernelsTestsError> {
         let instructions_per_step = 2;
         let warp_chain_additions = 1;
 

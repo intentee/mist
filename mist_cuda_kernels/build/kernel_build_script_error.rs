@@ -28,9 +28,9 @@ pub enum KernelBuildScriptError {
     DeltaRuleTileColumnsNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
     #[error(
-        "the BF16 values per staged copy of the delta rule kernel cannot be written for the library"
+        "the BF16 values of the smallest staged copy of the delta rule kernels cannot be written for the library"
     )]
-    DeltaRuleBf16PerStagedCopyNotWritten(#[source] std::io::Error),
+    DeltaRuleBf16PerSmallestStagedCopyNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
     #[error(
         "the value heads per query-key head capacity of the delta rule kernels cannot be written for the library"

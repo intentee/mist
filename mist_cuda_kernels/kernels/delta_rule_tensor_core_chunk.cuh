@@ -22,15 +22,15 @@ constexpr std::uint32_t tile_columns = MIST_DELTA_RULE_TILE_COLUMNS;
 constexpr std::uint32_t mma_m = 16;
 /// The N of `SM80_16x8x16_F32BF16BF16F32_TN`: the chunk rows or state keys of one accumulator fragment (vendored CUTLASS v4.8.1 `cute/arch/mma_sm80.hpp`).
 constexpr std::uint32_t mma_n = 8;
-/// The K of `SM80_16x8x16_F32BF16BF16F32_TN`.
-constexpr std::uint32_t k_step = 16;
+/// The K of `SM80_16x8x16_F32BF16BF16F32_TN`: the chunk rows or state keys one instruction sums over.
+constexpr std::uint32_t mma_k = 16;
 constexpr std::uint32_t chunk_rows = tokens_per_delta_rule_chunk;
 constexpr std::uint32_t row_fragments = chunk_rows / mma_n;
 constexpr std::uint32_t max_key_dimension = MIST_DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION;
 constexpr std::uint32_t warps_per_tile = MIST_DELTA_RULE_WARPS_PER_TILE;
 constexpr std::uint32_t keys_per_warp = max_key_dimension / warps_per_tile;
 constexpr std::uint32_t key_fragments_per_warp = keys_per_warp / mma_n;
-constexpr std::uint32_t k_steps_per_warp = keys_per_warp / k_step;
+constexpr std::uint32_t k_steps_per_warp = keys_per_warp / mma_k;
 constexpr std::uint32_t bf16_per_vector = sizeof(uint4) / sizeof(__nv_bfloat16);
 /// Rows of one `ldmatrix` matrix (`SM75_U32x4_LDSM_N`, vendored CUTLASS v4.8.1 `cute/arch/copy_sm75.hpp`).
 constexpr std::uint32_t ldmatrix_rows = 8;
@@ -40,9 +40,9 @@ constexpr std::uint32_t staged_key_dimension_row_bf16 = max_key_dimension + bf16
 constexpr std::uint32_t staged_weight_row_floats = chunk_rows + 8;
 
 static_assert(tile_columns == mma_m);
-static_assert(chunk_rows == k_step);
+static_assert(chunk_rows == mma_k);
 static_assert(row_fragments == 2);
-static_assert(max_key_dimension % (warps_per_tile * k_step) == 0);
+static_assert(max_key_dimension % (warps_per_tile * mma_k) == 0);
 static_assert(key_fragments_per_warp % 2 == 0);
 static_assert(warps_per_tile >= row_fragments);
 
@@ -96,7 +96,7 @@ __device__ inline SplitOperand split_pair(const float even, const float odd)
 {
     const std::uint32_t high = mist::packed_bf16_pair(even, odd);
 
-    return SplitOperand {high, mist::packed_bf16_pair(__fsub_rn(even, mist::low_bf16_of_pair(high)), __fsub_rn(odd, mist::high_bf16_of_pair(high)))};
+    return SplitOperand {high, mist::packed_bf16_pair(__fsub_rn(even, mist::even_bf16_of_pair(high)), __fsub_rn(odd, mist::odd_bf16_of_pair(high)))};
 }
 
 __device__ inline SplitMatrixOperand split_matrix_operand(const Accumulator& first_k_half, const Accumulator& second_k_half)
@@ -197,7 +197,7 @@ __device__ inline void project_warp_state(
 #pragma unroll
     for (std::size_t step = 0; step < k_steps_per_warp; ++step) {
         const SplitMatrixOperand state_operand = split_matrix_operand(state[2 * step], state[(2 * step) + 1]);
-        const std::size_t first_key = first_warp_key + (step * k_step) + (static_cast<std::size_t>(staged_key_half) * ldmatrix_rows);
+        const std::size_t first_key = first_warp_key + (step * mma_k) + (static_cast<std::size_t>(staged_key_half) * ldmatrix_rows);
         std::uint32_t key_operands[4];
         std::uint32_t query_operands[4];
 
@@ -239,7 +239,7 @@ __device__ inline LaneRowWeights lane_row_weights(const float* const row, const 
 {
     const std::uint32_t first_column = 2 * lane.thread_in_group;
 
-    return LaneRowWeights {{row[first_column], row[first_column + 1], row[(k_step / 2) + first_column], row[(k_step / 2) + first_column + 1]}};
+    return LaneRowWeights {{row[first_column], row[first_column + 1], row[(mma_k / 2) + first_column], row[(mma_k / 2) + first_column + 1]}};
 }
 
 /// A lane's weights of a staged row, zero from the chunk's row end on: a chunk stages no weights there.

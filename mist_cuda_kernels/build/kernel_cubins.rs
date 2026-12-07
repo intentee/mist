@@ -84,7 +84,7 @@ const DELTA_RULE_WARPS_PER_TILE: u32 = 2;
 /// State columns of one delta-rule tile, the M of the BF16 `mma.sync.m16n8k16` its products run (`SM80_16x8x16_F32BF16BF16F32_TN`, vendored CUTLASS v4.8.1 `cute/arch/mma_sm80.hpp`).
 const DELTA_RULE_TILE_COLUMNS: u32 = 16;
 /// BF16 values of the smallest copy the delta-rule kernel stages rows with: 8 bytes, the `cp.async` size below 16 bytes (PTX ISA 9.2, "cp.async": cp-size 4, 8 or 16), so key and value rows need only be multiples of 4.
-const DELTA_RULE_BF16_PER_STAGED_COPY: u32 = 4;
+const DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY: u32 = 4;
 /// Value heads one query-key head of a delta rule may group, the chunk-coefficient kernels' staging slots: the catalogue's largest group, Qwen3.8-27B's 48 value heads over 16 query-key heads (`mist_model_variant_qwen3_8_27b`).
 const DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY: u32 = 3;
 /// The largest key dimension whose state a delta-rule block stages, the catalogue's largest (commit `bd89cdf`; TODO.md, "the staged maximum of 128, the catalogue's largest").
@@ -510,8 +510,8 @@ impl KernelCubins {
                 value: i64::from(DELTA_RULE_TILE_COLUMNS),
             },
             MacroDefinition {
-                name: "MIST_DELTA_RULE_BF16_PER_STAGED_COPY".to_owned(),
-                value: i64::from(DELTA_RULE_BF16_PER_STAGED_COPY),
+                name: "MIST_DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY".to_owned(),
+                value: i64::from(DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY),
             },
             MacroDefinition {
                 name: "MIST_DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY".to_owned(),
@@ -744,10 +744,10 @@ impl KernelCubins {
         })
         .and_then(|()| {
             fs::write(
-                self.out_dir.join("delta_rule_bf16_per_staged_copy.rs"),
-                format!("{DELTA_RULE_BF16_PER_STAGED_COPY}"),
+                self.out_dir.join("delta_rule_bf16_per_smallest_staged_copy.rs"),
+                format!("{DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY}"),
             )
-            .map_err(KernelBuildScriptError::DeltaRuleBf16PerStagedCopyNotWritten)
+            .map_err(KernelBuildScriptError::DeltaRuleBf16PerSmallestStagedCopyNotWritten)
         })
         .and_then(|()| {
             fs::write(

@@ -87,10 +87,10 @@ pub(crate) const DELTA_RULE_TILE_COLUMNS: NonZeroU32 =
 /// The build script's `DELTA_RULE_WARPS_PER_TILE` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const DELTA_RULE_WARPS_PER_TILE: NonZeroU32 =
     include!(concat!(env!("OUT_DIR"), "/delta_rule_warps_per_tile.rs"));
-/// The build script's `DELTA_RULE_BF16_PER_STAGED_COPY` (`build/kernel_cubins.rs`), whose doc states its source.
-pub(crate) const DELTA_RULE_BF16_PER_STAGED_COPY: u32 = include!(concat!(
+/// The build script's `DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY` (`build/kernel_cubins.rs`), whose doc states its source.
+pub(crate) const DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY: u32 = include!(concat!(
     env!("OUT_DIR"),
-    "/delta_rule_bf16_per_staged_copy.rs"
+    "/delta_rule_bf16_per_smallest_staged_copy.rs"
 ));
 /// The build script's `DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY: u32 = include!(concat!(

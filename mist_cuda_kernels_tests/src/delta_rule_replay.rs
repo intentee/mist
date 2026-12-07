@@ -28,7 +28,7 @@ const STATE_UPDATE: SplitBf16MmaDot = SplitBf16MmaDot {
 pub struct DeltaRuleReplay {
     pub tokens_per_chunk: NonZeroU32,
     pub key_dot_rounding_depth: u32,
-    pub state_projection: SplitBf16MmaDot,
+    pub state_projection_dot: SplitBf16MmaDot,
     pub value_dimension: usize,
 }
 
@@ -240,7 +240,7 @@ impl DeltaRuleReplay {
                     ValueWithErrorBound::exact(0.0),
                     column_state,
                     key,
-                    self.state_projection,
+                    self.state_projection_dot,
                 );
 
                 model.product(
@@ -307,7 +307,7 @@ impl DeltaRuleReplay {
                             ValueWithErrorBound::exact(0.0),
                             column_state,
                             query,
-                            self.state_projection,
+                            self.state_projection_dot,
                         ),
                     ),
                     query_coefficients,

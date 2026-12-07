@@ -9,7 +9,8 @@
 #include "gated_delta_rule_heads.cuh"
 #include "kernel_arguments.cuh"
 
-/// Every sequence of the round has one new token, so a block runs one chunk and stages it once: half the shared memory, more blocks per SM.
+/// Every sequence of the round has one new token: a block derives that row alone from operands loaded into its lanes' fragments, and
+/// stages only its warps' projections and, at a chunk's last row, the chunk's keys and decays.
 extern "C" __global__ void __launch_bounds__(mist::gated_delta_rule_heads::threads_per_block) gated_delta_rule_heads_of_one_new_token_per_sequence(
     const mist::Queries<const __nv_bfloat16> queries,
     const mist::Keys<const __nv_bfloat16> keys,
@@ -47,13 +48,13 @@ extern "C" __global__ void __launch_bounds__(mist::gated_delta_rule_heads::threa
     const kernel::BlockValueTile value_tile = kernel::block_value_tile(query_key_head_count, value_dimension);
     const mist::DeltaRuleSequence sequence = mist::delta_rule_sequence_of_one_new_token(
         sequence_token_starts, sequence_token_counts, sequence_slots, token_positions, token_count, sequence_slot_count, blockIdx.x);
-    const kernel::BlockSequenceTile block = kernel::block_sequence_tile(
+    const kernel::SequenceValueTile block = kernel::sequence_value_tile(
         value_tile,
         sequence,
         queries, keys, values, value_token_row_column_count, first_value_column, token_gates, residual_weights, query_coefficients, decays_to_chunk_end, decays_since_chunk_start, query_key_head_count, key_dimension, value_dimension, value_head_fragments, open_chunk_key_fragments, fragments_per_sequence_slot, first_value_head_fragment, first_open_chunk_rows_fragment, first_open_chunk_keys_fragment);
 
     if (key_dimension.value == mist::delta_rule_tensor_cores::max_key_dimension && block.tile.column_count == kernel::tile_columns) {
-        kernel::BlockSequenceTile whole_tile_block = block;
+        kernel::SequenceValueTile whole_tile_block = block;
 
         whole_tile_block.inputs.token_rows.key_dimension = mist::delta_rule_tensor_cores::max_key_dimension;
         whole_tile_block.tile.column_count = kernel::tile_columns;
