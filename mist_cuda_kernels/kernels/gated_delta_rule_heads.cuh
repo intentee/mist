@@ -25,10 +25,11 @@ constexpr std::uint32_t chunk_rows = tensor_cores::chunk_rows;
 constexpr std::uint32_t tile_columns = tensor_cores::tile_columns;
 constexpr std::uint32_t warps_per_tile = tensor_cores::warps_per_tile;
 constexpr std::uint32_t threads_per_block = warps_per_tile * mist::threads_per_warp;
-constexpr std::uint32_t bf16_per_vector = tensor_cores::bf16_per_vector;
+constexpr std::uint32_t bf16_per_largest_staged_copy = MIST_DELTA_RULE_LARGEST_STAGED_COPY_BYTES / sizeof(__nv_bfloat16);
 constexpr std::uint32_t bf16_per_smallest_staged_copy = MIST_DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
 
 static_assert(bf16_per_smallest_staged_copy == sizeof(uint2) / sizeof(__nv_bfloat16));
+static_assert(bf16_per_largest_staged_copy == sizeof(uint4) / sizeof(__nv_bfloat16));
 constexpr std::uint32_t floats_per_vector = sizeof(float4) / sizeof(float);
 /// Four floats past each staged row of open-chunk residuals, so the rows 2t and 2t + 1 that the four threads of a lane group read start
 /// 8t banks apart (Nsight Compute Profiling Guide of CUDA 13.2, "Hardware Model", "Memory": 32 banks of 4 bytes).
@@ -97,7 +98,7 @@ struct TileColumnRange {
 
 __device__ inline std::uint32_t bf16_elements_per_copy(const bool vector_aligned)
 {
-    return vector_aligned ? bf16_per_vector : bf16_per_smallest_staged_copy;
+    return vector_aligned ? bf16_per_largest_staged_copy : bf16_per_smallest_staged_copy;
 }
 
 __device__ inline void copy_bf16_elements_async(void* const destination, const void* const source, const std::uint32_t element_count)
@@ -130,7 +131,7 @@ __device__ inline void stage_key_and_query_rows(
     const mist::DeltaRuleChunk chunk)
 {
     const HeadQueryKeyRows rows = inputs.query_key_rows;
-    const std::uint32_t elements_per_copy = bf16_elements_per_copy(rows.key_dimension % bf16_per_vector == 0);
+    const std::uint32_t elements_per_copy = bf16_elements_per_copy(rows.key_dimension % bf16_per_largest_staged_copy == 0);
     const std::uint32_t copies_per_row = rows.key_dimension / elements_per_copy;
     const std::uint32_t first_staged_row = mist::delta_rule_chunk_completes(chunk) ? 0 : chunk.first_new_row;
     const std::uint32_t staged_row_count = chunk.row_end - first_staged_row;
@@ -161,8 +162,8 @@ __device__ inline void stage_value_columns(StagedChunk& staged, const HeadChunkI
 {
     const HeadValueColumns columns = inputs.value_columns;
     const std::uint32_t elements_per_copy = bf16_elements_per_copy(
-        columns.row_column_count % bf16_per_vector == 0 && columns.first_column % bf16_per_vector == 0 &&
-        tile.column_count % bf16_per_vector == 0);
+        columns.row_column_count % bf16_per_largest_staged_copy == 0 && columns.first_column % bf16_per_largest_staged_copy == 0 &&
+        tile.column_count % bf16_per_largest_staged_copy == 0);
     const std::uint32_t copies_per_row = tile.column_count / elements_per_copy;
     const std::uint32_t new_row_count = chunk.row_end - chunk.first_new_row;
 
@@ -191,24 +192,24 @@ __device__ inline void stage_chunk_coefficients_and_gates(StagedChunk& staged, c
 
     for (std::uint32_t vector = threadIdx.x; vector < chunk.row_end * vectors_per_row; vector += blockDim.x) {
         const std::uint32_t row = vector / vectors_per_row;
-        const std::uint32_t first_weight = (vector % vectors_per_row) * floats_per_vector;
+        const std::uint32_t first_column = (vector % vectors_per_row) * floats_per_vector;
 
         if (row < chunk.first_new_row) {
             __pipeline_memcpy_async(
-                &staged.residual_weights[row][first_weight],
-                &recurrent_state.open_chunk.residual_weights[(static_cast<std::uint64_t>(row) * chunk_rows) + first_weight],
+                &staged.residual_weights[row][first_column],
+                &recurrent_state.open_chunk.residual_weights[(static_cast<std::uint64_t>(row) * chunk_rows) + first_column],
                 sizeof(float4));
         } else {
-            const std::uint64_t first_coefficient = (token_value_head_of(row) * chunk_rows) + first_weight;
+            const std::uint64_t first_coefficient = (token_value_head_of(row) * chunk_rows) + first_column;
 
             __pipeline_memcpy_async(
-                &staged.residual_weights[row][first_weight], &inputs.coefficients.residual_weights[first_coefficient], sizeof(float4));
+                &staged.residual_weights[row][first_column], &inputs.coefficients.residual_weights[first_coefficient], sizeof(float4));
             __pipeline_memcpy_async(
-                &staged.query_coefficients[row][first_weight], &inputs.coefficients.query_coefficients[first_coefficient], sizeof(float4));
+                &staged.query_coefficients[row][first_column], &inputs.coefficients.query_coefficients[first_coefficient], sizeof(float4));
 
             if (row == chunk_rows - 1) {
                 __pipeline_memcpy_async(
-                    &staged.decays_to_chunk_end[first_weight], &inputs.coefficients.decays_to_chunk_end[first_coefficient], sizeof(float4));
+                    &staged.decays_to_chunk_end[first_column], &inputs.coefficients.decays_to_chunk_end[first_coefficient], sizeof(float4));
             }
         }
     }

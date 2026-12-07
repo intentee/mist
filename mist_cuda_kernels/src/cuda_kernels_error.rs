@@ -286,6 +286,21 @@ pub enum CudaKernelsError {
         bf16_per_smallest_staged_copy: u32,
     },
     #[error(
+        "gated_delta_rule_heads stages rows in copies of up to {largest_staged_copy_bytes} bytes, so {argument:?} must start on a {largest_staged_copy_bytes}-byte boundary"
+    )]
+    GatedDeltaRuleHeadsArgumentNotOnStagedCopyBoundary {
+        argument: KernelBufferArgument,
+        largest_staged_copy_bytes: u64,
+    },
+    #[error(
+        "gated_delta_rule_heads stages value rows in copies of at least {bf16_per_smallest_staged_copy} BF16 values, which value rows of {row_column_count} columns from column {first_column} do not fall on"
+    )]
+    GatedDeltaRuleHeadsValueColumnsNotWholeStagedCopies {
+        row_column_count: u32,
+        first_column: u32,
+        bf16_per_smallest_staged_copy: u32,
+    },
+    #[error(
         "gated_delta_rule_heads holds at most {max_key_dimension} keys of a head, fewer than the key dimension {key_dimension}"
     )]
     GatedDeltaRuleHeadsKeyDimensionAboveMax {

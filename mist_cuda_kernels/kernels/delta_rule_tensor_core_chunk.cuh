@@ -245,7 +245,7 @@ __device__ inline LaneRowCoefficients lane_row_coefficients(const float* const r
 
 /// A lane's coefficients of a staged row, zero from the chunk's row end on: a chunk stages none there.
 __device__ inline LaneRowCoefficients staged_lane_row_coefficients(
-    const StagedCoefficientRow (&weight_rows)[chunk_rows],
+    const StagedCoefficientRow (&coefficient_rows)[chunk_rows],
     const FragmentLane lane,
     const std::uint32_t row_fragment,
     const mist::DeltaRuleChunk chunk)
@@ -256,15 +256,15 @@ __device__ inline LaneRowCoefficients staged_lane_row_coefficients(
         return LaneRowCoefficients {};
     }
 
-    return lane_row_coefficients(&weight_rows[row_index][0], lane);
+    return lane_row_coefficients(&coefficient_rows[row_index][0], lane);
 }
 
 /// Chains onto the accumulator a matrix operand split into high and low BF16 parts times one row fragment's transposed chunk coefficients,
 /// split the same way: low × high, high × low, then high × high.
-__device__ inline void accumulate_split_a_and_b(Accumulator& accumulator, const SplitAFragment& operand, const LaneRowCoefficients& weights)
+__device__ inline void accumulate_split_a_and_b(Accumulator& accumulator, const SplitAFragment& operand, const LaneRowCoefficients& coefficients)
 {
-    const SplitBf16Pairs first_k_half = split_bf16_pairs(weights.values[0], weights.values[1]);
-    const SplitBf16Pairs second_k_half = split_bf16_pairs(weights.values[2], weights.values[3]);
+    const SplitBf16Pairs first_k_half = split_bf16_pairs(coefficients.values[0], coefficients.values[1]);
+    const SplitBf16Pairs second_k_half = split_bf16_pairs(coefficients.values[2], coefficients.values[3]);
 
     accumulate(accumulator, operand.low, first_k_half.high, second_k_half.high);
     accumulate(accumulator, operand.high, first_k_half.low, second_k_half.low);

@@ -113,17 +113,17 @@ __device__ inline DeltaRuleChunk delta_rule_chunk(const DeltaRuleSequence& seque
     const std::uint32_t first_new_row = chunk == 0 ? sequence.first_token_chunk_row : 0;
     const std::uint32_t tokens_before_chunk = chunk == 0 ? 0 : (chunk * tokens_per_delta_rule_chunk) - sequence.first_token_chunk_row;
     const std::uint32_t remaining_tokens = sequence.token_count - tokens_before_chunk;
-    const DeltaRuleChunk rows {
+    const DeltaRuleChunk checked_chunk {
         first_new_row,
         remaining_tokens < tokens_per_delta_rule_chunk - first_new_row ? first_new_row + remaining_tokens : tokens_per_delta_rule_chunk,
         sequence.first_token + tokens_before_chunk,
     };
 
-    if (rows.first_new_row >= rows.row_end || rows.row_end > tokens_per_delta_rule_chunk) {
+    if (checked_chunk.first_new_row >= checked_chunk.row_end || checked_chunk.row_end > tokens_per_delta_rule_chunk) {
         __trap();
     }
 
-    return rows;
+    return checked_chunk;
 }
 
 __device__ inline std::uint32_t delta_rule_chunks_completed_by(const DeltaRuleSequence& sequence, const std::uint32_t token_count_in_segment)

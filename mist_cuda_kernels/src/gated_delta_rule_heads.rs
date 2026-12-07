@@ -6,6 +6,7 @@ use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
+use crate::constants::DELTA_RULE_LARGEST_STAGED_COPY_BYTES;
 use crate::constants::DELTA_RULE_MAX_KEY_DIMENSION;
 use crate::constants::DELTA_RULE_TILE_COLUMNS;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
@@ -19,6 +20,7 @@ use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::mid_segment_snapshot_save_buffer_arguments::MidSegmentSnapshotSaveBufferArguments;
 use crate::mid_segment_snapshot_saves::MidSegmentSnapshotSaves;
 use crate::slotted_sequences::SlottedSequences;
+use crate::token_row_columns::TokenRowColumns;
 use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -67,6 +69,7 @@ impl GatedDeltaRuleHeads {
         self.ensure_key_dimension()
             .and_then(|()| self.ensure_value_dimension())
             .and_then(|()| self.ensure_value_heads_and_tiles())
+            .and_then(|()| self.ensure_staged_rows_on_copy_boundaries())
             .and_then(|()| self.ensure_buffers())
     }
 
@@ -96,6 +99,72 @@ impl GatedDeltaRuleHeads {
                         max_key_dimension: DELTA_RULE_MAX_KEY_DIMENSION,
                     })
             })
+    }
+
+    fn ensure_staged_rows_on_copy_boundaries(&self) -> Result<(), CudaKernelsError> {
+        let &Self {
+            token_inputs:
+                DeltaRuleTokenInputs {
+                    queries,
+                    keys,
+                    values:
+                        TokenRowColumns {
+                            rows: value_rows,
+                            row_column_count,
+                            first_column,
+                        },
+                    ..
+                },
+            ..
+        } = self;
+        let row_column_count = row_column_count.get();
+        let bf16_per_smallest_staged_copy = DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
+
+        Self::ensure_starts_on_staged_copy_boundary(
+            KernelBufferArgument::GatedDeltaRuleHeadsQueries,
+            queries,
+        )
+        .and_then(|()| {
+            Self::ensure_starts_on_staged_copy_boundary(
+                KernelBufferArgument::GatedDeltaRuleHeadsKeys,
+                keys,
+            )
+        })
+        .and_then(|()| {
+            Self::ensure_starts_on_staged_copy_boundary(
+                KernelBufferArgument::GatedDeltaRuleHeadsValues,
+                value_rows,
+            )
+        })
+        .and_then(|()| {
+            (row_column_count.is_multiple_of(bf16_per_smallest_staged_copy)
+                && first_column.is_multiple_of(bf16_per_smallest_staged_copy))
+            .then_some(())
+            .ok_or(
+                CudaKernelsError::GatedDeltaRuleHeadsValueColumnsNotWholeStagedCopies {
+                    row_column_count,
+                    first_column,
+                    bf16_per_smallest_staged_copy,
+                },
+            )
+        })
+    }
+
+    fn ensure_starts_on_staged_copy_boundary(
+        argument: KernelBufferArgument,
+        CudaDeviceRegion { device_pointer, .. }: CudaDeviceRegion,
+    ) -> Result<(), CudaKernelsError> {
+        let largest_staged_copy_bytes = u64::from(DELTA_RULE_LARGEST_STAGED_COPY_BYTES);
+
+        device_pointer
+            .is_multiple_of(largest_staged_copy_bytes)
+            .then_some(())
+            .ok_or(
+                CudaKernelsError::GatedDeltaRuleHeadsArgumentNotOnStagedCopyBoundary {
+                    argument,
+                    largest_staged_copy_bytes,
+                },
+            )
     }
 
     fn ensure_state_buffers(&self) -> Result<(), CudaKernelsError> {

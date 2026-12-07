@@ -29,6 +29,7 @@ constexpr std::uint32_t floats_per_vector = sizeof(float4) / sizeof(float);
 constexpr std::uint32_t bf16_per_dot_group = 4;
 constexpr std::uint32_t bf16_per_vector = sizeof(uint4) / sizeof(__nv_bfloat16);
 constexpr std::uint32_t bf16_per_smallest_staged_copy = MIST_DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
+constexpr std::uint32_t bf16_per_largest_staged_copy = MIST_DELTA_RULE_LARGEST_STAGED_COPY_BYTES / sizeof(__nv_bfloat16);
 /// One 16-byte vector past each staged row, the least padding that keeps 16-byte copies aligned: the 16 rows a warp's lanes dot at one
 /// column fall into 8 bank pairs, two rows each, against one pair for all 16 rows unpadded (Nsight Compute Profiling Guide of CUDA 13.2,
 /// "Hardware Model", "Memory": 32 banks of 4 bytes).
@@ -168,7 +169,7 @@ __device__ inline void stage_open_chunk_key_row(
     const std::uint32_t key_dimension,
     const std::uint32_t row)
 {
-    const std::uint32_t bf16_per_copy = key_dimension % bf16_per_vector == 0 ? bf16_per_vector : bf16_per_smallest_staged_copy;
+    const std::uint32_t bf16_per_copy = key_dimension % bf16_per_largest_staged_copy == 0 ? bf16_per_largest_staged_copy : bf16_per_smallest_staged_copy;
 
     for (std::uint32_t first_column = (threadIdx.x % mist::threads_per_warp) * bf16_per_copy; first_column < key_dimension;
          first_column += mist::threads_per_warp * bf16_per_copy) {

@@ -85,6 +85,8 @@ const DELTA_RULE_WARPS_PER_TILE: u32 = 2;
 const DELTA_RULE_TILE_COLUMNS: u32 = 16;
 /// BF16 values of the smallest copy the delta-rule kernels stage rows with: 8 bytes, the larger `cp.async` size below 16 bytes (PTX ISA 9.2, "cp.async": cp-size 4, 8 or 16) and the 4 BF16 one step of a coefficient-kernel row dot reads per operand, so key and value rows need only be multiples of 4.
 const DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY: u32 = 4;
+/// Bytes of the largest copy the delta-rule kernels stage rows with: 16, the largest `cp.async` size (PTX ISA 9.2, "cp.async": cp-size 4, 8 or 16), whose source must start on a 16-byte boundary.
+const DELTA_RULE_LARGEST_STAGED_COPY_BYTES: u32 = 16;
 /// Value heads one query-key head of a delta rule may group, the chunk-coefficient kernels' staging slots: the catalogue's largest group, Qwen3.8-27B's 48 value heads over 16 query-key heads (`mist_model_variant_qwen3_8_27b`).
 const DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY: u32 = 3;
 /// The largest key dimension of a delta-rule head, the catalogue's largest (commit `bd89cdf`; TODO.md, "the staged maximum of 128, the catalogue's largest"): every staged key and query row holds this many keys, and the warps of a tile hold its state between them.
@@ -294,6 +296,7 @@ impl KernelCubins {
         [
             Self::attention_macro_definitions(),
             Self::projection_macro_definitions(),
+            Self::delta_rule_macro_definitions(),
             Self::mma_tile_macro_definitions(),
             Self::offline_quantization_macro_definitions(),
         ]
@@ -339,6 +342,39 @@ impl KernelCubins {
 
     fn cholesky_block_columns() -> u32 {
         u32::from(CHOLESKY_BLOCK_COLUMNS.get())
+    }
+
+    fn delta_rule_macro_definitions() -> Vec<MacroDefinition> {
+        vec![
+            MacroDefinition {
+                name: "MIST_DELTA_RULE_CHUNK_TOKENS".to_owned(),
+                value: i64::from(DELTA_RULE_CHUNK_TOKENS),
+            },
+            MacroDefinition {
+                name: "MIST_DELTA_RULE_WARPS_PER_TILE".to_owned(),
+                value: i64::from(DELTA_RULE_WARPS_PER_TILE),
+            },
+            MacroDefinition {
+                name: "MIST_DELTA_RULE_TILE_COLUMNS".to_owned(),
+                value: i64::from(DELTA_RULE_TILE_COLUMNS),
+            },
+            MacroDefinition {
+                name: "MIST_DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY".to_owned(),
+                value: i64::from(DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY),
+            },
+            MacroDefinition {
+                name: "MIST_DELTA_RULE_LARGEST_STAGED_COPY_BYTES".to_owned(),
+                value: i64::from(DELTA_RULE_LARGEST_STAGED_COPY_BYTES),
+            },
+            MacroDefinition {
+                name: "MIST_DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY".to_owned(),
+                value: i64::from(DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY),
+            },
+            MacroDefinition {
+                name: "MIST_DELTA_RULE_MAX_KEY_DIMENSION".to_owned(),
+                value: i64::from(DELTA_RULE_MAX_KEY_DIMENSION),
+            },
+        ]
     }
 
     fn mma_tile_macro_definitions() -> Vec<MacroDefinition> {
@@ -435,44 +471,44 @@ impl KernelCubins {
     }
 
     fn offline_quantization_macro_definitions() -> Vec<MacroDefinition> {
-        [
-            ("MIST_GRAM_TILE_COLUMNS", GRAM_TILE_COLUMNS),
-            ("MIST_GRAM_STAGED_ROWS", GRAM_STAGED_ROWS),
-            (
-                "MIST_GRAM_THREADS_PER_TILE_SIDE",
-                GRAM_THREADS_PER_TILE_SIDE,
-            ),
-            (
-                "MIST_CHOLESKY_BLOCK_COLUMNS",
-                Self::cholesky_block_columns(),
-            ),
-            (
-                "MIST_CHOLESKY_TRAILING_TILE_COLUMNS",
-                CHOLESKY_TRAILING_TILE_COLUMNS,
-            ),
-            (
-                "MIST_CHOLESKY_TRAILING_THREADS_PER_TILE_SIDE",
-                CHOLESKY_TRAILING_THREADS_PER_TILE_SIDE,
-            ),
-            (
-                "MIST_GPTQ_PENDING_UPDATE_TILE_SIDE",
-                GPTQ_PENDING_UPDATE_TILE_SIDE,
-            ),
-            (
-                "MIST_GPTQ_PENDING_UPDATE_STAGED_BLOCK_POSITIONS",
-                GPTQ_PENDING_UPDATE_STAGED_BLOCK_POSITIONS,
-            ),
-            (
-                "MIST_GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE",
-                GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE,
-            ),
+        vec![
+            MacroDefinition {
+                name: "MIST_GRAM_TILE_COLUMNS".to_owned(),
+                value: i64::from(GRAM_TILE_COLUMNS),
+            },
+            MacroDefinition {
+                name: "MIST_GRAM_STAGED_ROWS".to_owned(),
+                value: i64::from(GRAM_STAGED_ROWS),
+            },
+            MacroDefinition {
+                name: "MIST_GRAM_THREADS_PER_TILE_SIDE".to_owned(),
+                value: i64::from(GRAM_THREADS_PER_TILE_SIDE),
+            },
+            MacroDefinition {
+                name: "MIST_CHOLESKY_BLOCK_COLUMNS".to_owned(),
+                value: i64::from(Self::cholesky_block_columns()),
+            },
+            MacroDefinition {
+                name: "MIST_CHOLESKY_TRAILING_TILE_COLUMNS".to_owned(),
+                value: i64::from(CHOLESKY_TRAILING_TILE_COLUMNS),
+            },
+            MacroDefinition {
+                name: "MIST_CHOLESKY_TRAILING_THREADS_PER_TILE_SIDE".to_owned(),
+                value: i64::from(CHOLESKY_TRAILING_THREADS_PER_TILE_SIDE),
+            },
+            MacroDefinition {
+                name: "MIST_GPTQ_PENDING_UPDATE_TILE_SIDE".to_owned(),
+                value: i64::from(GPTQ_PENDING_UPDATE_TILE_SIDE),
+            },
+            MacroDefinition {
+                name: "MIST_GPTQ_PENDING_UPDATE_STAGED_BLOCK_POSITIONS".to_owned(),
+                value: i64::from(GPTQ_PENDING_UPDATE_STAGED_BLOCK_POSITIONS),
+            },
+            MacroDefinition {
+                name: "MIST_GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE".to_owned(),
+                value: i64::from(GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE),
+            },
         ]
-        .into_iter()
-        .map(|(name, value)| MacroDefinition {
-            name: name.to_owned(),
-            value: i64::from(value),
-        })
-        .collect()
     }
 
     fn projection_macro_definitions() -> Vec<MacroDefinition> {
@@ -496,30 +532,6 @@ impl KernelCubins {
             MacroDefinition {
                 name: "MIST_NVFP4_RECIPROCAL_OF_LARGEST_E2M1_MAGNITUDE_F32_BITS".to_owned(),
                 value: i64::from(reciprocal_of_largest_e2m1_magnitude().to_bits()),
-            },
-            MacroDefinition {
-                name: "MIST_DELTA_RULE_CHUNK_TOKENS".to_owned(),
-                value: i64::from(DELTA_RULE_CHUNK_TOKENS),
-            },
-            MacroDefinition {
-                name: "MIST_DELTA_RULE_WARPS_PER_TILE".to_owned(),
-                value: i64::from(DELTA_RULE_WARPS_PER_TILE),
-            },
-            MacroDefinition {
-                name: "MIST_DELTA_RULE_TILE_COLUMNS".to_owned(),
-                value: i64::from(DELTA_RULE_TILE_COLUMNS),
-            },
-            MacroDefinition {
-                name: "MIST_DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY".to_owned(),
-                value: i64::from(DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY),
-            },
-            MacroDefinition {
-                name: "MIST_DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY".to_owned(),
-                value: i64::from(DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY),
-            },
-            MacroDefinition {
-                name: "MIST_DELTA_RULE_MAX_KEY_DIMENSION".to_owned(),
-                value: i64::from(DELTA_RULE_MAX_KEY_DIMENSION),
             },
             MacroDefinition {
                 name: "MIST_CONVOLUTION_TOKEN_CHUNK_TOKENS".to_owned(),
@@ -748,6 +760,13 @@ impl KernelCubins {
                 format!("{DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY}"),
             )
             .map_err(KernelBuildScriptError::DeltaRuleBf16PerSmallestStagedCopyNotWritten)
+        })
+        .and_then(|()| {
+            fs::write(
+                self.out_dir.join("delta_rule_largest_staged_copy_bytes.rs"),
+                format!("{DELTA_RULE_LARGEST_STAGED_COPY_BYTES}"),
+            )
+            .map_err(KernelBuildScriptError::DeltaRuleLargestStagedCopyBytesNotWritten)
         })
         .and_then(|()| {
             fs::write(

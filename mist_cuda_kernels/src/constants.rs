@@ -92,6 +92,11 @@ pub(crate) const DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY: u32 = include!(concat
     env!("OUT_DIR"),
     "/delta_rule_bf16_per_smallest_staged_copy.rs"
 ));
+/// The build script's `DELTA_RULE_LARGEST_STAGED_COPY_BYTES` (`build/kernel_cubins.rs`), whose doc states its source.
+pub(crate) const DELTA_RULE_LARGEST_STAGED_COPY_BYTES: u32 = include!(concat!(
+    env!("OUT_DIR"),
+    "/delta_rule_largest_staged_copy_bytes.rs"
+));
 /// The build script's `DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY: u32 = include!(concat!(
     env!("OUT_DIR"),
