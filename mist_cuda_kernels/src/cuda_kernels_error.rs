@@ -293,9 +293,9 @@ pub enum CudaKernelsError {
         largest_staged_copy_bytes: u64,
     },
     #[error(
-        "gated_delta_rule_heads stages value rows in copies of at least {bf16_per_smallest_staged_copy} BF16 values, which value rows of {row_column_count} columns from column {first_column} do not fall on"
+        "gated_delta_rule_heads stages value rows in copies of at least {bf16_per_smallest_staged_copy} BF16 values, so value rows of {row_column_count} columns from column {first_column} must start on those copies' boundaries"
     )]
-    GatedDeltaRuleHeadsValueColumnsNotWholeStagedCopies {
+    GatedDeltaRuleHeadsValueRowsNotOnStagedCopyBoundaries {
         row_column_count: u32,
         first_column: u32,
         bf16_per_smallest_staged_copy: u32,

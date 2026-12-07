@@ -141,7 +141,7 @@ impl GatedDeltaRuleHeads {
                 && first_column.is_multiple_of(bf16_per_smallest_staged_copy))
             .then_some(())
             .ok_or(
-                CudaKernelsError::GatedDeltaRuleHeadsValueColumnsNotWholeStagedCopies {
+                CudaKernelsError::GatedDeltaRuleHeadsValueRowsNotOnStagedCopyBoundaries {
                     row_column_count,
                     first_column,
                     bf16_per_smallest_staged_copy,
