@@ -30,7 +30,7 @@ fn chunk_coefficient_derivation_of_more_value_heads_per_query_key_head_than_a_bl
         kernels.normalize_delta_rule_heads_and_derive_chunk_coefficients(
             &NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                 states: DeltaRuleStates {
-                    value_head_count: NonZeroU32::new(33).unwrap(),
+                    value_head_count: NonZeroU32::new(4).unwrap(),
                     ..launch.states
                 },
                 ..launch
@@ -38,8 +38,8 @@ fn chunk_coefficient_derivation_of_more_value_heads_per_query_key_head_than_a_bl
         ),
         Err(
             CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsPerQueryKeyHeadPastBlockCapacity {
-                value_heads_per_query_key_head: 33,
-                value_heads_per_query_key_head_capacity: 32
+                value_heads_per_query_key_head: 4,
+                value_heads_per_query_key_head_capacity: 3
             }
         )
     ));

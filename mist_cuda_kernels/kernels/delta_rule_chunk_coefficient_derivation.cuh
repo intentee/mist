@@ -10,13 +10,13 @@
 #include <vector_functions.h>
 #include <vector_types.h>
 
+#include "bf16_pairs.cuh"
 #include "delta_rule_chunks.cuh"
 #include "delta_rule_token_gate.cuh"
 #include "kernel_arguments.cuh"
 #include "reductions.cuh"
 
 namespace mist::delta_rule_chunk_coefficient_derivation {
-
 
 constexpr std::uint32_t chunk_tokens = mist::tokens_per_delta_rule_chunk;
 constexpr std::uint32_t max_key_dimension = MIST_DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION;
@@ -25,19 +25,21 @@ constexpr unsigned int threads_per_block = chunk_tokens * mist::threads_per_warp
 /// One FMA chain per float of a `float4` load, as the assertion against `floats_per_vector` below requires.
 constexpr std::uint32_t independent_fma_chains = 4;
 constexpr std::uint32_t floats_per_vector = sizeof(float4) / sizeof(float);
-constexpr std::uint32_t staged_row_floats = max_key_dimension + floats_per_vector;
+/// Four BF16 values, the group one FMA chain step of a row dot reads per operand.
+constexpr std::uint32_t bf16_per_dot_group = 4;
+constexpr std::uint32_t bf16_per_vector = sizeof(uint4) / sizeof(__nv_bfloat16);
+/// One 16-byte vector past each staged row, so the rows the lanes of a warp dot at one column start in different banks (Nsight Compute
+/// Profiling Guide of CUDA 13.2, "Hardware Model", "Memory": 32 banks of 4 bytes).
+constexpr std::uint32_t staged_row_bf16 = max_key_dimension + bf16_per_vector;
 
-constexpr std::uint32_t value_heads_per_query_key_head_capacity = threads_per_block / chunk_tokens;
-/// Value heads whose key coefficients one pass stages for their residual weights: every catalogued group in one pass, the largest
-/// being Qwen3.8-27B's 3 value heads per query-key head (48 / 16, `mist_model_variant_qwen3_8_27b`), in 4 KB of shared memory.
-constexpr std::uint32_t residual_weight_value_heads_per_pass = 4;
+constexpr std::uint32_t value_heads_per_query_key_head_capacity = MIST_DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY;
 
 static_assert(independent_fma_chains == floats_per_vector);
 
 static_assert(2 * chunk_tokens <= mist::threads_per_warp);
 
 using LaneKeyElements = float[max_key_elements_per_lane];
-using StagedRow = float[staged_row_floats];
+using StagedRow = __nv_bfloat16[staged_row_bf16];
 
 struct ChunkCoefficientStaging {
     __align__(16) StagedRow keys[chunk_tokens];
@@ -46,8 +48,8 @@ struct ChunkCoefficientStaging {
     float query_key_products[chunk_tokens][chunk_tokens];
     float log_decays_since_chunk_start[value_heads_per_query_key_head_capacity][chunk_tokens];
     float token_betas[value_heads_per_query_key_head_capacity][chunk_tokens];
-    float key_coefficients[residual_weight_value_heads_per_pass][chunk_tokens][chunk_tokens];
-    __align__(16) float open_chunk_residual_weights[residual_weight_value_heads_per_pass][chunk_tokens][chunk_tokens];
+    float key_coefficients[value_heads_per_query_key_head_capacity][chunk_tokens][chunk_tokens];
+    __align__(16) float open_chunk_residual_weights[value_heads_per_query_key_head_capacity][chunk_tokens][chunk_tokens];
 };
 
 struct QueryKeyRows {
@@ -79,8 +81,8 @@ struct ChunkRowToken {
 };
 
 struct RowDotOperands {
-    const float* row_vector;
-    const float* chunk_key;
+    const __nv_bfloat16* row_vector;
+    const __nv_bfloat16* chunk_key;
 };
 
 struct OpenChunkKeyRows {
@@ -152,8 +154,8 @@ __device__ inline void normalize_token_row(
 
             outputs.queries[output_offset + column] = query;
             outputs.keys[output_offset + column] = key;
-            staging.queries[row][column] = __bfloat162float(query);
-            staging.keys[row][column] = __bfloat162float(key);
+            staging.queries[row][column] = query;
+            staging.keys[row][column] = key;
         }
     }
 }
@@ -164,29 +166,34 @@ __device__ inline void stage_open_chunk_key_row(
     const std::uint32_t key_dimension,
     const std::uint32_t row)
 {
-    for (std::uint32_t column = threadIdx.x % mist::threads_per_warp; column < key_dimension;
-         column += mist::threads_per_warp) {
-        staging.keys[row][column] =
-            __bfloat162float(cached_rows.rows[(static_cast<std::uint64_t>(row) * key_dimension) + column]);
+    const std::uint32_t bf16_per_copy = key_dimension % bf16_per_vector == 0 ? bf16_per_vector : bf16_per_dot_group;
+
+    for (std::uint32_t first_column = (threadIdx.x % mist::threads_per_warp) * bf16_per_copy; first_column < key_dimension;
+         first_column += mist::threads_per_warp * bf16_per_copy) {
+        __pipeline_memcpy_async(
+            &staging.keys[row][first_column],
+            &cached_rows.rows[(static_cast<std::uint64_t>(row) * key_dimension) + first_column],
+            bf16_per_copy * sizeof(__nv_bfloat16));
     }
 }
 
-__device__ inline float4 loaded_float_vector(const float* const elements)
+__device__ inline float4 loaded_dot_group(const __nv_bfloat16* const elements)
 {
-    float4 vector;
+    std::uint32_t pairs[2] = {};
 
-    std::memcpy(&vector, __builtin_assume_aligned(elements, sizeof(float4)), sizeof(float4));
+    std::memcpy(&pairs[0], __builtin_assume_aligned(elements, sizeof(pairs)), sizeof(pairs));
 
-    return vector;
+    return make_float4(
+        mist::low_bf16_of_pair(pairs[0]), mist::high_bf16_of_pair(pairs[0]), mist::low_bf16_of_pair(pairs[1]), mist::high_bf16_of_pair(pairs[1]));
 }
 
 __device__ inline float row_dot(const RowDotOperands operands, const std::uint32_t key_dimension)
 {
     float4 sums = make_float4(0.0F, 0.0F, 0.0F, 0.0F);
 
-    for (std::uint32_t first_column = 0; first_column < key_dimension; first_column += floats_per_vector) {
-        const float4 left_vector = loaded_float_vector(&operands.row_vector[first_column]);
-        const float4 right_vector = loaded_float_vector(&operands.chunk_key[first_column]);
+    for (std::uint32_t first_column = 0; first_column < key_dimension; first_column += bf16_per_dot_group) {
+        const float4 left_vector = loaded_dot_group(&operands.row_vector[first_column]);
+        const float4 right_vector = loaded_dot_group(&operands.chunk_key[first_column]);
 
         sums.x = __fmaf_rn(left_vector.x, right_vector.x, sums.x);
         sums.y = __fmaf_rn(left_vector.y, right_vector.y, sums.y);
@@ -234,33 +241,28 @@ __device__ inline float decay_between_rows(const float (&log_decays_since_chunk_
     return expf(__fsub_rn(log_decays_since_chunk_start[row], log_decays_since_chunk_start[earlier_row]));
 }
 
-/// Stages the open chunk's residual weights, the rows before the first new one, of one pass's value heads: copies issued before the
-/// barriers that they would otherwise wait behind.
+/// Stages the open chunk's residual weights of the group's value heads, the rows before the first new one: copies issued before the
+/// barriers they would otherwise wait behind.
 template <typename OpenChunkOfValueHeadInGroup>
 __device__ inline void stage_open_chunk_residual_weights(
     ChunkCoefficientStaging& staging,
     const mist::DeltaRuleChunk chunk,
-    const std::uint32_t pass_first_value_head,
     const std::uint32_t value_heads_per_query_key_head,
     const OpenChunkOfValueHeadInGroup& open_chunk_of_value_head_in_group,
     const std::uint32_t coefficient_threads)
 {
     constexpr std::uint32_t vectors_per_row = chunk_tokens / floats_per_vector;
-    const std::uint32_t pass_value_heads = value_heads_per_query_key_head - pass_first_value_head < residual_weight_value_heads_per_pass
-        ? value_heads_per_query_key_head - pass_first_value_head
-        : residual_weight_value_heads_per_pass;
     const std::uint32_t vectors_per_value_head = chunk.first_new_row * vectors_per_row;
 
-    for (std::uint32_t vector = threadIdx.x; threadIdx.x < coefficient_threads && vector < pass_value_heads * vectors_per_value_head;
+    for (std::uint32_t vector = threadIdx.x; threadIdx.x < coefficient_threads && vector < value_heads_per_query_key_head * vectors_per_value_head;
          vector += coefficient_threads) {
-        const std::uint32_t pass_slot = vector / vectors_per_value_head;
+        const std::uint32_t value_head_in_group = vector / vectors_per_value_head;
         const std::uint32_t row = (vector % vectors_per_value_head) / vectors_per_row;
         const std::uint32_t first_weight = (vector % vectors_per_row) * floats_per_vector;
 
         __pipeline_memcpy_async(
-            &staging.open_chunk_residual_weights[pass_slot][row][first_weight],
-            &open_chunk_of_value_head_in_group(pass_first_value_head + pass_slot)
-                 .residual_weights[(static_cast<std::uint64_t>(row) * chunk_tokens) + first_weight],
+            &staging.open_chunk_residual_weights[value_head_in_group][row][first_weight],
+            &open_chunk_of_value_head_in_group(value_head_in_group).residual_weights[(static_cast<std::uint64_t>(row) * chunk_tokens) + first_weight],
             sizeof(float4));
     }
 }
@@ -271,6 +273,36 @@ struct ResidualWeightDestinations {
     std::uint32_t value_head_count;
     float* open_chunk_rows;
 };
+
+/// Column `lane` of row p of T when p is the only new row: every earlier row is the open chunk's, so the forward substitution reads them
+/// from the staging in the order the chunk's derivation does.
+__device__ inline void derive_residual_weights_of_one_new_row(
+    const float (&key_coefficients)[chunk_tokens][chunk_tokens],
+    const mist::DeltaRuleChunk chunk,
+    const ResidualWeightDestinations destinations,
+    const float (&open_chunk_weights)[chunk_tokens][chunk_tokens])
+{
+    const std::uint32_t column = threadIdx.x % mist::threads_per_warp;
+    const std::uint32_t row = chunk.first_new_row;
+
+    if (column >= chunk_tokens) {
+        return;
+    }
+
+    float correction = 0.0F;
+
+    for (std::uint32_t earlier_row = 0; earlier_row < row; ++earlier_row) {
+        correction = __fmaf_rn(key_coefficients[row][earlier_row], open_chunk_weights[earlier_row][column], correction);
+    }
+
+    const float weight = __fsub_rn(row == column ? 1.0F : 0.0F, correction);
+
+    destinations.new_rows[(destinations.first_new_row_token_value_head * chunk_tokens) + column] = weight;
+
+    if (!mist::delta_rule_chunk_completes(chunk)) {
+        destinations.open_chunk_rows[(static_cast<std::uint64_t>(row) * chunk_tokens) + column] = weight;
+    }
+}
 
 /// Column `lane` of T = (I + KC)⁻¹ for the chunk's rows up to the last new one, by forward substitution with the earlier rows of the
 /// column in ascending order: rows before the first new one from the open chunk, new rows written to their tokens and, while the chunk
@@ -360,7 +392,118 @@ __device__ inline void write_row_coefficients(
     }
 }
 
-template <bool NewTokenGatesStagedByCaller, std::uint32_t CoefficientWarps>
+/// Stages each group value head's log decays since the chunk's start: the open chunk's for earlier rows and, unless the caller staged
+/// them with the betas, the new rows' token gates.
+template <bool NewTokenGatesStagedByCaller, std::uint32_t CoefficientWarps, typename OpenChunkOfValueHeadInGroup, typename TokenGateOfRow>
+__device__ inline void stage_log_decays_and_betas(
+    ChunkCoefficientStaging& staging,
+    const mist::DeltaRuleChunk chunk,
+    const std::uint32_t value_heads_per_query_key_head,
+    const OpenChunkOfValueHeadInGroup& open_chunk_of_value_head_in_group,
+    const TokenGateOfRow& token_gate_of_row)
+{
+    constexpr std::uint32_t coefficient_threads = CoefficientWarps * mist::threads_per_warp;
+
+    for (std::uint32_t pair = threadIdx.x; threadIdx.x < coefficient_threads && pair < value_heads_per_query_key_head * chunk_tokens;
+         pair += coefficient_threads) {
+        const std::uint32_t value_head_in_group = pair / chunk_tokens;
+        const std::uint32_t row = pair % chunk_tokens;
+
+        if (row < chunk.first_new_row) {
+            staging.log_decays_since_chunk_start[value_head_in_group][row] =
+                open_chunk_of_value_head_in_group(value_head_in_group).log_decays_since_chunk_start[row];
+        } else if (!NewTokenGatesStagedByCaller && row < chunk.row_end) {
+            const mist::DeltaRuleTokenGate gate = token_gate_of_row(value_head_in_group, row);
+
+            staging.log_decays_since_chunk_start[value_head_in_group][row] = gate.log_decay;
+            staging.token_betas[value_head_in_group][row] = gate.beta;
+        }
+    }
+}
+
+/// The group's value head a warp derives the residual weights of, the head numbered as the warp.
+struct WarpValueHead {
+    std::uint32_t value_head_in_group;
+    bool derives;
+};
+
+/// Writes every new row's coefficients and derives the group's residual weights, one warp per value head.
+template <std::uint32_t CoefficientWarps, bool OneNewRow, typename WriteRowCoefficients, typename DestinationsOf>
+__device__ inline void derive_residual_weights_of_group(
+    ChunkCoefficientStaging& staging,
+    const mist::DeltaRuleChunk chunk,
+    const std::uint32_t value_heads_per_query_key_head,
+    const WarpValueHead warp_value_head,
+    const WriteRowCoefficients& write_row_coefficients_of_value_head,
+    const DestinationsOf& residual_weight_destinations_of)
+{
+    const std::uint32_t value_head_in_group = warp_value_head.value_head_in_group;
+    const std::uint32_t warp = threadIdx.x / mist::threads_per_warp;
+
+    if constexpr (OneNewRow) {
+        if (warp_value_head.derives) {
+            write_row_coefficients_of_value_head(value_head_in_group, chunk.first_new_row);
+            __syncwarp();
+            derive_residual_weights_of_one_new_row(
+                staging.key_coefficients[value_head_in_group],
+                chunk,
+                residual_weight_destinations_of(value_head_in_group),
+                staging.open_chunk_residual_weights[value_head_in_group]);
+        }
+    } else {
+        for (std::uint32_t row = warp; warp < CoefficientWarps && row < chunk_tokens; row += CoefficientWarps) {
+            for (std::uint32_t group_head = 0; group_head < value_heads_per_query_key_head_capacity; ++group_head) {
+                if (row >= chunk.first_new_row && row < chunk.row_end && group_head < value_heads_per_query_key_head) {
+                    write_row_coefficients_of_value_head(group_head, row);
+                }
+            }
+        }
+
+        __syncthreads();
+
+        if (warp_value_head.derives) {
+            derive_residual_weights_of_value_head(
+                staging.key_coefficients[value_head_in_group],
+                chunk,
+                residual_weight_destinations_of(value_head_in_group),
+                staging.open_chunk_residual_weights[value_head_in_group]);
+        }
+    }
+}
+
+/// While the chunk stays open, caches its new rows' log decays and keys for the chunk's later rows.
+template <std::uint32_t CoefficientWarps, typename OpenChunkOfValueHeadInGroup>
+__device__ inline void cache_new_rows_in_open_chunk(
+    const ChunkCoefficientStaging& staging,
+    const mist::DeltaRuleChunk chunk,
+    const std::uint32_t value_heads_per_query_key_head,
+    const OpenChunkOfValueHeadInGroup& open_chunk_of_value_head_in_group,
+    const OpenChunkKeyRows open_chunk_key_rows,
+    const std::uint32_t key_dimension)
+{
+    constexpr std::uint32_t coefficient_threads = CoefficientWarps * mist::threads_per_warp;
+    const std::uint32_t warp = threadIdx.x / mist::threads_per_warp;
+
+    for (std::uint32_t pair = threadIdx.x; threadIdx.x < coefficient_threads && pair < value_heads_per_query_key_head * chunk_tokens;
+         pair += coefficient_threads) {
+        const std::uint32_t value_head_in_group = pair / chunk_tokens;
+        const std::uint32_t row = pair % chunk_tokens;
+
+        if (row >= chunk.first_new_row && row < chunk.row_end) {
+            open_chunk_of_value_head_in_group(value_head_in_group).log_decays_since_chunk_start[row] =
+                staging.log_decays_since_chunk_start[value_head_in_group][row];
+        }
+    }
+
+    for (std::uint32_t row = warp; warp < CoefficientWarps && row < chunk_tokens; row += CoefficientWarps) {
+        for (std::uint32_t column = threadIdx.x % mist::threads_per_warp; row >= chunk.first_new_row && row < chunk.row_end && column < key_dimension;
+             column += mist::threads_per_warp) {
+            open_chunk_key_rows.rows[(static_cast<std::uint64_t>(row) * key_dimension) + column] = staging.keys[row][column];
+        }
+    }
+}
+
+template <bool NewTokenGatesStagedByCaller, std::uint32_t CoefficientWarps, bool OneNewRow>
 __device__ inline void normalize_and_derive_chunk_coefficients_of_query_key_head(
     ChunkCoefficientStaging& staging,
     const __nv_bfloat16* const input_rows,
@@ -370,13 +513,8 @@ __device__ inline void normalize_and_derive_chunk_coefficients_of_query_key_head
     const mist::Epsilon epsilon,
     const mist::NormalizedRowScale query_scale,
     const mist::DeltaRuleTokenGate* const token_gates,
-    const mist::TokenPositions<const std::uint32_t> token_positions,
-    const mist::SequenceTokenStarts<const std::uint32_t> sequence_token_starts,
-    const mist::SequenceTokenCounts<const std::uint32_t> sequence_token_counts,
-    const mist::SequenceSlots<const std::uint32_t> sequence_slots,
-    const mist::TokenCount token_count,
-    const mist::SequenceCount sequence_count,
-    const mist::SequenceSlotCount sequence_slot_count,
+    const mist::DeltaRuleSequence& sequence,
+    const mist::DeltaRuleChunk chunk,
     const mist::ValueHeadCount value_head_count,
     const mist::KeyDimension key_dimension,
     const mist::ValueDimension value_dimension,
@@ -391,70 +529,44 @@ __device__ inline void normalize_and_derive_chunk_coefficients_of_query_key_head
     float* const query_coefficients,
     float* const decays_to_chunk_end,
     float* const decays_since_chunk_start,
-    const mist::SegmentChunk segment_chunk,
     const std::uint32_t query_key_head,
     const mist::QueryKeyHeadCount query_key_head_count)
 {
-    if (segment_chunk.sequence >= sequence_count.value) {
-        __trap();
-    }
-
-    const mist::DeltaRuleSequence sequence = mist::delta_rule_sequence(
-        sequence_token_starts,
-        sequence_token_counts,
-        sequence_slots,
-        token_positions,
-        token_count,
-        sequence_slot_count,
-        segment_chunk.sequence);
-
-    if (segment_chunk.chunk_of_segment >= mist::delta_rule_chunk_count(sequence)) {
-        __trap();
-    }
-
-    const mist::DeltaRuleChunk chunk = mist::delta_rule_chunk(sequence, segment_chunk.chunk_of_segment);
     const CoefficientHead head {query_key_head, query_key_head_count.value, key_dimension.value};
     const std::uint32_t value_heads_per_query_key_head = value_head_count.value / query_key_head_count.value;
+
+    if (value_heads_per_query_key_head > value_heads_per_query_key_head_capacity) {
+        __trap();
+    }
+
+    const std::uint64_t first_group_value_head = static_cast<std::uint64_t>(head.query_key_head) * value_heads_per_query_key_head;
     const std::uint64_t sequence_fragments =
         static_cast<std::uint64_t>(sequence.sequence_slot) * fragments_per_sequence_slot.value;
     const OpenChunkKeyRows open_chunk_key_rows {
         open_chunk_key_fragments.elements[sequence_fragments + first_open_chunk_keys_fragment.value + head.query_key_head]};
     constexpr std::uint32_t coefficient_threads = CoefficientWarps * mist::threads_per_warp;
     const std::uint32_t warp = threadIdx.x / mist::threads_per_warp;
-    const bool warp_derives_coefficients = warp < CoefficientWarps;
     const auto row_token_of = [&](const std::uint32_t row) {
         return static_cast<std::uint64_t>(chunk.first_new_token) + row - chunk.first_new_row;
     };
-    const auto row_is_new = [&](const std::uint32_t row) { return row >= chunk.first_new_row && row < chunk.row_end; };
     const auto open_chunk_of_value_head_in_group = [&](const std::uint32_t value_head_in_group) {
         return mist::delta_rule_open_chunk_rows(
-            open_chunk_row_fragments.elements
-                [sequence_fragments + first_open_chunk_rows_fragment.value + (head.query_key_head * value_heads_per_query_key_head) +
-                 value_head_in_group],
+            open_chunk_row_fragments.elements[sequence_fragments + first_open_chunk_rows_fragment.value + first_group_value_head + value_head_in_group],
             value_dimension);
     };
 
-    stage_open_chunk_residual_weights(staging, chunk, 0, value_heads_per_query_key_head, open_chunk_of_value_head_in_group, coefficient_threads);
+    stage_open_chunk_residual_weights(staging, chunk, value_heads_per_query_key_head, open_chunk_of_value_head_in_group, coefficient_threads);
     __pipeline_commit();
+    stage_log_decays_and_betas<NewTokenGatesStagedByCaller, CoefficientWarps>(
+        staging,
+        chunk,
+        value_heads_per_query_key_head,
+        open_chunk_of_value_head_in_group,
+        [&](const std::uint32_t value_head_in_group, const std::uint32_t row) {
+            return token_gates[(row_token_of(row) * value_head_count.value) + first_group_value_head + value_head_in_group];
+        });
 
-    for (std::uint32_t pair = threadIdx.x; warp_derives_coefficients && pair < value_heads_per_query_key_head * chunk_tokens;
-         pair += coefficient_threads) {
-        const std::uint32_t value_head_in_group = pair / chunk_tokens;
-        const std::uint32_t row = pair % chunk_tokens;
-
-        if (row < chunk.first_new_row) {
-            staging.log_decays_since_chunk_start[value_head_in_group][row] =
-                open_chunk_of_value_head_in_group(value_head_in_group).log_decays_since_chunk_start[row];
-        } else if (!NewTokenGatesStagedByCaller && row < chunk.row_end) {
-            const mist::DeltaRuleTokenGate gate = token_gates
-                [(row_token_of(row) * value_head_count.value) + (head.query_key_head * value_heads_per_query_key_head) + value_head_in_group];
-
-            staging.log_decays_since_chunk_start[value_head_in_group][row] = gate.log_decay;
-            staging.token_betas[value_head_in_group][row] = gate.beta;
-        }
-    }
-
-    for (std::uint32_t row = warp; warp_derives_coefficients && row < chunk.row_end; row += CoefficientWarps) {
+    for (std::uint32_t row = warp; warp < CoefficientWarps && row < chunk.row_end; row += CoefficientWarps) {
         if (row < chunk.first_new_row) {
             stage_open_chunk_key_row(staging, open_chunk_key_rows, key_dimension.value, row);
         } else {
@@ -468,11 +580,14 @@ __device__ inline void normalize_and_derive_chunk_coefficients_of_query_key_head
         }
     }
 
+    __pipeline_commit();
     __pipeline_wait_prior(0);
     __syncthreads();
 
-    for (std::uint32_t row = chunk.first_new_row + warp; warp_derives_coefficients && row < chunk.row_end; row += CoefficientWarps) {
-        dot_row_with_chunk_keys(staging, key_dimension.value, row);
+    for (std::uint32_t row = warp; warp < CoefficientWarps && row < chunk_tokens; row += CoefficientWarps) {
+        if (row >= chunk.first_new_row && row < chunk.row_end) {
+            dot_row_with_chunk_keys(staging, key_dimension.value, row);
+        }
     }
 
     if (threadIdx.x < value_heads_per_query_key_head) {
@@ -480,75 +595,32 @@ __device__ inline void normalize_and_derive_chunk_coefficients_of_query_key_head
     }
 
     __syncthreads();
+    derive_residual_weights_of_group<CoefficientWarps, OneNewRow>(
+        staging,
+        chunk,
+        value_heads_per_query_key_head,
+        WarpValueHead {warp, warp < value_heads_per_query_key_head_capacity && warp < value_heads_per_query_key_head},
+        [&](const std::uint32_t value_head_in_group, const std::uint32_t row) {
+            write_row_coefficients(
+                staging,
+                mist::DeltaRuleChunkCoefficients {residual_weights, query_coefficients, decays_to_chunk_end, decays_since_chunk_start},
+                ValueHeadInGroupChunkRow {value_head_in_group, row},
+                (row_token_of(row) * value_head_count.value) + first_group_value_head + value_head_in_group,
+                staging.key_coefficients[value_head_in_group][row]);
+        },
+        [&](const std::uint32_t value_head_in_group) {
+            return ResidualWeightDestinations {
+                residual_weights,
+                (static_cast<std::uint64_t>(chunk.first_new_token) * value_head_count.value) + first_group_value_head + value_head_in_group,
+                value_head_count.value,
+                open_chunk_of_value_head_in_group(value_head_in_group).residual_weights,
+            };
+        });
+    __syncthreads();
 
-    for (std::uint32_t pass_first_value_head = 0; pass_first_value_head < value_heads_per_query_key_head;
-         pass_first_value_head += residual_weight_value_heads_per_pass) {
-        const std::uint32_t pass_value_heads = value_heads_per_query_key_head - pass_first_value_head < residual_weight_value_heads_per_pass
-            ? value_heads_per_query_key_head - pass_first_value_head
-            : residual_weight_value_heads_per_pass;
-
-        if (pass_first_value_head > 0) {
-            stage_open_chunk_residual_weights(
-                staging, chunk, pass_first_value_head, value_heads_per_query_key_head, open_chunk_of_value_head_in_group, coefficient_threads);
-            __pipeline_commit();
-            __pipeline_wait_prior(0);
-        }
-
-        for (std::uint32_t row = chunk.first_new_row + warp; warp_derives_coefficients && row < chunk.row_end; row += CoefficientWarps) {
-            for (std::uint32_t pass_slot = 0; pass_slot < pass_value_heads; ++pass_slot) {
-                const std::uint32_t value_head_in_group = pass_first_value_head + pass_slot;
-                const std::uint32_t value_head = (head.query_key_head * value_heads_per_query_key_head) + value_head_in_group;
-
-                write_row_coefficients(
-                    staging,
-                    mist::DeltaRuleChunkCoefficients {residual_weights, query_coefficients, decays_to_chunk_end, decays_since_chunk_start},
-                    ValueHeadInGroupChunkRow {value_head_in_group, row},
-                    (row_token_of(row) * value_head_count.value) + value_head,
-                    staging.key_coefficients[pass_slot][row]);
-            }
-        }
-
-        __syncthreads();
-
-        if (warp < pass_value_heads) {
-            const std::uint32_t value_head = (head.query_key_head * value_heads_per_query_key_head) + pass_first_value_head + warp;
-
-            derive_residual_weights_of_value_head(
-                staging.key_coefficients[warp],
-                chunk,
-                ResidualWeightDestinations {
-                    residual_weights,
-                    (static_cast<std::uint64_t>(chunk.first_new_token) * value_head_count.value) + value_head,
-                    value_head_count.value,
-                    open_chunk_of_value_head_in_group(pass_first_value_head + warp).residual_weights,
-                },
-                staging.open_chunk_residual_weights[warp]);
-        }
-
-        __syncthreads();
-    }
-
-    if (mist::delta_rule_chunk_completes(chunk)) {
-        return;
-    }
-
-    for (std::uint32_t pair = threadIdx.x; warp_derives_coefficients && pair < value_heads_per_query_key_head * chunk_tokens;
-         pair += coefficient_threads) {
-        const std::uint32_t value_head_in_group = pair / chunk_tokens;
-        const std::uint32_t row = pair % chunk_tokens;
-
-        if (row_is_new(row)) {
-            open_chunk_of_value_head_in_group(value_head_in_group).log_decays_since_chunk_start[row] =
-                staging.log_decays_since_chunk_start[value_head_in_group][row];
-        }
-    }
-
-    for (std::uint32_t row = chunk.first_new_row + warp; warp_derives_coefficients && row < chunk.row_end; row += CoefficientWarps) {
-        for (std::uint32_t column = threadIdx.x % mist::threads_per_warp; column < key_dimension.value;
-             column += mist::threads_per_warp) {
-            open_chunk_key_rows.rows[(static_cast<std::uint64_t>(row) * key_dimension.value) + column] =
-                __float2bfloat16_rn(staging.keys[row][column]);
-        }
+    if (!mist::delta_rule_chunk_completes(chunk)) {
+        cache_new_rows_in_open_chunk<CoefficientWarps>(
+            staging, chunk, value_heads_per_query_key_head, open_chunk_of_value_head_in_group, open_chunk_key_rows, key_dimension.value);
     }
 }
 

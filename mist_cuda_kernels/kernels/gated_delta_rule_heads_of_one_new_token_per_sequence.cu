@@ -1,7 +1,10 @@
 #include <cstdint>
 
 #include <cuda_bf16.h>
+#include <cuda_device_runtime_api.h>
 
+#include "delta_rule_chunks.cuh"
+#include "delta_rule_tensor_core_chunk.cuh"
 #include "delta_rule_token_gate.cuh"
 #include "gated_delta_rule_heads.cuh"
 #include "kernel_arguments.cuh"
@@ -33,8 +36,29 @@ extern "C" __global__ void __launch_bounds__(mist::gated_delta_rule_heads::threa
     const mist::FirstRecurrentStateFragment first_value_head_fragment,
     const mist::FirstOpenChunkRowsFragment first_open_chunk_rows_fragment,
     const mist::FirstOpenChunkKeysFragment first_open_chunk_keys_fragment,
-    const mist::MidSegmentSnapshotSaves mid_segment_snapshot_saves,
     __nv_bfloat16* const outputs)
 {
-    mist::gated_delta_rule_heads::derive_gated_delta_rule_heads<1>(queries, keys, values, value_token_row_column_count, first_value_column, token_gates, residual_weights, query_coefficients, decays_to_chunk_end, decays_since_chunk_start, token_positions, sequence_token_starts, sequence_token_counts, sequence_slots, token_count, sequence_slot_count, query_key_head_count, key_dimension, value_dimension, value_head_fragments, open_chunk_key_fragments, fragments_per_sequence_slot, first_value_head_fragment, first_open_chunk_rows_fragment, first_open_chunk_keys_fragment, mid_segment_snapshot_saves, outputs);
+    namespace kernel = mist::gated_delta_rule_heads;
+
+    __shared__ kernel::OneNewRowStaging staging;
+
+    cudaGridDependencySynchronize();
+
+    const kernel::BlockValueTile value_tile = kernel::block_value_tile(query_key_head_count, value_dimension);
+    const mist::DeltaRuleSequence sequence = mist::delta_rule_sequence_of_one_new_token(
+        sequence_token_starts, sequence_token_counts, sequence_slots, token_positions, token_count, sequence_slot_count, blockIdx.x);
+    const kernel::BlockHead head = kernel::block_head(
+        value_tile,
+        sequence,
+        queries, keys, values, value_token_row_column_count, first_value_column, token_gates, residual_weights, query_coefficients, decays_to_chunk_end, decays_since_chunk_start, query_key_head_count, key_dimension, value_dimension, value_head_fragments, open_chunk_key_fragments, fragments_per_sequence_slot, first_value_head_fragment, first_open_chunk_rows_fragment, first_open_chunk_keys_fragment);
+
+    if (key_dimension.value == mist::delta_rule_tensor_cores::max_key_dimension && head.tile.column_count == kernel::tile_columns) {
+        kernel::BlockHead full_tile_head = head;
+
+        full_tile_head.inputs.token_rows.key_dimension = mist::delta_rule_tensor_cores::max_key_dimension;
+        full_tile_head.tile.column_count = kernel::tile_columns;
+        kernel::derive_one_new_row(staging, full_tile_head, mist::delta_rule_tensor_cores::max_key_dimension, outputs);
+    } else {
+        kernel::derive_one_new_row(staging, head, key_dimension.value, outputs);
+    }
 }

@@ -52,11 +52,8 @@ extern "C" __global__ void convolve_channels_and_derive_token_gates(
         mist::convolve_sequence_channel(
             inputs,
             channel_kernels,
-            sequence_token_starts,
-            sequence_token_counts,
-            sequence_slots,
-            token_count,
-            sequence_slot_count,
+            mist::convolution_sequence(
+                sequence_token_starts, sequence_token_counts, sequence_slots, token_count, sequence_slot_count, segment_token_chunk.sequence),
             channel_count,
             kernel_size,
             recurrent_state_fragments,

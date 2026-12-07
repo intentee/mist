@@ -33,6 +33,11 @@ pub enum KernelBuildScriptError {
     DeltaRuleBf16PerStagedCopyNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
     #[error(
+        "the value heads per query-key head capacity of the delta rule kernels cannot be written for the library"
+    )]
+    DeltaRuleValueHeadsPerQueryKeyHeadCapacityNotWritten(#[source] std::io::Error),
+    #[cfg(target_os = "linux")]
+    #[error(
         "the largest key dimension the delta rule kernel stages in shared memory cannot be written for the library"
     )]
     DeltaRuleStagedStateMaxKeyDimensionNotWritten(#[source] std::io::Error),

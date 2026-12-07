@@ -76,16 +76,14 @@ extern "C" __global__ void __launch_bounds__(threads_per_block)
 
     __shared__ mist::delta_rule_chunk_coefficient_derivation::ChunkCoefficientStaging staging;
 
-    const mist::DeltaRuleSequence sequence = mist::delta_rule_sequence(
-        sequence_token_starts,
-        sequence_token_counts,
-        sequence_slots,
-        token_positions,
-        token_count,
-        delta_rule_sequence_slot_count,
-        blockIdx.x);
+    if (blockIdx.x >= sequence_count.value) {
+        __trap();
+    }
 
-    if (sequence.token_count != 1) {
+    const mist::DeltaRuleSequence sequence = mist::delta_rule_sequence_of_one_new_token(
+        sequence_token_starts, sequence_token_counts, sequence_slots, token_positions, token_count, delta_rule_sequence_slot_count, blockIdx.x);
+
+    if (sequence.sequence_slot >= convolution_sequence_slot_count.value) {
         __trap();
     }
 
@@ -94,11 +92,7 @@ extern "C" __global__ void __launch_bounds__(threads_per_block)
         mist::convolve_sequence_channel(
             inputs,
             channel_kernels,
-            sequence_token_starts,
-            sequence_token_counts,
-            sequence_slots,
-            token_count,
-            convolution_sequence_slot_count,
+            mist::ConvolutionSequence {sequence.first_token, sequence.token_count, sequence.sequence_slot},
             channel_count,
             kernel_size,
             convolution_fragments,
@@ -155,7 +149,7 @@ extern "C" __global__ void __launch_bounds__(threads_per_block)
         }
     }
 
-    mist::delta_rule_chunk_coefficient_derivation::normalize_and_derive_chunk_coefficients_of_query_key_head<true, coefficient_warps>(
+    mist::delta_rule_chunk_coefficient_derivation::normalize_and_derive_chunk_coefficients_of_query_key_head<true, coefficient_warps, true>(
         staging,
         coefficient_input_rows,
         coefficient_input_token_row_column_count,
@@ -164,13 +158,8 @@ extern "C" __global__ void __launch_bounds__(threads_per_block)
         epsilon,
         query_scale,
         token_gates,
-        token_positions,
-        sequence_token_starts,
-        sequence_token_counts,
-        sequence_slots,
-        token_count,
-        sequence_count,
-        delta_rule_sequence_slot_count,
+        sequence,
+        mist::delta_rule_chunk(sequence, 0),
         value_head_count,
         key_dimension,
         value_dimension,
@@ -185,7 +174,6 @@ extern "C" __global__ void __launch_bounds__(threads_per_block)
         query_coefficients,
         decays_to_chunk_end,
         decays_since_chunk_start,
-        segment_chunk,
         query_key_head,
         query_key_head_count);
 }

@@ -85,6 +85,8 @@ const DELTA_RULE_WARPS_PER_TILE: u32 = 2;
 const DELTA_RULE_TILE_COLUMNS: u32 = 16;
 /// BF16 values of the smallest copy the delta-rule kernel stages rows with: 8 bytes, the `cp.async` size below 16 bytes (PTX ISA 9.2, "cp.async": cp-size 4, 8 or 16), so key and value rows need only be multiples of 4.
 const DELTA_RULE_BF16_PER_STAGED_COPY: u32 = 4;
+/// Value heads one query-key head of a delta rule may group, the chunk-coefficient kernels' staging slots: the catalogue's largest group, Qwen3.8-27B's 48 value heads over 16 query-key heads (`mist_model_variant_qwen3_8_27b`).
+const DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY: u32 = 3;
 /// The largest key dimension whose state a delta-rule block stages, the catalogue's largest (commit `bd89cdf`; TODO.md, "the staged maximum of 128, the catalogue's largest").
 const DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION: u32 = 128;
 /// Tokens of one convolution chunk: 32 and 64 measured equal and 128 slower, and 64 launches fewer empty blocks (TODO.md, "Chunk sweep: 32 / 64 / 128 tokens").
@@ -512,6 +514,10 @@ impl KernelCubins {
                 value: i64::from(DELTA_RULE_BF16_PER_STAGED_COPY),
             },
             MacroDefinition {
+                name: "MIST_DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY".to_owned(),
+                value: i64::from(DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY),
+            },
+            MacroDefinition {
                 name: "MIST_DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION".to_owned(),
                 value: i64::from(DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION),
             },
@@ -742,6 +748,14 @@ impl KernelCubins {
                 format!("{DELTA_RULE_BF16_PER_STAGED_COPY}"),
             )
             .map_err(KernelBuildScriptError::DeltaRuleBf16PerStagedCopyNotWritten)
+        })
+        .and_then(|()| {
+            fs::write(
+                self.out_dir
+                    .join("delta_rule_value_heads_per_query_key_head_capacity.rs"),
+                format!("{DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY}"),
+            )
+            .map_err(KernelBuildScriptError::DeltaRuleValueHeadsPerQueryKeyHeadCapacityNotWritten)
         })
         .and_then(|()| {
             fs::write(

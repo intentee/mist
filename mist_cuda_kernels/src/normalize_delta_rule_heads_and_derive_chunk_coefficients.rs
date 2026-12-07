@@ -8,9 +8,9 @@ use mist_segment_chunk::segment_chunk::SegmentChunk;
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::DELTA_RULE_CHUNK_TOKENS;
 use crate::constants::DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION;
+use crate::constants::DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::PROJECTION_TILE;
-use crate::constants::THREADS_PER_WARP;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -220,13 +220,13 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                     )
             })
             .and_then(|()| {
-                (value_head_count / self.states.query_key_head_count <= THREADS_PER_WARP)
+                (value_head_count / self.states.query_key_head_count <= DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY)
                     .then_some(())
                     .ok_or(
                         CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsPerQueryKeyHeadPastBlockCapacity {
                             value_heads_per_query_key_head: value_head_count
                                 / self.states.query_key_head_count,
-                            value_heads_per_query_key_head_capacity: THREADS_PER_WARP,
+                            value_heads_per_query_key_head_capacity: DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY,
                         },
                     )
             })

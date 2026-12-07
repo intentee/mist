@@ -74,15 +74,38 @@ __device__ inline void store_mid_segment_convolution_snapshots(
     }
 }
 
-template <typename... OptionalMidSegmentConvolutionSnapshotSaves>
-__device__ inline void convolve_sequence_channel(
-    const __nv_bfloat16* const inputs,
-    const float* const channel_kernels,
+/// A sequence's tokens in the round and the slot of its convolution state.
+struct ConvolutionSequence {
+    std::uint32_t first_token;
+    std::uint32_t token_count;
+    std::uint32_t sequence_slot;
+};
+
+__device__ inline ConvolutionSequence convolution_sequence(
     const SequenceTokenStarts<const std::uint32_t> sequence_token_starts,
     const SequenceTokenCounts<const std::uint32_t> sequence_token_counts,
     const SequenceSlots<const std::uint32_t> sequence_slots,
     const TokenCount token_count,
     const SequenceSlotCount sequence_slot_count,
+    const std::uint32_t sequence)
+{
+    const std::uint32_t first_token = sequence_token_starts.elements[sequence];
+    const std::uint32_t sequence_token_count = sequence_token_counts.elements[sequence];
+    const std::uint32_t sequence_slot = sequence_slots.elements[sequence];
+
+    if (sequence_slot >= sequence_slot_count.value || first_token > token_count.value ||
+        sequence_token_count > token_count.value - first_token) {
+        __trap();
+    }
+
+    return ConvolutionSequence {first_token, sequence_token_count, sequence_slot};
+}
+
+template <typename... OptionalMidSegmentConvolutionSnapshotSaves>
+__device__ inline void convolve_sequence_channel(
+    const __nv_bfloat16* const inputs,
+    const float* const channel_kernels,
+    const ConvolutionSequence sequence,
     const ChannelCount channel_count,
     const ConvolutionKernelSize kernel_size,
     const RecurrentStateFragments<float* const> recurrent_state_fragments,
@@ -97,18 +120,11 @@ __device__ inline void convolve_sequence_channel(
         return;
     }
 
-    const std::uint32_t first_token = sequence_token_starts.elements[segment_token_chunk.sequence];
-    const std::uint32_t sequence_token_count = sequence_token_counts.elements[segment_token_chunk.sequence];
-    const std::uint32_t sequence_slot = sequence_slots.elements[segment_token_chunk.sequence];
-
-    if (sequence_slot >= sequence_slot_count.value || first_token > token_count.value ||
-        sequence_token_count > token_count.value - first_token) {
-        __trap();
-    }
-
+    const std::uint32_t first_token = sequence.first_token;
+    const std::uint32_t sequence_token_count = sequence.token_count;
     const std::int64_t history_length = static_cast<std::int64_t>(kernel_size.value) - 1;
     float* const state = recurrent_state_fragments.elements
-        [(static_cast<std::uint64_t>(sequence_slot) * fragments_per_sequence_slot.value) + convolution_fragment.value];
+        [(static_cast<std::uint64_t>(sequence.sequence_slot) * fragments_per_sequence_slot.value) + convolution_fragment.value];
 
     const std::uint32_t chunk_first_offset = segment_token_chunk.chunk_of_segment * convolution_token_chunk_tokens;
 

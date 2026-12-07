@@ -1680,7 +1680,9 @@ impl CudaKernels {
             ptr::from_mut(first_open_chunk_keys_fragment_argument).cast(),
         ];
 
-        kernel_parameters.push((&raw mut mid_segment_snapshot_saves_argument).cast());
+        if planned.kernel == CudaKernel::GatedDeltaRuleHeads {
+            kernel_parameters.push((&raw mut mid_segment_snapshot_saves_argument).cast());
+        }
 
         kernel_parameters.push((&raw mut outputs_pointer).cast());
 

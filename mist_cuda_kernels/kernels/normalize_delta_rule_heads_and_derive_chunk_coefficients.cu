@@ -4,6 +4,7 @@
 #include <cuda_device_runtime_api.h>
 
 #include "delta_rule_chunk_coefficient_derivation.cuh"
+#include "delta_rule_chunks.cuh"
 #include "delta_rule_token_gate.cuh"
 #include "kernel_arguments.cuh"
 
@@ -44,7 +45,20 @@ extern "C" __global__ void __launch_bounds__(mist::delta_rule_chunk_coefficient_
 
     __shared__ mist::delta_rule_chunk_coefficient_derivation::ChunkCoefficientStaging staging;
 
-    mist::delta_rule_chunk_coefficient_derivation::normalize_and_derive_chunk_coefficients_of_query_key_head<false, mist::tokens_per_delta_rule_chunk>(
+    const mist::SegmentChunk segment_chunk = delta_rule_chunks.elements[blockIdx.x];
+
+    if (segment_chunk.sequence >= sequence_count.value) {
+        __trap();
+    }
+
+    const mist::DeltaRuleSequence sequence = mist::delta_rule_sequence(
+        sequence_token_starts, sequence_token_counts, sequence_slots, token_positions, token_count, sequence_slot_count, segment_chunk.sequence);
+
+    if (segment_chunk.chunk_of_segment >= mist::delta_rule_chunk_count(sequence)) {
+        __trap();
+    }
+
+    mist::delta_rule_chunk_coefficient_derivation::normalize_and_derive_chunk_coefficients_of_query_key_head<false, mist::tokens_per_delta_rule_chunk, false>(
         staging,
         input_rows,
         input_token_row_column_count,
@@ -53,13 +67,8 @@ extern "C" __global__ void __launch_bounds__(mist::delta_rule_chunk_coefficient_
         epsilon,
         query_scale,
         token_gates,
-        token_positions,
-        sequence_token_starts,
-        sequence_token_counts,
-        sequence_slots,
-        token_count,
-        sequence_count,
-        sequence_slot_count,
+        sequence,
+        mist::delta_rule_chunk(sequence, segment_chunk.chunk_of_segment),
         value_head_count,
         key_dimension,
         value_dimension,
@@ -74,7 +83,6 @@ extern "C" __global__ void __launch_bounds__(mist::delta_rule_chunk_coefficient_
         query_coefficients,
         decays_to_chunk_end,
         decays_since_chunk_start,
-        delta_rule_chunks.elements[blockIdx.x],
         blockIdx.y,
         mist::QueryKeyHeadCount {gridDim.y});
 }

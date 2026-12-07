@@ -76,22 +76,54 @@ __device__ inline DeltaRuleSequence delta_rule_sequence(
     };
 }
 
+/// A sequence of a round in which every sequence has one new token, which never crosses a chunk boundary.
+__device__ inline DeltaRuleSequence delta_rule_sequence_of_one_new_token(
+    const SequenceTokenStarts<const std::uint32_t> sequence_token_starts,
+    const SequenceTokenCounts<const std::uint32_t> sequence_token_counts,
+    const SequenceSlots<const std::uint32_t> sequence_slots,
+    const TokenPositions<const std::uint32_t> token_positions,
+    const TokenCount token_count,
+    const SequenceSlotCount sequence_slot_count,
+    const std::uint32_t sequence)
+{
+    const std::uint32_t first_token = sequence_token_starts.elements[sequence];
+    const std::uint32_t sequence_token_count = sequence_token_counts.elements[sequence];
+    const std::uint32_t sequence_slot = sequence_slots.elements[sequence];
+
+    if (sequence_slot >= sequence_slot_count.value || first_token >= token_count.value || sequence_token_count != 1) {
+        __trap();
+    }
+
+    return DeltaRuleSequence {
+        first_token,
+        sequence_token_count,
+        sequence_slot,
+        token_positions.elements[first_token] % tokens_per_delta_rule_chunk,
+    };
+}
+
 __device__ inline std::uint32_t delta_rule_chunk_count(const DeltaRuleSequence& sequence)
 {
     return (sequence.first_token_chunk_row + sequence.token_count + tokens_per_delta_rule_chunk - 1) / tokens_per_delta_rule_chunk;
 }
 
+/// Chunk `chunk` of a sequence: its new rows are a nonempty range inside the chunk, which every staged row index relies on.
 __device__ inline DeltaRuleChunk delta_rule_chunk(const DeltaRuleSequence& sequence, const std::uint32_t chunk)
 {
     const std::uint32_t first_new_row = chunk == 0 ? sequence.first_token_chunk_row : 0;
     const std::uint32_t tokens_before_chunk = chunk == 0 ? 0 : (chunk * tokens_per_delta_rule_chunk) - sequence.first_token_chunk_row;
     const std::uint32_t remaining_tokens = sequence.token_count - tokens_before_chunk;
-
-    return DeltaRuleChunk {
+    const DeltaRuleChunk rows {
         first_new_row,
         remaining_tokens < tokens_per_delta_rule_chunk - first_new_row ? first_new_row + remaining_tokens : tokens_per_delta_rule_chunk,
         sequence.first_token + tokens_before_chunk,
     };
+
+    if (rows.first_new_row >= rows.row_end || rows.row_end > tokens_per_delta_rule_chunk) {
+        __trap();
+    }
+
+    return rows;
 }
 
 __device__ inline std::uint32_t delta_rule_chunks_completed_by(const DeltaRuleSequence& sequence, const std::uint32_t token_count_in_segment)

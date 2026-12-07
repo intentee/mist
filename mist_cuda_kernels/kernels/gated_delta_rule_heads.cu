@@ -35,5 +35,7 @@ extern "C" __global__ void __launch_bounds__(mist::gated_delta_rule_heads::threa
     const mist::MidSegmentSnapshotSaves mid_segment_snapshot_saves,
     __nv_bfloat16* const outputs)
 {
-    mist::gated_delta_rule_heads::derive_gated_delta_rule_heads<2>(queries, keys, values, value_token_row_column_count, first_value_column, token_gates, residual_weights, query_coefficients, decays_to_chunk_end, decays_since_chunk_start, token_positions, sequence_token_starts, sequence_token_counts, sequence_slots, token_count, sequence_slot_count, query_key_head_count, key_dimension, value_dimension, value_head_fragments, open_chunk_key_fragments, fragments_per_sequence_slot, first_value_head_fragment, first_open_chunk_rows_fragment, first_open_chunk_keys_fragment, mid_segment_snapshot_saves, outputs);
+    __shared__ mist::gated_delta_rule_heads::ChunkStaging staging;
+
+    mist::gated_delta_rule_heads::derive_gated_delta_rule_heads(staging, queries, keys, values, value_token_row_column_count, first_value_column, token_gates, residual_weights, query_coefficients, decays_to_chunk_end, decays_since_chunk_start, token_positions, sequence_token_starts, sequence_token_counts, sequence_slots, token_count, sequence_slot_count, query_key_head_count, key_dimension, value_dimension, value_head_fragments, open_chunk_key_fragments, fragments_per_sequence_slot, first_value_head_fragment, first_open_chunk_rows_fragment, first_open_chunk_keys_fragment, mid_segment_snapshot_saves, outputs);
 }
