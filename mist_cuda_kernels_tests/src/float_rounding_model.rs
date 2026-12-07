@@ -106,20 +106,20 @@ impl FloatRoundingModel {
         left: &[ValueWithErrorBound],
         right: &[ValueWithErrorBound],
         SplitBf16MmaDot {
-            split_operand_count,
-            instruction_count,
-            addition_count,
+            split_operands,
+            chained_instructions,
+            chain_additions,
         }: SplitBf16MmaDot,
     ) -> ValueWithErrorBound {
         let instruction_terms: f64 = 17.0;
         let split_error = RoundingErrorBound::bf16_unit_roundoff().powi(2);
-        let dropped_low_products = if split_operand_count > 1 { 1.0 } else { 0.0 };
+        let dropped_low_products = if split_operands > 1 { 1.0 } else { 0.0 };
         let relative_error = split_error.mul_add(
-            f64::from(split_operand_count) + dropped_low_products,
+            f64::from(split_operands) + dropped_low_products,
             self.unit_roundoff
                 * (instruction_terms + 2.0).mul_add(
-                    f64::from(instruction_count),
-                    2.0 * f64::from(addition_count),
+                    f64::from(chained_instructions),
+                    2.0 * f64::from(chain_additions),
                 ),
         );
         let [value, propagated_error, sum_of_magnitudes] = left.iter().zip(right).fold(
@@ -145,7 +145,7 @@ impl FloatRoundingModel {
 
         ValueWithErrorBound {
             value,
-            error_bound: f64::from(instruction_count.saturating_add(addition_count)).mul_add(
+            error_bound: f64::from(chained_instructions.saturating_add(chain_additions)).mul_add(
                 self.underflow_absolute_error,
                 relative_error.mul_add(sum_of_magnitudes, propagated_error),
             ),

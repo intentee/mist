@@ -1,6 +1,6 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SplitBf16MmaDot {
-    pub split_operand_count: u32,
-    pub instruction_count: u32,
-    pub addition_count: u32,
+    pub split_operands: u32,
+    pub chained_instructions: u32,
+    pub chain_additions: u32,
 }

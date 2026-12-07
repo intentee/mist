@@ -43,9 +43,7 @@ fn snapshot_resumes_another_sequence_slot_with_identical_logits() {
         &mut backend,
         vec![ScheduledSequence {
             first_new_token_position: 2,
-            recurrent_state_source: RecurrentStateSource::Snapshot {
-                snapshot_kv_pages: snapshot_kv_pages.clone(),
-            },
+            recurrent_state_source: RecurrentStateSource::Snapshot { snapshot_kv_pages },
             ..prefill_sequence(
                 1,
                 vec![0],

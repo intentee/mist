@@ -18,28 +18,28 @@
 namespace mist::delta_rule_tensor_cores {
 
 constexpr std::uint32_t tile_columns = MIST_DELTA_RULE_TILE_COLUMNS;
-/// The M of `SM80_16x8x16_F32BF16BF16F32_TN`: the state columns of one tile (vendored CUTLASS v4.8.1 `cute/arch/mma_sm80.hpp`).
-constexpr std::uint32_t fragment_rows = 16;
+/// The M of `SM80_16x8x16_F32BF16BF16F32_TN`: the state columns of one accumulator fragment (vendored CUTLASS v4.8.1 `cute/arch/mma_sm80.hpp`).
+constexpr std::uint32_t mma_m = 16;
 /// The N of `SM80_16x8x16_F32BF16BF16F32_TN`: the chunk rows or state keys of one accumulator fragment (vendored CUTLASS v4.8.1 `cute/arch/mma_sm80.hpp`).
-constexpr std::uint32_t fragment_columns = 8;
+constexpr std::uint32_t mma_n = 8;
 /// The K of `SM80_16x8x16_F32BF16BF16F32_TN`.
 constexpr std::uint32_t k_step = 16;
 constexpr std::uint32_t chunk_rows = tokens_per_delta_rule_chunk;
-constexpr std::uint32_t row_fragments = chunk_rows / fragment_columns;
+constexpr std::uint32_t row_fragments = chunk_rows / mma_n;
 constexpr std::uint32_t max_key_dimension = MIST_DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION;
 constexpr std::uint32_t warps_per_tile = MIST_DELTA_RULE_WARPS_PER_TILE;
 constexpr std::uint32_t keys_per_warp = max_key_dimension / warps_per_tile;
-constexpr std::uint32_t key_fragments_per_warp = keys_per_warp / fragment_columns;
+constexpr std::uint32_t key_fragments_per_warp = keys_per_warp / mma_n;
 constexpr std::uint32_t k_steps_per_warp = keys_per_warp / k_step;
 constexpr std::uint32_t bf16_per_vector = sizeof(uint4) / sizeof(__nv_bfloat16);
 /// Rows of one `ldmatrix` matrix (`SM75_U32x4_LDSM_N`, vendored CUTLASS v4.8.1 `cute/arch/copy_sm75.hpp`).
 constexpr std::uint32_t ldmatrix_rows = 8;
 /// One 16-byte vector past each staged row, so the eight rows an `ldmatrix` matrix reads start in different banks (Nsight Compute Profiling Guide of CUDA 13.2, "Hardware Model", "Memory": 32 banks of 4 bytes).
-constexpr std::uint32_t staged_key_row_elements = max_key_dimension + bf16_per_vector;
+constexpr std::uint32_t staged_key_dimension_row_bf16 = max_key_dimension + bf16_per_vector;
 /// Eight floats past each staged row of chunk weights, so the 16 lanes of a half warp reading two floats each of four rows hit 32 different banks (same guide and section).
 constexpr std::uint32_t staged_weight_row_floats = chunk_rows + 8;
 
-static_assert(tile_columns == fragment_rows);
+static_assert(tile_columns == mma_m);
 static_assert(chunk_rows == k_step);
 static_assert(row_fragments == 2);
 static_assert(max_key_dimension % (warps_per_tile * k_step) == 0);
@@ -48,7 +48,7 @@ static_assert(warps_per_tile >= row_fragments);
 
 using Accumulator = float[4];
 using RowFragments = Accumulator[row_fragments];
-using StagedKeyRow = __nv_bfloat16[staged_key_row_elements];
+using StagedKeyDimensionRow = __nv_bfloat16[staged_key_dimension_row_bf16];
 using StagedWeightRow = float[staged_weight_row_floats];
 
 struct SplitOperand {
@@ -80,14 +80,16 @@ __device__ inline FragmentLane fragment_lane()
     return FragmentLane {(threadIdx.x / lanes_per_group) % groups_per_warp, threadIdx.x % lanes_per_group};
 }
 
-__device__ inline std::uint32_t accumulator_row(const FragmentLane lane, const std::uint32_t row_fragment, const std::uint32_t element)
+/// The chunk row of a lane's accumulator element, its N index: 2t and 2t + 1 of the row fragment.
+__device__ inline std::uint32_t accumulator_chunk_row(const FragmentLane lane, const std::uint32_t row_fragment, const std::uint32_t element)
 {
-    return (row_fragment * fragment_columns) + (2 * lane.thread_in_group) + (element % 2);
+    return (row_fragment * mma_n) + (2 * lane.thread_in_group) + (element % 2);
 }
 
-__device__ inline std::uint32_t accumulator_column(const FragmentLane lane, const std::uint32_t element)
+/// The state column of a lane's accumulator element, its M index: g and g + 8.
+__device__ inline std::uint32_t accumulator_state_column(const FragmentLane lane, const std::uint32_t element)
 {
-    return lane.group + (fragment_columns * (element / 2));
+    return lane.group + ((mma_m / 2) * (element / 2));
 }
 
 __device__ inline SplitOperand split_pair(const float even, const float odd)
@@ -138,7 +140,7 @@ __device__ inline void accumulate(
 }
 
 /// A split operand's low parts, then its high parts, chained onto the accumulator: the smaller terms first.
-__device__ inline void accumulate_split(
+__device__ inline void accumulate_split_a(
     Accumulator& accumulator, const SplitMatrixOperand& operand, const std::uint32_t b_first_k_half, const std::uint32_t b_second_k_half)
 {
     accumulate(accumulator, operand.low, b_first_k_half, b_second_k_half);
@@ -171,8 +173,8 @@ __device__ inline const cute::uint128_t& staged_vector(const __nv_bfloat16* cons
 
 /// The staged rows of a chunk that the state projects onto.
 struct StagedProjectionRows {
-    const StagedKeyRow* keys;
-    const StagedKeyRow* queries;
+    const StagedKeyDimensionRow* keys;
+    const StagedKeyDimensionRow* queries;
 };
 
 /// Projects the warp's keys of the state onto the staged key and query rows: per row fragment one chain over the warp's K steps, each
@@ -207,9 +209,9 @@ __device__ inline void project_warp_state(
 #pragma unroll
         for (std::uint32_t row_fragment = 0; row_fragment < row_fragments; ++row_fragment) {
             if (row_fragment_has_new_rows[row_fragment]) {
-                accumulate_split(
+                accumulate_split_a(
                     projections.onto_keys[row_fragment], state_operand, key_operands[row_fragment], key_operands[row_fragment + row_fragments]);
-                accumulate_split(
+                accumulate_split_a(
                     projections.onto_queries[row_fragment],
                     state_operand,
                     query_operands[row_fragment],
@@ -247,7 +249,7 @@ __device__ inline LaneRowWeights staged_lane_row_weights(
     const std::uint32_t row_fragment,
     const mist::DeltaRuleChunk chunk)
 {
-    const std::uint32_t row_index = (row_fragment * fragment_columns) + lane.group;
+    const std::uint32_t row_index = (row_fragment * mma_n) + lane.group;
 
     if (row_index >= chunk.row_end) {
         return LaneRowWeights {};
@@ -258,7 +260,7 @@ __device__ inline LaneRowWeights staged_lane_row_weights(
 
 /// Chains onto the accumulator a matrix operand split into high and low BF16 parts times one row fragment's transposed chunk weights,
 /// split the same way: low × high, high × low, then high × high.
-__device__ inline void accumulate_split_product(Accumulator& accumulator, const SplitMatrixOperand& operand, const LaneRowWeights& weights)
+__device__ inline void accumulate_split_a_and_b(Accumulator& accumulator, const SplitMatrixOperand& operand, const LaneRowWeights& weights)
 {
     const SplitOperand first = split_pair(weights.values[0], weights.values[1]);
     const SplitOperand second = split_pair(weights.values[2], weights.values[3]);
@@ -272,7 +274,7 @@ __device__ inline void accumulate_split_product(Accumulator& accumulator, const 
 __device__ inline void derive_deltas(
     const RowFragments& residuals,
     const LaneRowWeights (&residual_weights)[row_fragments],
-    const bool (&row_fragment_has_rows)[row_fragments],
+    const bool (&row_fragment_has_rows_before_end)[row_fragments],
     RowFragments& deltas)
 {
     const SplitMatrixOperand operand = split_matrix_operand(residuals[0], residuals[1]);
@@ -281,26 +283,26 @@ __device__ inline void derive_deltas(
 
 #pragma unroll
     for (std::uint32_t row_fragment = 0; row_fragment < row_fragments; ++row_fragment) {
-        if (row_fragment_has_rows[row_fragment]) {
-            accumulate_split_product(deltas[row_fragment], operand, residual_weights[row_fragment]);
+        if (row_fragment_has_rows_before_end[row_fragment]) {
+            accumulate_split_a_and_b(deltas[row_fragment], operand, residual_weights[row_fragment]);
         }
     }
 }
 
-/// O = Γ·SQ + (QKᵀΓ ⊙ M)·V_new for one row fragment, from its query projections already scaled by the decays since the chunk start.
-__device__ inline void accumulate_outputs(Accumulator& outputs, const RowFragments& deltas, const LaneRowWeights& query_weights)
+/// O = Γ·SQ + (QKᵀΓ ⊙ M)·V_new for one row fragment, Γ the decays since the chunk start,, from its query projections already scaled by them.
+__device__ inline void accumulate_outputs(Accumulator& outputs, const RowFragments& deltas, const LaneRowWeights& query_coefficients)
 {
-    accumulate_split_product(outputs, split_matrix_operand(deltas[0], deltas[1]), query_weights);
+    accumulate_split_a_and_b(outputs, split_matrix_operand(deltas[0], deltas[1]), query_coefficients);
 }
 
-/// S ← γS + (Γ_end V_new)ᵀK on the warp's keys: each key fragment starts from its decayed state and chains the low, then the high
+/// S ← γS + (Γ_end V_new)ᵀK on the warp's keys, γ the whole chunk's decay and Γ_end the decays from each row to the chunk's end: each key fragment starts from its decayed state and chains the low, then the high
 /// BF16 parts of the decayed deltas times the chunk's keys.
 __device__ inline void advance_warp_state(
     Accumulator (&state)[key_fragments_per_warp],
     const RowFragments& deltas,
     const float (&decays_to_chunk_end)[chunk_rows],
     const float chunk_decay,
-    const StagedKeyRow (&keys)[chunk_rows],
+    const StagedKeyDimensionRow (&keys)[chunk_rows],
     const std::uint32_t first_warp_key)
 {
     const FragmentLane lane = fragment_lane();
@@ -312,7 +314,7 @@ __device__ inline void advance_warp_state(
 #pragma unroll
         for (std::uint32_t element = 0; element < 4; ++element) {
             decayed_deltas[row_fragment][element] =
-                __fmul_rn(decays_to_chunk_end[accumulator_row(lane, row_fragment, element)], deltas[row_fragment][element]);
+                __fmul_rn(decays_to_chunk_end[accumulator_chunk_row(lane, row_fragment, element)], deltas[row_fragment][element]);
         }
     }
 
@@ -327,7 +329,7 @@ __device__ inline void advance_warp_state(
         std::uint32_t key_operands[4];
 
         cute::SM75_U16x8_LDSM_T::copy(
-            staged_vector(&keys[staged_row][first_warp_key + ((fragment + staged_fragment) * fragment_columns)]),
+            staged_vector(&keys[staged_row][first_warp_key + ((fragment + staged_fragment) * mma_n)]),
             key_operands[0],
             key_operands[1],
             key_operands[2],
@@ -342,7 +344,7 @@ __device__ inline void advance_warp_state(
                 cell = __fmul_rn(chunk_decay, cell);
             }
 
-            accumulate_split(cells, operand, key_operands[2 * pair_fragment], key_operands[(2 * pair_fragment) + 1]);
+            accumulate_split_a(cells, operand, key_operands[2 * pair_fragment], key_operands[(2 * pair_fragment) + 1]);
         }
     }
 }

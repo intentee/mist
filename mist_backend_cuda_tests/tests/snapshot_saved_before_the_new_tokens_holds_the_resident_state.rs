@@ -58,9 +58,7 @@ fn snapshot_saved_before_the_new_tokens_holds_the_resident_state() {
         &mut backend,
         vec![ScheduledSequence {
             first_new_token_position: 2,
-            recurrent_state_source: RecurrentStateSource::Snapshot {
-                snapshot_kv_pages: snapshot_kv_pages.clone(),
-            },
+            recurrent_state_source: RecurrentStateSource::Snapshot { snapshot_kv_pages },
             ..prefill_sequence(
                 1,
                 vec![0],

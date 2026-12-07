@@ -9,19 +9,19 @@ use crate::split_bf16_mma_dot::SplitBf16MmaDot;
 use crate::value_with_error_bound::ValueWithErrorBound;
 
 /// The deltas and outputs of a chunk row: low × high, high × low and high × high chained onto the accumulator
-/// (`accumulate_split_product` in `delta_rule_tensor_core_chunk.cuh`).
+/// (`accumulate_split_a_and_b` in `delta_rule_tensor_core_chunk.cuh`).
 const CHUNK_ROW_PRODUCT: SplitBf16MmaDot = SplitBf16MmaDot {
-    split_operand_count: 2,
-    instruction_count: 3,
-    addition_count: 0,
+    split_operands: 2,
+    chained_instructions: 3,
+    chain_additions: 0,
 };
 
 /// The state update: the low, then the high parts of the decayed deltas times the exact BF16 keys, from the decayed state
 /// (`advance_warp_state` in `delta_rule_tensor_core_chunk.cuh`).
 const STATE_UPDATE: SplitBf16MmaDot = SplitBf16MmaDot {
-    split_operand_count: 1,
-    instruction_count: 2,
-    addition_count: 0,
+    split_operands: 1,
+    chained_instructions: 2,
+    chain_additions: 0,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -74,6 +74,7 @@ impl DeltaRuleReplay {
             .collect()
     }
 
+    #[must_use]
     pub fn recurrent_outputs(
         &self,
         tokens: &[DeltaRuleReplayToken],
@@ -143,8 +144,8 @@ impl DeltaRuleReplay {
             })
             .collect();
         let decayed_delta_columns =
-            Self::columns(decayed_delta_rows.iter().map(Vec::as_slice), state.len());
-        let key_columns = Self::columns(
+            Self::transposed_to_columns(decayed_delta_rows.iter().map(Vec::as_slice), state.len());
+        let key_columns = Self::transposed_to_columns(
             rows.iter()
                 .map(|DeltaRuleChunkRow { key, .. }| key.as_slice()),
             state.first().map_or(0, Vec::len),
@@ -162,7 +163,7 @@ impl DeltaRuleReplay {
         }
     }
 
-    fn columns<'rows>(
+    fn transposed_to_columns<'rows>(
         rows: impl Iterator<Item = &'rows [ValueWithErrorBound]>,
         column_count: usize,
     ) -> Vec<Vec<ValueWithErrorBound>> {
@@ -177,7 +178,7 @@ impl DeltaRuleReplay {
         columns
     }
 
-    /// Row r of T = (I + KC)⁻¹ by forward substitution, each entry's correction an FMA chain over the earlier rows in ascending order;
+    /// Row r of T = (I + KC)⁻¹, KC the chunk's key coefficients below the diagonal, by forward substitution, each entry's correction an FMA chain over the earlier rows in ascending order;
     /// an earlier row holds no entry past its own column, an exact zero whose FMA leaves the chain unchanged
     /// (`derive_residual_weights_of_value_head` in `delta_rule_chunk_coefficient_derivation.cuh`).
     fn row_residual_weights(
@@ -259,7 +260,7 @@ impl DeltaRuleReplay {
         residual_weights: &[ValueWithErrorBound],
         residuals: &[ValueWithErrorBound],
     ) -> Vec<ValueWithErrorBound> {
-        Self::columns(
+        Self::transposed_to_columns(
             rows.iter()
                 .map(|DeltaRuleChunkRow { residuals, .. }| residuals.as_slice())
                 .chain(iter::once(residuals)),
@@ -292,7 +293,7 @@ impl DeltaRuleReplay {
     ) -> Vec<ValueWithErrorBound> {
         state
             .iter()
-            .zip(&Self::columns(
+            .zip(&Self::transposed_to_columns(
                 rows.iter()
                     .map(|DeltaRuleChunkRow { deltas, .. }| deltas.as_slice())
                     .chain(iter::once(deltas)),

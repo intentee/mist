@@ -639,17 +639,17 @@ impl GatedDeltaRuleCase {
     /// `delta_rule_tensor_core_chunk.cuh`), the low and then the high BF16 parts of the state per step, and adds the two warps' chains;
     /// steps past the key dimension add exact zeros and lose nothing (`project_warp_state`).
     fn state_projection(&self) -> Result<SplitBf16MmaDot, CudaKernelsTestsError> {
-        let chains_per_step = 2;
+        let instructions_per_step = 2;
         let warp_chain_additions = 1;
 
         self.key_dimension
             .get()
             .div_ceil(DeltaRuleChunkCoefficients::tokens_per_chunk().get())
-            .checked_mul(chains_per_step)
-            .map(|instruction_count| SplitBf16MmaDot {
-                split_operand_count: 1,
-                instruction_count,
-                addition_count: warp_chain_additions,
+            .checked_mul(instructions_per_step)
+            .map(|chained_instructions| SplitBf16MmaDot {
+                split_operands: 1,
+                chained_instructions,
+                chain_additions: warp_chain_additions,
             })
             .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)
     }

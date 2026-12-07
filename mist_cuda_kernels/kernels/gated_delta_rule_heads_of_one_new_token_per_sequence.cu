@@ -47,18 +47,18 @@ extern "C" __global__ void __launch_bounds__(mist::gated_delta_rule_heads::threa
     const kernel::BlockValueTile value_tile = kernel::block_value_tile(query_key_head_count, value_dimension);
     const mist::DeltaRuleSequence sequence = mist::delta_rule_sequence_of_one_new_token(
         sequence_token_starts, sequence_token_counts, sequence_slots, token_positions, token_count, sequence_slot_count, blockIdx.x);
-    const kernel::BlockHead head = kernel::block_head(
+    const kernel::BlockSequenceTile block = kernel::block_sequence_tile(
         value_tile,
         sequence,
         queries, keys, values, value_token_row_column_count, first_value_column, token_gates, residual_weights, query_coefficients, decays_to_chunk_end, decays_since_chunk_start, query_key_head_count, key_dimension, value_dimension, value_head_fragments, open_chunk_key_fragments, fragments_per_sequence_slot, first_value_head_fragment, first_open_chunk_rows_fragment, first_open_chunk_keys_fragment);
 
-    if (key_dimension.value == mist::delta_rule_tensor_cores::max_key_dimension && head.tile.column_count == kernel::tile_columns) {
-        kernel::BlockHead full_tile_head = head;
+    if (key_dimension.value == mist::delta_rule_tensor_cores::max_key_dimension && block.tile.column_count == kernel::tile_columns) {
+        kernel::BlockSequenceTile whole_tile_block = block;
 
-        full_tile_head.inputs.token_rows.key_dimension = mist::delta_rule_tensor_cores::max_key_dimension;
-        full_tile_head.tile.column_count = kernel::tile_columns;
-        kernel::derive_one_new_row(staging, full_tile_head, mist::delta_rule_tensor_cores::max_key_dimension, outputs);
+        whole_tile_block.inputs.token_rows.key_dimension = mist::delta_rule_tensor_cores::max_key_dimension;
+        whole_tile_block.tile.column_count = kernel::tile_columns;
+        kernel::derive_one_new_row(staging, whole_tile_block, mist::delta_rule_tensor_cores::max_key_dimension, outputs);
     } else {
-        kernel::derive_one_new_row(staging, head, key_dimension.value, outputs);
+        kernel::derive_one_new_row(staging, block, key_dimension.value, outputs);
     }
 }
