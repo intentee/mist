@@ -15,7 +15,7 @@ fn gated_delta_rule_tiles_past_the_grid_limit_are_rejected() {
     let allocation = kernels.device().allocate_memory(8).unwrap();
     let launch = DeltaRuleLaunchShape {
         placeholder_buffer: *allocation,
-        query_columns: TokenRowColumns {
+        token_row_columns: TokenRowColumns {
             rows: *allocation,
             row_column_count: NonZeroU32::new(64).unwrap(),
             first_column: 0,

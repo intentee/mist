@@ -15,7 +15,7 @@ fn gated_delta_rule_value_heads_not_grouped_by_query_key_heads_are_rejected() {
     let allocation = kernels.device().allocate_memory(8).unwrap();
     let launch = DeltaRuleLaunchShape {
         placeholder_buffer: *allocation,
-        query_columns: TokenRowColumns {
+        token_row_columns: TokenRowColumns {
             rows: *allocation,
             row_column_count: NonZeroU32::new(64).unwrap(),
             first_column: 0,

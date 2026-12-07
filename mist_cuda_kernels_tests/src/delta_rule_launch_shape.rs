@@ -15,7 +15,7 @@ use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 
 pub struct DeltaRuleLaunchShape {
     pub placeholder_buffer: CudaDeviceRegion,
-    pub query_columns: TokenRowColumns,
+    pub token_row_columns: TokenRowColumns,
     pub key_dimension: NonZeroU32,
     pub value_dimension: NonZeroU32,
 }
@@ -27,7 +27,7 @@ impl DeltaRuleLaunchShape {
             token_inputs: DeltaRuleTokenInputs {
                 queries: self.placeholder_buffer,
                 keys: self.placeholder_buffer,
-                values: self.query_columns,
+                values: self.token_row_columns,
                 token_gates: self.placeholder_buffer,
                 token_positions: self.placeholder_buffer,
                 token_count: NonZeroU32::MIN,
@@ -51,7 +51,7 @@ impl DeltaRuleLaunchShape {
         &self,
     ) -> NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
         NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
-            query_columns: self.query_columns,
+            query_columns: self.token_row_columns,
             first_key_column: 0,
             token_gates: self.placeholder_buffer,
             token_positions: self.placeholder_buffer,

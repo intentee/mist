@@ -13,7 +13,7 @@ fn chunk_coefficient_derivation_of_a_key_dimension_above_its_staged_maximum_is_r
     let allocation = kernels.device().allocate_memory(8).unwrap();
     let launches = DeltaRuleLaunchShape {
         placeholder_buffer: *allocation,
-        query_columns: TokenRowColumns {
+        token_row_columns: TokenRowColumns {
             rows: *allocation,
             row_column_count: NonZeroU32::MIN,
             first_column: 0,

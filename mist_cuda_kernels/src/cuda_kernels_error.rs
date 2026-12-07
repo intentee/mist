@@ -279,7 +279,7 @@ pub enum CudaKernelsError {
         max_threads_per_block: u32,
     },
     #[error(
-        "gated_delta_rule_heads stages value rows in copies of at least {bf16_per_smallest_staged_copy} BF16 values, which do not divide a row of {value_dimension} values"
+        "gated_delta_rule_heads stages value rows in copies of at least {bf16_per_smallest_staged_copy} BF16 values, which do not divide a value head of {value_dimension} columns"
     )]
     GatedDeltaRuleHeadsValueDimensionNotWholeStagedCopies {
         value_dimension: u32,

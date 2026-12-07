@@ -16,7 +16,7 @@ fn chunk_coefficient_derivation_of_more_value_heads_per_query_key_head_than_its_
     let allocation = kernels.device().allocate_memory(8).unwrap();
     let launch = DeltaRuleLaunchShape {
         placeholder_buffer: *allocation,
-        query_columns: TokenRowColumns {
+        token_row_columns: TokenRowColumns {
             rows: *allocation,
             row_column_count: NonZeroU32::MIN,
             first_column: 0,

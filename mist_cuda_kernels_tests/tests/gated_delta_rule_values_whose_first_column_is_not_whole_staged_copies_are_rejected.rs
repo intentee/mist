@@ -13,7 +13,7 @@ fn gated_delta_rule_values_whose_first_column_is_not_whole_staged_copies_are_rej
     let allocation = kernels.device().allocate_memory(8).unwrap();
     let launches = DeltaRuleLaunchShape {
         placeholder_buffer: *allocation,
-        query_columns: TokenRowColumns {
+        token_row_columns: TokenRowColumns {
             rows: *allocation,
             row_column_count: NonZeroU32::new(64).unwrap(),
             first_column: 2,

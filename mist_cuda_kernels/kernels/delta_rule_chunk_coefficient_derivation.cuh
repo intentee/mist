@@ -275,8 +275,8 @@ struct ResidualWeightDestinations {
     float* open_chunk_residual_weights;
 };
 
-/// The lane's column of the new row of T = (I + KC)⁻¹, KC the staged key coefficients below the diagonal, when the new row is the
-/// chunk's only one: every earlier row is the open chunk's, so the forward substitution reads them from the staging in the order the
+/// The lane's column of the new row of T = (I + KC)⁻¹, KC the staged key coefficients below the diagonal, when it is the chunk's
+/// only new row: every earlier row is the open chunk's, so the forward substitution reads them from the staging in the order the
 /// chunk's derivation does.
 __device__ inline void derive_residual_weights_of_one_new_row(
     const float (&staged_key_coefficients)[chunk_rows][chunk_rows],
@@ -429,7 +429,8 @@ struct WarpValueHead {
     bool derives_residual_weights;
 };
 
-/// Writes every new row's coefficients and derives the group's residual weights, one warp per value head.
+/// Writes every new row's coefficients, one warp per row (per value head for a single new row), and derives each value head's
+/// residual weights in the warp numbered as it.
 template <std::uint32_t CoefficientWarps, bool DerivesOneNewRow, typename WriteRowCoefficientsOfValueHead, typename ResidualWeightDestinationsOf>
 __device__ inline void write_coefficients_and_derive_residual_weights_of_group(
     ChunkCoefficientStaging& staging,

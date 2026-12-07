@@ -198,7 +198,7 @@ __device__ inline void project_warp_state(
 #pragma unroll
     for (std::size_t step = 0; step < k_steps_per_warp; ++step) {
         const SplitAFragment state_operand = split_a_fragment(state[2 * step], state[(2 * step) + 1]);
-        const std::size_t first_key = first_warp_key + (step * mma_k) + (static_cast<std::size_t>(staged_key_half) * ldmatrix_rows);
+        const std::size_t first_key = first_warp_key + (step * mma_k) + (static_cast<std::size_t>(staged_key_half) * (mma_k / 2));
         std::uint32_t key_operands[4];
         std::uint32_t query_operands[4];
 

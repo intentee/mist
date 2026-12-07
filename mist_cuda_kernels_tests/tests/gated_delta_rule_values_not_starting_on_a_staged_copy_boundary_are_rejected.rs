@@ -15,7 +15,7 @@ fn gated_delta_rule_values_not_starting_on_a_staged_copy_boundary_are_rejected()
     let allocation = kernels.device().allocate_memory(64).unwrap();
     let launches = DeltaRuleLaunchShape {
         placeholder_buffer: *allocation,
-        query_columns: TokenRowColumns {
+        token_row_columns: TokenRowColumns {
             rows: CudaDeviceRegion {
                 device_pointer: allocation.device_pointer + 8,
                 byte_count: 56,

@@ -14,7 +14,7 @@ fn token_row_columns_past_the_row_end_are_rejected() {
     let allocation = kernels.device().allocate_memory(1_024).unwrap();
     let launches = DeltaRuleLaunchShape {
         placeholder_buffer: *allocation,
-        query_columns: TokenRowColumns {
+        token_row_columns: TokenRowColumns {
             rows: *allocation,
             row_column_count: NonZeroU32::new(256).unwrap(),
             first_column: 160,

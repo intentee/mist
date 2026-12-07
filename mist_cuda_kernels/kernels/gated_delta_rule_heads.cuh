@@ -72,7 +72,7 @@ struct HeadQueryKeyRows {
 struct HeadValueColumns {
     const __nv_bfloat16* values;
     std::uint64_t row_column_count;
-    std::uint64_t first_column;
+    std::uint64_t head_first_column;
 };
 
 struct HeadChunkInputs {
@@ -162,7 +162,7 @@ __device__ inline void stage_value_columns(StagedChunk& staged, const HeadChunkI
 {
     const HeadValueColumns columns = inputs.value_columns;
     const std::uint32_t elements_per_copy = bf16_elements_per_copy(
-        columns.row_column_count % bf16_per_largest_staged_copy == 0 && columns.first_column % bf16_per_largest_staged_copy == 0 &&
+        columns.row_column_count % bf16_per_largest_staged_copy == 0 && columns.head_first_column % bf16_per_largest_staged_copy == 0 &&
         tile.column_count % bf16_per_largest_staged_copy == 0);
     const std::uint32_t copies_per_row = tile.column_count / elements_per_copy;
     const std::uint32_t new_row_count = chunk.row_end - chunk.first_new_row;
@@ -174,7 +174,7 @@ __device__ inline void stage_value_columns(StagedChunk& staged, const HeadChunkI
 
         copy_bf16_elements_async(
             &staged.values[row][first_column],
-            &columns.values[(token * columns.row_column_count) + columns.first_column + tile.first_column + first_column],
+            &columns.values[(token * columns.row_column_count) + columns.head_first_column + tile.first_column + first_column],
             elements_per_copy);
     }
 }
@@ -261,7 +261,7 @@ __device__ inline std::uint64_t state_cell(const std::uint32_t key, const std::u
 }
 
 /// A whole tile of 128 keys by 16 columns is stored in the order its warps hold it, per warp, key fragment and lane the four cells of
-/// an accumulator fragment, so that a warp reads 512 contiguous bytes per fragment; a narrower tile keeps its columns' keys contiguous.
+/// an accumulator fragment, so that a warp reads 512 contiguous bytes per fragment; any other tile, with fewer keys or fewer columns, keeps its columns' keys contiguous.
 __device__ inline bool tile_is_whole(const std::uint32_t key_dimension, const TileColumnRange tile)
 {
     return key_dimension == tensor_cores::max_key_dimension && tile.column_count == tile_columns;
@@ -826,7 +826,7 @@ __device__ inline OneNewRow one_new_row_of(const SequenceValueTile& sequence_til
     };
 }
 
-/// A lane holds the new row's outputs when its pair of accumulator columns, 2t and 2t + 1, holds the key's B column.
+/// A lane holds the new row's outputs when its accumulator chunk rows, 2t and 2t + 1, include the key's B column.
 __device__ inline bool lane_holds_new_row(const tensor_cores::FragmentLane lane, const OneNewRow& new_row)
 {
     return lane.thread_in_group == new_row.key_b_column / 2;
@@ -942,7 +942,7 @@ __device__ inline void load_new_row_values(const HeadValueColumns& columns, cons
     const tensor_cores::FragmentLane lane = tensor_cores::fragment_lane();
     const bool lane_holds_row = lane_holds_new_row(lane, new_row);
     const std::uint64_t token_first_value =
-        (static_cast<std::uint64_t>(new_row.chunk.first_new_token) * columns.row_column_count) + columns.first_column + tile.first_column;
+        (static_cast<std::uint64_t>(new_row.chunk.first_new_token) * columns.row_column_count) + columns.head_first_column + tile.first_column;
 
 #pragma unroll
     for (std::uint32_t column_half = 0; column_half < 2; ++column_half) {
