@@ -29,7 +29,7 @@ use crate::delta_rule_replay::DeltaRuleReplay;
 use crate::delta_rule_replay_token::DeltaRuleReplayToken;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
 use crate::rounding_error_bound::RoundingErrorBound;
-use crate::split_bf16_mma_dot::SplitBf16MmaDot;
+use crate::split_bf16_mma_dot_shape::SplitBf16MmaDotShape;
 use crate::token_gate_case::TokenGateCase;
 use crate::token_gate_input_placement::TokenGateInputPlacement;
 use crate::value_with_error_bound::ValueWithErrorBound;
@@ -635,10 +635,10 @@ impl GatedDeltaRuleCase {
             .collect())
     }
 
-    /// The kernel projects each warp's keys in one chain of K steps of the chunk's rows (`static_assert(chunk_rows == mma_k)` in
-    /// `delta_rule_tensor_core_chunk.cuh`), the low and then the high BF16 parts of the state per step, and adds the two warps' chains;
+    /// The kernel projects each warp's keys in one chain of K steps of `mma_k` keys, as many as a chunk's rows
+    /// (`static_assert(chunk_rows == mma_k)` in `delta_rule_tensor_core_chunk.cuh`), the low and then the high BF16 parts of the state per step, and adds the two warps' chains;
     /// steps past the key dimension add exact zeros and lose nothing (`project_warp_state`).
-    fn state_projection_dot(&self) -> Result<SplitBf16MmaDot, CudaKernelsTestsError> {
+    fn state_projection_dot(&self) -> Result<SplitBf16MmaDotShape, CudaKernelsTestsError> {
         let instructions_per_step = 2;
         let warp_chain_additions = 1;
 
@@ -646,7 +646,7 @@ impl GatedDeltaRuleCase {
             .get()
             .div_ceil(DeltaRuleChunkCoefficients::tokens_per_chunk().get())
             .checked_mul(instructions_per_step)
-            .map(|chained_instructions| SplitBf16MmaDot {
+            .map(|chained_instructions| SplitBf16MmaDotShape {
                 split_operands: 1,
                 chained_instructions,
                 chain_additions: warp_chain_additions,

@@ -1,5 +1,5 @@
 use crate::rounding_error_bound::RoundingErrorBound;
-use crate::split_bf16_mma_dot::SplitBf16MmaDot;
+use crate::split_bf16_mma_dot_shape::SplitBf16MmaDotShape;
 use crate::value_with_error_bound::ValueWithErrorBound;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -94,64 +94,6 @@ impl FloatRoundingModel {
         }
     }
 
-    /// c + Σ lᵢrᵢ by chained BF16 tensor-core instructions on operands split into high and low BF16 parts. A split operand misses at
-    /// most bf16's unit roundoff squared of its magnitude, as does the low × low product dropped when both are split; an instruction
-    /// truncates its 16 products and its accumulator below 2^(emax − 25) and rounds toward zero (MMA-Sim, Microsoft Research,
-    /// arXiv 2511.10909, as `mist_mma_reference::constants::FUSED_SUM_FRACTION_BITS`), at most 17 + 2 unit roundoffs of F32 of the
-    /// magnitudes it sums; an F32 addition of two chains at most 2.
-    #[must_use]
-    pub fn split_bf16_mma_dot(
-        self,
-        accumulator: ValueWithErrorBound,
-        left: &[ValueWithErrorBound],
-        right: &[ValueWithErrorBound],
-        SplitBf16MmaDot {
-            split_operands,
-            chained_instructions,
-            chain_additions,
-        }: SplitBf16MmaDot,
-    ) -> ValueWithErrorBound {
-        let instruction_terms: f64 = 17.0;
-        let split_error = RoundingErrorBound::bf16_unit_roundoff().powi(2);
-        let dropped_low_products = if split_operands > 1 { 1.0 } else { 0.0 };
-        let relative_error = split_error.mul_add(
-            f64::from(split_operands) + dropped_low_products,
-            self.unit_roundoff
-                * (instruction_terms + 2.0).mul_add(
-                    f64::from(chained_instructions),
-                    2.0 * f64::from(chain_additions),
-                ),
-        );
-        let [value, propagated_error, sum_of_magnitudes] = left.iter().zip(right).fold(
-            [
-                accumulator.value,
-                accumulator.error_bound,
-                accumulator.magnitude_bound(),
-            ],
-            |[value, propagated_error, sum_of_magnitudes], (left, right)| {
-                [
-                    left.value.mul_add(right.value, value),
-                    left.magnitude_bound().mul_add(
-                        right.error_bound,
-                        right
-                            .magnitude_bound()
-                            .mul_add(left.error_bound, propagated_error),
-                    ),
-                    left.magnitude_bound()
-                        .mul_add(right.magnitude_bound(), sum_of_magnitudes),
-                ]
-            },
-        );
-
-        ValueWithErrorBound {
-            value,
-            error_bound: f64::from(chained_instructions.saturating_add(chain_additions)).mul_add(
-                self.underflow_absolute_error,
-                relative_error.mul_add(sum_of_magnitudes, propagated_error),
-            ),
-        }
-    }
-
     #[must_use]
     pub fn exponential(
         self,
@@ -202,6 +144,64 @@ impl FloatRoundingModel {
                 right.magnitude_bound() * left.error_bound,
             ),
         )
+    }
+
+    /// c + Σ lᵢrᵢ by chained BF16 tensor-core instructions on operands split into high and low BF16 parts. A split operand misses at
+    /// most bf16's unit roundoff squared of its magnitude, as does the low × low product dropped when both are split; an instruction
+    /// truncates its 16 products and its accumulator below 2^(emax − 25) and rounds toward zero (MMA-Sim, Microsoft Research,
+    /// arXiv 2511.10909, as `mist_mma_reference::constants::FUSED_SUM_FRACTION_BITS`), at most 17 + 2 unit roundoffs of F32 of the
+    /// magnitudes it sums; an F32 addition of two chains at most 2.
+    #[must_use]
+    pub fn split_bf16_mma_dot(
+        self,
+        accumulator: ValueWithErrorBound,
+        left: &[ValueWithErrorBound],
+        right: &[ValueWithErrorBound],
+        SplitBf16MmaDotShape {
+            split_operands,
+            chained_instructions,
+            chain_additions,
+        }: SplitBf16MmaDotShape,
+    ) -> ValueWithErrorBound {
+        let instruction_terms: f64 = 17.0;
+        let split_error = RoundingErrorBound::bf16_unit_roundoff().powi(2);
+        let dropped_low_products = if split_operands > 1 { 1.0 } else { 0.0 };
+        let relative_error = split_error.mul_add(
+            f64::from(split_operands) + dropped_low_products,
+            self.unit_roundoff
+                * (instruction_terms + 2.0).mul_add(
+                    f64::from(chained_instructions),
+                    2.0 * f64::from(chain_additions),
+                ),
+        );
+        let [value, propagated_error, sum_of_magnitudes] = left.iter().zip(right).fold(
+            [
+                accumulator.value,
+                accumulator.error_bound,
+                accumulator.magnitude_bound(),
+            ],
+            |[value, propagated_error, sum_of_magnitudes], (left, right)| {
+                [
+                    left.value.mul_add(right.value, value),
+                    left.magnitude_bound().mul_add(
+                        right.error_bound,
+                        right
+                            .magnitude_bound()
+                            .mul_add(left.error_bound, propagated_error),
+                    ),
+                    left.magnitude_bound()
+                        .mul_add(right.magnitude_bound(), sum_of_magnitudes),
+                ]
+            },
+        );
+
+        ValueWithErrorBound {
+            value,
+            error_bound: f64::from(chained_instructions.saturating_add(chain_additions)).mul_add(
+                self.underflow_absolute_error,
+                relative_error.mul_add(sum_of_magnitudes, propagated_error),
+            ),
+        }
     }
 
     #[must_use]

@@ -51,12 +51,12 @@ using RowFragments = Accumulator[row_fragments];
 using StagedKeyDimensionRow = __nv_bfloat16[staged_key_dimension_row_bf16];
 using StagedWeightRow = float[staged_weight_row_floats];
 
-struct SplitOperand {
+struct SplitBf16Pair {
     std::uint32_t high;
     std::uint32_t low;
 };
 
-struct SplitMatrixOperand {
+struct SplitAFragment {
     std::uint32_t high[4];
     std::uint32_t low[4];
 };
@@ -92,22 +92,22 @@ __device__ inline std::uint32_t accumulator_state_column(const FragmentLane lane
     return lane.group + ((mma_m / 2) * (element / 2));
 }
 
-__device__ inline SplitOperand split_pair(const float even, const float odd)
+__device__ inline SplitBf16Pair split_bf16_pair(const float even, const float odd)
 {
     const std::uint32_t high = mist::packed_bf16_pair(even, odd);
 
-    return SplitOperand {high, mist::packed_bf16_pair(__fsub_rn(even, mist::even_bf16_of_pair(high)), __fsub_rn(odd, mist::odd_bf16_of_pair(high)))};
+    return SplitBf16Pair {high, mist::packed_bf16_pair(__fsub_rn(even, mist::even_bf16_of_pair(high)), __fsub_rn(odd, mist::odd_bf16_of_pair(high)))};
 }
 
-__device__ inline SplitMatrixOperand split_matrix_operand(const Accumulator& first_k_half, const Accumulator& second_k_half)
+__device__ inline SplitAFragment split_a_fragment(const Accumulator& first_k_half, const Accumulator& second_k_half)
 {
-    const SplitOperand operands[4] = {
-        split_pair(first_k_half[0], first_k_half[1]),
-        split_pair(first_k_half[2], first_k_half[3]),
-        split_pair(second_k_half[0], second_k_half[1]),
-        split_pair(second_k_half[2], second_k_half[3]),
+    const SplitBf16Pair operands[4] = {
+        split_bf16_pair(first_k_half[0], first_k_half[1]),
+        split_bf16_pair(first_k_half[2], first_k_half[3]),
+        split_bf16_pair(second_k_half[0], second_k_half[1]),
+        split_bf16_pair(second_k_half[2], second_k_half[3]),
     };
-    SplitMatrixOperand split {};
+    SplitAFragment split {};
 
 #pragma unroll
     for (std::uint32_t reg = 0; reg < 4; ++reg) {
@@ -141,7 +141,7 @@ __device__ inline void accumulate(
 
 /// A split operand's low parts, then its high parts, chained onto the accumulator: the smaller terms first.
 __device__ inline void accumulate_split_a(
-    Accumulator& accumulator, const SplitMatrixOperand& operand, const std::uint32_t b_first_k_half, const std::uint32_t b_second_k_half)
+    Accumulator& accumulator, const SplitAFragment& operand, const std::uint32_t b_first_k_half, const std::uint32_t b_second_k_half)
 {
     accumulate(accumulator, operand.low, b_first_k_half, b_second_k_half);
     accumulate(accumulator, operand.high, b_first_k_half, b_second_k_half);
@@ -196,7 +196,7 @@ __device__ inline void project_warp_state(
 
 #pragma unroll
     for (std::size_t step = 0; step < k_steps_per_warp; ++step) {
-        const SplitMatrixOperand state_operand = split_matrix_operand(state[2 * step], state[(2 * step) + 1]);
+        const SplitAFragment state_operand = split_a_fragment(state[2 * step], state[(2 * step) + 1]);
         const std::size_t first_key = first_warp_key + (step * mma_k) + (static_cast<std::size_t>(staged_key_half) * ldmatrix_rows);
         std::uint32_t key_operands[4];
         std::uint32_t query_operands[4];
@@ -260,10 +260,10 @@ __device__ inline LaneRowWeights staged_lane_row_weights(
 
 /// Chains onto the accumulator a matrix operand split into high and low BF16 parts times one row fragment's transposed chunk weights,
 /// split the same way: low × high, high × low, then high × high.
-__device__ inline void accumulate_split_a_and_b(Accumulator& accumulator, const SplitMatrixOperand& operand, const LaneRowWeights& weights)
+__device__ inline void accumulate_split_a_and_b(Accumulator& accumulator, const SplitAFragment& operand, const LaneRowWeights& weights)
 {
-    const SplitOperand first = split_pair(weights.values[0], weights.values[1]);
-    const SplitOperand second = split_pair(weights.values[2], weights.values[3]);
+    const SplitBf16Pair first = split_bf16_pair(weights.values[0], weights.values[1]);
+    const SplitBf16Pair second = split_bf16_pair(weights.values[2], weights.values[3]);
 
     accumulate(accumulator, operand.low, first.high, second.high);
     accumulate(accumulator, operand.high, first.low, second.low);
@@ -277,7 +277,7 @@ __device__ inline void derive_deltas(
     const bool (&row_fragment_has_rows_before_end)[row_fragments],
     RowFragments& deltas)
 {
-    const SplitMatrixOperand operand = split_matrix_operand(residuals[0], residuals[1]);
+    const SplitAFragment operand = split_a_fragment(residuals[0], residuals[1]);
 
     zero_row_fragments(deltas);
 
@@ -289,10 +289,10 @@ __device__ inline void derive_deltas(
     }
 }
 
-/// O = Γ·SQ + (QKᵀΓ ⊙ M)·V_new for one row fragment, Γ the decays since the chunk start,, from its query projections already scaled by them.
+/// O = Γ·SQ + (QKᵀΓ ⊙ M)·V_new for one row fragment, Γ the decays since the chunk start, from its query projections already scaled by them.
 __device__ inline void accumulate_outputs(Accumulator& outputs, const RowFragments& deltas, const LaneRowWeights& query_coefficients)
 {
-    accumulate_split_a_and_b(outputs, split_matrix_operand(deltas[0], deltas[1]), query_coefficients);
+    accumulate_split_a_and_b(outputs, split_a_fragment(deltas[0], deltas[1]), query_coefficients);
 }
 
 /// S ← γS + (Γ_end V_new)ᵀK on the warp's keys, γ the whole chunk's decay and Γ_end the decays from each row to the chunk's end: each key fragment starts from its decayed state and chains the low, then the high
@@ -318,7 +318,7 @@ __device__ inline void advance_warp_state(
         }
     }
 
-    const SplitMatrixOperand operand = split_matrix_operand(decayed_deltas[0], decayed_deltas[1]);
+    const SplitAFragment operand = split_a_fragment(decayed_deltas[0], decayed_deltas[1]);
     /// Lanes 8–15 and 24–31 address the second K half (rows 8–15) of an `ldmatrix.x4.trans` pair of key fragments, lanes 16–31 its
     /// second fragment.
     const std::uint32_t staged_row = (lane_index % ldmatrix_rows) + (ldmatrix_rows * ((lane_index / ldmatrix_rows) % 2));

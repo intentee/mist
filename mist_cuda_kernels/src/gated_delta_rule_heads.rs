@@ -74,59 +74,6 @@ impl GatedDeltaRuleHeads {
             .and_then(|()| self.ensure_state_buffers())
     }
 
-    fn ensure_value_tiles(&self) -> Result<(), CudaKernelsError> {
-        let &Self {
-            states:
-                DeltaRuleStates {
-                    value_head_count,
-                    query_key_head_count,
-                    value_dimension,
-                    ..
-                },
-            ..
-        } = self;
-        let [value_head_count, query_key_head_count, value_dimension] = [
-            value_head_count.get(),
-            query_key_head_count.get(),
-            value_dimension.get(),
-        ];
-        let tiles_per_head = value_dimension.div_ceil(DELTA_RULE_TILE_COLUMNS.get());
-        let bf16_per_smallest_copy = DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
-
-        value_dimension
-            .is_multiple_of(bf16_per_smallest_copy)
-            .then_some(())
-            .ok_or(
-                CudaKernelsError::GatedDeltaRuleHeadsValueDimensionNotWholeCopies {
-                    value_dimension,
-                    bf16_per_smallest_copy,
-                },
-            )
-            .and_then(|()| {
-                value_head_count
-                    .checked_mul(tiles_per_head)
-                    .is_some_and(|tile_count| tile_count <= MAX_GRID_BLOCK_COUNT_Y)
-                    .then_some(())
-                    .ok_or(CudaKernelsError::GatedDeltaRuleHeadsTilesPastGridLimit {
-                        value_head_count,
-                        tiles_per_head,
-                        tile_columns: DELTA_RULE_TILE_COLUMNS.get(),
-                        max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
-                    })
-            })
-            .and_then(|()| {
-                value_head_count
-                    .is_multiple_of(query_key_head_count)
-                    .then_some(())
-                    .ok_or(
-                        CudaKernelsError::GatedDeltaRuleHeadsValueHeadsNotGroupedByQueryKeyHeads {
-                            value_head_count,
-                            query_key_head_count,
-                        },
-                    )
-            })
-    }
-
     fn ensure_key_dimension(&self) -> Result<(), CudaKernelsError> {
         let key_dimension = self.states.key_dimension.get();
         let bf16_per_smallest_copy = DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
@@ -304,6 +251,59 @@ impl GatedDeltaRuleHeads {
                     ],
                 ))
                 .try_for_each(BufferRequirement::ensure_satisfied)
+            })
+    }
+
+    fn ensure_value_tiles(&self) -> Result<(), CudaKernelsError> {
+        let &Self {
+            states:
+                DeltaRuleStates {
+                    value_head_count,
+                    query_key_head_count,
+                    value_dimension,
+                    ..
+                },
+            ..
+        } = self;
+        let [value_head_count, query_key_head_count, value_dimension] = [
+            value_head_count.get(),
+            query_key_head_count.get(),
+            value_dimension.get(),
+        ];
+        let tiles_per_head = value_dimension.div_ceil(DELTA_RULE_TILE_COLUMNS.get());
+        let bf16_per_smallest_copy = DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
+
+        value_dimension
+            .is_multiple_of(bf16_per_smallest_copy)
+            .then_some(())
+            .ok_or(
+                CudaKernelsError::GatedDeltaRuleHeadsValueDimensionNotWholeCopies {
+                    value_dimension,
+                    bf16_per_smallest_copy,
+                },
+            )
+            .and_then(|()| {
+                value_head_count
+                    .checked_mul(tiles_per_head)
+                    .is_some_and(|tile_count| tile_count <= MAX_GRID_BLOCK_COUNT_Y)
+                    .then_some(())
+                    .ok_or(CudaKernelsError::GatedDeltaRuleHeadsTilesPastGridLimit {
+                        value_head_count,
+                        tiles_per_head,
+                        tile_columns: DELTA_RULE_TILE_COLUMNS.get(),
+                        max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
+                    })
+            })
+            .and_then(|()| {
+                value_head_count
+                    .is_multiple_of(query_key_head_count)
+                    .then_some(())
+                    .ok_or(
+                        CudaKernelsError::GatedDeltaRuleHeadsValueHeadsNotGroupedByQueryKeyHeads {
+                            value_head_count,
+                            query_key_head_count,
+                        },
+                    )
             })
     }
 }

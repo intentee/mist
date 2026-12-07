@@ -25,7 +25,7 @@ constexpr unsigned int threads_per_block = chunk_rows * mist::threads_per_warp;
 /// One FMA chain per float of a `float4` load, as the assertion against `floats_per_vector` below requires.
 constexpr std::uint32_t independent_fma_chains = 4;
 constexpr std::uint32_t floats_per_vector = sizeof(float4) / sizeof(float);
-/// Four BF16 values, the group one FMA chain step of a row dot reads per operand.
+/// Four BF16 values of each operand per step of a row dot, one for each of its independent FMA chains.
 constexpr std::uint32_t bf16_per_dot_group = 4;
 constexpr std::uint32_t bf16_per_vector = sizeof(uint4) / sizeof(__nv_bfloat16);
 constexpr std::uint32_t bf16_per_smallest_staged_copy = MIST_DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
@@ -283,7 +283,7 @@ __device__ inline void derive_residual_weights_of_one_new_row(
     const float (&key_coefficients)[chunk_rows][chunk_rows],
     const mist::DeltaRuleChunk chunk,
     const ResidualWeightDestinations destinations,
-    const float (&open_chunk_weights)[chunk_rows][chunk_rows])
+    const float (&staged_open_chunk_residual_weights)[chunk_rows][chunk_rows])
 {
     const std::uint32_t column = threadIdx.x % mist::threads_per_warp;
     const std::uint32_t row = chunk.first_new_row;
@@ -295,7 +295,7 @@ __device__ inline void derive_residual_weights_of_one_new_row(
     float correction = 0.0F;
 
     for (std::uint32_t earlier_row = 0; earlier_row < row; ++earlier_row) {
-        correction = __fmaf_rn(key_coefficients[row][earlier_row], open_chunk_weights[earlier_row][column], correction);
+        correction = __fmaf_rn(key_coefficients[row][earlier_row], staged_open_chunk_residual_weights[earlier_row][column], correction);
     }
 
     const float weight = __fsub_rn(row == column ? 1.0F : 0.0F, correction);
@@ -310,11 +310,11 @@ __device__ inline void derive_residual_weights_of_one_new_row(
 /// The lane's column of T = (I + KC)⁻¹, KC the staged key coefficients below the diagonal, for the chunk's rows up to the last new one, by forward substitution with the earlier rows of the
 /// column in ascending order: rows before the first new one from the open chunk, new rows written to their tokens and, while the chunk
 /// stays open, to the open chunk.
-__device__ inline void derive_residual_weights_of_value_head(
+__device__ inline void derive_residual_weights_of_new_rows(
     const float (&key_coefficients)[chunk_rows][chunk_rows],
     const mist::DeltaRuleChunk chunk,
     const ResidualWeightDestinations destinations,
-    const float (&open_chunk_weights)[chunk_rows][chunk_rows])
+    const float (&staged_open_chunk_residual_weights)[chunk_rows][chunk_rows])
 {
     const std::uint32_t column = threadIdx.x % mist::threads_per_warp;
 
@@ -327,7 +327,7 @@ __device__ inline void derive_residual_weights_of_value_head(
 #pragma unroll
     for (std::uint32_t row = 0; row < chunk_rows; ++row) {
         if (row < chunk.first_new_row) {
-            weights[row] = open_chunk_weights[row][column];
+            weights[row] = staged_open_chunk_residual_weights[row][column];
         } else if (row < chunk.row_end) {
             float correction = 0.0F;
 
@@ -464,7 +464,7 @@ __device__ inline void write_coefficients_and_derive_residual_weights_of_group(
         __syncthreads();
 
         if (warp_value_head.derives_residual_weights) {
-            derive_residual_weights_of_value_head(
+            derive_residual_weights_of_new_rows(
                 staging.key_coefficients[warp_value_head.value_head_in_group],
                 chunk,
                 residual_weight_destinations_of(warp_value_head.value_head_in_group),

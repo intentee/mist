@@ -5,12 +5,12 @@ use crate::delta_rule_chunk_row::DeltaRuleChunkRow;
 use crate::delta_rule_replay_token::DeltaRuleReplayToken;
 use crate::delta_rule_row_coefficients::DeltaRuleRowCoefficients;
 use crate::float_rounding_model::FloatRoundingModel;
-use crate::split_bf16_mma_dot::SplitBf16MmaDot;
+use crate::split_bf16_mma_dot_shape::SplitBf16MmaDotShape;
 use crate::value_with_error_bound::ValueWithErrorBound;
 
 /// The deltas and outputs of a chunk row: low × high, high × low and high × high chained onto the accumulator
 /// (`accumulate_split_a_and_b` in `delta_rule_tensor_core_chunk.cuh`).
-const CHUNK_ROW_PRODUCT: SplitBf16MmaDot = SplitBf16MmaDot {
+const CHUNK_ROW_DOT: SplitBf16MmaDotShape = SplitBf16MmaDotShape {
     split_operands: 2,
     chained_instructions: 3,
     chain_additions: 0,
@@ -18,7 +18,7 @@ const CHUNK_ROW_PRODUCT: SplitBf16MmaDot = SplitBf16MmaDot {
 
 /// The state update: the low, then the high parts of the decayed deltas times the exact BF16 keys, from the decayed state
 /// (`advance_warp_state` in `delta_rule_tensor_core_chunk.cuh`).
-const STATE_UPDATE: SplitBf16MmaDot = SplitBf16MmaDot {
+const STATE_UPDATE_DOT: SplitBf16MmaDotShape = SplitBf16MmaDotShape {
     split_operands: 1,
     chained_instructions: 2,
     chain_additions: 0,
@@ -28,7 +28,7 @@ const STATE_UPDATE: SplitBf16MmaDot = SplitBf16MmaDot {
 pub struct DeltaRuleReplay {
     pub tokens_per_chunk: NonZeroU32,
     pub key_dot_rounding_depth: u32,
-    pub state_projection_dot: SplitBf16MmaDot,
+    pub state_projection_dot: SplitBf16MmaDotShape,
     pub value_dimension: usize,
 }
 
@@ -157,165 +157,10 @@ impl DeltaRuleReplay {
                     model.product(decay_since_chunk_start, *cell),
                     decayed_deltas,
                     keys,
-                    STATE_UPDATE,
+                    STATE_UPDATE_DOT,
                 );
             }
         }
-    }
-
-    fn transposed_to_columns<'rows>(
-        rows: impl Iterator<Item = &'rows [ValueWithErrorBound]>,
-        column_count: usize,
-    ) -> Vec<Vec<ValueWithErrorBound>> {
-        let mut columns = vec![Vec::new(); column_count];
-
-        for row in rows {
-            for (column, &element) in columns.iter_mut().zip(row) {
-                column.push(element);
-            }
-        }
-
-        columns
-    }
-
-    /// Row r of T = (I + KC)⁻¹, KC the chunk's key coefficients below the diagonal, by forward substitution, each entry's correction an FMA chain over the earlier rows in ascending order;
-    /// an earlier row holds no entry past its own column, an exact zero whose FMA leaves the chain unchanged
-    /// (`derive_residual_weights_of_value_head` in `delta_rule_chunk_coefficient_derivation.cuh`).
-    fn row_residual_weights(
-        model: FloatRoundingModel,
-        rows: &[DeltaRuleChunkRow],
-        DeltaRuleRowCoefficients {
-            key_coefficients, ..
-        }: &DeltaRuleRowCoefficients,
-    ) -> Vec<ValueWithErrorBound> {
-        (0..=rows.len())
-            .map(|column| {
-                let correction = rows
-                    .iter()
-                    .zip(key_coefficients)
-                    .filter_map(
-                        |(
-                            DeltaRuleChunkRow {
-                                residual_weights, ..
-                            },
-                            &key_coefficient,
-                        )| {
-                            residual_weights
-                                .get(column)
-                                .map(|&weight| (key_coefficient, weight))
-                        },
-                    )
-                    .fold(
-                        ValueWithErrorBound::exact(0.0),
-                        |correction, (key_coefficient, weight)| {
-                            model.fused_multiply_add(key_coefficient, weight, correction)
-                        },
-                    );
-
-                model.difference(
-                    ValueWithErrorBound::exact(if column == rows.len() { 1.0 } else { 0.0 }),
-                    correction,
-                )
-            })
-            .collect()
-    }
-
-    fn row_residuals(
-        &self,
-        model: FloatRoundingModel,
-        state: &[Vec<ValueWithErrorBound>],
-        DeltaRuleReplayToken {
-            key, value, beta, ..
-        }: &DeltaRuleReplayToken,
-        DeltaRuleRowCoefficients {
-            decay_since_chunk_start,
-            ..
-        }: &DeltaRuleRowCoefficients,
-    ) -> Vec<ValueWithErrorBound> {
-        state
-            .iter()
-            .zip(value)
-            .map(|(column_state, &value)| {
-                let projected_key = model.split_bf16_mma_dot(
-                    ValueWithErrorBound::exact(0.0),
-                    column_state,
-                    key,
-                    self.state_projection_dot,
-                );
-
-                model.product(
-                    *beta,
-                    model.difference(
-                        value,
-                        model.product(*decay_since_chunk_start, projected_key),
-                    ),
-                )
-            })
-            .collect()
-    }
-
-    fn row_deltas(
-        model: FloatRoundingModel,
-        rows: &[DeltaRuleChunkRow],
-        residual_weights: &[ValueWithErrorBound],
-        residuals: &[ValueWithErrorBound],
-    ) -> Vec<ValueWithErrorBound> {
-        Self::transposed_to_columns(
-            rows.iter()
-                .map(|DeltaRuleChunkRow { residuals, .. }| residuals.as_slice())
-                .chain(iter::once(residuals)),
-            residuals.len(),
-        )
-        .iter()
-        .map(|column_residuals| {
-            model.split_bf16_mma_dot(
-                ValueWithErrorBound::exact(0.0),
-                residual_weights,
-                column_residuals,
-                CHUNK_ROW_PRODUCT,
-            )
-        })
-        .collect()
-    }
-
-    fn row_outputs(
-        &self,
-        model: FloatRoundingModel,
-        state: &[Vec<ValueWithErrorBound>],
-        rows: &[DeltaRuleChunkRow],
-        DeltaRuleReplayToken { query, .. }: &DeltaRuleReplayToken,
-        DeltaRuleRowCoefficients {
-            decay_since_chunk_start,
-            query_coefficients,
-            ..
-        }: &DeltaRuleRowCoefficients,
-        deltas: &[ValueWithErrorBound],
-    ) -> Vec<ValueWithErrorBound> {
-        state
-            .iter()
-            .zip(&Self::transposed_to_columns(
-                rows.iter()
-                    .map(|DeltaRuleChunkRow { deltas, .. }| deltas.as_slice())
-                    .chain(iter::once(deltas)),
-                deltas.len(),
-            ))
-            .map(|(column_state, column_deltas)| {
-                model.split_bf16_mma_dot(
-                    model.product(
-                        *decay_since_chunk_start,
-                        model.split_bf16_mma_dot(
-                            ValueWithErrorBound::exact(0.0),
-                            column_state,
-                            query,
-                            self.state_projection_dot,
-                        ),
-                    ),
-                    query_coefficients,
-                    column_deltas,
-                    CHUNK_ROW_PRODUCT,
-                )
-            })
-            .collect()
     }
 
     fn row_coefficients(
@@ -390,6 +235,161 @@ impl DeltaRuleReplay {
                 .collect(),
             decays_since_earlier_rows,
         }
+    }
+
+    fn row_deltas(
+        model: FloatRoundingModel,
+        rows: &[DeltaRuleChunkRow],
+        residual_weights: &[ValueWithErrorBound],
+        residuals: &[ValueWithErrorBound],
+    ) -> Vec<ValueWithErrorBound> {
+        Self::transposed_to_columns(
+            rows.iter()
+                .map(|DeltaRuleChunkRow { residuals, .. }| residuals.as_slice())
+                .chain(iter::once(residuals)),
+            residuals.len(),
+        )
+        .iter()
+        .map(|column_residuals| {
+            model.split_bf16_mma_dot(
+                ValueWithErrorBound::exact(0.0),
+                residual_weights,
+                column_residuals,
+                CHUNK_ROW_DOT,
+            )
+        })
+        .collect()
+    }
+
+    fn row_outputs(
+        &self,
+        model: FloatRoundingModel,
+        state: &[Vec<ValueWithErrorBound>],
+        rows: &[DeltaRuleChunkRow],
+        DeltaRuleReplayToken { query, .. }: &DeltaRuleReplayToken,
+        DeltaRuleRowCoefficients {
+            decay_since_chunk_start,
+            query_coefficients,
+            ..
+        }: &DeltaRuleRowCoefficients,
+        deltas: &[ValueWithErrorBound],
+    ) -> Vec<ValueWithErrorBound> {
+        state
+            .iter()
+            .zip(&Self::transposed_to_columns(
+                rows.iter()
+                    .map(|DeltaRuleChunkRow { deltas, .. }| deltas.as_slice())
+                    .chain(iter::once(deltas)),
+                deltas.len(),
+            ))
+            .map(|(column_state, column_deltas)| {
+                model.split_bf16_mma_dot(
+                    model.product(
+                        *decay_since_chunk_start,
+                        model.split_bf16_mma_dot(
+                            ValueWithErrorBound::exact(0.0),
+                            column_state,
+                            query,
+                            self.state_projection_dot,
+                        ),
+                    ),
+                    query_coefficients,
+                    column_deltas,
+                    CHUNK_ROW_DOT,
+                )
+            })
+            .collect()
+    }
+
+    /// Row r of T = (I + KC)⁻¹, KC the chunk's key coefficients below the diagonal, by forward substitution, each entry's correction an FMA chain over the earlier rows in ascending order;
+    /// an earlier row holds no entry past its own column, an exact zero whose FMA leaves the chain unchanged
+    /// (`derive_residual_weights_of_new_rows` in `delta_rule_chunk_coefficient_derivation.cuh`).
+    fn row_residual_weights(
+        model: FloatRoundingModel,
+        rows: &[DeltaRuleChunkRow],
+        DeltaRuleRowCoefficients {
+            key_coefficients, ..
+        }: &DeltaRuleRowCoefficients,
+    ) -> Vec<ValueWithErrorBound> {
+        (0..=rows.len())
+            .map(|column| {
+                let correction = rows
+                    .iter()
+                    .zip(key_coefficients)
+                    .filter_map(
+                        |(
+                            DeltaRuleChunkRow {
+                                residual_weights, ..
+                            },
+                            &key_coefficient,
+                        )| {
+                            residual_weights
+                                .get(column)
+                                .map(|&weight| (key_coefficient, weight))
+                        },
+                    )
+                    .fold(
+                        ValueWithErrorBound::exact(0.0),
+                        |correction, (key_coefficient, weight)| {
+                            model.fused_multiply_add(key_coefficient, weight, correction)
+                        },
+                    );
+
+                model.difference(
+                    ValueWithErrorBound::exact(if column == rows.len() { 1.0 } else { 0.0 }),
+                    correction,
+                )
+            })
+            .collect()
+    }
+
+    fn row_residuals(
+        &self,
+        model: FloatRoundingModel,
+        state: &[Vec<ValueWithErrorBound>],
+        DeltaRuleReplayToken {
+            key, value, beta, ..
+        }: &DeltaRuleReplayToken,
+        DeltaRuleRowCoefficients {
+            decay_since_chunk_start,
+            ..
+        }: &DeltaRuleRowCoefficients,
+    ) -> Vec<ValueWithErrorBound> {
+        state
+            .iter()
+            .zip(value)
+            .map(|(column_state, &value)| {
+                let projected_key = model.split_bf16_mma_dot(
+                    ValueWithErrorBound::exact(0.0),
+                    column_state,
+                    key,
+                    self.state_projection_dot,
+                );
+
+                model.product(
+                    *beta,
+                    model.difference(
+                        value,
+                        model.product(*decay_since_chunk_start, projected_key),
+                    ),
+                )
+            })
+            .collect()
+    }
+
+    fn transposed_to_columns<'rows>(
+        rows: impl Iterator<Item = &'rows [ValueWithErrorBound]>,
+        column_count: usize,
+    ) -> Vec<Vec<ValueWithErrorBound>> {
+        let mut columns = vec![Vec::new(); column_count];
+
+        for row in rows {
+            for (column, &element) in columns.iter_mut().zip(row) {
+                column.push(element);
+            }
+        }
+
+        columns
     }
 
     fn zeroed_state(&self, tokens: &[DeltaRuleReplayToken]) -> Vec<Vec<ValueWithErrorBound>> {

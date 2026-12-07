@@ -83,7 +83,7 @@ const DELTA_RULE_CHUNK_TOKENS: u32 = 16;
 const DELTA_RULE_WARPS_PER_TILE: u32 = 2;
 /// State columns of one delta-rule tile, the M of the BF16 `mma.sync.m16n8k16` its products run (`SM80_16x8x16_F32BF16BF16F32_TN`, vendored CUTLASS v4.8.1 `cute/arch/mma_sm80.hpp`).
 const DELTA_RULE_TILE_COLUMNS: u32 = 16;
-/// BF16 values of the smallest copy the delta-rule kernel stages rows with: 8 bytes, the `cp.async` size below 16 bytes (PTX ISA 9.2, "cp.async": cp-size 4, 8 or 16), so key and value rows need only be multiples of 4.
+/// BF16 values of the smallest copy the delta-rule kernels stage rows with: 8 bytes, the larger `cp.async` size below 16 bytes (PTX ISA 9.2, "cp.async": cp-size 4, 8 or 16) and the 4 BF16 one step of a coefficient-kernel row dot reads per operand, so key and value rows need only be multiples of 4.
 const DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY: u32 = 4;
 /// Value heads one query-key head of a delta rule may group, the chunk-coefficient kernels' staging slots: the catalogue's largest group, Qwen3.8-27B's 48 value heads over 16 query-key heads (`mist_model_variant_qwen3_8_27b`).
 const DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY: u32 = 3;

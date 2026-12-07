@@ -107,7 +107,7 @@ pub mod rounding_error_bound;
 #[cfg(feature = "cuda")]
 pub mod routed_token;
 #[cfg(feature = "cuda")]
-pub mod split_bf16_mma_dot;
+pub mod split_bf16_mma_dot_shape;
 #[cfg(feature = "cuda")]
 pub mod split_output_linear_rows_case;
 #[cfg(feature = "cuda")]

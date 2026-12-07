@@ -483,12 +483,12 @@ __device__ inline void store_warp_rows(
 }
 
 /// A chunk whose rows are all new in this launch, with its row range a constant the compiler folds into every row test.
-__device__ inline mist::DeltaRuleChunk whole_chunk_of(const mist::DeltaRuleChunk chunk)
+__device__ inline mist::DeltaRuleChunk all_new_chunk_of(const mist::DeltaRuleChunk chunk)
 {
     return mist::DeltaRuleChunk {0, chunk_rows, chunk.first_new_token};
 }
 
-__device__ inline bool is_whole_chunk(const mist::DeltaRuleChunk chunk)
+__device__ inline bool rows_all_new(const mist::DeltaRuleChunk chunk)
 {
     return chunk.first_new_row == 0 && chunk.row_end == chunk_rows;
 }
@@ -611,18 +611,18 @@ __device__ inline SequenceValueTile sequence_value_tile(
     return SequenceValueTile {sequence, value_tile.tile, inputs, cache};
 }
 
-/// Starts the copies of a chunk into a staging buffer, a whole chunk with its row range constant.
-__device__ __forceinline__ void stage_whole_or_partial_chunk(StagedChunk& staged, const HeadChunkInputs& inputs, const HeadCache& cache, const mist::DeltaRuleChunk chunk, const TileColumns tile)
+/// Starts the copies of a chunk into a staging buffer, a chunk whose rows are all new with its row range constant.
+__device__ __forceinline__ void stage_chunk_specializing_all_new(StagedChunk& staged, const HeadChunkInputs& inputs, const HeadCache& cache, const mist::DeltaRuleChunk chunk, const TileColumns tile)
 {
-    if (is_whole_chunk(chunk)) {
-        stage_chunk(staged, inputs, cache, whole_chunk_of(chunk), tile);
+    if (rows_all_new(chunk)) {
+        stage_chunk(staged, inputs, cache, all_new_chunk_of(chunk), tile);
     } else {
         stage_chunk(staged, inputs, cache, chunk, tile);
     }
 }
 
-/// Computes a staged chunk, a whole chunk with its row range constant.
-__device__ __forceinline__ void compute_whole_or_partial_chunk(
+/// Computes a staged chunk, a chunk whose rows are all new with its row range constant.
+__device__ __forceinline__ void compute_chunk_specializing_all_new(
     ChunkStaging& staging,
     const StagedChunk& staged,
     const HeadChunkInputs& inputs,
@@ -632,8 +632,8 @@ __device__ __forceinline__ void compute_whole_or_partial_chunk(
     __nv_bfloat16* const output_rows,
     Accumulator (&state)[tensor_cores::key_fragments_per_warp])
 {
-    if (is_whole_chunk(chunk)) {
-        compute_chunk(staging, staged, inputs, cache, whole_chunk_of(chunk), tile, output_rows, state);
+    if (rows_all_new(chunk)) {
+        compute_chunk(staging, staged, inputs, cache, all_new_chunk_of(chunk), tile, output_rows, state);
     } else {
         compute_chunk(staging, staged, inputs, cache, chunk, tile, output_rows, state);
     }
@@ -683,13 +683,13 @@ __device__ __forceinline__ void run_chunk_passes(
 
             if (chunk_ordinal + 1 < chunk_count) {
                 latest_staged_chunk = mist::delta_rule_chunk(sequence, chunk_ordinal + 1);
-                stage_whole_or_partial_chunk(staging.chunks[(chunk_ordinal + 1) % staged_chunks], inputs, cache, latest_staged_chunk, tile);
+                stage_chunk_specializing_all_new(staging.chunks[(chunk_ordinal + 1) % staged_chunks], inputs, cache, latest_staged_chunk, tile);
             }
 
             __pipeline_commit();
             __pipeline_wait_prior(staged_chunks - 1);
             __syncthreads();
-            compute_whole_or_partial_chunk(staging, staging.chunks[chunk_ordinal % staged_chunks], inputs, cache, computed_chunk, tile, output_rows, state);
+            compute_chunk_specializing_all_new(staging, staging.chunks[chunk_ordinal % staged_chunks], inputs, cache, computed_chunk, tile, output_rows, state);
             state_advanced = state_advanced || mist::delta_rule_chunk_completes(computed_chunk);
             __syncthreads();
         }
@@ -744,12 +744,12 @@ __device__ __forceinline__ void derive_gated_delta_rule_heads(
     const BlockValueTile value_tile = block_value_tile(query_key_head_count, value_dimension);
     const mist::DeltaRuleSequence block_sequence = mist::delta_rule_sequence(
         sequence_token_starts, sequence_token_counts, sequence_slots, token_positions, token_count, sequence_slot_count, blockIdx.x);
-    const SequenceValueTile block = sequence_value_tile(
+    const SequenceValueTile sequence_tile = sequence_value_tile(
         value_tile,
         block_sequence,
         queries, keys, values, value_token_row_column_count, first_value_column, token_gates, residual_weights, query_coefficients, decays_to_chunk_end, decays_since_chunk_start, query_key_head_count, key_dimension, value_dimension, value_head_fragments, open_chunk_key_fragments, fragments_per_sequence_slot, first_value_head_fragment, first_open_chunk_rows_fragment, first_open_chunk_keys_fragment);
-    const TileColumns tile = block.tile;
-    const HeadChunkInputs& inputs = block.inputs;
+    const TileColumns tile = sequence_tile.tile;
+    const HeadChunkInputs& inputs = sequence_tile.inputs;
 
     /// The catalogue's heads fill whole tiles of 128 keys, so a constant key dimension and tile width fold the staging and state
     /// predicates away; narrower heads take the general path with the same arithmetic.
@@ -759,9 +759,9 @@ __device__ __forceinline__ void derive_gated_delta_rule_heads(
         whole_tile_inputs.token_rows.key_dimension = tensor_cores::max_key_dimension;
         run_chunk_passes(
             staging,
-            block.sequence,
+            sequence_tile.sequence,
             whole_tile_inputs,
-            block.cache,
+            sequence_tile.cache,
             TileColumns {tile.first_column, tile_columns},
             tensor_cores::max_key_dimension,
             mid_segment_snapshot_saves,
@@ -771,9 +771,9 @@ __device__ __forceinline__ void derive_gated_delta_rule_heads(
     } else {
         run_chunk_passes(
             staging,
-            block.sequence,
+            sequence_tile.sequence,
             inputs,
-            block.cache,
+            sequence_tile.cache,
             tile,
             key_dimension.value,
             mid_segment_snapshot_saves,
@@ -799,7 +799,7 @@ struct OneNewRow {
     std::uint32_t key_b_column;
     std::uint32_t query_b_column;
     std::uint64_t token_value_head;
-    std::uint64_t token_head_first_element;
+    std::uint64_t token_query_key_head_first_element;
 };
 
 /// The new row's decay since its chunk's start and its β.
@@ -808,19 +808,19 @@ struct NewRowDecayAndBeta {
     float beta;
 };
 
-__device__ inline OneNewRow one_new_row_of(const SequenceValueTile& block)
+__device__ inline OneNewRow one_new_row_of(const SequenceValueTile& sequence_tile)
 {
-    const mist::DeltaRuleChunk chunk = mist::delta_rule_chunk(block.sequence, 0);
+    const mist::DeltaRuleChunk chunk = mist::delta_rule_chunk(sequence_tile.sequence, 0);
     const std::uint32_t key_b_column = chunk.first_new_row % tensor_cores::mma_n;
     const std::uint64_t token = chunk.first_new_token;
-    const HeadTokenRows& rows = block.inputs.token_rows;
+    const HeadTokenRows& rows = sequence_tile.inputs.token_rows;
 
     return OneNewRow {
         chunk,
         chunk.first_new_row / tensor_cores::mma_n,
         key_b_column,
         key_b_column ^ 1U,
-        (token * block.inputs.value_head_count) + block.inputs.value_head,
+        (token * sequence_tile.inputs.value_head_count) + sequence_tile.inputs.value_head,
         ((token * rows.query_key_head_count) + rows.query_key_head) * rows.key_dimension,
     };
 }
@@ -880,7 +880,7 @@ __device__ inline void load_projection_operands(
                                     (static_cast<std::size_t>(2) * lane.thread_in_group);
 
             operands[step][half] =
-                lane_loads_row && key < key_dimension ? loaded_bf16_pair(&projected_rows[new_row.token_head_first_element + key]) : 0U;
+                lane_loads_row && key < key_dimension ? loaded_bf16_pair(&projected_rows[new_row.token_query_key_head_first_element + key]) : 0U;
         }
     }
 }
@@ -965,7 +965,7 @@ __device__ inline void project_state_onto_new_row(
 #pragma unroll
     for (std::size_t step = 0; step < tensor_cores::k_steps_per_warp; ++step) {
         tensor_cores::accumulate_split_a(
-            projection, tensor_cores::split_matrix_operand(state[2 * step], state[(2 * step) + 1]), operands[step][0], operands[step][1]);
+            projection, tensor_cores::split_a_fragment(state[2 * step], state[(2 * step) + 1]), operands[step][0], operands[step][1]);
     }
 
 #pragma unroll
@@ -1062,7 +1062,7 @@ __device__ inline void store_new_row(
 /// At its chunk's last row the new row stages the chunk's keys and decays, advances the state by the chunk and stores it.
 __device__ inline void advance_and_store_state(
     OneNewRowStaging& staging,
-    const SequenceValueTile& block,
+    const SequenceValueTile& sequence_tile,
     const OneNewRow& new_row,
     const std::uint32_t key_dimension,
     const NewRowDecayAndBeta decay_and_beta,
@@ -1076,8 +1076,8 @@ __device__ inline void advance_and_store_state(
         const std::uint32_t row = element / key_dimension;
         const std::uint32_t key = element % key_dimension;
 
-        staging.keys[row][key] = row < new_row_index ? block.cache.open_chunk_keys[(static_cast<std::uint64_t>(row) * key_dimension) + key]
-                                                     : block.inputs.token_rows.keys[new_row.token_head_first_element + key];
+        staging.keys[row][key] = row < new_row_index ? sequence_tile.cache.open_chunk_keys[(static_cast<std::uint64_t>(row) * key_dimension) + key]
+                                                     : sequence_tile.inputs.token_rows.keys[new_row.token_query_key_head_first_element + key];
     }
 
     for (std::uint32_t element = threadIdx.x; element < chunk_rows * padded_columns; element += blockDim.x) {
@@ -1085,12 +1085,12 @@ __device__ inline void advance_and_store_state(
     }
 
     for (std::uint32_t row = threadIdx.x; row < chunk_rows; row += blockDim.x) {
-        staging.decays_to_chunk_end[row] = block.inputs.coefficients.decays_to_chunk_end[(new_row.token_value_head * chunk_rows) + row];
+        staging.decays_to_chunk_end[row] = sequence_tile.inputs.coefficients.decays_to_chunk_end[(new_row.token_value_head * chunk_rows) + row];
     }
 
     __syncthreads();
     tensor_cores::advance_warp_state(state, deltas, staging.decays_to_chunk_end, decay_and_beta.decay_since_chunk_start, staging.keys, first_warp_key());
-    store_warp_state(state, key_dimension, block.tile, block.cache.state);
+    store_warp_state(state, key_dimension, sequence_tile.tile, sequence_tile.cache.state);
 }
 
 /// Row p of a chunk alone, as the chunk kernel computes it: the key and query of the row project in the B columns p mod 8 and its
@@ -1098,30 +1098,30 @@ __device__ inline void advance_and_store_state(
 /// fragments directly, with zeros past row p.
 __device__ __forceinline__ void derive_one_new_row(
     OneNewRowStaging& staging,
-    const SequenceValueTile& block,
+    const SequenceValueTile& sequence_tile,
     const std::uint32_t key_dimension,
     __nv_bfloat16* const output_rows)
 {
-    const OneNewRow new_row = one_new_row_of(block);
-    const HeadChunkInputs& inputs = block.inputs;
+    const OneNewRow new_row = one_new_row_of(sequence_tile);
+    const HeadChunkInputs& inputs = sequence_tile.inputs;
     Accumulator state[tensor_cores::key_fragments_per_warp];
     std::uint32_t projection_operands[tensor_cores::k_steps_per_warp][2];
     tensor_cores::LaneRowWeights residual_weights[tensor_cores::row_fragments];
     RowFragments residuals;
     float new_row_values[2];
 
-    load_warp_state(block.cache.state, key_dimension, block.tile, state);
+    load_warp_state(sequence_tile.cache.state, key_dimension, sequence_tile.tile, state);
     load_projection_operands(inputs.token_rows, new_row, key_dimension, projection_operands);
-    load_residual_weights(inputs, block.cache, new_row, residual_weights);
+    load_residual_weights(inputs, sequence_tile.cache, new_row, residual_weights);
 
     const tensor_cores::LaneRowWeights query_coefficients = load_query_coefficients(inputs, new_row);
 
-    load_open_chunk_residuals(block.cache, block.tile, new_row, residuals);
+    load_open_chunk_residuals(sequence_tile.cache, sequence_tile.tile, new_row, residuals);
 
     const NewRowDecayAndBeta decay_and_beta {
         inputs.coefficients.decays_since_chunk_start[new_row.token_value_head], inputs.token_gates[new_row.token_value_head].beta};
 
-    load_new_row_values(inputs.value_columns, block.tile, new_row, new_row_values);
+    load_new_row_values(inputs.value_columns, sequence_tile.tile, new_row, new_row_values);
 
     Accumulator projection {};
 
@@ -1134,10 +1134,10 @@ __device__ __forceinline__ void derive_one_new_row(
 
     tensor_cores::derive_deltas(residuals, residual_weights, row_fragment_has_rows_before_end, deltas);
     derive_new_row_outputs(projection, deltas, query_coefficients, new_row, decay_and_beta.decay_since_chunk_start, outputs);
-    store_new_row(block.cache, block.tile, new_row, outputs, residuals, output_rows);
+    store_new_row(sequence_tile.cache, sequence_tile.tile, new_row, outputs, residuals, output_rows);
 
     if (mist::delta_rule_chunk_completes(new_row.chunk)) {
-        advance_and_store_state(staging, block, new_row, key_dimension, decay_and_beta, deltas, state);
+        advance_and_store_state(staging, sequence_tile, new_row, key_dimension, decay_and_beta, deltas, state);
     }
 }
 
