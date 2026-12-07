@@ -97,6 +97,7 @@ kernel_cubins_and_function_names!([
     UpdateCholeskyTrailingRows => "update_cholesky_trailing_rows",
     RoundDoublesToFloats => "round_doubles_to_floats",
     AttendHeadsOverBf16KvCellsInRowBlockPairs => "attend_heads_over_bf16_kv_cells_in_row_block_pairs",
+    Nvfp4LinearMmaRowGridTilesStagedByTma => "nvfp4_linear_mma_row_grid_tiles_staged_by_tma",
 ]);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -171,11 +172,12 @@ pub enum CudaKernel {
     UpdateCholeskyTrailingRows,
     RoundDoublesToFloats,
     AttendHeadsOverBf16KvCellsInRowBlockPairs,
+    Nvfp4LinearMmaRowGridTilesStagedByTma,
 }
 
 impl CudaKernel {
     #[must_use]
-    pub const fn all() -> [Self; 70] {
+    pub const fn all() -> [Self; 71] {
         [
             Self::AddRmsNormAndQuantizeFp8E4m3Rows,
             Self::AddRmsNormAndQuantizeNvfp4Rows,
@@ -247,6 +249,7 @@ impl CudaKernel {
             Self::UpdateCholeskyTrailingRows,
             Self::RoundDoublesToFloats,
             Self::AttendHeadsOverBf16KvCellsInRowBlockPairs,
+            Self::Nvfp4LinearMmaRowGridTilesStagedByTma,
         ]
     }
 
@@ -268,6 +271,7 @@ impl CudaKernel {
                 | Self::LinearMmaRowGridTiles
                 | Self::LogitMmaRowGridTiles
                 | Self::Nvfp4LinearMmaRowGridTiles
+                | Self::Nvfp4LinearMmaRowGridTilesStagedByTma
                 | Self::Nvfp4ExpertLinearMmaTiles
                 | Self::Nvfp4ExpertLinearMmaTilesGatheringTokenRows
                 | Self::Fp8E4m3LinearMmaRowGridTiles
@@ -353,6 +357,7 @@ impl CudaKernel {
             Self::UpdateCholeskyTrailingRows => 67,
             Self::RoundDoublesToFloats => 68,
             Self::AttendHeadsOverBf16KvCellsInRowBlockPairs => 69,
+            Self::Nvfp4LinearMmaRowGridTilesStagedByTma => 70,
         }
     }
 }

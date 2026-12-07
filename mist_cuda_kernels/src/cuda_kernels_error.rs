@@ -11,6 +11,7 @@ use mist_cuda_driver_api::cuda_status::CudaStatus;
 
 use crate::cuda_kernel::CudaKernel;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::tensor_map_layout::TensorMapLayout;
 
 #[derive(Debug, Error)]
 pub enum CudaKernelsError {
@@ -584,6 +585,17 @@ pub enum CudaKernelsError {
         kernel: CudaKernel,
         status: CudaStatus,
     },
+    #[error("a tensor map of {layout:?} cannot be encoded: CUDA status {}", .status.code)]
+    TensorMapNotEncoded {
+        layout: TensorMapLayout,
+        status: CudaStatus,
+    },
+    #[error("a tensor map region's byte count does not fit 64 bits")]
+    TensorMapRegionByteCountExceedsU64(#[source] TryFromIntError),
+    #[error(
+        "the NVFP4 projection tiles copied by tensor maps were launched without their tensor maps"
+    )]
+    Nvfp4LinearTensorMapsAbsent,
     #[error("the {kernel:?} module has no dynamic shared memory size symbol: CUDA status {}", .status.code)]
     DynamicSharedMemoryBytesSymbolNotFound {
         kernel: CudaKernel,

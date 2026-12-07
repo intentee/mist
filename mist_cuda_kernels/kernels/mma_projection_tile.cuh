@@ -5,12 +5,15 @@
 #include <cstring>
 #include <type_traits>
 
+#include <cuda.h>
 #include <cuda_bf16.h>
 #include <cuda_device_runtime_api.h>
 #include <cuda_fp8.h>
 #include <cuda_pipeline.h>
 
 #include <cute/arch/copy_sm75.hpp>
+#include <cute/arch/copy_sm90_desc.hpp>
+#include <cute/arch/copy_sm90_tma.hpp>
 #include <cutlass/arch/barrier.h>
 #include <cute/arch/mma_sm120.hpp>
 #include <cute/arch/mma_sm80.hpp>
@@ -35,6 +38,8 @@ constexpr std::uint32_t mma_fragment_accumulators_per_lane = 4;
 constexpr std::uint32_t staged_row_vectors_per_k_group = mma_k_group_row_bytes / sizeof(cute::uint128_t);
 constexpr std::uint32_t row_grid_tile_staging_warps = MIST_MMA_ROW_GRID_TILE_STAGING_WARPS;
 constexpr std::uint32_t row_grid_tile_staging_threads = row_grid_tile_staging_warps * threads_per_warp;
+/// The shared-memory alignment of a tensor copy with the 128-byte swizzle, as the vendored CUTLASS v4.8.1 SM120 block-scaled mainloop aligns its TMA-staged operands (`alignas(1024)` in `cutlass/gemm/collective/sm120_blockscaled_mma_tma.hpp`).
+constexpr std::uint32_t swizzled_shared_destination_alignment_bytes = 1024;
 /// Rows of one `ldmatrix` matrix: `SM75_U32x4_LDSM_N` issues `ldmatrix.sync.aligned.x4.m8n8.shared.b16` (vendored CUTLASS v4.8.1 `cute/arch/copy_sm75.hpp`).
 constexpr std::uint32_t ldmatrix_matrix_rows = 8;
 
@@ -494,6 +499,42 @@ template <typename Shape>
 __device__ inline bool thread_is_in_row_grid_staging_warp()
 {
     return threadIdx.x >= Shape::mma_threads;
+}
+
+struct TensorMapBoxOrigin {
+    std::uint32_t byte_in_row;
+    std::uint32_t row;
+};
+
+__device__ inline void copy_tensor_map_box_to_shared(
+    void* const destination,
+    const CUtensorMap& tensor_map,
+    std::uint64_t* const filled_barrier,
+    const TensorMapBoxOrigin origin)
+{
+    cute::SM90_TMA_LOAD_2D::copy(
+        &tensor_map,
+        filled_barrier,
+        static_cast<std::uint64_t>(cute::TMA::CacheHintSm90::EVICT_NORMAL),
+        destination,
+        static_cast<std::int32_t>(origin.byte_in_row),
+        static_cast<std::int32_t>(origin.row));
+}
+
+template <typename Shape>
+__device__ inline void init_tma_staged_chunk_barriers(typename Shape::Staging& staging)
+{
+    if (threadIdx.x == 0) {
+#pragma unroll
+        for (std::uint32_t buffer_index = 0; buffer_index < Shape::chunk_buffer_count; ++buffer_index) {
+            cutlass::arch::ClusterBarrier::init(&staging.buffer_filled_barriers[buffer_index], 1);
+            cutlass::arch::ClusterBarrier::init(&staging.buffer_released_barriers[buffer_index], Shape::mma_warps);
+        }
+
+        cutlass::arch::fence_barrier_init();
+    }
+
+    __syncthreads();
 }
 
 template <typename Shape, typename AccumulateKGroup>

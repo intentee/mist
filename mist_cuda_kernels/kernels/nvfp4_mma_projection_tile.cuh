@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include <cuda.h>
 #include <cuda_bf16.h>
 #include <cuda_device_runtime_api.h>
 #include <cuda_pipeline.h>
@@ -511,7 +512,8 @@ template <
     std::uint32_t WarpsAlongRows,
     std::uint32_t WarpsAlongOutputColumns,
     std::uint32_t ChunkRowPackedBytes,
-    std::uint32_t ChunkBuffers>
+    std::uint32_t ChunkBuffers,
+    std::uint32_t StagingThreads>
 struct Nvfp4MmaRowGridTileShapeOf {
     static constexpr std::uint32_t k_group_input_columns = nvfp4_k_group_input_columns;
     static constexpr std::uint32_t k_groups_per_chunk = ChunkRowPackedBytes / mma_k_group_row_bytes;
@@ -527,7 +529,7 @@ struct Nvfp4MmaRowGridTileShapeOf {
     static constexpr std::uint32_t chunk_buffer_count = ChunkBuffers;
     static constexpr std::uint32_t mma_warps = WarpsAlongOutputColumns * WarpsAlongRows;
     static constexpr std::uint32_t mma_threads = mma_warps * threads_per_warp;
-    static constexpr std::uint32_t threads = mma_threads + row_grid_tile_staging_threads;
+    static constexpr std::uint32_t threads = mma_threads + StagingThreads;
     static constexpr std::uint32_t staged_row_stride_vectors = ChunkRowPackedBytes / sizeof(cute::uint128_t);
 
     static_assert(staged_row_stride_vectors == RowXorSwizzledVectorPlacement::vectors_per_row);
@@ -759,6 +761,163 @@ __device__ inline void project_nvfp4_row_grid_mma_tile(
         store);
 }
 
+struct Nvfp4InputTensorMaps {
+    CUtensorMap packed_codes;
+    CUtensorMap block_scales;
+};
+
+struct Nvfp4WeightTensorMaps {
+    CUtensorMap packed_codes;
+    CUtensorMap block_scales;
+};
+
+struct ChunkRowsOrigin {
+    std::uint32_t chunk;
+    std::uint32_t first_row;
+};
+
+template <typename Shape, typename OperandTensorMaps>
+__device__ inline void copy_nvfp4_chunk_rows(
+    const OperandTensorMaps& tensor_maps,
+    cute::uint128_t (&packed_codes)[Shape::rows][Shape::staged_row_stride_vectors],
+    std::uint8_t (&block_scales)[Shape::rows][Shape::chunk_row_block_scale_bytes],
+    std::uint64_t* const filled_barrier,
+    const ChunkRowsOrigin origin)
+{
+    constexpr std::uint32_t chunk_row_packed_bytes = Shape::staged_row_stride_vectors * static_cast<std::uint32_t>(sizeof(cute::uint128_t));
+
+    copy_tensor_map_box_to_shared(
+        &packed_codes[0][0], tensor_maps.packed_codes, filled_barrier, TensorMapBoxOrigin {origin.chunk * chunk_row_packed_bytes, origin.first_row});
+    copy_tensor_map_box_to_shared(
+        &block_scales[0][0],
+        tensor_maps.block_scales,
+        filled_barrier,
+        TensorMapBoxOrigin {origin.chunk * Shape::chunk_row_block_scale_bytes, origin.first_row});
+}
+
+template <typename Shape>
+__device__ inline void copy_nvfp4_chunk_weights(
+    const Nvfp4WeightTensorMaps& weight_maps,
+    typename Shape::Staging& staging,
+    const ProjectionTile tile,
+    const std::uint32_t chunk)
+{
+    const std::uint32_t buffer_index = chunk % Shape::chunk_buffer_count;
+
+    copy_nvfp4_chunk_rows<Shape>(
+        weight_maps,
+        staging.chunk_buffers[buffer_index].weights,
+        staging.chunk_buffers[buffer_index].weight_block_scales,
+        &staging.buffer_filled_barriers[buffer_index],
+        ChunkRowsOrigin {chunk, tile.first_column});
+}
+
+template <typename Shape>
+__device__ inline void copy_nvfp4_chunk_inputs(
+    const Nvfp4InputTensorMaps& input_maps,
+    typename Shape::Staging& staging,
+    const ProjectionTile tile,
+    const std::uint32_t chunk)
+{
+    const std::uint32_t buffer_index = chunk % Shape::chunk_buffer_count;
+
+    copy_nvfp4_chunk_rows<Shape>(
+        input_maps,
+        staging.chunk_buffers[buffer_index].inputs,
+        staging.chunk_buffers[buffer_index].input_block_scales,
+        &staging.buffer_filled_barriers[buffer_index],
+        ChunkRowsOrigin {chunk, tile.first_row});
+}
+
+template <typename Shape, typename Store>
+__device__ inline void project_nvfp4_mma_row_grid_tile_staged_by_tma(
+    const Nvfp4InputTensorMaps& input_maps,
+    const Nvfp4WeightTensorMaps& weight_maps,
+    const InputColumnCount input_column_count,
+    const OutputColumnCount output_column_count,
+    const RowCount row_count,
+    typename Shape::Staging& staging,
+    const Store store)
+{
+    static_assert(Shape::rows == Shape::columns);
+    static_assert(sizeof(typename Shape::ChunkStaging) % swizzled_shared_destination_alignment_bytes == 0);
+
+    constexpr std::uint32_t chunk_bytes = (Shape::rows + Shape::columns) *
+                                          ((Shape::staged_row_stride_vectors * static_cast<std::uint32_t>(sizeof(cute::uint128_t))) +
+                                           Shape::chunk_row_block_scale_bytes);
+    const ProjectionTile tile = mma_projection_tile_of_thread_block<Shape>(row_count.value, output_column_count.value);
+    const MmaChainSegmentation segments = mma_chain_segmentation_of<nvfp4_k_group_input_columns>(input_column_count);
+    const std::uint32_t chunk_count = row_grid_input_column_chunk_count<Shape>(input_column_count);
+    const std::uint32_t prefetched_chunk_count = lesser(Shape::chunk_buffer_count, chunk_count);
+    const bool copies_chunks = threadIdx.x == 0;
+    typename Shape::Accumulators segment_accumulators;
+    typename Shape::Accumulators running_sum_of_segments;
+    RowGridSegmentBoundary segment_boundary {segments.k_groups_per_segment};
+
+    init_tma_staged_chunk_barriers<Shape>(staging);
+
+    if (copies_chunks) {
+        for (std::uint32_t chunk = 0; chunk < prefetched_chunk_count; ++chunk) {
+            cutlass::arch::ClusterTransactionBarrier::arrive_and_expect_tx(&staging.buffer_filled_barriers[chunk], chunk_bytes);
+            copy_nvfp4_chunk_weights<Shape>(weight_maps, staging, tile, chunk);
+        }
+    }
+
+    cudaGridDependencySynchronize();
+
+    if (copies_chunks) {
+        for (std::uint32_t chunk = 0; chunk < prefetched_chunk_count; ++chunk) {
+            copy_nvfp4_chunk_inputs<Shape>(input_maps, staging, tile, chunk);
+        }
+    }
+
+    set_to_zero(segment_accumulators);
+    set_to_zero(running_sum_of_segments);
+
+    const auto accumulate_chunks = [&](const auto tile_fills_row_capacity) {
+        for (std::uint32_t chunk = 0; chunk < chunk_count; ++chunk) {
+            const std::uint32_t buffer_index = chunk % Shape::chunk_buffer_count;
+            const std::uint32_t buffer_phase = (chunk / Shape::chunk_buffer_count) % 2;
+
+            cutlass::arch::ClusterBarrier::wait(&staging.buffer_filled_barriers[buffer_index], buffer_phase);
+            accumulate_row_grid_chunk<Shape>(
+                chunk * Shape::k_groups_per_chunk,
+                segments,
+                segment_boundary,
+                segment_accumulators,
+                running_sum_of_segments,
+                [&](const std::uint32_t k_group_in_chunk) {
+                    accumulate_nvfp4_row_grid_k_group<Shape, decltype(tile_fills_row_capacity)::value>(
+                        staging.chunk_buffers[buffer_index],
+                        row_grid_warp_k_group_position<Shape>(k_group_in_chunk),
+                        RowCount {tile.row_count},
+                        segment_accumulators);
+                });
+            __syncwarp();
+
+            if (threadIdx.x % threads_per_warp == 0) {
+                cutlass::arch::ClusterBarrier::arrive(&staging.buffer_released_barriers[buffer_index]);
+            }
+
+            if (copies_chunks && chunk + Shape::chunk_buffer_count < chunk_count) {
+                cutlass::arch::ClusterBarrier::wait(&staging.buffer_released_barriers[buffer_index], buffer_phase);
+                cutlass::arch::ClusterTransactionBarrier::arrive_and_expect_tx(&staging.buffer_filled_barriers[buffer_index], chunk_bytes);
+                copy_nvfp4_chunk_weights<Shape>(weight_maps, staging, tile, chunk + Shape::chunk_buffer_count);
+                copy_nvfp4_chunk_inputs<Shape>(input_maps, staging, tile, chunk + Shape::chunk_buffer_count);
+            }
+        }
+    };
+
+    if (tile.row_count == Shape::rows) {
+        accumulate_chunks(std::true_type {});
+    } else {
+        accumulate_chunks(std::false_type {});
+    }
+
+    move_segment_into_running_sum(segment_accumulators, running_sum_of_segments);
+    store_row_grid_tile<Shape>(tile, output_column_count.value, running_sum_of_segments, store);
+}
+
 using Nvfp4MmaShortTileShape = Nvfp4MmaShortTileShapeOf<MIST_MMA_SHORT_TILE_CHUNK_INPUT_COLUMN_BYTES>;
 using Nvfp4MmaTallTileShape =
     Nvfp4MmaTallTileShapeOf<MIST_MMA_TALL_TILE_ROW_FRAGMENTS, MIST_MMA_TALL_TILE_K_GROUPS_PER_REGISTER_BATCH>;
@@ -768,7 +927,16 @@ using Nvfp4MmaRowGridTileShape = Nvfp4MmaRowGridTileShapeOf<
     MIST_MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS,
     MIST_MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS,
     MIST_MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES,
-    MIST_MMA_NVFP4_ROW_GRID_TILE_CHUNK_BUFFERS>;
+    MIST_MMA_NVFP4_ROW_GRID_TILE_CHUNK_BUFFERS,
+    row_grid_tile_staging_threads>;
+using Nvfp4MmaRowGridTileShapeStagedByTma = Nvfp4MmaRowGridTileShapeOf<
+    MIST_MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP,
+    MIST_MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP,
+    MIST_MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS,
+    MIST_MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS,
+    MIST_MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES,
+    MIST_MMA_NVFP4_ROW_GRID_TILE_CHUNK_BUFFERS,
+    0>;
 
 }
 

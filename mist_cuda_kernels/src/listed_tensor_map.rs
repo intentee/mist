@@ -1,0 +1,8 @@
+use crate::cuda_tensor_map::CudaTensorMap;
+use crate::tensor_map_layout::TensorMapLayout;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ListedTensorMap {
+    pub layout: TensorMapLayout,
+    pub tensor_map: CudaTensorMap,
+}

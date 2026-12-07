@@ -1,5 +1,6 @@
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
+use crate::cuda_tensor_map::CudaTensorMap;
 use crate::delta_rule_input_geometry::DeltaRuleInputGeometry;
 use crate::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
 use crate::kernel_launch::KernelLaunch;
@@ -7,7 +8,9 @@ use crate::kernel_launch_list::KernelLaunchList;
 use crate::kernel_launch_list_entry::KernelLaunchListEntry;
 use crate::launch_geometry::LaunchGeometry;
 use crate::listed_geometry::ListedGeometry;
+use crate::listed_tensor_map::ListedTensorMap;
 use crate::round_counts::RoundCounts;
+use crate::tensor_map_layout::TensorMapLayout;
 use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Debug)]
@@ -16,6 +19,7 @@ pub struct KernelLaunchListBuilder<TCountExpression: CountExpression> {
     delta_rule_input_geometries: Vec<DeltaRuleInputGeometry<TCountExpression>>,
     launch_geometries: Vec<LaunchGeometry<TCountExpression>>,
     launches: Vec<KernelLaunchListEntry<TCountExpression>>,
+    listed_tensor_maps: Vec<ListedTensorMap>,
 }
 
 impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression> {
@@ -26,6 +30,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             delta_rule_input_geometries: Vec::new(),
             launch_geometries: Vec::new(),
             launches: Vec::new(),
+            listed_tensor_maps: Vec::new(),
         }
     }
 
@@ -36,6 +41,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             delta_rule_input_geometries,
             launch_geometries,
             launches,
+            ..
         } = self;
 
         KernelLaunchList {
@@ -69,15 +75,27 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             },
         );
 
-        launch
-            .resolve(&self.step_capacity)
+        let resolved_launch = launch.resolve(&self.step_capacity);
+
+        resolved_launch
             .validate(fixed_shape)
-            .map(|()| {
-                self.launches.push(KernelLaunchListEntry::Single {
+            .and_then(|()| match (launch, resolved_launch) {
+                (
+                    KernelLaunch::Nvfp4LinearRows(arguments),
+                    KernelLaunch::Nvfp4LinearRows(resolved_arguments),
+                ) => resolved_arguments
+                    .tensor_maps(|layout| self.found_or_encoded_tensor_map(layout))
+                    .map(|tensor_maps| KernelLaunchListEntry::Nvfp4LinearRows {
+                        arguments: Box::new(arguments),
+                        tensor_maps: tensor_maps.map(Box::new),
+                        geometry_index,
+                    }),
+                (launch, _) => Ok(KernelLaunchListEntry::Single {
                     launch: Box::new(launch),
                     geometry_index,
-                });
+                }),
             })
+            .map(|entry| self.launches.push(entry))
     }
 
     /// # Errors
@@ -135,6 +153,25 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
                     geometry_index,
                 });
             })
+    }
+
+    fn found_or_encoded_tensor_map(
+        &mut self,
+        layout: TensorMapLayout,
+    ) -> Result<CudaTensorMap, CudaKernelsError> {
+        self.listed_tensor_maps
+            .iter()
+            .find(|ListedTensorMap { layout: known, .. }| *known == layout)
+            .map(|&ListedTensorMap { tensor_map, .. }| tensor_map)
+            .map_or_else(
+                || {
+                    CudaTensorMap::encoded(layout).inspect(|&tensor_map| {
+                        self.listed_tensor_maps
+                            .push(ListedTensorMap { layout, tensor_map });
+                    })
+                },
+                Ok,
+            )
     }
 }
 

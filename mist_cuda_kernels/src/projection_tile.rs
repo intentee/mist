@@ -23,6 +23,8 @@ pub struct ProjectionTile {
     pub mma_tall_tiles_max_call_rows: c_uint,
     pub mma_row_grid_tile: MmaRowGridTile,
     pub mma_large_row_grid_tile: MmaRowGridTile,
+    pub mma_large_row_grid_tile_staged_by_tma: MmaRowGridTile,
+    pub mma_row_grid_chunk_input_column_bytes: c_uint,
     pub nvfp4_expert_tile_mma_warps: c_uint,
     pub nvfp4_expert_tile_rows: c_uint,
     pub nvfp4_expert_tile_warps_with_staging: c_uint,

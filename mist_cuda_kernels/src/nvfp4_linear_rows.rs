@@ -1,3 +1,4 @@
+use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
@@ -6,14 +7,23 @@ use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::PROJECTION_TILE;
+use crate::constants::TENSOR_MAP_ROW_STRIDE_ALIGNMENT_BYTES;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
+use crate::cuda_tensor_map::CudaTensorMap;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
+use crate::mma_row_grid_tile::MmaRowGridTile;
+use crate::nvfp4_linear_tensor_maps::Nvfp4LinearTensorMaps;
+use crate::nvfp4_operand_tensor_maps::Nvfp4OperandTensorMaps;
 use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use crate::nvfp4_weight::Nvfp4Weight;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
+use crate::tensor_map_box::TensorMapBox;
+use crate::tensor_map_global_rows::TensorMapGlobalRows;
+use crate::tensor_map_layout::TensorMapLayout;
+use crate::tensor_map_swizzle::TensorMapSwizzle;
 use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -73,6 +83,13 @@ impl Nvfp4LinearRows {
                     .get()
                     .div_ceil(PROJECTION_TILE.mma_tall_tile_rows),
             )
+        } else if self.operand_rows_admit_tensor_maps() {
+            PlannedKernelLaunch::of_row_grid_tiles(
+                CudaKernel::Nvfp4LinearMmaRowGridTilesStagedByTma,
+                PROJECTION_TILE.mma_large_row_grid_tile_staged_by_tma,
+                self.row_count,
+                self.output_column_count,
+            )
         } else {
             PlannedKernelLaunch::of_row_grid_tiles(
                 CudaKernel::Nvfp4LinearMmaRowGridTiles,
@@ -81,6 +98,87 @@ impl Nvfp4LinearRows {
                 self.output_column_count,
             )
         }
+    }
+
+    pub(crate) fn tensor_maps(
+        &self,
+        mut found_or_encoded_tensor_map: impl FnMut(
+            TensorMapLayout,
+        ) -> Result<CudaTensorMap, CudaKernelsError>,
+    ) -> Result<Option<Nvfp4LinearTensorMaps>, CudaKernelsError> {
+        let &Self {
+            input_rows:
+                Nvfp4QuantizedRows {
+                    packed_code_rows,
+                    block_scale_rows: input_block_scale_rows,
+                },
+            weight:
+                Nvfp4Weight {
+                    packed_rows,
+                    block_scale_rows,
+                },
+            input_row_bytes,
+            ..
+        } = self;
+        let MmaRowGridTile { rows, columns, .. } =
+            PROJECTION_TILE.mma_large_row_grid_tile_staged_by_tma;
+        let chunk_row_bytes = PROJECTION_TILE.mma_row_grid_chunk_input_column_bytes;
+        let chunk_row_block_scale_bytes = chunk_row_bytes
+            .saturating_mul(Nvfp4RowBytes::elements_per_packed_byte().get())
+            / Nvfp4RowBytes::block_element_count();
+        let packed_codes_of = |region: CudaDeviceRegion, tile_rows: c_uint| TensorMapLayout {
+            global: TensorMapGlobalRows {
+                region,
+                row_bytes: input_row_bytes.packed_byte_count(),
+            },
+            copied_box: TensorMapBox {
+                row_bytes: chunk_row_bytes,
+                rows: tile_rows,
+                swizzle: TensorMapSwizzle::Bytes128,
+            },
+        };
+        let block_scales_of = |region: CudaDeviceRegion, tile_rows: c_uint| TensorMapLayout {
+            global: TensorMapGlobalRows {
+                region,
+                row_bytes: input_row_bytes.block_scale_byte_count(),
+            },
+            copied_box: TensorMapBox {
+                row_bytes: chunk_row_block_scale_bytes,
+                rows: tile_rows,
+                swizzle: TensorMapSwizzle::Unswizzled,
+            },
+        };
+
+        self.operand_rows_admit_tensor_maps()
+            .then(|| {
+                found_or_encoded_tensor_map(packed_codes_of(packed_code_rows, rows)).and_then(
+                    |input_packed_codes| {
+                        found_or_encoded_tensor_map(block_scales_of(input_block_scale_rows, rows))
+                            .and_then(|input_block_scales| {
+                                found_or_encoded_tensor_map(packed_codes_of(packed_rows, columns))
+                                    .and_then(|weight_packed_codes| {
+                                        found_or_encoded_tensor_map(block_scales_of(
+                                            block_scale_rows,
+                                            columns,
+                                        ))
+                                        .map(
+                                            |weight_block_scales| Nvfp4LinearTensorMaps {
+                                                input: Nvfp4OperandTensorMaps {
+                                                    packed_codes: input_packed_codes,
+                                                    block_scales: input_block_scales,
+                                                },
+                                                weight: Nvfp4OperandTensorMaps {
+                                                    packed_codes: weight_packed_codes,
+                                                    block_scales: weight_block_scales,
+                                                },
+                                            },
+                                        )
+                                    })
+                            })
+                    },
+                )
+            })
+            .transpose()
     }
 
     pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {
@@ -181,6 +279,18 @@ impl Nvfp4LinearRows {
                 ),
             },
         ]
+    }
+
+    const fn operand_rows_admit_tensor_maps(&self) -> bool {
+        self.input_row_bytes
+            .packed_byte_count()
+            .get()
+            .is_multiple_of(TENSOR_MAP_ROW_STRIDE_ALIGNMENT_BYTES.get())
+            && self
+                .input_row_bytes
+                .block_scale_byte_count()
+                .get()
+                .is_multiple_of(TENSOR_MAP_ROW_STRIDE_ALIGNMENT_BYTES.get())
     }
 }
 

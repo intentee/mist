@@ -53,6 +53,8 @@ pub mod cuda_kernels;
 #[cfg(feature = "cuda")]
 pub mod cuda_kernels_error;
 #[cfg(feature = "cuda")]
+mod cuda_tensor_map;
+#[cfg(feature = "cuda")]
 pub mod delta_rule_chunk_coefficients;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_decay_parameters;
@@ -143,6 +145,8 @@ pub mod linear_rows;
 #[cfg(feature = "cuda")]
 mod listed_geometry;
 #[cfg(feature = "cuda")]
+mod listed_tensor_map;
+#[cfg(feature = "cuda")]
 mod loaded_kernel;
 #[cfg(feature = "cuda")]
 pub mod logit_projection_weight_dtype;
@@ -168,6 +172,10 @@ pub mod nvfp4_expert_linear_rows;
 pub mod nvfp4_expert_weights;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_linear_rows;
+#[cfg(feature = "cuda")]
+mod nvfp4_linear_tensor_maps;
+#[cfg(feature = "cuda")]
+mod nvfp4_operand_tensor_maps;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_quantized_rows;
 #[cfg(feature = "cuda")]
@@ -244,6 +252,14 @@ pub mod swiglu_and_quantize_nvfp4_grouped_rows;
 pub mod swiglu_and_quantize_nvfp4_rows;
 #[cfg(feature = "cuda")]
 pub mod swiglu_rows;
+#[cfg(feature = "cuda")]
+pub mod tensor_map_box;
+#[cfg(feature = "cuda")]
+pub mod tensor_map_global_rows;
+#[cfg(feature = "cuda")]
+pub mod tensor_map_layout;
+#[cfg(feature = "cuda")]
+pub mod tensor_map_swizzle;
 #[cfg(feature = "cuda")]
 pub mod token_key_ranges;
 #[cfg(feature = "cuda")]

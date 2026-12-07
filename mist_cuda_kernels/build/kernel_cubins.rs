@@ -138,7 +138,7 @@ const GPTQ_PENDING_UPDATE_STAGED_BLOCK_POSITIONS: u32 = 64;
 /// Threads along each side of a GPTQ pending-update tile: 16 x 16 threads each own a 4 x 4 block of the 64 x 64 tile.
 const GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE: u32 = 16;
 
-const KERNEL_NAMES: [&str; 70] = [
+const KERNEL_NAMES: [&str; 71] = [
     "add_rms_norm_and_quantize_fp8_e4m3_rows",
     "add_rms_norm_and_quantize_nvfp4_rows",
     "add_rms_norm_rows",
@@ -209,6 +209,7 @@ const KERNEL_NAMES: [&str; 70] = [
     "update_cholesky_trailing_rows",
     "round_doubles_to_floats",
     "attend_heads_over_bf16_kv_cells_in_row_block_pairs",
+    "nvfp4_linear_mma_row_grid_tiles_staged_by_tma",
 ];
 
 pub struct KernelCubins {
@@ -563,6 +564,42 @@ impl KernelCubins {
         ]
     }
 
+    fn projection_tile_expression() -> String {
+        format!(
+            "ProjectionTile {{ rows: {PROJECTION_TILE_ROWS}, warps: {PROJECTION_TILE_WARPS}, columns_per_warp: {PROJECTION_TILE_COLUMNS_PER_WARP}, chunk_input_columns: {PROJECTION_TILE_CHUNK_INPUT_COLUMNS}, vector_load_bytes: {PROJECTION_TILE_VECTOR_LOAD_BYTES}, mma_output_columns_per_warp: {MMA_OUTPUT_COLUMNS_PER_WARP}, mma_k_group_row_bytes: {MMA_K_GROUP_ROW_BYTES}, mma_short_tile_rows: {}, mma_tall_tile_rows: {}, mma_tall_tiles_max_call_rows: {MMA_TALL_TILES_MAX_CALL_ROWS}, mma_row_grid_tile: MmaRowGridTile {{ rows: {}, columns: {}, warps: {} }}, mma_large_row_grid_tile: MmaRowGridTile {{ rows: {}, columns: {}, warps: {} }}, mma_large_row_grid_tile_staged_by_tma: MmaRowGridTile {{ rows: {}, columns: {}, warps: {} }}, mma_row_grid_chunk_input_column_bytes: {MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES}, nvfp4_expert_tile_mma_warps: {NVFP4_EXPERT_TILE_MMA_WARPS}, nvfp4_expert_tile_rows: {}, nvfp4_expert_tile_warps_with_staging: {} }}",
+            MMA_ACTIVATION_ROWS_PER_FRAGMENT,
+            MMA_ACTIVATION_ROWS_PER_FRAGMENT.saturating_mul(MMA_TALL_TILE_ROW_FRAGMENTS),
+            MMA_ACTIVATION_ROWS_PER_FRAGMENT
+                .saturating_mul(MMA_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP)
+                .saturating_mul(MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS),
+            MMA_OUTPUT_COLUMNS_PER_WARP
+                .saturating_mul(MMA_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP)
+                .saturating_mul(MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
+            MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS
+                .saturating_mul(MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS)
+                .saturating_add(MMA_ROW_GRID_TILE_STAGING_WARPS),
+            MMA_ACTIVATION_ROWS_PER_FRAGMENT
+                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP)
+                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS),
+            MMA_OUTPUT_COLUMNS_PER_WARP
+                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP)
+                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
+            MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS
+                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS)
+                .saturating_add(MMA_ROW_GRID_TILE_STAGING_WARPS),
+            MMA_ACTIVATION_ROWS_PER_FRAGMENT
+                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP)
+                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS),
+            MMA_OUTPUT_COLUMNS_PER_WARP
+                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP)
+                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
+            MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS
+                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
+            MMA_ACTIVATION_ROWS_PER_FRAGMENT.saturating_mul(NVFP4_EXPERT_TILE_ROW_FRAGMENTS),
+            NVFP4_EXPERT_TILE_MMA_WARPS.saturating_add(MMA_ROW_GRID_TILE_STAGING_WARPS)
+        )
+    }
+
     fn write_generated_rust_constants(
         &self,
         cuda_toolkit: CudaToolkit,
@@ -579,31 +616,7 @@ impl KernelCubins {
             .and_then(|()| {
                 fs::write(
                     self.out_dir.join("projection_tile.rs"),
-                    format!(
-                        "ProjectionTile {{ rows: {PROJECTION_TILE_ROWS}, warps: {PROJECTION_TILE_WARPS}, columns_per_warp: {PROJECTION_TILE_COLUMNS_PER_WARP}, chunk_input_columns: {PROJECTION_TILE_CHUNK_INPUT_COLUMNS}, vector_load_bytes: {PROJECTION_TILE_VECTOR_LOAD_BYTES}, mma_output_columns_per_warp: {MMA_OUTPUT_COLUMNS_PER_WARP}, mma_k_group_row_bytes: {MMA_K_GROUP_ROW_BYTES}, mma_short_tile_rows: {}, mma_tall_tile_rows: {}, mma_tall_tiles_max_call_rows: {MMA_TALL_TILES_MAX_CALL_ROWS}, mma_row_grid_tile: MmaRowGridTile {{ rows: {}, columns: {}, warps: {} }}, mma_large_row_grid_tile: MmaRowGridTile {{ rows: {}, columns: {}, warps: {} }}, nvfp4_expert_tile_mma_warps: {NVFP4_EXPERT_TILE_MMA_WARPS}, nvfp4_expert_tile_rows: {}, nvfp4_expert_tile_warps_with_staging: {} }}",
-                        MMA_ACTIVATION_ROWS_PER_FRAGMENT,
-                        MMA_ACTIVATION_ROWS_PER_FRAGMENT.saturating_mul(MMA_TALL_TILE_ROW_FRAGMENTS),
-                        MMA_ACTIVATION_ROWS_PER_FRAGMENT
-                            .saturating_mul(MMA_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP)
-                            .saturating_mul(MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS),
-                        MMA_OUTPUT_COLUMNS_PER_WARP
-                            .saturating_mul(MMA_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP)
-                            .saturating_mul(MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
-                        MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS
-                            .saturating_mul(MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS)
-                            .saturating_add(MMA_ROW_GRID_TILE_STAGING_WARPS),
-                        MMA_ACTIVATION_ROWS_PER_FRAGMENT
-                            .saturating_mul(MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP)
-                            .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS),
-                        MMA_OUTPUT_COLUMNS_PER_WARP
-                            .saturating_mul(MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP)
-                            .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
-                        MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS
-                            .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS)
-                            .saturating_add(MMA_ROW_GRID_TILE_STAGING_WARPS),
-                        MMA_ACTIVATION_ROWS_PER_FRAGMENT.saturating_mul(NVFP4_EXPERT_TILE_ROW_FRAGMENTS),
-                        NVFP4_EXPERT_TILE_MMA_WARPS.saturating_add(MMA_ROW_GRID_TILE_STAGING_WARPS)
-                    ),
+                    Self::projection_tile_expression(),
                 )
                 .map_err(KernelBuildScriptError::ProjectionTileNotWritten)
             })

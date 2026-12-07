@@ -38,7 +38,8 @@ using Nvfp4ExpertTileShape = Nvfp4MmaRowGridTileShapeOf<
     1,
     nvfp4_expert_tile_mma_warps,
     MIST_MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES,
-    MIST_NVFP4_EXPERT_TILE_CHUNK_BUFFERS>;
+    MIST_NVFP4_EXPERT_TILE_CHUNK_BUFFERS,
+    row_grid_tile_staging_threads>;
 
 template <typename InputRowOf>
 __device__ inline void project_nvfp4_expert_mma_tile(

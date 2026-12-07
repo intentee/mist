@@ -5,12 +5,19 @@ use crate::delta_rule_input_planned_launches::DeltaRuleInputPlannedLaunches;
 use crate::dependent_launch::DependentLaunch;
 use crate::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
 use crate::kernel_launch::KernelLaunch;
+use crate::nvfp4_linear_rows::Nvfp4LinearRows;
+use crate::nvfp4_linear_tensor_maps::Nvfp4LinearTensorMaps;
 use crate::round_planned_launches::RoundPlannedLaunches;
 
 #[derive(Clone, Debug)]
 pub enum KernelLaunchListEntry<TCountExpression: CountExpression> {
     DeltaRuleInputs {
         arguments: Box<DeriveDeltaRuleInputs<TCountExpression>>,
+        geometry_index: usize,
+    },
+    Nvfp4LinearRows {
+        arguments: Box<Nvfp4LinearRows<TCountExpression>>,
+        tensor_maps: Option<Box<Nvfp4LinearTensorMaps>>,
         geometry_index: usize,
     },
     Single {
@@ -63,6 +70,23 @@ impl<TCountExpression: CountExpression> KernelLaunchListEntry<TCountExpression> 
                                 &arguments, planned,
                             ),
                     }
+                }),
+            Self::Nvfp4LinearRows {
+                arguments,
+                tensor_maps,
+                geometry_index,
+            } => single_launches
+                .get(*geometry_index)
+                .copied()
+                .ok_or(CudaKernelsError::LaunchGeometryNotInRoundPlannedLaunches {
+                    geometry_index: *geometry_index,
+                })
+                .and_then(|planned| {
+                    kernels.launch_nvfp4_linear_rows(
+                        arguments.resolve(round_counts),
+                        tensor_maps.as_deref(),
+                        planned,
+                    )
                 }),
             Self::Single {
                 launch,
