@@ -19,7 +19,7 @@
 namespace mist::delta_rule_chunk_coefficient_derivation {
 
 constexpr std::uint32_t chunk_rows = mist::tokens_per_delta_rule_chunk;
-constexpr std::uint32_t max_key_dimension = MIST_DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION;
+constexpr std::uint32_t max_key_dimension = MIST_DELTA_RULE_MAX_KEY_DIMENSION;
 constexpr std::uint32_t max_key_elements_per_lane = max_key_dimension / mist::threads_per_warp;
 constexpr unsigned int threads_per_block = chunk_rows * mist::threads_per_warp;
 /// One FMA chain per float of a `float4` load, as the assertion against `floats_per_vector` below requires.
@@ -395,8 +395,8 @@ __device__ inline void write_row_coefficients(
     }
 }
 
-/// Stages each group value head's log decays since the chunk's start: the open chunk's for earlier rows and, unless the caller staged
-/// them with the betas, the new rows' token gates.
+/// Stages each group value head's log decays: the open chunk's sums since the chunk's start for earlier rows and, unless the caller
+/// staged them, the new rows' own log decays and betas, which `accumulate_log_decays_since_chunk_start` then sums.
 template <bool NewTokenGatesStagedByCaller, std::uint32_t CoefficientWarps, typename OpenChunkOfValueHeadInGroup, typename TokenGateOfValueHeadInGroupRow>
 __device__ inline void stage_log_decays_and_betas(
     ChunkCoefficientStaging& staging,

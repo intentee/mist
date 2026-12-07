@@ -7,7 +7,7 @@ use mist_segment_chunk::segment_chunk::SegmentChunk;
 
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::DELTA_RULE_CHUNK_TOKENS;
-use crate::constants::DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION;
+use crate::constants::DELTA_RULE_MAX_KEY_DIMENSION;
 use crate::constants::DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::PROJECTION_TILE;
@@ -199,12 +199,12 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                     )
             })
             .and_then(|()| {
-                (key_dimension <= DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION)
+                (key_dimension <= DELTA_RULE_MAX_KEY_DIMENSION)
                     .then_some(())
                     .ok_or(
                         CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsKeyDimensionAboveStagedMax {
                             key_dimension,
-                            max_key_dimension: DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION,
+                            max_key_dimension: DELTA_RULE_MAX_KEY_DIMENSION,
                         },
                     )
             })

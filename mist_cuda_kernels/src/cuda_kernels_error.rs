@@ -286,9 +286,9 @@ pub enum CudaKernelsError {
         bf16_per_smallest_staged_copy: u32,
     },
     #[error(
-        "gated_delta_rule_heads stages state of at most {max_key_dimension} key rows per column, fewer than the key dimension {key_dimension}"
+        "gated_delta_rule_heads holds at most {max_key_dimension} keys of a head, fewer than the key dimension {key_dimension}"
     )]
-    GatedDeltaRuleHeadsKeyDimensionAboveStagedStateMax {
+    GatedDeltaRuleHeadsKeyDimensionAboveMax {
         key_dimension: u32,
         max_key_dimension: u32,
     },

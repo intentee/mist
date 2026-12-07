@@ -87,8 +87,8 @@ const DELTA_RULE_TILE_COLUMNS: u32 = 16;
 const DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY: u32 = 4;
 /// Value heads one query-key head of a delta rule may group, the chunk-coefficient kernels' staging slots: the catalogue's largest group, Qwen3.8-27B's 48 value heads over 16 query-key heads (`mist_model_variant_qwen3_8_27b`).
 const DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY: u32 = 3;
-/// The largest key dimension whose state a delta-rule block stages, the catalogue's largest (commit `bd89cdf`; TODO.md, "the staged maximum of 128, the catalogue's largest").
-const DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION: u32 = 128;
+/// The largest key dimension of a delta-rule head, the catalogue's largest (commit `bd89cdf`; TODO.md, "the staged maximum of 128, the catalogue's largest"): every staged key and query row holds this many keys, and the warps of a tile hold its state between them.
+const DELTA_RULE_MAX_KEY_DIMENSION: u32 = 128;
 /// Tokens of one convolution chunk: 32 and 64 measured equal and 128 slower, and 64 launches fewer empty blocks (TODO.md, "Chunk sweep: 32 / 64 / 128 tokens").
 const CONVOLUTION_TOKEN_CHUNK_TOKENS: u32 = 64;
 /// The longest convolution kernel a channel thread holds in registers: the catalogue's longest, 4 taps, which every linear-attention variant declares (`mist_model_variant_qwen3_5_0_8b`, `mist_model_variant_qwen3_6_35b_a3b`, `mist_model_variant_qwen3_8_27b`, `mist_model_variant_clef_flash`).
@@ -518,8 +518,8 @@ impl KernelCubins {
                 value: i64::from(DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY),
             },
             MacroDefinition {
-                name: "MIST_DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION".to_owned(),
-                value: i64::from(DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION),
+                name: "MIST_DELTA_RULE_MAX_KEY_DIMENSION".to_owned(),
+                value: i64::from(DELTA_RULE_MAX_KEY_DIMENSION),
             },
             MacroDefinition {
                 name: "MIST_CONVOLUTION_TOKEN_CHUNK_TOKENS".to_owned(),
@@ -760,10 +760,10 @@ impl KernelCubins {
         .and_then(|()| {
             fs::write(
                 self.out_dir
-                    .join("delta_rule_staged_state_max_key_dimension.rs"),
-                format!("{DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION}"),
+                    .join("delta_rule_max_key_dimension.rs"),
+                format!("{DELTA_RULE_MAX_KEY_DIMENSION}"),
             )
-            .map_err(KernelBuildScriptError::DeltaRuleStagedStateMaxKeyDimensionNotWritten)
+            .map_err(KernelBuildScriptError::DeltaRuleMaxKeyDimensionNotWritten)
         })
         .and_then(|()| {
             fs::write(

@@ -97,11 +97,9 @@ pub(crate) const DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY: u32 = inclu
     env!("OUT_DIR"),
     "/delta_rule_value_heads_per_query_key_head_capacity.rs"
 ));
-/// The build script's `DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION` (`build/kernel_cubins.rs`), whose doc states its source.
-pub(crate) const DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION: c_uint = include!(concat!(
-    env!("OUT_DIR"),
-    "/delta_rule_staged_state_max_key_dimension.rs"
-));
+/// The build script's `DELTA_RULE_MAX_KEY_DIMENSION` (`build/kernel_cubins.rs`), whose doc states its source.
+pub(crate) const DELTA_RULE_MAX_KEY_DIMENSION: c_uint =
+    include!(concat!(env!("OUT_DIR"), "/delta_rule_max_key_dimension.rs"));
 /// The build script's `CONVOLUTION_TOKEN_CHUNK_TOKENS` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const CONVOLUTION_TOKEN_CHUNK_TOKENS: c_uint = include!(concat!(
     env!("OUT_DIR"),

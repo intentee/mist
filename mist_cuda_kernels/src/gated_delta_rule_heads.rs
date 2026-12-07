@@ -6,7 +6,7 @@ use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
-use crate::constants::DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION;
+use crate::constants::DELTA_RULE_MAX_KEY_DIMENSION;
 use crate::constants::DELTA_RULE_TILE_COLUMNS;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::count_expression::CountExpression;
@@ -89,14 +89,12 @@ impl GatedDeltaRuleHeads {
                 },
             )
             .and_then(|()| {
-                (key_dimension <= DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION)
+                (key_dimension <= DELTA_RULE_MAX_KEY_DIMENSION)
                     .then_some(())
-                    .ok_or(
-                        CudaKernelsError::GatedDeltaRuleHeadsKeyDimensionAboveStagedStateMax {
-                            key_dimension,
-                            max_key_dimension: DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION,
-                        },
-                    )
+                    .ok_or(CudaKernelsError::GatedDeltaRuleHeadsKeyDimensionAboveMax {
+                        key_dimension,
+                        max_key_dimension: DELTA_RULE_MAX_KEY_DIMENSION,
+                    })
             })
     }
 

@@ -37,10 +37,8 @@ pub enum KernelBuildScriptError {
     )]
     DeltaRuleValueHeadsPerQueryKeyHeadCapacityNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
-    #[error(
-        "the largest key dimension the delta rule kernel stages in shared memory cannot be written for the library"
-    )]
-    DeltaRuleStagedStateMaxKeyDimensionNotWritten(#[source] std::io::Error),
+    #[error("the largest key dimension of a delta rule head cannot be written for the library")]
+    DeltaRuleMaxKeyDimensionNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
     #[error("the tokens per chunk of the convolution kernel cannot be written for the library")]
     ConvolutionTokenChunkTokensNotWritten(#[source] std::io::Error),

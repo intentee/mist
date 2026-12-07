@@ -26,7 +26,7 @@ constexpr std::uint32_t mma_n = 8;
 constexpr std::uint32_t mma_k = 16;
 constexpr std::uint32_t chunk_rows = tokens_per_delta_rule_chunk;
 constexpr std::uint32_t row_fragments = chunk_rows / mma_n;
-constexpr std::uint32_t max_key_dimension = MIST_DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION;
+constexpr std::uint32_t max_key_dimension = MIST_DELTA_RULE_MAX_KEY_DIMENSION;
 constexpr std::uint32_t warps_per_tile = MIST_DELTA_RULE_WARPS_PER_TILE;
 constexpr std::uint32_t keys_per_warp = max_key_dimension / warps_per_tile;
 constexpr std::uint32_t key_fragments_per_warp = keys_per_warp / mma_n;
@@ -36,8 +36,8 @@ constexpr std::uint32_t bf16_per_vector = sizeof(uint4) / sizeof(__nv_bfloat16);
 constexpr std::uint32_t ldmatrix_rows = 8;
 /// One 16-byte vector past each staged row, so the eight rows an `ldmatrix` matrix reads start in different banks (Nsight Compute Profiling Guide of CUDA 13.2, "Hardware Model", "Memory": 32 banks of 4 bytes).
 constexpr std::uint32_t staged_key_dimension_row_bf16 = max_key_dimension + bf16_per_vector;
-/// Eight floats past each staged row of chunk weights, so the 16 lanes of a half warp reading two floats each of four rows hit 32 different banks (same guide and section).
-constexpr std::uint32_t staged_weight_row_floats = chunk_rows + 8;
+/// Eight floats past each staged row of chunk coefficients, so the 16 lanes of a half warp reading two floats each of four rows hit 32 different banks (same guide and section).
+constexpr std::uint32_t staged_coefficient_row_floats = chunk_rows + 8;
 
 static_assert(tile_columns == mma_m);
 static_assert(chunk_rows == mma_k);
@@ -49,7 +49,7 @@ static_assert(warps_per_tile >= row_fragments);
 using Accumulator = float[4];
 using RowFragments = Accumulator[row_fragments];
 using StagedKeyDimensionRow = __nv_bfloat16[staged_key_dimension_row_bf16];
-using StagedWeightRow = float[staged_weight_row_floats];
+using StagedCoefficientRow = float[staged_coefficient_row_floats];
 
 /// Two floats split into BF16 parts: the pair of their roundings and the pair of what the roundings left.
 struct SplitBf16Pairs {
@@ -231,21 +231,21 @@ __device__ inline void add_chunk_projections(ChunkProjections& sum, const ChunkP
     }
 }
 
-/// The four chunk weights a lane multiplies in one row fragment: columns 2t, 2t + 1, 8 + 2t and 9 + 2t of row 8 × fragment + g.
-struct LaneRowWeights {
+/// The four chunk coefficients a lane multiplies in one row fragment: columns 2t, 2t + 1, 8 + 2t and 9 + 2t of row 8 × fragment + g.
+struct LaneRowCoefficients {
     float values[4];
 };
 
-__device__ inline LaneRowWeights lane_row_weights(const float* const row, const FragmentLane lane)
+__device__ inline LaneRowCoefficients lane_row_coefficients(const float* const row, const FragmentLane lane)
 {
     const std::uint32_t first_column = 2 * lane.thread_in_group;
 
-    return LaneRowWeights {{row[first_column], row[first_column + 1], row[(mma_k / 2) + first_column], row[(mma_k / 2) + first_column + 1]}};
+    return LaneRowCoefficients {{row[first_column], row[first_column + 1], row[(mma_k / 2) + first_column], row[(mma_k / 2) + first_column + 1]}};
 }
 
-/// A lane's weights of a staged row, zero from the chunk's row end on: a chunk stages no weights there.
-__device__ inline LaneRowWeights staged_lane_row_weights(
-    const StagedWeightRow (&weight_rows)[chunk_rows],
+/// A lane's coefficients of a staged row, zero from the chunk's row end on: a chunk stages none there.
+__device__ inline LaneRowCoefficients staged_lane_row_coefficients(
+    const StagedCoefficientRow (&weight_rows)[chunk_rows],
     const FragmentLane lane,
     const std::uint32_t row_fragment,
     const mist::DeltaRuleChunk chunk)
@@ -253,15 +253,15 @@ __device__ inline LaneRowWeights staged_lane_row_weights(
     const std::uint32_t row_index = (row_fragment * mma_n) + lane.group;
 
     if (row_index >= chunk.row_end) {
-        return LaneRowWeights {};
+        return LaneRowCoefficients {};
     }
 
-    return lane_row_weights(&weight_rows[row_index][0], lane);
+    return lane_row_coefficients(&weight_rows[row_index][0], lane);
 }
 
-/// Chains onto the accumulator a matrix operand split into high and low BF16 parts times one row fragment's transposed chunk weights,
+/// Chains onto the accumulator a matrix operand split into high and low BF16 parts times one row fragment's transposed chunk coefficients,
 /// split the same way: low × high, high × low, then high × high.
-__device__ inline void accumulate_split_a_and_b(Accumulator& accumulator, const SplitAFragment& operand, const LaneRowWeights& weights)
+__device__ inline void accumulate_split_a_and_b(Accumulator& accumulator, const SplitAFragment& operand, const LaneRowCoefficients& weights)
 {
     const SplitBf16Pairs first_k_half = split_bf16_pairs(weights.values[0], weights.values[1]);
     const SplitBf16Pairs second_k_half = split_bf16_pairs(weights.values[2], weights.values[3]);
@@ -274,8 +274,8 @@ __device__ inline void accumulate_split_a_and_b(Accumulator& accumulator, const 
 /// V_new = T·R: each row's delta mixes the residuals of its own and earlier rows by the chunk's residual weights.
 __device__ inline void derive_deltas(
     const RowFragments& residuals,
-    const LaneRowWeights (&residual_weights)[row_fragments],
-    const bool (&row_fragment_has_chunk_rows)[row_fragments],
+    const LaneRowCoefficients (&residual_weights)[row_fragments],
+    const bool (&row_fragment_has_rows_before_row_end)[row_fragments],
     RowFragments& deltas)
 {
     const SplitAFragment operand = split_a_fragment(residuals[0], residuals[1]);
@@ -284,14 +284,14 @@ __device__ inline void derive_deltas(
 
 #pragma unroll
     for (std::uint32_t row_fragment = 0; row_fragment < row_fragments; ++row_fragment) {
-        if (row_fragment_has_chunk_rows[row_fragment]) {
+        if (row_fragment_has_rows_before_row_end[row_fragment]) {
             accumulate_split_a_and_b(deltas[row_fragment], operand, residual_weights[row_fragment]);
         }
     }
 }
 
 /// O = Γ·SQ + (QKᵀΓ ⊙ M)·V_new for one row fragment, Γ the decays since the chunk start, from its query projections already scaled by them.
-__device__ inline void accumulate_outputs(Accumulator& outputs, const RowFragments& deltas, const LaneRowWeights& query_coefficients)
+__device__ inline void accumulate_outputs(Accumulator& outputs, const RowFragments& deltas, const LaneRowCoefficients& query_coefficients)
 {
     accumulate_split_a_and_b(outputs, split_a_fragment(deltas[0], deltas[1]), query_coefficients);
 }
