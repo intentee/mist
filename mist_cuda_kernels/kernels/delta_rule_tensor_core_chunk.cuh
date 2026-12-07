@@ -290,7 +290,7 @@ __device__ inline void derive_deltas(
     }
 }
 
-/// O = Γ·SQ + (QKᵀΓ ⊙ M)·V_new for one row fragment, Γ the decays since the chunk start, from its query projections already scaled by them.
+/// O = Γ·SQ + (QKᵀ ⊙ D ⊙ M)·V_new for one row fragment, Γ the decays since the chunk start and D the decay ratios Γ_r/Γ_e the query coefficients carry, from its query projections already scaled by Γ.
 __device__ inline void accumulate_outputs(Accumulator& outputs, const RowFragments& deltas, const LaneRowCoefficients& query_coefficients)
 {
     accumulate_split_a_and_b(outputs, split_a_fragment(deltas[0], deltas[1]), query_coefficients);

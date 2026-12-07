@@ -223,7 +223,7 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                 (value_head_count / self.states.query_key_head_count <= DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY)
                     .then_some(())
                     .ok_or(
-                        CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsPerQueryKeyHeadPastBlockCapacity {
+                        CudaKernelsError::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsPerQueryKeyHeadPastStagingCapacity {
                             value_heads_per_query_key_head: value_head_count
                                 / self.states.query_key_head_count,
                             value_heads_per_query_key_head_capacity: DELTA_RULE_VALUE_HEADS_PER_QUERY_KEY_HEAD_CAPACITY,

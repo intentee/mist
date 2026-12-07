@@ -549,9 +549,9 @@ pub enum CudaKernelsError {
         query_key_head_count: u32,
     },
     #[error(
-        "normalize_delta_rule_heads_and_derive_chunk_coefficients gives each pair of a value head and a chunk row its own thread, so at most {value_heads_per_query_key_head_capacity} value heads share a query-key head, not {value_heads_per_query_key_head}"
+        "normalize_delta_rule_heads_and_derive_chunk_coefficients stages at most {value_heads_per_query_key_head_capacity} value heads per query-key head, fewer than {value_heads_per_query_key_head}"
     )]
-    NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsPerQueryKeyHeadPastBlockCapacity {
+    NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsValueHeadsPerQueryKeyHeadPastStagingCapacity {
         value_heads_per_query_key_head: u32,
         value_heads_per_query_key_head_capacity: u32,
     },

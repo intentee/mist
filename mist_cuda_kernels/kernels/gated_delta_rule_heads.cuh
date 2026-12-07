@@ -107,7 +107,7 @@ __device__ inline void copy_bf16_elements_async(void* const destination, const v
 }
 
 /// Zeroes the staged key and query columns past a key dimension below the staged maximum once: the state holds zeros there, and an
-/// unwritten column could hold a NaN that a zero does not cancel. A row a chunk does not stage feeds only output columns no store reads.
+/// unwritten column could hold a NaN that a zero does not cancel. A row the chunk does not stage reaches only its own row's projections and outputs, which nothing reads or stores.
 __device__ inline void zero_staged_columns_past_key_dimension(ChunkStaging& staging, const std::uint32_t key_dimension)
 {
     const std::uint32_t padded_key_count = tensor_cores::max_key_dimension - key_dimension;
@@ -1010,7 +1010,7 @@ __device__ inline void set_new_row_residuals(
     }
 }
 
-/// The new row's outputs Γ_p·Sq + (QKᵀΓ ⊙ M)·V_new in the elements of its key's B column, from the query's projection in the neighbouring one.
+/// The new row's outputs Γ_p·Sq + Σ_e (Γ_p/Γ_e)(q·k_e)·V_new,e in the elements of its key's B column, from the query's projection in the neighbouring one.
 __device__ inline void derive_new_row_outputs(
     const Accumulator& key_and_query_projections,
     const RowFragments& deltas,
