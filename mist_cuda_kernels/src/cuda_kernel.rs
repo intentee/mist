@@ -42,10 +42,10 @@ kernel_cubins_and_function_names!([
     F32WeightLogitRowTiles => "f32_weight_logit_row_tiles",
     F32WeightLogitRows => "f32_weight_logit_rows",
     Fp8E4m3LinearMmaShortTiles => "fp8_e4m3_linear_mma_short_tiles",
-    Fp8E4m3LinearMmaRowGridTiles => "fp8_e4m3_linear_mma_row_grid_tiles",
+    Fp8E4m3LinearMmaRowGridTilesStagedByTma => "fp8_e4m3_linear_mma_row_grid_tiles_staged_by_tma",
     Fp8E4m3LinearMmaTallTiles => "fp8_e4m3_linear_mma_tall_tiles",
     Fp8E4m3SplitOutputLinearMmaShortTiles => "fp8_e4m3_split_output_linear_mma_short_tiles",
-    Fp8E4m3SplitOutputLinearMmaRowGridTiles => "fp8_e4m3_split_output_linear_mma_row_grid_tiles",
+    Fp8E4m3SplitOutputLinearMmaRowGridTilesStagedByTma => "fp8_e4m3_split_output_linear_mma_row_grid_tiles_staged_by_tma",
     Fp8E4m3SplitOutputLinearMmaTallTiles => "fp8_e4m3_split_output_linear_mma_tall_tiles",
     GatedDeltaRuleHeads => "gated_delta_rule_heads",
     GatedDeltaRuleHeadsOfOneNewTokenPerSequence => "gated_delta_rule_heads_of_one_new_token_per_sequence",
@@ -71,7 +71,7 @@ kernel_cubins_and_function_names!([
     Nvfp4LinearMmaRowGridTiles => "nvfp4_linear_mma_row_grid_tiles",
     Nvfp4LinearMmaTallTiles => "nvfp4_linear_mma_tall_tiles",
     PairedFp8E4m3AndBf16ProjectionsMmaShortTiles => "paired_fp8_e4m3_and_bf16_projections_mma_short_tiles",
-    PairedFp8E4m3AndBf16ProjectionsMmaRowGridTiles => "paired_fp8_e4m3_and_bf16_projections_mma_row_grid_tiles",
+    PairedFp8E4m3AndBf16ProjectionsMmaRowGridTilesStagedByTma => "paired_fp8_e4m3_and_bf16_projections_mma_row_grid_tiles_staged_by_tma",
     PairedFp8E4m3AndBf16ProjectionsMmaTallTiles => "paired_fp8_e4m3_and_bf16_projections_mma_tall_tiles",
     QuantizeFp8E4m3TokenRows => "quantize_fp8_e4m3_token_rows",
     QuantizeNvfp4TokenRows => "quantize_nvfp4_token_rows",
@@ -117,10 +117,10 @@ pub enum CudaKernel {
     F32WeightLogitRowTiles,
     F32WeightLogitRows,
     Fp8E4m3LinearMmaShortTiles,
-    Fp8E4m3LinearMmaRowGridTiles,
+    Fp8E4m3LinearMmaRowGridTilesStagedByTma,
     Fp8E4m3LinearMmaTallTiles,
     Fp8E4m3SplitOutputLinearMmaShortTiles,
-    Fp8E4m3SplitOutputLinearMmaRowGridTiles,
+    Fp8E4m3SplitOutputLinearMmaRowGridTilesStagedByTma,
     Fp8E4m3SplitOutputLinearMmaTallTiles,
     GatedDeltaRuleHeads,
     GatedDeltaRuleHeadsOfOneNewTokenPerSequence,
@@ -146,7 +146,7 @@ pub enum CudaKernel {
     Nvfp4LinearMmaRowGridTiles,
     Nvfp4LinearMmaTallTiles,
     PairedFp8E4m3AndBf16ProjectionsMmaShortTiles,
-    PairedFp8E4m3AndBf16ProjectionsMmaRowGridTiles,
+    PairedFp8E4m3AndBf16ProjectionsMmaRowGridTilesStagedByTma,
     PairedFp8E4m3AndBf16ProjectionsMmaTallTiles,
     QuantizeFp8E4m3TokenRows,
     QuantizeNvfp4TokenRows,
@@ -194,10 +194,10 @@ impl CudaKernel {
             Self::F32WeightLogitRowTiles,
             Self::F32WeightLogitRows,
             Self::Fp8E4m3LinearMmaShortTiles,
-            Self::Fp8E4m3LinearMmaRowGridTiles,
+            Self::Fp8E4m3LinearMmaRowGridTilesStagedByTma,
             Self::Fp8E4m3LinearMmaTallTiles,
             Self::Fp8E4m3SplitOutputLinearMmaShortTiles,
-            Self::Fp8E4m3SplitOutputLinearMmaRowGridTiles,
+            Self::Fp8E4m3SplitOutputLinearMmaRowGridTilesStagedByTma,
             Self::Fp8E4m3SplitOutputLinearMmaTallTiles,
             Self::GatedDeltaRuleHeads,
             Self::GatedDeltaRuleHeadsOfOneNewTokenPerSequence,
@@ -223,7 +223,7 @@ impl CudaKernel {
             Self::Nvfp4LinearMmaRowGridTiles,
             Self::Nvfp4LinearMmaTallTiles,
             Self::PairedFp8E4m3AndBf16ProjectionsMmaShortTiles,
-            Self::PairedFp8E4m3AndBf16ProjectionsMmaRowGridTiles,
+            Self::PairedFp8E4m3AndBf16ProjectionsMmaRowGridTilesStagedByTma,
             Self::PairedFp8E4m3AndBf16ProjectionsMmaTallTiles,
             Self::QuantizeFp8E4m3TokenRows,
             Self::QuantizeNvfp4TokenRows,
@@ -266,7 +266,7 @@ impl CudaKernel {
                 | Self::AttendHeadsOverBf16KvCellsInRowBlockPairs
                 | Self::AttendHeadsOverFp8E4m3KvCells
                 | Self::PairedFp8E4m3AndBf16ProjectionsMmaShortTiles
-                | Self::PairedFp8E4m3AndBf16ProjectionsMmaRowGridTiles
+                | Self::PairedFp8E4m3AndBf16ProjectionsMmaRowGridTilesStagedByTma
                 | Self::PairedFp8E4m3AndBf16ProjectionsMmaTallTiles
                 | Self::LinearMmaRowGridTiles
                 | Self::LogitMmaRowGridTiles
@@ -274,8 +274,8 @@ impl CudaKernel {
                 | Self::Nvfp4LinearMmaRowGridTilesStagedByTma
                 | Self::Nvfp4ExpertLinearMmaTiles
                 | Self::Nvfp4ExpertLinearMmaTilesGatheringTokenRows
-                | Self::Fp8E4m3LinearMmaRowGridTiles
-                | Self::Fp8E4m3SplitOutputLinearMmaRowGridTiles
+                | Self::Fp8E4m3LinearMmaRowGridTilesStagedByTma
+                | Self::Fp8E4m3SplitOutputLinearMmaRowGridTilesStagedByTma
                 | Self::SplitOutputLinearMmaRowGridTiles
         ) {
             KernelDynamicSharedMemory::SizedByModuleSymbol
@@ -302,10 +302,10 @@ impl CudaKernel {
             Self::F32WeightLogitRowTiles => 12,
             Self::F32WeightLogitRows => 13,
             Self::Fp8E4m3LinearMmaShortTiles => 14,
-            Self::Fp8E4m3LinearMmaRowGridTiles => 15,
+            Self::Fp8E4m3LinearMmaRowGridTilesStagedByTma => 15,
             Self::Fp8E4m3LinearMmaTallTiles => 16,
             Self::Fp8E4m3SplitOutputLinearMmaShortTiles => 17,
-            Self::Fp8E4m3SplitOutputLinearMmaRowGridTiles => 18,
+            Self::Fp8E4m3SplitOutputLinearMmaRowGridTilesStagedByTma => 18,
             Self::Fp8E4m3SplitOutputLinearMmaTallTiles => 19,
             Self::GatedDeltaRuleHeads => 20,
             Self::GatedDeltaRuleHeadsOfOneNewTokenPerSequence => 21,
@@ -331,7 +331,7 @@ impl CudaKernel {
             Self::Nvfp4LinearMmaRowGridTiles => 41,
             Self::Nvfp4LinearMmaTallTiles => 42,
             Self::PairedFp8E4m3AndBf16ProjectionsMmaShortTiles => 43,
-            Self::PairedFp8E4m3AndBf16ProjectionsMmaRowGridTiles => 44,
+            Self::PairedFp8E4m3AndBf16ProjectionsMmaRowGridTilesStagedByTma => 44,
             Self::PairedFp8E4m3AndBf16ProjectionsMmaTallTiles => 45,
             Self::QuantizeFp8E4m3TokenRows => 46,
             Self::QuantizeNvfp4TokenRows => 47,

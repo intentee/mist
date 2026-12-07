@@ -191,6 +191,8 @@ pub mod paired_bf16_projection;
 #[cfg(feature = "cuda")]
 pub mod paired_fp8_e4m3_and_bf16_projections;
 #[cfg(feature = "cuda")]
+mod paired_projection_tensor_maps;
+#[cfg(feature = "cuda")]
 mod planned_kernel_launch;
 #[cfg(feature = "cuda")]
 mod programmatic_stream_serialization_attribute;
@@ -230,6 +232,8 @@ pub mod round_doubles_to_floats;
 mod round_planned_launches;
 #[cfg(feature = "cuda")]
 pub mod route_tokens;
+#[cfg(feature = "cuda")]
+mod row_grid_operand_tensor_maps;
 #[cfg(feature = "cuda")]
 mod row_tiling;
 #[cfg(feature = "cuda")]

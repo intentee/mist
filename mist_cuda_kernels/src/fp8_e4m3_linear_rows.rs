@@ -7,13 +7,16 @@ use crate::buffer_requirement::BufferRequirement;
 use crate::constants::FP8_E4M3_LINEAR_ROWS_KERNEL;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
+use crate::cuda_tensor_map::CudaTensorMap;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
 use crate::fp8_e4m3_weight::Fp8E4m3Weight;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::projection_kernel::ProjectionKernel;
+use crate::row_grid_operand_tensor_maps::RowGridOperandTensorMaps;
 use crate::row_tiling::RowTiling;
+use crate::tensor_map_layout::TensorMapLayout;
 use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -72,6 +75,20 @@ impl Fp8E4m3LinearRows {
             FP8_E4M3_LINEAR_ROWS_KERNEL.kernels,
             self.row_count,
             self.output_column_count,
+        )
+    }
+
+    pub(crate) fn tensor_maps(
+        &self,
+        found_or_encoded_tensor_map: impl FnMut(
+            TensorMapLayout,
+        ) -> Result<CudaTensorMap, CudaKernelsError>,
+    ) -> Result<RowGridOperandTensorMaps, CudaKernelsError> {
+        RowGridOperandTensorMaps::of_operand_rows(
+            self.input_rows.code_rows,
+            self.weight.code_rows,
+            self.input_column_count,
+            found_or_encoded_tensor_map,
         )
     }
 

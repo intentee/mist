@@ -73,12 +73,14 @@ use crate::nvfp4_quantized_rows::Nvfp4QuantizedRows;
 use crate::nvfp4_weight::Nvfp4Weight;
 use crate::paired_bf16_projection::PairedBf16Projection;
 use crate::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
+use crate::paired_projection_tensor_maps::PairedProjectionTensorMaps;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::programmatic_stream_serialization_attribute::ProgrammaticStreamSerializationAttribute;
 use crate::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
 use crate::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use crate::recurrent_state_fragments::RecurrentStateFragments;
 use crate::rms_norm_rows::RmsNormRows;
+use crate::row_grid_operand_tensor_maps::RowGridOperandTensorMaps;
 use crate::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
 
 use crate::round_doubles_to_floats::RoundDoublesToFloats;
@@ -1425,6 +1427,7 @@ impl CudaKernels {
             output_column_count,
             output_rows,
         }: Fp8E4m3LinearRows,
+        &tensor_maps: &RowGridOperandTensorMaps,
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         let mut input_code_rows_pointer = input_code_rows.device_pointer;
@@ -1436,19 +1439,36 @@ impl CudaKernels {
         let mut row_count_argument = row_count.get();
         let mut output_rows_pointer = output_rows.device_pointer;
 
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut input_code_rows_pointer).cast(),
-                (&raw mut token_scales_pointer).cast(),
-                (&raw mut weight_code_rows_pointer).cast(),
-                (&raw mut output_channel_scales_pointer).cast(),
-                (&raw mut input_column_count_argument).cast(),
-                (&raw mut output_column_count_argument).cast(),
-                (&raw mut row_count_argument).cast(),
-                (&raw mut output_rows_pointer).cast(),
-            ],
-        )
+        if planned.kernel == CudaKernel::Fp8E4m3LinearMmaRowGridTilesStagedByTma {
+            let mut tensor_maps_argument = tensor_maps;
+
+            self.launch(
+                planned,
+                &mut [
+                    (&raw mut tensor_maps_argument).cast(),
+                    (&raw mut token_scales_pointer).cast(),
+                    (&raw mut output_channel_scales_pointer).cast(),
+                    (&raw mut input_column_count_argument).cast(),
+                    (&raw mut output_column_count_argument).cast(),
+                    (&raw mut row_count_argument).cast(),
+                    (&raw mut output_rows_pointer).cast(),
+                ],
+            )
+        } else {
+            self.launch(
+                planned,
+                &mut [
+                    (&raw mut input_code_rows_pointer).cast(),
+                    (&raw mut token_scales_pointer).cast(),
+                    (&raw mut weight_code_rows_pointer).cast(),
+                    (&raw mut output_channel_scales_pointer).cast(),
+                    (&raw mut input_column_count_argument).cast(),
+                    (&raw mut output_column_count_argument).cast(),
+                    (&raw mut row_count_argument).cast(),
+                    (&raw mut output_rows_pointer).cast(),
+                ],
+            )
+        }
     }
 
     pub(crate) fn launch_fp8_e4m3_split_output_linear_rows(
@@ -1468,6 +1488,7 @@ impl CudaKernels {
             input_column_count,
             output_segments,
         }: Fp8E4m3SplitOutputLinearRows,
+        &tensor_maps: &RowGridOperandTensorMaps,
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         let mut input_code_rows_pointer = input_code_rows.device_pointer;
@@ -1479,19 +1500,36 @@ impl CudaKernels {
         let mut row_count_argument = row_count.get();
         let mut output_segments_argument = output_segments.kernel_parameter();
 
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut input_code_rows_pointer).cast(),
-                (&raw mut token_scales_pointer).cast(),
-                (&raw mut weight_code_rows_pointer).cast(),
-                (&raw mut output_channel_scales_pointer).cast(),
-                (&raw mut input_column_count_argument).cast(),
-                (&raw mut output_column_count_argument).cast(),
-                (&raw mut row_count_argument).cast(),
-                (&raw mut output_segments_argument).cast(),
-            ],
-        )
+        if planned.kernel == CudaKernel::Fp8E4m3SplitOutputLinearMmaRowGridTilesStagedByTma {
+            let mut tensor_maps_argument = tensor_maps;
+
+            self.launch(
+                planned,
+                &mut [
+                    (&raw mut tensor_maps_argument).cast(),
+                    (&raw mut token_scales_pointer).cast(),
+                    (&raw mut output_channel_scales_pointer).cast(),
+                    (&raw mut input_column_count_argument).cast(),
+                    (&raw mut output_column_count_argument).cast(),
+                    (&raw mut row_count_argument).cast(),
+                    (&raw mut output_segments_argument).cast(),
+                ],
+            )
+        } else {
+            self.launch(
+                planned,
+                &mut [
+                    (&raw mut input_code_rows_pointer).cast(),
+                    (&raw mut token_scales_pointer).cast(),
+                    (&raw mut weight_code_rows_pointer).cast(),
+                    (&raw mut output_channel_scales_pointer).cast(),
+                    (&raw mut input_column_count_argument).cast(),
+                    (&raw mut output_column_count_argument).cast(),
+                    (&raw mut row_count_argument).cast(),
+                    (&raw mut output_segments_argument).cast(),
+                ],
+            )
+        }
     }
 
     pub(crate) fn launch_gated_delta_rule_heads(
@@ -1835,15 +1873,15 @@ impl CudaKernels {
             KernelLaunch::F32WeightLogitRows(arguments) => {
                 self.launch_f32_weight_logit_rows(arguments, planned)
             }
-            KernelLaunch::PairedFp8E4m3AndBf16Projections(arguments) => {
-                self.launch_paired_fp8_e4m3_and_bf16_projections(arguments, planned)
-            }
+            KernelLaunch::PairedFp8E4m3AndBf16Projections(arguments) => self
+                .launch_paired_fp8_e4m3_and_bf16_projections_encoding_tensor_maps(
+                    arguments, planned,
+                ),
             KernelLaunch::Fp8E4m3LinearRows(arguments) => {
-                self.launch_fp8_e4m3_linear_rows(arguments, planned)
+                self.launch_fp8_e4m3_linear_rows_encoding_tensor_maps(arguments, planned)
             }
-            KernelLaunch::Fp8E4m3SplitOutputLinearRows(arguments) => {
-                self.launch_fp8_e4m3_split_output_linear_rows(arguments, planned)
-            }
+            KernelLaunch::Fp8E4m3SplitOutputLinearRows(arguments) => self
+                .launch_fp8_e4m3_split_output_linear_rows_encoding_tensor_maps(arguments, planned),
             KernelLaunch::GatedDeltaRuleHeads(arguments) => {
                 self.launch_gated_delta_rule_heads(&arguments, planned)
             }
@@ -1874,11 +1912,9 @@ impl CudaKernels {
             KernelLaunch::Nvfp4ExpertLinearRows(arguments) => {
                 self.launch_nvfp4_expert_linear_rows(arguments, planned)
             }
-            KernelLaunch::Nvfp4LinearRows(arguments) => arguments
-                .tensor_maps(CudaTensorMap::encoded)
-                .and_then(|tensor_maps| {
-                    self.launch_nvfp4_linear_rows(arguments, tensor_maps.as_ref(), planned)
-                }),
+            KernelLaunch::Nvfp4LinearRows(arguments) => {
+                self.launch_nvfp4_linear_rows_encoding_tensor_maps(arguments, planned)
+            }
             KernelLaunch::QuantizeFp8E4m3TokenRows(arguments) => {
                 self.launch_quantize_fp8_e4m3_token_rows(arguments, planned, dependent_launch)
             }
@@ -2372,6 +2408,7 @@ impl CudaKernels {
                     output_rows: bf16_output_rows,
                 },
         }: PairedFp8E4m3AndBf16Projections,
+        &PairedProjectionTensorMaps { fp8_e4m3, bf16 }: &PairedProjectionTensorMaps,
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         let mut input_code_rows_pointer = input_code_rows.device_pointer;
@@ -2387,23 +2424,44 @@ impl CudaKernels {
         let mut bf16_output_column_count_argument = bf16_output_column_count.get();
         let mut bf16_output_rows_pointer = bf16_output_rows.device_pointer;
 
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut input_code_rows_pointer).cast(),
-                (&raw mut token_scales_pointer).cast(),
-                (&raw mut weight_code_rows_pointer).cast(),
-                (&raw mut output_channel_scales_pointer).cast(),
-                (&raw mut input_column_count_argument).cast(),
-                (&raw mut output_column_count_argument).cast(),
-                (&raw mut row_count_argument).cast(),
-                (&raw mut output_segments_argument).cast(),
-                (&raw mut bf16_input_rows_pointer).cast(),
-                (&raw mut bf16_weight_pointer).cast(),
-                (&raw mut bf16_output_column_count_argument).cast(),
-                (&raw mut bf16_output_rows_pointer).cast(),
-            ],
-        )
+        if planned.kernel == CudaKernel::PairedFp8E4m3AndBf16ProjectionsMmaRowGridTilesStagedByTma {
+            let mut fp8_e4m3_tensor_maps_argument = fp8_e4m3;
+            let mut bf16_tensor_maps_argument = bf16;
+
+            self.launch(
+                planned,
+                &mut [
+                    (&raw mut fp8_e4m3_tensor_maps_argument).cast(),
+                    (&raw mut token_scales_pointer).cast(),
+                    (&raw mut output_channel_scales_pointer).cast(),
+                    (&raw mut input_column_count_argument).cast(),
+                    (&raw mut output_column_count_argument).cast(),
+                    (&raw mut row_count_argument).cast(),
+                    (&raw mut output_segments_argument).cast(),
+                    (&raw mut bf16_output_column_count_argument).cast(),
+                    (&raw mut bf16_tensor_maps_argument).cast(),
+                    (&raw mut bf16_output_rows_pointer).cast(),
+                ],
+            )
+        } else {
+            self.launch(
+                planned,
+                &mut [
+                    (&raw mut input_code_rows_pointer).cast(),
+                    (&raw mut token_scales_pointer).cast(),
+                    (&raw mut weight_code_rows_pointer).cast(),
+                    (&raw mut output_channel_scales_pointer).cast(),
+                    (&raw mut input_column_count_argument).cast(),
+                    (&raw mut output_column_count_argument).cast(),
+                    (&raw mut row_count_argument).cast(),
+                    (&raw mut output_segments_argument).cast(),
+                    (&raw mut bf16_input_rows_pointer).cast(),
+                    (&raw mut bf16_weight_pointer).cast(),
+                    (&raw mut bf16_output_column_count_argument).cast(),
+                    (&raw mut bf16_output_rows_pointer).cast(),
+                ],
+            )
+        }
     }
 
     pub(crate) fn launch_projection(
@@ -3079,6 +3137,30 @@ impl CudaKernels {
         )
     }
 
+    fn launch_fp8_e4m3_linear_rows_encoding_tensor_maps(
+        &self,
+        arguments: Fp8E4m3LinearRows,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        arguments
+            .tensor_maps(CudaTensorMap::encoded)
+            .and_then(|tensor_maps| {
+                self.launch_fp8_e4m3_linear_rows(arguments, &tensor_maps, planned)
+            })
+    }
+
+    fn launch_fp8_e4m3_split_output_linear_rows_encoding_tensor_maps(
+        &self,
+        arguments: Fp8E4m3SplitOutputLinearRows,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        arguments
+            .tensor_maps(CudaTensorMap::encoded)
+            .and_then(|tensor_maps| {
+                self.launch_fp8_e4m3_split_output_linear_rows(arguments, &tensor_maps, planned)
+            })
+    }
+
     fn launch_gather(
         &self,
         GatherEmbeddingRows {
@@ -3140,6 +3222,30 @@ impl CudaKernels {
                 (&raw mut output_rows_pointer).cast(),
             ],
         )
+    }
+
+    fn launch_nvfp4_linear_rows_encoding_tensor_maps(
+        &self,
+        arguments: Nvfp4LinearRows,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        arguments
+            .tensor_maps(CudaTensorMap::encoded)
+            .and_then(|tensor_maps| {
+                self.launch_nvfp4_linear_rows(arguments, tensor_maps.as_ref(), planned)
+            })
+    }
+
+    fn launch_paired_fp8_e4m3_and_bf16_projections_encoding_tensor_maps(
+        &self,
+        arguments: PairedFp8E4m3AndBf16Projections,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        arguments
+            .tensor_maps(CudaTensorMap::encoded)
+            .and_then(|tensor_maps| {
+                self.launch_paired_fp8_e4m3_and_bf16_projections(arguments, &tensor_maps, planned)
+            })
     }
 
     fn launch_with_cholesky_block_arguments(

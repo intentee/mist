@@ -90,6 +90,40 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
                         tensor_maps: tensor_maps.map(Box::new),
                         geometry_index,
                     }),
+                (
+                    KernelLaunch::Fp8E4m3LinearRows(arguments),
+                    KernelLaunch::Fp8E4m3LinearRows(resolved_arguments),
+                ) => resolved_arguments
+                    .tensor_maps(|layout| self.found_or_encoded_tensor_map(layout))
+                    .map(|tensor_maps| KernelLaunchListEntry::Fp8E4m3LinearRows {
+                        arguments: Box::new(arguments),
+                        tensor_maps: Box::new(tensor_maps),
+                        geometry_index,
+                    }),
+                (
+                    KernelLaunch::Fp8E4m3SplitOutputLinearRows(arguments),
+                    KernelLaunch::Fp8E4m3SplitOutputLinearRows(resolved_arguments),
+                ) => resolved_arguments
+                    .tensor_maps(|layout| self.found_or_encoded_tensor_map(layout))
+                    .map(
+                        |tensor_maps| KernelLaunchListEntry::Fp8E4m3SplitOutputLinearRows {
+                            arguments: Box::new(arguments),
+                            tensor_maps: Box::new(tensor_maps),
+                            geometry_index,
+                        },
+                    ),
+                (
+                    KernelLaunch::PairedFp8E4m3AndBf16Projections(arguments),
+                    KernelLaunch::PairedFp8E4m3AndBf16Projections(resolved_arguments),
+                ) => resolved_arguments
+                    .tensor_maps(|layout| self.found_or_encoded_tensor_map(layout))
+                    .map(
+                        |tensor_maps| KernelLaunchListEntry::PairedFp8E4m3AndBf16Projections {
+                            arguments: Box::new(arguments),
+                            tensor_maps: Box::new(tensor_maps),
+                            geometry_index,
+                        },
+                    ),
                 (launch, _) => Ok(KernelLaunchListEntry::Single {
                     launch: Box::new(launch),
                     geometry_index,

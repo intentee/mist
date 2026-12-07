@@ -593,8 +593,10 @@ pub enum CudaKernelsError {
     #[error("a tensor map region's byte count does not fit 64 bits")]
     TensorMapRegionByteCountExceedsU64(#[source] TryFromIntError),
     #[error(
-        "the NVFP4 projection tiles copied by tensor maps were launched without their tensor maps"
+        "the BF16 rows of a paired projection of {input_column_count} columns do not fit 32 bits of bytes"
     )]
+    PairedBf16RowBytesExceedU32 { input_column_count: NonZeroU32 },
+    #[error("the NVFP4 projection tiles staged by TMA were launched without their tensor maps")]
     Nvfp4LinearTensorMapsAbsent,
     #[error("the {kernel:?} module has no dynamic shared memory size symbol: CUDA status {}", .status.code)]
     DynamicSharedMemoryBytesSymbolNotFound {

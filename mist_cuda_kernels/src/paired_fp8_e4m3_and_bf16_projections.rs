@@ -1,5 +1,6 @@
 use std::num::NonZeroU32;
 
+use crate::constants::BF16_ELEMENT_BYTES;
 use crate::constants::FP8_E4M3_LINEAR_ROWS_KERNEL;
 use crate::constants::PAIRED_BF16_PROJECTION_KERNEL;
 use crate::constants::PAIRED_FP8_E4M3_AND_BF16_PROJECTION_KERNELS;
@@ -7,12 +8,16 @@ use crate::constants::PAIRED_FP8_E4M3_SPLIT_OUTPUT_BUFFER_NAMES;
 use crate::constants::PROJECTION_TILE;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
+use crate::cuda_tensor_map::CudaTensorMap;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
 use crate::linear_rows::LinearRows;
 use crate::paired_bf16_projection::PairedBf16Projection;
+use crate::paired_projection_tensor_maps::PairedProjectionTensorMaps;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
+use crate::row_grid_operand_tensor_maps::RowGridOperandTensorMaps;
 use crate::row_tiling::RowTiling;
+use crate::tensor_map_layout::TensorMapLayout;
 use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -49,9 +54,38 @@ impl PairedFp8E4m3AndBf16Projections {
             PAIRED_FP8_E4M3_AND_BF16_PROJECTION_KERNELS,
             self.fp8_e4m3.row_count,
             self.fp8_e4m3_tile_columns_then_bf16_columns(
-                PROJECTION_TILE.mma_large_row_grid_tile.columns,
+                PROJECTION_TILE
+                    .mma_large_row_grid_tile_staged_by_tma
+                    .columns,
             ),
         )
+    }
+
+    pub(crate) fn tensor_maps(
+        &self,
+        mut found_or_encoded_tensor_map: impl FnMut(
+            TensorMapLayout,
+        ) -> Result<CudaTensorMap, CudaKernelsError>,
+    ) -> Result<PairedProjectionTensorMaps, CudaKernelsError> {
+        self.fp8_e4m3
+            .tensor_maps(&mut found_or_encoded_tensor_map)
+            .and_then(|fp8_e4m3| {
+                self.fp8_e4m3
+                    .input_column_count
+                    .checked_mul(BF16_ELEMENT_BYTES)
+                    .ok_or(CudaKernelsError::PairedBf16RowBytesExceedU32 {
+                        input_column_count: self.fp8_e4m3.input_column_count,
+                    })
+                    .and_then(|bf16_row_bytes| {
+                        RowGridOperandTensorMaps::of_operand_rows(
+                            self.bf16.input_rows,
+                            self.bf16.weight,
+                            bf16_row_bytes,
+                            &mut found_or_encoded_tensor_map,
+                        )
+                    })
+                    .map(|bf16| PairedProjectionTensorMaps { fp8_e4m3, bf16 })
+            })
     }
 
     pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {

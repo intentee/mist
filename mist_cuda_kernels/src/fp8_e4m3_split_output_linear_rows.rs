@@ -8,6 +8,7 @@ use crate::constants::FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS;
 use crate::constants::FP8_E4M3_SPLIT_OUTPUT_LINEAR_ROWS_BUFFER_NAMES;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
+use crate::cuda_tensor_map::CudaTensorMap;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::fp8_e4m3_split_output_buffer_names::Fp8E4m3SplitOutputBufferNames;
 use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
@@ -15,7 +16,9 @@ use crate::fp8_e4m3_weight::Fp8E4m3Weight;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::projection_output_segment::ProjectionOutputSegment;
 use crate::projection_output_segments::ProjectionOutputSegments;
+use crate::row_grid_operand_tensor_maps::RowGridOperandTensorMaps;
 use crate::row_tiling::RowTiling;
+use crate::tensor_map_layout::TensorMapLayout;
 use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -72,6 +75,20 @@ impl Fp8E4m3SplitOutputLinearRows {
             FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS,
             self.row_count,
             self.output_segments.output_column_count(),
+        )
+    }
+
+    pub(crate) fn tensor_maps(
+        &self,
+        found_or_encoded_tensor_map: impl FnMut(
+            TensorMapLayout,
+        ) -> Result<CudaTensorMap, CudaKernelsError>,
+    ) -> Result<RowGridOperandTensorMaps, CudaKernelsError> {
+        RowGridOperandTensorMaps::of_operand_rows(
+            self.input_rows.code_rows,
+            self.weight.code_rows,
+            self.input_column_count,
+            found_or_encoded_tensor_map,
         )
     }
 

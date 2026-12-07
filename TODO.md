@@ -438,7 +438,16 @@ Done in the working tree (uncommitted; the user commits):
       - Per call at 2,048 tokens on the 27B: gate/up 883 → 777 µs, down 417 → 368 µs, the step 247.4 → 239.3 ms (`logs/timeline-prefill2048-qwen3.8-27b-{attn-pairs3,nvfp4-tma-prod}.txt`). 80 generations each of the 0.8B, 35B and 27B byte-identical to `40e5200`'s (`logs/identity-*-recompute-nvfp4-tma-prod.json`).
       - 256-byte L2 promotion measured 774–776 against 776 µs (`…-nvfp4-tma-{l2-256,prod}-r{1,2}.txt`), within the runs' spread, so CUTLASS's 128 bytes.
       - Nsight on the 27B's gate/up shape (`logs/ncu-nvfp4-tma-staged-probe.ncu-rep`, a synthetic 2,048 × 5,120 × 34,816 launch): tensor pipe active 61%, 2 warps per scheduler, 9.9 cycles per issued instruction; 13% of warp samples wait on a chunk buffer's filled barrier, so two 36 KB buffers do not hide the copies. A third does not fit the 99 KB per block; 96 × 128 tiles with three 32 KB buffers measured 835 / 418 µs (`…-nvfp4-tma-96x3.txt`), so 128 × 128 with two stays.
-      - Pending: the FP8 row-grid tiles staged the same way. A prototype of the FP8 linear tile measured 419 → 404 and 990 → 968 µs (`tma8-both`); with its staging warps kept idle, 408 and 977 µs (`fp8-tma`).
+      - The FP8 row-grid tiles (linear, split-output and the paired FP8 and BF16 projections) are staged the same way: 8 warps, the two operands' codes copied by tensor maps that the launch list encodes once. FP8 and BF16 row strides are always multiples of 16 bytes, so no warp-staged kernel remains for them. Per call at 2,048 tokens on the 27B: paired 1,029 → 986 µs, linear 419 → 406 and 994 → 965 µs, split-output 873 → 845 µs; the step 237.9 → 233.0 ms (`logs/timeline-prefill2048-qwen3.8-27b-{nvfp4-tma-final,fp8-tma-prod}.txt`). 80 generations each of the 0.8B, 35B and 27B byte-identical to `40e5200`'s (`logs/identity-*-recompute-fp8-tma-prod.json`).
+    - **Prefill-heavy comparison after the TMA staging** (2,048 prompt tokens, 16 output; `logs/prefill-2048-2026-12-07-fp8-tma/`, mist and vLLM in one run). Output tok/s at c = 1 / 8:
+
+      | Model | mist | vLLM | mist / vLLM |
+      |---|---|---|---|
+      | Qwen3.5-0.8B | 327 / 603 | 334 / 574 | 0.98 / 1.05 |
+      | Qwen3.6-35B-A3B | 119 / 180 | 117 / 160 | 1.01 / 1.13 |
+      | Qwen3.8-27B | 35.4 / 59.2 | 39.7 / 78.8 | 0.89 / 0.75 |
+
+      **Open:** the 27B and the 0.8B at one request stay below vLLM. The 0.8B's 2,048-token prompt runs as two rounds, 1,856 + 192 tokens, because a recurrent-state snapshot falls at 29 pages; the 192-token round costs 4.2 ms, its GEMMs and attention filling 48 of 170 SMs. Tall tiles for calls up to 256 rows made that round 4.70 against 4.17 ms (`logs/timeline-prefill2048-qwen3.5-0.8b-{fp8-tma-prod,tall256}.txt`), so 64 stays (`MMA_TALL_TILES_MAX_CALL_ROWS`).
     - **Prefill-heavy comparison** (2,048 prompt tokens, 16 output; `logs/prefill-2048-2026-12-06-ea1c498/`). Output tok/s at c = 1 / 8:
 
       | Model | mist | vLLM | mist / vLLM |

@@ -49,6 +49,8 @@ pub(crate) const WARP_SCHEDULERS_PER_MULTIPROCESSOR: c_uint = 4;
 /// The build script's `ATTENTION_*` constants (`build/kernel_cubins.rs`), whose docs state their sources.
 pub(crate) const ATTENTION_TILING: AttentionTiling =
     include!(concat!(env!("OUT_DIR"), "/attention_tiling.rs"));
+/// Bytes of one BF16 element, the 16-bit `__nv_bfloat16` of CUDA 13.2's `cuda_bf16.h`.
+pub(crate) const BF16_ELEMENT_BYTES: NonZeroU32 = NonZeroU32::MIN.saturating_add(1);
 /// `CU_TENSOR_MAP_DATA_TYPE_UINT8` = 0 in CUDA 13.2's `cuda.h`: tensor maps address operand rows as bytes.
 pub(crate) const TENSOR_MAP_UINT8_DATA_TYPE: c_uint = 0;
 /// `CU_TENSOR_MAP_INTERLEAVE_NONE` = 0 in CUDA 13.2's `cuda.h`.
@@ -135,8 +137,9 @@ pub(crate) const PAIRED_FP8_E4M3_AND_BF16_PROJECTION_KERNELS: ProjectionKernels 
     ProjectionKernels::MmaTiles {
         short_tiles_kernel: CudaKernel::PairedFp8E4m3AndBf16ProjectionsMmaShortTiles,
         tall_tiles_kernel: CudaKernel::PairedFp8E4m3AndBf16ProjectionsMmaTallTiles,
-        row_grid_tiles_kernel: CudaKernel::PairedFp8E4m3AndBf16ProjectionsMmaRowGridTiles,
-        row_grid_tile: PROJECTION_TILE.mma_large_row_grid_tile,
+        row_grid_tiles_kernel:
+            CudaKernel::PairedFp8E4m3AndBf16ProjectionsMmaRowGridTilesStagedByTma,
+        row_grid_tile: PROJECTION_TILE.mma_large_row_grid_tile_staged_by_tma,
         tall_tiles_call_rows: MmaTallTilesCallRows::UpToMaxCallRows,
     };
 pub(crate) const PAIRED_BF16_PROJECTION_KERNEL: ProjectionKernel = ProjectionKernel {
@@ -161,8 +164,8 @@ pub(crate) const FP8_E4M3_LINEAR_ROWS_KERNEL: ProjectionKernel = ProjectionKerne
     kernels: ProjectionKernels::MmaTiles {
         short_tiles_kernel: CudaKernel::Fp8E4m3LinearMmaShortTiles,
         tall_tiles_kernel: CudaKernel::Fp8E4m3LinearMmaTallTiles,
-        row_grid_tiles_kernel: CudaKernel::Fp8E4m3LinearMmaRowGridTiles,
-        row_grid_tile: PROJECTION_TILE.mma_large_row_grid_tile,
+        row_grid_tiles_kernel: CudaKernel::Fp8E4m3LinearMmaRowGridTilesStagedByTma,
+        row_grid_tile: PROJECTION_TILE.mma_large_row_grid_tile_staged_by_tma,
         tall_tiles_call_rows: MmaTallTilesCallRows::UpToMaxCallRows,
     },
     input_element_bytes: size_of::<u8>(),
@@ -176,8 +179,8 @@ pub(crate) const FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS: ProjectionKern
     ProjectionKernels::MmaTiles {
         short_tiles_kernel: CudaKernel::Fp8E4m3SplitOutputLinearMmaShortTiles,
         tall_tiles_kernel: CudaKernel::Fp8E4m3SplitOutputLinearMmaTallTiles,
-        row_grid_tiles_kernel: CudaKernel::Fp8E4m3SplitOutputLinearMmaRowGridTiles,
-        row_grid_tile: PROJECTION_TILE.mma_large_row_grid_tile,
+        row_grid_tiles_kernel: CudaKernel::Fp8E4m3SplitOutputLinearMmaRowGridTilesStagedByTma,
+        row_grid_tile: PROJECTION_TILE.mma_large_row_grid_tile_staged_by_tma,
         tall_tiles_call_rows: MmaTallTilesCallRows::UpToMaxCallRows,
     };
 pub(crate) const FP8_E4M3_SPLIT_OUTPUT_LINEAR_ROWS_BUFFER_NAMES: Fp8E4m3SplitOutputBufferNames =
