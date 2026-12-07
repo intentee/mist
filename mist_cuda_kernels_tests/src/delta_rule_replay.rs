@@ -10,7 +10,7 @@ use crate::value_with_error_bound::ValueWithErrorBound;
 
 /// The deltas and outputs of a chunk row: low × high, high × low and high × high chained onto the accumulator
 /// (`accumulate_split_a_and_b` in `delta_rule_tensor_core_chunk.cuh`).
-const DELTA_AND_OUTPUT_DOT: SplitBf16MmaDotRounding = SplitBf16MmaDotRounding {
+const DELTA_AND_OUTPUT_DOT_ROUNDING: SplitBf16MmaDotRounding = SplitBf16MmaDotRounding {
     split_operands: 2,
     chained_instructions: 3,
     chain_additions: 0,
@@ -18,7 +18,7 @@ const DELTA_AND_OUTPUT_DOT: SplitBf16MmaDotRounding = SplitBf16MmaDotRounding {
 
 /// The state update: the low, then the high parts of the decayed deltas times the exact BF16 keys, from the decayed state
 /// (`advance_warp_state` in `delta_rule_tensor_core_chunk.cuh`).
-const STATE_UPDATE_DOT: SplitBf16MmaDotRounding = SplitBf16MmaDotRounding {
+const STATE_UPDATE_DOT_ROUNDING: SplitBf16MmaDotRounding = SplitBf16MmaDotRounding {
     split_operands: 1,
     chained_instructions: 2,
     chain_additions: 0,
@@ -28,7 +28,7 @@ const STATE_UPDATE_DOT: SplitBf16MmaDotRounding = SplitBf16MmaDotRounding {
 pub struct DeltaRuleReplay {
     pub tokens_per_chunk: NonZeroU32,
     pub key_dot_rounding_depth: u32,
-    pub state_projection_dot: SplitBf16MmaDotRounding,
+    pub state_projection_dot_rounding: SplitBf16MmaDotRounding,
     pub value_dimension: usize,
 }
 
@@ -157,7 +157,7 @@ impl DeltaRuleReplay {
                     model.product(decay_since_chunk_start, *cell),
                     decayed_deltas,
                     keys,
-                    STATE_UPDATE_DOT,
+                    STATE_UPDATE_DOT_ROUNDING,
                 );
             }
         }
@@ -255,7 +255,7 @@ impl DeltaRuleReplay {
                 ValueWithErrorBound::exact(0.0),
                 residual_weights,
                 column_residuals,
-                DELTA_AND_OUTPUT_DOT,
+                DELTA_AND_OUTPUT_DOT_ROUNDING,
             )
         })
         .collect()
@@ -290,12 +290,12 @@ impl DeltaRuleReplay {
                             ValueWithErrorBound::exact(0.0),
                             column_state,
                             query,
-                            self.state_projection_dot,
+                            self.state_projection_dot_rounding,
                         ),
                     ),
                     query_coefficients,
                     column_deltas,
-                    DELTA_AND_OUTPUT_DOT,
+                    DELTA_AND_OUTPUT_DOT_ROUNDING,
                 )
             })
             .collect()
@@ -363,7 +363,7 @@ impl DeltaRuleReplay {
                     ValueWithErrorBound::exact(0.0),
                     column_state,
                     key,
-                    self.state_projection_dot,
+                    self.state_projection_dot_rounding,
                 );
 
                 model.product(

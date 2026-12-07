@@ -51,7 +51,8 @@ using RowFragments = Accumulator[row_fragments];
 using StagedKeyDimensionRow = __nv_bfloat16[staged_key_dimension_row_bf16];
 using StagedWeightRow = float[staged_weight_row_floats];
 
-struct Bf16HighLowPairs {
+/// Two floats split into BF16 parts: the pair of their roundings and the pair of what the roundings left.
+struct SplitBf16Pairs {
     std::uint32_t high;
     std::uint32_t low;
 };
@@ -92,20 +93,20 @@ __device__ inline std::uint32_t accumulator_state_column(const FragmentLane lane
     return lane.group + ((mma_m / 2) * (element / 2));
 }
 
-__device__ inline Bf16HighLowPairs bf16_high_low_pairs(const float even, const float odd)
+__device__ inline SplitBf16Pairs split_bf16_pairs(const float even, const float odd)
 {
     const std::uint32_t high = mist::packed_bf16_pair(even, odd);
 
-    return Bf16HighLowPairs {high, mist::packed_bf16_pair(__fsub_rn(even, mist::even_bf16_of_pair(high)), __fsub_rn(odd, mist::odd_bf16_of_pair(high)))};
+    return SplitBf16Pairs {high, mist::packed_bf16_pair(__fsub_rn(even, mist::even_bf16_of_pair(high)), __fsub_rn(odd, mist::odd_bf16_of_pair(high)))};
 }
 
 __device__ inline SplitAFragment split_a_fragment(const Accumulator& first_k_half, const Accumulator& second_k_half)
 {
-    const Bf16HighLowPairs operands[4] = {
-        bf16_high_low_pairs(first_k_half[0], first_k_half[1]),
-        bf16_high_low_pairs(first_k_half[2], first_k_half[3]),
-        bf16_high_low_pairs(second_k_half[0], second_k_half[1]),
-        bf16_high_low_pairs(second_k_half[2], second_k_half[3]),
+    const SplitBf16Pairs operands[4] = {
+        split_bf16_pairs(first_k_half[0], first_k_half[1]),
+        split_bf16_pairs(first_k_half[2], first_k_half[3]),
+        split_bf16_pairs(second_k_half[0], second_k_half[1]),
+        split_bf16_pairs(second_k_half[2], second_k_half[3]),
     };
     SplitAFragment split {};
 
@@ -262,12 +263,12 @@ __device__ inline LaneRowWeights staged_lane_row_weights(
 /// split the same way: low × high, high × low, then high × high.
 __device__ inline void accumulate_split_a_and_b(Accumulator& accumulator, const SplitAFragment& operand, const LaneRowWeights& weights)
 {
-    const Bf16HighLowPairs first = bf16_high_low_pairs(weights.values[0], weights.values[1]);
-    const Bf16HighLowPairs second = bf16_high_low_pairs(weights.values[2], weights.values[3]);
+    const SplitBf16Pairs first_k_half = split_bf16_pairs(weights.values[0], weights.values[1]);
+    const SplitBf16Pairs second_k_half = split_bf16_pairs(weights.values[2], weights.values[3]);
 
-    accumulate(accumulator, operand.low, first.high, second.high);
-    accumulate(accumulator, operand.high, first.low, second.low);
-    accumulate(accumulator, operand.high, first.high, second.high);
+    accumulate(accumulator, operand.low, first_k_half.high, second_k_half.high);
+    accumulate(accumulator, operand.high, first_k_half.low, second_k_half.low);
+    accumulate(accumulator, operand.high, first_k_half.high, second_k_half.high);
 }
 
 /// V_new = T·R: each row's delta mixes the residuals of its own and earlier rows by the chunk's residual weights.
@@ -322,14 +323,14 @@ __device__ inline void advance_warp_state(
     /// Lanes 8–15 and 24–31 address the second K half (rows 8–15) of an `ldmatrix.x4.trans` pair of key fragments, lanes 16–31 its
     /// second fragment.
     const std::uint32_t staged_row = (lane_index % ldmatrix_rows) + (ldmatrix_rows * ((lane_index / ldmatrix_rows) % 2));
-    const std::uint32_t staged_fragment = lane_index / (2 * ldmatrix_rows);
+    const std::uint32_t lane_pair_fragment = lane_index / (2 * ldmatrix_rows);
 
 #pragma unroll
     for (std::size_t fragment = 0; fragment < key_fragments_per_warp; fragment += 2) {
         std::uint32_t key_operands[4];
 
         cute::SM75_U16x8_LDSM_T::copy(
-            staged_vector(&keys[staged_row][first_warp_key + ((fragment + staged_fragment) * mma_n)]),
+            staged_vector(&keys[staged_row][first_warp_key + ((fragment + lane_pair_fragment) * mma_n)]),
             key_operands[0],
             key_operands[1],
             key_operands[2],
