@@ -186,10 +186,10 @@ __device__ inline void project_warp_state(
     const bool (&row_fragment_has_new_rows)[row_fragments],
     ChunkProjections& projections)
 {
-    const std::uint32_t lane = threadIdx.x % threads_per_warp;
+    const std::uint32_t lane_index = threadIdx.x % threads_per_warp;
     /// Lanes 0–15 address the 16 rows of the K step's first eight keys, lanes 16–31 those of its second eight.
-    const std::uint32_t staged_row = lane % chunk_rows;
-    const std::uint32_t staged_key_half = lane / chunk_rows;
+    const std::uint32_t staged_row = lane_index % chunk_rows;
+    const std::uint32_t staged_key_half = lane_index / chunk_rows;
 
     zero_row_fragments(projections.onto_keys);
     zero_row_fragments(projections.onto_queries);

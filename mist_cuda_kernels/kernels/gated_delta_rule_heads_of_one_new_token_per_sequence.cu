@@ -54,11 +54,11 @@ extern "C" __global__ void __launch_bounds__(mist::gated_delta_rule_heads::threa
         queries, keys, values, value_token_row_column_count, first_value_column, token_gates, residual_weights, query_coefficients, decays_to_chunk_end, decays_since_chunk_start, query_key_head_count, key_dimension, value_dimension, value_head_fragments, open_chunk_key_fragments, fragments_per_sequence_slot, first_value_head_fragment, first_open_chunk_rows_fragment, first_open_chunk_keys_fragment);
 
     if (key_dimension.value == mist::delta_rule_tensor_cores::max_key_dimension && sequence_tile.tile.column_count == kernel::tile_columns) {
-        kernel::SequenceValueTile whole_sequence_tile = sequence_tile;
+        kernel::SequenceValueTile whole_tile_sequence_tile = sequence_tile;
 
-        whole_sequence_tile.inputs.token_rows.key_dimension = mist::delta_rule_tensor_cores::max_key_dimension;
-        whole_sequence_tile.tile.column_count = kernel::tile_columns;
-        kernel::derive_one_new_row(staging, whole_sequence_tile, mist::delta_rule_tensor_cores::max_key_dimension, outputs);
+        whole_tile_sequence_tile.inputs.token_rows.key_dimension = mist::delta_rule_tensor_cores::max_key_dimension;
+        whole_tile_sequence_tile.tile.column_count = kernel::tile_columns;
+        kernel::derive_one_new_row(staging, whole_tile_sequence_tile, mist::delta_rule_tensor_cores::max_key_dimension, outputs);
     } else {
         kernel::derive_one_new_row(staging, sequence_tile, key_dimension.value, outputs);
     }

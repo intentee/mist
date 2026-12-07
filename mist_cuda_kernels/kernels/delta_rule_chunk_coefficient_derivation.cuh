@@ -280,7 +280,7 @@ struct ResidualWeightDestinations {
 /// chunk's only one: every earlier row is the open chunk's, so the forward substitution reads them from the staging in the order the
 /// chunk's derivation does.
 __device__ inline void derive_residual_weights_of_one_new_row(
-    const float (&key_coefficients)[chunk_rows][chunk_rows],
+    const float (&staged_key_coefficients)[chunk_rows][chunk_rows],
     const mist::DeltaRuleChunk chunk,
     const ResidualWeightDestinations destinations,
     const float (&staged_open_chunk_residual_weights)[chunk_rows][chunk_rows])
@@ -295,7 +295,7 @@ __device__ inline void derive_residual_weights_of_one_new_row(
     float correction = 0.0F;
 
     for (std::uint32_t earlier_row = 0; earlier_row < row; ++earlier_row) {
-        correction = __fmaf_rn(key_coefficients[row][earlier_row], staged_open_chunk_residual_weights[earlier_row][column], correction);
+        correction = __fmaf_rn(staged_key_coefficients[row][earlier_row], staged_open_chunk_residual_weights[earlier_row][column], correction);
     }
 
     const float weight = __fsub_rn(row == column ? 1.0F : 0.0F, correction);
@@ -311,7 +311,7 @@ __device__ inline void derive_residual_weights_of_one_new_row(
 /// column in ascending order: rows before the first new one from the open chunk, new rows written to their tokens and, while the chunk
 /// stays open, to the open chunk.
 __device__ inline void derive_residual_weights_of_new_rows(
-    const float (&key_coefficients)[chunk_rows][chunk_rows],
+    const float (&staged_key_coefficients)[chunk_rows][chunk_rows],
     const mist::DeltaRuleChunk chunk,
     const ResidualWeightDestinations destinations,
     const float (&staged_open_chunk_residual_weights)[chunk_rows][chunk_rows])
@@ -333,7 +333,7 @@ __device__ inline void derive_residual_weights_of_new_rows(
 
 #pragma unroll
             for (std::uint32_t earlier_row = 0; earlier_row < row; ++earlier_row) {
-                correction = __fmaf_rn(key_coefficients[row][earlier_row], weights[earlier_row], correction);
+                correction = __fmaf_rn(staged_key_coefficients[row][earlier_row], weights[earlier_row], correction);
             }
 
             weights[row] = __fsub_rn(row == column ? 1.0F : 0.0F, correction);
@@ -431,14 +431,14 @@ struct WarpValueHead {
 };
 
 /// Writes every new row's coefficients and derives the group's residual weights, one warp per value head.
-template <std::uint32_t CoefficientWarps, bool DerivesOneNewRow, typename WriteRowCoefficients, typename DestinationsOf>
+template <std::uint32_t CoefficientWarps, bool DerivesOneNewRow, typename WriteRowCoefficientsOfValueHead, typename ResidualWeightDestinationsOf>
 __device__ inline void write_coefficients_and_derive_residual_weights_of_group(
     ChunkCoefficientStaging& staging,
     const mist::DeltaRuleChunk chunk,
     const std::uint32_t value_heads_per_query_key_head,
     const WarpValueHead warp_value_head,
-    const WriteRowCoefficients& write_row_coefficients_of_value_head,
-    const DestinationsOf& residual_weight_destinations_of)
+    const WriteRowCoefficientsOfValueHead& write_row_coefficients_of_value_head,
+    const ResidualWeightDestinationsOf& residual_weight_destinations_of)
 {
     const std::uint32_t warp = threadIdx.x / mist::threads_per_warp;
 

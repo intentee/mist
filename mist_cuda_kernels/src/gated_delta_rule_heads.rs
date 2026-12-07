@@ -65,7 +65,7 @@ impl GatedDeltaRuleHeads {
 
     pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
         self.ensure_key_dimension()
-            .and_then(|()| self.ensure_value_tiles())
+            .and_then(|()| self.ensure_value_heads_and_tiles())
             .and_then(|()| self.ensure_buffers())
     }
 
@@ -254,7 +254,7 @@ impl GatedDeltaRuleHeads {
             })
     }
 
-    fn ensure_value_tiles(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_value_heads_and_tiles(&self) -> Result<(), CudaKernelsError> {
         let &Self {
             states:
                 DeltaRuleStates {

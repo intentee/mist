@@ -10,7 +10,7 @@ use crate::value_with_error_bound::ValueWithErrorBound;
 
 /// The deltas and outputs of a chunk row: low × high, high × low and high × high chained onto the accumulator
 /// (`accumulate_split_a_and_b` in `delta_rule_tensor_core_chunk.cuh`).
-const CHUNK_ROW_DOT: SplitBf16MmaDotShape = SplitBf16MmaDotShape {
+const DELTA_AND_OUTPUT_DOT: SplitBf16MmaDotShape = SplitBf16MmaDotShape {
     split_operands: 2,
     chained_instructions: 3,
     chain_additions: 0,
@@ -255,7 +255,7 @@ impl DeltaRuleReplay {
                 ValueWithErrorBound::exact(0.0),
                 residual_weights,
                 column_residuals,
-                CHUNK_ROW_DOT,
+                DELTA_AND_OUTPUT_DOT,
             )
         })
         .collect()
@@ -295,7 +295,7 @@ impl DeltaRuleReplay {
                     ),
                     query_coefficients,
                     column_deltas,
-                    CHUNK_ROW_DOT,
+                    DELTA_AND_OUTPUT_DOT,
                 )
             })
             .collect()

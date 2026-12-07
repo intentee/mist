@@ -77,7 +77,7 @@ const NVFP4_EXPERT_TILE_MMA_WARPS: u32 = 8;
 const NVFP4_EXPERT_TILE_ROW_FRAGMENTS: u32 = 4;
 /// Chunk buffers of one NVFP4 expert tile: three leave one block per SM and measured slower (TODO.md, "Buffers: 2 (`NVFP4_EXPERT_TILE_CHUNK_BUFFERS`)").
 const NVFP4_EXPERT_TILE_CHUNK_BUFFERS: u32 = 2;
-/// Tokens of one delta-rule chunk, the K of the BF16 `mma.sync.m16n8k16` its residual, output and state-update products run: 131–237 µs per 2,048-token call against 188–237 µs at 8 tokens, which leave the residual weights half a K step (TODO.md, "Tensor-core delta rule at 16-token chunks").
+/// Tokens of one delta-rule chunk, the K of the BF16 `mma.sync.m16n8k16` its delta (T·R), output and state-update products run: 131–237 µs per 2,048-token call against 188–237 µs at 8 tokens, which leave the residual weights half a K step (TODO.md, "Tensor-core delta rule at 16-token chunks").
 const DELTA_RULE_CHUNK_TOKENS: u32 = 16;
 /// Warps sharing one 16-column tile of a delta-rule head, each holding half of its keys: 162 / 168 / 237 µs per 2,048-token call (0.8B / 35B / 27B) and 71 / 125 / 183 µs for eight 256-token sequences, against 236–296 µs single-sequence for one or four (TODO.md, "Tensor-core delta rule at 16-token chunks").
 const DELTA_RULE_WARPS_PER_TILE: u32 = 2;
