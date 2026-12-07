@@ -1985,6 +1985,7 @@ It uses BF16 and FP4 tensor cores throughout, plus CUDA graphs.
 6. **Benchmark client:** token-id prompts, or let mist completions accept text so `vllm bench serve` can drive mist. The spec currently rejects text prompts, `completion_of_a_text_prompt_is_rejected`.
 7. **macOS (goal 10):** testable only on a Mac, never by cross-compiling.
 8. **27B prefill queue:** at 64 concurrent 2,064-token requests the 27B rejects some with 429, because running requests plus one device's worth of queued reservations (`mist_capacity.md`) hold fewer than 64. Keep the bound, or let the queue hold more (2026-12-07).
+9. **Delta-rule block width per model:** 8 columns per block speed the 0.8B's prefill step by 3.7% and the 35B's by 0.9%, while the 27B keeps 16 ("Next: delta-rule block width per model"). The catalogue and architecture crates hold no backend parameters, so the width needs a home: the catalogue declares a CUDA tuning value per model, the CUDA backend keeps a per-model table keyed by the catalogue id, or every model keeps 16 (2026-12-07).
 
 ## 9. The fused convolution and gate-derivation launch (done in `7beec92`, see the weekend session)
 
