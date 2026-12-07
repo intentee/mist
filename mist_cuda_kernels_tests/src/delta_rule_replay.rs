@@ -5,12 +5,12 @@ use crate::delta_rule_chunk_row::DeltaRuleChunkRow;
 use crate::delta_rule_replay_token::DeltaRuleReplayToken;
 use crate::delta_rule_row_coefficients::DeltaRuleRowCoefficients;
 use crate::float_rounding_model::FloatRoundingModel;
-use crate::split_bf16_mma_dot_shape::SplitBf16MmaDotShape;
+use crate::split_bf16_mma_dot_rounding::SplitBf16MmaDotRounding;
 use crate::value_with_error_bound::ValueWithErrorBound;
 
 /// The deltas and outputs of a chunk row: low × high, high × low and high × high chained onto the accumulator
 /// (`accumulate_split_a_and_b` in `delta_rule_tensor_core_chunk.cuh`).
-const DELTA_AND_OUTPUT_DOT: SplitBf16MmaDotShape = SplitBf16MmaDotShape {
+const DELTA_AND_OUTPUT_DOT: SplitBf16MmaDotRounding = SplitBf16MmaDotRounding {
     split_operands: 2,
     chained_instructions: 3,
     chain_additions: 0,
@@ -18,7 +18,7 @@ const DELTA_AND_OUTPUT_DOT: SplitBf16MmaDotShape = SplitBf16MmaDotShape {
 
 /// The state update: the low, then the high parts of the decayed deltas times the exact BF16 keys, from the decayed state
 /// (`advance_warp_state` in `delta_rule_tensor_core_chunk.cuh`).
-const STATE_UPDATE_DOT: SplitBf16MmaDotShape = SplitBf16MmaDotShape {
+const STATE_UPDATE_DOT: SplitBf16MmaDotRounding = SplitBf16MmaDotRounding {
     split_operands: 1,
     chained_instructions: 2,
     chain_additions: 0,
@@ -28,7 +28,7 @@ const STATE_UPDATE_DOT: SplitBf16MmaDotShape = SplitBf16MmaDotShape {
 pub struct DeltaRuleReplay {
     pub tokens_per_chunk: NonZeroU32,
     pub key_dot_rounding_depth: u32,
-    pub state_projection_dot: SplitBf16MmaDotShape,
+    pub state_projection_dot: SplitBf16MmaDotRounding,
     pub value_dimension: usize,
 }
 

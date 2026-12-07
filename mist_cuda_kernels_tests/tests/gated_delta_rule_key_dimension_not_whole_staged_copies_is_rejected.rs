@@ -25,9 +25,9 @@ fn gated_delta_rule_key_dimension_not_whole_staged_copies_is_rejected() {
     assert!(matches!(
         kernels.gated_delta_rule_heads(&launches.gated_delta_rule_heads()),
         Err(
-            CudaKernelsError::GatedDeltaRuleHeadsKeyDimensionNotWholeCopies {
+            CudaKernelsError::GatedDeltaRuleHeadsKeyDimensionNotWholeStagedCopies {
                 key_dimension: 42,
-                bf16_per_smallest_copy: 4
+                bf16_per_smallest_staged_copy: 4
             }
         )
     ));

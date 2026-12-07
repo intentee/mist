@@ -241,11 +241,11 @@ pub enum CudaKernelsError {
     #[error("the resident thread capacity of the device cannot be queried")]
     ResidentThreadCapacityNotQueried(#[source] CudaDriverError),
     #[error(
-        "gated_delta_rule_heads stages key rows in copies of at least {bf16_per_smallest_copy} BF16 values, which do not divide a row of {key_dimension} keys"
+        "gated_delta_rule_heads stages key rows in copies of at least {bf16_per_smallest_staged_copy} BF16 values, which do not divide a row of {key_dimension} keys"
     )]
-    GatedDeltaRuleHeadsKeyDimensionNotWholeCopies {
+    GatedDeltaRuleHeadsKeyDimensionNotWholeStagedCopies {
         key_dimension: u32,
-        bf16_per_smallest_copy: u32,
+        bf16_per_smallest_staged_copy: u32,
     },
     #[error(
         "gated_delta_rule_heads runs one block per {tile_columns}-column tile, {tiles_per_head} for each of {value_head_count} value heads, past the grid's y-dimension limit of {max_grid_block_count_y}"
@@ -279,11 +279,11 @@ pub enum CudaKernelsError {
         max_threads_per_block: u32,
     },
     #[error(
-        "gated_delta_rule_heads stages value rows in copies of at least {bf16_per_smallest_copy} BF16 values, which do not divide a row of {value_dimension} values"
+        "gated_delta_rule_heads stages value rows in copies of at least {bf16_per_smallest_staged_copy} BF16 values, which do not divide a row of {value_dimension} values"
     )]
-    GatedDeltaRuleHeadsValueDimensionNotWholeCopies {
+    GatedDeltaRuleHeadsValueDimensionNotWholeStagedCopies {
         value_dimension: u32,
-        bf16_per_smallest_copy: u32,
+        bf16_per_smallest_staged_copy: u32,
     },
     #[error(
         "gated_delta_rule_heads stages state of at most {max_key_dimension} key rows per column, fewer than the key dimension {key_dimension}"

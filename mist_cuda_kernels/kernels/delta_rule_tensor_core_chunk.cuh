@@ -51,7 +51,7 @@ using RowFragments = Accumulator[row_fragments];
 using StagedKeyDimensionRow = __nv_bfloat16[staged_key_dimension_row_bf16];
 using StagedWeightRow = float[staged_weight_row_floats];
 
-struct SplitBf16Pair {
+struct Bf16HighLowPairs {
     std::uint32_t high;
     std::uint32_t low;
 };
@@ -92,20 +92,20 @@ __device__ inline std::uint32_t accumulator_state_column(const FragmentLane lane
     return lane.group + ((mma_m / 2) * (element / 2));
 }
 
-__device__ inline SplitBf16Pair split_bf16_pair(const float even, const float odd)
+__device__ inline Bf16HighLowPairs bf16_high_low_pairs(const float even, const float odd)
 {
     const std::uint32_t high = mist::packed_bf16_pair(even, odd);
 
-    return SplitBf16Pair {high, mist::packed_bf16_pair(__fsub_rn(even, mist::even_bf16_of_pair(high)), __fsub_rn(odd, mist::odd_bf16_of_pair(high)))};
+    return Bf16HighLowPairs {high, mist::packed_bf16_pair(__fsub_rn(even, mist::even_bf16_of_pair(high)), __fsub_rn(odd, mist::odd_bf16_of_pair(high)))};
 }
 
 __device__ inline SplitAFragment split_a_fragment(const Accumulator& first_k_half, const Accumulator& second_k_half)
 {
-    const SplitBf16Pair operands[4] = {
-        split_bf16_pair(first_k_half[0], first_k_half[1]),
-        split_bf16_pair(first_k_half[2], first_k_half[3]),
-        split_bf16_pair(second_k_half[0], second_k_half[1]),
-        split_bf16_pair(second_k_half[2], second_k_half[3]),
+    const Bf16HighLowPairs operands[4] = {
+        bf16_high_low_pairs(first_k_half[0], first_k_half[1]),
+        bf16_high_low_pairs(first_k_half[2], first_k_half[3]),
+        bf16_high_low_pairs(second_k_half[0], second_k_half[1]),
+        bf16_high_low_pairs(second_k_half[2], second_k_half[3]),
     };
     SplitAFragment split {};
 
@@ -262,8 +262,8 @@ __device__ inline LaneRowWeights staged_lane_row_weights(
 /// split the same way: low × high, high × low, then high × high.
 __device__ inline void accumulate_split_a_and_b(Accumulator& accumulator, const SplitAFragment& operand, const LaneRowWeights& weights)
 {
-    const SplitBf16Pair first = split_bf16_pair(weights.values[0], weights.values[1]);
-    const SplitBf16Pair second = split_bf16_pair(weights.values[2], weights.values[3]);
+    const Bf16HighLowPairs first = bf16_high_low_pairs(weights.values[0], weights.values[1]);
+    const Bf16HighLowPairs second = bf16_high_low_pairs(weights.values[2], weights.values[3]);
 
     accumulate(accumulator, operand.low, first.high, second.high);
     accumulate(accumulator, operand.high, first.low, second.low);

@@ -65,6 +65,7 @@ impl GatedDeltaRuleHeads {
 
     pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
         self.ensure_key_dimension()
+            .and_then(|()| self.ensure_value_dimension())
             .and_then(|()| self.ensure_value_heads_and_tiles())
             .and_then(|()| self.ensure_buffers())
     }
@@ -76,15 +77,15 @@ impl GatedDeltaRuleHeads {
 
     fn ensure_key_dimension(&self) -> Result<(), CudaKernelsError> {
         let key_dimension = self.states.key_dimension.get();
-        let bf16_per_smallest_copy = DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
+        let bf16_per_smallest_staged_copy = DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
 
         key_dimension
-            .is_multiple_of(bf16_per_smallest_copy)
+            .is_multiple_of(bf16_per_smallest_staged_copy)
             .then_some(())
             .ok_or(
-                CudaKernelsError::GatedDeltaRuleHeadsKeyDimensionNotWholeCopies {
+                CudaKernelsError::GatedDeltaRuleHeadsKeyDimensionNotWholeStagedCopies {
                     key_dimension,
-                    bf16_per_smallest_copy,
+                    bf16_per_smallest_staged_copy,
                 },
             )
             .and_then(|()| {
@@ -254,6 +255,21 @@ impl GatedDeltaRuleHeads {
             })
     }
 
+    fn ensure_value_dimension(&self) -> Result<(), CudaKernelsError> {
+        let value_dimension = self.states.value_dimension.get();
+        let bf16_per_smallest_staged_copy = DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
+
+        value_dimension
+            .is_multiple_of(bf16_per_smallest_staged_copy)
+            .then_some(())
+            .ok_or(
+                CudaKernelsError::GatedDeltaRuleHeadsValueDimensionNotWholeStagedCopies {
+                    value_dimension,
+                    bf16_per_smallest_staged_copy,
+                },
+            )
+    }
+
     fn ensure_value_heads_and_tiles(&self) -> Result<(), CudaKernelsError> {
         let &Self {
             states:
@@ -271,28 +287,16 @@ impl GatedDeltaRuleHeads {
             value_dimension.get(),
         ];
         let tiles_per_head = value_dimension.div_ceil(DELTA_RULE_TILE_COLUMNS.get());
-        let bf16_per_smallest_copy = DELTA_RULE_BF16_PER_SMALLEST_STAGED_COPY;
 
-        value_dimension
-            .is_multiple_of(bf16_per_smallest_copy)
+        value_head_count
+            .checked_mul(tiles_per_head)
+            .is_some_and(|tile_count| tile_count <= MAX_GRID_BLOCK_COUNT_Y)
             .then_some(())
-            .ok_or(
-                CudaKernelsError::GatedDeltaRuleHeadsValueDimensionNotWholeCopies {
-                    value_dimension,
-                    bf16_per_smallest_copy,
-                },
-            )
-            .and_then(|()| {
-                value_head_count
-                    .checked_mul(tiles_per_head)
-                    .is_some_and(|tile_count| tile_count <= MAX_GRID_BLOCK_COUNT_Y)
-                    .then_some(())
-                    .ok_or(CudaKernelsError::GatedDeltaRuleHeadsTilesPastGridLimit {
-                        value_head_count,
-                        tiles_per_head,
-                        tile_columns: DELTA_RULE_TILE_COLUMNS.get(),
-                        max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
-                    })
+            .ok_or(CudaKernelsError::GatedDeltaRuleHeadsTilesPastGridLimit {
+                value_head_count,
+                tiles_per_head,
+                tile_columns: DELTA_RULE_TILE_COLUMNS.get(),
+                max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
             })
             .and_then(|()| {
                 value_head_count

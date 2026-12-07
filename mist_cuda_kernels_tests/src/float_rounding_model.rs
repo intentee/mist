@@ -1,5 +1,5 @@
 use crate::rounding_error_bound::RoundingErrorBound;
-use crate::split_bf16_mma_dot_shape::SplitBf16MmaDotShape;
+use crate::split_bf16_mma_dot_rounding::SplitBf16MmaDotRounding;
 use crate::value_with_error_bound::ValueWithErrorBound;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -157,11 +157,11 @@ impl FloatRoundingModel {
         accumulator: ValueWithErrorBound,
         left: &[ValueWithErrorBound],
         right: &[ValueWithErrorBound],
-        SplitBf16MmaDotShape {
+        SplitBf16MmaDotRounding {
             split_operands,
             chained_instructions,
             chain_additions,
-        }: SplitBf16MmaDotShape,
+        }: SplitBf16MmaDotRounding,
     ) -> ValueWithErrorBound {
         let instruction_terms: f64 = 17.0;
         let split_error = RoundingErrorBound::bf16_unit_roundoff().powi(2);
