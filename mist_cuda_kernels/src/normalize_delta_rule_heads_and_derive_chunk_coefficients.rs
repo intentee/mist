@@ -318,7 +318,7 @@ impl NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients {
                     token_count,
                     value_head_count,
                     [
-                        KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsKeyCoefficients,
+                        KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsResidualWeights,
                         KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsQueryCoefficients,
                         KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsDecaysToChunkEnd,
                         KernelBufferArgument::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficientsDecaysSinceChunkStart,

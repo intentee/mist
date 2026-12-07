@@ -10,7 +10,7 @@ use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DeltaRuleChunkCoefficients {
-    pub key_coefficients: CudaDeviceRegion,
+    pub residual_weights: CudaDeviceRegion,
     pub query_coefficients: CudaDeviceRegion,
     pub decays_to_chunk_end: CudaDeviceRegion,
     pub decays_since_chunk_start: CudaDeviceRegion,
@@ -27,14 +27,14 @@ impl DeltaRuleChunkCoefficients {
         token_count: NonZeroU32,
         value_head_count: NonZeroU32,
         [
-            key_scores_argument,
+            residual_weights_argument,
             query_scores_argument,
             decays_to_chunk_end_argument,
             decays_since_chunk_start_argument,
         ]: [KernelBufferArgument; 4],
     ) -> [BufferRequirement; 4] {
         let &Self {
-            key_coefficients,
+            residual_weights,
             query_coefficients,
             decays_to_chunk_end,
             decays_since_chunk_start,
@@ -50,8 +50,8 @@ impl DeltaRuleChunkCoefficients {
 
         [
             BufferRequirement {
-                argument: key_scores_argument,
-                allocation: key_coefficients,
+                argument: residual_weights_argument,
+                allocation: residual_weights,
                 required_byte_count: row_score_byte_count,
             },
             BufferRequirement {
@@ -79,7 +79,7 @@ impl DeltaRuleChunkCoefficients {
 impl WithoutBuffers for DeltaRuleChunkCoefficients {
     fn without_buffers(self) -> Self {
         Self {
-            key_coefficients: self.key_coefficients.without_buffers(),
+            residual_weights: self.residual_weights.without_buffers(),
             query_coefficients: self.query_coefficients.without_buffers(),
             decays_to_chunk_end: self.decays_to_chunk_end.without_buffers(),
             decays_since_chunk_start: self.decays_since_chunk_start.without_buffers(),

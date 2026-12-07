@@ -20,12 +20,15 @@ fn snapshot_resumes_another_sequence_slot_with_identical_logits() {
     )
     .unwrap();
     let profile = backend.profile();
+    let snapshot_kv_pages: Vec<u32> = (4..)
+        .take(usize::try_from(profile.kv_pages_per_recurrent_state).unwrap())
+        .collect();
     let saved = step_vectors(
         &mut backend,
         vec![ScheduledSequence {
             recurrent_state_snapshot_saves: vec![RecurrentStateSnapshotSave {
                 token_count: 2,
-                snapshot_kv_pages: vec![4],
+                snapshot_kv_pages: snapshot_kv_pages.clone(),
             }],
             ..prefill_sequence(
                 0,
@@ -41,7 +44,7 @@ fn snapshot_resumes_another_sequence_slot_with_identical_logits() {
         vec![ScheduledSequence {
             first_new_token_position: 2,
             recurrent_state_source: RecurrentStateSource::Snapshot {
-                snapshot_kv_pages: vec![4],
+                snapshot_kv_pages: snapshot_kv_pages.clone(),
             },
             ..prefill_sequence(
                 1,

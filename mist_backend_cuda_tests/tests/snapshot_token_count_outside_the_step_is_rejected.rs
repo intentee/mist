@@ -19,6 +19,9 @@ fn snapshot_token_count_outside_the_step_is_rejected() {
     )
     .unwrap();
     let recurrent_state_pages = tiny_recurrent_state_pages(&backend.profile(), 0).unwrap();
+    let snapshot_kv_pages: Vec<u32> = (4..)
+        .take(usize::try_from(backend.profile().kv_pages_per_recurrent_state).unwrap())
+        .collect();
 
     assert!(matches!(
         step_vectors(
@@ -26,7 +29,7 @@ fn snapshot_token_count_outside_the_step_is_rejected() {
             vec![ScheduledSequence {
                 recurrent_state_snapshot_saves: vec![RecurrentStateSnapshotSave {
                     token_count: 3,
-                    snapshot_kv_pages: vec![4],
+                    snapshot_kv_pages,
                 }],
                 ..prefill_sequence(0, vec![0], recurrent_state_pages, vec![3, 7])
             }],

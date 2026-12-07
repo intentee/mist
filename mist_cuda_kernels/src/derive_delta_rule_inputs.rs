@@ -2,7 +2,7 @@ use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
 use crate::causal_convolve_channels::CausalConvolveChannels;
-use crate::constants::DELTA_RULE_CHUNK_TOKENS;
+use crate::constants::DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::THREADS_PER_WARP;
 use crate::convolution_states::ConvolutionStates;
@@ -95,10 +95,10 @@ impl DeriveDeltaRuleInputs {
             .and_then(|()| self.head_normalization_and_chunk_coefficients.validate())
     }
 
+    /// One thread per query and key channel of the widest head the kernel stages (`channel_thread_count` in
+    /// `derive_delta_rule_inputs_of_one_new_token_per_sequence.cu`).
     const fn channel_thread_count() -> c_uint {
-        DELTA_RULE_CHUNK_TOKENS
-            .get()
-            .saturating_mul(THREADS_PER_WARP)
+        DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION.saturating_mul(2)
     }
 
     fn ensure_blocks_within_grid(

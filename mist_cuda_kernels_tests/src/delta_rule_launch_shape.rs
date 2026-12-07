@@ -74,7 +74,7 @@ impl DeltaRuleLaunchShape {
 
     const fn chunk_coefficients(&self) -> DeltaRuleChunkCoefficients {
         DeltaRuleChunkCoefficients {
-            key_coefficients: self.placeholder_buffer,
+            residual_weights: self.placeholder_buffer,
             query_coefficients: self.placeholder_buffer,
             decays_to_chunk_end: self.placeholder_buffer,
             decays_since_chunk_start: self.placeholder_buffer,

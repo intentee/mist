@@ -31,10 +31,20 @@ fn recurrent_state_fragments_of_every_delta_net_layer_pack_into_whole_kv_pages()
         .unwrap()
         .recurrent_state_fragment_map,
         CudaRecurrentStateFragmentMap {
-            placements: (0..18_u64)
-                .map(|fragment| placement([fragment / 4, (fragment % 4) * 256]))
+            placements: (0..3_u64)
+                .flat_map(|layer| {
+                    [
+                        [2 * layer, 0],
+                        [2 * layer, 256],
+                        [2 * layer, 512],
+                        [(2 * layer) + 1, 0],
+                        [(2 * layer) + 1, 512],
+                        [2 * layer, 768],
+                    ]
+                })
+                .map(placement)
                 .collect(),
-            kv_pages_per_recurrent_state: 5,
+            kv_pages_per_recurrent_state: 6,
         }
     );
 }

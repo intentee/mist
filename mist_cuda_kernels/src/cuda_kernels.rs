@@ -1237,7 +1237,7 @@ impl CudaKernels {
             chunk_coefficients.normalized_keys.device_pointer,
             chunk_coefficients
                 .chunk_coefficients
-                .key_coefficients
+                .residual_weights
                 .device_pointer,
             chunk_coefficients
                 .chunk_coefficients
@@ -1554,7 +1554,7 @@ impl CudaKernels {
                 },
             chunk_coefficients:
                 DeltaRuleChunkCoefficients {
-                    key_coefficients,
+                    residual_weights,
                     query_coefficients,
                     decays_to_chunk_end,
                     decays_since_chunk_start,
@@ -1595,7 +1595,7 @@ impl CudaKernels {
         let mut value_columns = [value_row_column_count.get(), first_value_column];
         let mut coefficient_pointers = [
             token_gates.device_pointer,
-            key_coefficients.device_pointer,
+            residual_weights.device_pointer,
             query_coefficients.device_pointer,
             decays_to_chunk_end.device_pointer,
             decays_since_chunk_start.device_pointer,
@@ -1625,7 +1625,7 @@ impl CudaKernels {
         let [value_row_column_count_argument, first_value_column_argument] = &mut value_columns;
         let [
             token_gates_pointer,
-            key_coefficients_pointer,
+            residual_weights_pointer,
             query_coefficients_pointer,
             decays_to_chunk_end_pointer,
             decays_since_chunk_start_pointer,
@@ -1659,7 +1659,7 @@ impl CudaKernels {
             ptr::from_mut(value_row_column_count_argument).cast(),
             ptr::from_mut(first_value_column_argument).cast(),
             ptr::from_mut(token_gates_pointer).cast(),
-            ptr::from_mut(key_coefficients_pointer).cast(),
+            ptr::from_mut(residual_weights_pointer).cast(),
             ptr::from_mut(query_coefficients_pointer).cast(),
             ptr::from_mut(decays_to_chunk_end_pointer).cast(),
             ptr::from_mut(decays_since_chunk_start_pointer).cast(),
@@ -1680,9 +1680,7 @@ impl CudaKernels {
             ptr::from_mut(first_open_chunk_keys_fragment_argument).cast(),
         ];
 
-        if planned.kernel == CudaKernel::GatedDeltaRuleHeads {
-            kernel_parameters.push((&raw mut mid_segment_snapshot_saves_argument).cast());
-        }
+        kernel_parameters.push((&raw mut mid_segment_snapshot_saves_argument).cast());
 
         kernel_parameters.push((&raw mut outputs_pointer).cast());
 
@@ -2108,7 +2106,7 @@ impl CudaKernels {
             normalized_keys,
             chunk_coefficients:
                 DeltaRuleChunkCoefficients {
-                    key_coefficients,
+                    residual_weights,
                     query_coefficients,
                     decays_to_chunk_end,
                     decays_since_chunk_start,
@@ -2142,7 +2140,7 @@ impl CudaKernels {
         let mut output_pointers = [
             normalized_queries.device_pointer,
             normalized_keys.device_pointer,
-            key_coefficients.device_pointer,
+            residual_weights.device_pointer,
             query_coefficients.device_pointer,
             decays_to_chunk_end.device_pointer,
             decays_since_chunk_start.device_pointer,
@@ -2170,7 +2168,7 @@ impl CudaKernels {
         let [
             normalized_queries_pointer,
             normalized_keys_pointer,
-            key_coefficients_pointer,
+            residual_weights_pointer,
             query_coefficients_pointer,
             decays_to_chunk_end_pointer,
             decays_since_chunk_start_pointer,
@@ -2204,7 +2202,7 @@ impl CudaKernels {
                 ptr::from_mut(first_open_chunk_keys_fragment_argument).cast(),
                 ptr::from_mut(normalized_queries_pointer).cast(),
                 ptr::from_mut(normalized_keys_pointer).cast(),
-                ptr::from_mut(key_coefficients_pointer).cast(),
+                ptr::from_mut(residual_weights_pointer).cast(),
                 ptr::from_mut(query_coefficients_pointer).cast(),
                 ptr::from_mut(decays_to_chunk_end_pointer).cast(),
                 ptr::from_mut(decays_since_chunk_start_pointer).cast(),

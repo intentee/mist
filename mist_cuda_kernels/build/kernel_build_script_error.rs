@@ -18,16 +18,19 @@ pub enum KernelBuildScriptError {
     #[error("the CUDA version of the kernels cannot be written for the library")]
     KernelsCudaToolkitVersionNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
-    #[error(
-        "the state column part rows of the delta rule kernel cannot be written for the library"
-    )]
-    DeltaRuleColumnPartRowsNotWritten(#[source] std::io::Error),
-    #[cfg(target_os = "linux")]
     #[error("the tokens per chunk of the delta rule kernels cannot be written for the library")]
     DeltaRuleChunkTokensNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
-    #[error("the columns per block of the delta rule kernel cannot be written for the library")]
-    DeltaRuleBlockColumnsNotWritten(#[source] std::io::Error),
+    #[error("the warps per tile of the delta rule kernel cannot be written for the library")]
+    DeltaRuleWarpsPerTileNotWritten(#[source] std::io::Error),
+    #[cfg(target_os = "linux")]
+    #[error("the tile columns of the delta rule kernel cannot be written for the library")]
+    DeltaRuleTileColumnsNotWritten(#[source] std::io::Error),
+    #[cfg(target_os = "linux")]
+    #[error(
+        "the BF16 values per staged copy of the delta rule kernel cannot be written for the library"
+    )]
+    DeltaRuleBf16PerStagedCopyNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
     #[error(
         "the largest key dimension the delta rule kernel stages in shared memory cannot be written for the library"

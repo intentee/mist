@@ -8,7 +8,7 @@ use mist_cuda_kernels::token_row_columns::TokenRowColumns;
 use mist_cuda_kernels_tests::delta_rule_launch_shape::DeltaRuleLaunchShape;
 
 #[test]
-fn gated_delta_rule_block_columns_not_whole_f32_vectors_are_rejected() {
+fn gated_delta_rule_key_dimension_not_whole_staged_copies_is_rejected() {
     let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
     let allocation = kernels.device().allocate_memory(8).unwrap();
     let launches = DeltaRuleLaunchShape {
@@ -18,16 +18,16 @@ fn gated_delta_rule_block_columns_not_whole_f32_vectors_are_rejected() {
             row_column_count: NonZeroU32::MIN,
             first_column: 0,
         },
-        key_dimension: NonZeroU32::new(32).unwrap(),
-        value_dimension: NonZeroU32::new(6).unwrap(),
+        key_dimension: NonZeroU32::new(42).unwrap(),
+        value_dimension: NonZeroU32::new(32).unwrap(),
     };
 
     assert!(matches!(
         kernels.gated_delta_rule_heads(&launches.gated_delta_rule_heads()),
         Err(
-            CudaKernelsError::GatedDeltaRuleHeadsBlockColumnsNotWholeVectors {
-                block_column_count: 6,
-                floats_per_vector: 4
+            CudaKernelsError::GatedDeltaRuleHeadsKeyDimensionNotWholeCopies {
+                key_dimension: 42,
+                bf16_per_copy: 4
             }
         )
     ));

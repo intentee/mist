@@ -35,7 +35,7 @@ extern "C" __global__ void __launch_bounds__(mist::delta_rule_chunk_coefficient_
     const mist::FirstOpenChunkKeysFragment first_open_chunk_keys_fragment,
     __nv_bfloat16* const normalized_queries,
     __nv_bfloat16* const normalized_keys,
-    float* const key_coefficients,
+    float* const residual_weights,
     float* const query_coefficients,
     float* const decays_to_chunk_end,
     float* const decays_since_chunk_start)
@@ -44,7 +44,7 @@ extern "C" __global__ void __launch_bounds__(mist::delta_rule_chunk_coefficient_
 
     __shared__ mist::delta_rule_chunk_coefficient_derivation::ChunkCoefficientStaging staging;
 
-    mist::delta_rule_chunk_coefficient_derivation::normalize_and_derive_chunk_coefficients_of_query_key_head<false>(
+    mist::delta_rule_chunk_coefficient_derivation::normalize_and_derive_chunk_coefficients_of_query_key_head<false, mist::tokens_per_delta_rule_chunk>(
         staging,
         input_rows,
         input_token_row_column_count,
@@ -70,7 +70,7 @@ extern "C" __global__ void __launch_bounds__(mist::delta_rule_chunk_coefficient_
         first_open_chunk_keys_fragment,
         normalized_queries,
         normalized_keys,
-        key_coefficients,
+        residual_weights,
         query_coefficients,
         decays_to_chunk_end,
         decays_since_chunk_start,

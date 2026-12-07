@@ -233,7 +233,7 @@ struct KeySplitThreadBlocksPerToken {
 };
 
 template <typename Element>
-struct KeyCoefficients {
+struct ResidualWeights {
     Element* elements;
 };
 

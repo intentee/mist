@@ -19,6 +19,9 @@ fn round_saving_more_mid_segment_snapshots_than_its_capacity_is_rejected() {
     )
     .unwrap();
     let recurrent_state_pages = tiny_recurrent_state_pages(&backend.profile(), 0).unwrap();
+    let snapshot_kv_pages: Vec<u32> = (4..)
+        .take(usize::try_from(backend.profile().kv_pages_per_recurrent_state).unwrap())
+        .collect();
 
     assert!(matches!(
         step_vectors(
@@ -26,12 +29,12 @@ fn round_saving_more_mid_segment_snapshots_than_its_capacity_is_rejected() {
             vec![ScheduledSequence {
                 recurrent_state_snapshot_saves: vec![
                     RecurrentStateSnapshotSave {
-                        token_count: 8,
-                        snapshot_kv_pages: vec![4],
+                        token_count: 16,
+                        snapshot_kv_pages,
                     };
                     289
                 ],
-                ..prefill_sequence(0, vec![0], recurrent_state_pages, (0..16).collect())
+                ..prefill_sequence(0, vec![0], recurrent_state_pages, (0..32).collect())
             }],
         ),
         Err(CudaBackendError::RoundMidSegmentSnapshotsPastCapacity {

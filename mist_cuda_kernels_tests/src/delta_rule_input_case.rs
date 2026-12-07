@@ -77,7 +77,7 @@ impl DeltaRuleInputCase {
             normalized_keys,
             chunk_coefficients:
                 DeltaRuleChunkCoefficients {
-                    key_coefficients,
+                    residual_weights,
                     query_coefficients,
                     decays_to_chunk_end,
                     decays_since_chunk_start,
@@ -95,7 +95,7 @@ impl DeltaRuleInputCase {
                 convolution_and_token_gates.token_gates.token_gates,
                 normalized_queries,
                 normalized_keys,
-                key_coefficients,
+                residual_weights,
                 query_coefficients,
                 decays_to_chunk_end,
                 decays_since_chunk_start,
@@ -201,7 +201,7 @@ impl DeltaRuleInputCase {
             normalized_queries: zeroed(query_key_width, size_of::<u16>())?,
             normalized_keys: zeroed(query_key_width, size_of::<u16>())?,
             chunk_coefficients: DeltaRuleChunkCoefficients {
-                key_coefficients: zeroed(chunk_coefficient_count, size_of::<f32>())?,
+                residual_weights: zeroed(chunk_coefficient_count, size_of::<f32>())?,
                 query_coefficients: zeroed(chunk_coefficient_count, size_of::<f32>())?,
                 decays_to_chunk_end: zeroed(chunk_coefficient_count, size_of::<f32>())?,
                 decays_since_chunk_start: zeroed(self.value_head_count, size_of::<f32>())?,
@@ -225,7 +225,8 @@ impl DeltaRuleInputCase {
         let open_chunk_rows_byte_count = float_byte_count(
             tokens_per_chunk
                 .saturating_mul(value_dimension)
-                .saturating_add(tokens_per_chunk),
+                .saturating_add(tokens_per_chunk)
+                .saturating_add(tokens_per_chunk.saturating_mul(tokens_per_chunk)),
         );
         let open_chunk_keys_byte_count = tokens_per_chunk
             .saturating_mul(key_dimension)

@@ -23,22 +23,23 @@ struct DeltaRuleChunk {
 };
 
 struct DeltaRuleChunkCoefficients {
-    float* key_coefficients;
+    float* residual_weights;
     float* query_coefficients;
     float* decays_to_chunk_end;
     float* decays_since_chunk_start;
 };
 
 struct DeltaRuleChunkCoefficientInputs {
-    const float* key_coefficients;
+    const float* residual_weights;
     const float* query_coefficients;
     const float* decays_to_chunk_end;
     const float* decays_since_chunk_start;
 };
 
 struct DeltaRuleOpenChunkRows {
-    float* deltas;
+    float* residuals;
     float* log_decays_since_chunk_start;
+    float* residual_weights;
 };
 
 __device__ inline DeltaRuleSequence delta_rule_sequence(
@@ -111,9 +112,12 @@ __device__ inline bool delta_rule_chunk_completes(const DeltaRuleChunk& chunk)
 
 __device__ inline DeltaRuleOpenChunkRows delta_rule_open_chunk_rows(float* const fragment, const ValueDimension value_dimension)
 {
+    const std::uint64_t residual_elements = static_cast<std::uint64_t>(tokens_per_delta_rule_chunk) * value_dimension.value;
+
     return DeltaRuleOpenChunkRows {
         fragment,
-        fragment + (static_cast<std::uint64_t>(tokens_per_delta_rule_chunk) * value_dimension.value),
+        fragment + residual_elements,
+        fragment + residual_elements + tokens_per_delta_rule_chunk,
     };
 }
 

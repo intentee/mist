@@ -81,9 +81,17 @@ pub(crate) const PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP: c_uint = include!(concat
     env!("OUT_DIR"),
     "/projection_rows_kernel_rows_per_group.rs"
 ));
-/// The build script's `DELTA_RULE_BLOCK_COLUMNS` (`build/kernel_cubins.rs`), whose doc states its source.
-pub(crate) const DELTA_RULE_BLOCK_COLUMNS: NonZeroU32 =
-    include!(concat!(env!("OUT_DIR"), "/delta_rule_block_columns.rs"));
+/// The build script's `DELTA_RULE_TILE_COLUMNS` (`build/kernel_cubins.rs`), whose doc states its source.
+pub(crate) const DELTA_RULE_TILE_COLUMNS: NonZeroU32 =
+    include!(concat!(env!("OUT_DIR"), "/delta_rule_tile_columns.rs"));
+/// The build script's `DELTA_RULE_WARPS_PER_TILE` (`build/kernel_cubins.rs`), whose doc states its source.
+pub(crate) const DELTA_RULE_WARPS_PER_TILE: NonZeroU32 =
+    include!(concat!(env!("OUT_DIR"), "/delta_rule_warps_per_tile.rs"));
+/// The build script's `DELTA_RULE_BF16_PER_STAGED_COPY` (`build/kernel_cubins.rs`), whose doc states its source.
+pub(crate) const DELTA_RULE_BF16_PER_STAGED_COPY: u32 = include!(concat!(
+    env!("OUT_DIR"),
+    "/delta_rule_bf16_per_staged_copy.rs"
+));
 /// The build script's `DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION: c_uint = include!(concat!(
     env!("OUT_DIR"),
@@ -100,9 +108,6 @@ pub(crate) const CONVOLUTION_MAX_KERNEL_SIZE: c_uint =
 /// The build script's `DELTA_RULE_CHUNK_TOKENS` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const DELTA_RULE_CHUNK_TOKENS: NonZeroU32 =
     include!(concat!(env!("OUT_DIR"), "/tokens_per_delta_rule_chunk.rs"));
-/// The build script's `DELTA_RULE_COLUMN_PART_ROWS` (`build/kernel_cubins.rs`), whose doc states its source.
-pub const DELTA_RULE_COLUMN_PART_ROWS: c_uint =
-    include!(concat!(env!("OUT_DIR"), "/delta_rule_column_part_rows.rs"));
 /// The build script's `MAX_EXPERT_COUNT` and `MAX_EXPERTS_PER_TOKEN` (`build/kernel_cubins.rs`), whose docs state their sources.
 pub(crate) const MIXTURE_OF_EXPERTS_LIMITS: MixtureOfExpertsLimits =
     include!(concat!(env!("OUT_DIR"), "/mixture_of_experts_limits.rs"));

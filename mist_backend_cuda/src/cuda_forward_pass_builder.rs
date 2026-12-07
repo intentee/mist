@@ -1905,7 +1905,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             first_column,
         };
         let chunk_coefficients = DeltaRuleChunkCoefficients {
-            key_coefficients: delta_net.chunk_key_coefficients,
+            residual_weights: delta_net.chunk_residual_weights,
             query_coefficients: delta_net.chunk_query_coefficients,
             decays_to_chunk_end: delta_net.decays_to_chunk_end,
             decays_since_chunk_start: delta_net.decays_since_chunk_start,

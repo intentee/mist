@@ -77,12 +77,14 @@ const NVFP4_EXPERT_TILE_MMA_WARPS: u32 = 8;
 const NVFP4_EXPERT_TILE_ROW_FRAGMENTS: u32 = 4;
 /// Chunk buffers of one NVFP4 expert tile: three leave one block per SM and measured slower (TODO.md, "Buffers: 2 (`NVFP4_EXPERT_TILE_CHUNK_BUFFERS`)").
 const NVFP4_EXPERT_TILE_CHUNK_BUFFERS: u32 = 2;
-/// Tokens of one delta-rule chunk: 4 tokens lost 4% of prefill, and 16 decoded 2–6% slower and doubled the open-chunk state (TODO.md, "Chunk size sweep (0.8B / 35B)").
-const DELTA_RULE_CHUNK_TOKENS: u32 = 8;
-/// Rows of one delta-rule column part: the fewest that keep a 128 × 128 head within one 1,024-thread block, 2× faster than 32 (commit `2c153b9`; TODO.md, "Why 16 rows").
-const DELTA_RULE_COLUMN_PART_ROWS: u32 = 16;
-/// State columns of one delta-rule block: 7.2 ms of delta rule per 2,048-token prefill against 9.7 ms at 32 and 7.4 ms at 8 (TODO.md, "Columns per block: 16 (`DELTA_RULE_BLOCK_COLUMNS`, was 32)").
-const DELTA_RULE_BLOCK_COLUMNS: u32 = 16;
+/// Tokens of one delta-rule chunk, the K of the BF16 `mma.sync.m16n8k16` its residual, output and state-update products run: 131–237 µs per 2,048-token call against 188–237 µs at 8 tokens, which leave the residual weights half a K step (TODO.md, "Tensor-core delta rule at 16-token chunks").
+const DELTA_RULE_CHUNK_TOKENS: u32 = 16;
+/// Warps sharing one 16-column tile of a delta-rule head, each holding half of its keys: 162 / 168 / 237 µs per 2,048-token call (0.8B / 35B / 27B) and 71 / 125 / 183 µs for eight 256-token sequences, against 236–296 µs single-sequence for one or four (TODO.md, "Tensor-core delta rule at 16-token chunks").
+const DELTA_RULE_WARPS_PER_TILE: u32 = 2;
+/// State columns of one delta-rule tile, the M of the BF16 `mma.sync.m16n8k16` its products run (`SM80_16x8x16_F32BF16BF16F32_TN`, vendored CUTLASS v4.8.1 `cute/arch/mma_sm80.hpp`).
+const DELTA_RULE_TILE_COLUMNS: u32 = 16;
+/// BF16 values of the smallest copy the delta-rule kernel stages rows with: 8 bytes, the `cp.async` size below 16 bytes (PTX ISA 9.2, "cp.async": cp-size 4, 8 or 16), so key and value rows need only be multiples of 4.
+const DELTA_RULE_BF16_PER_STAGED_COPY: u32 = 4;
 /// The largest key dimension whose state a delta-rule block stages, the catalogue's largest (commit `bd89cdf`; TODO.md, "the staged maximum of 128, the catalogue's largest").
 const DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION: u32 = 128;
 /// Tokens of one convolution chunk: 32 and 64 measured equal and 128 slower, and 64 launches fewer empty blocks (TODO.md, "Chunk sweep: 32 / 64 / 128 tokens").
@@ -498,12 +500,16 @@ impl KernelCubins {
                 value: i64::from(DELTA_RULE_CHUNK_TOKENS),
             },
             MacroDefinition {
-                name: "MIST_DELTA_RULE_COLUMN_PART_ROWS".to_owned(),
-                value: i64::from(DELTA_RULE_COLUMN_PART_ROWS),
+                name: "MIST_DELTA_RULE_WARPS_PER_TILE".to_owned(),
+                value: i64::from(DELTA_RULE_WARPS_PER_TILE),
             },
             MacroDefinition {
-                name: "MIST_DELTA_RULE_BLOCK_COLUMNS".to_owned(),
-                value: i64::from(DELTA_RULE_BLOCK_COLUMNS),
+                name: "MIST_DELTA_RULE_TILE_COLUMNS".to_owned(),
+                value: i64::from(DELTA_RULE_TILE_COLUMNS),
+            },
+            MacroDefinition {
+                name: "MIST_DELTA_RULE_BF16_PER_STAGED_COPY".to_owned(),
+                value: i64::from(DELTA_RULE_BF16_PER_STAGED_COPY),
             },
             MacroDefinition {
                 name: "MIST_DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION".to_owned(),
@@ -713,19 +719,29 @@ impl KernelCubins {
         &self,
     ) -> Result<(), KernelBuildScriptError> {
         fs::write(
-            self.out_dir.join("delta_rule_column_part_rows.rs"),
-            format!("{DELTA_RULE_COLUMN_PART_ROWS}"),
+            self.out_dir.join("delta_rule_warps_per_tile.rs"),
+            format!(
+                "NonZeroU32::MIN.saturating_add({})",
+                DELTA_RULE_WARPS_PER_TILE.saturating_sub(1)
+            ),
         )
-        .map_err(KernelBuildScriptError::DeltaRuleColumnPartRowsNotWritten)
+        .map_err(KernelBuildScriptError::DeltaRuleWarpsPerTileNotWritten)
         .and_then(|()| {
             fs::write(
-                self.out_dir.join("delta_rule_block_columns.rs"),
+                self.out_dir.join("delta_rule_tile_columns.rs"),
                 format!(
                     "NonZeroU32::MIN.saturating_add({})",
-                    DELTA_RULE_BLOCK_COLUMNS.saturating_sub(1)
+                    DELTA_RULE_TILE_COLUMNS.saturating_sub(1)
                 ),
             )
-            .map_err(KernelBuildScriptError::DeltaRuleBlockColumnsNotWritten)
+            .map_err(KernelBuildScriptError::DeltaRuleTileColumnsNotWritten)
+        })
+        .and_then(|()| {
+            fs::write(
+                self.out_dir.join("delta_rule_bf16_per_staged_copy.rs"),
+                format!("{DELTA_RULE_BF16_PER_STAGED_COPY}"),
+            )
+            .map_err(KernelBuildScriptError::DeltaRuleBf16PerStagedCopyNotWritten)
         })
         .and_then(|()| {
             fs::write(

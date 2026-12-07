@@ -19,11 +19,11 @@ fn delta_rule_mid_segment_snapshots_equal_the_states_of_launches_ending_at_them(
             })
             .collect()
     };
-    let queries = spread(61 * 32, 7919, 1.0);
-    let keys = spread(61 * 32, 104_729, 1.0);
-    let values = spread(61 * 64, 1_299_709, 1.0);
-    let decay_inputs = spread(61 * 2, 15_485_863, 3.0);
-    let beta_inputs = spread(61 * 2, 32_452_843, 3.0);
+    let queries = spread(93 * 32, 7919, 1.0);
+    let keys = spread(93 * 32, 104_729, 1.0);
+    let values = spread(93 * 64, 1_299_709, 1.0);
+    let decay_inputs = spread(93 * 2, 15_485_863, 3.0);
+    let beta_inputs = spread(93 * 2, 32_452_843, 3.0);
     let case_of = |first_token: u32, token_count: u32, sequence_slot_count: u32| {
         let token_range = |values: &[f32], per_token: u32| -> Vec<f32> {
             values
@@ -103,14 +103,14 @@ fn delta_rule_mid_segment_snapshots_equal_the_states_of_launches_ending_at_them(
 
     assert_eq!(
         [
-            snapshot_states_of_launch(0, 13, vec![5]),
-            snapshot_states_of_launch(13, 48, vec![8, 40]),
+            snapshot_states_of_launch(0, 29, vec![13]),
+            snapshot_states_of_launch(29, 48, vec![16, 32]),
         ]
         .concat(),
         [
-            state_after_first_tokens(5),
-            state_after_first_tokens(21),
-            state_after_first_tokens(53),
+            state_after_first_tokens(13),
+            state_after_first_tokens(45),
+            state_after_first_tokens(61),
         ]
         .concat()
     );

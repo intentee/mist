@@ -13,7 +13,9 @@
 
 namespace {
 
-constexpr unsigned int channel_thread_count = mist::delta_rule_chunk_coefficient_derivation::threads_per_block;
+/// One thread per query and key channel of the widest head, which then derive its chunk coefficients as warps.
+constexpr unsigned int channel_thread_count = 2 * mist::delta_rule_chunk_coefficient_derivation::max_key_dimension;
+constexpr std::uint32_t coefficient_warps = channel_thread_count / mist::threads_per_warp;
 constexpr unsigned int threads_per_block = channel_thread_count + mist::threads_per_warp;
 /// The pinned nvcc 13.2 compiles `__syncthreads` to `bar.sync 0`, so the channel threads synchronize among themselves on barrier 1.
 constexpr unsigned int channel_threads_barrier_id = 1;
@@ -40,7 +42,7 @@ extern "C" __global__ void __launch_bounds__(threads_per_block)
         const mist::RecurrentStateFragments<__nv_bfloat16* const> open_chunk_key_fragments,
         __nv_bfloat16* const normalized_queries,
         __nv_bfloat16* const normalized_keys,
-        float* const key_coefficients,
+        float* const residual_weights,
         float* const query_coefficients,
         float* const decays_to_chunk_end,
         float* const decays_since_chunk_start,
@@ -153,7 +155,7 @@ extern "C" __global__ void __launch_bounds__(threads_per_block)
         }
     }
 
-    mist::delta_rule_chunk_coefficient_derivation::normalize_and_derive_chunk_coefficients_of_query_key_head<true>(
+    mist::delta_rule_chunk_coefficient_derivation::normalize_and_derive_chunk_coefficients_of_query_key_head<true, coefficient_warps>(
         staging,
         coefficient_input_rows,
         coefficient_input_token_row_column_count,
@@ -179,7 +181,7 @@ extern "C" __global__ void __launch_bounds__(threads_per_block)
         first_open_chunk_keys_fragment,
         normalized_queries,
         normalized_keys,
-        key_coefficients,
+        residual_weights,
         query_coefficients,
         decays_to_chunk_end,
         decays_since_chunk_start,

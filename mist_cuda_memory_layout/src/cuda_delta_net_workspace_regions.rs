@@ -11,7 +11,7 @@ pub struct CudaDeltaNetWorkspaceRegions {
     pub token_gates: CudaDeviceRegion,
     pub delta_outputs: CudaDeviceRegion,
     pub normalized_outputs: CudaDeviceRegion,
-    pub chunk_key_coefficients: CudaDeviceRegion,
+    pub chunk_residual_weights: CudaDeviceRegion,
     pub chunk_query_coefficients: CudaDeviceRegion,
     pub decays_to_chunk_end: CudaDeviceRegion,
     pub decays_since_chunk_start: CudaDeviceRegion,

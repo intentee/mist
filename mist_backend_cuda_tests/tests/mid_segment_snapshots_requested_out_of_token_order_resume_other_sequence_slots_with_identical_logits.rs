@@ -21,18 +21,24 @@ fn mid_segment_snapshots_requested_out_of_token_order_resume_other_sequence_slot
     )
     .unwrap();
     let profile = backend.profile();
-    let token_ids: Vec<u32> = (0..24).map(|index| (index * 7 + 3) % 32).collect();
+    let pages_per_snapshot = usize::try_from(profile.kv_pages_per_recurrent_state).unwrap();
+    let first_snapshot_kv_pages: Vec<u32> = (4..).take(pages_per_snapshot).collect();
+    let second_snapshot_kv_pages: Vec<u32> = (4..)
+        .skip(pages_per_snapshot)
+        .take(pages_per_snapshot)
+        .collect();
+    let token_ids: Vec<u32> = (0..40).map(|index| (index * 7 + 3) % 32).collect();
     let saved = step_vectors(
         &mut backend,
         vec![ScheduledSequence {
             recurrent_state_snapshot_saves: vec![
                 RecurrentStateSnapshotSave {
-                    token_count: 16,
-                    snapshot_kv_pages: vec![5],
+                    token_count: 32,
+                    snapshot_kv_pages: second_snapshot_kv_pages.clone(),
                 },
                 RecurrentStateSnapshotSave {
-                    token_count: 8,
-                    snapshot_kv_pages: vec![4],
+                    token_count: 16,
+                    snapshot_kv_pages: first_snapshot_kv_pages.clone(),
                 },
             ],
             ..prefill_sequence(
@@ -45,14 +51,12 @@ fn mid_segment_snapshots_requested_out_of_token_order_resume_other_sequence_slot
     )
     .unwrap()
     .concat();
-    let mut resumed_from = |sequence_slot: u32, token_count: u32, snapshot_kv_page: u32| {
+    let mut resumed_from = |sequence_slot: u32, token_count: u32, snapshot_kv_pages: Vec<u32>| {
         step_vectors(
             &mut backend,
             vec![ScheduledSequence {
                 first_new_token_position: token_count,
-                recurrent_state_source: RecurrentStateSource::Snapshot {
-                    snapshot_kv_pages: vec![snapshot_kv_page],
-                },
+                recurrent_state_source: RecurrentStateSource::Snapshot { snapshot_kv_pages },
                 ..prefill_sequence(
                     sequence_slot,
                     vec![0],
@@ -66,10 +70,13 @@ fn mid_segment_snapshots_requested_out_of_token_order_resume_other_sequence_slot
     };
 
     assert_eq!(
-        [resumed_from(1, 8, 4), resumed_from(2, 16, 5)],
         [
-            saved.get(8..).unwrap().to_vec(),
-            saved.get(16..).unwrap().to_vec()
+            resumed_from(1, 16, first_snapshot_kv_pages),
+            resumed_from(2, 32, second_snapshot_kv_pages)
+        ],
+        [
+            saved.get(16..).unwrap().to_vec(),
+            saved.get(32..).unwrap().to_vec()
         ]
     );
 }

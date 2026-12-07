@@ -2,7 +2,6 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
-use mist_cuda_kernels::constants::DELTA_RULE_COLUMN_PART_ROWS;
 use mist_cuda_kernels::constants::THREADS_PER_WARP;
 use mist_cuda_kernels::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
@@ -30,6 +29,7 @@ use crate::delta_rule_replay::DeltaRuleReplay;
 use crate::delta_rule_replay_token::DeltaRuleReplayToken;
 use crate::kernel_case_device_memory::KernelCaseDeviceMemory;
 use crate::rounding_error_bound::RoundingErrorBound;
+use crate::split_bf16_mma_dot::SplitBf16MmaDot;
 use crate::token_gate_case::TokenGateCase;
 use crate::token_gate_input_placement::TokenGateInputPlacement;
 use crate::value_with_error_bound::ValueWithErrorBound;
@@ -125,7 +125,7 @@ impl GatedDeltaRuleCase {
         let replay = DeltaRuleReplay {
             tokens_per_chunk: DeltaRuleChunkCoefficients::tokens_per_chunk(),
             key_dot_rounding_depth: self.key_dimension.get(),
-            state_projection_rounding_depth: self.state_projection_rounding_depth()?,
+            state_projection: self.state_projection()?,
             value_dimension,
         };
         let bf16_unit_roundoff = RoundingErrorBound::bf16_unit_roundoff();
@@ -448,7 +448,7 @@ impl GatedDeltaRuleCase {
         )?;
 
         Ok(DeltaRuleChunkCoefficients {
-            key_coefficients: *case_device_memory.allocated(row_byte_count)?,
+            residual_weights: *case_device_memory.allocated(row_byte_count)?,
             query_coefficients: *case_device_memory.allocated(row_byte_count)?,
             decays_to_chunk_end: *case_device_memory.allocated(row_byte_count)?,
             decays_since_chunk_start: *case_device_memory
@@ -614,6 +614,11 @@ impl GatedDeltaRuleCase {
             tokens_per_chunk
                 .checked_mul(self.value_dimension.get())
                 .and_then(|elements| elements.checked_add(tokens_per_chunk))
+                .and_then(|elements| {
+                    tokens_per_chunk.checked_mul(tokens_per_chunk).and_then(
+                        |residual_weight_elements| elements.checked_add(residual_weight_elements),
+                    )
+                })
                 .and_then(|elements| elements.checked_mul(4)),
         )?;
         let chunk_key_byte_count = byte_count(
@@ -630,12 +635,22 @@ impl GatedDeltaRuleCase {
             .collect())
     }
 
-    fn state_projection_rounding_depth(&self) -> Result<u32, CudaKernelsTestsError> {
+    /// The kernel projects each warp's keys in one chain of K steps of the chunk's rows (`static_assert(chunk_rows == k_step)` in
+    /// `delta_rule_tensor_core_chunk.cuh`), the low and then the high BF16 parts of the state per step, and adds the two warps' chains;
+    /// steps past the key dimension add exact zeros and lose nothing (`project_warp_state`).
+    fn state_projection(&self) -> Result<SplitBf16MmaDot, CudaKernelsTestsError> {
+        let chains_per_step = 2;
+        let warp_chain_additions = 1;
+
         self.key_dimension
             .get()
-            .checked_div(DELTA_RULE_COLUMN_PART_ROWS)
-            .and_then(u32::checked_ilog2)
-            .and_then(|butterfly_steps| butterfly_steps.checked_add(DELTA_RULE_COLUMN_PART_ROWS))
+            .div_ceil(DeltaRuleChunkCoefficients::tokens_per_chunk().get())
+            .checked_mul(chains_per_step)
+            .map(|instruction_count| SplitBf16MmaDot {
+                split_operand_count: 1,
+                instruction_count,
+                addition_count: warp_chain_additions,
+            })
             .ok_or(CudaKernelsTestsError::CaseArithmeticOverflow)
     }
 

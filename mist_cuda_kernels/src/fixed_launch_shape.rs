@@ -5,9 +5,9 @@ use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::constants::ATTENTION_TILING;
 use crate::constants::CONVOLUTION_CHANNEL_BLOCK_THREADS;
-use crate::constants::DELTA_RULE_BLOCK_COLUMNS;
 use crate::constants::DELTA_RULE_CHUNK_TOKENS;
-use crate::constants::DELTA_RULE_COLUMN_PART_ROWS;
+use crate::constants::DELTA_RULE_TILE_COLUMNS;
+use crate::constants::DELTA_RULE_WARPS_PER_TILE;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
 use crate::constants::MAX_THREADS_PER_BLOCK;
 use crate::constants::MMA_CHAIN_SEGMENT_COUNT;
@@ -111,24 +111,19 @@ impl FixedLaunchShape {
         }
     }
 
-    pub(crate) const fn delta_rule_column_parts(
+    pub(crate) const fn delta_rule_tiles(
         value_head_count: NonZeroU32,
-        key_dimension: NonZeroU32,
         value_dimension: NonZeroU32,
     ) -> Self {
-        let block_column_count = if value_dimension.get() < DELTA_RULE_BLOCK_COLUMNS.get() {
-            value_dimension
-        } else {
-            DELTA_RULE_BLOCK_COLUMNS
-        };
-
         Self {
-            block_count_y: value_head_count
+            block_count_y: value_head_count.get().saturating_mul(
+                value_dimension
+                    .get()
+                    .div_ceil(DELTA_RULE_TILE_COLUMNS.get()),
+            ),
+            threads_per_block: DELTA_RULE_WARPS_PER_TILE
                 .get()
-                .saturating_mul(value_dimension.get().div_ceil(block_column_count.get())),
-            threads_per_block: block_column_count
-                .get()
-                .saturating_mul(key_dimension.get().div_ceil(DELTA_RULE_COLUMN_PART_ROWS)),
+                .saturating_mul(THREADS_PER_WARP),
             row_tiling: RowTiling::Unavailable,
         }
     }

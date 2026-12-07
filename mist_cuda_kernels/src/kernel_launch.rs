@@ -241,16 +241,11 @@ impl KernelLaunch {
                 states:
                     DeltaRuleStates {
                         value_head_count,
-                        key_dimension,
                         value_dimension,
                         ..
                     },
                 ..
-            }) => FixedLaunchShape::delta_rule_column_parts(
-                *value_head_count,
-                *key_dimension,
-                *value_dimension,
-            ),
+            }) => FixedLaunchShape::delta_rule_tiles(*value_head_count, *value_dimension),
             Self::CombineExpertOutputs(CombineExpertOutputs { column_count, .. })
             | Self::GatherEmbeddingRows(GatherEmbeddingRows { column_count, .. })
             | Self::GatherF32EmbeddingRows(GatherEmbeddingRows { column_count, .. }) => {

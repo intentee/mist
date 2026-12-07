@@ -1,3 +1,5 @@
+use crate::rounding_error_bound::RoundingErrorBound;
+use crate::split_bf16_mma_dot::SplitBf16MmaDot;
 use crate::value_with_error_bound::ValueWithErrorBound;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -88,6 +90,64 @@ impl FloatRoundingModel {
             error_bound: count.mul_add(
                 self.underflow_absolute_error,
                 gamma.mul_add(sum_of_magnitude_products, propagated_error),
+            ),
+        }
+    }
+
+    /// c + Σ lᵢrᵢ by chained BF16 tensor-core instructions on operands split into high and low BF16 parts. A split operand misses at
+    /// most bf16's unit roundoff squared of its magnitude, as does the low × low product dropped when both are split; an instruction
+    /// truncates its 16 products and its accumulator below 2^(emax − 25) and rounds toward zero (MMA-Sim, Microsoft Research,
+    /// arXiv 2511.10909, as `mist_mma_reference::constants::FUSED_SUM_FRACTION_BITS`), at most 17 + 2 unit roundoffs of F32 of the
+    /// magnitudes it sums; an F32 addition of two chains at most 2.
+    #[must_use]
+    pub fn split_bf16_mma_dot(
+        self,
+        accumulator: ValueWithErrorBound,
+        left: &[ValueWithErrorBound],
+        right: &[ValueWithErrorBound],
+        SplitBf16MmaDot {
+            split_operand_count,
+            instruction_count,
+            addition_count,
+        }: SplitBf16MmaDot,
+    ) -> ValueWithErrorBound {
+        let instruction_terms: f64 = 17.0;
+        let split_error = RoundingErrorBound::bf16_unit_roundoff().powi(2);
+        let dropped_low_products = if split_operand_count > 1 { 1.0 } else { 0.0 };
+        let relative_error = split_error.mul_add(
+            f64::from(split_operand_count) + dropped_low_products,
+            self.unit_roundoff
+                * (instruction_terms + 2.0).mul_add(
+                    f64::from(instruction_count),
+                    2.0 * f64::from(addition_count),
+                ),
+        );
+        let [value, propagated_error, sum_of_magnitudes] = left.iter().zip(right).fold(
+            [
+                accumulator.value,
+                accumulator.error_bound,
+                accumulator.magnitude_bound(),
+            ],
+            |[value, propagated_error, sum_of_magnitudes], (left, right)| {
+                [
+                    left.value.mul_add(right.value, value),
+                    left.magnitude_bound().mul_add(
+                        right.error_bound,
+                        right
+                            .magnitude_bound()
+                            .mul_add(left.error_bound, propagated_error),
+                    ),
+                    left.magnitude_bound()
+                        .mul_add(right.magnitude_bound(), sum_of_magnitudes),
+                ]
+            },
+        );
+
+        ValueWithErrorBound {
+            value,
+            error_bound: f64::from(instruction_count.saturating_add(addition_count)).mul_add(
+                self.underflow_absolute_error,
+                relative_error.mul_add(sum_of_magnitudes, propagated_error),
             ),
         }
     }

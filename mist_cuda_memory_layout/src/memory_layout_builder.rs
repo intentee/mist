@@ -979,7 +979,14 @@ impl MemoryLayoutBuilder {
         let open_chunk_rows_element_count = self.fixed_cursor.checked_value(
             chunk_tokens
                 .checked_mul(value_head_dimension.get())
-                .and_then(|delta_elements| delta_elements.checked_add(chunk_tokens)),
+                .and_then(|residual_elements| residual_elements.checked_add(chunk_tokens))
+                .and_then(|residual_and_log_decay_elements| {
+                    chunk_tokens
+                        .checked_mul(chunk_tokens)
+                        .and_then(|residual_weight_elements| {
+                            residual_and_log_decay_elements.checked_add(residual_weight_elements)
+                        })
+                }),
             CudaMemoryLayoutError::OpenChunkRowsFragmentElementCountExceedsU32,
         );
 
@@ -1166,7 +1173,7 @@ impl MemoryLayoutBuilder {
             ),
             delta_outputs: self.bf16_activations(tokens, value_width),
             normalized_outputs: self.bf16_activations(tokens, value_width),
-            chunk_key_coefficients: self.f32_chunk_rows(tokens, value_heads),
+            chunk_residual_weights: self.f32_chunk_rows(tokens, value_heads),
             chunk_query_coefficients: self.f32_chunk_rows(tokens, value_heads),
             decays_to_chunk_end: self.f32_chunk_rows(tokens, value_heads),
             decays_since_chunk_start: self.fixed_cursor.region_of_elements(

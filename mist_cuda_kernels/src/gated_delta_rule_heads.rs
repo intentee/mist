@@ -5,13 +5,10 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_delta_rule_token_gate::delta_rule_token_gate::DeltaRuleTokenGate;
 
 use crate::buffer_requirement::BufferRequirement;
-use crate::constants::DELTA_RULE_BLOCK_COLUMNS;
-use crate::constants::DELTA_RULE_COLUMN_PART_ROWS;
+use crate::constants::DELTA_RULE_BF16_PER_STAGED_COPY;
 use crate::constants::DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION;
+use crate::constants::DELTA_RULE_TILE_COLUMNS;
 use crate::constants::MAX_GRID_BLOCK_COUNT_Y;
-use crate::constants::MAX_THREADS_PER_BLOCK;
-use crate::constants::PROJECTION_TILE;
-use crate::constants::THREADS_PER_WARP;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -68,7 +65,7 @@ impl GatedDeltaRuleHeads {
 
     pub(crate) fn validate(&self) -> Result<(), CudaKernelsError> {
         self.ensure_key_dimension()
-            .and_then(|()| self.ensure_column_blocks())
+            .and_then(|()| self.ensure_value_tiles())
             .and_then(|()| self.ensure_buffers())
     }
 
@@ -77,77 +74,45 @@ impl GatedDeltaRuleHeads {
             .and_then(|()| self.ensure_state_buffers())
     }
 
-    fn ensure_column_blocks(&self) -> Result<(), CudaKernelsError> {
+    fn ensure_value_tiles(&self) -> Result<(), CudaKernelsError> {
         let &Self {
             states:
                 DeltaRuleStates {
                     value_head_count,
                     query_key_head_count,
-                    key_dimension,
                     value_dimension,
                     ..
                 },
             ..
         } = self;
-        let [
-            value_head_count,
-            query_key_head_count,
-            key_dimension,
-            value_dimension,
-        ] = [
+        let [value_head_count, query_key_head_count, value_dimension] = [
             value_head_count.get(),
             query_key_head_count.get(),
-            key_dimension.get(),
             value_dimension.get(),
         ];
-        let parts_per_column = key_dimension.div_ceil(DELTA_RULE_COLUMN_PART_ROWS);
-        let block_columns = NonZeroU32::min(self.states.value_dimension, DELTA_RULE_BLOCK_COLUMNS);
-        let block_column_count = block_columns.get();
-        let column_blocks_per_head = value_dimension / block_columns;
-        let floats_per_vector = Self::floats_per_vector();
+        let tiles_per_head = value_dimension.div_ceil(DELTA_RULE_TILE_COLUMNS.get());
+        let bf16_per_copy = DELTA_RULE_BF16_PER_STAGED_COPY;
 
         value_dimension
-            .is_multiple_of(block_column_count)
+            .is_multiple_of(bf16_per_copy)
             .then_some(())
             .ok_or(
-                CudaKernelsError::GatedDeltaRuleHeadsValueDimensionNotWholeColumnBlocks {
+                CudaKernelsError::GatedDeltaRuleHeadsValueDimensionNotWholeCopies {
                     value_dimension,
-                    block_column_count,
+                    bf16_per_copy,
                 },
             )
             .and_then(|()| {
-                Self::whole_f32_vectors(block_column_count)
-                    .then_some(())
-                    .ok_or(
-                        CudaKernelsError::GatedDeltaRuleHeadsBlockColumnsNotWholeVectors {
-                            block_column_count,
-                            floats_per_vector,
-                        },
-                    )
-            })
-            .and_then(|()| {
-                (block_column_count.saturating_mul(parts_per_column) <= MAX_THREADS_PER_BLOCK)
-                    .then_some(())
-                    .ok_or(
-                        CudaKernelsError::GatedDeltaRuleHeadsColumnPartThreadsPastBlockLimit {
-                            block_column_count,
-                            parts_per_column,
-                            max_threads_per_block: MAX_THREADS_PER_BLOCK,
-                        },
-                    )
-            })
-            .and_then(|()| {
                 value_head_count
-                    .checked_mul(column_blocks_per_head)
-                    .is_some_and(|column_block_count| column_block_count <= MAX_GRID_BLOCK_COUNT_Y)
+                    .checked_mul(tiles_per_head)
+                    .is_some_and(|tile_count| tile_count <= MAX_GRID_BLOCK_COUNT_Y)
                     .then_some(())
-                    .ok_or(
-                        CudaKernelsError::GatedDeltaRuleHeadsColumnBlocksPastGridLimit {
-                            value_head_count,
-                            column_blocks_per_head,
-                            max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
-                        },
-                    )
+                    .ok_or(CudaKernelsError::GatedDeltaRuleHeadsTilesPastGridLimit {
+                        value_head_count,
+                        tiles_per_head,
+                        tile_columns: DELTA_RULE_TILE_COLUMNS.get(),
+                        max_grid_block_count_y: MAX_GRID_BLOCK_COUNT_Y,
+                    })
             })
             .and_then(|()| {
                 value_head_count
@@ -164,15 +129,15 @@ impl GatedDeltaRuleHeads {
 
     fn ensure_key_dimension(&self) -> Result<(), CudaKernelsError> {
         let key_dimension = self.states.key_dimension.get();
-        let parts_per_column = key_dimension.div_ceil(DELTA_RULE_COLUMN_PART_ROWS);
-        let floats_per_vector = Self::floats_per_vector();
+        let bf16_per_copy = DELTA_RULE_BF16_PER_STAGED_COPY;
 
-        Self::whole_f32_vectors(key_dimension)
+        key_dimension
+            .is_multiple_of(bf16_per_copy)
             .then_some(())
             .ok_or(
-                CudaKernelsError::GatedDeltaRuleHeadsKeyDimensionNotWholeVectors {
+                CudaKernelsError::GatedDeltaRuleHeadsKeyDimensionNotWholeCopies {
                     key_dimension,
-                    floats_per_vector,
+                    bf16_per_copy,
                 },
             )
             .and_then(|()| {
@@ -182,18 +147,6 @@ impl GatedDeltaRuleHeads {
                         CudaKernelsError::GatedDeltaRuleHeadsKeyDimensionAboveStagedStateMax {
                             key_dimension,
                             max_key_dimension: DELTA_RULE_STAGED_STATE_MAX_KEY_DIMENSION,
-                        },
-                    )
-            })
-            .and_then(|()| {
-                THREADS_PER_WARP
-                    .is_multiple_of(parts_per_column)
-                    .then_some(())
-                    .ok_or(
-                        CudaKernelsError::GatedDeltaRuleHeadsColumnPartsNotDividingWarpSize {
-                            parts_per_column,
-                            column_part_rows: DELTA_RULE_COLUMN_PART_ROWS,
-                            threads_per_warp: THREADS_PER_WARP,
                         },
                     )
             })
@@ -344,7 +297,7 @@ impl GatedDeltaRuleHeads {
                     token_count,
                     value_head_count,
                     [
-                        KernelBufferArgument::GatedDeltaRuleHeadsKeyCoefficients,
+                        KernelBufferArgument::GatedDeltaRuleHeadsResidualWeights,
                         KernelBufferArgument::GatedDeltaRuleHeadsQueryCoefficients,
                         KernelBufferArgument::GatedDeltaRuleHeadsDecaysToChunkEnd,
                         KernelBufferArgument::GatedDeltaRuleHeadsDecaysSinceChunkStart,
@@ -352,16 +305,6 @@ impl GatedDeltaRuleHeads {
                 ))
                 .try_for_each(BufferRequirement::ensure_satisfied)
             })
-    }
-
-    fn floats_per_vector() -> usize {
-        usize::from(PROJECTION_TILE.vector_load_bytes).div_euclid(size_of::<f32>())
-    }
-
-    fn whole_f32_vectors(element_count: u32) -> bool {
-        checked_region_byte_count(&[element_count], size_of::<f32>()).is_some_and(|byte_count| {
-            byte_count.is_multiple_of(usize::from(PROJECTION_TILE.vector_load_bytes))
-        })
     }
 }
 
