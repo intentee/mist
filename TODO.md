@@ -501,6 +501,8 @@ Done in the working tree (uncommitted; the user commits):
         | Qwen3.8-27B | 36 / 63 / 67 / 68 / rejected | 39 / 79 / 74 / 74 / 74 | 0.92 / 0.80 / 0.91 / 0.92 / — |
 
       - **Open:** prefill on the 27B (0.80–0.92), the 0.8B at c = 1 (0.99) and the 35B at c = 16 (0.95).
+      - The 27B's 2,048-token prefill step takes 216.8 ms of kernel time against vLLM's 174 ms (`logs/timeline-prefill2048-qwen3.8-27b-r6-tc16n.txt`); the delta rule with its coefficient kernel is at parity (13.8 against 13.6 ms), and the GEMMs hold most of the rest: NVFP4 gate/up 43.0 against 30.0 ms, paired FP8 q|k|v|z 47.5 against 39.3 ms, NVFP4 down 20.5 against 15.2 ms, the other FP8 projections about 8 ms more; then attention 12.3 against 6.8 ms and the norms and quantizations about 5 ms more.
+      - CUTLASS's own SM120 NVFP4 GEMM (vendored example `79a_blackwell_geforce_nvfp4_bf16_gemm.cu`, built standalone with `--gpu-architecture=sm_120a`) runs the 27B's gate/up shape (2,048 × 34,816 × 5,120) in 544.6 µs and its down shape in 267.1 µs, against mist's 767 and 366 µs. With mist's staging, K = 256 per stage in two stages, it still runs 542.9 µs; K = 128 runs 610.9 µs in two stages and 546.6 µs in four. So the gap lies in the MMA warps, not in the staging.
     - **Comparison at c = 1 / 8 / 16 / 32 / 64** (mist and vLLM in one run, after the mid-segment snapshots). Output tok/s:
       - 2,048 prompt tokens, 16 output (`logs/prefill-2048-2026-12-07-mid-segment-e2/`):
 

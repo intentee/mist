@@ -397,13 +397,13 @@ __device__ inline void write_row_coefficients(
 
 /// Stages each group value head's log decays since the chunk's start: the open chunk's for earlier rows and, unless the caller staged
 /// them with the betas, the new rows' token gates.
-template <bool NewTokenGatesStagedByCaller, std::uint32_t CoefficientWarps, typename OpenChunkOfValueHeadInGroup, typename TokenGateOfRow>
+template <bool NewTokenGatesStagedByCaller, std::uint32_t CoefficientWarps, typename OpenChunkOfValueHeadInGroup, typename TokenGateOfValueHeadInGroupRow>
 __device__ inline void stage_log_decays_and_betas(
     ChunkCoefficientStaging& staging,
     const mist::DeltaRuleChunk chunk,
     const std::uint32_t value_heads_per_query_key_head,
     const OpenChunkOfValueHeadInGroup& open_chunk_of_value_head_in_group,
-    const TokenGateOfRow& token_gate_of_row)
+    const TokenGateOfValueHeadInGroupRow& token_gate_of_value_head_in_group_row)
 {
     constexpr std::uint32_t coefficient_threads = CoefficientWarps * mist::threads_per_warp;
 
@@ -416,7 +416,7 @@ __device__ inline void stage_log_decays_and_betas(
             staging.log_decays_since_chunk_start[value_head_in_group][row] =
                 open_chunk_of_value_head_in_group(value_head_in_group).log_decays_since_chunk_start[row];
         } else if (!NewTokenGatesStagedByCaller && row < chunk.row_end) {
-            const mist::DeltaRuleTokenGate gate = token_gate_of_row(value_head_in_group, row);
+            const mist::DeltaRuleTokenGate gate = token_gate_of_value_head_in_group_row(value_head_in_group, row);
 
             staging.log_decays_since_chunk_start[value_head_in_group][row] = gate.log_decay;
             staging.token_betas[value_head_in_group][row] = gate.beta;

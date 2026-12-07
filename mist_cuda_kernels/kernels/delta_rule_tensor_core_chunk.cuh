@@ -275,7 +275,7 @@ __device__ inline void accumulate_split_a_and_b(Accumulator& accumulator, const 
 __device__ inline void derive_deltas(
     const RowFragments& residuals,
     const LaneRowWeights (&residual_weights)[row_fragments],
-    const bool (&row_fragment_has_rows_before_end)[row_fragments],
+    const bool (&row_fragment_has_chunk_rows)[row_fragments],
     RowFragments& deltas)
 {
     const SplitAFragment operand = split_a_fragment(residuals[0], residuals[1]);
@@ -284,7 +284,7 @@ __device__ inline void derive_deltas(
 
 #pragma unroll
     for (std::uint32_t row_fragment = 0; row_fragment < row_fragments; ++row_fragment) {
-        if (row_fragment_has_rows_before_end[row_fragment]) {
+        if (row_fragment_has_chunk_rows[row_fragment]) {
             accumulate_split_a_and_b(deltas[row_fragment], operand, residual_weights[row_fragment]);
         }
     }

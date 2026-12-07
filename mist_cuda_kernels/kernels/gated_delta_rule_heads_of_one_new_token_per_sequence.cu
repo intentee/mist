@@ -56,7 +56,7 @@ extern "C" __global__ void __launch_bounds__(mist::gated_delta_rule_heads::threa
     if (key_dimension.value == mist::delta_rule_tensor_cores::max_key_dimension && sequence_tile.tile.column_count == kernel::tile_columns) {
         kernel::SequenceValueTile whole_tile_sequence_tile = sequence_tile;
 
-        whole_tile_sequence_tile.inputs.token_rows.key_dimension = mist::delta_rule_tensor_cores::max_key_dimension;
+        whole_tile_sequence_tile.inputs.query_key_rows.key_dimension = mist::delta_rule_tensor_cores::max_key_dimension;
         whole_tile_sequence_tile.tile.column_count = kernel::tile_columns;
         kernel::derive_one_new_row(staging, whole_tile_sequence_tile, mist::delta_rule_tensor_cores::max_key_dimension, outputs);
     } else {
