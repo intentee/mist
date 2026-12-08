@@ -37,6 +37,7 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_token_sampler::highest_logit::HighestLogit;
 use mist_token_sampler::token_logit::TokenLogit;
+use mist_weight_upload_encodings::weight_upload_encodings::WeightUploadEncodings;
 
 use crate::arena_bound_cuda_backend_state::ArenaBoundCudaBackendState;
 use crate::cuda_backend_error::CudaBackendError;
@@ -66,7 +67,6 @@ use crate::round_segment::RoundSegment;
 use crate::sequence_segment::SequenceSegment;
 use crate::step_metadata_region_write::StepMetadataRegionWrite;
 use crate::step_plan::StepPlan;
-use crate::weight_upload_encodings::WeightUploadEncodings;
 
 #[derive(Debug)]
 pub struct CudaBackend {
@@ -1312,6 +1312,7 @@ impl CudaBackend {
                         checkpoint,
                         &mut input_global_scale_by_its_tensor_name,
                     )
+                    .map_err(CudaBackendError::WeightNotEncoded)
                     .and_then(|bytes| {
                         let size_mismatch = CudaBackendError::WeightUploadSizeMismatch {
                             upload_source: source.clone(),

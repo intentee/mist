@@ -6,8 +6,8 @@ use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
 use mist_nvfp4_token_quantization::nvfp4_input_global_scale::Nvfp4InputGlobalScale;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 
-use crate::cuda_backend_error::CudaBackendError;
 use crate::encoded_weight_upload::encoded_weight_upload;
+use crate::weight_upload_encodings_error::WeightUploadEncodingsError;
 
 #[derive(Debug)]
 struct WeightUploadEncoding {
@@ -33,13 +33,18 @@ impl WeightUploadEncodings {
         }
     }
 
-    pub(crate) fn encoded(
+    /// Encodes `source` for a region of `region_byte_count` bytes, reusing the bytes of an earlier encoding of the same source and size when every tensor it reads is identical in every loaded checkpoint, and records each NVFP4 input global scale it encodes in `input_global_scale_by_its_tensor_name` for the accumulator scales that divide by it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`WeightUploadEncodingsError`] of a tensor that is missing, unreadable or not decodable, of rows outside it, of values BF16 cannot hold exactly, or of NVFP4 input global scales that differ, are not positive and finite, or are not encoded before their accumulator scales.
+    pub fn encoded(
         &mut self,
         source: &WeightUploadSource,
         region_byte_count: usize,
         checkpoint: &ValidatedSafetensorsCheckpoint,
         input_global_scale_by_its_tensor_name: &mut BTreeMap<String, Nvfp4InputGlobalScale>,
-    ) -> Result<Vec<u8>, CudaBackendError> {
+    ) -> Result<Vec<u8>, WeightUploadEncodingsError> {
         let reusable = self.reusable(source);
 
         match self.reusable_encodings.iter().find(

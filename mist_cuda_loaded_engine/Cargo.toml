@@ -25,6 +25,7 @@ cuda = [
   "dep:mist_token_byte_table",
   "dep:mist_token_constraint_llguidance",
   "dep:mist_tokenizer_json",
+  "dep:mist_weight_upload_encodings",
   "dep:thiserror",
   "mist_backend_cuda/cuda",
   "mist_cuda_kernels/cuda",
@@ -46,6 +47,7 @@ mist_serving_capacity_plan = { workspace = true, optional = true }
 mist_token_byte_table = { workspace = true, optional = true }
 mist_token_constraint_llguidance = { workspace = true, optional = true }
 mist_tokenizer_json = { workspace = true, optional = true }
+mist_weight_upload_encodings = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [lints]

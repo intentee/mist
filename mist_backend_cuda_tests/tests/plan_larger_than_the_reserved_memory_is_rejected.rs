@@ -9,7 +9,6 @@ use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
-use mist_backend_cuda::weight_upload_encodings::WeightUploadEncodings;
 use mist_backend_cuda_tests::constants::TINY_MAX_CONTEXT_TOKENS;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend_of_decoder;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
@@ -22,6 +21,7 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
+use mist_weight_upload_encodings::weight_upload_encodings::WeightUploadEncodings;
 
 #[test]
 fn plan_larger_than_the_reserved_memory_is_rejected() {

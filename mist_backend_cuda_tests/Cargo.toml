@@ -39,6 +39,7 @@ cuda = [
   "dep:mist_safetensors_checkpoint_tests",
   "dep:mist_serving_capacity_plan",
   "dep:mist_synthetic_safetensors_shard",
+  "dep:mist_weight_upload_encodings",
   "dep:thiserror",
   "mist_backend_cuda/cuda",
   "mist_cuda_driver_api/cuda",
@@ -74,6 +75,7 @@ mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_safetensors_checkpoint_tests = { workspace = true, optional = true }
 mist_serving_capacity_plan = { workspace = true, optional = true }
 mist_synthetic_safetensors_shard = { workspace = true, optional = true }
+mist_weight_upload_encodings = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [dev-dependencies]

@@ -25,6 +25,7 @@ cuda = [
   "dep:mist_safetensors_checkpoint",
   "dep:mist_serving_capacity_plan",
   "dep:mist_token_constraint_llguidance",
+  "dep:mist_weight_upload_encodings",
   "dep:thiserror",
   "mist_backend_cuda/cuda",
   "mist_cuda_driver_api/cuda",
@@ -47,6 +48,7 @@ mist_model_variant = { workspace = true, optional = true }
 mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_serving_capacity_plan = { workspace = true, optional = true }
 mist_token_constraint_llguidance = { workspace = true, optional = true }
+mist_weight_upload_encodings = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [lints]

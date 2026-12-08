@@ -53,8 +53,6 @@ mod cuda_sequence_slots;
 #[cfg(feature = "cuda")]
 mod delta_rule_chunking;
 #[cfg(feature = "cuda")]
-mod encoded_weight_upload;
-#[cfg(feature = "cuda")]
 mod host_step_capacity;
 #[cfg(feature = "cuda")]
 pub mod mid_segment_snapshot_save;
@@ -106,5 +104,3 @@ mod step_metadata_region_write;
 mod step_plan;
 #[cfg(feature = "cuda")]
 mod token_mixer_steps;
-#[cfg(feature = "cuda")]
-pub mod weight_upload_encodings;

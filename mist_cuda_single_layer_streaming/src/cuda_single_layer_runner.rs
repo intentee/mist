@@ -14,7 +14,6 @@ use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::cuda_kernels_and_arena::CudaKernelsAndArena;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
-use mist_backend_cuda::weight_upload_encodings::WeightUploadEncodings;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
@@ -36,6 +35,7 @@ use mist_model_variant::model_variant::ModelVariant;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
+use mist_weight_upload_encodings::weight_upload_encodings::WeightUploadEncodings;
 
 use crate::arena_and_cached_layer_backends::ArenaAndCachedLayerBackends;
 use crate::cached_layer_backend::CachedLayerBackend;

@@ -1982,13 +1982,12 @@ dependencies = [
  "mist_highest_vocabulary_logit_row",
  "mist_model_variant",
  "mist_nvfp4_row_bytes",
- "mist_nvfp4_token_quantization",
  "mist_readout_program",
- "mist_rotary_inverse_frequencies",
  "mist_safetensors_checkpoint",
  "mist_segment_chunk",
  "mist_serving_capacity_plan",
  "mist_token_sampler",
+ "mist_weight_upload_encodings",
  "thiserror",
 ]
 
@@ -2031,6 +2030,7 @@ dependencies = [
  "mist_serving_capacity_plan",
  "mist_synthetic_safetensors_shard",
  "mist_token_sampler",
+ "mist_weight_upload_encodings",
  "thiserror",
 ]
 
@@ -2389,6 +2389,7 @@ dependencies = [
  "mist_token_byte_table",
  "mist_token_constraint_llguidance",
  "mist_tokenizer_json",
+ "mist_weight_upload_encodings",
  "thiserror",
 ]
 
@@ -2555,6 +2556,7 @@ dependencies = [
  "mist_safetensors_checkpoint",
  "mist_serving_capacity_plan",
  "mist_token_constraint_llguidance",
+ "mist_weight_upload_encodings",
  "thiserror",
 ]
 
@@ -4092,6 +4094,39 @@ version = "0.1.0"
 dependencies = [
  "mist_dtype_f8_e4m3",
  "mist_nvfp4_token_quantization",
+]
+
+[[package]]
+name = "mist_weight_upload_encodings"
+version = "0.1.0"
+dependencies = [
+ "mist_cuda_memory_layout",
+ "mist_decoder_layout",
+ "mist_dtype",
+ "mist_dtype_f32",
+ "mist_nvfp4_token_quantization",
+ "mist_rotary_inverse_frequencies",
+ "mist_safetensors_checkpoint",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_weight_upload_encodings_tests"
+version = "0.1.0"
+dependencies = [
+ "mist_cuda_memory_layout",
+ "mist_decoder_layout",
+ "mist_dtype",
+ "mist_dtype_bf16",
+ "mist_dtype_f32",
+ "mist_dtype_u8",
+ "mist_rotary_inverse_frequencies",
+ "mist_safetensors_checkpoint",
+ "mist_synthetic_safetensors_shard",
+ "mist_tensor_schema",
+ "mist_weight_upload_encodings",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]

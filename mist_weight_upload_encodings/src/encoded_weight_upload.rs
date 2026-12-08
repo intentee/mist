@@ -16,23 +16,23 @@ use mist_safetensors_checkpoint::located_tensor::LocatedTensor;
 use mist_safetensors_checkpoint::tensor_byte_range::TensorByteRange;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 
-use crate::cuda_backend_error::CudaBackendError;
+use crate::weight_upload_encodings_error::WeightUploadEncodingsError;
 
 fn located_tensor<'tensors>(
     tensor_name: &str,
     checkpoint: &'tensors ValidatedSafetensorsCheckpoint,
-) -> Result<&'tensors LocatedTensor, CudaBackendError> {
+) -> Result<&'tensors LocatedTensor, WeightUploadEncodingsError> {
     checkpoint
         .tensor(tensor_name)
-        .map_err(CudaBackendError::WeightTensorMissing)
+        .map_err(WeightUploadEncodingsError::WeightTensorMissing)
 }
 
 fn decoded_values(
     tensor_name: &str,
     dtype: &dyn Dtype,
     bytes: &[u8],
-) -> Result<Vec<f32>, CudaBackendError> {
-    let bytes_not_decodable = CudaBackendError::WeightBytesNotDecodable {
+) -> Result<Vec<f32>, WeightUploadEncodingsError> {
+    let bytes_not_decodable = WeightUploadEncodingsError::WeightBytesNotDecodable {
         tensor_name: tensor_name.to_owned(),
     };
 
@@ -42,11 +42,11 @@ fn decoded_values(
 fn decoded_tensor_values(
     tensor_name: &str,
     checkpoint: &ValidatedSafetensorsCheckpoint,
-) -> Result<Vec<f32>, CudaBackendError> {
+) -> Result<Vec<f32>, WeightUploadEncodingsError> {
     located_tensor(tensor_name, checkpoint).and_then(|located_tensor| {
         located_tensor
             .read_bytes()
-            .map_err(CudaBackendError::WeightTensorNotReadable)
+            .map_err(WeightUploadEncodingsError::WeightTensorNotReadable)
             .and_then(|bytes| {
                 decoded_values(tensor_name, located_tensor.schema_entry.dtype, &bytes)
             })
@@ -56,7 +56,7 @@ fn decoded_tensor_values(
 fn nvfp4_shared_input_global_scale(
     projections_sharing_the_input: &[Nvfp4ProjectionWeights],
     checkpoint: &ValidatedSafetensorsCheckpoint,
-) -> Result<Nvfp4InputGlobalScale, CudaBackendError> {
+) -> Result<Nvfp4InputGlobalScale, WeightUploadEncodingsError> {
     let tensor_names = projections_sharing_the_input
         .iter()
         .map(
@@ -73,13 +73,13 @@ fn nvfp4_shared_input_global_scale(
     tensor_names
         .iter()
         .map(|tensor_name| decoded_tensor_values(tensor_name, checkpoint))
-        .collect::<Result<Vec<Vec<f32>>, CudaBackendError>>()
+        .collect::<Result<Vec<Vec<f32>>, WeightUploadEncodingsError>>()
         .map(|values_per_tensor| values_per_tensor.concat())
         .and_then(|values| match values.as_slice() {
             [first, rest @ ..] if rest.iter().all(|value| value.to_bits() == first.to_bits()) => {
                 Ok(Nvfp4InputGlobalScale::of_global_scale(*first))
             }
-            _ => Err(CudaBackendError::Nvfp4InputGlobalScalesDiffer {
+            _ => Err(WeightUploadEncodingsError::Nvfp4InputGlobalScalesDiffer {
                 tensor_names: tensor_names.clone(),
                 values,
             }),
@@ -97,7 +97,7 @@ fn nvfp4_shared_input_global_scale(
                 Ok(input_global_scale)
             } else {
                 Err(
-                    CudaBackendError::Nvfp4InputGlobalScaleOrReciprocalNotPositiveFinite {
+                    WeightUploadEncodingsError::Nvfp4InputGlobalScaleOrReciprocalNotPositiveFinite {
                         tensor_names: tensor_names.clone(),
                         input_global_scale,
                     },
@@ -110,7 +110,7 @@ fn nvfp4_input_global_scale_bytes(
     projections_by_shared_input: &[Vec<Nvfp4ProjectionWeights>],
     checkpoint: &ValidatedSafetensorsCheckpoint,
     input_global_scale_by_its_tensor_name: &mut BTreeMap<String, Nvfp4InputGlobalScale>,
-) -> Result<Vec<u8>, CudaBackendError> {
+) -> Result<Vec<u8>, WeightUploadEncodingsError> {
     projections_by_shared_input
         .iter()
         .map(|projections_sharing_the_input| {
@@ -140,7 +140,7 @@ fn nvfp4_input_global_scale_bytes(
                 },
             )
         })
-        .collect::<Result<Vec<[f32; 2]>, CudaBackendError>>()
+        .collect::<Result<Vec<[f32; 2]>, WeightUploadEncodingsError>>()
         .map(|encoded_scales| F32Dtype.encode_from_f32(&encoded_scales.concat()))
 }
 
@@ -148,7 +148,7 @@ fn nvfp4_accumulator_scale_bytes(
     projections: &[Nvfp4ProjectionWeights],
     checkpoint: &ValidatedSafetensorsCheckpoint,
     input_global_scale_by_its_tensor_name: &BTreeMap<String, Nvfp4InputGlobalScale>,
-) -> Result<Vec<u8>, CudaBackendError> {
+) -> Result<Vec<u8>, WeightUploadEncodingsError> {
     projections
         .iter()
         .map(
@@ -170,7 +170,7 @@ fn nvfp4_accumulator_scale_bytes(
                         .get(&input_global_scale_tensor_name)
                         .copied()
                         .ok_or(
-                            CudaBackendError::Nvfp4InputGlobalScaleNotEncodedBeforeItsAccumulatorScale {
+                            WeightUploadEncodingsError::Nvfp4InputGlobalScaleNotEncodedBeforeItsAccumulatorScale {
                                 input_global_scale_tensor_name,
                                 weight_global_scale_tensor_name,
                             },
@@ -188,7 +188,7 @@ fn nvfp4_accumulator_scale_bytes(
                 },
             )
         })
-        .collect::<Result<Vec<Vec<f32>>, CudaBackendError>>()
+        .collect::<Result<Vec<Vec<f32>>, WeightUploadEncodingsError>>()
         .map(|accumulator_scales| F32Dtype.encode_from_f32(&accumulator_scales.concat()))
 }
 
@@ -197,7 +197,7 @@ fn selected_row_bytes(
     located_tensor: &LocatedTensor,
     row_width: u32,
     row_ranges: &[RowRange],
-) -> Result<Vec<u8>, CudaBackendError> {
+) -> Result<Vec<u8>, WeightUploadEncodingsError> {
     let row_byte_count = located_tensor
         .schema_entry
         .dtype
@@ -210,7 +210,7 @@ fn selected_row_bytes(
                  first_row,
                  row_count,
              }| {
-                let rows_outside_tensor = CudaBackendError::WeightRowsOutsideTensor {
+                let rows_outside_tensor = WeightUploadEncodingsError::WeightRowsOutsideTensor {
                     tensor_name: tensor_name.to_owned(),
                     first_row,
                     row_count,
@@ -229,11 +229,11 @@ fn selected_row_bytes(
                     .ok_or(rows_outside_tensor)
             },
         )
-        .collect::<Result<Vec<TensorByteRange>, CudaBackendError>>()
+        .collect::<Result<Vec<TensorByteRange>, WeightUploadEncodingsError>>()
         .and_then(|byte_ranges| {
             located_tensor
                 .read_ranges(&byte_ranges)
-                .map_err(CudaBackendError::WeightTensorNotReadable)
+                .map_err(WeightUploadEncodingsError::WeightTensorNotReadable)
         })
 }
 
@@ -243,21 +243,21 @@ fn encoded_tensor_rows(
     row_ranges: &[RowRange],
     device_format: DeviceWeightFormat,
     checkpoint: &ValidatedSafetensorsCheckpoint,
-) -> Result<Vec<u8>, CudaBackendError> {
+) -> Result<Vec<u8>, WeightUploadEncodingsError> {
     located_tensor(tensor_name, checkpoint).and_then(|located_tensor| {
         let dtype = located_tensor.schema_entry.dtype;
 
         selected_row_bytes(tensor_name, located_tensor, row_width.get(), row_ranges).and_then(
             |row_bytes| match device_format {
                 DeviceWeightFormat::Bf16 => {
-                    let not_exact_in_bf16 = CudaBackendError::WeightNotExactInBf16 {
+                    let not_exact_in_bf16 = WeightUploadEncodingsError::WeightNotExactInBf16 {
                         tensor_name: tensor_name.to_owned(),
                     };
 
                     dtype.exact_bf16_bytes(row_bytes).ok_or(not_exact_in_bf16)
                 }
                 DeviceWeightFormat::F32 => {
-                    let bytes_not_decodable = CudaBackendError::WeightBytesNotDecodable {
+                    let bytes_not_decodable = WeightUploadEncodingsError::WeightBytesNotDecodable {
                         tensor_name: tensor_name.to_owned(),
                     };
 
@@ -279,13 +279,13 @@ fn encoded_tensor_rows(
 
 /// # Errors
 ///
-/// Returns the [`CudaBackendError`] of a tensor that is missing, unreadable or not decodable, of rows outside it, or of values BF16 cannot hold exactly.
+/// Returns the [`WeightUploadEncodingsError`] of a tensor that is missing, unreadable or not decodable, of rows outside it, or of values BF16 cannot hold exactly.
 pub fn encoded_weight_upload(
     source: &WeightUploadSource,
     region_byte_count: usize,
     checkpoint: &ValidatedSafetensorsCheckpoint,
     input_global_scale_by_its_tensor_name: &mut BTreeMap<String, Nvfp4InputGlobalScale>,
-) -> Result<Vec<u8>, CudaBackendError> {
+) -> Result<Vec<u8>, WeightUploadEncodingsError> {
     match source {
         WeightUploadSource::DeltaRuleDecayRates { a_log_tensor_name } => {
             decoded_tensor_values(a_log_tensor_name, checkpoint).map(|a_logs| {
@@ -315,7 +315,7 @@ pub fn encoded_weight_upload(
         } => located_tensor(tensor_name, checkpoint).and_then(|located_tensor| {
             located_tensor
                 .read_bytes()
-                .map_err(CudaBackendError::WeightTensorNotReadable)
+                .map_err(WeightUploadEncodingsError::WeightTensorNotReadable)
                 .and_then(|bytes| {
                     decoded_values(tensor_name, located_tensor.schema_entry.dtype, &bytes)
                 })
@@ -351,7 +351,7 @@ pub fn encoded_weight_upload(
                     )
                 },
             )
-            .collect::<Result<Vec<Vec<u8>>, CudaBackendError>>()
+            .collect::<Result<Vec<Vec<u8>>, WeightUploadEncodingsError>>()
             .map(|tensors| tensors.concat()),
         WeightUploadSource::TensorRows {
             tensor_name,
