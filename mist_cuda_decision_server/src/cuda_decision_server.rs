@@ -14,6 +14,8 @@ use mist_decision_kev::kev_backbone::KevBackbone;
 use mist_decision_kev::kev_backbone_layout_and_schemas::KevBackboneLayoutAndSchemas;
 use mist_decision_kev::kev_decision_codec::KevDecisionCodec;
 use mist_decision_kev::kev_model_variant::KevModelVariant;
+use mist_decision_openjev::openjev_decision_codec::OpenJevDecisionCodec;
+use mist_decision_openjev::openjev_model_variant::OpenJevModelVariant;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_lora_adapter::lora_adapted_decoder::LoraAdaptedDecoder;
@@ -28,6 +30,7 @@ use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTok
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
+use crate::codec_decision_readout::CodecDecisionReadout;
 use crate::codec_decision_server::CodecDecisionServer;
 use crate::cuda_decision_server_error::CudaDecisionServerError;
 use crate::decision_head::DecisionHead;
@@ -155,6 +158,38 @@ impl CudaDecisionServer<'_> {
         }
     }
 
+    /// # Errors
+    ///
+    /// Returns the [`CudaDecisionServerError`] of a warm-up token outside the vocabulary, of weights that cannot be described or do not validate, of an option label the tokenizer does not encode as one token of its own, or of an engine that cannot be loaded or started.
+    pub async fn start_openjev(
+        self,
+        variant: &dyn OpenJevModelVariant,
+        kernels: CudaKernels,
+    ) -> Result<MistServer<CudaBackend, LlguidanceTokenConstraint>, CudaDecisionServerError> {
+        let Self {
+            device_profile,
+            checkpoint_file_paths,
+            tokenizer,
+        } = self;
+
+        future::ready(Self::full_weights_decision_server(
+            variant,
+            device_profile,
+            checkpoint_file_paths,
+            tokenizer,
+            |_weights_checkpoint, model_tokenizer| {
+                OpenJevDecisionCodec::new(model_tokenizer, variant.calibration())
+                    .map(|decision_codec| DecisionHead {
+                        decision_codec,
+                        readout: DecisionHeadReadout::LastTokenLogits,
+                    })
+                    .map_err(CudaDecisionServerError::OpenJevCodecNotBuilt)
+            },
+        ))
+        .and_then(|decision_server| decision_server.start(kernels))
+        .await
+    }
+
     fn clef_decision_head(
         variant: &dyn ClefModelVariant,
         checkpoint_file_paths: &CheckpointFilePaths,
@@ -251,7 +286,7 @@ impl CudaDecisionServer<'_> {
                                          readout,
                                      }| {
                                         let decision_server =
-                                            |checkpoint, hidden_state_readout| CodecDecisionServer {
+                                            |checkpoint, readout| CodecDecisionServer {
                                                 variant,
                                                 device_profile,
                                                 model_weights: CudaModelWeights {
@@ -260,7 +295,7 @@ impl CudaDecisionServer<'_> {
                                                 },
                                                 tokenizer_json,
                                                 decision_codec,
-                                                hidden_state_readout,
+                                                readout,
                                                 warmup_token_id,
                                             };
 
@@ -268,9 +303,15 @@ impl CudaDecisionServer<'_> {
                                             DecisionHeadReadout::FinalHiddenStates => {
                                                 Ok(decision_server(
                                                     weights_checkpoint,
-                                                    CudaHiddenStateReadout::FinalHiddenStates,
+                                                    CodecDecisionReadout::HiddenStates(
+                                                        CudaHiddenStateReadout::FinalHiddenStates,
+                                                    ),
                                                 ))
                                             }
+                                            DecisionHeadReadout::LastTokenLogits => Ok(decision_server(
+                                                weights_checkpoint,
+                                                CodecDecisionReadout::LastTokenLogits,
+                                            )),
                                             DecisionHeadReadout::Program {
                                                 readout_program,
                                                 head_checkpoint,
@@ -282,8 +323,10 @@ impl CudaDecisionServer<'_> {
                                                 .map(|checkpoint| {
                                                     decision_server(
                                                         checkpoint,
-                                                        CudaHiddenStateReadout::Program(
-                                                            readout_program,
+                                                        CodecDecisionReadout::HiddenStates(
+                                                            CudaHiddenStateReadout::Program(
+                                                                readout_program,
+                                                            ),
                                                         ),
                                                     )
                                                 }),
@@ -338,7 +381,9 @@ impl CudaDecisionServer<'_> {
                             model_weights,
                             tokenizer_json,
                             decision_codec,
-                            hidden_state_readout: CudaHiddenStateReadout::FinalHiddenStates,
+                            readout: CodecDecisionReadout::HiddenStates(
+                                CudaHiddenStateReadout::FinalHiddenStates,
+                            ),
                             warmup_token_id,
                         })
                     },

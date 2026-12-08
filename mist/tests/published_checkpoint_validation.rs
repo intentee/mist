@@ -14,6 +14,7 @@ use mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b::Decision2Eos0_8b;
 use mist_model_variant_decision2_kai_0_6b::decision2_kai0_6b::Decision2Kai0_6b;
 use mist_model_variant_kev_0_8b::kev0_8b::Kev0_8b;
 use mist_model_variant_kev_27b::kev27b_nvfp4::Kev27bNvfp4;
+use mist_model_variant_openjev_1_1::openjev1_1_fp4::OpenJev1_1Fp4;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 use mist_model_variant_qwen3_6_35b_a3b::qwen3_6_35b_a3b::Qwen3_6_35bA3b;
 use mist_model_variant_qwen3_8_27b::qwen3_8_27b::Qwen3_8_27b;
@@ -187,6 +188,18 @@ fn published_kev_27b_full_weight_backbone_validates_against_the_source_architect
         provisioned_checkpoint,
         CheckpointFileRole::WeightsShard,
         850,
+    );
+}
+
+#[model_trial(models = [OpenJev1_1Fp4], fixture = Checkpoint)]
+fn published_openjev_1_1_fp4_shards_validate_against_the_architecture(
+    provisioned_checkpoint: &ProvisionedCheckpoint,
+) {
+    assert_validated_tensor_count(
+        tensor_schemas_of(OpenJev1_1Fp4::default().architecture()),
+        provisioned_checkpoint,
+        CheckpointFileRole::WeightsShard,
+        1_587,
     );
 }
 

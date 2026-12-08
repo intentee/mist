@@ -5,8 +5,6 @@ use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_loaded_engine::loaded_cuda_engine::LoadedCudaEngine;
-use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
-use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_ready_engine::ready_cuda_engine::ReadyCudaEngine;
 use mist_decision::decision_codec::DecisionCodec;
 use mist_decision_gateway::decision_gateway::DecisionGateway;
@@ -21,6 +19,7 @@ use mist_server::mist_server::MistServer;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
+use crate::codec_decision_readout::CodecDecisionReadout;
 use crate::cuda_decision_server_error::CudaDecisionServerError;
 
 pub struct CodecDecisionServer<'model, TDecisionCodec> {
@@ -29,7 +28,7 @@ pub struct CodecDecisionServer<'model, TDecisionCodec> {
     pub model_weights: CudaModelWeights,
     pub tokenizer_json: TokenizerJson,
     pub decision_codec: TDecisionCodec,
-    pub hidden_state_readout: CudaHiddenStateReadout,
+    pub readout: CodecDecisionReadout,
     pub warmup_token_id: u32,
 }
 
@@ -50,9 +49,12 @@ where
             model_weights,
             tokenizer_json,
             decision_codec,
-            hidden_state_readout,
+            readout,
             warmup_token_id,
         } = self;
+        let logit_readout = readout.logit_readout();
+        let warmup_row_readout = readout.warmup_row_readout();
+        let hidden_state_readout = readout.hidden_state_readout();
 
         future::ready(
             LoadedCudaEngine::load(
@@ -61,14 +63,17 @@ where
                 &model_weights,
                 &tokenizer_json,
                 kernels,
-                CudaLogitReadout::Disabled,
+                logit_readout,
                 &hidden_state_readout,
             )
             .map_err(CudaDecisionServerError::EngineNotLoaded),
         )
         .and_then(|loaded_engine| {
-            ReadyCudaEngine::start(loaded_engine, Self::warmup(warmup_token_id))
-                .map_err(CudaDecisionServerError::EngineNotStarted)
+            ReadyCudaEngine::start(
+                loaded_engine,
+                Self::warmup(warmup_token_id, warmup_row_readout),
+            )
+            .map_err(CudaDecisionServerError::EngineNotStarted)
         })
         .map_ok(
             |ReadyCudaEngine {
@@ -91,14 +96,15 @@ where
         .await
     }
 
-    fn warmup(warmup_token_id: u32) -> EngineWarmup<LlguidanceTokenConstraint> {
+    fn warmup(
+        warmup_token_id: u32,
+        readout: DecisionRowReadout,
+    ) -> EngineWarmup<LlguidanceTokenConstraint> {
         EngineWarmup::DecisionRows(DecisionRowsRequest {
             shared_prefix_token_ids: vec![warmup_token_id],
             first_row: DecisionRow {
                 suffix_token_ids: vec![warmup_token_id],
-                readout: DecisionRowReadout::FinalHiddenStates {
-                    row_token_offsets: vec![1],
-                },
+                readout,
             },
             later_rows: Vec::new(),
         })

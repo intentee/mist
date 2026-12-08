@@ -4,6 +4,7 @@ mod openjev_chunk_winner;
 pub mod openjev_decision_codec;
 pub mod openjev_error;
 pub mod openjev_label;
+pub mod openjev_model_variant;
 mod openjev_option;
 pub mod openjev_pending_round;
 pub mod openjev_question_prompt;

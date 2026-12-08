@@ -43,7 +43,9 @@ impl<'model> QuantizableModel<'model> {
                 }),
                 ModelCheckpoint::Published(_) => Err(not_quantized),
             },
-            SupportedModel::Clef(_) | SupportedModel::Generation(_) => Err(not_quantized),
+            SupportedModel::Clef(_)
+            | SupportedModel::Generation(_)
+            | SupportedModel::OpenJev(_) => Err(not_quantized),
         }
     }
 

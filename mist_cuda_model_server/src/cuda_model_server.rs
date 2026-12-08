@@ -64,6 +64,11 @@ impl CudaModelServer<'_> {
                 .await
                 .map_err(Box::new)
                 .map_err(CudaModelServerError::DecisionServerNotStarted),
+            SupportedModel::OpenJev(variant) => decision_server(tokenizer)
+                .start_openjev(variant.as_ref(), kernels)
+                .await
+                .map_err(Box::new)
+                .map_err(CudaModelServerError::DecisionServerNotStarted),
         }
         .map(StartedCudaModelServer::new)
     }

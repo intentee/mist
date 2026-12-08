@@ -115,6 +115,7 @@ members = [
   "mist_model_variant_decision2_kai_0_6b",
   "mist_model_variant_kev_0_8b",
   "mist_model_variant_kev_27b",
+  "mist_model_variant_openjev_1_1",
   "mist_model_variant_qwen3_5_0_8b",
   "mist_model_variant_qwen3_5_0_8b_tests",
   "mist_model_variant_qwen3_6_35b_a3b",
@@ -298,6 +299,7 @@ mist_model_variant_decision2_eos_0_8b = { path = "mist_model_variant_decision2_e
 mist_model_variant_decision2_kai_0_6b = { path = "mist_model_variant_decision2_kai_0_6b" }
 mist_model_variant_kev_0_8b = { path = "mist_model_variant_kev_0_8b" }
 mist_model_variant_kev_27b = { path = "mist_model_variant_kev_27b" }
+mist_model_variant_openjev_1_1 = { path = "mist_model_variant_openjev_1_1" }
 mist_model_variant_qwen3_5_0_8b = { path = "mist_model_variant_qwen3_5_0_8b" }
 mist_model_variant_qwen3_5_0_8b_tests = { path = "mist_model_variant_qwen3_5_0_8b_tests" }
 mist_model_variant_qwen3_6_35b_a3b = { path = "mist_model_variant_qwen3_6_35b_a3b" }

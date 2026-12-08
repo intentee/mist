@@ -15,6 +15,7 @@ use mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b_nvfp4::Decision2Eos
 use mist_model_variant_decision2_kai_0_6b::decision2_kai0_6b::Decision2Kai0_6b;
 use mist_model_variant_kev_0_8b::kev0_8b::Kev0_8b;
 use mist_model_variant_kev_27b::kev27b_nvfp4::Kev27bNvfp4;
+use mist_model_variant_openjev_1_1::openjev1_1_fp4::OpenJev1_1Fp4;
 use mist_model_variant_qwen3_5_0_8b::qwen3_5_0_8b::Qwen3_5_0_8b;
 use mist_model_variant_qwen3_6_35b_a3b::qwen3_6_35b_a3b::Qwen3_6_35bA3b;
 use mist_model_variant_qwen3_8_27b::qwen3_8_27b::Qwen3_8_27b;
@@ -134,7 +135,8 @@ async fn qwen3_8_chat_completion_at_low_reasoning_effort_reasons_before_naming_t
         Decision2Eos0_8bNvfp4,
         Decision2Kai0_6b,
         Kev0_8b,
-        Kev27bNvfp4
+        Kev27bNvfp4,
+        OpenJev1_1Fp4
     ],
     fixture = Served
 )]

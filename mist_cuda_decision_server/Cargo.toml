@@ -22,6 +22,7 @@ cuda = [
   "dep:mist_decision_decision2",
   "dep:mist_decision_gateway",
   "dep:mist_decision_kev",
+  "dep:mist_decision_openjev",
   "dep:mist_decision_rows",
   "dep:mist_device_profile",
   "dep:mist_engine_thread",
@@ -58,6 +59,7 @@ mist_decision_clef = { workspace = true, optional = true }
 mist_decision_decision2 = { workspace = true, optional = true }
 mist_decision_gateway = { workspace = true, optional = true }
 mist_decision_kev = { workspace = true, optional = true }
+mist_decision_openjev = { workspace = true, optional = true }
 mist_decision_rows = { workspace = true, optional = true }
 mist_device_profile = { workspace = true, optional = true }
 mist_engine_thread = { workspace = true, optional = true }

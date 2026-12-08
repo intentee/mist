@@ -6,6 +6,7 @@ use mist_cuda_ready_engine::ready_cuda_engine_error::ReadyCudaEngineError;
 use mist_decision_clef::clef_error::ClefError;
 use mist_decision_decision2::decision2_error::Decision2Error;
 use mist_decision_kev::kev_error::KevError;
+use mist_decision_openjev::openjev_error::OpenJevError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
 
@@ -35,6 +36,8 @@ pub enum CudaDecisionServerError {
     KevCodecNotReadable(#[source] KevError),
     #[error("the checkpoint does not hold exactly one Kev decision head file")]
     KevDecisionHeadNotLocated(#[source] CheckpointFilePathsError),
+    #[error("the OpenJev decision codec cannot be built from the tokenizer")]
+    OpenJevCodecNotBuilt(#[source] OpenJevError),
     #[error("the LoRA adapter shards cannot be validated against the adapter layout")]
     LoraAdapterCheckpointNotValidated(#[source] SafetensorsCheckpointError),
     #[error("the LoRA adapter checkpoint cannot be joined to the backbone checkpoint")]

@@ -1908,6 +1908,7 @@ dependencies = [
  "mist_model_variant_decision2_kai_0_6b",
  "mist_model_variant_kev_0_8b",
  "mist_model_variant_kev_27b",
+ "mist_model_variant_openjev_1_1",
  "mist_model_variant_qwen3_5_0_8b",
  "mist_model_variant_qwen3_6_35b_a3b",
  "mist_model_variant_qwen3_8_27b",
@@ -2198,6 +2199,7 @@ dependencies = [
  "mist_decision_decision2",
  "mist_decision_gateway",
  "mist_decision_kev",
+ "mist_decision_openjev",
  "mist_decision_rows",
  "mist_device_profile",
  "mist_engine_thread",
@@ -2816,6 +2818,7 @@ dependencies = [
  "mist_chat_prompt_qwen",
  "mist_decision",
  "mist_decision_rows",
+ "mist_model_variant",
  "mist_tokenizer",
  "thiserror",
 ]
@@ -3556,6 +3559,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_model_variant_openjev_1_1"
+version = "0.1.0"
+dependencies = [
+ "mist_decision_openjev",
+ "mist_decoder_layout",
+ "mist_huggingface_checkpoint_pin",
+ "mist_model_architecture",
+ "mist_model_architecture_qwen3_5",
+ "mist_model_checkpoint",
+ "mist_model_variant",
+ "mist_model_variant_qwen3_8_27b",
+]
+
+[[package]]
 name = "mist_model_variant_qwen3_5_0_8b"
 version = "0.1.0"
 dependencies = [
@@ -3884,6 +3901,7 @@ dependencies = [
  "mist_model_variant_decision2_kai_0_6b",
  "mist_model_variant_kev_0_8b",
  "mist_model_variant_kev_27b",
+ "mist_model_variant_openjev_1_1",
  "mist_model_variant_qwen3_5_0_8b",
  "mist_model_variant_qwen3_6_35b_a3b",
  "mist_model_variant_qwen3_8_27b",
@@ -3928,12 +3946,14 @@ dependencies = [
  "mist_decision_clef",
  "mist_decision_decision2",
  "mist_decision_kev",
+ "mist_decision_openjev",
  "mist_model_variant",
  "mist_model_variant_clef_flash",
  "mist_model_variant_decision2_eos_0_8b",
  "mist_model_variant_decision2_kai_0_6b",
  "mist_model_variant_kev_0_8b",
  "mist_model_variant_kev_27b",
+ "mist_model_variant_openjev_1_1",
  "mist_model_variant_qwen3_5_0_8b",
  "mist_model_variant_qwen3_6_35b_a3b",
  "mist_model_variant_qwen3_8_27b",
