@@ -6,7 +6,6 @@ use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_memory_layout_tests::tiny_qwen3_5_decoder_layout::tiny_qwen3_5_decoder_layout;
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_memory_layout_tests::tiny_token_granularity::tiny_token_granularity;
-use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
 
 #[test]
@@ -28,7 +27,7 @@ fn kv_page_pool_holds_the_architecture_bytes_per_kv_page() {
     .unwrap()
     .kv_page_pool;
     let architecture_bytes_per_kv_page = tiny_qwen3_5_architecture()
-        .checked_kv_cache_bytes_per_token()
+        .kv_cache_bytes_per_token()
         .unwrap()
         * u64::from(tiny_token_granularity().tokens_per_kv_page.get());
 

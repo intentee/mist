@@ -3,8 +3,7 @@ use std::slice;
 use mist_decision_clef::clef_decision_codec::ClefDecisionCodec;
 use mist_decision_clef::clef_joint_head::ClefJointHead;
 use mist_decision_clef::clef_output_embeddings::ClefOutputEmbeddings;
-use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
-use mist_model_architecture::model_architecture::ModelArchitecture;
+use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_model_architecture_qwen3_5::qwen3_5_tensor_name::Qwen3_5TensorName;
 use mist_readout_program_reference::reference_readout_program::ReferenceReadoutProgram;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
@@ -29,9 +28,7 @@ impl PriorOnlyClef {
     /// Returns the [`TinyClefError`] of a head or backbone shard that cannot be written, validated or read.
     pub fn write() -> Result<Self, TinyClefError> {
         let head_layout = tiny_clef_head_layout();
-        let head_tensor_schemas = head_layout
-            .checked_tensor_schemas()
-            .ok_or(TinyClefError::HeadSchemaArithmeticOverflow)?;
+        let head_tensor_schemas = head_layout.tensor_schemas();
         let head_shard = head_tensor_schemas
             .consumed
             .entries
@@ -58,8 +55,8 @@ impl PriorOnlyClef {
             tensor_schemas: backbone_tensor_schemas,
             ..
         } = architecture
-            .checked_decoder_layout_and_tensor_schemas()
-            .ok_or(TinyClefError::BackboneLayoutAndSchemasNotDerivable)?;
+            .decoder_layout_and_tensor_schemas()
+            .map_err(TinyClefError::BackboneLayoutAndSchemasNotDerivable)?;
         let backbone_shard = WrittenShard::write_explicit(
             &backbone_tensor_schemas,
             &[ExplicitTensor {

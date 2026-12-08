@@ -11,14 +11,13 @@ use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
 use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_memory_layout_tests::tiny_token_granularity::tiny_token_granularity;
-use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5_tests::tiny_nvfp4_qwen3_5_architecture::tiny_nvfp4_qwen3_5_architecture;
 
 #[test]
 fn nvfp4_mlp_gate_and_up_projections_upload_their_rows_into_one_array() {
     let layout = CudaMemoryLayout::new(
         &tiny_nvfp4_qwen3_5_architecture()
-            .checked_decoder_layout_and_tensor_schemas()
+            .decoder_layout_and_tensor_schemas()
             .unwrap()
             .decoder_layout,
         tiny_step_capacity(),

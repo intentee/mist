@@ -1,11 +1,10 @@
-use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5_moe_tests::tiny_qwen3_5_moe_architecture::tiny_qwen3_5_moe_architecture;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
 #[test]
 fn mixture_of_experts_layer_consumes_its_router_experts_and_shared_expert() {
     let schema = tiny_qwen3_5_moe_architecture()
-        .checked_decoder_layout_and_tensor_schemas()
+        .decoder_layout_and_tensor_schemas()
         .unwrap()
         .tensor_schemas
         .consumed;

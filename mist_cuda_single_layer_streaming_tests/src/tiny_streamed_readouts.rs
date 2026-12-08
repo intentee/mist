@@ -12,7 +12,7 @@ use mist_cuda_single_layer_streaming::cuda_single_layer_pass::CudaSingleLayerPas
 use mist_cuda_single_layer_streaming::cuda_single_layer_requests::CudaSingleLayerRequests;
 use mist_cuda_single_layer_streaming::cuda_single_layer_runner::CudaSingleLayerRunner;
 use mist_decision_rows::decision_rows_request::DecisionRowsRequest;
-use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
+use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
@@ -41,8 +41,8 @@ pub fn tiny_streamed_readouts_of_checkpoint(
 ) -> Result<CudaDecisionRowReadouts, CudaSingleLayerStreamingTestsError> {
     let variant = TinyQuantizationTarget::default();
     let DecoderLayoutAndTensorSchemas { decoder_layout, .. } = architecture
-        .checked_decoder_layout_and_tensor_schemas()
-        .ok_or(CudaSingleLayerStreamingTestsError::LayoutAndSchemasNotDerivable)?;
+        .decoder_layout_and_tensor_schemas()
+        .map_err(CudaSingleLayerStreamingTestsError::LayoutAndSchemasNotDerivable)?;
     let step_capacity =
         CudaBackendStepCapacity::of_max_context_tokens(variant.max_context_tokens())
             .map_err(CudaSingleLayerStreamingTestsError::StepCapacityNotDerived)?;

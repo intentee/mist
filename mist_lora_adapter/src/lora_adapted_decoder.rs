@@ -99,7 +99,7 @@ mod tests {
 
     fn decoder_layout_with_its_first_gate_adapted() -> DecoderLayout {
         tiny_qwen3_5_architecture()
-            .checked_adapted_decoder_layout_and_tensor_schemas(&|layer_index, tensor| {
+            .adapted_decoder_layout_and_tensor_schemas(&|layer_index, tensor| {
                 if layer_index == 0 && tensor == Qwen3_5LayerTensor::MlpGateProj {
                     ProjectionAdaptation::LowRank(Box::new(
                         LORA_ADAPTER_LAYOUT.low_rank_adaptation_of_module("layers.0.mlp.gate_proj"),

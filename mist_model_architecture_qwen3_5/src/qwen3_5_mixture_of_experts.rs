@@ -1,7 +1,8 @@
 use std::iter;
 use std::num::NonZeroU32;
 
-use mist_decoder_layout::checked_layout_dimensions::checked_layout_dimensions;
+use mist_decoder_layout::decoder_layout_dimension::DecoderLayoutDimension;
+use mist_decoder_layout::decoder_layout_dimension_value::DecoderLayoutDimensionValue;
 use mist_decoder_layout::expert_projection_widths::ExpertProjectionWidths;
 use mist_decoder_layout::layout_with_schema_entries::LayoutWithSchemaEntries;
 use mist_decoder_layout::mixture_of_experts_layout::MixtureOfExpertsLayout;
@@ -17,24 +18,22 @@ use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
-use mist_model_architecture_qwen3_5::qwen3_5_layer_modules::Qwen3_5LayerModules;
-use mist_model_architecture_qwen3_5::qwen3_5_layer_tensor::Qwen3_5LayerTensor;
-use mist_model_architecture_qwen3_5::qwen3_5_mlp::Qwen3_5Mlp;
-
 use crate::constants::EXPERTS_MODULE_PATH;
 use crate::constants::ROUTER_MODULE_PATH;
 use crate::constants::SHARED_EXPERT_GATE_MODULE_PATH;
 use crate::constants::SHARED_EXPERT_MODULE_PATH;
-use crate::swiglu_projection_paths::SwigluProjectionPaths;
+use crate::qwen3_5_architecture_error::Qwen3_5ArchitectureError;
+use crate::qwen3_5_layer_modules::Qwen3_5LayerModules;
+use crate::qwen3_5_swiglu_projection_paths::Qwen3_5SwigluProjectionPaths;
 
 struct LayerInvariantExpertLayout {
     expert_count: NonZeroU32,
     experts_per_token: NonZeroU32,
     expert_hidden_row_bytes: Nvfp4RowBytes,
     expert_intermediate_row_bytes: Nvfp4RowBytes,
-    projection_paths_of_each_expert: Vec<SwigluProjectionPaths>,
+    projection_paths_of_each_expert: Vec<Qwen3_5SwigluProjectionPaths>,
     shared_expert_widths: ExpertProjectionWidths,
-    shared_expert_projection_paths: SwigluProjectionPaths,
+    shared_expert_projection_paths: Qwen3_5SwigluProjectionPaths,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -48,54 +47,32 @@ pub struct Qwen3_5MixtureOfExperts {
 }
 
 impl Qwen3_5MixtureOfExperts {
-    fn checked_layer_invariant_expert_layout(
+    pub(crate) fn mlp_of_each_layer(
         &self,
+        modules_of_each_layer: &[Qwen3_5LayerModules<'_>],
         hidden: ProjectionInputWidth,
-    ) -> Option<LayerInvariantExpertLayout> {
-        checked_layout_dimensions([
-            Some(self.expert_count),
-            Some(self.experts_per_token),
-            Some(self.expert_intermediate_size),
-            Some(self.shared_expert_intermediate_size),
-        ])
-        .filter(|[expert_count, experts_per_token, ..]| experts_per_token <= expert_count)
-        .and_then(
-            |[
-                expert_count,
-                experts_per_token,
-                expert_intermediate_width,
-                shared_expert_intermediate_width,
-            ]| {
-                hidden
-                    .nvfp4_row_bytes()
-                    .zip(
-                        ProjectionInputWidth::of_columns(expert_intermediate_width)
-                            .nvfp4_row_bytes(),
-                    )
-                    .map(|(expert_hidden_row_bytes, expert_intermediate_row_bytes)| {
-                        LayerInvariantExpertLayout {
-                            expert_count,
-                            experts_per_token,
-                            expert_hidden_row_bytes,
-                            expert_intermediate_row_bytes,
-                            projection_paths_of_each_expert: (0..expert_count.get())
-                                .map(|expert_index| {
-                                    SwigluProjectionPaths::of_module(&format!(
-                                        "{EXPERTS_MODULE_PATH}.{expert_index}"
-                                    ))
-                                })
-                                .collect(),
-                            shared_expert_widths: ExpertProjectionWidths {
-                                hidden,
-                                intermediate: ProjectionInputWidth::of_columns(
-                                    shared_expert_intermediate_width,
-                                ),
-                            },
-                            shared_expert_projection_paths: SwigluProjectionPaths::of_module(
-                                SHARED_EXPERT_MODULE_PATH,
-                            ),
-                        }
-                    })
+    ) -> Result<Vec<LayoutWithSchemaEntries<MlpLayout>>, Qwen3_5ArchitectureError> {
+        self.layer_invariant_expert_layout(hidden)
+            .and_then(|layer_invariant_expert_layout| {
+                modules_of_each_layer
+                    .iter()
+                    .map(|modules| self.layer(&layer_invariant_expert_layout, modules))
+                    .collect()
+            })
+    }
+
+    fn expert_input_row_bytes(
+        dimension: DecoderLayoutDimension,
+        input_width: ProjectionInputWidth,
+    ) -> Result<Nvfp4RowBytes, Qwen3_5ArchitectureError> {
+        let columns = input_width.columns();
+        let block_element_count = Nvfp4RowBytes::block_element_count();
+
+        input_width.nvfp4_row_bytes().ok_or(
+            Qwen3_5ArchitectureError::Nvfp4ExpertInputNotWholeBlocks {
+                dimension,
+                columns,
+                block_element_count,
             },
         )
     }
@@ -110,14 +87,14 @@ impl Qwen3_5MixtureOfExperts {
             projection_paths_of_each_expert,
             shared_expert_widths,
             shared_expert_projection_paths:
-                SwigluProjectionPaths {
+                Qwen3_5SwigluProjectionPaths {
                     gate: shared_gate_path,
                     up: shared_up_path,
                     down: shared_down_path,
                 },
         }: &LayerInvariantExpertLayout,
         modules: &Qwen3_5LayerModules<'_>,
-    ) -> Option<LayoutWithSchemaEntries<MlpLayout>> {
+    ) -> Result<LayoutWithSchemaEntries<MlpLayout>, Qwen3_5ArchitectureError> {
         let unquantized_dtype = modules.unquantized_projection_dtype;
         let expert_widths = ExpertProjectionWidths {
             hidden: ProjectionInputWidth::of_nvfp4_row_bytes(*expert_hidden_row_bytes),
@@ -145,7 +122,7 @@ impl Qwen3_5MixtureOfExperts {
         let experts: Vec<Nvfp4SwigluExpert> = projection_paths_of_each_expert
             .iter()
             .map(
-                |SwigluProjectionPaths {
+                |Qwen3_5SwigluProjectionPaths {
                      gate: gate_path,
                      up: up_path,
                      down: down_path,
@@ -166,7 +143,7 @@ impl Qwen3_5MixtureOfExperts {
             )
             .collect();
         let shared_expert_schema_entries =
-            modules.checked_consumed_schema_entries_of_projections(&shared_expert.projections());
+            modules.consumed_schema_entries_of_projections(&shared_expert.projections());
 
         shared_expert_schema_entries.map(|shared_expert_schema_entries| {
             let schema_entries = iter::once(TensorSchemaEntry::new(
@@ -213,21 +190,77 @@ impl Qwen3_5MixtureOfExperts {
             }
         })
     }
-}
 
-impl Qwen3_5Mlp for Qwen3_5MixtureOfExperts {
-    fn checked_mlp_of_each_layer(
+    fn layer_invariant_expert_layout(
         &self,
-        modules_of_each_layer: &[Qwen3_5LayerModules<'_>],
         hidden: ProjectionInputWidth,
-        _adaptation_of_projection: &dyn Fn(usize, Qwen3_5LayerTensor) -> ProjectionAdaptation,
-    ) -> Option<Vec<LayoutWithSchemaEntries<MlpLayout>>> {
-        self.checked_layer_invariant_expert_layout(hidden).and_then(
-            |layer_invariant_expert_layout| {
-                modules_of_each_layer
-                    .iter()
-                    .map(|modules| self.layer(&layer_invariant_expert_layout, modules))
-                    .collect()
+    ) -> Result<LayerInvariantExpertLayout, Qwen3_5ArchitectureError> {
+        DecoderLayoutDimensionValue::layout_widths([
+            DecoderLayoutDimensionValue {
+                dimension: DecoderLayoutDimension::ExpertCount,
+                value: self.expert_count,
+            },
+            DecoderLayoutDimensionValue {
+                dimension: DecoderLayoutDimension::ExpertsPerToken,
+                value: self.experts_per_token,
+            },
+            DecoderLayoutDimensionValue {
+                dimension: DecoderLayoutDimension::ExpertIntermediateWidth,
+                value: self.expert_intermediate_size,
+            },
+            DecoderLayoutDimensionValue {
+                dimension: DecoderLayoutDimension::SharedExpertIntermediateWidth,
+                value: self.shared_expert_intermediate_size,
+            },
+        ])
+        .map_err(Qwen3_5ArchitectureError::DecoderLayoutNotDerivable)
+        .and_then(
+            |[
+                expert_count,
+                experts_per_token,
+                expert_intermediate_width,
+                shared_expert_intermediate_width,
+            ]| {
+                (experts_per_token <= expert_count)
+                    .then_some(hidden)
+                    .ok_or(Qwen3_5ArchitectureError::ExpertsPerTokenPastExpertCount {
+                        experts_per_token,
+                        expert_count,
+                    })
+                    .and_then(|hidden| {
+                        Self::expert_input_row_bytes(DecoderLayoutDimension::HiddenWidth, hidden)
+                    })
+                    .and_then(|expert_hidden_row_bytes| {
+                        Self::expert_input_row_bytes(
+                            DecoderLayoutDimension::ExpertIntermediateWidth,
+                            ProjectionInputWidth::of_columns(expert_intermediate_width),
+                        )
+                        .map(|expert_intermediate_row_bytes| {
+                            LayerInvariantExpertLayout {
+                                expert_count,
+                                experts_per_token,
+                                expert_hidden_row_bytes,
+                                expert_intermediate_row_bytes,
+                                projection_paths_of_each_expert: (0..expert_count.get())
+                                    .map(|expert_index| {
+                                        Qwen3_5SwigluProjectionPaths::of_module(&format!(
+                                            "{EXPERTS_MODULE_PATH}.{expert_index}"
+                                        ))
+                                    })
+                                    .collect(),
+                                shared_expert_widths: ExpertProjectionWidths {
+                                    hidden,
+                                    intermediate: ProjectionInputWidth::of_columns(
+                                        shared_expert_intermediate_width,
+                                    ),
+                                },
+                                shared_expert_projection_paths:
+                                    Qwen3_5SwigluProjectionPaths::of_module(
+                                        SHARED_EXPERT_MODULE_PATH,
+                                    ),
+                            }
+                        })
+                    })
             },
         )
     }

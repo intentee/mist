@@ -1,6 +1,6 @@
 use std::num::NonZeroU64;
 
-use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
+use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 
@@ -16,39 +16,53 @@ pub struct ModelMemoryFootprint {
 impl ModelMemoryFootprint {
     /// # Errors
     ///
-    /// Returns [`ModelMemoryFootprintError::ArithmeticOverflow`] when a size does not fit in 64 bits, or [`ModelMemoryFootprintError::ZeroByteKvPage`] when the architecture stores no KV bytes.
+    /// Returns the [`ModelMemoryFootprintError`] of an architecture whose layout, cache or state bytes cannot be derived or overflow, or [`ModelMemoryFootprintError::ZeroByteKvPage`] when it stores no KV bytes.
     pub fn new(
         architecture: &dyn ModelArchitecture,
         tokens_per_kv_page: NonZeroU64,
     ) -> Result<Self, ModelMemoryFootprintError> {
+        let tokens_per_kv_page = tokens_per_kv_page.get();
+
         architecture
-            .checked_decoder_layout_and_tensor_schemas()
+            .decoder_layout_and_tensor_schemas()
+            .map_err(ModelMemoryFootprintError::DecoderLayoutAndTensorSchemasNotDerivable)
             .and_then(
                 |DecoderLayoutAndTensorSchemas {
                      tensor_schemas: ConsumedAndIgnoredTensorSchemas { consumed, .. },
                      ..
-                 }| consumed.checked_total_storage_bytes(),
-            )
-            .zip(
-                architecture
-                    .checked_kv_cache_bytes_per_token()
-                    .and_then(|bytes_per_token| {
-                        bytes_per_token.checked_mul(tokens_per_kv_page.get())
-                    }),
-            )
-            .zip(architecture.checked_recurrent_state_bytes_per_sequence())
-            .ok_or(ModelMemoryFootprintError::ArithmeticOverflow)
-            .and_then(
-                |((weight_bytes, bytes_per_kv_page), recurrent_state_bytes_per_sequence)| {
-                    NonZeroU64::new(bytes_per_kv_page)
-                        .ok_or(ModelMemoryFootprintError::ZeroByteKvPage)
-                        .map(|bytes_per_kv_page| Self {
-                            weight_bytes,
-                            bytes_per_kv_page,
-                            recurrent_state_bytes_per_sequence,
-                        })
+                 }| {
+                    consumed
+                        .checked_total_storage_bytes()
+                        .ok_or(ModelMemoryFootprintError::WeightBytesPastU64)
                 },
             )
+            .and_then(|weight_bytes| {
+                architecture
+                    .kv_cache_bytes_per_token()
+                    .map_err(ModelMemoryFootprintError::KvCacheBytesPerTokenNotDerivable)
+                    .and_then(|bytes_per_token| {
+                        bytes_per_token.checked_mul(tokens_per_kv_page).ok_or(
+                            ModelMemoryFootprintError::KvPageBytesPastU64 {
+                                bytes_per_token,
+                                tokens_per_kv_page,
+                            },
+                        )
+                    })
+                    .and_then(|bytes_per_kv_page| {
+                        NonZeroU64::new(bytes_per_kv_page)
+                            .ok_or(ModelMemoryFootprintError::ZeroByteKvPage)
+                    })
+                    .and_then(|bytes_per_kv_page| {
+                        architecture
+                            .recurrent_state_bytes_per_sequence()
+                            .map_err(ModelMemoryFootprintError::RecurrentStateBytesNotDerivable)
+                            .map(|recurrent_state_bytes_per_sequence| Self {
+                                weight_bytes,
+                                bytes_per_kv_page,
+                                recurrent_state_bytes_per_sequence,
+                            })
+                    })
+            })
     }
 }
 
@@ -90,7 +104,7 @@ mod tests {
                 &tiny_qwen3_5_architecture_whose_tensor_sizes_exceed_u64(),
                 tokens_per_kv_page()
             ),
-            Err(ModelMemoryFootprintError::ArithmeticOverflow)
+            Err(ModelMemoryFootprintError::WeightBytesPastU64)
         ));
     }
 

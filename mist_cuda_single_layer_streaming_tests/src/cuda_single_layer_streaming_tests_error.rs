@@ -1,5 +1,7 @@
 use thiserror::Error;
 
+use mist_model_architecture::model_architecture_error::ModelArchitectureError;
+
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
@@ -20,8 +22,8 @@ pub enum CudaSingleLayerStreamingTestsError {
     DeviceNotOpened(#[source] CudaDriverError),
     #[error("the kernels cannot be loaded")]
     KernelsNotLoaded(#[source] CudaKernelsError),
-    #[error("the tiny architecture has no decoder layout and tensor schemas")]
-    LayoutAndSchemasNotDerivable,
+    #[error("the tiny architecture's decoder layout and tensor schemas cannot be derived")]
+    LayoutAndSchemasNotDerivable(#[source] ModelArchitectureError),
     #[error("the decision rows cannot be streamed through layer {layer_index}")]
     LayerNotStreamed {
         layer_index: usize,

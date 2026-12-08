@@ -13,16 +13,14 @@ use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPu
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_memory_layout::cuda_activation_store_and_kv_page_size::CudaActivationStoreAndKvPageSize;
 use mist_cuda_memory_layout::cuda_layout_scope::CudaLayoutScope;
-use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 
 #[test]
 fn a_single_layer_backend_repurposed_for_serving_is_rejected() {
     let architecture = tiny_cuda_qwen3_5_architecture();
-    let decoder_layout_and_tensor_schemas = architecture
-        .checked_decoder_layout_and_tensor_schemas()
-        .unwrap();
+    let decoder_layout_and_tensor_schemas =
+        architecture.decoder_layout_and_tensor_schemas().unwrap();
     let shard = WrittenShard::write(
         &TinySyntheticShard::calibrated_to_unit_activation_absmax()
             .contents_of(&decoder_layout_and_tensor_schemas)

@@ -16,7 +16,6 @@ use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
-use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
@@ -26,9 +25,8 @@ use mist_weight_upload_encoder::weight_upload_encoder::WeightUploadEncoder;
 #[test]
 fn unloaded_backend_returns_kernels_that_load_another_backend() {
     let architecture = tiny_cuda_qwen3_5_architecture();
-    let decoder_layout_and_tensor_schemas = architecture
-        .checked_decoder_layout_and_tensor_schemas()
-        .unwrap();
+    let decoder_layout_and_tensor_schemas =
+        architecture.decoder_layout_and_tensor_schemas().unwrap();
     let backend = tiny_cuda_backend_of_decoder(
         &decoder_layout_and_tensor_schemas,
         CudaLogitReadout::Enabled,

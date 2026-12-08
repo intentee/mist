@@ -1,4 +1,5 @@
 use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
+use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
 use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
 use mist_decoder_layout::mixture_of_experts_layout::MixtureOfExpertsLayout;
@@ -9,7 +10,6 @@ use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::projection_weights::ProjectionWeights;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
-use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_nvfp4_token_quantization::nvfp4_global_quantization_scale::nvfp4_global_quantization_scale;
 use mist_synthetic_safetensors_shard::safetensors_shard_contents::SafetensorsShardContents;

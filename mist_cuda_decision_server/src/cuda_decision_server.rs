@@ -16,11 +16,11 @@ use mist_decision_kev::kev_decision_codec::KevDecisionCodec;
 use mist_decision_kev::kev_model_variant::KevModelVariant;
 use mist_decision_openjev::openjev_decision_codec::OpenJevDecisionCodec;
 use mist_decision_openjev::openjev_model_variant::OpenJevModelVariant;
+use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_lora_adapter::lora_adapted_decoder::LoraAdaptedDecoder;
 use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
-use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
@@ -196,40 +196,35 @@ impl CudaDecisionServer<'_> {
         backbone_checkpoint: &ValidatedSafetensorsCheckpoint,
         model_tokenizer: ModelTokenizer,
     ) -> Result<DecisionHead<ClefDecisionCodec>, CudaDecisionServerError> {
-        variant
-            .head_layout()
-            .checked_tensor_schemas()
-            .ok_or(CudaDecisionServerError::ClefHeadSchemasNotDerivable)
-            .and_then(|head_tensor_schemas| {
-                ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-                    &head_tensor_schemas,
-                    &checkpoint_file_paths.paths_for_role(CheckpointFileRole::DecisionHead),
-                )
-                .map_err(CudaDecisionServerError::ClefHeadCheckpointNotValidated)
-            })
-            .and_then(|head_checkpoint| {
-                variant
-                    .head_layout()
-                    .readout_program()
-                    .map_err(CudaDecisionServerError::ClefReadoutProgramNotValid)
-                    .and_then(|readout_program| {
-                        ClefDecisionCodec::read(
-                            variant,
-                            backbone_checkpoint,
-                            &head_checkpoint,
-                            &readout_program,
-                            model_tokenizer,
-                        )
-                        .map_err(CudaDecisionServerError::ClefCodecNotReadable)
-                        .map(|decision_codec| DecisionHead {
-                            decision_codec,
-                            readout: DecisionHeadReadout::Program {
-                                readout_program,
-                                head_checkpoint,
-                            },
-                        })
+        let head_layout = variant.head_layout();
+
+        ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+            &head_layout.tensor_schemas(),
+            &checkpoint_file_paths.paths_for_role(CheckpointFileRole::DecisionHead),
+        )
+        .map_err(CudaDecisionServerError::ClefHeadCheckpointNotValidated)
+        .and_then(|head_checkpoint| {
+            head_layout
+                .readout_program()
+                .map_err(CudaDecisionServerError::ClefReadoutProgramNotValid)
+                .and_then(|readout_program| {
+                    ClefDecisionCodec::read(
+                        variant,
+                        backbone_checkpoint,
+                        &head_checkpoint,
+                        &readout_program,
+                        model_tokenizer,
+                    )
+                    .map_err(CudaDecisionServerError::ClefCodecNotReadable)
+                    .map(|decision_codec| DecisionHead {
+                        decision_codec,
+                        readout: DecisionHeadReadout::Program {
+                            readout_program,
+                            head_checkpoint,
+                        },
                     })
-            })
+                })
+        })
     }
 
     fn decision2_codec(
@@ -266,8 +261,8 @@ impl CudaDecisionServer<'_> {
             .and_then(|warmup_token_id| {
                 variant
                     .architecture()
-                    .checked_decoder_layout_and_tensor_schemas()
-                    .ok_or(CudaDecisionServerError::DecoderLayoutAndTensorSchemasNotDerivable)
+                    .decoder_layout_and_tensor_schemas()
+                    .map_err(CudaDecisionServerError::DecoderLayoutAndTensorSchemasNotDerivable)
                     .and_then(
                         |DecoderLayoutAndTensorSchemas {
                              decoder_layout,

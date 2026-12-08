@@ -16,7 +16,6 @@ mist_model_variant_decision2_kai_0_6b = { workspace = true }
 
 [dev-dependencies]
 mist_decoder_layout = { workspace = true }
-mist_model_architecture = { workspace = true }
 
 [[test]]
 name = "mist_model_architecture_qwen3_tests"

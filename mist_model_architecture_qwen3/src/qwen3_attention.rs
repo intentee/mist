@@ -1,3 +1,8 @@
+use mist_decoder_layout::decoder_layout_dimension::DecoderLayoutDimension;
+use mist_decoder_layout::decoder_layout_dimension_operands::DecoderLayoutDimensionOperands;
+
+use crate::qwen3_architecture_error::Qwen3ArchitectureError;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Qwen3Attention {
     pub query_heads: u64,
@@ -7,13 +12,29 @@ pub struct Qwen3Attention {
 }
 
 impl Qwen3Attention {
-    #[must_use]
-    pub const fn checked_key_or_value_width(&self) -> Option<u64> {
-        self.key_value_heads.checked_mul(self.head_dimension)
+    /// # Errors
+    ///
+    /// Returns [`Qwen3ArchitectureError::DecoderLayoutNotDerivable`] when key-value heads times the head dimension overflows.
+    pub fn key_or_value_width(&self) -> Result<u64, Qwen3ArchitectureError> {
+        DecoderLayoutDimensionOperands {
+            dimension: DecoderLayoutDimension::KeyOrValueWidth,
+            left: self.key_value_heads,
+            right: self.head_dimension,
+        }
+        .checked_product()
+        .map_err(Qwen3ArchitectureError::DecoderLayoutNotDerivable)
     }
 
-    #[must_use]
-    pub const fn checked_query_width(&self) -> Option<u64> {
-        self.query_heads.checked_mul(self.head_dimension)
+    /// # Errors
+    ///
+    /// Returns [`Qwen3ArchitectureError::DecoderLayoutNotDerivable`] when query heads times the head dimension overflows.
+    pub fn query_width(&self) -> Result<u64, Qwen3ArchitectureError> {
+        DecoderLayoutDimensionOperands {
+            dimension: DecoderLayoutDimension::QueryWidth,
+            left: self.query_heads,
+            right: self.head_dimension,
+        }
+        .checked_product()
+        .map_err(Qwen3ArchitectureError::DecoderLayoutNotDerivable)
     }
 }

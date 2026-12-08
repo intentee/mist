@@ -39,29 +39,6 @@ pub struct ClefHeadLayout {
 }
 
 impl ClefHeadLayout {
-    #[must_use]
-    pub fn checked_tensor_schemas(&self) -> Option<ConsumedAndIgnoredTensorSchemas> {
-        self.checked_tensor_widths()
-            .map(|tensor_widths| ConsumedAndIgnoredTensorSchemas {
-                consumed: TensorSchema {
-                    entries: self
-                        .tensors()
-                        .into_iter()
-                        .map(|tensor| {
-                            TensorSchemaEntry::new(
-                                tensor.checkpoint_name(),
-                                Self::tensor_shape(tensor_widths, tensor),
-                                self.dtype,
-                            )
-                        })
-                        .collect(),
-                },
-                ignored: TensorSchema {
-                    entries: Vec::new(),
-                },
-            })
-    }
-
     /// # Errors
     ///
     /// Returns [`ClefError::ReadoutProgramNotValid`] when the layout's widths do not form a valid readout program.
@@ -138,6 +115,30 @@ impl ClefHeadLayout {
 
         ReadoutProgram::new(hidden_dimension, instructions)
             .map_err(ClefError::ReadoutProgramNotValid)
+    }
+
+    #[must_use]
+    pub fn tensor_schemas(&self) -> ConsumedAndIgnoredTensorSchemas {
+        let tensor_widths = self.tensor_widths();
+
+        ConsumedAndIgnoredTensorSchemas {
+            consumed: TensorSchema {
+                entries: self
+                    .tensors()
+                    .into_iter()
+                    .map(|tensor| {
+                        TensorSchemaEntry::new(
+                            tensor.checkpoint_name(),
+                            Self::tensor_shape(tensor_widths, tensor),
+                            self.dtype,
+                        )
+                    })
+                    .collect(),
+            },
+            ignored: TensorSchema {
+                entries: Vec::new(),
+            },
+        }
     }
 
     #[must_use]
@@ -220,24 +221,6 @@ impl ClefHeadLayout {
                     })
             }))
             .collect()
-    }
-
-    fn checked_tensor_widths(&self) -> Option<ClefHeadTensorWidths> {
-        let joint_head_hidden = u64::from(self.width.get());
-
-        joint_head_hidden
-            .checked_mul(u64::from(ATTENTION_IN_PROJECTION_BLOCK_COUNT.get()))
-            .and_then(|attention_in_projection_output| {
-                joint_head_hidden
-                    .checked_mul(u64::from(RESIDUAL_FEATURE_BLOCK_COUNT.get()))
-                    .map(|residual_scorer_input| ClefHeadTensorWidths {
-                        backbone_hidden: u64::from(self.hidden_dimension.get()),
-                        joint_head_hidden,
-                        feedforward: u64::from(self.feedforward_width.get()),
-                        attention_in_projection_output,
-                        residual_scorer_input,
-                    })
-            })
     }
 
     fn key_and_value_steps(
@@ -356,6 +339,20 @@ impl ClefHeadLayout {
             ClefHeadTensor::PriorLogitScale
             | ClefHeadTensor::JointLogitScale
             | ClefHeadTensor::ResidualGate => Vec::new(),
+        }
+    }
+
+    fn tensor_widths(&self) -> ClefHeadTensorWidths {
+        let joint_head_hidden = u64::from(self.width.get());
+
+        ClefHeadTensorWidths {
+            backbone_hidden: u64::from(self.hidden_dimension.get()),
+            joint_head_hidden,
+            feedforward: u64::from(self.feedforward_width.get()),
+            attention_in_projection_output: joint_head_hidden
+                .saturating_mul(u64::from(ATTENTION_IN_PROJECTION_BLOCK_COUNT.get())),
+            residual_scorer_input: joint_head_hidden
+                .saturating_mul(u64::from(RESIDUAL_FEATURE_BLOCK_COUNT.get())),
         }
     }
 

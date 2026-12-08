@@ -14,6 +14,7 @@ doctest = false
 mist_backend_reference = { workspace = true }
 mist_decision = { workspace = true }
 mist_decision_clef = { workspace = true }
+mist_decoder_layout = { workspace = true }
 mist_dtype_bf16 = { workspace = true }
 mist_engine_thread_tests = { workspace = true }
 mist_model_architecture = { workspace = true }

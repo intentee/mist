@@ -14,7 +14,7 @@ doctest = false
 mist_cuda_device_region = { workspace = true }
 mist_cuda_memory_layout = { workspace = true }
 mist_decoder_layout = { workspace = true }
-mist_model_architecture = { workspace = true }
+mist_model_architecture_qwen3_5 = { workspace = true }
 mist_model_architecture_qwen3_5_tests = { workspace = true }
 mist_readout_program = { workspace = true }
 
@@ -23,7 +23,6 @@ mist_dtype = { workspace = true }
 mist_dtype_bf16 = { workspace = true }
 mist_dtype_f32 = { workspace = true }
 mist_lora_adapter = { workspace = true }
-mist_model_architecture_qwen3_5 = { workspace = true }
 mist_model_architecture_qwen3_5_moe_tests = { workspace = true }
 mist_model_architecture_qwen3_tests = { workspace = true }
 

@@ -2,7 +2,6 @@ use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
 use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
 use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
 use mist_decoder_layout::hybrid_token_mixer_layout::HybridTokenMixerLayout;
-use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5_tests::tiny_fp8_qwen3_5_architecture::tiny_fp8_qwen3_5_architecture;
 use mist_quantization_plan::kv_cache_scales::KvCacheScales;
 use mist_quantization_plan::projections_reading_one_input::ProjectionsReadingOneInput;
@@ -31,7 +30,7 @@ fn tiny_plan_quantizes_every_projection_but_beta_and_decay_and_copies_the_rest()
         QuantizationPlan::of_architectures(&source, &tiny_fp8_qwen3_5_architecture()).unwrap();
     let beta_and_decay_names =
         match source
-            .checked_decoder_layout_and_tensor_schemas()
+            .decoder_layout_and_tensor_schemas()
             .unwrap()
             .decoder_layout
             .layers

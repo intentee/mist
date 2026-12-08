@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 
-use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
-use mist_model_architecture::model_architecture::ModelArchitecture;
+use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_model_architecture_qwen3::qwen3_architecture::Qwen3Architecture;
 use mist_model_architecture_qwen3_tests::tiny_qwen3_architecture::tiny_qwen3_architecture;
 use mist_reference_transformer::reference_tensor_values::ReferenceTensorValues;
@@ -53,8 +52,8 @@ impl Qwen3ReferenceModel {
             -> Result<ReferenceTensorValues, ReferenceTransformerError>,
     ) -> Result<Self, Qwen3ReferenceModelError> {
         architecture
-            .checked_decoder_layout_and_tensor_schemas()
-            .ok_or(Qwen3ReferenceModelError::LayoutAndSchemasNotDerivable)
+            .decoder_layout_and_tensor_schemas()
+            .map_err(Qwen3ReferenceModelError::LayoutAndSchemasNotDerivable)
             .and_then(
                 |DecoderLayoutAndTensorSchemas {
                      decoder_layout,

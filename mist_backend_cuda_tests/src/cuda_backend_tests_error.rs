@@ -1,5 +1,7 @@
 use thiserror::Error;
 
+use mist_model_architecture::model_architecture_error::ModelArchitectureError;
+
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
@@ -32,10 +34,10 @@ pub enum CudaBackendTestsError {
     StepCapacityNotDerived(#[source] CudaBackendError),
     #[error("the capacity of a CUDA backend cannot be planned")]
     BackendCapacityNotPlanned(#[source] CudaBackendError),
-    #[error("the architecture of {served_model_id} has no decoder layout and tensor schemas")]
-    DecoderLayoutAndTensorSchemasNotDerivable { served_model_id: &'static str },
-    #[error("the tiny architecture has no decoder layout and tensor schemas")]
-    LayoutAndSchemasNotDerivable,
+    #[error("the catalogued architecture's decoder layout and tensor schemas cannot be derived")]
+    DecoderLayoutAndTensorSchemasNotDerivable(#[source] ModelArchitectureError),
+    #[error("the tiny architecture's decoder layout and tensor schemas cannot be derived")]
+    LayoutAndSchemasNotDerivable(#[source] ModelArchitectureError),
     #[error("the embedding width of the tiny architecture does not fit usize")]
     EmbeddingWidthExceedsUsize(#[source] std::num::TryFromIntError),
     #[error("the device cannot be opened")]

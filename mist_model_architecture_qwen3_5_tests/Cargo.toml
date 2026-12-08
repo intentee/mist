@@ -17,7 +17,6 @@ mist_model_architecture_qwen3_5 = { workspace = true }
 mist_model_variant_qwen3_5_0_8b = { workspace = true }
 
 [dev-dependencies]
-mist_model_architecture = { workspace = true }
 mist_tensor_schema = { workspace = true }
 
 [[test]]

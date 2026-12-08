@@ -15,7 +15,7 @@ fn head_width_not_divisible_by_its_heads_is_rejected() {
         attention_head_count: NonZeroU16::MIN.saturating_add(2),
         ..tiny_clef_head_layout()
     };
-    let tensor_schemas = layout.checked_tensor_schemas().unwrap();
+    let tensor_schemas = layout.tensor_schemas();
     let shard = WrittenShard::write(
         &SyntheticSafetensorsShard { seed: 3 }
             .generate_contents(&tensor_schemas)

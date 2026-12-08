@@ -11,7 +11,6 @@ use mist_cuda_memory_layout_tests::tiny_qwen3_5_decoder_layout::tiny_qwen3_5_dec
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_memory_layout_tests::tiny_token_granularity::tiny_token_granularity;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
-use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5_tests::tiny_fp8_qwen3_5_architecture::tiny_fp8_qwen3_5_architecture;
 
 fn attention_projections_taking_fp8_e4m3_input(decoder_layout: &DecoderLayout) -> Vec<bool> {
@@ -54,7 +53,7 @@ fn fp8_e4m3_attention_projections_take_fp8_e4m3_input() {
         [
             attention_projections_taking_fp8_e4m3_input(
                 &tiny_fp8_qwen3_5_architecture()
-                    .checked_decoder_layout_and_tensor_schemas()
+                    .decoder_layout_and_tensor_schemas()
                     .unwrap()
                     .decoder_layout
             ),

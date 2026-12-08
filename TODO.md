@@ -35,9 +35,13 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   - with modules that lack the function or symbol;
   - with a dynamic shared memory limit past the device;
   - with a tensor map at a misaligned address (`cuda.h` requires 16-byte alignment).
-- Open: `ModelArchitecture::checked_decoder_layout_and_tensor_schemas` and the other `checked_*` derivations return `Option`.
-  - `None` means a declared dimension is zero or overflows, but not which one.
-  - A typed error that names the dimension replaces them; until then the server errors say "a dimension of the model's architecture is zero or overflows its integer type".
+- Architecture derivations return typed errors instead of `Option`, each constructed only in its own crate (heisenberg `ErrorIssuedOutsideItsCrate`):
+  - `mist_decoder_layout::DecoderLayoutError` names the layout dimension that is zero, past u32 or past u64 (`DecoderLayoutDimension`, checked by `DecoderLayoutDimensionValue` and `DecoderLayoutDimensionOperands`), heads that do not group evenly (`AttentionHeadsLayout::evenly_grouped`, `DeltaRuleHeadsLayout::evenly_grouped`) and an NVFP4 projection input that is not whole blocks; `DecoderLayoutAndTensorSchemas` moved here.
+  - `Qwen3ArchitectureError` and `Qwen3_5ArchitectureError` (with `Qwen3_5Quantity` for cache, state, vision and multi-token-prediction sizes) wrap it and add their own failures; the derivations are inherent methods.
+  - The mixture-of-experts MLP moved into `mist_model_architecture_qwen3_5`, and `Qwen3_5Mlp` became an enum (`Swiglu`, `MixtureOfExperts`) instead of a trait object, so its errors are the Qwen3.5 crate's own.
+  - `mist_model_architecture` now sits above both families: the `ModelArchitecture` trait, its implementations and `ModelArchitectureError::{Qwen3, Qwen3_5}`.
+  - `ClefHeadLayout::tensor_schemas` is infallible: its widths are `NonZeroU16`, so their products fit `u64`.
+  - Tests assert the exact variant (zero intermediate size, query and value heads, query width, vision width, NVFP4 projection input, experts per token, expert intermediate width).
 - Open from blind naming round 235:
   - `StepMetadataPastItsRegion` names the region only by its offset; encoding round metadata (`StepMetadataRegionWrite`, `upload_metadata_regions`, the snapshot address words) is host work that belongs with `RoundBatch` in `mist_cuda_step_plan`, where a typed region can name itself.
   - Readout launch construction (`CudaReadoutProgramLaunches`, `CudaHiddenStateReadoutLaunches`, their `Readout*` errors) is the readout counterpart of `mist_cuda_forward_pass_builder`.

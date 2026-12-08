@@ -9,6 +9,7 @@ use mist_huggingface_checkpoint_pin::huggingface_repository_pin::HuggingFaceRepo
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_kv_cache_format::Qwen3_5KvCacheFormat;
+use mist_model_architecture_qwen3_5::qwen3_5_mlp::Qwen3_5Mlp;
 use mist_model_architecture_qwen3_5::qwen3_5_mlp_projection_formats::Qwen3_5MlpProjectionFormats;
 use mist_model_architecture_qwen3_5::qwen3_5_runtime_cache_dtypes::Qwen3_5RuntimeCacheDtypes;
 use mist_model_architecture_qwen3_5::qwen3_5_swiglu_mlp::Qwen3_5SwigluMlp;
@@ -28,7 +29,7 @@ impl Default for OpenJev1_1Fp4 {
 
         Self {
             architecture: Qwen3_5Architecture {
-                mlp: &Qwen3_5SwigluMlp {
+                mlp: Qwen3_5Mlp::Swiglu(Qwen3_5SwigluMlp {
                     intermediate_size: 17_408,
                     formats: Qwen3_5MlpProjectionFormats::ChangingAtLayer {
                         first_format: ProjectionFormat::Nvfp4(
@@ -37,7 +38,7 @@ impl Default for OpenJev1_1Fp4 {
                         first_layer_of_second_format: 56,
                         second_format: ProjectionFormat::Fp8E4m3PerOutputChannel,
                     },
-                },
+                }),
                 runtime_cache_dtypes: Qwen3_5RuntimeCacheDtypes {
                     kv_cache: Qwen3_5KvCacheFormat::Bf16,
                     ..qwen3_8_27b.runtime_cache_dtypes

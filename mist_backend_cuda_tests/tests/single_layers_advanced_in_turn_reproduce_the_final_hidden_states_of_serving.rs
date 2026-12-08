@@ -12,7 +12,6 @@ use mist_backend_cuda_tests::tiny_single_layer_backend::tiny_single_layer_backen
 use mist_backend_cuda_tests::tiny_synthetic_shard::TinySyntheticShard;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_memory_layout::cuda_activation_store_and_kv_page_size::CudaActivationStoreAndKvPageSize;
-use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_tensor_name::Qwen3_5TensorName;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
@@ -21,9 +20,8 @@ use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 fn single_layers_advanced_in_turn_reproduce_the_final_hidden_states_of_serving() {
     let token_ids_of_sequences = vec![vec![3, 7, 1, 9, 4], vec![2, 5, 8]];
     let architecture = tiny_cuda_qwen3_5_architecture();
-    let decoder_layout_and_tensor_schemas = architecture
-        .checked_decoder_layout_and_tensor_schemas()
-        .unwrap();
+    let decoder_layout_and_tensor_schemas =
+        architecture.decoder_layout_and_tensor_schemas().unwrap();
     let contents = TinySyntheticShard::calibrated_to_unit_activation_absmax()
         .contents_of(&decoder_layout_and_tensor_schemas)
         .unwrap();

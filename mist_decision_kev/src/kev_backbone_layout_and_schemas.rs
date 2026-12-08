@@ -1,7 +1,7 @@
 use mist_decoder_layout::decoder_layout::DecoderLayout;
+use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
-use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 
@@ -22,7 +22,7 @@ impl KevBackboneLayoutAndSchemas {
         lora_adapter_layout: &LoraAdapterLayout,
     ) -> Result<Self, KevError> {
         architecture
-            .checked_adapted_decoder_layout_and_tensor_schemas(&|layer_index, tensor| {
+            .adapted_decoder_layout_and_tensor_schemas(&|layer_index, tensor| {
                 ProjectionAdaptation::LowRank(Box::new(
                     lora_adapter_layout.low_rank_adaptation_of_module(&format!(
                         "base_model.model.layers.{layer_index}.{}",
@@ -30,7 +30,7 @@ impl KevBackboneLayoutAndSchemas {
                     )),
                 ))
             })
-            .ok_or(KevError::BackboneLayoutAndSchemasNotDerivable)
+            .map_err(KevError::BackboneLayoutAndSchemasNotDerivable)
             .map(
                 |DecoderLayoutAndTensorSchemas {
                      decoder_layout,

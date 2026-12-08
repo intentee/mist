@@ -4,6 +4,7 @@ use std::num::NonZeroU32;
 
 use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
+use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
 use mist_decoder_layout::full_attention_layout::FullAttentionLayout;
 use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
@@ -12,7 +13,6 @@ use mist_decoder_layout::kv_cache_scale_tensors::KvCacheScaleTensors;
 use mist_decoder_layout::mlp_layout::MlpLayout;
 use mist_decoder_layout::projection_layout::ProjectionLayout;
 use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
-use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 use mist_tensor_schema::tensor_schema::TensorSchema;
@@ -51,16 +51,16 @@ impl QuantizationPlan {
         target: &dyn ModelArchitecture,
     ) -> Result<Self, QuantizationPlanError> {
         source
-            .checked_decoder_layout_and_tensor_schemas()
-            .ok_or(QuantizationPlanError::SourceLayoutAndSchemasNotDerivable)
+            .decoder_layout_and_tensor_schemas()
+            .map_err(QuantizationPlanError::SourceLayoutAndSchemasNotDerivable)
             .and_then(
                 |DecoderLayoutAndTensorSchemas {
                      decoder_layout: source_layout,
                      tensor_schemas: source_schemas,
                  }| {
                     target
-                        .checked_decoder_layout_and_tensor_schemas()
-                        .ok_or(QuantizationPlanError::TargetLayoutAndSchemasNotDerivable)
+                        .decoder_layout_and_tensor_schemas()
+                        .map_err(QuantizationPlanError::TargetLayoutAndSchemasNotDerivable)
                         .and_then(
                             |DecoderLayoutAndTensorSchemas {
                                  decoder_layout: target_layout,

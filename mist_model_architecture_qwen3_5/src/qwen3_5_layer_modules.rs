@@ -9,6 +9,7 @@ use mist_dtype::dtype::Dtype;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
 use crate::constants::UNQUANTIZED_PROJECTION_PARAMETER_NAME;
+use crate::qwen3_5_architecture_error::Qwen3_5ArchitectureError;
 use crate::qwen3_5_checkpoint_layout::Qwen3_5CheckpointLayout;
 use crate::qwen3_5_layer_stack::Qwen3_5LayerStack;
 
@@ -21,17 +22,21 @@ pub struct Qwen3_5LayerModules<'layout> {
 }
 
 impl Qwen3_5LayerModules<'_> {
-    #[must_use]
-    pub fn checked_consumed_schema_entries_of_projections(
+    /// # Errors
+    ///
+    /// Returns [`Qwen3_5ArchitectureError::DecoderLayoutNotDerivable`] for a projection whose tensor schemas cannot be derived.
+    pub fn consumed_schema_entries_of_projections(
         &self,
         projections: &[&ProjectionLayout],
-    ) -> Option<Vec<TensorSchemaEntry>> {
+    ) -> Result<Vec<TensorSchemaEntry>, Qwen3_5ArchitectureError> {
         projections
             .iter()
             .map(|projection| {
-                projection.checked_consumed_schema_entries(self.unquantized_projection_dtype)
+                projection
+                    .consumed_schema_entries(self.unquantized_projection_dtype)
+                    .map_err(Qwen3_5ArchitectureError::DecoderLayoutNotDerivable)
             })
-            .collect::<Option<Vec<Vec<TensorSchemaEntry>>>>()
+            .collect::<Result<Vec<Vec<TensorSchemaEntry>>, Qwen3_5ArchitectureError>>()
             .map(|entries_of_each_projection| {
                 entries_of_each_projection.into_iter().flatten().collect()
             })

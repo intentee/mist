@@ -1891,6 +1891,7 @@ dependencies = [
  "mist_decision_decision2",
  "mist_decision_kev",
  "mist_decision_openjev",
+ "mist_decoder_layout",
  "mist_end_of_generation_token_ids",
  "mist_error_chain_message",
  "mist_http_test_client",
@@ -2201,6 +2202,7 @@ dependencies = [
  "mist_decision_kev",
  "mist_decision_openjev",
  "mist_decision_rows",
+ "mist_decoder_layout",
  "mist_device_profile",
  "mist_engine_thread",
  "mist_http_native_decision",
@@ -2279,6 +2281,7 @@ dependencies = [
  "mist_cuda_loaded_engine",
  "mist_cuda_memory_layout",
  "mist_cuda_ready_engine",
+ "mist_decoder_layout",
  "mist_device_profile",
  "mist_end_of_generation_token_ids",
  "mist_engine_thread",
@@ -2434,7 +2437,6 @@ dependencies = [
  "mist_dtype_bf16",
  "mist_dtype_f32",
  "mist_lora_adapter",
- "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
  "mist_model_architecture_qwen3_5_moe_tests",
  "mist_model_architecture_qwen3_5_tests",
@@ -2604,6 +2606,7 @@ dependencies = [
  "mist_cuda_shard_quantization_tests",
  "mist_cuda_single_layer_streaming",
  "mist_decision_rows",
+ "mist_decoder_layout",
  "mist_inference_engine",
  "mist_model_architecture",
  "mist_model_variant",
@@ -2668,6 +2671,7 @@ dependencies = [
  "mist_decision_clef",
  "mist_decision_rows",
  "mist_decision_tests",
+ "mist_decoder_layout",
  "mist_dtype_bf16",
  "mist_engine_thread_tests",
  "mist_model_architecture",
@@ -2772,7 +2776,6 @@ dependencies = [
  "mist_decision_rows",
  "mist_decoder_layout",
  "mist_lora_adapter",
- "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
  "mist_model_variant",
  "mist_tensor_schema",
@@ -2864,6 +2867,7 @@ dependencies = [
  "mist_dtype_u8",
  "mist_nvfp4_row_bytes",
  "mist_tensor_schema",
+ "thiserror",
 ]
 
 [[package]]
@@ -3354,7 +3358,9 @@ name = "mist_model_architecture"
 version = "0.1.0"
 dependencies = [
  "mist_decoder_layout",
- "mist_tensor_schema",
+ "mist_model_architecture_qwen3",
+ "mist_model_architecture_qwen3_5",
+ "thiserror",
 ]
 
 [[package]]
@@ -3364,8 +3370,8 @@ dependencies = [
  "mist_decoder_layout",
  "mist_dense_float_dtype",
  "mist_dtype",
- "mist_model_architecture",
  "mist_tensor_schema",
+ "thiserror",
 ]
 
 [[package]]
@@ -3377,18 +3383,9 @@ dependencies = [
  "mist_dtype",
  "mist_dtype_bf16",
  "mist_dtype_f8_e4m3",
- "mist_model_architecture",
- "mist_tensor_schema",
-]
-
-[[package]]
-name = "mist_model_architecture_qwen3_5_moe"
-version = "0.1.0"
-dependencies = [
- "mist_decoder_layout",
- "mist_model_architecture_qwen3_5",
  "mist_nvfp4_row_bytes",
  "mist_tensor_schema",
+ "thiserror",
 ]
 
 [[package]]
@@ -3396,9 +3393,7 @@ name = "mist_model_architecture_qwen3_5_moe_tests"
 version = "0.1.0"
 dependencies = [
  "mist_decoder_layout",
- "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
- "mist_model_architecture_qwen3_5_moe",
  "mist_model_architecture_qwen3_5_tests",
  "mist_safetensors_checkpoint",
  "mist_safetensors_checkpoint_tests",
@@ -3412,7 +3407,6 @@ version = "0.1.0"
 dependencies = [
  "mist_decoder_layout",
  "mist_dtype_bf16",
- "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
  "mist_model_variant_qwen3_5_0_8b",
  "mist_tensor_schema",
@@ -3423,7 +3417,6 @@ name = "mist_model_architecture_qwen3_tests"
 version = "0.1.0"
 dependencies = [
  "mist_decoder_layout",
- "mist_model_architecture",
  "mist_model_architecture_qwen3",
  "mist_model_variant_decision2_kai_0_6b",
 ]
@@ -3609,7 +3602,6 @@ dependencies = [
  "mist_huggingface_checkpoint_pin",
  "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
- "mist_model_architecture_qwen3_5_moe",
  "mist_model_checkpoint",
  "mist_model_variant",
 ]
@@ -3712,7 +3704,6 @@ version = "0.1.0"
 dependencies = [
  "mist_decoder_layout",
  "mist_dtype_f32",
- "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
  "mist_model_architecture_qwen3_5_moe_tests",
  "mist_model_architecture_qwen3_5_tests",
@@ -3743,7 +3734,7 @@ dependencies = [
 name = "mist_reference_model_qwen3"
 version = "0.1.0"
 dependencies = [
- "mist_model_architecture",
+ "mist_decoder_layout",
  "mist_model_architecture_qwen3",
  "mist_model_architecture_qwen3_tests",
  "mist_reference_transformer",
@@ -3758,7 +3749,6 @@ dependencies = [
  "mist_decoder_layout",
  "mist_dtype_f32",
  "mist_lora_adapter",
- "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
  "mist_model_architecture_qwen3_5_tests",
  "mist_reference_transformer",
@@ -3802,8 +3792,8 @@ dependencies = [
 name = "mist_safetensors_checkpoint_tests"
 version = "0.1.0"
 dependencies = [
+ "mist_decoder_layout",
  "mist_dtype_bf16",
- "mist_model_architecture",
  "mist_model_architecture_qwen3_5",
  "mist_model_architecture_qwen3_5_tests",
  "mist_safetensors_checkpoint",
@@ -3891,6 +3881,7 @@ name = "mist_serving_capacity_plan_tests"
 version = "0.1.0"
 dependencies = [
  "mist_backend",
+ "mist_decoder_layout",
  "mist_device_profile",
  "mist_device_profile_rtx_5090",
  "mist_model_architecture",
@@ -3966,7 +3957,6 @@ name = "mist_synthetic_safetensors_shard"
 version = "0.1.0"
 dependencies = [
  "mist_dtype",
- "mist_model_architecture",
  "mist_model_architecture_qwen3_5_tests",
  "mist_safetensors_checkpoint",
  "mist_safetensors_shard_writer",

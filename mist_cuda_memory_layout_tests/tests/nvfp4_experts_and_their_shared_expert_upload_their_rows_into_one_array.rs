@@ -11,7 +11,6 @@ use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
 use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_memory_layout_tests::tiny_token_granularity::tiny_token_granularity;
-use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5_moe_tests::tiny_qwen3_5_moe_architecture::tiny_qwen3_5_moe_architecture;
 
 #[test]
@@ -22,7 +21,7 @@ fn nvfp4_experts_and_their_shared_expert_upload_their_rows_into_one_array() {
         .collect();
     let layout = CudaMemoryLayout::new(
         &tiny_qwen3_5_moe_architecture()
-            .checked_decoder_layout_and_tensor_schemas()
+            .decoder_layout_and_tensor_schemas()
             .unwrap()
             .decoder_layout,
         tiny_step_capacity(),

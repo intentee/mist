@@ -1,5 +1,7 @@
 use thiserror::Error;
 
+use mist_model_architecture::model_architecture_error::ModelArchitectureError;
+
 #[derive(Debug, Error)]
 pub enum QuantizationPlanError {
     #[error("layer {layer_index} of the source is a mixture of experts, which is not quantized")]
@@ -18,8 +20,8 @@ pub enum QuantizationPlanError {
     },
     #[error("layer {layer_index} of the source already holds static KV-cache scales")]
     SourceKvCacheAlreadyScaled { layer_index: usize },
-    #[error("the source architecture has no decoder layout and tensor schemas")]
-    SourceLayoutAndSchemasNotDerivable,
+    #[error("the source architecture's decoder layout and tensor schemas cannot be derived")]
+    SourceLayoutAndSchemasNotDerivable(#[source] ModelArchitectureError),
     #[error(
         "projection {source_name} of the source is already quantized or carries a low-rank adapter"
     )]
@@ -28,8 +30,8 @@ pub enum QuantizationPlanError {
     SourceTensorUnused { name: String },
     #[error("the source and the target decoder stacks are of different kinds")]
     DecoderStackKindsDiffer,
-    #[error("the target architecture has no decoder layout and tensor schemas")]
-    TargetLayoutAndSchemasNotDerivable,
+    #[error("the target architecture's decoder layout and tensor schemas cannot be derived")]
+    TargetLayoutAndSchemasNotDerivable(#[source] ModelArchitectureError),
     #[error(
         "target tensor {name} is copied but differs in shape or dtype from the source tensor of that name"
     )]

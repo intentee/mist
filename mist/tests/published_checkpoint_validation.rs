@@ -2,10 +2,11 @@ use mist_decision_clef::clef_model_variant::ClefModelVariant;
 use mist_decision_kev::kev_backbone::KevBackbone;
 use mist_decision_kev::kev_backbone_layout_and_schemas::KevBackboneLayoutAndSchemas;
 use mist_decision_kev::kev_model_variant::KevModelVariant;
+use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_lora_adapter::lora_adapted_decoder::LoraAdaptedDecoder;
-use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_model_architecture::model_architecture::ModelArchitecture;
+use mist_model_architecture::model_architecture_error::ModelArchitectureError;
 use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
 use mist_model_trials_macros::model_trial;
 use mist_model_variant::model_variant::ModelVariant;
@@ -23,14 +24,14 @@ use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredT
 
 fn tensor_schemas_of(
     architecture: &dyn ModelArchitecture,
-) -> Option<ConsumedAndIgnoredTensorSchemas> {
+) -> Result<ConsumedAndIgnoredTensorSchemas, ModelArchitectureError> {
     architecture
-        .checked_decoder_layout_and_tensor_schemas()
+        .decoder_layout_and_tensor_schemas()
         .map(|DecoderLayoutAndTensorSchemas { tensor_schemas, .. }| tensor_schemas)
 }
 
 fn assert_validated_tensor_count(
-    tensor_schemas: Option<ConsumedAndIgnoredTensorSchemas>,
+    tensor_schemas: Result<ConsumedAndIgnoredTensorSchemas, ModelArchitectureError>,
     ProvisionedCheckpoint { file_paths, .. }: &ProvisionedCheckpoint,
     role: CheckpointFileRole,
     expected_tensor_count: usize,
@@ -44,7 +45,7 @@ fn assert_validated_tensor_count(
     });
 
     assert!(
-        matches!(&tensor_count, Some(Ok(count)) if *count == expected_tensor_count),
+        matches!(&tensor_count, Ok(Ok(count)) if *count == expected_tensor_count),
         "{tensor_count:?}"
     );
 }
@@ -66,7 +67,7 @@ fn published_clef_flash_head_validates_against_its_layout(
     provisioned_checkpoint: &ProvisionedCheckpoint,
 ) {
     assert_validated_tensor_count(
-        ClefFlash::default().head_layout().checked_tensor_schemas(),
+        Ok(ClefFlash::default().head_layout().tensor_schemas()),
         provisioned_checkpoint,
         CheckpointFileRole::DecisionHead,
         122,
@@ -88,7 +89,7 @@ fn published_eos_backbone_validates_against_the_architecture(
 #[model_trial(models = [Decision2Eos0_8b], fixture = Checkpoint)]
 fn published_eos_head_validates_against_its_layout(provisioned_checkpoint: &ProvisionedCheckpoint) {
     assert_validated_tensor_count(
-        Some(Decision2Eos0_8b::default().head_layout.tensor_schemas()),
+        Ok(Decision2Eos0_8b::default().head_layout.tensor_schemas()),
         provisioned_checkpoint,
         CheckpointFileRole::DecisionHead,
         10,
@@ -110,7 +111,7 @@ fn published_kai_backbone_validates_against_the_architecture(
 #[model_trial(models = [Decision2Kai0_6b], fixture = Checkpoint)]
 fn published_kai_head_validates_against_its_layout(provisioned_checkpoint: &ProvisionedCheckpoint) {
     assert_validated_tensor_count(
-        Some(Decision2Kai0_6b::default().head_layout.tensor_schemas()),
+        Ok(Decision2Kai0_6b::default().head_layout.tensor_schemas()),
         provisioned_checkpoint,
         CheckpointFileRole::DecisionHead,
         10,
@@ -148,13 +149,11 @@ fn published_kev_adapter_validates_against_its_layout(
         }) = kev_backbone_layout_and_schemas
         {
             assert_validated_tensor_count(
-                Some(
-                    LoraAdaptedDecoder {
-                        lora_adapter_layout: lora_layout,
-                        adapted_decoder_layout: &adapted_decoder_layout,
-                    }
-                    .adapter_tensor_schemas(),
-                ),
+                Ok(LoraAdaptedDecoder {
+                    lora_adapter_layout: lora_layout,
+                    adapted_decoder_layout: &adapted_decoder_layout,
+                }
+                .adapter_tensor_schemas()),
                 provisioned_checkpoint,
                 CheckpointFileRole::LoraAdapterShard,
                 372,

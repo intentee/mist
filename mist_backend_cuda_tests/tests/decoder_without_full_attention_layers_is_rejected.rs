@@ -11,7 +11,6 @@ use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_cuda_memory_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
-use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_layer_layout::Qwen3_5LayerLayout;
 
@@ -30,7 +29,7 @@ fn decoder_without_full_attention_layers_is_rejected() {
         ReservedCudaBackend::reserve(
             CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap(),
             &architecture
-                .checked_decoder_layout_and_tensor_schemas()
+                .decoder_layout_and_tensor_schemas()
                 .unwrap()
                 .decoder_layout,
             CudaLogitReadout::Enabled,

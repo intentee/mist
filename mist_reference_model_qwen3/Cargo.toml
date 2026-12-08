@@ -10,7 +10,7 @@ version.workspace = true
 doctest = false
 
 [dependencies]
-mist_model_architecture = { workspace = true }
+mist_decoder_layout = { workspace = true }
 mist_model_architecture_qwen3 = { workspace = true }
 mist_model_architecture_qwen3_tests = { workspace = true }
 mist_reference_transformer = { workspace = true }

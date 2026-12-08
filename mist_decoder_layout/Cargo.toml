@@ -17,6 +17,7 @@ mist_dtype_f8_e4m3 = { workspace = true }
 mist_dtype_u8 = { workspace = true }
 mist_nvfp4_row_bytes = { workspace = true }
 mist_tensor_schema = { workspace = true }
+thiserror = { workspace = true }
 
 [lints]
 workspace = true

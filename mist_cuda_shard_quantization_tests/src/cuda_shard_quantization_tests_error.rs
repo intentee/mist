@@ -2,6 +2,8 @@ use std::io;
 
 use thiserror::Error;
 
+use mist_model_architecture_qwen3_5::qwen3_5_architecture_error::Qwen3_5ArchitectureError;
+
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
 use mist_backend_cuda_tests::cuda_backend_tests_error::CudaBackendTestsError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
@@ -41,8 +43,8 @@ pub enum CudaShardQuantizationTestsError {
     SourceCheckpointNotValidated(#[source] SafetensorsCheckpointError),
     #[error("the tiny source shard cannot be edited")]
     SourceShardContentsNotEdited(#[source] SyntheticSafetensorsShardError),
-    #[error("the tiny source architecture has no decoder layout and tensor schemas")]
-    SourceLayoutAndSchemasNotDerivable,
+    #[error("the tiny source architecture's decoder layout and tensor schemas cannot be derived")]
+    SourceLayoutAndSchemasNotDerivable(#[source] Qwen3_5ArchitectureError),
     #[error("the tiny source shard cannot be generated")]
     SourceShardContentsNotGenerated(#[source] CudaBackendTestsError),
     #[error("the tiny source shard cannot be written")]

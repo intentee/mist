@@ -2,6 +2,8 @@ use std::num::TryFromIntError;
 
 use thiserror::Error;
 
+use mist_model_architecture_qwen3_5::qwen3_5_architecture_error::Qwen3_5ArchitectureError;
+
 use mist_reference_transformer::reference_transformer_error::ReferenceTransformerError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
 use mist_safetensors_checkpoint_tests::written_shard_error::WrittenShardError;
@@ -17,10 +19,8 @@ pub enum Qwen3_5ReferenceModelError {
     LoraAdapterNotJoinedToBackbone(#[source] SafetensorsCheckpointError),
     #[error("a dimension of the architecture does not fit in memory")]
     DimensionExceedsUsize(#[source] TryFromIntError),
-    #[error(
-        "the architecture has no decoder layout and tensor schemas: a dimension is zero or past 32 bits, or its heads do not group evenly"
-    )]
-    LayoutAndSchemasNotDerivable,
+    #[error("the architecture's decoder layout and tensor schemas cannot be derived")]
+    LayoutAndSchemasNotDerivable(#[source] Qwen3_5ArchitectureError),
     #[error("the reference transformer cannot be built from the checkpoint")]
     ReferenceTransformer(#[source] ReferenceTransformerError),
     #[error("the synthetic shard contents cannot be generated")]

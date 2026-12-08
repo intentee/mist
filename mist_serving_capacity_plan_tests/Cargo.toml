@@ -12,6 +12,7 @@ doctest = false
 
 [dependencies]
 mist_backend = { workspace = true }
+mist_decoder_layout = { workspace = true }
 mist_model_architecture = { workspace = true }
 mist_model_variant = { workspace = true }
 mist_serving_capacity_plan = { workspace = true }

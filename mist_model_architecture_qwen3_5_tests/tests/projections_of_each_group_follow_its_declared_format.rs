@@ -1,12 +1,11 @@
 use mist_decoder_layout::projection_layout::ProjectionLayout;
-use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5_tests::tiny_nvfp4_qwen3_5_architecture::tiny_nvfp4_qwen3_5_architecture;
 
 #[test]
 fn projections_of_each_group_follow_its_declared_format() {
     assert_eq!(
         tiny_nvfp4_qwen3_5_architecture()
-            .checked_decoder_layout_and_tensor_schemas()
+            .decoder_layout_and_tensor_schemas()
             .unwrap()
             .decoder_layout
             .projections()

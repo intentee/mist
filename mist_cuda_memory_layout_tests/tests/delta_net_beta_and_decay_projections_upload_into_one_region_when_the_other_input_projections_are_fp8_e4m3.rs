@@ -11,7 +11,6 @@ use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
 use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_memory_layout_tests::tiny_token_granularity::tiny_token_granularity;
-use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5_tests::tiny_fp8_qwen3_5_architecture::tiny_fp8_qwen3_5_architecture;
 
 #[test]
@@ -19,7 +18,7 @@ fn delta_net_beta_and_decay_projections_upload_into_one_region_when_the_other_in
  {
     let layout = CudaMemoryLayout::new(
         &tiny_fp8_qwen3_5_architecture()
-            .checked_decoder_layout_and_tensor_schemas()
+            .decoder_layout_and_tensor_schemas()
             .unwrap()
             .decoder_layout,
         tiny_step_capacity(),

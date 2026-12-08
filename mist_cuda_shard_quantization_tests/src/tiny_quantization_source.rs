@@ -1,8 +1,7 @@
 use mist_backend_cuda_tests::tiny_synthetic_shard::TinySyntheticShard;
+use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
-use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
-use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
@@ -45,8 +44,8 @@ impl TinyQuantizationSource {
     ) -> Result<Self, CudaShardQuantizationTestsError> {
         let architecture = tiny_quantization_source_architecture();
         let decoder_layout_and_tensor_schemas = architecture
-            .checked_decoder_layout_and_tensor_schemas()
-            .ok_or(CudaShardQuantizationTestsError::SourceLayoutAndSchemasNotDerivable)?;
+            .decoder_layout_and_tensor_schemas()
+            .map_err(CudaShardQuantizationTestsError::SourceLayoutAndSchemasNotDerivable)?;
         let contents = TinySyntheticShard::calibrated_to_unit_activation_absmax()
             .contents_of(&decoder_layout_and_tensor_schemas)
             .map_err(CudaShardQuantizationTestsError::SourceShardContentsNotGenerated)

@@ -19,10 +19,11 @@ use mist_model_architecture_qwen3_5::qwen3_5_kv_cache_format::Qwen3_5KvCacheForm
 use mist_model_architecture_qwen3_5::qwen3_5_layer_layout::Qwen3_5LayerLayout;
 use mist_model_architecture_qwen3_5::qwen3_5_linear_attention::Qwen3_5LinearAttention;
 use mist_model_architecture_qwen3_5::qwen3_5_lm_head::Qwen3_5LmHead;
+use mist_model_architecture_qwen3_5::qwen3_5_mixture_of_experts::Qwen3_5MixtureOfExperts;
+use mist_model_architecture_qwen3_5::qwen3_5_mlp::Qwen3_5Mlp;
 use mist_model_architecture_qwen3_5::qwen3_5_projection_formats::Qwen3_5ProjectionFormats;
 use mist_model_architecture_qwen3_5::qwen3_5_rotary_position_embedding::Qwen3_5RotaryPositionEmbedding;
 use mist_model_architecture_qwen3_5::qwen3_5_runtime_cache_dtypes::Qwen3_5RuntimeCacheDtypes;
-use mist_model_architecture_qwen3_5_moe::qwen3_5_mixture_of_experts::Qwen3_5MixtureOfExperts;
 use mist_model_checkpoint::model_checkpoint::ModelCheckpoint;
 use mist_model_variant::end_of_generation_token_texts::EndOfGenerationTokenTexts;
 use mist_model_variant::generation_model_variant::GenerationModelVariant;
@@ -39,7 +40,7 @@ impl Default for Qwen3_6_35bA3b {
         Self {
             architecture: Qwen3_5Architecture {
                 hidden_size: 2_048,
-                mlp: &Qwen3_5MixtureOfExperts {
+                mlp: Qwen3_5Mlp::MixtureOfExperts(Qwen3_5MixtureOfExperts {
                     expert_count: 256,
                     experts_per_token: 8,
                     expert_intermediate_size: 512,
@@ -49,7 +50,7 @@ impl Default for Qwen3_6_35bA3b {
                     shared_expert_format: ProjectionFormat::Nvfp4(
                         Nvfp4WeightGlobalScaleForm::F32OneElement,
                     ),
-                },
+                }),
                 embedding_rows: 248_320,
                 lm_head: Qwen3_5LmHead::Untied,
                 rms_norm_epsilon: 1e-6,

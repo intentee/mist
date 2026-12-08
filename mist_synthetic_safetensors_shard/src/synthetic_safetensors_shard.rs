@@ -94,7 +94,6 @@ impl SyntheticSafetensorsShard {
 
 #[cfg(test)]
 mod tests {
-    use mist_model_architecture::model_architecture::ModelArchitecture;
     use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
 
     use super::SyntheticSafetensorsShard;
@@ -102,7 +101,7 @@ mod tests {
     #[test]
     fn same_seed_generates_identical_contents() {
         let tensor_schemas = tiny_qwen3_5_architecture()
-            .checked_decoder_layout_and_tensor_schemas()
+            .decoder_layout_and_tensor_schemas()
             .unwrap()
             .tensor_schemas;
         let shard = SyntheticSafetensorsShard { seed: 9 };

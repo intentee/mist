@@ -1,13 +1,15 @@
 use thiserror::Error;
 
+use mist_model_architecture_qwen3_5::qwen3_5_architecture_error::Qwen3_5ArchitectureError;
+
 use mist_decision::decision_error::DecisionError;
 use mist_tokenizer::tokenizer_error::TokenizerError;
 use mist_torch_checkpoint::torch_checkpoint_error::TorchCheckpointError;
 
 #[derive(Debug, Error)]
 pub enum KevError {
-    #[error("the Kev backbone has no decoder layout and tensor schemas")]
-    BackboneLayoutAndSchemasNotDerivable,
+    #[error("the Kev backbone's decoder layout and tensor schemas cannot be derived")]
+    BackboneLayoutAndSchemasNotDerivable(#[source] Qwen3_5ArchitectureError),
     #[error("a fixed text of the Kev prompt cannot be encoded")]
     FixedPromptTextNotEncodable(#[source] TokenizerError),
     #[error("the answer to a question is invalid")]

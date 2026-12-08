@@ -9,7 +9,6 @@ use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPu
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
-use mist_model_architecture::model_architecture::ModelArchitecture;
 
 #[test]
 fn memory_budget_larger_than_the_device_is_not_allocated() {
@@ -23,7 +22,7 @@ fn memory_budget_larger_than_the_device_is_not_allocated() {
         ReservedCudaBackend::reserve(
             kernels,
             &tiny_cuda_qwen3_5_architecture()
-                .checked_decoder_layout_and_tensor_schemas()
+                .decoder_layout_and_tensor_schemas()
                 .unwrap()
                 .decoder_layout,
             CudaLogitReadout::Enabled,

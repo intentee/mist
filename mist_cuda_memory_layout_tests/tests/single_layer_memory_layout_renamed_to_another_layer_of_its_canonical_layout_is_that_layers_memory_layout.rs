@@ -16,7 +16,6 @@ use mist_decoder_layout::map_tensor_names::MapTensorNames;
 use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
-use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_layer_layout::Qwen3_5LayerLayout;
 use mist_model_architecture_qwen3_5::qwen3_5_layer_tensor::Qwen3_5LayerTensor;
@@ -81,29 +80,29 @@ fn decoder_layouts_of_every_layer_kind() -> Vec<DecoderLayout> {
         LoraAdapterLayout::new(NonZeroU32::MIN.saturating_add(1), 4.0, &F32Dtype);
     vec![
         tiny_qwen3_architecture()
-            .checked_decoder_layout_and_tensor_schemas()
+            .decoder_layout_and_tensor_schemas()
             .unwrap()
             .decoder_layout,
         with_eight_layers(&Qwen3_5Architecture {
             lm_head: Qwen3_5LmHead::Untied,
             ..tiny_qwen3_5_architecture()
         })
-        .checked_decoder_layout_and_tensor_schemas()
+        .decoder_layout_and_tensor_schemas()
         .unwrap()
         .decoder_layout,
         with_eight_layers(&Qwen3_5Architecture {
             lm_head: Qwen3_5LmHead::NotInModel,
             ..tiny_fp8_qwen3_5_architecture()
         })
-        .checked_decoder_layout_and_tensor_schemas()
+        .decoder_layout_and_tensor_schemas()
         .unwrap()
         .decoder_layout,
         with_eight_layers(&tiny_qwen3_5_moe_architecture())
-            .checked_decoder_layout_and_tensor_schemas()
+            .decoder_layout_and_tensor_schemas()
             .unwrap()
             .decoder_layout,
         with_eight_layers(&tiny_qwen3_5_architecture())
-            .checked_adapted_decoder_layout_and_tensor_schemas(&|layer_index, tensor| {
+            .adapted_decoder_layout_and_tensor_schemas(&|layer_index, tensor| {
                 if tensor == Qwen3_5LayerTensor::SelfAttnQProj {
                     ProjectionAdaptation::LowRank(Box::new(
                         lora_adapter_layout.low_rank_adaptation_of_module(&format!(

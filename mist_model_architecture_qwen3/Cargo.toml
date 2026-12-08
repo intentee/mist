@@ -12,8 +12,8 @@ doctest = false
 mist_dense_float_dtype = { workspace = true }
 mist_decoder_layout = { workspace = true }
 mist_dtype = { workspace = true }
-mist_model_architecture = { workspace = true }
 mist_tensor_schema = { workspace = true }
+thiserror = { workspace = true }
 
 [lints]
 workspace = true

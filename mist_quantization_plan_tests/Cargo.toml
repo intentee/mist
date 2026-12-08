@@ -16,7 +16,6 @@ mist_model_architecture_qwen3_5 = { workspace = true }
 mist_model_architecture_qwen3_5_tests = { workspace = true }
 
 [dev-dependencies]
-mist_model_architecture = { workspace = true }
 mist_dtype_f32 = { workspace = true }
 mist_model_architecture_qwen3_5_moe_tests = { workspace = true }
 mist_model_architecture_qwen3_tests = { workspace = true }

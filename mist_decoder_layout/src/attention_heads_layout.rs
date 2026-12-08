@@ -1,5 +1,7 @@
 use std::num::NonZeroU32;
 
+use crate::decoder_layout_error::DecoderLayoutError;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AttentionHeadsLayout {
     pub query_head_count: NonZeroU32,
@@ -8,9 +10,26 @@ pub struct AttentionHeadsLayout {
 }
 
 impl AttentionHeadsLayout {
-    #[must_use]
-    pub fn groups_query_heads_evenly(&self) -> bool {
-        self.query_head_count.get() % self.key_value_head_count == 0
+    /// # Errors
+    ///
+    /// Returns [`DecoderLayoutError::QueryHeadsNotGroupedEvenly`] when the key-value heads do not divide the query heads.
+    pub fn evenly_grouped(
+        query_head_count: NonZeroU32,
+        key_value_head_count: NonZeroU32,
+        head_dimension: NonZeroU32,
+    ) -> Result<Self, DecoderLayoutError> {
+        query_head_count
+            .get()
+            .is_multiple_of(key_value_head_count.get())
+            .then_some(Self {
+                query_head_count,
+                key_value_head_count,
+                head_dimension,
+            })
+            .ok_or(DecoderLayoutError::QueryHeadsNotGroupedEvenly {
+                query_head_count,
+                key_value_head_count,
+            })
     }
 
     #[must_use]

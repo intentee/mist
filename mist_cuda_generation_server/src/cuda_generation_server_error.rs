@@ -1,5 +1,7 @@
 use thiserror::Error;
 
+use mist_model_architecture::model_architecture_error::ModelArchitectureError;
+
 use mist_chat_output::chat_output_error::ChatOutputError;
 use mist_cuda_loaded_engine::loaded_cuda_engine_error::LoadedCudaEngineError;
 use mist_cuda_ready_engine::ready_cuda_engine_error::ReadyCudaEngineError;
@@ -12,8 +14,8 @@ use mist_tokenizer::tokenizer_error::TokenizerError;
 pub enum CudaGenerationServerError {
     #[error("the tokenizer lacks a marker that splits chat output")]
     ChatOutputMarkersNotInVocabulary(#[source] ChatOutputError),
-    #[error("a dimension of the model's architecture is zero or overflows its integer type")]
-    DecoderLayoutAndTensorSchemasNotDerivable,
+    #[error("the model's decoder layout and tensor schemas cannot be derived")]
+    DecoderLayoutAndTensorSchemasNotDerivable(#[source] ModelArchitectureError),
     #[error("an end-of-generation token of the model is not one token of its vocabulary")]
     EndOfGenerationTokenNotInVocabulary(#[source] TokenizerError),
     #[error("the engine cannot be loaded")]

@@ -20,6 +20,7 @@ cuda = [
   "dep:mist_cuda_shard_quantization_tests",
   "dep:mist_cuda_single_layer_streaming",
   "dep:mist_decision_rows",
+  "dep:mist_decoder_layout",
   "dep:mist_inference_engine",
   "dep:mist_model_architecture",
   "dep:mist_model_variant",
@@ -43,6 +44,7 @@ mist_cuda_kernels = { workspace = true, optional = true }
 mist_cuda_shard_quantization_tests = { workspace = true, optional = true }
 mist_cuda_single_layer_streaming = { workspace = true, optional = true }
 mist_decision_rows = { workspace = true, optional = true }
+mist_decoder_layout = { workspace = true, optional = true }
 mist_inference_engine = { workspace = true, optional = true }
 mist_model_architecture = { workspace = true, optional = true }
 mist_model_variant = { workspace = true, optional = true }

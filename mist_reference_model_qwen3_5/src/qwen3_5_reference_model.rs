@@ -2,9 +2,8 @@ use std::path::PathBuf;
 use std::slice;
 
 use mist_decoder_layout::decoder_layout::DecoderLayout;
+use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_lora_adapter::lora_adapted_decoder::LoraAdaptedDecoder;
-use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
-use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_architecture::Qwen3_5Architecture;
 use mist_model_architecture_qwen3_5::qwen3_5_lm_head::Qwen3_5LmHead;
 use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
@@ -159,8 +158,8 @@ impl Qwen3_5ReferenceModel {
         architecture: &Qwen3_5Architecture,
     ) -> Result<DecoderLayoutAndTensorSchemas, Qwen3_5ReferenceModelError> {
         architecture
-            .checked_decoder_layout_and_tensor_schemas()
-            .ok_or(Qwen3_5ReferenceModelError::LayoutAndSchemasNotDerivable)
+            .decoder_layout_and_tensor_schemas()
+            .map_err(Qwen3_5ReferenceModelError::LayoutAndSchemasNotDerivable)
     }
 
     fn usize_dimension(dimension: u64) -> Result<usize, Qwen3_5ReferenceModelError> {
@@ -173,11 +172,11 @@ mod tests {
     use std::num::NonZeroU32;
     use std::slice;
 
+    use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
     use mist_decoder_layout::projection_adaptation::ProjectionAdaptation;
     use mist_dtype_f32::f32_dtype::F32Dtype;
     use mist_lora_adapter::lora_adapted_decoder::LoraAdaptedDecoder;
     use mist_lora_adapter::lora_adapter_layout::LoraAdapterLayout;
-    use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
     use mist_model_architecture_qwen3_5::qwen3_5_layer_tensor::Qwen3_5LayerTensor;
     use mist_model_architecture_qwen3_5_tests::tiny_fp8_qwen3_5_architecture::tiny_fp8_qwen3_5_architecture;
     use mist_model_architecture_qwen3_5_tests::tiny_nvfp4_qwen3_5_architecture::tiny_nvfp4_qwen3_5_architecture;
@@ -193,7 +192,7 @@ mod tests {
         lora_adapter_layout: &LoraAdapterLayout,
     ) -> DecoderLayoutAndTensorSchemas {
         tiny_qwen3_5_architecture()
-            .checked_adapted_decoder_layout_and_tensor_schemas(&|layer_index, tensor| {
+            .adapted_decoder_layout_and_tensor_schemas(&|layer_index, tensor| {
                 if layer_index == 0 && tensor == Qwen3_5LayerTensor::MlpGateProj {
                     ProjectionAdaptation::LowRank(Box::new(
                         lora_adapter_layout.low_rank_adaptation_of_module("layers.0.mlp.gate_proj"),

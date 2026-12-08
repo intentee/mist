@@ -1,8 +1,10 @@
 use mist_decoder_layout::attention_heads_layout::AttentionHeadsLayout;
 use mist_decoder_layout::attention_layout::AttentionLayout;
-use mist_decoder_layout::checked_layout_dimensions::checked_layout_dimensions;
 use mist_decoder_layout::decoder_layer_layout::DecoderLayerLayout;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
+use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
+use mist_decoder_layout::decoder_layout_dimension::DecoderLayoutDimension;
+use mist_decoder_layout::decoder_layout_dimension_value::DecoderLayoutDimensionValue;
 use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
 use mist_decoder_layout::full_attention_layout::FullAttentionLayout;
@@ -22,12 +24,11 @@ use mist_decoder_layout::swiglu_mlp_layout::SwigluMlpLayout;
 use mist_decoder_layout::unquantized_projection_weights::UnquantizedProjectionWeights;
 
 use mist_dtype::dtype::Dtype;
-use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
-use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_tensor_schema::consumed_and_ignored_tensor_schemas::ConsumedAndIgnoredTensorSchemas;
 use mist_tensor_schema::tensor_schema::TensorSchema;
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
+use crate::qwen3_architecture_error::Qwen3ArchitectureError;
 use crate::qwen3_attention::Qwen3Attention;
 use crate::qwen3_checkpoint_weight_dtypes::Qwen3CheckpointWeightDtypes;
 use crate::qwen3_decoder_shapes::Qwen3DecoderShapes;
@@ -47,72 +48,99 @@ pub struct Qwen3Architecture {
 }
 
 impl Qwen3Architecture {
-    fn checked_decoder_shapes(&self) -> Option<Qwen3DecoderShapes> {
-        let attention = self.attention;
+    /// # Errors
+    ///
+    /// Returns the [`Qwen3ArchitectureError`] of a dimension the layout cannot hold or of query heads that do not group evenly.
+    pub fn decoder_layout_and_tensor_schemas(
+        &self,
+    ) -> Result<DecoderLayoutAndTensorSchemas, Qwen3ArchitectureError> {
+        let Qwen3CheckpointWeightDtypes {
+            embedding, norms, ..
+        } = self.checkpoint_weight_dtypes;
 
-        checked_layout_dimensions([
-            Some(self.embedding_rows),
-            Some(self.hidden_size),
-            Some(self.intermediate_size),
-            attention.checked_query_width(),
-            attention.checked_key_or_value_width(),
-            Some(attention.query_heads),
-            Some(attention.key_value_heads),
-            Some(attention.head_dimension),
-        ])
-        .map(
-            |[
-                embedding_row_count,
-                hidden_width,
-                intermediate_width,
-                query_width,
-                key_or_value_width,
-                query_head_count,
-                key_value_head_count,
-                head_dimension,
-            ]| {
-                let hidden = ProjectionInputWidth::of_columns(hidden_width);
+        self.decoder_shapes().map(|shapes| {
+            let embedding_tensor_name = Qwen3TensorName::EmbedTokens.checkpoint_name();
+            let final_norm_tensor_name = Qwen3TensorName::Norm.checkpoint_name();
+            let mut consumed_entries = vec![TensorSchemaEntry::new(
+                embedding_tensor_name.clone(),
+                vec![
+                    u64::from(shapes.embedding_row_count.get()),
+                    u64::from(shapes.hidden_width.get()),
+                ],
+                embedding.dtype(),
+            )];
+            let layers = (0..self.layer_count)
+                .map(|layer_index| {
+                    let LayoutWithSchemaEntries {
+                        layout,
+                        schema_entries,
+                    } = self.decoder_layer(&shapes, layer_index);
 
-                Qwen3DecoderShapes {
-                    embedding_row_count,
-                    hidden_width,
-                    mlp_expansion: ProjectionShape {
-                        input_width: hidden,
-                        output_width: intermediate_width,
+                    consumed_entries.extend(schema_entries);
+
+                    layout
+                })
+                .collect();
+
+            consumed_entries.push(TensorSchemaEntry::new(
+                final_norm_tensor_name.clone(),
+                vec![u64::from(shapes.hidden_width.get())],
+                norms,
+            ));
+
+            DecoderLayoutAndTensorSchemas {
+                decoder_layout: DecoderLayout {
+                    embedding: EmbeddingLayout {
+                        tensor_name: embedding_tensor_name,
+                        row_count: shapes.embedding_row_count,
+                        width: shapes.hidden_width,
+                        dtype: embedding,
                     },
-                    mlp_contraction: ProjectionShape {
-                        input_width: ProjectionInputWidth::of_columns(intermediate_width),
-                        output_width: hidden_width,
+                    attention: AttentionLayout {
+                        heads: shapes.attention_heads,
+                        rotary_position_embedding: shapes.rotary_position_embedding,
+                        kv_cache_dtype: self.kv_cache_dtype.safetensors_dtype(),
                     },
-                    attention_query: ProjectionShape {
-                        input_width: hidden,
-                        output_width: query_width,
+                    layers: DecoderStackLayout::FullAttention(layers),
+                    final_norm: self.rms_norm_layout(final_norm_tensor_name),
+                    lm_head: LmHeadLayout::TiedToEmbedding,
+                },
+                tensor_schemas: ConsumedAndIgnoredTensorSchemas {
+                    consumed: TensorSchema {
+                        entries: consumed_entries,
                     },
-                    attention_key_or_value: ProjectionShape {
-                        input_width: hidden,
-                        output_width: key_or_value_width,
+                    ignored: TensorSchema {
+                        entries: Vec::new(),
                     },
-                    attention_output: ProjectionShape {
-                        input_width: ProjectionInputWidth::of_columns(query_width),
-                        output_width: hidden_width,
-                    },
-                    attention_heads: AttentionHeadsLayout {
-                        query_head_count,
-                        key_value_head_count,
-                        head_dimension,
-                    },
-                    rotary_position_embedding: RotaryPositionEmbeddingLayout {
-                        base: attention.rotary_position_embedding_base,
-                        rotated_dimensions_per_head: head_dimension,
-                    },
-                }
-            },
-        )
-        .filter(
-            |Qwen3DecoderShapes {
-                 attention_heads, ..
-             }| attention_heads.groups_query_heads_evenly(),
-        )
+                },
+            }
+        })
+    }
+
+    /// One key and one value per layer and token.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`Qwen3ArchitectureError`] naming the quantity that overflows.
+    pub fn kv_cache_bytes_per_token(&self) -> Result<u64, Qwen3ArchitectureError> {
+        u64::try_from(self.layer_count)
+            .ok()
+            .ok_or(Qwen3ArchitectureError::LayerCountPastU64)
+            .and_then(|layer_count| {
+                self.attention
+                    .key_or_value_width()
+                    .and_then(|key_or_value_width| {
+                        layer_count
+                            .checked_mul(key_or_value_width)
+                            .and_then(|elements| elements.checked_mul(2))
+                            .ok_or(Qwen3ArchitectureError::KvCacheElementsPerTokenPastU64)
+                    })
+            })
+            .and_then(|elements| {
+                self.kv_cache_dtype
+                    .checked_storage_bytes(elements)
+                    .ok_or(Qwen3ArchitectureError::KvCacheBytesPerTokenPastU64)
+            })
     }
 
     fn decoder_layer(
@@ -212,93 +240,108 @@ impl Qwen3Architecture {
         }
     }
 
+    fn decoder_shapes(&self) -> Result<Qwen3DecoderShapes, Qwen3ArchitectureError> {
+        let attention = self.attention;
+
+        attention
+            .query_width()
+            .and_then(|query_width| {
+                attention
+                    .key_or_value_width()
+                    .and_then(|key_or_value_width| {
+                        DecoderLayoutDimensionValue::layout_widths([
+                            DecoderLayoutDimensionValue {
+                                dimension: DecoderLayoutDimension::EmbeddingRows,
+                                value: self.embedding_rows,
+                            },
+                            DecoderLayoutDimensionValue {
+                                dimension: DecoderLayoutDimension::HiddenWidth,
+                                value: self.hidden_size,
+                            },
+                            DecoderLayoutDimensionValue {
+                                dimension: DecoderLayoutDimension::IntermediateWidth,
+                                value: self.intermediate_size,
+                            },
+                            DecoderLayoutDimensionValue {
+                                dimension: DecoderLayoutDimension::QueryWidth,
+                                value: query_width,
+                            },
+                            DecoderLayoutDimensionValue {
+                                dimension: DecoderLayoutDimension::KeyOrValueWidth,
+                                value: key_or_value_width,
+                            },
+                            DecoderLayoutDimensionValue {
+                                dimension: DecoderLayoutDimension::QueryHeads,
+                                value: attention.query_heads,
+                            },
+                            DecoderLayoutDimensionValue {
+                                dimension: DecoderLayoutDimension::KeyValueHeads,
+                                value: attention.key_value_heads,
+                            },
+                            DecoderLayoutDimensionValue {
+                                dimension: DecoderLayoutDimension::HeadDimension,
+                                value: attention.head_dimension,
+                            },
+                        ])
+                        .map_err(Qwen3ArchitectureError::DecoderLayoutNotDerivable)
+                    })
+            })
+            .and_then(
+                |[
+                    embedding_row_count,
+                    hidden_width,
+                    intermediate_width,
+                    query_width,
+                    key_or_value_width,
+                    query_head_count,
+                    key_value_head_count,
+                    head_dimension,
+                ]| {
+                    let hidden = ProjectionInputWidth::of_columns(hidden_width);
+                    AttentionHeadsLayout::evenly_grouped(
+                        query_head_count,
+                        key_value_head_count,
+                        head_dimension,
+                    )
+                    .map_err(Qwen3ArchitectureError::DecoderLayoutNotDerivable)
+                    .map(|attention_heads| Qwen3DecoderShapes {
+                        embedding_row_count,
+                        hidden_width,
+                        mlp_expansion: ProjectionShape {
+                            input_width: hidden,
+                            output_width: intermediate_width,
+                        },
+                        mlp_contraction: ProjectionShape {
+                            input_width: ProjectionInputWidth::of_columns(intermediate_width),
+                            output_width: hidden_width,
+                        },
+                        attention_query: ProjectionShape {
+                            input_width: hidden,
+                            output_width: query_width,
+                        },
+                        attention_key_or_value: ProjectionShape {
+                            input_width: hidden,
+                            output_width: key_or_value_width,
+                        },
+                        attention_output: ProjectionShape {
+                            input_width: ProjectionInputWidth::of_columns(query_width),
+                            output_width: hidden_width,
+                        },
+                        attention_heads,
+                        rotary_position_embedding: RotaryPositionEmbeddingLayout {
+                            base: attention.rotary_position_embedding_base,
+                            rotated_dimensions_per_head: head_dimension,
+                        },
+                    })
+                },
+            )
+    }
+
     const fn rms_norm_layout(&self, weight_tensor_name: String) -> RmsNormLayout {
         RmsNormLayout {
             weight_tensor_name,
             weight_form: RmsNormWeightForm::Scale,
             epsilon: self.rms_norm_epsilon,
         }
-    }
-}
-
-impl ModelArchitecture for Qwen3Architecture {
-    fn checked_decoder_layout_and_tensor_schemas(&self) -> Option<DecoderLayoutAndTensorSchemas> {
-        let Qwen3CheckpointWeightDtypes {
-            embedding, norms, ..
-        } = self.checkpoint_weight_dtypes;
-
-        self.checked_decoder_shapes().map(|shapes| {
-            let embedding_tensor_name = Qwen3TensorName::EmbedTokens.checkpoint_name();
-            let final_norm_tensor_name = Qwen3TensorName::Norm.checkpoint_name();
-            let mut consumed_entries = vec![TensorSchemaEntry::new(
-                embedding_tensor_name.clone(),
-                vec![
-                    u64::from(shapes.embedding_row_count.get()),
-                    u64::from(shapes.hidden_width.get()),
-                ],
-                embedding.dtype(),
-            )];
-            let layers = (0..self.layer_count)
-                .map(|layer_index| {
-                    let LayoutWithSchemaEntries {
-                        layout,
-                        schema_entries,
-                    } = self.decoder_layer(&shapes, layer_index);
-
-                    consumed_entries.extend(schema_entries);
-
-                    layout
-                })
-                .collect();
-
-            consumed_entries.push(TensorSchemaEntry::new(
-                final_norm_tensor_name.clone(),
-                vec![u64::from(shapes.hidden_width.get())],
-                norms,
-            ));
-
-            DecoderLayoutAndTensorSchemas {
-                decoder_layout: DecoderLayout {
-                    embedding: EmbeddingLayout {
-                        tensor_name: embedding_tensor_name,
-                        row_count: shapes.embedding_row_count,
-                        width: shapes.hidden_width,
-                        dtype: embedding,
-                    },
-                    attention: AttentionLayout {
-                        heads: shapes.attention_heads,
-                        rotary_position_embedding: shapes.rotary_position_embedding,
-                        kv_cache_dtype: self.kv_cache_dtype.safetensors_dtype(),
-                    },
-                    layers: DecoderStackLayout::FullAttention(layers),
-                    final_norm: self.rms_norm_layout(final_norm_tensor_name),
-                    lm_head: LmHeadLayout::TiedToEmbedding,
-                },
-                tensor_schemas: ConsumedAndIgnoredTensorSchemas {
-                    consumed: TensorSchema {
-                        entries: consumed_entries,
-                    },
-                    ignored: TensorSchema {
-                        entries: Vec::new(),
-                    },
-                },
-            }
-        })
-    }
-
-    /// One key and one value per layer and token.
-    fn checked_kv_cache_bytes_per_token(&self) -> Option<u64> {
-        u64::try_from(self.layer_count)
-            .ok()
-            .zip(self.attention.checked_key_or_value_width())
-            .and_then(|(layer_count, key_or_value_width)| {
-                layer_count.checked_mul(key_or_value_width)
-            })
-            .and_then(|elements| elements.checked_mul(2))
-            .and_then(|elements| self.kv_cache_dtype.checked_storage_bytes(elements))
-    }
-
-    fn checked_recurrent_state_bytes_per_sequence(&self) -> Option<u64> {
-        Some(0)
     }
 }

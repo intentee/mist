@@ -21,7 +21,7 @@ fn delta_net_input_projections_upload_unfused_when_one_is_low_rank_adapted() {
     let lora_adapter_layout =
         LoraAdapterLayout::new(NonZeroU32::MIN.saturating_add(1), 4.0, &F32Dtype);
     let adapted_layout = tiny_qwen3_5_architecture()
-        .checked_adapted_decoder_layout_and_tensor_schemas(&|layer_index, tensor| {
+        .adapted_decoder_layout_and_tensor_schemas(&|layer_index, tensor| {
             if layer_index == 0 && tensor == Qwen3_5LayerTensor::LinearAttnInProjQkv {
                 ProjectionAdaptation::LowRank(Box::new(
                     lora_adapter_layout

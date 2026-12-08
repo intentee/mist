@@ -10,7 +10,6 @@ use mist_cuda_memory_layout_tests::tensor_row_sources::tensor_row_sources;
 use mist_cuda_memory_layout_tests::tiny_cache_capacity::tiny_cache_capacity;
 use mist_cuda_memory_layout_tests::tiny_step_capacity::tiny_step_capacity;
 use mist_cuda_memory_layout_tests::tiny_token_granularity::tiny_token_granularity;
-use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_tests::tiny_qwen3_architecture::tiny_qwen3_architecture;
 
 #[test]
@@ -21,7 +20,7 @@ fn ungated_attention_query_rows_are_uploaded_whole() {
         tensor_row_sources(
             &CudaMemoryLayout::new(
                 &tiny_qwen3_architecture()
-                    .checked_decoder_layout_and_tensor_schemas()
+                    .decoder_layout_and_tensor_schemas()
                     .unwrap()
                     .decoder_layout,
                 tiny_step_capacity(),

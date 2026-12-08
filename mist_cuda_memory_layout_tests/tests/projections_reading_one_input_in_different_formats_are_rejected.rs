@@ -12,13 +12,12 @@ use mist_decoder_layout::fp8_e4m3_projection_weights::Fp8E4m3ProjectionWeights;
 use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
 use mist_decoder_layout::mlp_layout::MlpLayout;
 use mist_decoder_layout::projection_weights::ProjectionWeights;
-use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5_tests::tiny_nvfp4_qwen3_5_architecture::tiny_nvfp4_qwen3_5_architecture;
 
 #[test]
 fn projections_reading_one_input_in_different_formats_are_rejected() {
     let mut decoder_layout = tiny_nvfp4_qwen3_5_architecture()
-        .checked_decoder_layout_and_tensor_schemas()
+        .decoder_layout_and_tensor_schemas()
         .unwrap()
         .decoder_layout;
 

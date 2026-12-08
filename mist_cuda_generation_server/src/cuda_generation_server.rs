@@ -27,7 +27,7 @@ use mist_http_openai::openai_api::OpenAiApi;
 use mist_inference_engine::generation_request::GenerationRequest;
 use mist_inference_engine::log_probability_request::LogProbabilityRequest;
 use mist_inference_engine::output_constraint::OutputConstraint;
-use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
+use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_model_variant::end_of_generation_token_texts::EndOfGenerationTokenTexts;
 use mist_model_variant::generation_model_variant::GenerationModelVariant;
 use mist_token_constraint_compiler_with_json_object_format::token_constraint_compiler_with_json_object_format::TokenConstraintCompilerWithJsonObjectFormat;
@@ -158,8 +158,8 @@ impl CudaGenerationServer<'_> {
              }| {
                 variant
                     .architecture()
-                    .checked_decoder_layout_and_tensor_schemas()
-                    .ok_or(CudaGenerationServerError::DecoderLayoutAndTensorSchemasNotDerivable)
+                    .decoder_layout_and_tensor_schemas()
+                    .map_err(CudaGenerationServerError::DecoderLayoutAndTensorSchemasNotDerivable)
                     .and_then(
                         |DecoderLayoutAndTensorSchemas {
                              decoder_layout,

@@ -1,9 +1,13 @@
 pub mod attention_heads_layout;
 pub mod attention_layout;
-pub mod checked_layout_dimensions;
 mod constants;
 pub mod decoder_layer_layout;
 pub mod decoder_layout;
+pub mod decoder_layout_and_tensor_schemas;
+pub mod decoder_layout_dimension;
+pub mod decoder_layout_dimension_operands;
+pub mod decoder_layout_dimension_value;
+pub mod decoder_layout_error;
 pub mod decoder_stack_layout;
 pub mod delta_rule_heads_layout;
 pub mod embedding_layout;

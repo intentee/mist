@@ -12,13 +12,12 @@ use mist_decoder_layout::decoder_stack_layout::DecoderStackLayout;
 use mist_decoder_layout::hybrid_stack_layout::HybridStackLayout;
 use mist_decoder_layout::mlp_layout::MlpLayout;
 use mist_decoder_layout::projection_input_width::ProjectionInputWidth;
-use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5_tests::tiny_nvfp4_qwen3_5_architecture::tiny_nvfp4_qwen3_5_architecture;
 
 #[test]
 fn nvfp4_projection_whose_input_is_not_whole_blocks_is_rejected() {
     let mut decoder_layout = tiny_nvfp4_qwen3_5_architecture()
-        .checked_decoder_layout_and_tensor_schemas()
+        .decoder_layout_and_tensor_schemas()
         .unwrap()
         .decoder_layout;
 

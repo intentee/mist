@@ -19,6 +19,7 @@ cuda = [
   "dep:mist_cuda_loaded_engine",
   "dep:mist_cuda_memory_layout",
   "dep:mist_cuda_ready_engine",
+  "dep:mist_decoder_layout",
   "dep:mist_device_profile",
   "dep:mist_end_of_generation_token_ids",
   "dep:mist_engine_thread",
@@ -51,6 +52,7 @@ mist_cuda_kernels = { workspace = true, optional = true }
 mist_cuda_loaded_engine = { workspace = true, optional = true }
 mist_cuda_memory_layout = { workspace = true, optional = true }
 mist_cuda_ready_engine = { workspace = true, optional = true }
+mist_decoder_layout = { workspace = true, optional = true }
 mist_device_profile = { workspace = true, optional = true }
 mist_end_of_generation_token_ids = { workspace = true, optional = true }
 mist_engine_thread = { workspace = true, optional = true }

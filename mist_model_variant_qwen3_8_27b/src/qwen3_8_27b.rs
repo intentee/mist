@@ -19,6 +19,7 @@ use mist_model_architecture_qwen3_5::qwen3_5_kv_cache_format::Qwen3_5KvCacheForm
 use mist_model_architecture_qwen3_5::qwen3_5_layer_layout::Qwen3_5LayerLayout;
 use mist_model_architecture_qwen3_5::qwen3_5_linear_attention::Qwen3_5LinearAttention;
 use mist_model_architecture_qwen3_5::qwen3_5_lm_head::Qwen3_5LmHead;
+use mist_model_architecture_qwen3_5::qwen3_5_mlp::Qwen3_5Mlp;
 use mist_model_architecture_qwen3_5::qwen3_5_mlp_projection_formats::Qwen3_5MlpProjectionFormats;
 use mist_model_architecture_qwen3_5::qwen3_5_projection_formats::Qwen3_5ProjectionFormats;
 use mist_model_architecture_qwen3_5::qwen3_5_rotary_position_embedding::Qwen3_5RotaryPositionEmbedding;
@@ -41,7 +42,7 @@ impl Default for Qwen3_8_27b {
         Self {
             architecture: Qwen3_5Architecture {
                 hidden_size: 5_120,
-                mlp: &Qwen3_5SwigluMlp {
+                mlp: Qwen3_5Mlp::Swiglu(Qwen3_5SwigluMlp {
                     intermediate_size: 17_408,
                     formats: Qwen3_5MlpProjectionFormats::ChangingAtLayer {
                         first_format: ProjectionFormat::Nvfp4(
@@ -50,7 +51,7 @@ impl Default for Qwen3_8_27b {
                         first_layer_of_second_format: 56,
                         second_format: ProjectionFormat::Fp8E4m3PerOutputChannel,
                     },
-                },
+                }),
                 embedding_rows: 248_320,
                 lm_head: Qwen3_5LmHead::Untied,
                 rms_norm_epsilon: 1e-6,

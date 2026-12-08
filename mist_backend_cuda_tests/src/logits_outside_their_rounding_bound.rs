@@ -5,9 +5,9 @@ use mist_cuda_kernels_tests::rounding_error_bound::RoundingErrorBound;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
+use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_decoder_layout::embedding_layout::EmbeddingLayout;
 use mist_decoder_layout::lm_head_layout::LmHeadLayout;
-use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_reference_transformer::reference_tensor_values::ReferenceTensorValues;
 

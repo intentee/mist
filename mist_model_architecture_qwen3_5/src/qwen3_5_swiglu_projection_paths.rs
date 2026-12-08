@@ -2,13 +2,13 @@ use crate::constants::DOWN_PROJECTION_NAME;
 use crate::constants::GATE_PROJECTION_NAME;
 use crate::constants::UP_PROJECTION_NAME;
 
-pub struct SwigluProjectionPaths {
+pub struct Qwen3_5SwigluProjectionPaths {
     pub gate: String,
     pub up: String,
     pub down: String,
 }
 
-impl SwigluProjectionPaths {
+impl Qwen3_5SwigluProjectionPaths {
     #[must_use]
     pub fn of_module(module_path: &str) -> Self {
         Self {

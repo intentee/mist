@@ -1,5 +1,7 @@
 use thiserror::Error;
 
+use mist_model_architecture::model_architecture_error::ModelArchitectureError;
+
 use mist_checkpoint_file_paths::checkpoint_file_paths_error::CheckpointFilePathsError;
 use mist_cuda_loaded_engine::loaded_cuda_engine_error::LoadedCudaEngineError;
 use mist_cuda_ready_engine::ready_cuda_engine_error::ReadyCudaEngineError;
@@ -16,16 +18,14 @@ pub enum CudaDecisionServerError {
     ClefCodecNotReadable(#[source] ClefError),
     #[error("the Clef joint head shards cannot be validated against its layout")]
     ClefHeadCheckpointNotValidated(#[source] SafetensorsCheckpointError),
-    #[error("the Clef joint head's tensor widths do not fit in 64 bits")]
-    ClefHeadSchemasNotDerivable,
     #[error("the readout program of the declared Clef head layout is not valid")]
     ClefReadoutProgramNotValid(#[source] ClefError),
     #[error("the Decision-2.0 decision codec cannot be read from the checkpoint")]
     Decision2CodecNotReadable(#[source] Decision2Error),
     #[error("the decision head checkpoint cannot be joined to the backbone checkpoint")]
     DecisionHeadNotJoinedToBackbone(#[source] SafetensorsCheckpointError),
-    #[error("a dimension of the model's architecture is zero or overflows its integer type")]
-    DecoderLayoutAndTensorSchemasNotDerivable,
+    #[error("the model's decoder layout and tensor schemas cannot be derived")]
+    DecoderLayoutAndTensorSchemasNotDerivable(#[source] ModelArchitectureError),
     #[error("the engine cannot be loaded")]
     EngineNotLoaded(#[source] LoadedCudaEngineError),
     #[error("the loaded engine cannot be started")]

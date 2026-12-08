@@ -1,5 +1,4 @@
-use mist_model_architecture::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
-use mist_model_architecture::model_architecture::ModelArchitecture;
+use mist_decoder_layout::decoder_layout_and_tensor_schemas::DecoderLayoutAndTensorSchemas;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
 
@@ -25,11 +24,9 @@ impl TinyClefCheckpoint {
             tensor_schemas: backbone_tensor_schemas,
             ..
         } = architecture
-            .checked_decoder_layout_and_tensor_schemas()
-            .ok_or(TinyClefError::BackboneLayoutAndSchemasNotDerivable)?;
-        let head_tensor_schemas = head_layout
-            .checked_tensor_schemas()
-            .ok_or(TinyClefError::HeadSchemaArithmeticOverflow)?;
+            .decoder_layout_and_tensor_schemas()
+            .map_err(TinyClefError::BackboneLayoutAndSchemasNotDerivable)?;
+        let head_tensor_schemas = head_layout.tensor_schemas();
         let backbone_shard = WrittenShard::write(
             &SyntheticSafetensorsShard { seed: 1 }
                 .generate_contents(&backbone_tensor_schemas)
