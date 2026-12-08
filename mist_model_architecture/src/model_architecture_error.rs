@@ -5,8 +5,8 @@ use mist_model_architecture_qwen3_5::qwen3_5_architecture_error::Qwen3_5Architec
 
 #[derive(Debug, Error)]
 pub enum ModelArchitectureError {
-    #[error("the Qwen3 architecture cannot be derived")]
+    #[error("the Qwen3 architecture is invalid")]
     Qwen3(#[source] Qwen3ArchitectureError),
-    #[error("the Qwen3.5 architecture cannot be derived")]
+    #[error("the Qwen3.5 architecture is invalid")]
     Qwen3_5(#[source] Qwen3_5ArchitectureError),
 }

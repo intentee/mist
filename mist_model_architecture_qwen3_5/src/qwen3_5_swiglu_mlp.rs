@@ -30,8 +30,8 @@ impl Qwen3_5SwigluMlp {
             dimension: DecoderLayoutDimension::IntermediateWidth,
             value: self.intermediate_size,
         }
-        .layout_width()
-        .map_err(Qwen3_5ArchitectureError::DecoderLayoutNotDerivable)
+        .non_zero_u32()
+        .map_err(Qwen3_5ArchitectureError::DecoderLayoutInvalid)
         .and_then(|intermediate_width| {
             let expansion = ProjectionShape {
                 input_width: hidden,

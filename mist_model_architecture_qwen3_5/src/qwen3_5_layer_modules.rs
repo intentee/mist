@@ -24,7 +24,7 @@ pub struct Qwen3_5LayerModules<'layout> {
 impl Qwen3_5LayerModules<'_> {
     /// # Errors
     ///
-    /// Returns [`Qwen3_5ArchitectureError::DecoderLayoutNotDerivable`] for a projection whose tensor schemas cannot be derived.
+    /// Returns [`Qwen3_5ArchitectureError::DecoderLayoutInvalid`] for a projection whose tensor schemas cannot be derived.
     pub fn consumed_schema_entries_of_projections(
         &self,
         projections: &[&ProjectionLayout],
@@ -34,7 +34,7 @@ impl Qwen3_5LayerModules<'_> {
             .map(|projection| {
                 projection
                     .consumed_schema_entries(self.unquantized_projection_dtype)
-                    .map_err(Qwen3_5ArchitectureError::DecoderLayoutNotDerivable)
+                    .map_err(Qwen3_5ArchitectureError::DecoderLayoutInvalid)
             })
             .collect::<Result<Vec<Vec<TensorSchemaEntry>>, Qwen3_5ArchitectureError>>()
             .map(|entries_of_each_projection| {

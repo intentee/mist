@@ -9,19 +9,19 @@ use crate::model_architecture_error::ModelArchitectureError;
 pub trait ModelArchitecture: Debug + Sync {
     /// # Errors
     ///
-    /// Returns the [`ModelArchitectureError`] of an architecture whose decoder layout cannot be derived.
+    /// Returns the [`ModelArchitectureError`] of an architecture whose decoder layout or tensor schemas cannot be derived.
     fn decoder_layout_and_tensor_schemas(
         &self,
     ) -> Result<DecoderLayoutAndTensorSchemas, ModelArchitectureError>;
 
     /// # Errors
     ///
-    /// Returns the [`ModelArchitectureError`] naming the quantity that overflows.
+    /// Returns the [`ModelArchitectureError`] of an architecture whose KV cache width or bytes per token overflow.
     fn kv_cache_bytes_per_token(&self) -> Result<u64, ModelArchitectureError>;
 
     /// # Errors
     ///
-    /// Returns the [`ModelArchitectureError`] of a zero convolution kernel or naming the quantity that overflows.
+    /// Returns the [`ModelArchitectureError`] of an architecture whose recurrent state dimensions are invalid or overflow.
     fn recurrent_state_bytes_per_sequence(&self) -> Result<u64, ModelArchitectureError>;
 }
 

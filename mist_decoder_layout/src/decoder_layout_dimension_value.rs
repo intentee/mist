@@ -13,7 +13,7 @@ impl DecoderLayoutDimensionValue {
     /// # Errors
     ///
     /// Returns [`DecoderLayoutError::DimensionPastU32`] or [`DecoderLayoutError::DimensionZero`] for a value a layout cannot hold.
-    pub fn layout_width(self) -> Result<NonZeroU32, DecoderLayoutError> {
+    pub fn non_zero_u32(self) -> Result<NonZeroU32, DecoderLayoutError> {
         let Self { dimension, value } = self;
 
         u32::try_from(value)
@@ -27,20 +27,20 @@ impl DecoderLayoutDimensionValue {
     /// # Errors
     ///
     /// Returns the [`DecoderLayoutError`] of the first value a layout cannot hold.
-    pub fn layout_widths<const DIMENSION_COUNT: usize>(
+    pub fn non_zero_u32s<const DIMENSION_COUNT: usize>(
         values: [Self; DIMENSION_COUNT],
     ) -> Result<[NonZeroU32; DIMENSION_COUNT], DecoderLayoutError> {
-        let mut widths = [NonZeroU32::MIN; DIMENSION_COUNT];
+        let mut non_zero_u32s = [NonZeroU32::MIN; DIMENSION_COUNT];
 
         values
             .into_iter()
-            .zip(widths.iter_mut())
-            .try_for_each(|(value, width)| {
-                value.layout_width().map(|layout_width| {
-                    *width = layout_width;
+            .zip(non_zero_u32s.iter_mut())
+            .try_for_each(|(value, non_zero_u32)| {
+                value.non_zero_u32().map(|converted| {
+                    *non_zero_u32 = converted;
                 })
             })
-            .map(|()| widths)
+            .map(|()| non_zero_u32s)
     }
 }
 
@@ -53,9 +53,9 @@ mod tests {
     use crate::decoder_layout_error::DecoderLayoutError;
 
     #[test]
-    fn values_within_u32_become_their_widths_in_order() {
+    fn values_within_u32_become_non_zero_u32s_in_order() {
         assert_eq!(
-            DecoderLayoutDimensionValue::layout_widths([
+            DecoderLayoutDimensionValue::non_zero_u32s([
                 DecoderLayoutDimensionValue {
                     dimension: DecoderLayoutDimension::HiddenWidth,
                     value: 1_024,
@@ -75,7 +75,7 @@ mod tests {
     #[test]
     fn zero_value_names_its_dimension() {
         assert!(matches!(
-            DecoderLayoutDimensionValue::layout_widths([
+            DecoderLayoutDimensionValue::non_zero_u32s([
                 DecoderLayoutDimensionValue {
                     dimension: DecoderLayoutDimension::HiddenWidth,
                     value: 1_024,
@@ -98,7 +98,7 @@ mod tests {
                 dimension: DecoderLayoutDimension::EmbeddingRows,
                 value: 1 << 32,
             }
-            .layout_width(),
+            .non_zero_u32(),
             Err(DecoderLayoutError::DimensionPastU32 {
                 dimension: DecoderLayoutDimension::EmbeddingRows,
                 value: 4_294_967_296

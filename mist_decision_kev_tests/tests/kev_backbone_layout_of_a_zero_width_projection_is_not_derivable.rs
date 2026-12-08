@@ -28,11 +28,9 @@ fn kev_backbone_layout_of_a_zero_width_projection_is_not_derivable() {
             &LoraAdapterLayout::new(NonZeroU32::MIN, 2.0, &F32Dtype),
         ),
         Err(KevError::BackboneLayoutAndSchemasNotDerivable(
-            Qwen3_5ArchitectureError::DecoderLayoutNotDerivable(
-                DecoderLayoutError::DimensionZero {
-                    dimension: DecoderLayoutDimension::IntermediateWidth
-                }
-            )
+            Qwen3_5ArchitectureError::DecoderLayoutInvalid(DecoderLayoutError::DimensionZero {
+                dimension: DecoderLayoutDimension::IntermediateWidth
+            })
         ))
     ));
 }

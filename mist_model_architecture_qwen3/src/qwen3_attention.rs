@@ -14,7 +14,7 @@ pub struct Qwen3Attention {
 impl Qwen3Attention {
     /// # Errors
     ///
-    /// Returns [`Qwen3ArchitectureError::DecoderLayoutNotDerivable`] when key-value heads times the head dimension overflows.
+    /// Returns [`Qwen3ArchitectureError::DecoderLayoutInvalid`] when key-value heads times the head dimension overflows.
     pub fn key_or_value_width(&self) -> Result<u64, Qwen3ArchitectureError> {
         DecoderLayoutDimensionOperands {
             dimension: DecoderLayoutDimension::KeyOrValueWidth,
@@ -22,12 +22,12 @@ impl Qwen3Attention {
             right: self.head_dimension,
         }
         .checked_product()
-        .map_err(Qwen3ArchitectureError::DecoderLayoutNotDerivable)
+        .map_err(Qwen3ArchitectureError::DecoderLayoutInvalid)
     }
 
     /// # Errors
     ///
-    /// Returns [`Qwen3ArchitectureError::DecoderLayoutNotDerivable`] when query heads times the head dimension overflows.
+    /// Returns [`Qwen3ArchitectureError::DecoderLayoutInvalid`] when query heads times the head dimension overflows.
     pub fn query_width(&self) -> Result<u64, Qwen3ArchitectureError> {
         DecoderLayoutDimensionOperands {
             dimension: DecoderLayoutDimension::QueryWidth,
@@ -35,6 +35,6 @@ impl Qwen3Attention {
             right: self.head_dimension,
         }
         .checked_product()
-        .map_err(Qwen3ArchitectureError::DecoderLayoutNotDerivable)
+        .map_err(Qwen3ArchitectureError::DecoderLayoutInvalid)
     }
 }

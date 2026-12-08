@@ -78,7 +78,7 @@ pub struct Qwen3_5Architecture {
 impl Qwen3_5Architecture {
     /// # Errors
     ///
-    /// Returns the [`Qwen3_5ArchitectureError`] of a dimension the layout cannot hold or of heads, experts or NVFP4 inputs that do not divide as the layout requires.
+    /// Returns the [`Qwen3_5ArchitectureError`] of an invalid decoder layout (a dimension zero or past its integer type, heads that do not group evenly, an NVFP4 input that is not whole blocks), of more experts per token than experts, or of a vision or multi-token-prediction width past u64.
     pub fn adapted_decoder_layout_and_tensor_schemas(
         &self,
         adaptation_of_projection: &dyn Fn(usize, Qwen3_5LayerTensor) -> ProjectionAdaptation,
@@ -86,7 +86,7 @@ impl Qwen3_5Architecture {
         let layer_kinds: Vec<Qwen3_5LayerKind> = self.layer_layout.layer_kinds().collect();
 
         self.decoder_shapes().and_then(|shapes| {
-            self.stack_layers(
+            self.layers_of_stack(
                 &shapes,
                 Qwen3_5LayerStack::LanguageModel,
                 &layer_kinds,
@@ -102,7 +102,7 @@ impl Qwen3_5Architecture {
 
     /// # Errors
     ///
-    /// Returns the [`Qwen3_5ArchitectureError`] of a dimension the layout cannot hold or of heads, experts or NVFP4 inputs that do not divide as the layout requires.
+    /// Returns the [`Qwen3_5ArchitectureError`] of an invalid decoder layout (a dimension zero or past its integer type, heads that do not group evenly, an NVFP4 input that is not whole blocks), of more experts per token than experts, or of a vision or multi-token-prediction width past u64.
     pub fn decoder_layout_and_tensor_schemas(
         &self,
     ) -> Result<DecoderLayoutAndTensorSchemas, Qwen3_5ArchitectureError> {
@@ -115,38 +115,35 @@ impl Qwen3_5Architecture {
     ///
     /// # Errors
     ///
-    /// Returns the [`Qwen3_5ArchitectureError`] naming the quantity that overflows.
+    /// Returns the [`Qwen3_5ArchitectureError`] of a key or value width past u64 or naming the quantity that overflows.
     pub fn kv_cache_bytes_per_token(&self) -> Result<u64, Qwen3_5ArchitectureError> {
         let kv_cache_elements_overflow = Qwen3_5ArchitectureError::QuantityPastU64 {
             quantity: Qwen3_5Quantity::KvCacheElementsPerToken,
         };
 
-        self.layer_count(
-            Qwen3_5LayerKind::FullAttention,
-            Qwen3_5Quantity::FullAttentionLayerCount,
-        )
-        .and_then(|layers| {
-            self.full_attention.key_or_value_width().and_then(|width| {
-                layers
-                    .checked_mul(width)
-                    .and_then(|elements| elements.checked_mul(2))
-                    .ok_or(kv_cache_elements_overflow)
-            })
-        })
-        .and_then(|elements| {
-            self.runtime_cache_dtypes
-                .kv_cache
-                .cache_dtype()
-                .checked_storage_bytes(elements)
-                .ok_or(Qwen3_5ArchitectureError::QuantityPastU64 {
-                    quantity: Qwen3_5Quantity::KvCacheBytesPerToken,
+        self.layer_count_of_kind(Qwen3_5LayerKind::FullAttention)
+            .and_then(|layers| {
+                self.full_attention.key_or_value_width().and_then(|width| {
+                    layers
+                        .checked_mul(width)
+                        .and_then(|elements| elements.checked_mul(2))
+                        .ok_or(kv_cache_elements_overflow)
                 })
-        })
+            })
+            .and_then(|elements| {
+                self.runtime_cache_dtypes
+                    .kv_cache
+                    .cache_dtype()
+                    .checked_storage_bytes(elements)
+                    .ok_or(Qwen3_5ArchitectureError::QuantityPastU64 {
+                        quantity: Qwen3_5Quantity::KvCacheBytesPerToken,
+                    })
+            })
     }
 
     /// # Errors
     ///
-    /// Returns the [`Qwen3_5ArchitectureError`] of a zero convolution kernel or naming the quantity that overflows.
+    /// Returns the [`Qwen3_5ArchitectureError`] of a convolution kernel size of zero or past u32, of a linear-attention width past u64, or naming the quantity that overflows.
     pub fn recurrent_state_bytes_per_sequence(&self) -> Result<u64, Qwen3_5ArchitectureError> {
         let linear = self.linear_attention;
         let Qwen3_5RuntimeCacheDtypes {
@@ -155,46 +152,43 @@ impl Qwen3_5Architecture {
             ..
         } = self.runtime_cache_dtypes;
 
-        self.layer_count(
-            Qwen3_5LayerKind::LinearAttention,
-            Qwen3_5Quantity::LinearAttentionLayerCount,
-        )
-        .and_then(|layers| {
-            linear
-                .convolution_state_elements_per_sequence_per_layer()
-                .and_then(|elements| {
-                    convolution_state.checked_storage_bytes(elements).ok_or(
-                        Qwen3_5ArchitectureError::QuantityPastU64 {
-                            quantity: Qwen3_5Quantity::ConvolutionStateBytesPerLayer,
-                        },
-                    )
-                })
-                .and_then(|convolution_bytes| {
-                    linear
-                        .delta_rule_state_elements_per_sequence_per_layer()
-                        .and_then(|elements| {
-                            delta_rule_state.checked_storage_bytes(elements).ok_or(
-                                Qwen3_5ArchitectureError::QuantityPastU64 {
-                                    quantity: Qwen3_5Quantity::DeltaRuleStateBytesPerLayer,
-                                },
-                            )
-                        })
-                        .and_then(|delta_rule_bytes| {
-                            convolution_bytes.checked_add(delta_rule_bytes).ok_or(
-                                Qwen3_5ArchitectureError::QuantityPastU64 {
-                                    quantity: Qwen3_5Quantity::RecurrentStateBytesPerLayer,
-                                },
-                            )
-                        })
-                })
-                .and_then(|bytes_per_layer| {
-                    layers.checked_mul(bytes_per_layer).ok_or(
-                        Qwen3_5ArchitectureError::QuantityPastU64 {
-                            quantity: Qwen3_5Quantity::RecurrentStateBytesPerSequence,
-                        },
-                    )
-                })
-        })
+        self.layer_count_of_kind(Qwen3_5LayerKind::LinearAttention)
+            .and_then(|layers| {
+                linear
+                    .convolution_state_elements_per_sequence_per_layer()
+                    .and_then(|elements| {
+                        convolution_state.checked_storage_bytes(elements).ok_or(
+                            Qwen3_5ArchitectureError::QuantityPastU64 {
+                                quantity: Qwen3_5Quantity::ConvolutionStateBytesPerLayer,
+                            },
+                        )
+                    })
+                    .and_then(|convolution_bytes| {
+                        linear
+                            .delta_rule_state_elements_per_sequence_per_layer()
+                            .and_then(|elements| {
+                                delta_rule_state.checked_storage_bytes(elements).ok_or(
+                                    Qwen3_5ArchitectureError::QuantityPastU64 {
+                                        quantity: Qwen3_5Quantity::DeltaRuleStateBytesPerLayer,
+                                    },
+                                )
+                            })
+                            .and_then(|delta_rule_bytes| {
+                                convolution_bytes.checked_add(delta_rule_bytes).ok_or(
+                                    Qwen3_5ArchitectureError::QuantityPastU64 {
+                                        quantity: Qwen3_5Quantity::RecurrentStateBytesPerLayer,
+                                    },
+                                )
+                            })
+                    })
+                    .and_then(|bytes_per_layer| {
+                        layers.checked_mul(bytes_per_layer).ok_or(
+                            Qwen3_5ArchitectureError::QuantityPastU64 {
+                                quantity: Qwen3_5Quantity::RecurrentStateBytesPerSequence,
+                            },
+                        )
+                    })
+            })
     }
 
     fn assembled_decoder_layout_and_tensor_schemas(
@@ -387,7 +381,7 @@ impl Qwen3_5Architecture {
     }
 
     fn decoder_shapes(&self) -> Result<Qwen3_5DecoderShapes, Qwen3_5ArchitectureError> {
-        DecoderLayoutDimensionValue::layout_widths([
+        DecoderLayoutDimensionValue::non_zero_u32s([
             DecoderLayoutDimensionValue {
                 dimension: DecoderLayoutDimension::EmbeddingRows,
                 value: self.embedding_rows,
@@ -397,7 +391,7 @@ impl Qwen3_5Architecture {
                 value: self.hidden_size,
             },
         ])
-        .map_err(Qwen3_5ArchitectureError::DecoderLayoutNotDerivable)
+        .map_err(Qwen3_5ArchitectureError::DecoderLayoutInvalid)
         .and_then(|[embedding_row_count, hidden_width]| {
             let hidden = ProjectionInputWidth::of_columns(hidden_width);
 
@@ -658,11 +652,15 @@ impl Qwen3_5Architecture {
         }
     }
 
-    fn layer_count(
+    fn layer_count_of_kind(
         &self,
         layer_kind: Qwen3_5LayerKind,
-        quantity: Qwen3_5Quantity,
     ) -> Result<u64, Qwen3_5ArchitectureError> {
+        let quantity = match layer_kind {
+            Qwen3_5LayerKind::FullAttention => Qwen3_5Quantity::FullAttentionLayerCount,
+            Qwen3_5LayerKind::LinearAttention => Qwen3_5Quantity::LinearAttentionLayerCount,
+        };
+
         u64::try_from(self.layer_layout.layer_count_of_kind(layer_kind))
             .ok()
             .ok_or(Qwen3_5ArchitectureError::QuantityPastU64 { quantity })
@@ -726,19 +724,7 @@ impl Qwen3_5Architecture {
         .checkpoint_name(&self.checkpoint_layout)
     }
 
-    const fn rms_norm_layout(
-        &self,
-        weight_tensor_name: String,
-        weight_form: RmsNormWeightForm,
-    ) -> RmsNormLayout {
-        RmsNormLayout {
-            weight_tensor_name,
-            weight_form,
-            epsilon: self.rms_norm_epsilon,
-        }
-    }
-
-    fn stack_layers(
+    fn layers_of_stack(
         &self,
         shapes: &Qwen3_5DecoderShapes,
         stack: Qwen3_5LayerStack,
@@ -776,6 +762,18 @@ impl Qwen3_5Architecture {
             })
     }
 
+    const fn rms_norm_layout(
+        &self,
+        weight_tensor_name: String,
+        weight_form: RmsNormWeightForm,
+    ) -> RmsNormLayout {
+        RmsNormLayout {
+            weight_tensor_name,
+            weight_form,
+            epsilon: self.rms_norm_epsilon,
+        }
+    }
+
     /// The multi-token-prediction `fc` projects the embedding and the hidden state concatenated, twice the hidden size wide, as `mtp.fc.weight` of the published Qwen3.5 checkpoints is shaped.
     fn vision_and_multi_token_prediction_schema(
         &self,
@@ -794,7 +792,7 @@ impl Qwen3_5Architecture {
             )
         };
 
-        self.stack_layers(
+        self.layers_of_stack(
             shapes,
             Qwen3_5LayerStack::MultiTokenPrediction,
             &vec![Qwen3_5LayerKind::FullAttention; layer_count],

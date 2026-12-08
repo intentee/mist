@@ -195,7 +195,7 @@ impl Qwen3_5MixtureOfExperts {
         &self,
         hidden: ProjectionInputWidth,
     ) -> Result<LayerInvariantExpertLayout, Qwen3_5ArchitectureError> {
-        DecoderLayoutDimensionValue::layout_widths([
+        DecoderLayoutDimensionValue::non_zero_u32s([
             DecoderLayoutDimensionValue {
                 dimension: DecoderLayoutDimension::ExpertCount,
                 value: self.expert_count,
@@ -213,7 +213,7 @@ impl Qwen3_5MixtureOfExperts {
                 value: self.shared_expert_intermediate_size,
             },
         ])
-        .map_err(Qwen3_5ArchitectureError::DecoderLayoutNotDerivable)
+        .map_err(Qwen3_5ArchitectureError::DecoderLayoutInvalid)
         .and_then(
             |[
                 expert_count,

@@ -110,9 +110,22 @@ impl RoundMetadata {
 
     fn region_writes_of_listed_values<'values>(
         &'values self,
-        regions: &'values CudaStepMetadataRegions,
+        CudaStepMetadataRegions {
+            token_ids,
+            token_positions,
+            token_page_table_offsets,
+            readout_row_indices,
+            sequence_token_starts,
+            sequence_token_counts,
+            sequence_slots,
+            token_key_split_offsets,
+            sequence_mid_segment_snapshot_starts,
+            sequence_mid_segment_snapshot_counts,
+            mid_segment_snapshot_token_counts_in_segment,
+            region_byte_offsets: offsets,
+            ..
+        }: &'values CudaStepMetadataRegions,
     ) -> [StepMetadataRegionWrite<'values>; 11] {
-        let offsets = &regions.region_byte_offsets;
         let write = |region, device_region, byte_offset_in_span, values| StepMetadataRegionWrite {
             region,
             device_region,
@@ -123,67 +136,67 @@ impl RoundMetadata {
         [
             write(
                 StepMetadataRegion::TokenIds,
-                &regions.token_ids,
+                token_ids,
                 offsets.token_ids,
                 &self.token_ids,
             ),
             write(
                 StepMetadataRegion::TokenPositions,
-                &regions.token_positions,
+                token_positions,
                 offsets.token_positions,
                 &self.token_positions,
             ),
             write(
                 StepMetadataRegion::TokenPageTableOffsets,
-                &regions.token_page_table_offsets,
+                token_page_table_offsets,
                 offsets.token_page_table_offsets,
                 &self.token_page_table_offsets,
             ),
             write(
                 StepMetadataRegion::ReadoutRowIndices,
-                &regions.readout_row_indices,
+                readout_row_indices,
                 offsets.readout_row_indices,
                 &self.readout_row_indices,
             ),
             write(
                 StepMetadataRegion::SequenceTokenStarts,
-                &regions.sequence_token_starts,
+                sequence_token_starts,
                 offsets.sequence_token_starts,
                 &self.sequence_token_starts,
             ),
             write(
                 StepMetadataRegion::SequenceTokenCounts,
-                &regions.sequence_token_counts,
+                sequence_token_counts,
                 offsets.sequence_token_counts,
                 &self.sequence_token_counts,
             ),
             write(
                 StepMetadataRegion::SequenceSlots,
-                &regions.sequence_slots,
+                sequence_slots,
                 offsets.sequence_slots,
                 &self.sequence_slots,
             ),
             write(
                 StepMetadataRegion::TokenKeySplitOffsets,
-                &regions.token_key_split_offsets,
+                token_key_split_offsets,
                 offsets.token_key_split_offsets,
                 &self.token_key_split_offsets,
             ),
             write(
                 StepMetadataRegion::SequenceMidSegmentSnapshotStarts,
-                &regions.sequence_mid_segment_snapshot_starts,
+                sequence_mid_segment_snapshot_starts,
                 offsets.sequence_mid_segment_snapshot_starts,
                 &self.sequence_mid_segment_snapshot_starts,
             ),
             write(
                 StepMetadataRegion::SequenceMidSegmentSnapshotCounts,
-                &regions.sequence_mid_segment_snapshot_counts,
+                sequence_mid_segment_snapshot_counts,
                 offsets.sequence_mid_segment_snapshot_counts,
                 &self.sequence_mid_segment_snapshot_counts,
             ),
             write(
                 StepMetadataRegion::MidSegmentSnapshotTokenCountsInSegment,
-                &regions.mid_segment_snapshot_token_counts_in_segment,
+                mid_segment_snapshot_token_counts_in_segment,
                 offsets.mid_segment_snapshot_token_counts_in_segment,
                 &self.mid_segment_snapshot_token_counts_in_segment,
             ),

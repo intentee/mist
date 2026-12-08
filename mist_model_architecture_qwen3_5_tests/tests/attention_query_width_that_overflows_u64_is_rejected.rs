@@ -18,7 +18,7 @@ fn attention_query_width_that_overflows_u64_is_rejected() {
             ..tiny
         }
         .decoder_layout_and_tensor_schemas(),
-        Err(Qwen3_5ArchitectureError::DecoderLayoutNotDerivable(
+        Err(Qwen3_5ArchitectureError::DecoderLayoutInvalid(
             DecoderLayoutError::DimensionPastU64 {
                 dimension: DecoderLayoutDimension::QueryWidth
             }

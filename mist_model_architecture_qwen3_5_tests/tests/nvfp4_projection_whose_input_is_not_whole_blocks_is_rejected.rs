@@ -14,7 +14,7 @@ fn nvfp4_projection_whose_input_is_not_whole_blocks_is_rejected() {
     assert!(
         matches!(
             &derivation,
-        Err(Qwen3_5ArchitectureError::DecoderLayoutNotDerivable(
+        Err(Qwen3_5ArchitectureError::DecoderLayoutInvalid(
             DecoderLayoutError::Nvfp4ProjectionInputNotWholeBlocks {
                 module_name,
                 columns,

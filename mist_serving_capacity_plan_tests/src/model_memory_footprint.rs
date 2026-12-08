@@ -55,7 +55,7 @@ impl ModelMemoryFootprint {
                     .and_then(|bytes_per_kv_page| {
                         architecture
                             .recurrent_state_bytes_per_sequence()
-                            .map_err(ModelMemoryFootprintError::RecurrentStateBytesNotDerivable)
+                            .map_err(ModelMemoryFootprintError::RecurrentStateBytesPerSequenceNotDerivable)
                             .map(|recurrent_state_bytes_per_sequence| Self {
                                 weight_bytes,
                                 bytes_per_kv_page,

@@ -5,7 +5,7 @@ use mist_model_architecture_qwen3_5::qwen3_5_linear_attention::Qwen3_5LinearAtte
 use mist_model_architecture_qwen3_5_tests::tiny_qwen3_5_architecture::tiny_qwen3_5_architecture;
 
 #[test]
-fn value_heads_that_do_not_group_evenly_are_rejected() {
+fn linear_attention_value_heads_that_do_not_group_evenly_are_rejected() {
     let architecture = tiny_qwen3_5_architecture();
 
     assert!(matches!(
@@ -18,7 +18,7 @@ fn value_heads_that_do_not_group_evenly_are_rejected() {
             ..architecture
         }
         .decoder_layout_and_tensor_schemas(),
-        Err(Qwen3_5ArchitectureError::DecoderLayoutNotDerivable(
+        Err(Qwen3_5ArchitectureError::DecoderLayoutInvalid(
             DecoderLayoutError::ValueHeadsNotGroupedEvenly {
             value_head_count,
             query_key_head_count,

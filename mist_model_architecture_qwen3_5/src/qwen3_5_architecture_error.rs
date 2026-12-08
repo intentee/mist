@@ -9,17 +9,15 @@ use crate::qwen3_5_quantity::Qwen3_5Quantity;
 
 #[derive(Debug, Error)]
 pub enum Qwen3_5ArchitectureError {
-    #[error("the convolution kernel size is zero, so the convolution state holds no history")]
-    ConvolutionKernelSizeZero,
-    #[error("the decoder layout cannot be derived")]
-    DecoderLayoutNotDerivable(#[source] DecoderLayoutError),
+    #[error("the decoder layout is invalid")]
+    DecoderLayoutInvalid(#[source] DecoderLayoutError),
     #[error("{experts_per_token} experts per token exceed the {expert_count} experts")]
     ExpertsPerTokenPastExpertCount {
         experts_per_token: NonZeroU32,
         expert_count: NonZeroU32,
     },
     #[error(
-        "the {dimension:?} of {columns} expert input columns is not whole NVFP4 blocks of {block_element_count}"
+        "expert input {dimension:?} is {columns} columns, not whole NVFP4 blocks of {block_element_count}"
     )]
     Nvfp4ExpertInputNotWholeBlocks {
         dimension: DecoderLayoutDimension,

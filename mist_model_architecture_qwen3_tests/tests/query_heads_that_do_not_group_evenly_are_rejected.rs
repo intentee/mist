@@ -18,7 +18,7 @@ fn query_heads_that_do_not_group_evenly_are_rejected() {
             ..architecture
         }
         .decoder_layout_and_tensor_schemas(),
-        Err(Qwen3ArchitectureError::DecoderLayoutNotDerivable(
+        Err(Qwen3ArchitectureError::DecoderLayoutInvalid(
             DecoderLayoutError::QueryHeadsNotGroupedEvenly {
             query_head_count,
             key_value_head_count,

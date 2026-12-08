@@ -21,7 +21,7 @@ pub struct Qwen3_5FullAttention {
 impl Qwen3_5FullAttention {
     /// # Errors
     ///
-    /// Returns [`Qwen3_5ArchitectureError::DecoderLayoutNotDerivable`] when key-value heads times the head dimension overflows.
+    /// Returns [`Qwen3_5ArchitectureError::DecoderLayoutInvalid`] when key-value heads times the head dimension overflows.
     pub fn key_or_value_width(&self) -> Result<u64, Qwen3_5ArchitectureError> {
         DecoderLayoutDimensionOperands {
             dimension: DecoderLayoutDimension::KeyOrValueWidth,
@@ -29,7 +29,7 @@ impl Qwen3_5FullAttention {
             right: self.head_dimension,
         }
         .checked_product()
-        .map_err(Qwen3_5ArchitectureError::DecoderLayoutNotDerivable)
+        .map_err(Qwen3_5ArchitectureError::DecoderLayoutInvalid)
     }
 
     pub(crate) fn decoder_shapes(
@@ -51,7 +51,7 @@ impl Qwen3_5FullAttention {
                 }
                 .checked_product()
                 .and_then(|query_and_gate_width| {
-                    DecoderLayoutDimensionValue::layout_widths([
+                    DecoderLayoutDimensionValue::non_zero_u32s([
                         DecoderLayoutDimensionValue {
                             dimension: DecoderLayoutDimension::QueryAndGateWidth,
                             value: query_and_gate_width,
@@ -119,7 +119,7 @@ impl Qwen3_5FullAttention {
                     })
                 },
             )
-            .map_err(Qwen3_5ArchitectureError::DecoderLayoutNotDerivable)
+            .map_err(Qwen3_5ArchitectureError::DecoderLayoutInvalid)
         })
     }
 }

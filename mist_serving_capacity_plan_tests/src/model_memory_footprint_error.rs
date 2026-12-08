@@ -16,7 +16,7 @@ pub enum ModelMemoryFootprintError {
         tokens_per_kv_page: u64,
     },
     #[error("the architecture's recurrent state bytes per sequence cannot be derived")]
-    RecurrentStateBytesNotDerivable(#[source] ModelArchitectureError),
+    RecurrentStateBytesPerSequenceNotDerivable(#[source] ModelArchitectureError),
     #[error("the bytes of the architecture's consumed tensors overflow u64")]
     WeightBytesPastU64,
     #[error("a KV page of the architecture holds zero bytes")]

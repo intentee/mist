@@ -50,7 +50,7 @@ pub struct Qwen3Architecture {
 impl Qwen3Architecture {
     /// # Errors
     ///
-    /// Returns the [`Qwen3ArchitectureError`] of a dimension the layout cannot hold or of query heads that do not group evenly.
+    /// Returns the [`Qwen3ArchitectureError`] of an invalid decoder layout: a dimension zero or past its integer type, or query heads that do not group evenly.
     pub fn decoder_layout_and_tensor_schemas(
         &self,
     ) -> Result<DecoderLayoutAndTensorSchemas, Qwen3ArchitectureError> {
@@ -121,7 +121,7 @@ impl Qwen3Architecture {
     ///
     /// # Errors
     ///
-    /// Returns the [`Qwen3ArchitectureError`] naming the quantity that overflows.
+    /// Returns the [`Qwen3ArchitectureError`] of a key or value width, layer count, element count or byte count past u64.
     pub fn kv_cache_bytes_per_token(&self) -> Result<u64, Qwen3ArchitectureError> {
         u64::try_from(self.layer_count)
             .ok()
@@ -249,7 +249,7 @@ impl Qwen3Architecture {
                 attention
                     .key_or_value_width()
                     .and_then(|key_or_value_width| {
-                        DecoderLayoutDimensionValue::layout_widths([
+                        DecoderLayoutDimensionValue::non_zero_u32s([
                             DecoderLayoutDimensionValue {
                                 dimension: DecoderLayoutDimension::EmbeddingRows,
                                 value: self.embedding_rows,
@@ -283,7 +283,7 @@ impl Qwen3Architecture {
                                 value: attention.head_dimension,
                             },
                         ])
-                        .map_err(Qwen3ArchitectureError::DecoderLayoutNotDerivable)
+                        .map_err(Qwen3ArchitectureError::DecoderLayoutInvalid)
                     })
             })
             .and_then(
@@ -303,7 +303,7 @@ impl Qwen3Architecture {
                         key_value_head_count,
                         head_dimension,
                     )
-                    .map_err(Qwen3ArchitectureError::DecoderLayoutNotDerivable)
+                    .map_err(Qwen3ArchitectureError::DecoderLayoutInvalid)
                     .map(|attention_heads| Qwen3DecoderShapes {
                         embedding_row_count,
                         hidden_width,

@@ -21,7 +21,7 @@ pub struct Qwen3_5LinearAttention {
 impl Qwen3_5LinearAttention {
     /// # Errors
     ///
-    /// Returns [`Qwen3_5ArchitectureError::DecoderLayoutNotDerivable`] naming the width that overflows.
+    /// Returns [`Qwen3_5ArchitectureError::DecoderLayoutInvalid`] naming the width that overflows.
     pub fn convolution_channels(&self) -> Result<u64, Qwen3_5ArchitectureError> {
         self.query_or_key_width().and_then(|query_or_key_width| {
             self.value_width().and_then(|value_width| {
@@ -32,22 +32,25 @@ impl Qwen3_5LinearAttention {
 
     /// # Errors
     ///
-    /// Returns [`Qwen3_5ArchitectureError::ConvolutionKernelSizeZero`] for a zero convolution kernel, or the [`Qwen3_5ArchitectureError`] naming the product that overflows.
+    /// Returns [`Qwen3_5ArchitectureError::DecoderLayoutInvalid`] for a convolution kernel size of zero or past u32 or for convolution channels past u64, or [`Qwen3_5ArchitectureError::QuantityPastU64`] when the state elements overflow.
     pub fn convolution_state_elements_per_sequence_per_layer(
         &self,
     ) -> Result<u64, Qwen3_5ArchitectureError> {
-        self.convolution_kernel_size
-            .checked_sub(1)
-            .ok_or(Qwen3_5ArchitectureError::ConvolutionKernelSizeZero)
-            .and_then(|history_tokens| {
-                self.convolution_channels().and_then(|channels| {
-                    channels.checked_mul(history_tokens).ok_or(
-                        Qwen3_5ArchitectureError::QuantityPastU64 {
-                            quantity: Qwen3_5Quantity::ConvolutionStateElementsPerLayer,
-                        },
-                    )
-                })
+        DecoderLayoutDimensionValue {
+            dimension: DecoderLayoutDimension::ConvolutionKernelSize,
+            value: self.convolution_kernel_size,
+        }
+        .non_zero_u32()
+        .map_err(Qwen3_5ArchitectureError::DecoderLayoutInvalid)
+        .and_then(|convolution_kernel_size| {
+            self.convolution_channels().and_then(|channels| {
+                channels
+                    .checked_mul(u64::from(convolution_kernel_size.get()).saturating_sub(1))
+                    .ok_or(Qwen3_5ArchitectureError::QuantityPastU64 {
+                        quantity: Qwen3_5Quantity::ConvolutionStateElementsPerLayer,
+                    })
             })
+        })
     }
 
     /// # Errors
@@ -78,7 +81,7 @@ impl Qwen3_5LinearAttention {
             self.value_width().and_then(|value_width| {
                 Self::convolution_channels_of_widths(query_or_key_width, value_width).and_then(
                     |convolution_channels| {
-                        DecoderLayoutDimensionValue::layout_widths([
+                        DecoderLayoutDimensionValue::non_zero_u32s([
                             DecoderLayoutDimensionValue {
                                 dimension: DecoderLayoutDimension::ConvolutionChannels,
                                 value: convolution_channels,
@@ -150,7 +153,7 @@ impl Qwen3_5LinearAttention {
                                 })
                             },
                         )
-                        .map_err(Qwen3_5ArchitectureError::DecoderLayoutNotDerivable)
+                        .map_err(Qwen3_5ArchitectureError::DecoderLayoutInvalid)
                     },
                 )
             })
@@ -175,7 +178,7 @@ impl Qwen3_5LinearAttention {
             }
             .checked_sum()
         })
-        .map_err(Qwen3_5ArchitectureError::DecoderLayoutNotDerivable)
+        .map_err(Qwen3_5ArchitectureError::DecoderLayoutInvalid)
     }
 
     fn query_or_key_width(&self) -> Result<u64, Qwen3_5ArchitectureError> {
@@ -185,7 +188,7 @@ impl Qwen3_5LinearAttention {
             right: self.query_key_head_dimension,
         }
         .checked_product()
-        .map_err(Qwen3_5ArchitectureError::DecoderLayoutNotDerivable)
+        .map_err(Qwen3_5ArchitectureError::DecoderLayoutInvalid)
     }
 
     fn value_width(&self) -> Result<u64, Qwen3_5ArchitectureError> {
@@ -195,6 +198,6 @@ impl Qwen3_5LinearAttention {
             right: self.value_head_dimension,
         }
         .checked_product()
-        .map_err(Qwen3_5ArchitectureError::DecoderLayoutNotDerivable)
+        .map_err(Qwen3_5ArchitectureError::DecoderLayoutInvalid)
     }
 }
