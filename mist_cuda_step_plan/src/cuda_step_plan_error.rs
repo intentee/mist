@@ -5,6 +5,8 @@ use thiserror::Error;
 
 use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 
+use crate::step_metadata_region::StepMetadataRegion;
+
 #[derive(Debug, Error)]
 pub enum CudaStepPlanError {
     #[error("the batch rows of a step do not fit usize")]
@@ -142,6 +144,30 @@ pub enum CudaStepPlanError {
     StepSequencesPastBatchRows {
         sequence_count: usize,
         batch_row_capacity: NonZeroUsize,
+    },
+    #[error(
+        "{value_byte_count} bytes of {region:?} exceed its region of {region_byte_count} bytes"
+    )]
+    StepMetadataPastItsRegion {
+        region: StepMetadataRegion,
+        value_byte_count: usize,
+        region_byte_count: usize,
+    },
+    #[error(
+        "{written_byte_count} written bytes of step metadata exceed its span of {span_byte_count} bytes"
+    )]
+    StepMetadataPastItsSpan {
+        written_byte_count: usize,
+        span_byte_count: usize,
+    },
+    #[error(
+        "{value_byte_count} bytes of {region:?} at offset {byte_offset_in_span} go past the metadata span of {span_byte_count} bytes"
+    )]
+    StepMetadataRegionPastItsSpan {
+        region: StepMetadataRegion,
+        byte_offset_in_span: usize,
+        value_byte_count: usize,
+        span_byte_count: usize,
     },
     #[error("the token budget of a step does not fit usize")]
     StepTokenBudgetExceedsUsize(#[source] TryFromIntError),

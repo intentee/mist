@@ -34,5 +34,3 @@ pub mod cuda_round_launches;
 pub mod planned_cuda_backend;
 #[cfg(feature = "cuda")]
 pub mod reserved_cuda_backend;
-#[cfg(feature = "cuda")]
-mod step_metadata_region_write;

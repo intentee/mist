@@ -43,7 +43,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
   - `ClefHeadLayout::tensor_schemas` is infallible: its widths are `NonZeroU16`, so their products fit `u64`.
   - Tests assert the exact variant (zero intermediate size, query and value heads, query width, vision width, NVFP4 projection input, experts per token, expert intermediate width).
 - Open from blind naming round 235:
-  - `StepMetadataPastItsRegion` names the region only by its offset; encoding round metadata (`StepMetadataRegionWrite`, `upload_metadata_regions`, the snapshot address words) is host work that belongs with `RoundBatch` in `mist_cuda_step_plan`, where a typed region can name itself.
+  - Done: `RoundMetadata::written_step_metadata` in `mist_cuda_step_plan` encodes a round into the metadata span and returns the written prefix; its errors name the region (`StepMetadataRegion`), and the backend only uploads the prefix (`CudaBackendError::StepMetadataNotEncoded`).
   - Readout launch construction (`CudaReadoutProgramLaunches`, `CudaHiddenStateReadoutLaunches`, their `Readout*` errors) is the readout counterpart of `mist_cuda_forward_pass_builder`.
 - Next candidates:
   - `mist_backend_cuda` (the forward-pass builder and the step plan),

@@ -191,24 +191,10 @@ pub enum CudaBackendError {
     AttentionKeySplitFoldCountersNotZeroed(#[source] CudaDriverError),
     #[error("a recurrent state page cannot be zeroed")]
     RecurrentStatePageNotZeroed(#[source] CudaDriverError),
+    #[error("the round metadata cannot be encoded into the step metadata span")]
+    StepMetadataNotEncoded(#[source] CudaStepPlanError),
     #[error("the step metadata cannot be written to the device")]
     StepMetadataNotWritten(#[source] CudaDriverError),
-    #[error(
-        "{value_byte_count} bytes of step metadata exceed the region of {region_byte_count} bytes at offset {region_offset} of the metadata span"
-    )]
-    StepMetadataPastItsRegion {
-        region_offset: usize,
-        value_byte_count: usize,
-        region_byte_count: usize,
-    },
-    #[error(
-        "{value_byte_count} bytes of step metadata at offset {region_offset} go past the metadata span of {span_byte_count} bytes"
-    )]
-    StepMetadataRegionPastItsSpan {
-        region_offset: usize,
-        value_byte_count: usize,
-        span_byte_count: usize,
-    },
     #[error("a weight upload cannot be encoded from the checkpoint")]
     WeightNotEncoded(#[source] WeightUploadEncoderError),
     #[error(
