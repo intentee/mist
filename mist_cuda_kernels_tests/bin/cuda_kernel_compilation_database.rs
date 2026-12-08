@@ -1,5 +1,16 @@
-use mist_cuda_kernels::cuda_kernel::CudaKernel;
+use serde_json::Value;
 
-fn main() {
-    print!("{}", CudaKernel::clang_compilation_database());
+use mist_cuda_gptq_kernels::constants::GPTQ_KERNEL_CLANG_COMPILATION_DATABASE;
+use mist_cuda_kernels::constants::KERNEL_CLANG_COMPILATION_DATABASE;
+
+fn main() -> Result<(), serde_json::Error> {
+    [
+        KERNEL_CLANG_COMPILATION_DATABASE,
+        GPTQ_KERNEL_CLANG_COMPILATION_DATABASE,
+    ]
+    .into_iter()
+    .map(serde_json::from_str::<Vec<Value>>)
+    .collect::<Result<Vec<Vec<Value>>, serde_json::Error>>()
+    .and_then(|databases| serde_json::to_string_pretty(&databases.concat()))
+    .map(|database| print!("{database}"))
 }

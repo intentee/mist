@@ -4,7 +4,6 @@ use std::num::NonZeroUsize;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_gptq::cuda_gptq_workspace_size::CudaGptqWorkspaceSize;
 use mist_cuda_gptq_tests::device_gptq_codes::device_gptq_codes;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_decoder_layout::nvfp4_weight_global_scale_form::Nvfp4WeightGlobalScaleForm;
 use mist_gptq::gptq_problem::GptqProblem;
 use mist_gptq_reference::correlated_gptq_case::CorrelatedGptqCase;
@@ -22,9 +21,9 @@ fn device_gptq_codes_equal_the_reference_for_nvfp4_block_scales_in_a_larger_work
     let scales =
         Nvfp4BlockWeightScales::of_rows(&rows, Nvfp4WeightGlobalScaleForm::F32OneElement).unwrap();
     let grid = scales.grid();
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let device = CudaDevice::open(0).unwrap();
     let codes = device_gptq_codes(
-        &kernels,
+        &device,
         CudaGptqWorkspaceSize {
             hessian_columns: NonZeroU32::new(384).unwrap(),
             tensor_weight_count: NonZeroUsize::new(2 * weights.values().len()).unwrap(),
@@ -34,8 +33,6 @@ fn device_gptq_codes_equal_the_reference_for_nvfp4_block_scales_in_a_larger_work
         &weights,
         &grid,
     );
-
-    kernels.unload().unwrap();
 
     assert_eq!(
         codes.unwrap(),

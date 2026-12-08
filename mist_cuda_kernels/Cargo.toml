@@ -20,7 +20,6 @@ cuda = [
   "dep:mist_nvfp4_row_bytes",
   "dep:mist_nvfp4_token_quantization",
   "dep:mist_segment_chunk",
-  "dep:mist_weight_quantization_grid",
   "dep:thiserror",
   "mist_cuda_driver_api/cuda",
 ]
@@ -34,7 +33,6 @@ mist_highest_vocabulary_logit_row = { workspace = true, optional = true }
 mist_nvfp4_row_bytes = { workspace = true, optional = true }
 mist_nvfp4_token_quantization = { workspace = true, optional = true }
 mist_segment_chunk = { workspace = true, optional = true }
-mist_weight_quantization_grid = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [build-dependencies]
@@ -44,9 +42,7 @@ thiserror = { workspace = true }
 mist_cuda_build = { workspace = true }
 mist_dtype_f8_e4m3 = { workspace = true }
 mist_fp8_e4m3_token_quantization = { workspace = true }
-mist_gptq = { workspace = true }
 mist_nvfp4_token_quantization = { workspace = true }
-serde_json = { workspace = true }
 
 [[test]]
 name = "mist_cuda_kernels"

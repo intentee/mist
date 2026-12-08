@@ -2,9 +2,9 @@ use std::num::NonZeroUsize;
 
 use mist_backend_cuda::cuda_input_statistic_regions::CudaInputStatisticRegions;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_gptq::cuda_factored_hessian::CudaFactoredHessian;
 use mist_cuda_gptq::cuda_gptq_workspace::CudaGptqWorkspace;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_decoder_layout::fp8_e4m3_projection_weights::Fp8E4m3ProjectionWeights;
 use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
 use mist_fp8_e4m3_channel_scales::fp8_e4m3_channel_scales::Fp8E4m3ChannelScales;
@@ -51,7 +51,7 @@ struct SourceWeights {
 }
 
 pub struct CudaLayerQuantization<'layer> {
-    pub kernels: &'layer CudaKernels,
+    pub device: &'layer CudaDevice,
     pub statistics: &'layer CudaCalibrationStatistics,
     pub source_checkpoint: &'layer ValidatedSafetensorsCheckpoint,
 }
@@ -132,7 +132,7 @@ impl CudaLayerQuantization<'_> {
         &self,
         maximum: &CudaDeviceRegion,
     ) -> Result<f32, CudaShardQuantizationError> {
-        CudaCalibrationStatistics::downloaded_maximum(self.kernels.device(), maximum)
+        CudaCalibrationStatistics::downloaded_maximum(self.device, maximum)
     }
 
     fn input_global_scale(
@@ -318,7 +318,7 @@ impl CudaLayerQuantization<'_> {
             .and_then(|column_count| {
                 gptq_workspace
                     .f32_square_hessian_holding_upper_triangle(
-                        self.kernels,
+                        self.device,
                         &statistics.gram,
                         *input_width,
                     )
@@ -330,7 +330,7 @@ impl CudaLayerQuantization<'_> {
             })
             .and_then(|problem| {
                 gptq_workspace
-                    .factored(self.kernels, &problem)
+                    .factored(self.device, &problem)
                     .map_err(CudaShardQuantizationError::HessianNotFactored)
                     .and_then(|factored| {
                         let input = GptqProblemAndFactoredHessian {

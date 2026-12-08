@@ -4,8 +4,8 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
+use crate::constants::CALIBRATION_KERNEL_SHAPES;
 use crate::constants::F64_ALIGNMENT_BYTES;
-use crate::constants::OFFLINE_QUANTIZATION_KERNEL_SHAPES;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::kernel_buffer_argument::KernelBufferArgument;
@@ -43,7 +43,7 @@ impl AccumulateUpperTriangleOfColumnGram {
         let tiles_per_side = self
             .column_count
             .get()
-            .div_euclid(OFFLINE_QUANTIZATION_KERNEL_SHAPES.gram_tile_columns);
+            .div_euclid(CALIBRATION_KERNEL_SHAPES.gram_tile_columns);
 
         tiles_per_side.saturating_mul(tiles_per_side)
     }
@@ -58,12 +58,12 @@ impl AccumulateUpperTriangleOfColumnGram {
 
         column_count
             .get()
-            .is_multiple_of(OFFLINE_QUANTIZATION_KERNEL_SHAPES.gram_tile_columns)
+            .is_multiple_of(CALIBRATION_KERNEL_SHAPES.gram_tile_columns)
             .then_some(())
             .ok_or_else(|| {
                 CudaKernelsError::AccumulateUpperTriangleOfColumnGramColumnsNotWholeTiles {
                     column_count: column_count.get(),
-                    tile_columns: OFFLINE_QUANTIZATION_KERNEL_SHAPES.gram_tile_columns,
+                    tile_columns: CALIBRATION_KERNEL_SHAPES.gram_tile_columns,
                 }
             })
             .and_then(|()| {

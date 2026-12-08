@@ -1,0 +1,2 @@
+InheritParentConfig: true
+HeaderFilterRegex: '.*/mist_cuda_gptq_kernels/kernels/.*'

@@ -411,7 +411,7 @@ impl CudaShardQuantization<'_> {
                                  source_layer_readout_vectors_of_each_request,
                          }| {
                             CudaLayerQuantization {
-                                kernels: &kernels,
+                                device: kernels.device(),
                                 statistics,
                                 source_checkpoint: self.source_checkpoint,
                             }

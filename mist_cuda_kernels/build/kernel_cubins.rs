@@ -3,16 +3,11 @@ use std::path::PathBuf;
 
 use std::fs;
 
-use mist_cuda_build::clang_compile_command::ClangCompileCommand;
-use mist_cuda_build::clang_version::ClangVersion;
-use mist_cuda_build::cuda_cpp_standard::CudaCppStandard;
-use mist_cuda_build::cuda_gpu_architecture::CudaGpuArchitecture;
+use mist_cuda_build::cuda_kernel_package::CudaKernelPackage;
 use mist_cuda_build::cuda_toolkit::CudaToolkit;
 use mist_cuda_build::macro_definition::MacroDefinition;
-use mist_cuda_build::nvcc_cubin_compilation::NvccCubinCompilation;
 use mist_dtype_f8_e4m3::f8_e4m3_dtype::F8E4m3Dtype;
 use mist_fp8_e4m3_token_quantization::fp8_e4m3_token_row::Fp8E4m3TokenRow;
-use mist_gptq::constants::CHOLESKY_BLOCK_COLUMNS;
 use mist_nvfp4_token_quantization::reciprocal_of_largest_e2m1_magnitude::reciprocal_of_largest_e2m1_magnitude;
 
 use crate::kernel_build_script_error::KernelBuildScriptError;
@@ -135,22 +130,8 @@ const GRAM_TILE_COLUMNS: u32 = 64;
 const GRAM_STAGED_ROWS: u32 = 16;
 /// Threads along each side of a Gram accumulation tile: 16 x 16 threads each own a 4 x 4 block of the 64 x 64 tile.
 const GRAM_THREADS_PER_TILE_SIDE: u32 = 16;
-/// Threads of a Cholesky panel block, one per panel column: 8 warps.
-const CHOLESKY_PANEL_THREADS_PER_BLOCK: u32 = 256;
-/// Columns of one trailing-update tile of the Cholesky factorization: two staged 64 x 64 f32 panel tiles take 32 KiB of the 48 KiB of static shared memory of a thread block.
-const CHOLESKY_TRAILING_TILE_COLUMNS: u32 = 64;
-/// Threads along each side of a Cholesky trailing-update tile: 16 x 16 threads each own a 4 x 4 block of the 64 x 64 tile.
-const CHOLESKY_TRAILING_THREADS_PER_TILE_SIDE: u32 = 16;
-/// Threads of a GPTQ block sweep, one per weight row: 8 warps.
-const GPTQ_SWEEP_THREADS_PER_BLOCK: u32 = 256;
-/// Positions and rows of one GPTQ pending-update tile: staged 64 x 64 f32 Cholesky-factor and working-weight tiles take 32 KiB of the 48 KiB of static shared memory of a thread block.
-const GPTQ_PENDING_UPDATE_TILE_SIDE: u32 = 64;
-/// Block positions a GPTQ pending-update tile stages at once, the side of its staged tiles.
-const GPTQ_PENDING_UPDATE_STAGED_BLOCK_POSITIONS: u32 = 64;
-/// Threads along each side of a GPTQ pending-update tile: 16 x 16 threads each own a 4 x 4 block of the 64 x 64 tile.
-const GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE: u32 = 16;
 
-const KERNEL_NAMES: [&str; 73] = [
+const KERNEL_NAMES: [&str; 66] = [
     "add_rms_norm_and_quantize_fp8_e4m3_rows",
     "add_rms_norm_and_quantize_nvfp4_rows",
     "add_rms_norm_rows",
@@ -213,15 +194,8 @@ const KERNEL_NAMES: [&str; 73] = [
     "write_bf16_kv_cells",
     "write_fp8_e4m3_kv_cells",
     "accumulate_running_absolute_maximum_of_rows",
-    "accumulate_gptq_block_errors_into_pending_updates",
     "accumulate_upper_triangle_of_column_gram",
-    "factor_cholesky_diagonal_block",
     "scatter_rows",
-    "solve_cholesky_panel",
-    "sweep_gptq_column_block_to_fp8_e4m3",
-    "sweep_gptq_column_block_to_nvfp4",
-    "update_cholesky_trailing_rows",
-    "round_doubles_to_floats",
     "attend_heads_over_bf16_kv_cells_in_row_block_pairs",
     "nvfp4_linear_mma_row_grid_tiles_staged_by_tma",
 ];
@@ -241,63 +215,20 @@ impl KernelCubins {
 
     pub fn compile(&self) -> Result<(), KernelBuildScriptError> {
         let cuda_toolkit = CudaToolkit::Cuda13_2;
-        let temporary_directory = self.out_dir.join("nvcc-temporary-files");
 
-        let compilations: Vec<NvccCubinCompilation> = KERNEL_NAMES
-            .into_iter()
-            .map(|kernel_name| NvccCubinCompilation {
-                source_path: PathBuf::from("kernels").join(format!("{kernel_name}.cu")),
-                cubin_path: self.out_dir.join(format!("{kernel_name}.cubin")),
-                gpu_architecture: CudaGpuArchitecture::Sm120a,
-                cuda_toolkit,
-                cpp_standard: CudaCppStandard::Cpp17,
-                pre_include_header_path: PathBuf::from("kernels").join("pinned_toolchain.cuh"),
-                system_include_directories: vec![
-                    PathBuf::from("..")
-                        .join("vendor")
-                        .join("cutlass")
-                        .join("include"),
-                ],
-                macro_definitions: Self::all_kernel_macro_definitions(),
-                temporary_directory: temporary_directory.clone(),
-            })
-            .collect();
-
-        fs::create_dir_all(&temporary_directory)
-            .map_err(KernelBuildScriptError::NvccTemporaryDirectoryNotCreated)
-            .and_then(|()| {
-                let compiled = compilations
-                    .iter()
-                    .try_for_each(NvccCubinCompilation::compile)
-                    .map_err(KernelBuildScriptError::KernelNotCompiled);
-                let temporary_directory_removed = fs::remove_dir_all(&temporary_directory)
-                    .map_err(KernelBuildScriptError::NvccTemporaryDirectoryNotRemoved);
-
-                compiled.and(temporary_directory_removed)
-            })
-            .and_then(|()| {
-                env::current_dir().map_err(KernelBuildScriptError::PackageDirectoryNotKnown)
-            })
-            .and_then(|package_directory| {
-                serde_json::to_vec_pretty(
-                    &compilations
-                        .iter()
-                        .map(|compilation| {
-                            compilation.clang_compile_command(
-                                package_directory.clone(),
-                                ClangVersion::Clang22_1_8,
-                            )
-                        })
-                        .collect::<Vec<ClangCompileCommand>>(),
-                )
-                .map_err(KernelBuildScriptError::CompileCommandsNotSerialized)
-            })
-            .and_then(|compile_commands| {
-                fs::write(self.out_dir.join("compile_commands.json"), compile_commands)
-                    .map_err(KernelBuildScriptError::CompileCommandsNotWritten)
-            })
-            .and_then(|()| self.write_kernel_function_names())
-            .and_then(|()| self.write_generated_rust_constants(cuda_toolkit))
+        CudaKernelPackage {
+            kernel_names: KERNEL_NAMES.to_vec(),
+            system_include_directories: vec![
+                PathBuf::from("..")
+                    .join("vendor")
+                    .join("cutlass")
+                    .join("include"),
+            ],
+            macro_definitions: Self::all_kernel_macro_definitions(),
+        }
+        .build(cuda_toolkit, &self.out_dir)
+        .map_err(KernelBuildScriptError::KernelPackageNotBuilt)
+        .and_then(|()| self.write_generated_rust_constants(cuda_toolkit))
     }
 
     fn all_kernel_macro_definitions() -> Vec<MacroDefinition> {
@@ -306,7 +237,7 @@ impl KernelCubins {
             Self::projection_macro_definitions(),
             Self::delta_rule_macro_definitions(),
             Self::mma_tile_macro_definitions(),
-            Self::offline_quantization_macro_definitions(),
+            Self::calibration_macro_definitions(),
         ]
         .concat()
     }
@@ -348,8 +279,21 @@ impl KernelCubins {
         ]
     }
 
-    fn cholesky_block_columns() -> u32 {
-        u32::from(CHOLESKY_BLOCK_COLUMNS.get())
+    fn calibration_macro_definitions() -> Vec<MacroDefinition> {
+        vec![
+            MacroDefinition {
+                name: "MIST_GRAM_TILE_COLUMNS".to_owned(),
+                value: i64::from(GRAM_TILE_COLUMNS),
+            },
+            MacroDefinition {
+                name: "MIST_GRAM_STAGED_ROWS".to_owned(),
+                value: i64::from(GRAM_STAGED_ROWS),
+            },
+            MacroDefinition {
+                name: "MIST_GRAM_THREADS_PER_TILE_SIDE".to_owned(),
+                value: i64::from(GRAM_THREADS_PER_TILE_SIDE),
+            },
+        ]
     }
 
     fn delta_rule_macro_definitions() -> Vec<MacroDefinition> {
@@ -478,47 +422,6 @@ impl KernelCubins {
             MacroDefinition {
                 name: "MIST_MMA_TALL_TILE_K_GROUPS_PER_REGISTER_BATCH".to_owned(),
                 value: i64::from(MMA_TALL_TILE_K_GROUPS_PER_REGISTER_BATCH),
-            },
-        ]
-    }
-
-    fn offline_quantization_macro_definitions() -> Vec<MacroDefinition> {
-        vec![
-            MacroDefinition {
-                name: "MIST_GRAM_TILE_COLUMNS".to_owned(),
-                value: i64::from(GRAM_TILE_COLUMNS),
-            },
-            MacroDefinition {
-                name: "MIST_GRAM_STAGED_ROWS".to_owned(),
-                value: i64::from(GRAM_STAGED_ROWS),
-            },
-            MacroDefinition {
-                name: "MIST_GRAM_THREADS_PER_TILE_SIDE".to_owned(),
-                value: i64::from(GRAM_THREADS_PER_TILE_SIDE),
-            },
-            MacroDefinition {
-                name: "MIST_CHOLESKY_BLOCK_COLUMNS".to_owned(),
-                value: i64::from(Self::cholesky_block_columns()),
-            },
-            MacroDefinition {
-                name: "MIST_CHOLESKY_TRAILING_TILE_COLUMNS".to_owned(),
-                value: i64::from(CHOLESKY_TRAILING_TILE_COLUMNS),
-            },
-            MacroDefinition {
-                name: "MIST_CHOLESKY_TRAILING_THREADS_PER_TILE_SIDE".to_owned(),
-                value: i64::from(CHOLESKY_TRAILING_THREADS_PER_TILE_SIDE),
-            },
-            MacroDefinition {
-                name: "MIST_GPTQ_PENDING_UPDATE_TILE_SIDE".to_owned(),
-                value: i64::from(GPTQ_PENDING_UPDATE_TILE_SIDE),
-            },
-            MacroDefinition {
-                name: "MIST_GPTQ_PENDING_UPDATE_STAGED_BLOCK_POSITIONS".to_owned(),
-                value: i64::from(GPTQ_PENDING_UPDATE_STAGED_BLOCK_POSITIONS),
-            },
-            MacroDefinition {
-                name: "MIST_GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE".to_owned(),
-                value: i64::from(GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE),
             },
         ]
     }
@@ -709,18 +612,13 @@ impl KernelCubins {
             .and_then(|()| self.write_generated_rust_constants_of_row_kernels())
             .and_then(|()| {
                 fs::write(
-                    self.out_dir.join("offline_quantization_kernel_shapes.rs"),
+                    self.out_dir.join("calibration_kernel_shapes.rs"),
                     format!(
-                        "OfflineQuantizationKernelShapes {{ gram_tile_columns: {GRAM_TILE_COLUMNS}, gram_threads_per_block: {}, cholesky_block_columns: {}, cholesky_panel_threads_per_block: {CHOLESKY_PANEL_THREADS_PER_BLOCK}, cholesky_trailing_tile_columns: {CHOLESKY_TRAILING_TILE_COLUMNS}, cholesky_trailing_threads_per_block: {}, gptq_sweep_threads_per_block: {GPTQ_SWEEP_THREADS_PER_BLOCK}, gptq_pending_update_tile_side: {GPTQ_PENDING_UPDATE_TILE_SIDE}, gptq_pending_update_threads_per_block: {} }}",
-                        GRAM_THREADS_PER_TILE_SIDE.saturating_mul(GRAM_THREADS_PER_TILE_SIDE),
-                        Self::cholesky_block_columns(),
-                        CHOLESKY_TRAILING_THREADS_PER_TILE_SIDE
-                            .saturating_mul(CHOLESKY_TRAILING_THREADS_PER_TILE_SIDE),
-                        GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE
-                            .saturating_mul(GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE)
+                        "CalibrationKernelShapes {{ gram_tile_columns: {GRAM_TILE_COLUMNS}, gram_threads_per_block: {} }}",
+                        GRAM_THREADS_PER_TILE_SIDE.saturating_mul(GRAM_THREADS_PER_TILE_SIDE)
                     ),
                 )
-                .map_err(KernelBuildScriptError::OfflineQuantizationKernelShapesNotWritten)
+                .map_err(KernelBuildScriptError::CalibrationKernelShapesNotWritten)
             })
     }
 
@@ -840,28 +738,5 @@ impl KernelCubins {
             )
             .map_err(KernelBuildScriptError::AttentionTilingNotWritten)
         })
-    }
-
-    fn write_kernel_function_names(&self) -> Result<(), KernelBuildScriptError> {
-        fs::write(
-            self.out_dir.join("kernel_function_names.rs"),
-            format!(
-                "macro_rules! kernel_function_name {{\n{}}}\n",
-                KERNEL_NAMES
-                    .iter()
-                    .map(|kernel_name| {
-                        [
-                            "    (\"",
-                            kernel_name,
-                            "\") => { c\"",
-                            kernel_name,
-                            "\" };\n",
-                        ]
-                        .concat()
-                    })
-                    .collect::<String>()
-            ),
-        )
-        .map_err(KernelBuildScriptError::KernelFunctionNamesNotWritten)
     }
 }

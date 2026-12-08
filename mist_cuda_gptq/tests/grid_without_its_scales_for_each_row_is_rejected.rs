@@ -5,7 +5,6 @@ use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_gptq::cuda_gptq_error::CudaGptqError;
 use mist_cuda_gptq::cuda_gptq_workspace::CudaGptqWorkspace;
 use mist_cuda_gptq::cuda_gptq_workspace_size::CudaGptqWorkspaceSize;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_gptq::gptq_problem::GptqProblem;
 use mist_weight_quantization_grid::weight_element_format::WeightElementFormat;
 use mist_weight_quantization_grid::weight_quantization_grid::WeightQuantizationGrid;
@@ -18,9 +17,9 @@ fn grid_without_its_scales_for_each_row_is_rejected() {
         NonZeroUsize::new(2).unwrap(),
     )
     .unwrap();
-    let kernels = CudaKernels::load(CudaDevice::open(0).unwrap()).unwrap();
+    let device = CudaDevice::open(0).unwrap();
     let mut workspace = CudaGptqWorkspace::reserve(
-        kernels.device(),
+        &device,
         CudaGptqWorkspaceSize {
             hessian_columns: NonZeroU32::new(2).unwrap(),
             tensor_weight_count: NonZeroUsize::new(4).unwrap(),
@@ -28,7 +27,7 @@ fn grid_without_its_scales_for_each_row_is_rejected() {
         },
     )
     .unwrap();
-    let codes = workspace.factored(&kernels, &problem).and_then(|factored| {
+    let codes = workspace.factored(&device, &problem).and_then(|factored| {
         factored.quantized_codes(
             &problem
                 .act_order_column_major_weights(
@@ -45,8 +44,7 @@ fn grid_without_its_scales_for_each_row_is_rejected() {
         )
     });
 
-    workspace.released(kernels.device()).unwrap();
-    kernels.unload().unwrap();
+    workspace.released(&device).unwrap();
 
     assert!(matches!(
         codes,

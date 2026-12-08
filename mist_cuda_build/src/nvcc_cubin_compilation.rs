@@ -1,9 +1,11 @@
 use std::iter;
+use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 
 use crate::clang_compile_command::ClangCompileCommand;
 use crate::clang_version::ClangVersion;
+use crate::constants::PINNED_TOOLCHAIN_HEADER_PATH;
 use crate::cuda_build_error::CudaBuildError;
 use crate::cuda_cpp_standard::CudaCppStandard;
 use crate::cuda_gpu_architecture::CudaGpuArchitecture;
@@ -17,7 +19,6 @@ pub struct NvccCubinCompilation {
     pub gpu_architecture: CudaGpuArchitecture,
     pub cuda_toolkit: CudaToolkit,
     pub cpp_standard: CudaCppStandard,
-    pub pre_include_header_path: PathBuf,
     pub system_include_directories: Vec<PathBuf>,
     pub macro_definitions: Vec<MacroDefinition>,
     pub temporary_directory: PathBuf,
@@ -42,10 +43,7 @@ impl NvccCubinCompilation {
                 "--no-cuda-version-check".to_owned(),
                 format!("-std={}", self.cpp_standard.name()),
                 "-include".to_owned(),
-                directory
-                    .join(&self.pre_include_header_path)
-                    .display()
-                    .to_string(),
+                PINNED_TOOLCHAIN_HEADER_PATH.to_owned(),
             ]
             .into_iter()
             .chain(
@@ -102,7 +100,7 @@ impl NvccCubinCompilation {
             ))
             .arg(format!("--std={}", self.cpp_standard.name()))
             .arg("--pre-include")
-            .arg(&self.pre_include_header_path)
+            .arg(Path::new(PINNED_TOOLCHAIN_HEADER_PATH))
             .args(
                 self.system_include_directories
                     .iter()

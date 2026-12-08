@@ -3,6 +3,7 @@ use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
 use crate::attention_tiling::AttentionTiling;
+use crate::calibration_kernel_shapes::CalibrationKernelShapes;
 use crate::cuda_kernel::CudaKernel;
 use crate::fp8_e4m3_split_output_buffer_names::Fp8E4m3SplitOutputBufferNames;
 use crate::gather_kernel::GatherKernel;
@@ -12,7 +13,6 @@ use crate::mixture_of_experts_limits::MixtureOfExpertsLimits;
 use crate::mma_large_call_row_grid_tiles::MmaLargeCallRowGridTiles;
 use crate::mma_row_grid_tile::MmaRowGridTile;
 use crate::mma_tall_tiles_call_rows::MmaTallTilesCallRows;
-use crate::offline_quantization_kernel_shapes::OfflineQuantizationKernelShapes;
 use crate::projection_kernel::ProjectionKernel;
 use crate::projection_kernels::ProjectionKernels;
 use crate::projection_tile::ProjectionTile;
@@ -37,10 +37,9 @@ const SPLIT_OUTPUT_LINEAR_LARGE_CALL_ROW_GRID_TILES: MmaLargeCallRowGridTiles =
     };
 /// The most thread blocks along grid y: `max_grid_dim_y` = 64 × 1024 − 1 of the traits CUDA 13.2's CCCL gives compute capability 12.0 (`cuda/__device/arch_traits.h`, `__common_arch_traits`).
 pub(crate) const MAX_GRID_BLOCK_COUNT_Y: c_uint = 65_535;
-/// The build script's `GRAM_*`, `CHOLESKY_*` and `GPTQ_*` shape constants and `mist_gptq`'s `CHOLESKY_BLOCK_COLUMNS` (`build/kernel_cubins.rs`), whose docs state their sources.
-pub(crate) const OFFLINE_QUANTIZATION_KERNEL_SHAPES: OfflineQuantizationKernelShapes = include!(
-    concat!(env!("OUT_DIR"), "/offline_quantization_kernel_shapes.rs")
-);
+/// The build script's `GRAM_*` shape constants (`build/kernel_cubins.rs`), whose docs state their sources.
+pub(crate) const CALIBRATION_KERNEL_SHAPES: CalibrationKernelShapes =
+    include!(concat!(env!("OUT_DIR"), "/calibration_kernel_shapes.rs"));
 /// The build script's `MAX_THREADS_PER_BLOCK` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const MAX_THREADS_PER_BLOCK: c_uint =
     include!(concat!(env!("OUT_DIR"), "/max_threads_per_block.rs"));
@@ -300,3 +299,6 @@ pub(crate) const BF16_ELEMENTS_PER_VECTOR_LOAD: NonZeroU32 = include!(concat!(
 ));
 /// The alignment of the f64 values a kernel loads and stores: CUDA accesses an 8-byte word only at an address that is a multiple of its size (CUDA C++ Programming Guide, "Device Memory Accesses"), and a misaligned one fails the kernel.
 pub(crate) const F64_ALIGNMENT_BYTES: u64 = 8;
+/// The clang compile commands of the kernels, which the build script writes (`build/kernel_cubins.rs`).
+pub const KERNEL_CLANG_COMPILATION_DATABASE: &str =
+    include_str!(concat!(env!("OUT_DIR"), "/compile_commands.json"));

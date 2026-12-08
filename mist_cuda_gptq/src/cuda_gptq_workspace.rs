@@ -4,10 +4,10 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
-use mist_cuda_kernels::cholesky_block::CholeskyBlock;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::factor_cholesky_diagonal_block::FactorCholeskyDiagonalBlock;
-use mist_cuda_kernels::round_doubles_to_floats::RoundDoublesToFloats;
+use mist_cuda_gptq_kernels::cholesky_block::CholeskyBlock;
+use mist_cuda_gptq_kernels::cuda_gptq_kernels::CudaGptqKernels;
+use mist_cuda_gptq_kernels::factor_cholesky_diagonal_block::FactorCholeskyDiagonalBlock;
+use mist_cuda_gptq_kernels::round_doubles_to_floats::RoundDoublesToFloats;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_gptq::constants::CHOLESKY_BLOCK_COLUMNS;
@@ -23,6 +23,7 @@ use crate::cuda_gptq_workspace_size::CudaGptqWorkspaceSize;
 pub struct CudaGptqWorkspace {
     arena: CudaDeviceAllocation,
     regions: CudaGptqRegions<CudaDeviceRegion>,
+    kernels: CudaGptqKernels,
 }
 
 impl CudaGptqWorkspace {
@@ -33,20 +34,26 @@ impl CudaGptqWorkspace {
         device: &CudaDevice,
         capacity: CudaGptqWorkspaceSize,
     ) -> Result<Self, CudaGptqError> {
-        CudaGptqRegions::byte_counts_of(capacity).and_then(|byte_counts| {
-            byte_counts
-                .arena_byte_count(capacity)
-                .and_then(|arena_byte_count| {
-                    device
-                        .allocate_memory(arena_byte_count)
-                        .map_err(CudaGptqError::ArenaNotAllocated)
-                })
-                .and_then(|arena| {
+        CudaGptqKernels::load(device)
+            .map_err(CudaGptqError::KernelsNotLoaded)
+            .and_then(|kernels| {
+                CudaGptqRegions::byte_counts_of(capacity).and_then(|byte_counts| {
                     byte_counts
-                        .carved(&arena)
-                        .map(|regions| Self { arena, regions })
+                        .arena_byte_count(capacity)
+                        .and_then(|arena_byte_count| {
+                            device
+                                .allocate_memory(arena_byte_count)
+                                .map_err(CudaGptqError::ArenaNotAllocated)
+                        })
+                        .and_then(|arena| {
+                            byte_counts.carved(&arena).map(|regions| Self {
+                                arena,
+                                regions,
+                                kernels,
+                            })
+                        })
                 })
-        })
+            })
     }
 
     #[must_use]
@@ -59,7 +66,7 @@ impl CudaGptqWorkspace {
     /// Returns the [`CudaGptqError`] of a Hessian whose elements exceed u32 or the arena, or that the device cannot round or read.
     pub fn f32_square_hessian_holding_upper_triangle(
         &self,
-        kernels: &CudaKernels,
+        device: &CudaDevice,
         gram: &CudaDeviceRegion,
         column_count: NonZeroU32,
     ) -> Result<Vec<f32>, CudaGptqError> {
@@ -67,12 +74,15 @@ impl CudaGptqWorkspace {
             .checked_mul(column_count)
             .ok_or(CudaGptqError::HessianElementsExceedU32 { column_count })
             .and_then(|element_count| {
-                kernels
-                    .round_doubles_to_floats(RoundDoublesToFloats {
-                        doubles: *gram,
-                        element_count,
-                        floats: self.regions.hessian_upper_cholesky_factor,
-                    })
+                self.kernels
+                    .round_doubles_to_floats(
+                        device,
+                        RoundDoublesToFloats {
+                            doubles: *gram,
+                            element_count,
+                            floats: self.regions.hessian_upper_cholesky_factor,
+                        },
+                    )
                     .map_err(CudaGptqError::HessianNotConvertedToFloats)
                     .and_then(|()| {
                         checked_region_byte_count(&[element_count.get()], size_of::<f32>())
@@ -81,8 +91,7 @@ impl CudaGptqWorkspace {
                     .and_then(|byte_count| {
                         let mut bytes = vec![0_u8; byte_count];
 
-                        kernels
-                            .device()
+                        device
                             .copy_from_device(
                                 &self.regions.hessian_upper_cholesky_factor,
                                 0,
@@ -103,10 +112,10 @@ impl CudaGptqWorkspace {
     /// Returns the [`CudaGptqError`] of a Hessian that does not fit the arena, that is not positive definite after damping, or that the device cannot factor.
     pub fn factored<'workspace>(
         &'workspace mut self,
-        kernels: &'workspace CudaKernels,
+        device: &'workspace CudaDevice,
         problem: &'workspace GptqProblem,
     ) -> Result<CudaFactoredHessian<'workspace>, CudaGptqError> {
-        let device = kernels.device();
+        let kernels = &self.kernels;
         let regions = &mut self.regions;
 
         NonZeroU32::try_from(problem.column_count)
@@ -145,7 +154,7 @@ impl CudaGptqWorkspace {
                             )
                             .map_err(CudaGptqError::FailedPivotRowNotReset)
                     })
-                    .and_then(|()| Self::factor_blocks(kernels, regions, column_count))
+                    .and_then(|()| Self::factor_blocks(kernels, device, regions, column_count))
                     .and_then(|()| {
                         let mut failed_pivot_row = [0_u8; 4];
 
@@ -161,6 +170,7 @@ impl CudaGptqWorkspace {
                     })
                     .map(|()| CudaFactoredHessian {
                         kernels,
+                        device,
                         problem,
                         regions,
                         column_count,
@@ -170,15 +180,22 @@ impl CudaGptqWorkspace {
 
     /// # Errors
     ///
-    /// Returns [`CudaGptqError::ArenaNotFreed`] when the device does not free the arena.
+    /// Returns the [`CudaGptqError`] of GPTQ kernels the device does not unload or of an arena it does not free; it frees the arena in both cases.
     pub fn released(self, device: &CudaDevice) -> Result<(), CudaGptqError> {
-        device
+        let kernels_unloaded = self
+            .kernels
+            .unload(device)
+            .map_err(CudaGptqError::KernelsNotUnloaded);
+        let arena_freed = device
             .free_memory(self.arena)
-            .map_err(CudaGptqError::ArenaNotFreed)
+            .map_err(CudaGptqError::ArenaNotFreed);
+
+        kernels_unloaded.and(arena_freed)
     }
 
     fn factor_blocks(
-        kernels: &CudaKernels,
+        kernels: &CudaGptqKernels,
+        device: &CudaDevice,
         &CudaGptqRegions {
             hessian_upper_cholesky_factor,
             failed_pivot_row,
@@ -199,19 +216,22 @@ impl CudaGptqWorkspace {
                 };
 
                 kernels
-                    .factor_cholesky_diagonal_block(FactorCholeskyDiagonalBlock {
-                        block,
-                        failed_pivot_row,
-                    })
+                    .factor_cholesky_diagonal_block(
+                        device,
+                        FactorCholeskyDiagonalBlock {
+                            block,
+                            failed_pivot_row,
+                        },
+                    )
                     .map_err(CudaGptqError::CholeskyDiagonalBlockNotFactored)
                     .and_then(|()| {
                         if block.block_end < column_count {
                             kernels
-                                .solve_cholesky_panel(block)
+                                .solve_cholesky_panel(device, block)
                                 .map_err(CudaGptqError::CholeskyPanelNotSolved)
                                 .and_then(|()| {
                                     kernels
-                                        .update_cholesky_trailing_rows(block)
+                                        .update_cholesky_trailing_rows(device, block)
                                         .map_err(CudaGptqError::CholeskyTrailingRowsNotUpdated)
                                 })
                         } else {

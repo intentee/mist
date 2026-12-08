@@ -15,18 +15,6 @@ use crate::kernel_buffer_argument::KernelBufferArgument;
 #[derive(Debug, Error)]
 pub enum CudaKernelsError {
     #[error(
-        "accumulate_gptq_block_errors_into_pending_updates folds positions {block_start}..{block_end}, which hold no column"
-    )]
-    AccumulateGptqBlockErrorsIntoPendingUpdatesBlockEmpty { block_start: u32, block_end: u32 },
-    #[error(
-        "accumulate_gptq_block_errors_into_pending_updates folds positions {block_start}..{block_end}, outside its {column_count} columns"
-    )]
-    AccumulateGptqBlockErrorsIntoPendingUpdatesBlockOutsideColumns {
-        block_start: u32,
-        block_end: u32,
-        column_count: u32,
-    },
-    #[error(
         "the Gram matrix of accumulate_upper_triangle_of_column_gram at device pointer {device_pointer} is not 8-byte aligned for its f64 sums"
     )]
     AccumulateUpperTriangleOfColumnGramGramNotF64Aligned { device_pointer: u64 },
@@ -36,43 +24,6 @@ pub enum CudaKernelsError {
     AccumulateUpperTriangleOfColumnGramColumnsNotWholeTiles {
         column_count: u32,
         tile_columns: u32,
-    },
-    #[error(
-        "the doubles of round_doubles_to_floats at device pointer {device_pointer} are not 8-byte aligned"
-    )]
-    RoundDoublesToFloatsDoublesNotF64Aligned { device_pointer: u64 },
-    #[error(
-        "the Cholesky block {block_start}..{block_end} is not a block of at most {block_columns} columns of the {column_count}-column matrix"
-    )]
-    CholeskyBlockOutsideMatrix {
-        block_start: u32,
-        block_end: u32,
-        column_count: u32,
-        block_columns: u32,
-    },
-    #[error(
-        "the Cholesky block ending at column {block_end} leaves no trailing columns to solve or update"
-    )]
-    CholeskyBlockWithoutTrailingColumns { block_end: u32 },
-    #[error(
-        "sweep_gptq_column_block sweeps positions {block_start}..{block_end}, which hold no column"
-    )]
-    SweepGptqColumnBlockEmpty { block_start: u32, block_end: u32 },
-    #[error(
-        "sweep_gptq_column_block sweeps positions {block_start}..{block_end}, outside its {column_count} columns"
-    )]
-    SweepGptqColumnBlockOutsideColumns {
-        block_start: u32,
-        block_end: u32,
-        column_count: u32,
-    },
-    #[error(
-        "sweep_gptq_column_block covers {column_count} columns with {scales_per_row} scales of {columns_per_scale} columns per row, which do not cover them"
-    )]
-    SweepGptqColumnBlockScalesNotCoveringColumns {
-        column_count: u32,
-        scales_per_row: u32,
-        columns_per_scale: u32,
     },
     #[error(
         "a logit chunk of {row_count} rows exceeds the {chunk_row_capacity} rows the logits hold"

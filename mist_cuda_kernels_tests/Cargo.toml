@@ -16,6 +16,7 @@ cuda = [
   "dep:mist_attention_query_tile",
   "dep:mist_cuda_device_region",
   "dep:mist_cuda_driver_api",
+  "dep:mist_cuda_gptq_kernels",
   "dep:mist_cuda_kernels",
   "dep:mist_delta_rule_token_gate",
   "dep:mist_dtype",
@@ -35,9 +36,11 @@ cuda = [
   "dep:mist_synthetic_safetensors_shard",
   "dep:mist_token_sampler",
   "dep:mist_vector_operations",
+  "dep:serde_json",
   "dep:thiserror",
   "mist_attention_query_tile/cuda",
   "mist_cuda_driver_api/cuda",
+  "mist_cuda_gptq_kernels/cuda",
   "mist_cuda_kernels/cuda",
   "mist_segment_chunk/cuda",
 ]
@@ -47,6 +50,7 @@ mist_allowed_token_id_set = { workspace = true, optional = true }
 mist_attention_query_tile = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
+mist_cuda_gptq_kernels = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
 mist_delta_rule_token_gate = { workspace = true, optional = true }
 mist_dtype = { workspace = true, optional = true }
@@ -66,10 +70,8 @@ mist_split_mix64 = { workspace = true, optional = true }
 mist_synthetic_safetensors_shard = { workspace = true, optional = true }
 mist_token_sampler = { workspace = true, optional = true }
 mist_vector_operations = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
-
-[dev-dependencies]
-serde_json = { workspace = true }
 
 [[bin]]
 name = "cuda_kernel_compilation_database"

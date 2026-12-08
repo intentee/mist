@@ -1,9 +1,10 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
-use mist_cuda_kernels::accumulate_gptq_block_errors_into_pending_updates::AccumulateGptqBlockErrorsIntoPendingUpdates;
-use mist_cuda_kernels::cuda_kernels::CudaKernels;
-use mist_cuda_kernels::sweep_gptq_column_block::SweepGptqColumnBlock;
+use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_gptq_kernels::accumulate_gptq_block_errors_into_pending_updates::AccumulateGptqBlockErrorsIntoPendingUpdates;
+use mist_cuda_gptq_kernels::cuda_gptq_kernels::CudaGptqKernels;
+use mist_cuda_gptq_kernels::sweep_gptq_column_block::SweepGptqColumnBlock;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_gptq::act_order_column_major_weights::ActOrderColumnMajorWeights;
@@ -23,7 +24,8 @@ struct GptqSweepShape {
 
 #[derive(Debug)]
 pub struct CudaFactoredHessian<'workspace> {
-    pub(crate) kernels: &'workspace CudaKernels,
+    pub(crate) kernels: &'workspace CudaGptqKernels,
+    pub(crate) device: &'workspace CudaDevice,
     pub(crate) problem: &'workspace GptqProblem,
     pub(crate) regions: &'workspace mut CudaGptqRegions<CudaDeviceRegion>,
     pub(crate) column_count: NonZeroU32,
@@ -38,7 +40,7 @@ impl CudaFactoredHessian<'_> {
         act_order_column_major_weights: &ActOrderColumnMajorWeights,
         grid: &WeightQuantizationGrid<'_>,
     ) -> Result<Vec<u8>, CudaGptqError> {
-        let device = self.kernels.device();
+        let device = self.device;
         let weight_count = act_order_column_major_weights.values().len();
 
         self.sweep_shape(act_order_column_major_weights, grid)
@@ -96,26 +98,31 @@ impl CudaFactoredHessian<'_> {
                 let block_end = block_columns.saturating_add(block_start).min(column_count);
 
                 self.kernels
-                    .sweep_gptq_column_block(SweepGptqColumnBlock {
-                        hessian_upper_cholesky_factor: regions.hessian_upper_cholesky_factor,
-                        column_count,
-                        row_count,
-                        block_start,
-                        block_end,
-                        unswept_weights_and_swept_errors: regions.unswept_weights_and_swept_errors,
-                        pending_updates: regions.pending_updates,
-                        group_scales: regions.group_scales,
-                        scales_per_row,
-                        columns_per_scale,
-                        column_of_each_position: regions.column_of_each_position,
-                        codes: regions.codes,
-                        element_format,
-                    })
+                    .sweep_gptq_column_block(
+                        self.device,
+                        SweepGptqColumnBlock {
+                            hessian_upper_cholesky_factor: regions.hessian_upper_cholesky_factor,
+                            column_count,
+                            row_count,
+                            block_start,
+                            block_end,
+                            unswept_weights_and_swept_errors: regions
+                                .unswept_weights_and_swept_errors,
+                            pending_updates: regions.pending_updates,
+                            group_scales: regions.group_scales,
+                            scales_per_row,
+                            columns_per_scale,
+                            column_of_each_position: regions.column_of_each_position,
+                            codes: regions.codes,
+                            element_format,
+                        },
+                    )
                     .map_err(CudaGptqError::GptqBlockNotSwept)
                     .and_then(|()| {
                         NonZeroU32::new(block_start).map_or(Ok(()), |block_start| {
                             self.kernels
                                 .accumulate_gptq_block_errors_into_pending_updates(
+                                    self.device,
                                     AccumulateGptqBlockErrorsIntoPendingUpdates {
                                         hessian_upper_cholesky_factor: regions
                                             .hessian_upper_cholesky_factor,

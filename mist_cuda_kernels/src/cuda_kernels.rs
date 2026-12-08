@@ -11,7 +11,6 @@ use mist_cuda_driver_api::cuda_kernel_launch_dimensions::CudaKernelLaunchDimensi
 use mist_cuda_driver_api::cuda_module::CudaModule;
 use mist_cuda_driver_api::cuda_version::CudaVersion;
 
-use crate::accumulate_gptq_block_errors_into_pending_updates::AccumulateGptqBlockErrorsIntoPendingUpdates;
 use crate::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
 use crate::accumulate_upper_triangle_of_column_gram::AccumulateUpperTriangleOfColumnGram;
 use crate::add_rms_norm_and_quantize_rows::AddRmsNormAndQuantizeRows;
@@ -21,7 +20,6 @@ use crate::attend_heads::AttendHeads;
 use crate::attention_key_splits::AttentionKeySplits;
 use crate::calibration_kernel_launch::CalibrationKernelLaunch;
 use crate::causal_convolve_channels::CausalConvolveChannels;
-use crate::cholesky_block::CholeskyBlock;
 use crate::combine_expert_outputs::CombineExpertOutputs;
 use crate::constants::DYNAMIC_SHARED_MEMORY_BYTES_SYMBOL;
 use crate::convolution_states::ConvolutionStates;
@@ -40,7 +38,6 @@ use crate::derive_delta_rule_token_gates::DeriveDeltaRuleTokenGates;
 use crate::derive_rotary_cosines_and_sines::DeriveRotaryCosinesAndSines;
 use crate::expert_routing::ExpertRouting;
 use crate::expert_tiles::ExpertTiles;
-use crate::factor_cholesky_diagonal_block::FactorCholeskyDiagonalBlock;
 use crate::fp8_e4m3_linear_rows::Fp8E4m3LinearRows;
 use crate::fp8_e4m3_split_output_linear_rows::Fp8E4m3SplitOutputLinearRows;
 use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;
@@ -48,7 +45,6 @@ use crate::fp8_e4m3_weight::Fp8E4m3Weight;
 use crate::gated_delta_rule_heads::GatedDeltaRuleHeads;
 use crate::gated_rms_norm_rows::GatedRmsNormRows;
 use crate::gather_embedding_rows::GatherEmbeddingRows;
-use crate::gptq_kernel_launch::GptqKernelLaunch;
 use crate::group_expert_assignments::GroupExpertAssignments;
 use crate::highest_vocabulary_logit_rows::HighestVocabularyLogitRows;
 use crate::kernel_dynamic_shared_memory::KernelDynamicSharedMemory;
@@ -80,14 +76,12 @@ use crate::rms_norm_rows::RmsNormRows;
 use crate::row_grid_operand_tensor_maps::RowGridOperandTensorMaps;
 use crate::swiglu_and_quantize_nvfp4_grouped_rows::SwigluAndQuantizeNvfp4GroupedRows;
 
-use crate::round_doubles_to_floats::RoundDoublesToFloats;
 use crate::route_tokens::RouteTokens;
 use crate::scatter_rows::ScatterRows;
 use crate::segment_chunks::SegmentChunks;
 use crate::sigmoid_gate_elements::SigmoidGateElements;
 use crate::slotted_sequences::SlottedSequences;
 use crate::split_output_linear_rows::SplitOutputLinearRows;
-use crate::sweep_gptq_column_block::SweepGptqColumnBlock;
 use crate::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
 use crate::swiglu_rows::SwigluRows;
 use crate::tensor_map_layout::TensorMapLayout;
@@ -126,20 +120,6 @@ impl CudaKernels {
                         resident_thread_capacity,
                     })
             })
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsError`] of an empty block, of a block outside the columns, of a buffer too small for its Cholesky factor, its unswept-weights-and-swept-errors buffer or its pending updates, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn accumulate_gptq_block_errors_into_pending_updates(
-        &self,
-        accumulate_gptq_block_errors_into_pending_updates: AccumulateGptqBlockErrorsIntoPendingUpdates,
-    ) -> Result<(), CudaKernelsError> {
-        self.validated_gptq_launch(
-            GptqKernelLaunch::AccumulateGptqBlockErrorsIntoPendingUpdates(
-                accumulate_gptq_block_errors_into_pending_updates,
-            ),
-        )
     }
 
     /// # Errors
@@ -309,18 +289,6 @@ impl CudaKernels {
         f32_weight_logit_rows: LinearRows,
     ) -> Result<(), CudaKernelsError> {
         self.validated_launch(&KernelLaunch::F32WeightLogitRows(f32_weight_logit_rows))
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsError`] of a block outside the matrix, of a buffer too small for its matrix or failed pivot row, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn factor_cholesky_diagonal_block(
-        &self,
-        factor_cholesky_diagonal_block: FactorCholeskyDiagonalBlock,
-    ) -> Result<(), CudaKernelsError> {
-        self.validated_gptq_launch(GptqKernelLaunch::FactorCholeskyDiagonalBlock(
-            factor_cholesky_diagonal_block,
-        ))
     }
 
     /// # Errors
@@ -553,18 +521,6 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a buffer too small for its doubles or floats, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn round_doubles_to_floats(
-        &self,
-        round_doubles_to_floats: RoundDoublesToFloats,
-    ) -> Result<(), CudaKernelsError> {
-        self.validated_gptq_launch(GptqKernelLaunch::RoundDoublesToFloats(
-            round_doubles_to_floats,
-        ))
-    }
-
-    /// # Errors
-    ///
     /// Returns the [`CudaKernelsError`] of routing past the kernels' limits, of a buffer too small for its logits, experts or weights, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn route_tokens(&self, route_tokens: RouteTokens) -> Result<(), CudaKernelsError> {
         self.validated_launch(&KernelLaunch::RouteTokens(route_tokens))
@@ -591,13 +547,6 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a block outside the matrix or without trailing columns, of a buffer too small for its matrix, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn solve_cholesky_panel(&self, block: CholeskyBlock) -> Result<(), CudaKernelsError> {
-        self.validated_gptq_launch(GptqKernelLaunch::SolveCholeskyPanel(block))
-    }
-
-    /// # Errors
-    ///
     /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, weight or output segments, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn split_output_linear_rows(
         &self,
@@ -605,18 +554,6 @@ impl CudaKernels {
     ) -> Result<(), CudaKernelsError> {
         self.validated_launch(&KernelLaunch::SplitOutputLinearRows(
             split_output_linear_rows,
-        ))
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`CudaKernelsError`] of an empty block, of a block outside the columns, of scales that do not cover the columns, of a buffer too small for its operands, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn sweep_gptq_column_block(
-        &self,
-        sweep_gptq_column_block: SweepGptqColumnBlock,
-    ) -> Result<(), CudaKernelsError> {
-        self.validated_gptq_launch(GptqKernelLaunch::SweepGptqColumnBlock(
-            sweep_gptq_column_block,
         ))
     }
 
@@ -668,16 +605,6 @@ impl CudaKernels {
 
     /// # Errors
     ///
-    /// Returns the [`CudaKernelsError`] of a block outside the matrix or without trailing columns, of a buffer too small for its matrix, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
-    pub fn update_cholesky_trailing_rows(
-        &self,
-        block: CholeskyBlock,
-    ) -> Result<(), CudaKernelsError> {
-        self.validated_gptq_launch(GptqKernelLaunch::UpdateCholeskyTrailingRows(block))
-    }
-
-    /// # Errors
-    ///
     /// Returns the [`CudaKernelsError`] of a buffer too small for its tokens or slots, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete, which includes a token slot past the slots.
     pub fn write_kv_cells(&self, write_kv_cells: WriteKvCells) -> Result<(), CudaKernelsError> {
         self.validated_launch(&KernelLaunch::WriteKvCells(write_kv_cells))
@@ -692,43 +619,6 @@ impl CudaKernels {
                     .synchronize()
                     .map_err(|source| CudaKernelsError::KernelNotCompleted { kernel, source })
             })
-    }
-
-    pub(crate) fn launch_accumulate_gptq_block_errors_into_pending_updates(
-        &self,
-        AccumulateGptqBlockErrorsIntoPendingUpdates {
-            hessian_upper_cholesky_factor,
-            column_count,
-            row_count,
-            block_start,
-            block_end,
-            unswept_weights_and_swept_errors,
-            pending_updates,
-        }: AccumulateGptqBlockErrorsIntoPendingUpdates,
-        planned: PlannedKernelLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        let mut hessian_upper_cholesky_factor_pointer =
-            hessian_upper_cholesky_factor.device_pointer;
-        let mut column_count_argument = column_count.get();
-        let mut row_count_argument = row_count.get();
-        let mut block_start_argument = block_start.get();
-        let mut block_end_argument = block_end.get();
-        let mut unswept_weights_and_swept_errors_pointer =
-            unswept_weights_and_swept_errors.device_pointer;
-        let mut pending_updates_pointer = pending_updates.device_pointer;
-
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut hessian_upper_cholesky_factor_pointer).cast(),
-                (&raw mut column_count_argument).cast(),
-                (&raw mut row_count_argument).cast(),
-                (&raw mut block_start_argument).cast(),
-                (&raw mut block_end_argument).cast(),
-                (&raw mut unswept_weights_and_swept_errors_pointer).cast(),
-                (&raw mut pending_updates_pointer).cast(),
-            ],
-        )
     }
 
     pub(crate) fn launch_accumulate_running_absolute_maximum_of_rows(
@@ -1340,38 +1230,6 @@ impl CudaKernels {
         self.launch_projection(f32_weight_logit_rows, planned)
     }
 
-    pub(crate) fn launch_factor_cholesky_diagonal_block(
-        &self,
-        FactorCholeskyDiagonalBlock {
-            block,
-            failed_pivot_row,
-        }: FactorCholeskyDiagonalBlock,
-        planned: PlannedKernelLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        let CholeskyBlock {
-            matrix,
-            column_count,
-            block_start,
-            block_end,
-        } = block;
-        let mut matrix_pointer = matrix.device_pointer;
-        let mut column_count_argument = column_count.get();
-        let mut block_start_argument = block_start;
-        let mut block_end_argument = block_end.get();
-        let mut failed_pivot_row_pointer = failed_pivot_row.device_pointer;
-
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut matrix_pointer).cast(),
-                (&raw mut column_count_argument).cast(),
-                (&raw mut block_start_argument).cast(),
-                (&raw mut block_end_argument).cast(),
-                (&raw mut failed_pivot_row_pointer).cast(),
-            ],
-        )
-    }
-
     pub(crate) fn launch_fp8_e4m3_linear_rows(
         &self,
         Fp8E4m3LinearRows {
@@ -1704,31 +1562,6 @@ impl CudaKernels {
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         self.launch_gather(gather_f32_embedding_rows, planned)
-    }
-
-    pub(crate) fn launch_gptq_kernel(
-        &self,
-        launch: GptqKernelLaunch,
-        planned: PlannedKernelLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        match launch {
-            GptqKernelLaunch::AccumulateGptqBlockErrorsIntoPendingUpdates(arguments) => {
-                self.launch_accumulate_gptq_block_errors_into_pending_updates(arguments, planned)
-            }
-            GptqKernelLaunch::FactorCholeskyDiagonalBlock(arguments) => {
-                self.launch_factor_cholesky_diagonal_block(arguments, planned)
-            }
-            GptqKernelLaunch::RoundDoublesToFloats(arguments) => {
-                self.launch_round_doubles_to_floats(arguments, planned)
-            }
-            GptqKernelLaunch::SweepGptqColumnBlock(arguments) => {
-                self.launch_sweep_gptq_column_block(arguments, planned)
-            }
-            GptqKernelLaunch::SolveCholeskyPanel(block)
-            | GptqKernelLaunch::UpdateCholeskyTrailingRows(block) => {
-                self.launch_with_cholesky_block_arguments(block, planned)
-            }
-        }
     }
 
     pub(crate) fn launch_group_expert_assignments(
@@ -2608,29 +2441,6 @@ impl CudaKernels {
         )
     }
 
-    pub(crate) fn launch_round_doubles_to_floats(
-        &self,
-        RoundDoublesToFloats {
-            doubles,
-            element_count,
-            floats,
-        }: RoundDoublesToFloats,
-        planned: PlannedKernelLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        let mut doubles_pointer = doubles.device_pointer;
-        let mut element_count_argument = element_count.get();
-        let mut floats_pointer = floats.device_pointer;
-
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut doubles_pointer).cast(),
-                (&raw mut element_count_argument).cast(),
-                (&raw mut floats_pointer).cast(),
-            ],
-        )
-    }
-
     pub(crate) fn launch_route_tokens(
         &self,
         RouteTokens {
@@ -2782,59 +2592,6 @@ impl CudaKernels {
                 (&raw mut output_column_count_argument).cast(),
                 (&raw mut row_count_argument).cast(),
                 (&raw mut output_segments_argument).cast(),
-            ],
-        )
-    }
-
-    pub(crate) fn launch_sweep_gptq_column_block(
-        &self,
-        SweepGptqColumnBlock {
-            hessian_upper_cholesky_factor,
-            column_count,
-            row_count,
-            block_start,
-            block_end,
-            unswept_weights_and_swept_errors,
-            pending_updates,
-            group_scales,
-            scales_per_row,
-            columns_per_scale,
-            column_of_each_position,
-            codes,
-            ..
-        }: SweepGptqColumnBlock,
-        planned: PlannedKernelLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        let mut hessian_upper_cholesky_factor_pointer =
-            hessian_upper_cholesky_factor.device_pointer;
-        let mut column_count_argument = column_count.get();
-        let mut row_count_argument = row_count.get();
-        let mut block_start_argument = block_start;
-        let mut block_end_argument = block_end.get();
-        let mut unswept_weights_and_swept_errors_pointer =
-            unswept_weights_and_swept_errors.device_pointer;
-        let mut pending_updates_pointer = pending_updates.device_pointer;
-        let mut group_scales_pointer = group_scales.device_pointer;
-        let mut scales_per_row_argument = scales_per_row.get();
-        let mut columns_per_scale_argument = columns_per_scale.get();
-        let mut column_of_each_position_pointer = column_of_each_position.device_pointer;
-        let mut codes_pointer = codes.device_pointer;
-
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut hessian_upper_cholesky_factor_pointer).cast(),
-                (&raw mut column_count_argument).cast(),
-                (&raw mut row_count_argument).cast(),
-                (&raw mut block_start_argument).cast(),
-                (&raw mut block_end_argument).cast(),
-                (&raw mut unswept_weights_and_swept_errors_pointer).cast(),
-                (&raw mut pending_updates_pointer).cast(),
-                (&raw mut group_scales_pointer).cast(),
-                (&raw mut scales_per_row_argument).cast(),
-                (&raw mut columns_per_scale_argument).cast(),
-                (&raw mut column_of_each_position_pointer).cast(),
-                (&raw mut codes_pointer).cast(),
             ],
         )
     }
@@ -3285,32 +3042,6 @@ impl CudaKernels {
             })
     }
 
-    fn launch_with_cholesky_block_arguments(
-        &self,
-        CholeskyBlock {
-            matrix,
-            column_count,
-            block_start,
-            block_end,
-        }: CholeskyBlock,
-        planned: PlannedKernelLaunch,
-    ) -> Result<(), CudaKernelsError> {
-        let mut matrix_pointer = matrix.device_pointer;
-        let mut column_count_argument = column_count.get();
-        let mut block_start_argument = block_start;
-        let mut block_end_argument = block_end.get();
-
-        self.launch(
-            planned,
-            &mut [
-                (&raw mut matrix_pointer).cast(),
-                (&raw mut column_count_argument).cast(),
-                (&raw mut block_start_argument).cast(),
-                (&raw mut block_end_argument).cast(),
-            ],
-        )
-    }
-
     fn load_kernel(
         device: &CudaDevice,
         kernel: CudaKernel,
@@ -3410,15 +3141,6 @@ impl CudaKernels {
         module
             .unload()
             .map_err(|source| CudaKernelsError::KernelModuleNotUnloaded { kernel, source })
-    }
-
-    fn validated_gptq_launch(&self, launch: GptqKernelLaunch) -> Result<(), CudaKernelsError> {
-        let planned = launch.planned_launch(launch.fixed_launch_shape());
-
-        launch
-            .validate()
-            .and_then(|()| self.launch_gptq_kernel(launch, planned))
-            .and_then(|()| self.await_kernel(planned.kernel))
     }
 
     fn validated_launch(&self, launch: &KernelLaunch) -> Result<(), CudaKernelsError> {

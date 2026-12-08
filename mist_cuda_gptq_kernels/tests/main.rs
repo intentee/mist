@@ -1,0 +1,12 @@
+#![cfg(feature = "cuda")]
+
+mod cholesky_block_wider_than_a_diagonal_block_is_rejected;
+mod cholesky_panel_of_the_last_block_is_rejected;
+mod doubles_round_to_their_nearest_floats;
+mod doubles_that_are_not_f64_aligned_are_not_rounded;
+mod gptq_column_block_sweep_of_no_columns_is_rejected;
+mod gptq_column_block_sweep_past_the_columns_is_rejected;
+mod gptq_column_block_sweep_whose_scales_do_not_cover_its_columns_is_rejected;
+mod gptq_kernel_compilation_database_lists_every_kernel_source_once;
+mod gptq_pending_updates_of_a_block_past_the_columns_are_rejected;
+mod gptq_pending_updates_of_an_empty_block_are_rejected;

@@ -2,12 +2,13 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use mist_cuda_kernels::constants::KERNEL_CLANG_COMPILATION_DATABASE;
 use mist_cuda_kernels::cuda_kernel::CudaKernel;
 
 #[test]
 fn kernel_compilation_database_lists_every_kernel_source_once() {
     let mut compiled_sources: Vec<String> =
-        serde_json::from_str::<Vec<Value>>(CudaKernel::clang_compilation_database())
+        serde_json::from_str::<Vec<Value>>(KERNEL_CLANG_COMPILATION_DATABASE)
             .unwrap()
             .iter()
             .map(|command| {

@@ -25,6 +25,7 @@ members = [
   "mist_cuda_device_release_check_tests",
   "mist_cuda_driver_api",
   "mist_cuda_gptq",
+  "mist_cuda_gptq_kernels",
   "mist_cuda_gptq_tests",
   "mist_cuda_kernels",
   "mist_cuda_kernels_tests",
@@ -202,6 +203,7 @@ mist_cuda_device_region = { path = "mist_cuda_device_region" }
 mist_cuda_device_release_check = { path = "mist_cuda_device_release_check" }
 mist_cuda_driver_api = { path = "mist_cuda_driver_api" }
 mist_cuda_gptq = { path = "mist_cuda_gptq" }
+mist_cuda_gptq_kernels = { path = "mist_cuda_gptq_kernels" }
 mist_cuda_kernels = { path = "mist_cuda_kernels" }
 mist_cuda_kernels_tests = { path = "mist_cuda_kernels_tests" }
 mist_cuda_memory_layout = { path = "mist_cuda_memory_layout" }

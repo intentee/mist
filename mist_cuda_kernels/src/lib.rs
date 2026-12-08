@@ -1,6 +1,4 @@
 #[cfg(feature = "cuda")]
-pub mod accumulate_gptq_block_errors_into_pending_updates;
-#[cfg(feature = "cuda")]
 pub mod accumulate_running_absolute_maximum_of_rows;
 #[cfg(feature = "cuda")]
 pub mod accumulate_upper_triangle_of_column_gram;
@@ -27,9 +25,9 @@ mod buffer_requirement;
 #[cfg(feature = "cuda")]
 pub mod calibration_kernel_launch;
 #[cfg(feature = "cuda")]
-pub mod causal_convolve_channels;
+pub mod calibration_kernel_shapes;
 #[cfg(feature = "cuda")]
-pub mod cholesky_block;
+pub mod causal_convolve_channels;
 #[cfg(feature = "cuda")]
 pub mod chunked_logit_projection;
 #[cfg(feature = "cuda")]
@@ -79,8 +77,6 @@ pub mod expert_routing;
 #[cfg(feature = "cuda")]
 pub mod expert_tiles;
 #[cfg(feature = "cuda")]
-pub mod factor_cholesky_diagonal_block;
-#[cfg(feature = "cuda")]
 mod fixed_launch_shape;
 #[cfg(feature = "cuda")]
 pub mod forward_pass_count_expression;
@@ -106,8 +102,6 @@ pub mod gated_rms_norm_rows;
 pub mod gather_embedding_rows;
 #[cfg(feature = "cuda")]
 mod gather_kernel;
-#[cfg(feature = "cuda")]
-pub mod gptq_kernel_launch;
 #[cfg(feature = "cuda")]
 pub mod group_expert_assignments;
 #[cfg(feature = "cuda")]
@@ -158,6 +152,7 @@ mod mid_segment_snapshot_saves_parameter;
 mod mixture_of_experts_limits;
 #[cfg(feature = "cuda")]
 pub mod mma_large_call_row_grid_tiles;
+#[cfg(feature = "cuda")]
 pub mod mma_row_grid_tile;
 #[cfg(feature = "cuda")]
 mod mma_tall_tiles_call_rows;
@@ -187,8 +182,6 @@ mod nvfp4_row_blocks;
 mod nvfp4_row_quantization;
 #[cfg(feature = "cuda")]
 pub mod nvfp4_weight;
-#[cfg(feature = "cuda")]
-pub mod offline_quantization_kernel_shapes;
 #[cfg(feature = "cuda")]
 pub mod paired_bf16_projection;
 #[cfg(feature = "cuda")]
@@ -228,8 +221,6 @@ pub mod rms_norm_rows;
 #[cfg(feature = "cuda")]
 pub mod round_counts;
 #[cfg(feature = "cuda")]
-pub mod round_doubles_to_floats;
-#[cfg(feature = "cuda")]
 mod round_planned_launches;
 #[cfg(feature = "cuda")]
 pub mod route_tokens;
@@ -249,8 +240,6 @@ pub mod slotted_sequences;
 pub mod split_output_linear_rows;
 #[cfg(feature = "cuda")]
 pub mod static_kv_cache_scales;
-#[cfg(feature = "cuda")]
-pub mod sweep_gptq_column_block;
 #[cfg(feature = "cuda")]
 pub mod swiglu_and_quantize_nvfp4_grouped_rows;
 #[cfg(feature = "cuda")]

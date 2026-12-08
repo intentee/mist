@@ -89,15 +89,8 @@ kernel_cubins_and_function_names!([
     WriteBf16KvCells => "write_bf16_kv_cells",
     WriteFp8E4m3KvCells => "write_fp8_e4m3_kv_cells",
     AccumulateRunningAbsoluteMaximumOfRows => "accumulate_running_absolute_maximum_of_rows",
-    AccumulateGptqBlockErrorsIntoPendingUpdates => "accumulate_gptq_block_errors_into_pending_updates",
     AccumulateUpperTriangleOfColumnGram => "accumulate_upper_triangle_of_column_gram",
-    FactorCholeskyDiagonalBlock => "factor_cholesky_diagonal_block",
     ScatterRows => "scatter_rows",
-    SolveCholeskyPanel => "solve_cholesky_panel",
-    SweepGptqColumnBlockToFp8E4m3 => "sweep_gptq_column_block_to_fp8_e4m3",
-    SweepGptqColumnBlockToNvfp4 => "sweep_gptq_column_block_to_nvfp4",
-    UpdateCholeskyTrailingRows => "update_cholesky_trailing_rows",
-    RoundDoublesToFloats => "round_doubles_to_floats",
     AttendHeadsOverBf16KvCellsInRowBlockPairs => "attend_heads_over_bf16_kv_cells_in_row_block_pairs",
     Nvfp4LinearMmaRowGridTilesStagedByTma => "nvfp4_linear_mma_row_grid_tiles_staged_by_tma",
 ]);
@@ -166,22 +159,15 @@ pub enum CudaKernel {
     WriteBf16KvCells,
     WriteFp8E4m3KvCells,
     AccumulateRunningAbsoluteMaximumOfRows,
-    AccumulateGptqBlockErrorsIntoPendingUpdates,
     AccumulateUpperTriangleOfColumnGram,
-    FactorCholeskyDiagonalBlock,
     ScatterRows,
-    SolveCholeskyPanel,
-    SweepGptqColumnBlockToFp8E4m3,
-    SweepGptqColumnBlockToNvfp4,
-    UpdateCholeskyTrailingRows,
-    RoundDoublesToFloats,
     AttendHeadsOverBf16KvCellsInRowBlockPairs,
     Nvfp4LinearMmaRowGridTilesStagedByTma,
 }
 
 impl CudaKernel {
     #[must_use]
-    pub const fn all() -> [Self; 73] {
+    pub const fn all() -> [Self; 66] {
         [
             Self::AddRmsNormAndQuantizeFp8E4m3Rows,
             Self::AddRmsNormAndQuantizeNvfp4Rows,
@@ -243,25 +229,13 @@ impl CudaKernel {
             Self::WriteBf16KvCells,
             Self::WriteFp8E4m3KvCells,
             Self::AccumulateRunningAbsoluteMaximumOfRows,
-            Self::AccumulateGptqBlockErrorsIntoPendingUpdates,
             Self::AccumulateUpperTriangleOfColumnGram,
-            Self::FactorCholeskyDiagonalBlock,
             Self::ScatterRows,
-            Self::SolveCholeskyPanel,
-            Self::SweepGptqColumnBlockToFp8E4m3,
-            Self::SweepGptqColumnBlockToNvfp4,
-            Self::UpdateCholeskyTrailingRows,
-            Self::RoundDoublesToFloats,
             Self::AttendHeadsOverBf16KvCellsInRowBlockPairs,
             Self::Nvfp4LinearMmaRowGridTilesStagedByTma,
             Self::LinearMmaLargeRowGridTilesStagedByTma,
             Self::SplitOutputLinearMmaLargeRowGridTilesStagedByTma,
         ]
-    }
-
-    #[must_use]
-    pub const fn clang_compilation_database() -> &'static str {
-        include_str!(concat!(env!("OUT_DIR"), "/compile_commands.json"))
     }
 
     #[must_use]
@@ -355,19 +329,12 @@ impl CudaKernel {
             Self::WriteBf16KvCells => 57,
             Self::WriteFp8E4m3KvCells => 58,
             Self::AccumulateRunningAbsoluteMaximumOfRows => 59,
-            Self::AccumulateGptqBlockErrorsIntoPendingUpdates => 60,
-            Self::AccumulateUpperTriangleOfColumnGram => 61,
-            Self::FactorCholeskyDiagonalBlock => 62,
-            Self::ScatterRows => 63,
-            Self::SolveCholeskyPanel => 64,
-            Self::SweepGptqColumnBlockToFp8E4m3 => 65,
-            Self::SweepGptqColumnBlockToNvfp4 => 66,
-            Self::UpdateCholeskyTrailingRows => 67,
-            Self::RoundDoublesToFloats => 68,
-            Self::AttendHeadsOverBf16KvCellsInRowBlockPairs => 69,
-            Self::Nvfp4LinearMmaRowGridTilesStagedByTma => 70,
-            Self::LinearMmaLargeRowGridTilesStagedByTma => 71,
-            Self::SplitOutputLinearMmaLargeRowGridTilesStagedByTma => 72,
+            Self::AccumulateUpperTriangleOfColumnGram => 60,
+            Self::ScatterRows => 61,
+            Self::AttendHeadsOverBf16KvCellsInRowBlockPairs => 62,
+            Self::Nvfp4LinearMmaRowGridTilesStagedByTma => 63,
+            Self::LinearMmaLargeRowGridTilesStagedByTma => 64,
+            Self::SplitOutputLinearMmaLargeRowGridTilesStagedByTma => 65,
         }
     }
 }
