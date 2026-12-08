@@ -8,6 +8,7 @@ use mist_cuda_checkpoint_quantizer::cuda_checkpoint_quantizer_error::CudaCheckpo
 use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
 use mist_model_trials_macros::model_trial;
 use mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b_nvfp4::Decision2Eos0_8bNvfp4;
+use mist_staged_directory::staged_directory_error::StagedDirectoryError;
 
 #[model_trial(models = [Decision2Eos0_8bNvfp4], fixture = Checkpoint)]
 fn quantizing_into_an_existing_directory_fails_and_leaves_it_untouched(
@@ -41,7 +42,9 @@ fn quantizing_into_an_existing_directory_fails_and_leaves_it_untouched(
                 entries_left: 1,
                 kept,
             }) if kept == b"kept"
-                && matches!(**source, CudaCheckpointQuantizerError::CheckpointDirectoryExists { .. })
+                && matches!(**source, CudaCheckpointQuantizerError::CheckpointNotStaged(
+                        StagedDirectoryError::TargetDirectoryExists { .. }
+                    ))
         ),
         "{refused:?}"
     );

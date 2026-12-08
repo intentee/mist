@@ -1,0 +1,37 @@
+use std::num::NonZeroU32;
+
+use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
+use mist_cuda_driver_api::cuda_status::CudaStatus;
+use mist_cuda_gptq_kernels::cuda_gptq_kernels::CudaGptqKernels;
+use mist_cuda_gptq_kernels::cuda_gptq_kernels_error::CudaGptqKernelsError;
+use mist_cuda_gptq_kernels::gptq_kernel::GptqKernel;
+use mist_cuda_gptq_kernels::round_doubles_to_floats::RoundDoublesToFloats;
+
+#[test]
+fn a_gptq_kernel_launched_after_a_failed_one_is_not_launched() {
+    let device = CudaDevice::open(0).unwrap();
+    let kernels = CudaGptqKernels::load(&device).unwrap();
+    let floats = device.allocate_memory(4).unwrap();
+    let rounding_of_null_doubles = RoundDoublesToFloats {
+        doubles: CudaDeviceRegion {
+            device_pointer: 0,
+            byte_count: 8,
+        },
+        element_count: NonZeroU32::MIN,
+        floats: *floats,
+    };
+
+    kernels
+        .round_doubles_to_floats(&device, rounding_of_null_doubles)
+        .unwrap_err();
+
+    assert!(matches!(
+        kernels.round_doubles_to_floats(&device, rounding_of_null_doubles),
+        Err(CudaGptqKernelsError::KernelNotLaunched {
+            kernel: GptqKernel::RoundDoublesToFloats,
+            source: CudaDriverError::FunctionNotLaunched(CudaStatus { code: 700 })
+        })
+    ));
+}

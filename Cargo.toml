@@ -138,6 +138,7 @@ members = [
   "mist_serving_capacity_plan",
   "mist_serving_capacity_plan_tests",
   "mist_split_mix64",
+  "mist_staged_directory",
   "mist_step_scheduler",
   "mist_supported_devices",
   "mist_supported_models",
@@ -309,6 +310,7 @@ mist_server = { path = "mist_server" }
 mist_serving_capacity_plan = { path = "mist_serving_capacity_plan" }
 mist_serving_capacity_plan_tests = { path = "mist_serving_capacity_plan_tests" }
 mist_split_mix64 = { path = "mist_split_mix64" }
+mist_staged_directory = { path = "mist_staged_directory" }
 mist_step_scheduler = { path = "mist_step_scheduler" }
 mist_supported_devices = { path = "mist_supported_devices" }
 mist_supported_models = { path = "mist_supported_models" }

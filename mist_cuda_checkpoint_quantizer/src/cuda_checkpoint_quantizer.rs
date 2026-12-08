@@ -1,12 +1,9 @@
-use std::fs;
 use std::io;
 use std::io::Write;
 use std::num::NonZeroU64;
 use std::path::Path;
+use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
-
-use tempfile::Builder;
-use tempfile::TempDir;
 
 use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
@@ -42,11 +39,12 @@ use mist_quantization_fidelity::compared_record::ComparedRecord;
 use mist_quantization_fidelity::quantization_fidelity::QuantizationFidelity;
 use mist_quantization_plan::quantization_plan::QuantizationPlan;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
+use mist_staged_directory::staged_directory::StagedDirectory;
+use mist_staged_directory::staged_file_copy::StagedFileCopy;
 use mist_supported_devices::supported_devices::SupportedDevices;
 use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 
-use crate::constants::TEMPORARY_CHECKPOINT_DIRECTORY_PREFIX;
 use crate::cuda_checkpoint_quantizer_error::CudaCheckpointQuantizerError;
 use crate::distinct_requests::DistinctRequests;
 use crate::measured_quantized_checkpoint::MeasuredQuantizedCheckpoint;
@@ -67,7 +65,6 @@ struct QuantizationRecords {
 
 struct QuantizationInputs<'inputs, TDecisionCodec: DecisionRenderingWithMemoizedTokenization> {
     variant: &'inputs dyn ModelVariant,
-    quantized_checkpoint: &'inputs QuantizedModelCheckpoint<'inputs>,
     source_checkpoint: ValidatedSafetensorsCheckpoint,
     plan: QuantizationPlan,
     step_capacity: CudaBackendStepCapacity,
@@ -145,40 +142,6 @@ impl CudaCheckpointQuantizer<'_> {
                 |source_paths, tokenizer| Self::kev_codec(*variant, source_paths, tokenizer),
             ),
         }
-    }
-
-    fn copied_files(
-        files: &[CheckpointFile],
-        source_paths: &CheckpointFilePaths,
-        written: &TempDir,
-    ) -> Result<(), CudaCheckpointQuantizerError> {
-        files
-            .iter()
-            .filter(|CheckpointFile { role, .. }| *role != CheckpointFileRole::WeightsShard)
-            .try_for_each(
-                |&CheckpointFile {
-                     path_in_checkpoint,
-                     role,
-                 }| {
-                    source_paths
-                        .single_path_for_role(role)
-                        .map_err(
-                            CudaCheckpointQuantizerError::SourceCheckpointRoleNotExactlyOneFile,
-                        )
-                        .and_then(|source_path| {
-                            let path = written.path().join(path_in_checkpoint);
-
-                            path.parent()
-                                .map_or(Ok(()), fs::create_dir_all)
-                                .and_then(|()| fs::copy(&source_path, &path).map(drop))
-                                .map_err(|source| CudaCheckpointQuantizerError::FileNotCopied {
-                                    source_path,
-                                    path,
-                                    source,
-                                })
-                        })
-                },
-            )
     }
 
     fn decision2_codec(
@@ -275,7 +238,7 @@ impl CudaCheckpointQuantizer<'_> {
     > {
         source_paths
             .single_path_for_role(CheckpointFileRole::DecisionHead)
-            .map_err(CudaCheckpointQuantizerError::SourceCheckpointRoleNotExactlyOneFile)
+            .map_err(CudaCheckpointQuantizerError::KevDecisionHeadNotLocated)
             .and_then(|head_path| {
                 KevDecisionCodec::read(variant, &head_path, tokenizer)
                     .map(|codec| DecisionCodecAndQuantizerErrorVariants {
@@ -390,21 +353,6 @@ impl CudaCheckpointQuantizer<'_> {
             })
     }
 
-    fn moved(
-        written: TempDir,
-        checkpoint_directory: &Path,
-    ) -> Result<(), CudaCheckpointQuantizerError> {
-        fs::rename(written.path(), checkpoint_directory)
-            .map_err(
-                |source| CudaCheckpointQuantizerError::WrittenCheckpointNotMoved {
-                    written: written.path().to_path_buf(),
-                    checkpoint_directory: checkpoint_directory.to_path_buf(),
-                    source,
-                },
-            )
-            .map(|()| drop(written.keep()))
-    }
-
     fn on_device<TOutput>(
         run: impl FnOnce(CudaKernels, u64) -> Result<DeviceRun<TOutput>, CudaCheckpointQuantizerError>,
     ) -> Result<TOutput, CudaCheckpointQuantizerError> {
@@ -440,7 +388,10 @@ impl CudaCheckpointQuantizer<'_> {
     fn quantization_inputs<'inputs, TDecisionCodec: DecisionRenderingWithMemoizedTokenization>(
         &self,
         variant: &'inputs dyn ModelVariant,
-        quantized_checkpoint: &'inputs QuantizedModelCheckpoint<'inputs>,
+        &QuantizedModelCheckpoint {
+            source_architecture,
+            ..
+        }: &'inputs QuantizedModelCheckpoint<'inputs>,
         codec_of: impl FnOnce(
             &CheckpointFilePaths,
             ModelTokenizer,
@@ -458,37 +409,33 @@ impl CudaCheckpointQuantizer<'_> {
                     })
             })
             .and_then(|records| {
-                QuantizationPlan::of_architectures(
-                    quantized_checkpoint.source_architecture,
-                    variant.architecture(),
-                )
-                .map_err(CudaCheckpointQuantizerError::PlanNotDerived)
-                .and_then(|plan| {
-                    CudaBackendStepCapacity::of_max_context_tokens(variant.max_context_tokens())
-                        .map_err(CudaCheckpointQuantizerError::StepCapacityNotDerived)
-                        .and_then(|step_capacity| {
-                            ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-                                &plan.source_schemas,
-                                &self
-                                    .source_files
-                                    .paths_for_role(CheckpointFileRole::WeightsShard),
-                            )
-                            .map_err(CudaCheckpointQuantizerError::SourceCheckpointNotValidated)
-                            .and_then(|source_checkpoint| {
-                                codec_of(self.source_files, self.tokenizer.clone()).map(
-                                    |decision_codec_and_error_variants| QuantizationInputs {
-                                        variant,
-                                        quantized_checkpoint,
-                                        source_checkpoint,
-                                        plan,
-                                        step_capacity,
-                                        decision_codec_and_error_variants,
-                                        records,
-                                    },
+                QuantizationPlan::of_architectures(source_architecture, variant.architecture())
+                    .map_err(CudaCheckpointQuantizerError::PlanNotDerived)
+                    .and_then(|plan| {
+                        CudaBackendStepCapacity::of_max_context_tokens(variant.max_context_tokens())
+                            .map_err(CudaCheckpointQuantizerError::StepCapacityNotDerived)
+                            .and_then(|step_capacity| {
+                                ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+                                    &plan.source_schemas,
+                                    &self
+                                        .source_files
+                                        .paths_for_role(CheckpointFileRole::WeightsShard),
                                 )
+                                .map_err(CudaCheckpointQuantizerError::SourceCheckpointNotValidated)
+                                .and_then(|source_checkpoint| {
+                                    codec_of(self.source_files, self.tokenizer.clone()).map(
+                                        |decision_codec_and_error_variants| QuantizationInputs {
+                                            variant,
+                                            source_checkpoint,
+                                            plan,
+                                            step_capacity,
+                                            decision_codec_and_error_variants,
+                                            records,
+                                        },
+                                    )
+                                })
                             })
-                        })
-                })
+                    })
             })
     }
 
@@ -551,41 +498,30 @@ impl CudaCheckpointQuantizer<'_> {
         })
     }
 
-    fn temporary_directory_beside(
-        checkpoint_directory: &Path,
-    ) -> Result<TempDir, CudaCheckpointQuantizerError> {
-        checkpoint_directory
-            .try_exists()
-            .map_err(
-                |source| CudaCheckpointQuantizerError::CheckpointDirectoryNotInspectable {
-                    path: checkpoint_directory.to_path_buf(),
-                    source,
+    fn staged_file_copies(
+        files: &[CheckpointFile],
+        source_paths: &CheckpointFilePaths,
+    ) -> Result<Vec<StagedFileCopy>, CudaCheckpointQuantizerError> {
+        files
+            .iter()
+            .filter(|CheckpointFile { role, .. }| *role != CheckpointFileRole::WeightsShard)
+            .map(
+                |&CheckpointFile {
+                     path_in_checkpoint,
+                     role,
+                 }| {
+                    source_paths
+                        .single_path_for_role(role)
+                        .map_err(
+                            CudaCheckpointQuantizerError::SourceCheckpointRoleNotExactlyOneFile,
+                        )
+                        .map(|source_path| StagedFileCopy {
+                            source_path,
+                            path_in_directory: PathBuf::from(path_in_checkpoint),
+                        })
                 },
             )
-            .and_then(|exists| {
-                if exists {
-                    return Err(CudaCheckpointQuantizerError::CheckpointDirectoryExists {
-                        path: checkpoint_directory.to_path_buf(),
-                    });
-                }
-
-                checkpoint_directory.parent().ok_or_else(|| {
-                    CudaCheckpointQuantizerError::CheckpointDirectoryWithoutParent {
-                        path: checkpoint_directory.to_path_buf(),
-                    }
-                })
-            })
-            .and_then(|parent| {
-                Builder::new()
-                    .prefix(TEMPORARY_CHECKPOINT_DIRECTORY_PREFIX)
-                    .tempdir_in(parent)
-                    .map_err(
-                        |source| CudaCheckpointQuantizerError::TemporaryDirectoryNotCreated {
-                            parent: parent.to_path_buf(),
-                            source,
-                        },
-                    )
-            })
+            .collect()
     }
 
     fn weights_shard(
@@ -632,7 +568,6 @@ impl CudaCheckpointQuantizer<'_> {
         &self,
         QuantizationInputs {
             variant,
-            quantized_checkpoint,
             source_checkpoint,
             plan,
             step_capacity,
@@ -647,31 +582,25 @@ impl CudaCheckpointQuantizer<'_> {
         WholeModelBytesPerKvPageOfSourceAndTarget { source, target }: WholeModelBytesPerKvPageOfSourceAndTarget,
         kernels: CudaKernels,
         memory_budget_bytes: u64,
-        staging_directory: &TempDir,
+        output_shard_path: &Path,
     ) -> Result<CudaKernelsAndEvaluationReadouts, CudaCheckpointQuantizerError> {
-        Self::weights_shard(&quantized_checkpoint.files).and_then(
-            |CheckpointFile {
-                 path_in_checkpoint, ..
-             }| {
-                CudaShardQuantization {
-                    plan,
-                    source_checkpoint,
-                    target_variant: *variant,
-                    store,
-                    calibration_requests,
-                    reference_evaluation_requests,
-                    quantized_evaluation_requests,
-                    source_whole_model_bytes_per_kv_page: source,
-                    target_whole_model_bytes_per_kv_page: target,
-                    step_capacity: *step_capacity,
-                    output_shard_path: &staging_directory.path().join(path_in_checkpoint),
-                    memory_budget_bytes,
-                    interrupted: self.interrupted,
-                }
-                .quantize_and_read_out_evaluation_requests(kernels)
-                .map_err(CudaCheckpointQuantizerError::QuantizationNotRun)
-            },
-        )
+        CudaShardQuantization {
+            plan,
+            source_checkpoint,
+            target_variant: *variant,
+            store,
+            calibration_requests,
+            reference_evaluation_requests,
+            quantized_evaluation_requests,
+            source_whole_model_bytes_per_kv_page: source,
+            target_whole_model_bytes_per_kv_page: target,
+            step_capacity: *step_capacity,
+            output_shard_path,
+            memory_budget_bytes,
+            interrupted: self.interrupted,
+        }
+        .quantize_and_read_out_evaluation_requests(kernels)
+        .map_err(CudaCheckpointQuantizerError::QuantizationNotRun)
     }
 
     fn written_into_staging_and_measured<
@@ -680,7 +609,7 @@ impl CudaCheckpointQuantizer<'_> {
         &self,
         variant: &dyn ModelVariant,
         inputs: &QuantizationInputs<'_, TDecisionCodec>,
-        staging_directory: &TempDir,
+        output_shard_path: &Path,
     ) -> Result<QuantizationFidelity, CudaCheckpointQuantizerError> {
         let mut memoizing_tokenizer = inputs
             .decision_codec_and_error_variants
@@ -752,7 +681,7 @@ impl CudaCheckpointQuantizer<'_> {
                                     whole_model_bytes_per_kv_page,
                                     kernels,
                                     memory_budget_bytes,
-                                    staging_directory,
+                                    output_shard_path,
                                 )
                                 .map(
                                     |CudaKernelsAndEvaluationReadouts {
@@ -803,21 +732,36 @@ impl CudaCheckpointQuantizer<'_> {
             CudaCheckpointQuantizerError,
         >,
     ) -> Result<MeasuredQuantizedCheckpoint, CudaCheckpointQuantizerError> {
-        Self::temporary_directory_beside(checkpoint_directory)
-            .and_then(|staging_directory| {
-                Self::copied_files(
-                    &quantized_checkpoint.files,
-                    self.source_files,
-                    &staging_directory,
-                )
-                .and_then(|()| self.quantization_inputs(variant, quantized_checkpoint, codec_of))
-                .and_then(|inputs| {
-                    self.written_into_staging_and_measured(variant, &inputs, &staging_directory)
-                })
-                .and_then(|fidelity| {
-                    Self::moved(staging_directory, checkpoint_directory).map(|()| fidelity)
-                })
-            })
+        Self::weights_shard(&quantized_checkpoint.files)
+            .and_then(
+                |CheckpointFile {
+                     path_in_checkpoint, ..
+                 }| {
+                    Self::staged_file_copies(&quantized_checkpoint.files, self.source_files)
+                        .and_then(|copies| {
+                            StagedDirectory::with_copied_files_beside(checkpoint_directory, &copies)
+                                .map_err(CudaCheckpointQuantizerError::CheckpointNotStaged)
+                        })
+                        .and_then(|staged_checkpoint| {
+                            self.quantization_inputs(variant, quantized_checkpoint, codec_of)
+                                .and_then(|inputs| {
+                                    self.written_into_staging_and_measured(
+                                        variant,
+                                        &inputs,
+                                        &staged_checkpoint.path().join(path_in_checkpoint),
+                                    )
+                                })
+                                .and_then(|fidelity| {
+                                    staged_checkpoint
+                                        .moved_into_target_directory()
+                                        .map_err(
+                                            CudaCheckpointQuantizerError::StagedCheckpointNotMoved,
+                                        )
+                                        .map(|()| fidelity)
+                                })
+                        })
+                },
+            )
             .and_then(|fidelity| {
                 CheckpointFilePaths::locate(
                     &ModelCheckpoint::Quantized(quantized_checkpoint.clone()),
@@ -834,89 +778,13 @@ impl CudaCheckpointQuantizer<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-    use std::fs::Permissions;
-    use std::os::unix::fs::PermissionsExt;
-    use std::path::Path;
-
-    use tempfile::TempDir;
+    use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
+    use mist_checkpoint_file_paths::checkpoint_file_paths_error::CheckpointFilePathsError;
+    use mist_huggingface_checkpoint_pin::checkpoint_file::CheckpointFile;
+    use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 
     use super::CudaCheckpointQuantizer;
     use crate::cuda_checkpoint_quantizer_error::CudaCheckpointQuantizerError;
-
-    #[test]
-    fn a_checkpoint_directory_without_a_parent_is_rejected() {
-        assert!(matches!(
-            CudaCheckpointQuantizer::temporary_directory_beside(Path::new("")),
-            Err(CudaCheckpointQuantizerError::CheckpointDirectoryWithoutParent { path })
-                if path.as_os_str().is_empty()
-        ));
-    }
-
-    #[test]
-    fn a_checkpoint_directory_in_an_unsearchable_directory_cannot_be_inspected() {
-        let parent = TempDir::new().unwrap();
-        let unsearchable = parent.path().join("unsearchable");
-        let checkpoint_directory = unsearchable.join("checkpoint");
-
-        fs::create_dir(&unsearchable).unwrap();
-        fs::set_permissions(&unsearchable, Permissions::from_mode(0o000)).unwrap();
-
-        let prepared = CudaCheckpointQuantizer::temporary_directory_beside(&checkpoint_directory);
-
-        fs::set_permissions(&unsearchable, Permissions::from_mode(0o700)).unwrap();
-
-        assert!(matches!(
-            prepared,
-            Err(CudaCheckpointQuantizerError::CheckpointDirectoryNotInspectable { path, .. })
-                if path == checkpoint_directory
-        ));
-    }
-
-    #[test]
-    fn a_checkpoint_directory_in_a_read_only_directory_gets_no_temporary_directory() {
-        let parent = TempDir::new().unwrap();
-        let read_only = parent.path().join("read_only");
-
-        fs::create_dir(&read_only).unwrap();
-        fs::set_permissions(&read_only, Permissions::from_mode(0o500)).unwrap();
-
-        let prepared =
-            CudaCheckpointQuantizer::temporary_directory_beside(&read_only.join("checkpoint"));
-
-        fs::set_permissions(&read_only, Permissions::from_mode(0o700)).unwrap();
-
-        assert!(matches!(
-            prepared,
-            Err(CudaCheckpointQuantizerError::TemporaryDirectoryNotCreated { parent, .. })
-                if parent == read_only
-        ));
-    }
-
-    #[test]
-    fn a_written_checkpoint_is_not_moved_over_a_directory_that_appeared_meanwhile() {
-        let parent = TempDir::new().unwrap();
-        let written = TempDir::new_in(parent.path()).unwrap();
-        let written_path = written.path().to_path_buf();
-        let checkpoint_directory = parent.path().join("checkpoint");
-
-        fs::create_dir(&checkpoint_directory).unwrap();
-        fs::write(checkpoint_directory.join("model.safetensors"), b"").unwrap();
-
-        let moved = CudaCheckpointQuantizer::moved(written, &checkpoint_directory);
-
-        assert!(
-            matches!(
-                &moved,
-                Err(CudaCheckpointQuantizerError::WrittenCheckpointNotMoved {
-                    written,
-                    checkpoint_directory: target,
-                    ..
-                }) if *written == written_path && *target == checkpoint_directory
-            ) && !written_path.exists(),
-            "{moved:?}"
-        );
-    }
 
     #[test]
     fn a_quantized_checkpoint_without_a_weights_shard_is_rejected() {
@@ -925,6 +793,27 @@ mod tests {
             Err(CudaCheckpointQuantizerError::WeightsShardNotExactlyOne {
                 weights_shard_count: 0
             })
+        ));
+    }
+
+    #[test]
+    fn a_copied_file_whose_role_the_source_does_not_hold_is_rejected() {
+        assert!(matches!(
+            CudaCheckpointQuantizer::staged_file_copies(
+                &[CheckpointFile {
+                    path_in_checkpoint: "tokenizer.json",
+                    role: CheckpointFileRole::Tokenizer,
+                }],
+                &CheckpointFilePaths { files: Vec::new() },
+            ),
+            Err(
+                CudaCheckpointQuantizerError::SourceCheckpointRoleNotExactlyOneFile(
+                    CheckpointFilePathsError::RoleNotExactlyOneFile {
+                        role: CheckpointFileRole::Tokenizer,
+                        file_count: 0,
+                    }
+                )
+            )
         ));
     }
 }

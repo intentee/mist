@@ -2839,6 +2839,15 @@ impl CudaKernels {
         self.resident_thread_capacity
     }
 
+    fn kernel_function(
+        kernel: CudaKernel,
+        module: &CudaModule,
+    ) -> Result<CudaFunction, CudaKernelsError> {
+        module
+            .function(kernel.function_name())
+            .map_err(|source| CudaKernelsError::KernelFunctionNotFound { kernel, source })
+    }
+
     fn launch(
         &self,
         PlannedKernelLaunch {
@@ -3049,28 +3058,23 @@ impl CudaKernels {
         CudaModule::loaded(kernel.cubin())
             .map_err(|source| CudaKernelsError::KernelModuleNotLoaded { kernel, source })
             .and_then(|module| {
-                module
-                    .function(kernel.function_name())
-                    .map_err(|source| CudaKernelsError::KernelFunctionNotFound { kernel, source })
-                    .and_then(|function| {
-                        match kernel.dynamic_shared_memory() {
-                            KernelDynamicSharedMemory::Unused => Ok(0),
-                            KernelDynamicSharedMemory::SizedByModuleSymbol => {
-                                Self::module_dynamic_shared_memory_bytes(device, kernel, &module)
-                                    .and_then(|bytes| {
-                                        Self::raise_dynamic_shared_memory_limit(
-                                            kernel, function, bytes,
-                                        )
-                                    })
-                            }
+                Self::kernel_function(kernel, &module).and_then(|function| {
+                    match kernel.dynamic_shared_memory() {
+                        KernelDynamicSharedMemory::Unused => Ok(0),
+                        KernelDynamicSharedMemory::SizedByModuleSymbol => {
+                            Self::module_dynamic_shared_memory_bytes(device, kernel, &module)
+                                .and_then(|bytes| {
+                                    Self::raise_dynamic_shared_memory_limit(kernel, function, bytes)
+                                })
                         }
-                        .map(|dynamic_shared_memory_bytes| LoadedKernel {
-                            kernel,
-                            module,
-                            function,
-                            dynamic_shared_memory_bytes,
-                        })
+                    }
+                    .map(|dynamic_shared_memory_bytes| LoadedKernel {
+                        kernel,
+                        module,
+                        function,
+                        dynamic_shared_memory_bytes,
                     })
+                })
             })
     }
 
@@ -3151,5 +3155,82 @@ impl CudaKernels {
             .validate(fixed_shape)
             .and_then(|()| self.launch_kernel(launch, planned, DependentLaunch::AtCompletion))
             .and_then(|()| self.await_kernel(planned.kernel))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mist_cuda_driver_api::cuda_device::CudaDevice;
+    use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
+    use mist_cuda_driver_api::cuda_module::CudaModule;
+    use mist_cuda_driver_api::cuda_status::CudaStatus;
+
+    use super::CudaKernels;
+    use crate::cuda_kernel::CudaKernel;
+    use crate::cuda_kernels_error::CudaKernelsError;
+
+    #[test]
+    fn a_kernel_function_absent_from_the_module_names_the_kernel() {
+        let device = CudaDevice::open(0).unwrap();
+
+        device.make_current().unwrap();
+
+        let module = CudaModule::loaded(CudaKernel::GatherEmbeddingRows.cubin()).unwrap();
+
+        assert!(matches!(
+            CudaKernels::kernel_function(CudaKernel::RmsNormRows, &module),
+            Err(CudaKernelsError::KernelFunctionNotFound {
+                kernel: CudaKernel::RmsNormRows,
+                source: CudaDriverError::ModuleFunctionNotFound(CudaStatus { code: 500 })
+            })
+        ));
+    }
+
+    #[test]
+    fn a_module_without_the_dynamic_shared_memory_symbol_names_the_kernel() {
+        let device = CudaDevice::open(0).unwrap();
+
+        device.make_current().unwrap();
+
+        let module = CudaModule::loaded(CudaKernel::GatherEmbeddingRows.cubin()).unwrap();
+
+        assert!(matches!(
+            CudaKernels::module_dynamic_shared_memory_bytes(
+                &device,
+                CudaKernel::GatherEmbeddingRows,
+                &module
+            ),
+            Err(CudaKernelsError::DynamicSharedMemoryBytesSymbolNotFound {
+                kernel: CudaKernel::GatherEmbeddingRows,
+                source: CudaDriverError::ModuleGlobalNotFound(CudaStatus { code: 500 })
+            })
+        ));
+    }
+
+    #[test]
+    fn a_dynamic_shared_memory_limit_past_the_device_names_the_kernel_and_its_bytes() {
+        let device = CudaDevice::open(0).unwrap();
+
+        device.make_current().unwrap();
+
+        let module = CudaModule::loaded(CudaKernel::AttendHeadsOverBf16KvCells.cubin()).unwrap();
+        let function = module
+            .function(CudaKernel::AttendHeadsOverBf16KvCells.function_name())
+            .unwrap();
+
+        assert!(matches!(
+            CudaKernels::raise_dynamic_shared_memory_limit(
+                CudaKernel::AttendHeadsOverBf16KvCells,
+                function,
+                1 << 20
+            ),
+            Err(CudaKernelsError::DynamicSharedMemoryLimitNotRaised {
+                kernel: CudaKernel::AttendHeadsOverBf16KvCells,
+                bytes: 1_048_576,
+                source: CudaDriverError::FunctionDynamicSharedMemoryLimitNotSet(CudaStatus {
+                    code: 1
+                })
+            })
+        ));
     }
 }

@@ -90,6 +90,7 @@ mist_model_variant_qwen3_8_27b = { workspace = true }
 mist_quantization_fidelity = { workspace = true }
 mist_quantization_plan = { workspace = true }
 mist_safetensors_checkpoint = { workspace = true }
+mist_staged_directory = { workspace = true }
 mist_tensor_schema = { workspace = true }
 mist_token_byte_table = { workspace = true }
 mist_token_constraint = { workspace = true }

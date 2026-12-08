@@ -13,6 +13,7 @@ use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
 use mist_model_trials::provisioned_checkpoint::ProvisionedCheckpoint;
 use mist_model_trials_macros::model_trial;
 use mist_model_variant_decision2_eos_0_8b::decision2_eos0_8b_nvfp4::Decision2Eos0_8bNvfp4;
+use mist_staged_directory::staged_directory_error::StagedDirectoryError;
 use mist_supported_models::supported_model::SupportedModel;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
@@ -62,7 +63,9 @@ fn quantizing_with_a_source_file_missing_from_disk_fails_and_leaves_no_directory
         matches!(
             &failed,
             Ok(FailedQuantization {
-                quantized: Err(CudaCheckpointQuantizerError::FileNotCopied { .. }),
+                quantized: Err(CudaCheckpointQuantizerError::CheckpointNotStaged(
+                    StagedDirectoryError::FileNotCopied { .. }
+                )),
                 entries_left: 0,
             })
         ),

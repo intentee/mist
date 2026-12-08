@@ -1,6 +1,7 @@
 use std::ffi::c_void;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_driver_api::cuda_function::CudaFunction;
 use mist_cuda_driver_api::cuda_kernel_execution_configuration::CudaKernelExecutionConfiguration;
 use mist_cuda_driver_api::cuda_module::CudaModule;
 
@@ -133,6 +134,15 @@ impl CudaGptqKernels {
         block: CholeskyBlock,
     ) -> Result<(), CudaGptqKernelsError> {
         self.validate_launch_and_await(device, GptqKernelLaunch::UpdateCholeskyTrailingRows(block))
+    }
+
+    fn kernel_function(
+        kernel: GptqKernel,
+        module: &CudaModule,
+    ) -> Result<CudaFunction, CudaGptqKernelsError> {
+        module
+            .function(kernel.function_name())
+            .map_err(|source| CudaGptqKernelsError::KernelFunctionNotFound { kernel, source })
     }
 
     fn launch(
@@ -362,17 +372,11 @@ impl CudaGptqKernels {
         CudaModule::loaded(kernel.cubin())
             .map_err(|source| CudaGptqKernelsError::KernelModuleNotLoaded { kernel, source })
             .and_then(|module| {
-                module
-                    .function(kernel.function_name())
-                    .map_err(|source| CudaGptqKernelsError::KernelFunctionNotFound {
-                        kernel,
-                        source,
-                    })
-                    .map(|function| LoadedGptqKernel {
-                        kernel,
-                        module,
-                        function,
-                    })
+                Self::kernel_function(kernel, &module).map(|function| LoadedGptqKernel {
+                    kernel,
+                    module,
+                    function,
+                })
             })
     }
 
@@ -399,5 +403,34 @@ impl CudaGptqKernels {
                         source,
                     })
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mist_cuda_driver_api::cuda_device::CudaDevice;
+    use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
+    use mist_cuda_driver_api::cuda_module::CudaModule;
+    use mist_cuda_driver_api::cuda_status::CudaStatus;
+
+    use super::CudaGptqKernels;
+    use crate::cuda_gptq_kernels_error::CudaGptqKernelsError;
+    use crate::gptq_kernel::GptqKernel;
+
+    #[test]
+    fn a_gptq_kernel_function_absent_from_the_module_names_the_kernel() {
+        let device = CudaDevice::open(0).unwrap();
+
+        device.make_current().unwrap();
+
+        let module = CudaModule::loaded(GptqKernel::RoundDoublesToFloats.cubin()).unwrap();
+
+        assert!(matches!(
+            CudaGptqKernels::kernel_function(GptqKernel::SolveCholeskyPanel, &module),
+            Err(CudaGptqKernelsError::KernelFunctionNotFound {
+                kernel: GptqKernel::SolveCholeskyPanel,
+                source: CudaDriverError::ModuleFunctionNotFound(CudaStatus { code: 500 })
+            })
+        ));
     }
 }

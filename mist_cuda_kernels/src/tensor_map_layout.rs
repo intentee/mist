@@ -44,3 +44,53 @@ impl TensorMapLayout {
             })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU32;
+
+    use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+    use mist_cuda_driver_api::cuda_device::CudaDevice;
+    use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
+    use mist_cuda_driver_api::cuda_status::CudaStatus;
+    use mist_cuda_driver_api::cuda_tensor_map_swizzle::CudaTensorMapSwizzle;
+
+    use super::TensorMapLayout;
+    use crate::cuda_kernels_error::CudaKernelsError;
+    use crate::tensor_map_box::TensorMapBox;
+    use crate::tensor_map_global_rows::TensorMapGlobalRows;
+
+    #[test]
+    fn rows_at_an_address_the_driver_cannot_map_are_named_by_the_error() {
+        let device = CudaDevice::open(0).unwrap();
+
+        device.make_current().unwrap();
+
+        let encoded = TensorMapLayout {
+            global: TensorMapGlobalRows {
+                region: CudaDeviceRegion {
+                    device_pointer: 8,
+                    byte_count: 4_096,
+                },
+                row_bytes: NonZeroU32::new(128).unwrap(),
+            },
+            copied_box: TensorMapBox {
+                row_bytes: 128,
+                rows: 8,
+                swizzle: CudaTensorMapSwizzle::Bytes128,
+            },
+        }
+        .encoded();
+
+        assert!(
+            matches!(
+                &encoded,
+                Err(CudaKernelsError::TensorMapNotEncoded {
+                    byte_rows,
+                    source: CudaDriverError::TensorMapNotEncoded(CudaStatus { code: 1 })
+                }) if byte_rows.device_pointer == 8 && byte_rows.row_count == 32
+            ),
+            "{encoded:?}"
+        );
+    }
+}

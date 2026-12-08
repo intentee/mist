@@ -1,6 +1,4 @@
 #[cfg(feature = "cuda")]
-mod constants;
-#[cfg(feature = "cuda")]
 pub mod cuda_checkpoint_quantizer;
 #[cfg(feature = "cuda")]
 pub mod cuda_checkpoint_quantizer_error;

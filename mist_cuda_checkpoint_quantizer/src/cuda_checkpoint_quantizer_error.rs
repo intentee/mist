@@ -1,5 +1,4 @@
 use std::io;
-use std::path::PathBuf;
 
 use thiserror::Error;
 
@@ -17,36 +16,12 @@ use mist_kev_suite_records::kev_suite_records_error::KevSuiteRecordsError;
 use mist_quantization_fidelity::quantization_fidelity_error::QuantizationFidelityError;
 use mist_quantization_plan::quantization_plan_error::QuantizationPlanError;
 use mist_safetensors_checkpoint::safetensors_checkpoint_error::SafetensorsCheckpointError;
+use mist_staged_directory::staged_directory_error::StagedDirectoryError;
 
 #[derive(Debug, Error)]
 pub enum CudaCheckpointQuantizerError {
-    #[error(
-        "the checkpoint directory {} exists already; `mist quantize` writes a new one",
-        path.display()
-    )]
-    CheckpointDirectoryExists { path: PathBuf },
-    #[error("the checkpoint directory {} cannot be inspected", path.display())]
-    CheckpointDirectoryNotInspectable {
-        path: PathBuf,
-        #[source]
-        source: io::Error,
-    },
-    #[error(
-        "the checkpoint directory {} has no parent directory to write next to",
-        path.display()
-    )]
-    CheckpointDirectoryWithoutParent { path: PathBuf },
-    #[error(
-        "the written checkpoint {} cannot be moved to {}",
-        written.display(),
-        checkpoint_directory.display()
-    )]
-    WrittenCheckpointNotMoved {
-        written: PathBuf,
-        checkpoint_directory: PathBuf,
-        #[source]
-        source: io::Error,
-    },
+    #[error("the checkpoint cannot be staged beside its directory")]
+    CheckpointNotStaged(#[source] StagedDirectoryError),
     #[error("the activation store of the calibration and evaluation rows cannot be gathered")]
     ActivationStoreNotGathered(#[source] CudaSingleLayerStreamingError),
     #[error("the activation store cannot be released")]
@@ -87,17 +62,12 @@ pub enum CudaCheckpointQuantizerError {
     FidelityNotMeasured(#[source] QuantizationFidelityError),
     #[error("the fidelity of the quantized decisions cannot be reported")]
     FidelityNotReported(#[source] io::Error),
-    #[error("the source file {source_path} cannot be copied to {path}")]
-    FileNotCopied {
-        source_path: PathBuf,
-        path: PathBuf,
-        #[source]
-        source: io::Error,
-    },
     #[error("the Kev codec cannot advance a record with its readouts")]
     KevReadoutsNotAdvanced(#[source] KevError),
     #[error("the kernels cannot be unloaded")]
     KernelsNotUnloaded(#[source] CudaKernelsError),
+    #[error("the source checkpoint does not hold one Kev decision head")]
+    KevDecisionHeadNotLocated(#[source] CheckpointFilePathsError),
     #[error("the Kev codec cannot be read")]
     KevCodecNotReadable(#[source] KevError),
     #[error("a record cannot be rendered by the Kev codec")]
@@ -124,12 +94,8 @@ pub enum CudaCheckpointQuantizerError {
         "the source checkpoint does not hold one file of a role the quantized checkpoint copies"
     )]
     SourceCheckpointRoleNotExactlyOneFile(#[source] CheckpointFilePathsError),
-    #[error("no temporary checkpoint directory can be created in {}", parent.display())]
-    TemporaryDirectoryNotCreated {
-        parent: PathBuf,
-        #[source]
-        source: io::Error,
-    },
+    #[error("the staged checkpoint cannot be moved into its directory")]
+    StagedCheckpointNotMoved(#[source] StagedDirectoryError),
     #[error("the quantized checkpoint declares {weights_shard_count} weights shards, not one")]
     WeightsShardNotExactlyOne { weights_shard_count: usize },
 }

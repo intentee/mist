@@ -1913,6 +1913,7 @@ dependencies = [
  "mist_quantization_fidelity",
  "mist_quantization_plan",
  "mist_safetensors_checkpoint",
+ "mist_staged_directory",
  "mist_supported_devices",
  "mist_supported_models",
  "mist_tensor_schema",
@@ -2162,10 +2163,10 @@ dependencies = [
  "mist_quantization_fidelity",
  "mist_quantization_plan",
  "mist_safetensors_checkpoint",
+ "mist_staged_directory",
  "mist_supported_devices",
  "mist_supported_models",
  "mist_tokenizer",
- "tempfile",
  "thiserror",
 ]
 
@@ -3781,6 +3782,14 @@ dependencies = [
 [[package]]
 name = "mist_split_mix64"
 version = "0.1.0"
+
+[[package]]
+name = "mist_staged_directory"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+ "thiserror",
+]
 
 [[package]]
 name = "mist_step_scheduler"
