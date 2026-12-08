@@ -8,7 +8,7 @@ use mist_tokenizer::model_tokenizer::ModelTokenizer;
 
 use mist_cuda_loaded_engine::loaded_cuda_engine::LoadedCudaEngine;
 
-pub struct PreparedGenerationServer {
+pub struct LoadedGenerationServer {
     pub loaded_engine: LoadedCudaEngine,
     pub model_tokenizer: ModelTokenizer,
     pub end_of_generation_token_ids: EndOfGenerationTokenIds,

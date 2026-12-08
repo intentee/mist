@@ -1,10 +1,6 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use futures_util::TryFutureExt;
-use futures_util::future;
-
-use mist_backend::backend::Backend;
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
@@ -15,20 +11,13 @@ use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_device_profile::device_profile::DeviceProfile;
-use mist_engine_thread::engine_thread::EngineThread;
-use mist_engine_thread::engine_warmup::EngineWarmup;
-use mist_http_native::native_status_api::NativeStatusApi;
-use mist_inference_engine::inference_engine::InferenceEngine;
-use mist_inference_engine::inference_engine_plan::InferenceEnginePlan;
 use mist_model_variant::model_variant::ModelVariant;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_token_byte_table::token_byte_table::TokenByteTable;
-use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 use mist_weight_upload_encodings::weight_upload_encodings::WeightUploadEncodings;
 
 use crate::loaded_cuda_engine_error::LoadedCudaEngineError;
-use crate::ready_cuda_engine::ReadyCudaEngine;
 
 pub struct LoadedCudaEngine {
     pub backend: CudaBackend,
@@ -52,8 +41,11 @@ impl LoadedCudaEngine {
         logit_readout: CudaLogitReadout,
         hidden_state_readout: &CudaHiddenStateReadout,
     ) -> Result<Self, LoadedCudaEngineError> {
-        usize::try_from(decoder_layout.embedding.row_count.get())
-            .map_err(LoadedCudaEngineError::EmbeddingRowsExceedUsize)
+        let row_count = decoder_layout.embedding.row_count.get();
+
+        usize::try_from(row_count)
+            .ok()
+            .ok_or(LoadedCudaEngineError::EmbeddingRowsExceedUsize { row_count })
             .and_then(|logit_count| {
                 TokenByteTable::new(tokenizer_json, logit_count)
                     .map_err(LoadedCudaEngineError::TokenByteTableNotReadable)
@@ -102,54 +94,5 @@ impl LoadedCudaEngine {
                         },
                     )
             })
-    }
-
-    /// # Errors
-    ///
-    /// Returns the [`LoadedCudaEngineError`] of a capacity plan that cannot be serialized, of an engine that cannot be planned, built or started, or of an engine that stops while it warms up.
-    pub async fn start(
-        self,
-        warmup: EngineWarmup<LlguidanceTokenConstraint>,
-    ) -> Result<ReadyCudaEngine, LoadedCudaEngineError> {
-        let Self {
-            backend,
-            capacity_plan,
-            token_byte_table,
-        } = self;
-
-        future::ready(
-            capacity_plan
-                .json()
-                .map_err(LoadedCudaEngineError::CapacityPlanNotSerializable),
-        )
-        .and_then(|capacity_plan_json| {
-            future::ready(
-                InferenceEnginePlan::new(&capacity_plan, &backend.profile())
-                    .map_err(LoadedCudaEngineError::EngineNotPlanned)
-                    .and_then(|engine_plan| {
-                        InferenceEngine::new(backend, &engine_plan)
-                            .map_err(LoadedCudaEngineError::EngineNotBuildable)
-                    })
-                    .and_then(|engine| {
-                        EngineThread::start(engine, warmup)
-                            .map_err(LoadedCudaEngineError::EngineNotStartable)
-                    }),
-            )
-            .and_then(|engine_thread| {
-                engine_thread
-                    .until_ready()
-                    .map_err(LoadedCudaEngineError::EngineStoppedWhileWarmingUp)
-            })
-            .map_ok(|engine_thread| ReadyCudaEngine {
-                status_router: NativeStatusApi {
-                    engine_client: engine_thread.client(),
-                    capacity_plan_json,
-                }
-                .into_router(),
-                engine_thread,
-                token_byte_table,
-            })
-        })
-        .await
     }
 }

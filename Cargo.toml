@@ -37,6 +37,7 @@ members = [
   "mist_cuda_memory_layout_tests",
   "mist_cuda_model_server",
   "mist_cuda_model_server_tests",
+  "mist_cuda_ready_engine",
   "mist_cuda_serving_device",
   "mist_cuda_shard_quantization",
   "mist_cuda_shard_quantization_tests",
@@ -220,6 +221,7 @@ mist_cuda_loaded_engine = { path = "mist_cuda_loaded_engine" }
 mist_cuda_memory_layout = { path = "mist_cuda_memory_layout" }
 mist_cuda_model_server = { path = "mist_cuda_model_server" }
 mist_cuda_model_server_tests = { path = "mist_cuda_model_server_tests" }
+mist_cuda_ready_engine = { path = "mist_cuda_ready_engine" }
 mist_cuda_serving_device = { path = "mist_cuda_serving_device" }
 mist_cuda_shard_quantization = { path = "mist_cuda_shard_quantization" }
 mist_cuda_shard_quantization_tests = { path = "mist_cuda_shard_quantization_tests" }

@@ -3,7 +3,7 @@ use mist_chat_prompt::chat_marker_token_ids::ChatMarkerTokenIds;
 use mist_chat_prompt::fixed_text_token_ids::FixedTextTokenIds;
 use mist_end_of_generation_token_ids::end_of_generation_token_ids::EndOfGenerationTokenIds;
 
-pub struct GenerationVocabulary {
+pub struct GenerationTextTokenIds {
     pub end_of_generation_token_ids: EndOfGenerationTokenIds,
     pub chat_marker_token_ids: ChatMarkerTokenIds,
     pub fixed_text_token_ids: FixedTextTokenIds,

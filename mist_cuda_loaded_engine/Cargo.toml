@@ -10,20 +10,13 @@ doctest = false
 
 [features]
 cuda = [
-  "dep:axum",
-  "dep:futures-util",
-  "dep:mist_backend",
   "dep:mist_backend_cuda",
   "dep:mist_cuda_kernels",
   "dep:mist_cuda_memory_layout",
   "dep:mist_device_profile",
-  "dep:mist_engine_thread",
-  "dep:mist_http_native",
-  "dep:mist_inference_engine",
   "dep:mist_model_variant",
   "dep:mist_serving_capacity_plan",
   "dep:mist_token_byte_table",
-  "dep:mist_token_constraint_llguidance",
   "dep:mist_tokenizer_json",
   "dep:mist_weight_upload_encodings",
   "dep:thiserror",
@@ -32,20 +25,13 @@ cuda = [
 ]
 
 [dependencies]
-axum = { workspace = true, optional = true }
-futures-util = { workspace = true, optional = true }
-mist_backend = { workspace = true, optional = true }
 mist_backend_cuda = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
 mist_cuda_memory_layout = { workspace = true, optional = true }
 mist_device_profile = { workspace = true, optional = true }
-mist_engine_thread = { workspace = true, optional = true }
-mist_http_native = { workspace = true, optional = true }
-mist_inference_engine = { workspace = true, optional = true }
 mist_model_variant = { workspace = true, optional = true }
 mist_serving_capacity_plan = { workspace = true, optional = true }
 mist_token_byte_table = { workspace = true, optional = true }
-mist_token_constraint_llguidance = { workspace = true, optional = true }
 mist_tokenizer_json = { workspace = true, optional = true }
 mist_weight_upload_encodings = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }

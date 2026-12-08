@@ -2191,6 +2191,7 @@ dependencies = [
  "mist_cuda_kernels",
  "mist_cuda_loaded_engine",
  "mist_cuda_memory_layout",
+ "mist_cuda_ready_engine",
  "mist_decision",
  "mist_decision_clef",
  "mist_decision_decision2",
@@ -2261,6 +2262,7 @@ dependencies = [
  "mist_cuda_kernels",
  "mist_cuda_loaded_engine",
  "mist_cuda_memory_layout",
+ "mist_cuda_ready_engine",
  "mist_device_profile",
  "mist_end_of_generation_token_ids",
  "mist_engine_thread",
@@ -2374,20 +2376,13 @@ dependencies = [
 name = "mist_cuda_loaded_engine"
 version = "0.1.0"
 dependencies = [
- "axum",
- "futures-util",
- "mist_backend",
  "mist_backend_cuda",
  "mist_cuda_kernels",
  "mist_cuda_memory_layout",
  "mist_device_profile",
- "mist_engine_thread",
- "mist_http_native",
- "mist_inference_engine",
  "mist_model_variant",
  "mist_serving_capacity_plan",
  "mist_token_byte_table",
- "mist_token_constraint_llguidance",
  "mist_tokenizer_json",
  "mist_weight_upload_encodings",
  "thiserror",
@@ -2469,6 +2464,24 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "mist_cuda_ready_engine"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "mist_backend",
+ "mist_backend_cuda",
+ "mist_cuda_loaded_engine",
+ "mist_engine_thread",
+ "mist_http_native",
+ "mist_inference_engine",
+ "mist_serving_capacity_plan",
+ "mist_token_byte_table",
+ "mist_token_constraint_llguidance",
+ "thiserror",
 ]
 
 [[package]]

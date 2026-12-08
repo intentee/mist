@@ -16,6 +16,7 @@ cuda = [
   "dep:mist_cuda_kernels",
   "dep:mist_cuda_loaded_engine",
   "dep:mist_cuda_memory_layout",
+  "dep:mist_cuda_ready_engine",
   "dep:mist_decision",
   "dep:mist_decision_clef",
   "dep:mist_decision_decision2",
@@ -41,6 +42,7 @@ cuda = [
   "mist_backend_cuda/cuda",
   "mist_cuda_kernels/cuda",
   "mist_cuda_loaded_engine/cuda",
+  "mist_cuda_ready_engine/cuda",
 ]
 
 [dependencies]
@@ -50,6 +52,7 @@ mist_checkpoint_file_paths = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
 mist_cuda_loaded_engine = { workspace = true, optional = true }
 mist_cuda_memory_layout = { workspace = true, optional = true }
+mist_cuda_ready_engine = { workspace = true, optional = true }
 mist_decision = { workspace = true, optional = true }
 mist_decision_clef = { workspace = true, optional = true }
 mist_decision_decision2 = { workspace = true, optional = true }

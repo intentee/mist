@@ -1,14 +1,7 @@
-use std::num::TryFromIntError;
-
 use thiserror::Error;
 
-use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
-use mist_engine_thread::engine_thread_error::EngineThreadError;
-use mist_inference_engine::inference_engine_error::InferenceEngineError;
-use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
 use mist_token_byte_table::token_byte_table_error::TokenByteTableError;
-use mist_token_constraint_llguidance::llguidance_token_constraint_error::LlguidanceTokenConstraintError;
 
 #[derive(Debug, Error)]
 pub enum LoadedCudaEngineError {
@@ -18,24 +11,10 @@ pub enum LoadedCudaEngineError {
     BackendMemoryNotReserved(#[source] CudaBackendError),
     #[error("the CUDA backend cannot load the model")]
     BackendNotLoadable(#[source] CudaBackendError),
-    #[error(
-        "the capacity plan's KV page count is zero or exceeds the CUDA backend's 32-bit page indices"
-    )]
+    #[error("the KV cache capacity cannot be derived from the capacity plan")]
     CacheCapacityNotDerived(#[source] CudaBackendError),
-    #[error("the capacity plan cannot be serialized for the status API")]
-    CapacityPlanNotSerializable(#[source] CapacityPlanError),
-    #[error("the model's embedding rows do not fit usize")]
-    EmbeddingRowsExceedUsize(#[source] TryFromIntError),
-    #[error("the inference engine cannot be built")]
-    EngineNotBuildable(#[source] InferenceEngineError<CudaBackendError>),
-    #[error("the inference engine cannot be planned from the capacity plan")]
-    EngineNotPlanned(#[source] InferenceEngineError<CudaBackendError>),
-    #[error("the engine cannot be started")]
-    EngineNotStartable(#[source] EngineThreadError<CudaBackend, LlguidanceTokenConstraintError>),
-    #[error("the engine stopped while warming up")]
-    EngineStoppedWhileWarmingUp(
-        #[source] EngineThreadError<CudaBackend, LlguidanceTokenConstraintError>,
-    ),
+    #[error("the model's {row_count} embedding rows do not fit usize")]
+    EmbeddingRowsExceedUsize { row_count: u32 },
     #[error(
         "the step capacity of the CUDA backend cannot be derived from the model's declared context"
     )]

@@ -15,6 +15,34 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 
 ---
 
+## Crate splits along error boundaries, 2026-12-08 (goal 14)
+
+- Done, each with its own error type:
+  - `mist_cuda_driver_api` owns modules, functions, launches and tensor maps.
+  - `mist_cuda_gptq_kernels` holds the GPTQ and Cholesky kernels, which `CudaGptqSolver` loads and unloads.
+  - `mist_cuda_build::CudaKernelPackage` builds both kernel crates.
+  - `mist_staged_directory`: `renameat2` with `RENAME_NOREPLACE`, so a target that appears meanwhile is refused, even an empty one.
+  - `mist_checkpoint_location`: locating files. Role lookups in `mist_checkpoint_file_paths` no longer reach the Hugging Face client.
+  - The model server is split into:
+    - `mist_cuda_loaded_engine` (reserve and load),
+    - `mist_cuda_ready_engine` (engine thread, warm-up, status API),
+    - `mist_cuda_generation_server`,
+    - `mist_cuda_decision_server`,
+    - a dispatching `mist_cuda_model_server`.
+  - `mist_weight_upload_encodings` is tested on the host for every upload source, format and failure.
+- Driver failures of loading, launching and unloading kernels are tested:
+  - in a context a kernel trapped or faulted in;
+  - with modules that lack the function or symbol;
+  - with a dynamic shared memory limit past the device;
+  - with a tensor map at a misaligned address (`cuda.h` requires 16-byte alignment).
+- Open: `ModelArchitecture::checked_decoder_layout_and_tensor_schemas` and the other `checked_*` derivations return `Option`.
+  - `None` means a declared dimension is zero or overflows, but not which one.
+  - A typed error that names the dimension replaces them; until then the server errors say "a dimension of the model's architecture is zero or overflows its integer type".
+- Next candidates:
+  - `mist_backend_cuda` (the forward-pass builder and the step plan),
+  - `mist_cuda_kernels` (per-family kernel crates),
+  - `mist_cuda_checkpoint_quantizer` (decision requests, fidelity).
+
 ## `mist quantize` session, 2026-12-03: start here
 
 The approved plan is `~/.claude-1/plans/structured-swinging-shamir.md` (offline GPTQ quantization inside mist; first target `jaredpalmer/kev-27b@af0e6d55`, pipeline model `decision-2.0-eos-0.8b`; calibration `jaredpalmer/kev-suites@cc4bac8` `decision-v2/train.jsonl`). The session goal (stop hook) is that plan, every local and global rule, 100 % heisenberg coverage, nothing computed twice, no heuristics, every model tested with loading excluded, blind-reviewed names, no leaks, no spawned binaries outside `main`/signal tests, Linux and macOS, heisenberg clean.

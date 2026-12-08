@@ -5,9 +5,9 @@ use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_loaded_engine::loaded_cuda_engine::LoadedCudaEngine;
-use mist_cuda_loaded_engine::ready_cuda_engine::ReadyCudaEngine;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
+use mist_cuda_ready_engine::ready_cuda_engine::ReadyCudaEngine;
 use mist_decision::decision_codec::DecisionCodec;
 use mist_decision_gateway::decision_gateway::DecisionGateway;
 use mist_decision_rows::decision_row::DecisionRow;
@@ -23,9 +23,9 @@ use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
 use crate::cuda_decision_server_error::CudaDecisionServerError;
 
-pub struct CodecDecisionServer<'variant, TDecisionCodec> {
-    pub variant: &'variant dyn ModelVariant,
-    pub device_profile: &'variant dyn DeviceProfile,
+pub struct CodecDecisionServer<'model, TDecisionCodec> {
+    pub variant: &'model dyn ModelVariant,
+    pub device_profile: &'model dyn DeviceProfile,
     pub model_weights: CudaModelWeights,
     pub tokenizer_json: TokenizerJson,
     pub decision_codec: TDecisionCodec,
@@ -67,8 +67,7 @@ where
             .map_err(CudaDecisionServerError::EngineNotLoaded),
         )
         .and_then(|loaded_engine| {
-            loaded_engine
-                .start(Self::warmup(warmup_token_id))
+            ReadyCudaEngine::start(loaded_engine, Self::warmup(warmup_token_id))
                 .map_err(CudaDecisionServerError::EngineNotStarted)
         })
         .map_ok(

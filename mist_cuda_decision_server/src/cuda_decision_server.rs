@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use futures_util::TryFutureExt;
 use futures_util::future;
 
@@ -56,7 +54,7 @@ impl CudaDecisionServer<'_> {
             tokenizer,
         } = self;
 
-        future::ready(Self::base_decision_server(
+        future::ready(Self::full_weights_decision_server(
             variant,
             device_profile,
             checkpoint_file_paths,
@@ -88,7 +86,7 @@ impl CudaDecisionServer<'_> {
             tokenizer,
         } = self;
 
-        future::ready(Self::base_decision_server(
+        future::ready(Self::full_weights_decision_server(
             variant,
             device_profile,
             checkpoint_file_paths,
@@ -122,7 +120,7 @@ impl CudaDecisionServer<'_> {
 
         match variant.backbone() {
             KevBackbone::FullWeights => {
-                future::ready(Self::base_decision_server(
+                future::ready(Self::full_weights_decision_server(
                     variant,
                     device_profile,
                     checkpoint_file_paths,
@@ -143,7 +141,7 @@ impl CudaDecisionServer<'_> {
                 base_architecture,
                 lora_layout,
             } => {
-                Box::pin(Self::lora_adapted_kev_server(
+                Box::pin(Self::start_lora_adapted_kev(
                     variant,
                     base_architecture,
                     lora_layout,
@@ -157,9 +155,65 @@ impl CudaDecisionServer<'_> {
         }
     }
 
-    fn base_decision_server<'variant, TDecisionCodec>(
-        variant: &'variant dyn ModelVariant,
-        device_profile: &'variant dyn DeviceProfile,
+    fn clef_decision_head(
+        variant: &dyn ClefModelVariant,
+        checkpoint_file_paths: &CheckpointFilePaths,
+        backbone_checkpoint: &ValidatedSafetensorsCheckpoint,
+        model_tokenizer: ModelTokenizer,
+    ) -> Result<DecisionHead<ClefDecisionCodec>, CudaDecisionServerError> {
+        variant
+            .head_layout()
+            .checked_tensor_schemas()
+            .ok_or(CudaDecisionServerError::ClefHeadSchemasNotDerivable)
+            .and_then(|head_tensor_schemas| {
+                ValidatedSafetensorsCheckpoint::read_headers_and_validate(
+                    &head_tensor_schemas,
+                    &checkpoint_file_paths.paths_for_role(CheckpointFileRole::DecisionHead),
+                )
+                .map_err(CudaDecisionServerError::ClefHeadCheckpointNotValidated)
+            })
+            .and_then(|head_checkpoint| {
+                variant
+                    .head_layout()
+                    .readout_program()
+                    .map_err(CudaDecisionServerError::ClefReadoutProgramNotValid)
+                    .and_then(|readout_program| {
+                        ClefDecisionCodec::read(
+                            variant,
+                            backbone_checkpoint,
+                            &head_checkpoint,
+                            &readout_program,
+                            model_tokenizer,
+                        )
+                        .map_err(CudaDecisionServerError::ClefCodecNotReadable)
+                        .map(|decision_codec| DecisionHead {
+                            decision_codec,
+                            readout: DecisionHeadReadout::Program {
+                                readout_program,
+                                head_checkpoint,
+                            },
+                        })
+                    })
+            })
+    }
+
+    fn decision2_codec(
+        variant: &dyn Decision2ModelVariant,
+        checkpoint_file_paths: &CheckpointFilePaths,
+        model_tokenizer: ModelTokenizer,
+    ) -> Result<Decision2DecisionCodec, CudaDecisionServerError> {
+        Decision2DecisionCodec::read(
+            variant,
+            &checkpoint_file_paths.paths_for_role(CheckpointFileRole::DecisionHead),
+            &checkpoint_file_paths.paths_for_role(CheckpointFileRole::ScoreBias),
+            model_tokenizer,
+        )
+        .map_err(CudaDecisionServerError::Decision2CodecNotReadable)
+    }
+
+    fn full_weights_decision_server<'model, TDecisionCodec>(
+        variant: &'model dyn ModelVariant,
+        device_profile: &'model dyn DeviceProfile,
         checkpoint_file_paths: &CheckpointFilePaths,
         OpenedTokenizer {
             tokenizer_json,
@@ -170,7 +224,7 @@ impl CudaDecisionServer<'_> {
             ModelTokenizer,
         )
             -> Result<DecisionHead<TDecisionCodec>, CudaDecisionServerError>,
-    ) -> Result<CodecDecisionServer<'variant, TDecisionCodec>, CudaDecisionServerError> {
+    ) -> Result<CodecDecisionServer<'model, TDecisionCodec>, CudaDecisionServerError> {
         model_tokenizer
             .token_id(variant.warmup_token_text())
             .map_err(CudaDecisionServerError::WarmupTokenNotInVocabulary)
@@ -242,61 +296,6 @@ impl CudaDecisionServer<'_> {
             })
     }
 
-    fn clef_decision_head(
-        variant: &dyn ClefModelVariant,
-        checkpoint_file_paths: &CheckpointFilePaths,
-        backbone_checkpoint: &ValidatedSafetensorsCheckpoint,
-        model_tokenizer: ModelTokenizer,
-    ) -> Result<DecisionHead<ClefDecisionCodec>, CudaDecisionServerError> {
-        variant
-            .head_layout()
-            .checked_tensor_schemas()
-            .ok_or(CudaDecisionServerError::ClefHeadSchemasNotDerivable)
-            .and_then(|head_tensor_schemas| {
-                ValidatedSafetensorsCheckpoint::read_headers_and_validate(
-                    &head_tensor_schemas,
-                    &checkpoint_file_paths.paths_for_role(CheckpointFileRole::DecisionHead),
-                )
-                .map_err(CudaDecisionServerError::ClefHeadCheckpointNotValidated)
-            })
-            .and_then(|head_checkpoint| {
-                variant
-                    .head_layout()
-                    .readout_program()
-                    .and_then(|readout_program| {
-                        ClefDecisionCodec::read(
-                            variant,
-                            backbone_checkpoint,
-                            &head_checkpoint,
-                            &readout_program,
-                            model_tokenizer,
-                        )
-                        .map(|decision_codec| DecisionHead {
-                            decision_codec,
-                            readout: DecisionHeadReadout::Program {
-                                readout_program,
-                                head_checkpoint,
-                            },
-                        })
-                    })
-                    .map_err(CudaDecisionServerError::ClefCodecNotReadable)
-            })
-    }
-
-    fn decision2_codec(
-        variant: &dyn Decision2ModelVariant,
-        checkpoint_file_paths: &CheckpointFilePaths,
-        model_tokenizer: ModelTokenizer,
-    ) -> Result<Decision2DecisionCodec, CudaDecisionServerError> {
-        Decision2DecisionCodec::read(
-            variant,
-            &checkpoint_file_paths.paths_for_role(CheckpointFileRole::DecisionHead),
-            &checkpoint_file_paths.paths_for_role(CheckpointFileRole::ScoreBias),
-            model_tokenizer,
-        )
-        .map_err(CudaDecisionServerError::Decision2CodecNotReadable)
-    }
-
     fn kev_codec(
         variant: &dyn KevModelVariant,
         checkpoint_file_paths: &CheckpointFilePaths,
@@ -311,17 +310,17 @@ impl CudaDecisionServer<'_> {
             })
     }
 
-    fn lora_adapted_kev_decision_server<'variant>(
-        variant: &'variant dyn KevModelVariant,
+    fn lora_adapted_kev_decision_server<'model>(
+        variant: &'model dyn KevModelVariant,
         backbone_tensor_schemas: &ConsumedAndIgnoredTensorSchemas,
-        device_profile: &'variant dyn DeviceProfile,
+        device_profile: &'model dyn DeviceProfile,
         checkpoint_file_paths: &CheckpointFilePaths,
         OpenedTokenizer {
             tokenizer_json,
             model_tokenizer,
         }: OpenedTokenizer,
-        lora_adapted_decoder: &'variant LoraAdaptedDecoder<'variant>,
-    ) -> Result<CodecDecisionServer<'variant, KevDecisionCodec>, CudaDecisionServerError> {
+        lora_adapted_decoder: &'model LoraAdaptedDecoder<'model>,
+    ) -> Result<CodecDecisionServer<'model, KevDecisionCodec>, CudaDecisionServerError> {
         model_tokenizer
             .token_id(variant.warmup_token_text())
             .map_err(CudaDecisionServerError::WarmupTokenNotInVocabulary)
@@ -331,7 +330,6 @@ impl CudaDecisionServer<'_> {
                         Self::lora_adapted_kev_model_weights(
                             backbone_tensor_schemas,
                             checkpoint_file_paths,
-                            &checkpoint_file_paths.paths_for_role(CheckpointFileRole::WeightsShard),
                             lora_adapted_decoder,
                         )
                         .map(|model_weights| CodecDecisionServer {
@@ -351,14 +349,13 @@ impl CudaDecisionServer<'_> {
     fn lora_adapted_kev_model_weights(
         backbone_tensor_schemas: &ConsumedAndIgnoredTensorSchemas,
         checkpoint_file_paths: &CheckpointFilePaths,
-        weight_shard_paths: &[PathBuf],
         lora_adapted_decoder: &LoraAdaptedDecoder<'_>,
     ) -> Result<CudaModelWeights, CudaDecisionServerError> {
         ValidatedSafetensorsCheckpoint::read_headers_and_validate(
             backbone_tensor_schemas,
-            weight_shard_paths,
+            &checkpoint_file_paths.paths_for_role(CheckpointFileRole::WeightsShard),
         )
-        .map_err(CudaDecisionServerError::KevBackboneCheckpointNotValidated)
+        .map_err(CudaDecisionServerError::LoraBackboneCheckpointNotValidated)
         .and_then(|backbone_checkpoint| {
             ValidatedSafetensorsCheckpoint::read_headers_and_validate(
                 &lora_adapted_decoder.adapter_tensor_schemas(),
@@ -377,7 +374,7 @@ impl CudaDecisionServer<'_> {
         })
     }
 
-    async fn lora_adapted_kev_server(
+    async fn start_lora_adapted_kev(
         variant: &dyn KevModelVariant,
         base_architecture: &Qwen3_5Architecture,
         lora_layout: &LoraAdapterLayout,
