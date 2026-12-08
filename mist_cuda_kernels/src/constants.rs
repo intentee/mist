@@ -10,6 +10,7 @@ use crate::gather_kernel::GatherKernel;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::layer_norm_kernel::LayerNormKernel;
 use crate::mixture_of_experts_limits::MixtureOfExpertsLimits;
+use crate::mma_large_call_row_grid_tiles::MmaLargeCallRowGridTiles;
 use crate::mma_row_grid_tile::MmaRowGridTile;
 use crate::mma_tall_tiles_call_rows::MmaTallTilesCallRows;
 use crate::offline_quantization_kernel_shapes::OfflineQuantizationKernelShapes;
@@ -17,6 +18,24 @@ use crate::projection_kernel::ProjectionKernel;
 use crate::projection_kernels::ProjectionKernels;
 use crate::projection_tile::ProjectionTile;
 
+/// The fewest rows of a BF16 linear or split-output call on the 128 × 128 tiles staged by tensor maps: the 35B's q|k|v|z and output projections took 271 / 112 µs per call on 64 × 64 tiles against 265 / 95 on them at 1,024 rows, but 140 / 58 against 158 / 94 at 512 (TODO.md, "BF16 row grids staged by tensor maps").
+const BF16_LARGE_CALL_ROW_GRID_MIN_CALL_ROWS: u32 = 1_024;
+/// The fewest input columns of a BF16 call on those tiles: at 2,048 rows the 0.8B's split output and gate/up (1,024 input columns) took 182 / 156 µs on 64 × 64 tiles against 203 / 159 on them, the 35B's q|k|v|z and output projections (2,048 and 4,096) 555 / 199 against 521 / 190 (same entry).
+const BF16_LARGE_CALL_ROW_GRID_MIN_INPUT_COLUMNS: u32 = 2_048;
+/// The fewest tiles of a BF16 call's grid on those tiles: the 0.8B's down projection (3,584 input columns, 8 column tiles) took 42 µs on 64 × 64 tiles against 66 on them at 1,024 rows (64 tiles) but 80 against 67 at 2,048 (128 tiles), and the 35B's output projection 112 against 95 at 1,024 rows (128 tiles) (same entry).
+const BF16_LARGE_CALL_ROW_GRID_MIN_TILES: u32 = 128;
+const LINEAR_LARGE_CALL_ROW_GRID_TILES: MmaLargeCallRowGridTiles = MmaLargeCallRowGridTiles {
+    kernel: CudaKernel::LinearMmaLargeRowGridTilesStagedByTma,
+    tile: PROJECTION_TILE.mma_large_row_grid_tile_staged_by_tma,
+    min_call_rows: BF16_LARGE_CALL_ROW_GRID_MIN_CALL_ROWS,
+    min_input_columns: BF16_LARGE_CALL_ROW_GRID_MIN_INPUT_COLUMNS,
+    min_tiles: BF16_LARGE_CALL_ROW_GRID_MIN_TILES,
+};
+const SPLIT_OUTPUT_LINEAR_LARGE_CALL_ROW_GRID_TILES: MmaLargeCallRowGridTiles =
+    MmaLargeCallRowGridTiles {
+        kernel: CudaKernel::SplitOutputLinearMmaLargeRowGridTilesStagedByTma,
+        ..LINEAR_LARGE_CALL_ROW_GRID_TILES
+    };
 /// The most thread blocks along grid y: `max_grid_dim_y` = 64 × 1024 − 1 of the traits CUDA 13.2's CCCL gives compute capability 12.0 (`cuda/__device/arch_traits.h`, `__common_arch_traits`).
 pub(crate) const MAX_GRID_BLOCK_COUNT_Y: c_uint = 65_535;
 /// The build script's `GRAM_*`, `CHOLESKY_*` and `GPTQ_*` shape constants and `mist_gptq`'s `CHOLESKY_BLOCK_COLUMNS` (`build/kernel_cubins.rs`), whose docs state their sources.
@@ -153,6 +172,7 @@ pub(crate) const PAIRED_FP8_E4M3_AND_BF16_PROJECTION_KERNELS: ProjectionKernels 
         row_grid_tiles_kernel:
             CudaKernel::PairedFp8E4m3AndBf16ProjectionsMmaRowGridTilesStagedByTma,
         row_grid_tile: PROJECTION_TILE.mma_large_row_grid_tile_staged_by_tma,
+        large_call_row_grid_tiles: None,
         tall_tiles_call_rows: MmaTallTilesCallRows::UpToMaxCallRows,
     };
 pub(crate) const PAIRED_BF16_PROJECTION_KERNEL: ProjectionKernel = ProjectionKernel {
@@ -179,6 +199,7 @@ pub(crate) const FP8_E4M3_LINEAR_ROWS_KERNEL: ProjectionKernel = ProjectionKerne
         tall_tiles_kernel: CudaKernel::Fp8E4m3LinearMmaTallTiles,
         row_grid_tiles_kernel: CudaKernel::Fp8E4m3LinearMmaRowGridTilesStagedByTma,
         row_grid_tile: PROJECTION_TILE.mma_large_row_grid_tile_staged_by_tma,
+        large_call_row_grid_tiles: None,
         tall_tiles_call_rows: MmaTallTilesCallRows::UpToMaxCallRows,
     },
     input_element_bytes: size_of::<u8>(),
@@ -194,6 +215,7 @@ pub(crate) const FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS: ProjectionKern
         tall_tiles_kernel: CudaKernel::Fp8E4m3SplitOutputLinearMmaTallTiles,
         row_grid_tiles_kernel: CudaKernel::Fp8E4m3SplitOutputLinearMmaRowGridTilesStagedByTma,
         row_grid_tile: PROJECTION_TILE.mma_large_row_grid_tile_staged_by_tma,
+        large_call_row_grid_tiles: None,
         tall_tiles_call_rows: MmaTallTilesCallRows::UpToMaxCallRows,
     };
 pub(crate) const FP8_E4M3_SPLIT_OUTPUT_LINEAR_ROWS_BUFFER_NAMES: Fp8E4m3SplitOutputBufferNames =
@@ -237,6 +259,7 @@ pub(crate) const LINEAR_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
         tall_tiles_kernel: CudaKernel::LinearMmaTallTiles,
         row_grid_tiles_kernel: CudaKernel::LinearMmaRowGridTiles,
         row_grid_tile: PROJECTION_TILE.mma_row_grid_tile,
+        large_call_row_grid_tiles: Some(&LINEAR_LARGE_CALL_ROW_GRID_TILES),
         tall_tiles_call_rows: MmaTallTilesCallRows::UpToMaxCallRows,
     },
     input_element_bytes: size_of::<u16>(),
@@ -252,6 +275,7 @@ pub(crate) const SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS: ProjectionKernels =
         tall_tiles_kernel: CudaKernel::SplitOutputLinearMmaTallTiles,
         row_grid_tiles_kernel: CudaKernel::SplitOutputLinearMmaRowGridTiles,
         row_grid_tile: PROJECTION_TILE.mma_row_grid_tile,
+        large_call_row_grid_tiles: Some(&SPLIT_OUTPUT_LINEAR_LARGE_CALL_ROW_GRID_TILES),
         tall_tiles_call_rows: MmaTallTilesCallRows::UpToTallTileRows,
     };
 pub(crate) const ROUTER_LOGIT_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
@@ -260,6 +284,7 @@ pub(crate) const ROUTER_LOGIT_ROWS_KERNEL: ProjectionKernel = ProjectionKernel {
         tall_tiles_kernel: CudaKernel::LogitMmaTallTiles,
         row_grid_tiles_kernel: CudaKernel::LogitMmaRowGridTiles,
         row_grid_tile: PROJECTION_TILE.mma_row_grid_tile,
+        large_call_row_grid_tiles: None,
         tall_tiles_call_rows: MmaTallTilesCallRows::UpToMaxCallRows,
     },
     input_element_bytes: size_of::<u16>(),
@@ -275,6 +300,7 @@ pub(crate) const VOCABULARY_LOGIT_ROWS_KERNEL: ProjectionKernel = ProjectionKern
         tall_tiles_kernel: CudaKernel::LogitMmaTallTiles,
         row_grid_tiles_kernel: CudaKernel::LogitMmaRowGridTiles,
         row_grid_tile: PROJECTION_TILE.mma_row_grid_tile,
+        large_call_row_grid_tiles: None,
         tall_tiles_call_rows: MmaTallTilesCallRows::UpToTallTileRows,
     },
     ..ROUTER_LOGIT_ROWS_KERNEL

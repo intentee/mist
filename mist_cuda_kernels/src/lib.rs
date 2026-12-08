@@ -161,6 +161,7 @@ mod mid_segment_snapshot_saves_parameter;
 #[cfg(feature = "cuda")]
 mod mixture_of_experts_limits;
 #[cfg(feature = "cuda")]
+pub mod mma_large_call_row_grid_tiles;
 pub mod mma_row_grid_tile;
 #[cfg(feature = "cuda")]
 mod mma_tall_tiles_call_rows;

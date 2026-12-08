@@ -49,19 +49,19 @@ const MMA_TALL_TILE_ROW_FRAGMENTS: u32 = 4;
 const MMA_TALL_TILES_MAX_CALL_ROWS: u32 = 64;
 /// Row fragments per warp of the 64 × 64 row-grid tile (TODO.md, "Row-grid tiles of 64 rows × 64 output columns, as 2 × 4 warps", against "1 × 4 warps of 8 row fragments").
 const MMA_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP: u32 = 4;
-/// Column fragments per warp of the 64 × 64 row-grid tile that BF16 keeps: 128 × 128 BF16 tiles lost (TODO.md, "BF16 row-grid tiles of 128 × 128 (the FP8/NVFP4 shape) instead of 64 × 64").
+/// Column fragments per warp of the 64 × 64 row-grid tile that BF16 keeps below the large-call thresholds: 128 × 128 BF16 tiles lost there (TODO.md, "BF16 row-grid tiles of 128 × 128 (the FP8/NVFP4 shape) instead of 64 × 64" and "BF16 row grids staged by tensor maps").
 const MMA_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP: u32 = 1;
 /// Warps along the rows of the 64 × 64 row-grid tile (TODO.md, "Row-grid tiles of 64 rows × 64 output columns, as 2 × 4 warps").
 const MMA_ROW_GRID_TILE_WARPS_ALONG_ROWS: u32 = 2;
 /// Warps along the output columns of the 64 × 64 row-grid tile, measured fastest against 2 × 2 warps (TODO.md, "Row-grid tiles of 64 rows × 64 output columns, as 2 × 4 warps").
 const MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS: u32 = 4;
-/// Row fragments per warp of the 128 × 128 FP8 and NVFP4 row-grid tile (TODO.md, "128 × 128 tiles of 2 × 4 warps of 8 row fragments × 2 column fragments").
+/// Row fragments per warp of the 128 × 128 FP8, NVFP4 and large-call BF16 row-grid tile (TODO.md, "128 × 128 tiles of 2 × 4 warps of 8 row fragments × 2 column fragments").
 const MMA_LARGE_ROW_GRID_TILE_ROW_FRAGMENTS_PER_WARP: u32 = 8;
-/// Column fragments per warp of the 128 × 128 FP8 and NVFP4 row-grid tile (TODO.md, "128 × 128 tiles of 2 × 4 warps of 8 row fragments × 2 column fragments").
+/// Column fragments per warp of the 128 × 128 FP8, NVFP4 and large-call BF16 row-grid tile (TODO.md, "128 × 128 tiles of 2 × 4 warps of 8 row fragments × 2 column fragments").
 const MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP: u32 = 2;
-/// Warps along the rows of the 128 × 128 FP8 and NVFP4 row-grid tile (TODO.md, "128 × 128 tiles of 2 × 4 warps of 8 row fragments × 2 column fragments").
+/// Warps along the rows of the 128 × 128 FP8, NVFP4 and large-call BF16 row-grid tile (TODO.md, "128 × 128 tiles of 2 × 4 warps of 8 row fragments × 2 column fragments").
 const MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS: u32 = 2;
-/// Warps along the output columns of the 128 × 128 FP8 and NVFP4 row-grid tile (TODO.md, "128 × 128 tiles of 2 × 4 warps of 8 row fragments × 2 column fragments").
+/// Warps along the output columns of the 128 × 128 FP8, NVFP4 and large-call BF16 row-grid tile (TODO.md, "128 × 128 tiles of 2 × 4 warps of 8 row fragments × 2 column fragments").
 const MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS: u32 = 4;
 /// Input bytes per staged row of one row-grid chunk: 256-byte chunks measured slower (TODO.md, "256-byte chunks"), and staged rows are exactly 128 bytes (commit `bf142ea`; TODO.md, "Staged rows are exactly 128 bytes").
 const MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES: u32 = 128;
@@ -150,7 +150,7 @@ const GPTQ_PENDING_UPDATE_STAGED_BLOCK_POSITIONS: u32 = 64;
 /// Threads along each side of a GPTQ pending-update tile: 16 x 16 threads each own a 4 x 4 block of the 64 x 64 tile.
 const GPTQ_PENDING_UPDATE_THREADS_PER_TILE_SIDE: u32 = 16;
 
-const KERNEL_NAMES: [&str; 71] = [
+const KERNEL_NAMES: [&str; 73] = [
     "add_rms_norm_and_quantize_fp8_e4m3_rows",
     "add_rms_norm_and_quantize_nvfp4_rows",
     "add_rms_norm_rows",
@@ -181,6 +181,8 @@ const KERNEL_NAMES: [&str; 71] = [
     "layer_norm_rows",
     "linear_mma_short_tiles",
     "linear_mma_row_grid_tiles",
+    "linear_mma_large_row_grid_tiles_staged_by_tma",
+    "split_output_linear_mma_large_row_grid_tiles_staged_by_tma",
     "linear_mma_tall_tiles",
     "logit_mma_short_tiles",
     "logit_mma_row_grid_tiles",

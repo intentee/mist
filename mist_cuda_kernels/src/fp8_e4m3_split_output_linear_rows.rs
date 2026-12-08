@@ -74,6 +74,7 @@ impl Fp8E4m3SplitOutputLinearRows {
         fixed_shape.planned_projection_launch(
             FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS,
             self.row_count,
+            self.input_column_count,
             self.output_segments.output_column_count(),
         )
     }

@@ -17,7 +17,7 @@ use crate::projection_kernel::ProjectionKernel;
 #[derive(Clone, Copy, Debug)]
 pub struct ChunkedLogitProjection {
     projection: LinearRows,
-    projection_kernel: ProjectionKernel,
+    weight_dtype: LogitProjectionWeightDtype,
     input_row_byte_count: usize,
     fixed_shape: FixedLaunchShape,
     highest_logit_rows: HighestVocabularyLogitRows,
@@ -34,10 +34,7 @@ impl ChunkedLogitProjection {
         vocabulary_token_bits: CudaDeviceRegion,
         highest_logits: CudaDeviceRegion,
     ) -> Result<Self, CudaKernelsError> {
-        let projection_kernel = match weight_dtype {
-            LogitProjectionWeightDtype::Bf16 => VOCABULARY_LOGIT_ROWS_KERNEL,
-            LogitProjectionWeightDtype::F32 => F32_WEIGHT_LOGIT_ROWS_KERNEL,
-        };
+        let projection_kernel = Self::projection_kernel_of(weight_dtype);
         let fixed_shape = projection.fixed_launch_shape(projection_kernel);
 
         let highest_logit_rows = HighestVocabularyLogitRows {
@@ -59,7 +56,7 @@ impl ChunkedLogitProjection {
                     .map_err(CudaKernelsError::LogitRowWidthExceedsUsize)
                     .map(|logit_row_width| Self {
                         projection,
-                        projection_kernel,
+                        weight_dtype,
                         input_row_byte_count: input_column_count.saturating_mul(size_of::<u16>()),
                         fixed_shape,
                         highest_logit_rows,
@@ -174,8 +171,9 @@ impl ChunkedLogitProjection {
                 };
 
                 let planned = self.fixed_shape.planned_projection_launch(
-                    self.projection_kernel.kernels,
+                    Self::projection_kernel_of(self.weight_dtype).kernels,
                     row_count,
+                    self.projection.input_column_count,
                     self.projection.output_column_count,
                 );
 
@@ -186,5 +184,12 @@ impl ChunkedLogitProjection {
     #[must_use]
     pub const fn logit_chunk_region(&self) -> CudaDeviceRegion {
         self.projection.output_rows
+    }
+
+    const fn projection_kernel_of(weight_dtype: LogitProjectionWeightDtype) -> ProjectionKernel {
+        match weight_dtype {
+            LogitProjectionWeightDtype::Bf16 => VOCABULARY_LOGIT_ROWS_KERNEL,
+            LogitProjectionWeightDtype::F32 => F32_WEIGHT_LOGIT_ROWS_KERNEL,
+        }
     }
 }

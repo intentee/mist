@@ -4,16 +4,20 @@ use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_coun
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::buffer_requirement::BufferRequirement;
+use crate::constants::BF16_ELEMENT_BYTES;
 use crate::constants::LINEAR_ROWS_KERNEL;
 use crate::constants::SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
+use crate::cuda_tensor_map::CudaTensorMap;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::projection_output_segment::ProjectionOutputSegment;
 use crate::projection_output_segments::ProjectionOutputSegments;
+use crate::row_grid_operand_tensor_maps::RowGridOperandTensorMaps;
 use crate::row_tiling::RowTiling;
+use crate::tensor_map_layout::TensorMapLayout;
 use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -69,8 +73,35 @@ impl SplitOutputLinearRows {
         fixed_shape.planned_projection_launch(
             SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS,
             self.row_count,
+            self.input_column_count,
             self.output_segments.output_column_count(),
         )
+    }
+
+    pub(crate) fn tensor_maps_if_wide_enough_for_large_calls(
+        &self,
+        found_or_encoded_tensor_map: impl FnMut(
+            TensorMapLayout,
+        ) -> Result<CudaTensorMap, CudaKernelsError>,
+    ) -> Result<Option<RowGridOperandTensorMaps>, CudaKernelsError> {
+        SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS
+            .large_call_row_grid_tiles_for(self.input_column_count)
+            .map(|_| {
+                self.input_column_count
+                    .checked_mul(BF16_ELEMENT_BYTES)
+                    .ok_or(CudaKernelsError::SplitOutputLinearRowsRowBytesExceedU32 {
+                        input_column_count: self.input_column_count,
+                    })
+                    .and_then(|row_bytes| {
+                        RowGridOperandTensorMaps::of_operand_rows(
+                            self.input_rows,
+                            self.weight,
+                            row_bytes,
+                            found_or_encoded_tensor_map,
+                        )
+                    })
+            })
+            .transpose()
     }
 
     pub(crate) fn validate(&self, fixed_shape: FixedLaunchShape) -> Result<(), CudaKernelsError> {

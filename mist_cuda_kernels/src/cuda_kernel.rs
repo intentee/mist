@@ -79,6 +79,8 @@ kernel_cubins_and_function_names!([
     RouteTokens => "route_tokens",
     SplitOutputLinearMmaShortTiles => "split_output_linear_mma_short_tiles",
     SplitOutputLinearMmaRowGridTiles => "split_output_linear_mma_row_grid_tiles",
+    LinearMmaLargeRowGridTilesStagedByTma => "linear_mma_large_row_grid_tiles_staged_by_tma",
+    SplitOutputLinearMmaLargeRowGridTilesStagedByTma => "split_output_linear_mma_large_row_grid_tiles_staged_by_tma",
     SplitOutputLinearMmaTallTiles => "split_output_linear_mma_tall_tiles",
     SigmoidGateElements => "sigmoid_gate_elements",
     SwigluAndQuantizeNvfp4GroupedRows => "swiglu_and_quantize_nvfp4_grouped_rows",
@@ -154,6 +156,8 @@ pub enum CudaKernel {
     RouteTokens,
     SplitOutputLinearMmaShortTiles,
     SplitOutputLinearMmaRowGridTiles,
+    LinearMmaLargeRowGridTilesStagedByTma,
+    SplitOutputLinearMmaLargeRowGridTilesStagedByTma,
     SplitOutputLinearMmaTallTiles,
     SigmoidGateElements,
     SwigluAndQuantizeNvfp4GroupedRows,
@@ -177,7 +181,7 @@ pub enum CudaKernel {
 
 impl CudaKernel {
     #[must_use]
-    pub const fn all() -> [Self; 71] {
+    pub const fn all() -> [Self; 73] {
         [
             Self::AddRmsNormAndQuantizeFp8E4m3Rows,
             Self::AddRmsNormAndQuantizeNvfp4Rows,
@@ -250,6 +254,8 @@ impl CudaKernel {
             Self::RoundDoublesToFloats,
             Self::AttendHeadsOverBf16KvCellsInRowBlockPairs,
             Self::Nvfp4LinearMmaRowGridTilesStagedByTma,
+            Self::LinearMmaLargeRowGridTilesStagedByTma,
+            Self::SplitOutputLinearMmaLargeRowGridTilesStagedByTma,
         ]
     }
 
@@ -277,6 +283,8 @@ impl CudaKernel {
                 | Self::Fp8E4m3LinearMmaRowGridTilesStagedByTma
                 | Self::Fp8E4m3SplitOutputLinearMmaRowGridTilesStagedByTma
                 | Self::SplitOutputLinearMmaRowGridTiles
+                | Self::LinearMmaLargeRowGridTilesStagedByTma
+                | Self::SplitOutputLinearMmaLargeRowGridTilesStagedByTma
         ) {
             KernelDynamicSharedMemory::SizedByModuleSymbol
         } else {
@@ -358,6 +366,8 @@ impl CudaKernel {
             Self::RoundDoublesToFloats => 68,
             Self::AttendHeadsOverBf16KvCellsInRowBlockPairs => 69,
             Self::Nvfp4LinearMmaRowGridTilesStagedByTma => 70,
+            Self::LinearMmaLargeRowGridTilesStagedByTma => 71,
+            Self::SplitOutputLinearMmaLargeRowGridTilesStagedByTma => 72,
         }
     }
 }

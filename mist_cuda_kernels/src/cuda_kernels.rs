@@ -1909,9 +1909,10 @@ impl CudaKernels {
             KernelLaunch::LayerNormRows(arguments) => {
                 self.launch_layer_norm_rows(arguments, planned)
             }
-            KernelLaunch::LinearRows(arguments) | KernelLaunch::LogitRows(arguments) => {
-                self.launch_projection(arguments, planned)
+            KernelLaunch::LinearRows(arguments) => {
+                self.launch_linear_rows_encoding_tensor_maps(arguments, planned)
             }
+            KernelLaunch::LogitRows(arguments) => self.launch_projection(arguments, planned),
             KernelLaunch::LowRankUpdatedLinearRows(arguments) => {
                 self.launch_low_rank_updated_linear_rows(arguments, planned)
             }
@@ -1938,7 +1939,7 @@ impl CudaKernels {
             }
 
             KernelLaunch::SplitOutputLinearRows(arguments) => {
-                self.launch_split_output_linear_rows(arguments, planned)
+                self.launch_split_output_linear_rows_encoding_tensor_maps(arguments, planned)
             }
             KernelLaunch::RouteTokens(arguments) => self.launch_route_tokens(arguments, planned),
             KernelLaunch::SigmoidGateElements(arguments) => {
@@ -1960,6 +1961,45 @@ impl CudaKernels {
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         self.launch_layer_norm(layer_norm_rows, planned)
+    }
+
+    pub(crate) fn launch_linear_rows(
+        &self,
+        arguments: LinearRows,
+        tensor_maps: Option<&RowGridOperandTensorMaps>,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        if planned.kernel == CudaKernel::LinearMmaLargeRowGridTilesStagedByTma {
+            let LinearRows {
+                input_column_count,
+                output_column_count,
+                row_count,
+                output_rows,
+                ..
+            } = arguments;
+            let mut input_column_count_argument = input_column_count.get();
+            let mut output_column_count_argument = output_column_count.get();
+            let mut row_count_argument = row_count.get();
+            let mut output_rows_pointer = output_rows.device_pointer;
+
+            tensor_maps
+                .copied()
+                .ok_or(CudaKernelsError::LinearRowsTensorMapsAbsent)
+                .and_then(|mut tensor_maps_argument| {
+                    self.launch(
+                        planned,
+                        &mut [
+                            (&raw mut tensor_maps_argument).cast(),
+                            (&raw mut input_column_count_argument).cast(),
+                            (&raw mut output_column_count_argument).cast(),
+                            (&raw mut row_count_argument).cast(),
+                            (&raw mut output_rows_pointer).cast(),
+                        ],
+                    )
+                })
+        } else {
+            self.launch_projection(arguments, planned)
+        }
     }
 
     pub(crate) fn launch_low_rank_updated_linear_rows(
@@ -2745,6 +2785,7 @@ impl CudaKernels {
             input_column_count,
             output_segments,
         }: SplitOutputLinearRows,
+        tensor_maps: Option<&RowGridOperandTensorMaps>,
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         let mut input_rows_pointer = input_rows.device_pointer;
@@ -2753,6 +2794,24 @@ impl CudaKernels {
         let mut output_column_count_argument = output_segments.output_column_count().get();
         let mut row_count_argument = row_count.get();
         let mut output_segments_argument = output_segments.kernel_parameter();
+
+        if planned.kernel == CudaKernel::SplitOutputLinearMmaLargeRowGridTilesStagedByTma {
+            return tensor_maps
+                .copied()
+                .ok_or(CudaKernelsError::SplitOutputLinearRowsTensorMapsAbsent)
+                .and_then(|mut tensor_maps_argument| {
+                    self.launch(
+                        planned,
+                        &mut [
+                            (&raw mut tensor_maps_argument).cast(),
+                            (&raw mut input_column_count_argument).cast(),
+                            (&raw mut output_column_count_argument).cast(),
+                            (&raw mut row_count_argument).cast(),
+                            (&raw mut output_segments_argument).cast(),
+                        ],
+                    )
+                });
+        }
 
         self.launch(
             planned,
@@ -3233,6 +3292,18 @@ impl CudaKernels {
         )
     }
 
+    fn launch_linear_rows_encoding_tensor_maps(
+        &self,
+        arguments: LinearRows,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        arguments
+            .tensor_maps_if_wide_enough_for_large_calls(CudaTensorMap::encoded)
+            .and_then(|tensor_maps| {
+                self.launch_linear_rows(arguments, tensor_maps.as_ref(), planned)
+            })
+    }
+
     fn launch_nvfp4_linear_rows_encoding_tensor_maps(
         &self,
         arguments: Nvfp4LinearRows,
@@ -3254,6 +3325,18 @@ impl CudaKernels {
             .tensor_maps(CudaTensorMap::encoded)
             .and_then(|tensor_maps| {
                 self.launch_paired_fp8_e4m3_and_bf16_projections(arguments, &tensor_maps, planned)
+            })
+    }
+
+    fn launch_split_output_linear_rows_encoding_tensor_maps(
+        &self,
+        arguments: SplitOutputLinearRows,
+        planned: PlannedKernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
+        arguments
+            .tensor_maps_if_wide_enough_for_large_calls(CudaTensorMap::encoded)
+            .and_then(|tensor_maps| {
+                self.launch_split_output_linear_rows(arguments, tensor_maps.as_ref(), planned)
             })
     }
 

@@ -53,6 +53,7 @@ impl PairedFp8E4m3AndBf16Projections {
         fixed_shape.planned_projection_launch(
             PAIRED_FP8_E4M3_AND_BF16_PROJECTION_KERNELS,
             self.fp8_e4m3.row_count,
+            self.fp8_e4m3.input_column_count,
             self.fp8_e4m3_tile_columns_then_bf16_columns(
                 PROJECTION_TILE
                     .mma_large_row_grid_tile_staged_by_tma

@@ -74,6 +74,7 @@ impl Fp8E4m3LinearRows {
         fixed_shape.planned_projection_launch(
             FP8_E4M3_LINEAR_ROWS_KERNEL.kernels,
             self.row_count,
+            self.input_column_count,
             self.output_column_count,
         )
     }

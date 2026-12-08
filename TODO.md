@@ -522,6 +522,20 @@ Done in the working tree (uncommitted; the user commits):
       - **Occupancy launch bound**: with only a thread bound, ptxas held the 64 × 64 BF16 row-grid tiles at 64 registers and, with the new store, spilled 8 bytes. Their bound now states the blocks an SM's shared memory holds (`multiprocessor_blocks_by_shared_memory`: 2 for the 64 × 64 tiles, 1 for every TMA tile), and they use 79 registers with no spill.
       - Tensor-core peak measured on the RTX 5090 (independent `mma.sync` chains, 32 warps per SM): BF16 m16n8k16 256 TFLOPS, FP8 m16n8k32 512 TFLOPS. The 35B's BF16 split output runs at 185 TFLOPS (72%) against vLLM's about 221 (86%); the 27B's paired FP8 at 379 (74%).
       - Local memory before and after these changes, open: `nvfp4_linear_mma_row_grid_tiles` (the cp.async NVFP4 row grid of 10 warps, which ptxas caps at 168 registers: 297 spill instructions; it serves input widths whose scale rows are not whole 16-byte vectors, which no catalogued model has), `solve_cholesky_panel` (10), `derive_rotary_cosines_and_sines` (5), `normalize_delta_rule_heads_and_derive_chunk_coefficients` (2).
+      - **BF16 row grids staged by tensor maps** (2026-12-08): BF16 linear and split-output calls of at least 1,024 rows, 2,048 input columns and 128 tiles run on the 128 × 128 tile staged by tensor maps with its staging warpgroup (`linear_mma_large_row_grid_tiles_staged_by_tma`, `split_output_linear_mma_large_row_grid_tiles_staged_by_tma`, `MmaLargeCallRowGridTiles`); others keep the 64 × 64 tiles. A launch list encodes the tensor maps of a projection that can take them once.
+        - Per call on 64 × 64 against 128 × 128 tiles, by prompt length (`logs/timeline-prefill{128,256,512,1024,2048}-*-{gemm2-3961795,gemm2-epilogue,bf16-tma-exp}.txt`), in µs:
+
+          | Projection (input columns) | 128 | 256 | 512 | 1,024 | 2,048 |
+          |---|---|---|---|---|---|
+          | 35B q\|k\|v\|z (2,048) | 46 / 54 | 74 / 106 | 140 / 158 | 271 / 265 | 555 / 521 |
+          | 35B output (4,096) | 31 / 93 | 31 / 94 | 58 / 94 | 112 / 95 | 199 / 190 |
+          | 0.8B down (3,584) | 21 / 65 | 22 / 65 | 22 / 65 | 42 / 66 | 80 / 67 |
+          | 0.8B split output (1,024) | 18 / 30 | 31 / 31 | 51 / 60 | 95 / 116 | 182 / 203 |
+          | 0.8B gate/up (1,024) | 17 / 27 | 24 / 28 | 44 / 54 | 79 / 82 | 156 / 159 |
+
+        - Below 1,024 rows or 128 tiles the 128 × 128 grid leaves most of the 170 SMs idle (the 35B's output projection at 512 rows and the 0.8B's down projection at 1,024 are 64 tiles); at 1,024 input columns each tile's start and store outweigh its 16 chunks. Blind naming round 230 named the kernels by their large tile and the tensor maps by the width that decides them. With 128 × 128 tiles at every row-grid call, the 35B's 128 / 128 decode lost 3.3% at c = 48 and 64 (`logs/decode-35b-bf16-tma-2026-12-08/`).
+        - End to end, 35B (`logs/prefill-2048-35b-2026-12-08/`, `logs/decode-35b-bf16-tma-2026-12-08/`): 2,048 prompt and 16 output tokens at c = 1 / 8 / 16 / 32 / 64, 128 / 211 / 227 / 230 / 230 → 129 / 218 / 236 / 240 / 240 tok/s against vLLM's 121 / 162 / 232 / 158 / 158 the same day (0.98 → 1.02 at c = 16); 128 / 128 at c = 32 / 48 / 64 unchanged (2,925 / 3,585 / 4,177 → 2,929 / 3,603 / 4,190). 80 generations each of the 0.8B, 35B and 27B are byte-identical (`logs/identity-*-recompute-bf16-tma-final.json`).
+        - Open: calls of few row and column tiles leave SMs idle at every tile size. Splitting K across blocks along the canonical chain segments, each block one segment and a second pass summing them in order, would keep outputs bit for bit.
     - **Comparison at c = 1 / 8 / 16 / 32 / 64** (mist and vLLM in one run, after the mid-segment snapshots). Output tok/s:
       - 2,048 prompt tokens, 16 output (`logs/prefill-2048-2026-12-07-mid-segment-e2/`):
 

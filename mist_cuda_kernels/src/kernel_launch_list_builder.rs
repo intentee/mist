@@ -81,6 +81,30 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             .validate(fixed_shape)
             .and_then(|()| match (launch, resolved_launch) {
                 (
+                    KernelLaunch::LinearRows(arguments),
+                    KernelLaunch::LinearRows(resolved_arguments),
+                ) => resolved_arguments
+                    .tensor_maps_if_wide_enough_for_large_calls(|layout| {
+                        self.found_or_encoded_tensor_map(layout)
+                    })
+                    .map(|tensor_maps| KernelLaunchListEntry::LinearRows {
+                        arguments: Box::new(arguments),
+                        tensor_maps: tensor_maps.map(Box::new),
+                        geometry_index,
+                    }),
+                (
+                    KernelLaunch::SplitOutputLinearRows(arguments),
+                    KernelLaunch::SplitOutputLinearRows(resolved_arguments),
+                ) => resolved_arguments
+                    .tensor_maps_if_wide_enough_for_large_calls(|layout| {
+                        self.found_or_encoded_tensor_map(layout)
+                    })
+                    .map(|tensor_maps| KernelLaunchListEntry::SplitOutputLinearRows {
+                        arguments: Box::new(arguments),
+                        tensor_maps: tensor_maps.map(Box::new),
+                        geometry_index,
+                    }),
+                (
                     KernelLaunch::Nvfp4LinearRows(arguments),
                     KernelLaunch::Nvfp4LinearRows(resolved_arguments),
                 ) => resolved_arguments

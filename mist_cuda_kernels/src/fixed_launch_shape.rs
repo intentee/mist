@@ -20,6 +20,7 @@ use crate::constants::WARP_SCHEDULERS_PER_MULTIPROCESSOR;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
 use crate::launch_shape::LaunchShape;
+use crate::mma_large_call_row_grid_tiles::MmaLargeCallRowGridTiles;
 use crate::mma_tall_tiles_call_rows::MmaTallTilesCallRows;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::projection_kernels::ProjectionKernels;
@@ -342,6 +343,7 @@ impl FixedLaunchShape {
         self,
         kernels: ProjectionKernels,
         row_count: NonZeroU32,
+        input_column_count: NonZeroU32,
         output_column_count: NonZeroU32,
     ) -> PlannedKernelLaunch {
         match kernels {
@@ -355,6 +357,7 @@ impl FixedLaunchShape {
                 row_grid_tiles_kernel,
                 row_grid_tile,
                 tall_tiles_call_rows,
+                ..
             } => {
                 if row_count.get() <= PROJECTION_TILE.mma_short_tile_rows {
                     self.planned_launch(short_tiles_kernel, 1)
@@ -371,6 +374,26 @@ impl FixedLaunchShape {
                     self.planned_launch(
                         tall_tiles_kernel,
                         row_count.get().div_ceil(PROJECTION_TILE.mma_tall_tile_rows),
+                    )
+                } else if let Some(&MmaLargeCallRowGridTiles {
+                    kernel,
+                    tile,
+                    min_call_rows,
+                    min_tiles,
+                    ..
+                }) = kernels.large_call_row_grid_tiles_for(input_column_count)
+                    && row_count.get() >= min_call_rows
+                    && row_count
+                        .get()
+                        .div_ceil(tile.rows)
+                        .saturating_mul(output_column_count.get().div_ceil(tile.columns))
+                        >= min_tiles
+                {
+                    PlannedKernelLaunch::of_row_grid_tiles(
+                        kernel,
+                        tile,
+                        row_count,
+                        output_column_count,
                     )
                 } else {
                     PlannedKernelLaunch::of_row_grid_tiles(
@@ -437,6 +460,46 @@ mod tests {
     use std::num::NonZeroU32;
 
     use super::FixedLaunchShape;
+    use crate::constants::LINEAR_ROWS_KERNEL;
+    use crate::cuda_kernel::CudaKernel;
+    use crate::row_tiling::RowTiling;
+
+    #[test]
+    fn bf16_linear_calls_of_enough_rows_input_columns_and_tiles_run_on_large_tiles_staged_by_tma() {
+        let kernel_of = |row_count: u32, input_column_count: u32, output_column_count: u32| {
+            let output_column_count = NonZeroU32::new(output_column_count).unwrap();
+
+            FixedLaunchShape::of_projection(
+                LINEAR_ROWS_KERNEL.kernels,
+                output_column_count,
+                RowTiling::Available {
+                    column_block_count: 64,
+                },
+            )
+            .planned_projection_launch(
+                LINEAR_ROWS_KERNEL.kernels,
+                NonZeroU32::new(row_count).unwrap(),
+                NonZeroU32::new(input_column_count).unwrap(),
+                output_column_count,
+            )
+            .kernel
+        };
+
+        assert_eq!(
+            [
+                kernel_of(1023, 2048, 2048),
+                kernel_of(1024, 2040, 2048),
+                kernel_of(1024, 2048, 1920),
+                kernel_of(1024, 2048, 2048)
+            ],
+            [
+                CudaKernel::LinearMmaRowGridTiles,
+                CudaKernel::LinearMmaRowGridTiles,
+                CudaKernel::LinearMmaRowGridTiles,
+                CudaKernel::LinearMmaLargeRowGridTilesStagedByTma
+            ]
+        );
+    }
 
     #[test]
     fn row_slice_blocks_hold_the_fewest_warps_that_fill_the_resident_threads_up_to_a_slice() {

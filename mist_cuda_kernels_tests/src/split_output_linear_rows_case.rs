@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_kernels::split_output_linear_rows::SplitOutputLinearRows;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
@@ -89,6 +90,19 @@ impl SplitOutputLinearRowsCase {
         case_device_memory: KernelCaseDeviceMemory<'_>,
         kernels: &CudaKernels,
     ) -> Result<Vec<Vec<f64>>, CudaKernelsTestsError> {
+        self.split_output_rows_launched_by(case_device_memory, |split_output_linear_rows| {
+            kernels.split_output_linear_rows(split_output_linear_rows)
+        })
+    }
+
+    /// # Errors
+    ///
+    /// Returns the [`CudaKernelsTestsError`] of device memory that cannot be allocated, written or read, of a segment count the kernels do not take, or of a launch that does not run.
+    pub fn split_output_rows_launched_by(
+        &self,
+        case_device_memory: KernelCaseDeviceMemory<'_>,
+        launch: impl FnOnce(SplitOutputLinearRows) -> Result<(), CudaKernelsError>,
+    ) -> Result<Vec<Vec<f64>>, CudaKernelsTestsError> {
         let input_rows =
             case_device_memory.uploaded(&Bf16Dtype.encode_from_f32(&self.projection.input_rows))?;
         let weight =
@@ -103,17 +117,16 @@ impl SplitOutputLinearRowsCase {
                 .saturating_mul(size_of::<u16>()),
         )?;
 
-        kernels
-            .split_output_linear_rows(SplitOutputLinearRows {
-                input_rows: *input_rows,
-                weight: *weight,
-                row_count: self.projection.row_count,
-                input_column_count: self.projection.input_column_count,
-                output_segments: self
-                    .segment_column_counts
-                    .output_segments_in(&output, self.projection.row_count)?,
-            })
-            .map_err(CudaKernelsTestsError::KernelNotRun)?;
+        launch(SplitOutputLinearRows {
+            input_rows: *input_rows,
+            weight: *weight,
+            row_count: self.projection.row_count,
+            input_column_count: self.projection.input_column_count,
+            output_segments: self
+                .segment_column_counts
+                .output_segments_in(&output, self.projection.row_count)?,
+        })
+        .map_err(CudaKernelsTestsError::KernelNotRun)?;
 
         self.segment_column_counts.values_of_each_segment(
             case_device_memory.downloaded(&output, &Bf16Dtype)?,
