@@ -846,75 +846,32 @@ __device__ inline void project_nvfp4_mma_row_grid_tile_staged_by_tma(
                                           ((Shape::staged_row_stride_vectors * static_cast<std::uint32_t>(sizeof(cute::uint128_t))) +
                                            Shape::chunk_row_block_scale_bytes);
     const ProjectionTile tile = mma_projection_tile_of_thread_block<Shape>(row_count.value, output_column_count.value);
-    const MmaChainSegmentation segments = mma_chain_segmentation_of<nvfp4_k_group_input_columns>(input_column_count);
-    const std::uint32_t chunk_count = row_grid_input_column_chunk_count<Shape>(input_column_count);
-    const std::uint32_t prefetched_chunk_count = lesser(Shape::chunk_buffer_count, chunk_count);
-    const bool copies_chunks = threadIdx.x == 0;
-    typename Shape::Accumulators segment_accumulators;
     typename Shape::Accumulators running_sum_of_segments;
-    RowGridSegmentBoundary segment_boundary {segments.k_groups_per_segment};
 
     init_tma_staged_chunk_barriers<Shape>(staging);
 
-    if (copies_chunks) {
-        for (std::uint32_t chunk = 0; chunk < prefetched_chunk_count; ++chunk) {
-            cutlass::arch::ClusterTransactionBarrier::arrive_and_expect_tx(&staging.buffer_filled_barriers[chunk], chunk_bytes);
-            copy_nvfp4_chunk_weights<Shape>(weight_maps, staging, tile, chunk);
-        }
+    if (thread_is_in_row_grid_staging_warp<Shape>()) {
+        copy_tma_staged_row_grid_chunks<Shape, chunk_bytes>(
+            row_grid_input_column_chunk_count<Shape>(input_column_count),
+            staging,
+            [&](const std::uint32_t chunk) { copy_nvfp4_chunk_weights<Shape>(weight_maps, staging, tile, chunk); },
+            [&](const std::uint32_t chunk) { copy_nvfp4_chunk_inputs<Shape>(input_maps, staging, tile, chunk); });
+        return;
     }
 
-    cudaGridDependencySynchronize();
-
-    if (copies_chunks) {
-        for (std::uint32_t chunk = 0; chunk < prefetched_chunk_count; ++chunk) {
-            copy_nvfp4_chunk_inputs<Shape>(input_maps, staging, tile, chunk);
-        }
-    }
-
-    set_to_zero(segment_accumulators);
-    set_to_zero(running_sum_of_segments);
-
-    const auto accumulate_chunks = [&](const auto tile_fills_row_capacity) {
-        for (std::uint32_t chunk = 0; chunk < chunk_count; ++chunk) {
-            const std::uint32_t buffer_index = chunk % Shape::chunk_buffer_count;
-            const std::uint32_t buffer_phase = (chunk / Shape::chunk_buffer_count) % 2;
-
-            cutlass::arch::ClusterBarrier::wait(&staging.buffer_filled_barriers[buffer_index], buffer_phase);
-            accumulate_row_grid_chunk<Shape>(
-                chunk * Shape::k_groups_per_chunk,
-                segments,
-                segment_boundary,
-                segment_accumulators,
-                running_sum_of_segments,
-                [&](const std::uint32_t k_group_in_chunk) {
-                    accumulate_nvfp4_row_grid_k_group<Shape, decltype(tile_fills_row_capacity)::value>(
-                        staging.chunk_buffers[buffer_index],
-                        row_grid_warp_k_group_position<Shape>(k_group_in_chunk),
-                        RowCount {tile.row_count},
-                        segment_accumulators);
-                });
-            __syncwarp();
-
-            if (threadIdx.x % threads_per_warp == 0) {
-                cutlass::arch::ClusterBarrier::arrive(&staging.buffer_released_barriers[buffer_index]);
-            }
-
-            if (copies_chunks && chunk + Shape::chunk_buffer_count < chunk_count) {
-                cutlass::arch::ClusterBarrier::wait(&staging.buffer_released_barriers[buffer_index], buffer_phase);
-                cutlass::arch::ClusterTransactionBarrier::arrive_and_expect_tx(&staging.buffer_filled_barriers[buffer_index], chunk_bytes);
-                copy_nvfp4_chunk_weights<Shape>(weight_maps, staging, tile, chunk + Shape::chunk_buffer_count);
-                copy_nvfp4_chunk_inputs<Shape>(input_maps, staging, tile, chunk + Shape::chunk_buffer_count);
-            }
-        }
-    };
-
-    if (tile.row_count == Shape::rows) {
-        accumulate_chunks(std::true_type {});
-    } else {
-        accumulate_chunks(std::false_type {});
-    }
-
-    move_segment_into_running_sum(segment_accumulators, running_sum_of_segments);
+    accumulate_tma_staged_row_grid_chunks<Shape>(
+        tile,
+        input_column_count,
+        mma_chain_segmentation_of<nvfp4_k_group_input_columns>(input_column_count),
+        staging,
+        running_sum_of_segments,
+        [&](const std::uint32_t buffer_index,
+            const RowGridWarpKGroupPosition position,
+            const auto tile_fills_row_capacity,
+            typename Shape::Accumulators& segment_accumulators) {
+            accumulate_nvfp4_row_grid_k_group<Shape, decltype(tile_fills_row_capacity)::value>(
+                staging.chunk_buffers[buffer_index], position, RowCount {tile.row_count}, segment_accumulators);
+        });
     store_row_grid_tile<Shape>(tile, output_column_count.value, running_sum_of_segments, store);
 }
 
@@ -936,7 +893,7 @@ using Nvfp4MmaRowGridTileShapeStagedByTma = Nvfp4MmaRowGridTileShapeOf<
     MIST_MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS,
     MIST_MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES,
     MIST_MMA_NVFP4_ROW_GRID_TILE_CHUNK_BUFFERS,
-    0>;
+    row_grid_tile_tma_copying_threads>;
 
 }
 

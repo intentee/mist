@@ -69,6 +69,8 @@ const MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES: u32 = 128;
 const MMA_BF16_AND_FP8_ROW_GRID_TILE_CHUNK_BUFFERS: u32 = 3;
 /// Warps of a row-grid block that only stage chunks: one warp issuing every copy held back the row-grid tiles; the 27B's 768-token prefill step measured 105.1 / 99.8 / 99.5 / 100.3 ms with 1 / 2 / 3 / 4 staging warps, the last three within 0.8% while one run's steps spread about 5%, so the fewest (TODO.md, "Row-grid tiles staged by two warps").
 const MMA_ROW_GRID_TILE_STAGING_WARPS: u32 = 2;
+/// Warps of a row-grid block staged by tensor maps that only issue its copies: one warpgroup, the unit `setmaxnreg` moves registers between (PTX ISA 9.2, "setmaxnreg"), as the vendored CUTLASS v4.8.1 SM120 kernel loads with one (`NumLoadWarpGroups` in `cutlass/gemm/kernel/sm120_gemm_tma_warpspecialized_cooperative_asymmetric_dma.hpp`); the 27B's NVFP4 gate/up and down calls measured 767 / 366 µs with one MMA thread copying, 748 / 360 µs with the warpgroup, and 820 / 377 µs with one copying warp, at which ptxas capped the block at 168 registers and spilled (TODO.md, "a fourth of the block's warps as a copying warpgroup").
+const MMA_ROW_GRID_TILE_TMA_COPYING_WARPS: u32 = 4;
 /// Chunk buffers of the NVFP4 row-grid tile: a third would pass the 99 KiB of shared memory per block with the block scales (TODO.md, "2 for the NVFP4 tile").
 const MMA_NVFP4_ROW_GRID_TILE_CHUNK_BUFFERS: u32 = 2;
 /// MMA warps of one NVFP4 expert tile: 8 measured fastest at 64 concurrent requests against 2, 4 and 16 (TODO.md, "warps per block 2 / 4 / 8 / 16").
@@ -119,6 +121,10 @@ const PROJECTION_ROWS_KERNEL_ROWS_PER_GROUP: u32 = 4;
 const PROJECTION_ROWS_KERNEL_UNPACKED_UNROLLED_CHUNKS: u32 = 4;
 /// The most threads of one thread block: `max_threads_per_block` = 1024 of the traits CUDA 13.2's CCCL gives compute capability 12.0 (`cuda/__device/arch_traits.h`, `__common_arch_traits`).
 const MAX_THREADS_PER_BLOCK: u32 = 1_024;
+/// Shared memory of one multiprocessor: `max_shared_memory_per_multiprocessor` = 100 KiB of the traits CUDA 13.2's CCCL gives compute capability 12.0 (`cuda/__device/arch_traits.h`, `arch_traits<arch_id::sm_120>`), as the RTX 5090 reports.
+const SHARED_MEMORY_BYTES_PER_MULTIPROCESSOR: u32 = 102_400;
+/// Shared memory the driver reserves for each block: `reserved_shared_memory_per_block` = 1,024 of the same traits for compute capability 8.0 and later (`__common_arch_traits`), as the RTX 5090 reports.
+const RESERVED_SHARED_MEMORY_BYTES_PER_BLOCK: u32 = 1_024;
 /// The most experts the routing and grouping kernels hold: one per thread of a `MAX_THREADS_PER_BLOCK` block and one per bit of a 32-lane warp's 32-bit slot words, as `kernels/mixture_of_experts.cuh` and `kernels/group_expert_assignments.cu` assert.
 const MAX_EXPERT_COUNT: u32 = 1_024;
 /// The most experts routed per token: one per lane of a 32-thread warp, as `kernels/mixture_of_experts.cuh` asserts.
@@ -412,6 +418,10 @@ impl KernelCubins {
                 value: i64::from(MMA_ROW_GRID_TILE_STAGING_WARPS),
             },
             MacroDefinition {
+                name: "MIST_MMA_ROW_GRID_TILE_TMA_COPYING_WARPS".to_owned(),
+                value: i64::from(MMA_ROW_GRID_TILE_TMA_COPYING_WARPS),
+            },
+            MacroDefinition {
                 name: "MIST_MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS".to_owned(),
                 value: i64::from(MMA_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
             },
@@ -554,6 +564,14 @@ impl KernelCubins {
                 value: i64::from(MAX_THREADS_PER_BLOCK),
             },
             MacroDefinition {
+                name: "MIST_SHARED_MEMORY_BYTES_PER_MULTIPROCESSOR".to_owned(),
+                value: i64::from(SHARED_MEMORY_BYTES_PER_MULTIPROCESSOR),
+            },
+            MacroDefinition {
+                name: "MIST_RESERVED_SHARED_MEMORY_BYTES_PER_BLOCK".to_owned(),
+                value: i64::from(RESERVED_SHARED_MEMORY_BYTES_PER_BLOCK),
+            },
+            MacroDefinition {
                 name: "MIST_SPLIT_OUTPUT_SEGMENT_COUNT".to_owned(),
                 value: i64::from(SPLIT_OUTPUT_SEGMENT_COUNT),
             },
@@ -618,7 +636,8 @@ impl KernelCubins {
                 .saturating_mul(MMA_LARGE_ROW_GRID_TILE_COLUMN_FRAGMENTS_PER_WARP)
                 .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
             MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_ROWS
-                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS),
+                .saturating_mul(MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS)
+                .saturating_add(MMA_ROW_GRID_TILE_TMA_COPYING_WARPS),
             MMA_ACTIVATION_ROWS_PER_FRAGMENT.saturating_mul(NVFP4_EXPERT_TILE_ROW_FRAGMENTS),
             NVFP4_EXPERT_TILE_MMA_WARPS.saturating_add(MMA_ROW_GRID_TILE_STAGING_WARPS)
         )

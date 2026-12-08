@@ -44,13 +44,12 @@ __device__ inline ProjectionOutputPlacement projection_output_placement(
 
 __device__ inline void store_into_output_segment(
     const ProjectionOutputSegments& output_segments,
-    const OutputColumnCount output_column_count,
     const ProjectionOutputElement element,
     const float value)
 {
     const ProjectionOutputPlacement placement = projection_output_placement(output_segments, element.output_column);
 
-    placement.output_rows[((element.projection_output_offset / output_column_count.value) * placement.segment_column_count) + placement.segment_column] =
+    placement.output_rows[(static_cast<std::uint64_t>(element.row) * placement.segment_column_count) + placement.segment_column] =
         __float2bfloat16_rn(value);
 }
 }

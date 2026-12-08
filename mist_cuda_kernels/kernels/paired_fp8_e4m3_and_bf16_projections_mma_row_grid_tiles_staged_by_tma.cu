@@ -5,6 +5,7 @@
 #include "paired_fp8_e4m3_and_bf16_projections_tiles.cuh"
 #include "kernel_arguments.cuh"
 #include "mma_projection_tile.cuh"
+#include "multiprocessor_occupancy.cuh"
 #include "projection_output_segments.cuh"
 
 namespace {
@@ -15,7 +16,7 @@ using TileShapes = mist::PairedTileShapes<mist::Fp8E4m3MmaRowGridTileShapeStaged
 
 extern "C" __device__ const std::uint32_t dynamic_shared_memory_bytes = TileShapes::largest_staging_bytes;
 
-extern "C" __global__ void __launch_bounds__(TileShapes::threads) paired_fp8_e4m3_and_bf16_projections_mma_row_grid_tiles_staged_by_tma(
+extern "C" __global__ void __launch_bounds__(TileShapes::threads, mist::multiprocessor_blocks_by_shared_memory(TileShapes::largest_staging_bytes)) paired_fp8_e4m3_and_bf16_projections_mma_row_grid_tiles_staged_by_tma(
     const __grid_constant__ mist::RowGridOperandTensorMaps fp8_e4m3_tensor_maps,
     const mist::TokenScales<const float> token_scales,
     const mist::OutputChannelScales<const float> output_channel_scales,

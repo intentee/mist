@@ -30,8 +30,12 @@ extern "C" __global__ void __launch_bounds__(mist::Nvfp4MmaRowGridTileShape::thr
         output_column_count,
         row_count,
         staging[0],
-        [&](const mist::ProjectionOutputElement element, const float sum) {
-            output_rows[element.projection_output_offset] = __float2bfloat16_rn(__fmul_rn(
-                accumulator_scales.elements[element.output_column / output_columns_per_accumulator_scale.value], sum));
+        mist::ProjectionOutputStore {
+            [accumulator_scales, output_columns_per_accumulator_scale](const mist::ProjectionOutputElement element, const float sum) {
+                return __fmul_rn(accumulator_scales.elements[element.output_column / output_columns_per_accumulator_scale.value], sum);
+            },
+            [output_rows](const mist::ProjectionOutputElement element, const float value) {
+                output_rows[element.projection_output_offset] = __float2bfloat16_rn(value);
+            },
         });
 }

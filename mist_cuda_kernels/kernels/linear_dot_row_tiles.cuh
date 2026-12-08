@@ -76,7 +76,24 @@ struct ProjectionTile {
 
 struct ProjectionOutputElement {
     std::uint64_t projection_output_offset;
+    std::uint32_t row;
     std::uint32_t output_column;
+};
+
+template <typename OutputValueOfSum, typename WriteOutputValue>
+struct ProjectionOutputStore {
+    OutputValueOfSum output_value_of_sum;
+    WriteOutputValue write_output_value;
+};
+
+template <typename OutputValueOfSum, typename WriteOutputValue>
+ProjectionOutputStore(OutputValueOfSum, WriteOutputValue) -> ProjectionOutputStore<OutputValueOfSum, WriteOutputValue>;
+
+struct SumAsOutputValue {
+    __device__ float operator()(const ProjectionOutputElement /*element*/, const float sum) const
+    {
+        return sum;
+    }
 };
 
 template <typename Input, typename WeightRows, std::uint32_t ChunkInputColumns>

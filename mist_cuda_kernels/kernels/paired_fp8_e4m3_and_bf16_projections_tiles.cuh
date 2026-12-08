@@ -82,8 +82,11 @@ __device__ inline void project_tile_of_either_paired_projection(
             rows.row_count,
             ProjectionTileIndex {blockIdx.x, blockIdx.y},
             bf16_staging,
-            [&](const ProjectionOutputElement element, const float value) {
-                bf16.output_rows.elements[element.projection_output_offset] = __float2bfloat16_rn(value);
+            ProjectionOutputStore {
+                SumAsOutputValue {},
+                [&bf16](const ProjectionOutputElement element, const float value) {
+                    bf16.output_rows.elements[element.projection_output_offset] = __float2bfloat16_rn(value);
+                },
             });
     } else {
         project_fp8_e4m3_rows_on_tensor_cores_at<Fp8E4m3Shape>(
@@ -97,7 +100,7 @@ __device__ inline void project_tile_of_either_paired_projection(
             ProjectionTileIndex {blockIdx.x, blockIdx.y - bf16_column_tile_count},
             fp8_e4m3_staging,
             [&](const ProjectionOutputElement element, const float scaled_sum) {
-                store_into_output_segment(fp8_e4m3.output_segments, fp8_e4m3.output_column_count, element, scaled_sum);
+                store_into_output_segment(fp8_e4m3.output_segments, element, scaled_sum);
             });
     }
 }
@@ -121,8 +124,11 @@ __device__ inline void project_tile_of_either_paired_projection_staged_by_tma(
             rows.row_count,
             ProjectionTileIndex {blockIdx.x, blockIdx.y},
             bf16_staging,
-            [&](const ProjectionOutputElement element, const float value) {
-                bf16.output_rows.elements[element.projection_output_offset] = __float2bfloat16_rn(value);
+            ProjectionOutputStore {
+                SumAsOutputValue {},
+                [&bf16](const ProjectionOutputElement element, const float value) {
+                    bf16.output_rows.elements[element.projection_output_offset] = __float2bfloat16_rn(value);
+                },
             });
     } else {
         project_fp8_e4m3_rows_staged_by_tma_at<Fp8E4m3Shape>(
@@ -135,7 +141,7 @@ __device__ inline void project_tile_of_either_paired_projection_staged_by_tma(
             ProjectionTileIndex {blockIdx.x, blockIdx.y - bf16_column_tile_count},
             fp8_e4m3_staging,
             [&](const ProjectionOutputElement element, const float scaled_sum) {
-                store_into_output_segment(fp8_e4m3.output_segments, fp8_e4m3.output_column_count, element, scaled_sum);
+                store_into_output_segment(fp8_e4m3.output_segments, element, scaled_sum);
             });
     }
 }

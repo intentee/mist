@@ -22,7 +22,10 @@ extern "C" __global__ void __launch_bounds__(mist::Bf16MmaTallTileShape::threads
         output_column_count,
         row_count,
         staging,
-        [output_segments, output_column_count](const mist::ProjectionOutputElement element, const float value) {
-            mist::store_into_output_segment(output_segments, output_column_count, element, value);
+        mist::ProjectionOutputStore {
+            mist::SumAsOutputValue {},
+            [output_segments](const mist::ProjectionOutputElement element, const float value) {
+                mist::store_into_output_segment(output_segments, element, value);
+            },
         });
 }

@@ -5,11 +5,12 @@
 #include "kernel_arguments.cuh"
 #include "linear_dot_row_tiles.cuh"
 #include "mma_projection_tile.cuh"
+#include "multiprocessor_occupancy.cuh"
 #include "projection_output_segments.cuh"
 
 extern "C" __device__ const std::uint32_t dynamic_shared_memory_bytes = sizeof(mist::Bf16MmaRowGridTileShape::Staging);
 
-extern "C" __global__ void __launch_bounds__(mist::Bf16MmaRowGridTileShape::threads) split_output_linear_mma_row_grid_tiles(
+extern "C" __global__ void __launch_bounds__(mist::Bf16MmaRowGridTileShape::threads, mist::multiprocessor_blocks_by_shared_memory(sizeof(mist::Bf16MmaRowGridTileShape::Staging))) split_output_linear_mma_row_grid_tiles(
     const __nv_bfloat16* const input_rows,
     const __nv_bfloat16* const weight,
     const mist::InputColumnCount input_column_count,
@@ -26,7 +27,10 @@ extern "C" __global__ void __launch_bounds__(mist::Bf16MmaRowGridTileShape::thre
         output_column_count,
         row_count,
         staging[0],
-        [output_segments, output_column_count](const mist::ProjectionOutputElement element, const float value) {
-            mist::store_into_output_segment(output_segments, output_column_count, element, value);
+        mist::ProjectionOutputStore {
+            mist::SumAsOutputValue {},
+            [output_segments](const mist::ProjectionOutputElement element, const float value) {
+                mist::store_into_output_segment(output_segments, element, value);
+            },
         });
 }

@@ -5,11 +5,12 @@
 #include "kernel_arguments.cuh"
 #include "linear_dot_row_tiles.cuh"
 #include "mma_projection_tile.cuh"
+#include "multiprocessor_occupancy.cuh"
 #include "nvfp4_mma_projection_tile.cuh"
 
 extern "C" __device__ const std::uint32_t dynamic_shared_memory_bytes = sizeof(mist::Nvfp4MmaRowGridTileShapeStagedByTma::Staging);
 
-extern "C" __global__ void __launch_bounds__(mist::Nvfp4MmaRowGridTileShapeStagedByTma::threads) nvfp4_linear_mma_row_grid_tiles_staged_by_tma(
+extern "C" __global__ void __launch_bounds__(mist::Nvfp4MmaRowGridTileShapeStagedByTma::threads, mist::multiprocessor_blocks_by_shared_memory(sizeof(mist::Nvfp4MmaRowGridTileShapeStagedByTma::Staging))) nvfp4_linear_mma_row_grid_tiles_staged_by_tma(
     const __grid_constant__ mist::Nvfp4InputTensorMaps input_maps,
     const __grid_constant__ mist::Nvfp4WeightTensorMaps weight_maps,
     const mist::AccumulatorScale<const float> accumulator_scales,
@@ -28,8 +29,12 @@ extern "C" __global__ void __launch_bounds__(mist::Nvfp4MmaRowGridTileShapeStage
         output_column_count,
         row_count,
         staging[0],
-        [&](const mist::ProjectionOutputElement element, const float sum) {
-            output_rows[element.projection_output_offset] = __float2bfloat16_rn(__fmul_rn(
-                accumulator_scales.elements[element.output_column / output_columns_per_accumulator_scale.value], sum));
+        mist::ProjectionOutputStore {
+            [accumulator_scales, output_columns_per_accumulator_scale](const mist::ProjectionOutputElement element, const float sum) {
+                return __fmul_rn(accumulator_scales.elements[element.output_column / output_columns_per_accumulator_scale.value], sum);
+            },
+            [output_rows](const mist::ProjectionOutputElement element, const float value) {
+                output_rows[element.projection_output_offset] = __float2bfloat16_rn(value);
+            },
         });
 }

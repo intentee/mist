@@ -80,9 +80,13 @@ __device__ inline void project_nvfp4_expert_mma_tile(
         input_column_count,
         output_column_count,
         staging,
-        [&](const ProjectionOutputElement element, const float sum) {
-            output_rows[element.projection_output_offset] = __float2bfloat16_rn(__fmul_rn(
-                expert_accumulator_scales[element.output_column / weights.output_columns_per_accumulator_scale.value], sum));
+        ProjectionOutputStore {
+            [expert_accumulator_scales, &weights](const ProjectionOutputElement element, const float sum) {
+                return __fmul_rn(expert_accumulator_scales[element.output_column / weights.output_columns_per_accumulator_scale.value], sum);
+            },
+            [output_rows](const ProjectionOutputElement element, const float value) {
+                output_rows[element.projection_output_offset] = __float2bfloat16_rn(value);
+            },
         });
 }
 

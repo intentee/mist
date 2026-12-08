@@ -32,12 +32,11 @@ __device__ inline void project_fp8_e4m3_rows_on_tensor_cores_at(
         row_count,
         tile_index,
         staging,
-        [&](const ProjectionOutputElement element, const float sum) {
-            store_scaled_sum(
-                element,
-                __fmul_rn(
-                    token_scales.elements[element.projection_output_offset / output_column_count.value],
-                    __fmul_rn(output_channel_scales.elements[element.output_column], sum)));
+        ProjectionOutputStore {
+            [token_scales, output_channel_scales](const ProjectionOutputElement element, const float sum) {
+                return __fmul_rn(token_scales.elements[element.row], __fmul_rn(output_channel_scales.elements[element.output_column], sum));
+            },
+            store_scaled_sum,
         });
 }
 
@@ -60,12 +59,11 @@ __device__ inline void project_fp8_e4m3_rows_staged_by_tma_at(
         row_count,
         tile_index,
         staging,
-        [&](const ProjectionOutputElement element, const float sum) {
-            store_scaled_sum(
-                element,
-                __fmul_rn(
-                    token_scales.elements[element.projection_output_offset / output_column_count.value],
-                    __fmul_rn(output_channel_scales.elements[element.output_column], sum)));
+        ProjectionOutputStore {
+            [token_scales, output_channel_scales](const ProjectionOutputElement element, const float sum) {
+                return __fmul_rn(token_scales.elements[element.row], __fmul_rn(output_channel_scales.elements[element.output_column], sum));
+            },
+            store_scaled_sum,
         });
 }
 

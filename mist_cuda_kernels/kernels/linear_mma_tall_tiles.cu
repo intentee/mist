@@ -21,7 +21,10 @@ extern "C" __global__ void __launch_bounds__(mist::Bf16MmaTallTileShape::threads
         output_column_count,
         row_count,
         staging,
-        [&](const mist::ProjectionOutputElement element, const float value) {
-            output_rows[element.projection_output_offset] = __float2bfloat16_rn(value);
+        mist::ProjectionOutputStore {
+            mist::SumAsOutputValue {},
+            [output_rows](const mist::ProjectionOutputElement element, const float value) {
+                output_rows[element.projection_output_offset] = __float2bfloat16_rn(value);
+            },
         });
 }
