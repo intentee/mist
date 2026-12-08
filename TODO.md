@@ -494,6 +494,9 @@ Done in the working tree (uncommitted; the user commits):
 
       - Slowest 1% per request: the 35B is ahead to c = 32 and at c = 64 decodes 29 against 31 tok/s; both hold the concurrency clause to c = 8. The 27B at c = 64 rejects with 429 (each request needs 119 pages, the queue held 58).
       - **Open:** the 0.8B at c = 32 and 64 (0.93, 0.96).
+      - Split (`logs/08b-split-2026-12-08/`, `29c43bb`): 128 prompt / 1,024 output 12,851 / 18,814 tok/s at c = 32 / 64 against vLLM's 12,786 / 17,868; 1,024 / 128 6,636 / 7,963 against 5,645 / 8,396 (0.95 at c = 64). Long-context decode is not behind; prefill mixed with 64 decode rows is.
+      - GPU time per processed row at c = 64, 1,024 / 128 (mist `logs/timeline-c64-1024x128-08b-29c43bb.txt`, vLLM torch trace `logs/vllm-trace-08b-c64-1024x128/`): 13.7 against 13.0 µs. Projections with logits 7.38 against about 7.25; delta rule 3.72 against about 3.19 (prefill: `gated_delta_rule_heads` 1.48, coefficients 0.38, convolution 0.26, against FlashInfer's chunk-parallel kernels at about 1.27; decode: mist 1.29 against 1.92); attention 1.51 against about 1.56; norms 0.73 against 0.38 (`add_rms_norm_rows` 0.48 against FlashInfer's fused add-RMS-norm 0.22).
+      - Next: the delta rule's prefill runs a sequence's chunks in order inside each of 128 tiles (fewer than the 170 SMs); computing chunk outputs from saved chunk-boundary states in parallel, as FLA and FlashInfer do, shortens that path. The vocabulary logits of mixed steps (65–128 rows) read the 508 MB weight once per 64-row tile.
     - **Comparison at c = 1 / 8 / 16 / 32 / 64 after the tensor-core delta rule** (mist and vLLM in one run, 2026-12-07). Output tok/s:
       - 128 prompt and 128 output tokens (`logs/table-2026-12-07-tc16/`):
 
