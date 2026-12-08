@@ -38,6 +38,22 @@ pub enum CudaDriverError {
     DeviceMemoryNotRead(CudaStatus),
     #[error("the device memory cannot be written: CUDA status {}", .0.code)]
     DeviceMemoryNotWritten(CudaStatus),
+    #[error("the queued work of the current context did not complete: CUDA status {}", .0.code)]
+    ContextNotSynchronized(CudaStatus),
+    #[error("the function's dynamic shared memory limit cannot be set: CUDA status {}", .0.code)]
+    FunctionDynamicSharedMemoryLimitNotSet(CudaStatus),
+    #[error("the function cannot be launched: CUDA status {}", .0.code)]
+    FunctionNotLaunched(CudaStatus),
+    #[error("the module has no such function: CUDA status {}", .0.code)]
+    ModuleFunctionNotFound(CudaStatus),
+    #[error("the module has no such global: CUDA status {}", .0.code)]
+    ModuleGlobalNotFound(CudaStatus),
+    #[error("the module cannot be loaded: CUDA status {}", .0.code)]
+    ModuleNotLoaded(CudaStatus),
+    #[error("the module cannot be unloaded: CUDA status {}", .0.code)]
+    ModuleNotUnloaded(CudaStatus),
+    #[error("the tensor map cannot be encoded: CUDA status {}", .0.code)]
+    TensorMapNotEncoded(CudaStatus),
     #[error("the device name buffer length does not fit the driver's length type")]
     DeviceNameCapacityExceedsCInt(#[source] TryFromIntError),
     #[error("the device name cannot be queried: CUDA status {}", .0.code)]

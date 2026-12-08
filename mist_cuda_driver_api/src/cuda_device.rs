@@ -31,6 +31,8 @@ const DEVICE_NAME_CAPACITY: usize = 256;
 unsafe extern "C" {
     #[link_name = "cuCtxSetCurrent"]
     fn cu_ctx_set_current(context: *mut c_void) -> c_uint;
+    #[link_name = "cuCtxSynchronize"]
+    fn cu_ctx_synchronize() -> c_uint;
     #[link_name = "cuDeviceGet"]
     fn cu_device_get(device: *mut c_int, ordinal: c_int) -> c_uint;
     #[link_name = "cuDeviceGetCount"]
@@ -331,6 +333,20 @@ impl CudaDevice {
                     .and_then(NonZeroU32::new)
                     .ok_or(unrepresentable)
             })
+        })
+    }
+
+    /// Waits for the work queued on the device's context.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`CudaDriverError`] of a context that cannot be made current or of queued work that did not complete.
+    pub fn synchronize(&self) -> Result<(), CudaDriverError> {
+        self.make_current().and_then(|()| {
+            CudaStatus::result_of(
+                unsafe { cu_ctx_synchronize() },
+                CudaDriverError::ContextNotSynchronized,
+            )
         })
     }
 

@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_status::CudaStatus;
 use mist_cuda_kernels::cuda_kernel::CudaKernel;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
@@ -56,7 +57,7 @@ fn delta_rule_sequence_from_inside_a_chunk_to_inside_a_later_chunk_traps_the_del
             Err(CudaKernelsTestsError::KernelNotRun(
                 CudaKernelsError::KernelNotCompleted {
                     kernel: CudaKernel::NormalizeDeltaRuleHeadsAndDeriveChunkCoefficients,
-                    status: CudaStatus { code: 719 }
+                    source: CudaDriverError::ContextNotSynchronized(CudaStatus { code: 719 })
                 }
             ))
         ),

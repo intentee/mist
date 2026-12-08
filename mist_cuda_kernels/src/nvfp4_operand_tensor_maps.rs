@@ -1,4 +1,4 @@
-use crate::cuda_tensor_map::CudaTensorMap;
+use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

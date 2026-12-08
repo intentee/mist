@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
+use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
 
 use crate::buffer_requirement::BufferRequirement;
 use crate::constants::FP8_E4M3_LINEAR_ROWS_KERNEL;
@@ -8,7 +9,6 @@ use crate::constants::FP8_E4M3_SPLIT_OUTPUT_LINEAR_PROJECTION_KERNELS;
 use crate::constants::FP8_E4M3_SPLIT_OUTPUT_LINEAR_ROWS_BUFFER_NAMES;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::cuda_tensor_map::CudaTensorMap;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::fp8_e4m3_split_output_buffer_names::Fp8E4m3SplitOutputBufferNames;
 use crate::fp8_e4m3_token_rows::Fp8E4m3TokenRows;

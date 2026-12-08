@@ -2,15 +2,15 @@ use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
+use mist_cuda_driver_api::cuda_tensor_map_swizzle::CudaTensorMapSwizzle;
 
 use crate::constants::PROJECTION_TILE;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::cuda_tensor_map::CudaTensorMap;
 use crate::mma_row_grid_tile::MmaRowGridTile;
 use crate::tensor_map_box::TensorMapBox;
 use crate::tensor_map_global_rows::TensorMapGlobalRows;
 use crate::tensor_map_layout::TensorMapLayout;
-use crate::tensor_map_swizzle::TensorMapSwizzle;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -53,7 +53,7 @@ impl RowGridOperandTensorMaps {
             copied_box: TensorMapBox {
                 row_bytes: PROJECTION_TILE.mma_row_grid_chunk_input_column_bytes,
                 rows: box_rows,
-                swizzle: TensorMapSwizzle::Bytes128,
+                swizzle: CudaTensorMapSwizzle::Bytes128,
             },
         }
     }

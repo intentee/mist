@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_status::CudaStatus;
 use mist_cuda_kernels::cuda_kernel::CudaKernel;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
@@ -30,7 +31,7 @@ fn group_expert_assignments_trap_on_an_expert_not_below_the_expert_count() {
         Err(CudaKernelsTestsError::KernelNotRun(
             CudaKernelsError::KernelNotCompleted {
                 kernel: CudaKernel::GroupExpertAssignments,
-                status: CudaStatus { code: 719 },
+                source: CudaDriverError::ContextNotSynchronized(CudaStatus { code: 719 }),
             }
         ))
     ));

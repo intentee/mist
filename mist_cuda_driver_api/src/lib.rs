@@ -1,4 +1,6 @@
 #[cfg(feature = "cuda")]
+mod cu_launch_config;
+#[cfg(feature = "cuda")]
 pub mod cuda_compute_capability;
 #[cfg(feature = "cuda")]
 pub mod cuda_device;
@@ -9,6 +11,20 @@ pub mod cuda_device_properties;
 #[cfg(feature = "cuda")]
 pub mod cuda_driver_error;
 #[cfg(feature = "cuda")]
+pub mod cuda_function;
+#[cfg(feature = "cuda")]
+pub mod cuda_kernel_launch_dimensions;
+#[cfg(feature = "cuda")]
+pub mod cuda_module;
+#[cfg(feature = "cuda")]
 pub mod cuda_status;
 #[cfg(feature = "cuda")]
+pub mod cuda_tensor_map;
+#[cfg(feature = "cuda")]
+pub mod cuda_tensor_map_byte_rows;
+#[cfg(feature = "cuda")]
+pub mod cuda_tensor_map_swizzle;
+#[cfg(feature = "cuda")]
 pub mod cuda_version;
+#[cfg(feature = "cuda")]
+mod programmatic_stream_serialization_attribute;

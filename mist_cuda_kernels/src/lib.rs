@@ -45,15 +45,11 @@ pub mod count_expression;
 #[cfg(feature = "cuda")]
 pub mod counts;
 #[cfg(feature = "cuda")]
-mod cu_launch_config;
-#[cfg(feature = "cuda")]
 pub mod cuda_kernel;
 #[cfg(feature = "cuda")]
 pub mod cuda_kernels;
 #[cfg(feature = "cuda")]
 pub mod cuda_kernels_error;
-#[cfg(feature = "cuda")]
-mod cuda_tensor_map;
 #[cfg(feature = "cuda")]
 pub mod delta_rule_chunk_coefficients;
 #[cfg(feature = "cuda")]
@@ -202,8 +198,6 @@ mod paired_projection_tensor_maps;
 #[cfg(feature = "cuda")]
 mod planned_kernel_launch;
 #[cfg(feature = "cuda")]
-mod programmatic_stream_serialization_attribute;
-#[cfg(feature = "cuda")]
 mod projection_kernel;
 #[cfg(feature = "cuda")]
 mod projection_kernels;
@@ -269,8 +263,6 @@ pub mod tensor_map_box;
 pub mod tensor_map_global_rows;
 #[cfg(feature = "cuda")]
 pub mod tensor_map_layout;
-#[cfg(feature = "cuda")]
-pub mod tensor_map_swizzle;
 #[cfg(feature = "cuda")]
 pub mod token_key_ranges;
 #[cfg(feature = "cuda")]

@@ -7,6 +7,7 @@ use mist_backend_cuda_tests::step_vectors::step_vectors;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
 use mist_backend_cuda_tests::tiny_recurrent_state_pages::tiny_recurrent_state_pages;
+use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_status::CudaStatus;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
@@ -35,7 +36,7 @@ fn token_id_outside_the_embedding_traps_a_round_without_readouts() {
             stepped,
             Err(CudaBackendError::RoundWorkNotCompleted(
                 CudaKernelsError::QueuedKernelsNotCompleted {
-                    status: CudaStatus { code: 719 }
+                    source: CudaDriverError::ContextNotSynchronized(CudaStatus { code: 719 })
                 }
             ))
         ),

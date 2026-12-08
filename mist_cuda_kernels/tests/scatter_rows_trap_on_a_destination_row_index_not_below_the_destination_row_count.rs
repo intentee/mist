@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_status::CudaStatus;
 use mist_cuda_kernels::cuda_kernel::CudaKernel;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
@@ -30,7 +31,7 @@ fn scatter_rows_trap_on_a_destination_row_index_not_below_the_destination_row_co
         }),
         Err(CudaKernelsError::KernelNotCompleted {
             kernel: CudaKernel::ScatterRows,
-            status: CudaStatus { code: 719 }
+            source: CudaDriverError::ContextNotSynchronized(CudaStatus { code: 719 })
         })
     ));
 }

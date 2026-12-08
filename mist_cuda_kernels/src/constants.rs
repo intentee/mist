@@ -1,5 +1,4 @@
 use std::ffi::CStr;
-use std::ffi::c_int;
 use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
@@ -70,23 +69,9 @@ pub(crate) const ATTENTION_TILING: AttentionTiling =
     include!(concat!(env!("OUT_DIR"), "/attention_tiling.rs"));
 /// Bytes of one BF16 element, the 16-bit `__nv_bfloat16` of CUDA 13.2's `cuda_bf16.h`.
 pub(crate) const BF16_ELEMENT_BYTES: NonZeroU32 = NonZeroU32::MIN.saturating_add(1);
-/// `CU_TENSOR_MAP_DATA_TYPE_UINT8` = 0 in CUDA 13.2's `cuda.h`: tensor maps address operand rows as bytes.
-pub(crate) const TENSOR_MAP_UINT8_DATA_TYPE: c_uint = 0;
-/// `CU_TENSOR_MAP_INTERLEAVE_NONE` = 0 in CUDA 13.2's `cuda.h`.
-pub(crate) const TENSOR_MAP_INTERLEAVE_NONE: c_uint = 0;
-/// `CU_TENSOR_MAP_L2_PROMOTION_L2_128B` = 2 in CUDA 13.2's `cuda.h`, the promotion the vendored CUTLASS v4.8.1 gives its tensor maps (`tma_l2Promotion` in `cute/atom/copy_traits_sm90_tma.hpp`).
-pub(crate) const TENSOR_MAP_L2_128_BYTE_PROMOTION: c_uint = 2;
-/// `CU_TENSOR_MAP_FLOAT_OOB_FILL_NONE` = 0 in CUDA 13.2's `cuda.h`: elements past the tensor are copied as zeros, not as the NaN of `CU_TENSOR_MAP_FLOAT_OOB_FILL_NAN_REQUEST_ZERO_FMA`.
-pub(crate) const TENSOR_MAP_OUT_OF_BOUNDS_ZERO_FILL: c_uint = 0;
-/// One element per step along both dimensions, so a tile copies its whole box (`elementStrides` of `cuTensorMapEncodeTiled` in CUDA 13.2's `cuda.h`).
-pub(crate) const TENSOR_MAP_ELEMENT_STRIDES: [u32; 2] = [1, 1];
 /// The alignment of a tensor map's row stride, which must be a multiple of 16 bytes (`globalStrides` of `cuTensorMapEncodeTiled` in CUDA 13.2's `cuda.h`).
 pub(crate) const TENSOR_MAP_ROW_STRIDE_ALIGNMENT_BYTES: NonZeroU32 =
     NonZeroU32::MIN.saturating_add(15);
-/// `CU_LAUNCH_ATTRIBUTE_PROGRAMMATIC_STREAM_SERIALIZATION` = 6 in CUDA 13.2's `cuda.h`.
-pub(crate) const PROGRAMMATIC_STREAM_SERIALIZATION_ATTRIBUTE_ID: c_uint = 6;
-/// `CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES` = 8 in CUDA 13.2's `cuda.h`.
-pub(crate) const MAX_DYNAMIC_SHARED_SIZE_BYTES_ATTRIBUTE_ID: c_int = 8;
 pub(crate) const DYNAMIC_SHARED_MEMORY_BYTES_SYMBOL: &CStr = c"dynamic_shared_memory_bytes";
 /// Warps of a one-row projection block, one per output column: two columns cannot launch the 248,320-column LM head within the grid, and four and eight measured the same (commit `1dd52ce`; TODO.md, "the one-row kernel runs 8 columns per block").
 pub(crate) const PROJECTION_ROWS_KERNEL_WARPS: c_uint = 8;

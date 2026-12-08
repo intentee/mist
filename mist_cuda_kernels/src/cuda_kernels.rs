@@ -1,4 +1,3 @@
-use std::ffi::c_char;
 use std::ffi::c_int;
 use std::ffi::c_uint;
 use std::ffi::c_void;
@@ -7,7 +6,9 @@ use std::ptr;
 
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_driver_api::cuda_status::CudaStatus;
+use mist_cuda_driver_api::cuda_function::CudaFunction;
+use mist_cuda_driver_api::cuda_kernel_launch_dimensions::CudaKernelLaunchDimensions;
+use mist_cuda_driver_api::cuda_module::CudaModule;
 use mist_cuda_driver_api::cuda_version::CudaVersion;
 
 use crate::accumulate_gptq_block_errors_into_pending_updates::AccumulateGptqBlockErrorsIntoPendingUpdates;
@@ -23,13 +24,10 @@ use crate::causal_convolve_channels::CausalConvolveChannels;
 use crate::cholesky_block::CholeskyBlock;
 use crate::combine_expert_outputs::CombineExpertOutputs;
 use crate::constants::DYNAMIC_SHARED_MEMORY_BYTES_SYMBOL;
-use crate::constants::MAX_DYNAMIC_SHARED_SIZE_BYTES_ATTRIBUTE_ID;
 use crate::convolution_states::ConvolutionStates;
 use crate::convolve_channels_and_derive_token_gates::ConvolveChannelsAndDeriveTokenGates;
-use crate::cu_launch_config::CuLaunchConfig;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::cuda_tensor_map::CudaTensorMap;
 use crate::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 use crate::delta_rule_decay_parameters::DeltaRuleDecayParameters;
 use crate::delta_rule_head_normalization::DeltaRuleHeadNormalization;
@@ -75,7 +73,6 @@ use crate::paired_bf16_projection::PairedBf16Projection;
 use crate::paired_fp8_e4m3_and_bf16_projections::PairedFp8E4m3AndBf16Projections;
 use crate::paired_projection_tensor_maps::PairedProjectionTensorMaps;
 use crate::planned_kernel_launch::PlannedKernelLaunch;
-use crate::programmatic_stream_serialization_attribute::ProgrammaticStreamSerializationAttribute;
 use crate::quantize_fp8_e4m3_token_rows::QuantizeFp8E4m3TokenRows;
 use crate::quantize_nvfp4_token_rows::QuantizeNvfp4TokenRows;
 use crate::recurrent_state_fragments::RecurrentStateFragments;
@@ -93,41 +90,10 @@ use crate::split_output_linear_rows::SplitOutputLinearRows;
 use crate::sweep_gptq_column_block::SweepGptqColumnBlock;
 use crate::swiglu_and_quantize_nvfp4_rows::SwigluAndQuantizeNvfp4Rows;
 use crate::swiglu_rows::SwigluRows;
+use crate::tensor_map_layout::TensorMapLayout;
 use crate::token_key_ranges::TokenKeyRanges;
 use crate::token_row_columns::TokenRowColumns;
 use crate::write_kv_cells::WriteKvCells;
-
-#[link(name = "cuda")]
-unsafe extern "C" {
-    #[link_name = "cuCtxSynchronize"]
-    fn cu_ctx_synchronize() -> c_uint;
-    #[link_name = "cuFuncSetAttribute"]
-    fn cu_func_set_attribute(function: *mut c_void, attribute: c_int, value: c_int) -> c_uint;
-    #[link_name = "cuLaunchKernelEx"]
-    fn cu_launch_kernel_ex(
-        config: *const CuLaunchConfig,
-        function: *mut c_void,
-        kernel_parameters: *mut *mut c_void,
-        extra: *mut *mut c_void,
-    ) -> c_uint;
-    #[link_name = "cuModuleGetFunction"]
-    fn cu_module_get_function(
-        function: *mut *mut c_void,
-        module: *mut c_void,
-        name: *const c_char,
-    ) -> c_uint;
-    #[link_name = "cuModuleGetGlobal_v2"]
-    fn cu_module_get_global(
-        device_pointer: *mut u64,
-        byte_count: *mut usize,
-        module: *mut c_void,
-        name: *const c_char,
-    ) -> c_uint;
-    #[link_name = "cuModuleLoadData"]
-    fn cu_module_load_data(module: *mut *mut c_void, image: *const c_void) -> c_uint;
-    #[link_name = "cuModuleUnload"]
-    fn cu_module_unload(module: *mut c_void) -> c_uint;
-}
 
 #[derive(Debug)]
 pub struct CudaKernels {
@@ -239,14 +205,9 @@ impl CudaKernels {
             .make_current()
             .map_err(CudaKernelsError::ContextNotMadeCurrent)
             .and_then(|()| {
-                let status = CudaStatus {
-                    code: unsafe { cu_ctx_synchronize() },
-                };
-
-                status
-                    .is_success()
-                    .then_some(())
-                    .ok_or(CudaKernelsError::QueuedKernelsNotCompleted { status })
+                self.device
+                    .synchronize()
+                    .map_err(|source| CudaKernelsError::QueuedKernelsNotCompleted { source })
             })
     }
 
@@ -697,7 +658,11 @@ impl CudaKernels {
         self.device
             .make_current()
             .map_err(CudaKernelsError::ContextNotMadeCurrent)
-            .and_then(|()| self.loaded_kernels.iter().try_for_each(Self::unload_kernel))
+            .and_then(|()| {
+                self.loaded_kernels
+                    .into_iter()
+                    .try_for_each(Self::unload_kernel)
+            })
             .map(|()| self.device)
     }
 
@@ -723,14 +688,9 @@ impl CudaKernels {
             .make_current()
             .map_err(CudaKernelsError::ContextNotMadeCurrent)
             .and_then(|()| {
-                let status = CudaStatus {
-                    code: unsafe { cu_ctx_synchronize() },
-                };
-
-                status
-                    .is_success()
-                    .then_some(())
-                    .ok_or(CudaKernelsError::KernelNotCompleted { kernel, status })
+                self.device
+                    .synchronize()
+                    .map_err(|source| CudaKernelsError::KernelNotCompleted { kernel, source })
             })
     }
 
@@ -3148,35 +3108,20 @@ impl CudaKernels {
                         .make_current()
                         .map_err(CudaKernelsError::ContextNotMadeCurrent)
                         .and_then(|()| {
-                            let mut programmatic_stream_serialization =
-                                ProgrammaticStreamSerializationAttribute::allowed();
-                            let launch_config = CuLaunchConfig {
-                                grid_dimension_x: block_count_x,
-                                grid_dimension_y: block_count_y,
-                                grid_dimension_z: 1,
-                                block_dimension_x: threads_per_block,
-                                block_dimension_y: 1,
-                                block_dimension_z: 1,
-                                shared_memory_bytes: dynamic_shared_memory_bytes,
-                                stream: ptr::null_mut(),
-                                attributes: &raw mut programmatic_stream_serialization,
-                                attribute_count: 1,
-                            };
-                            let status = CudaStatus {
-                                code: unsafe {
-                                    cu_launch_kernel_ex(
-                                        &raw const launch_config,
-                                        function,
-                                        kernel_parameters.as_mut_ptr(),
-                                        ptr::null_mut(),
-                                    )
-                                },
-                            };
-
-                            status
-                                .is_success()
-                                .then_some(())
-                                .ok_or(CudaKernelsError::KernelNotLaunched { kernel, status })
+                            function
+                                .launch(
+                                    CudaKernelLaunchDimensions {
+                                        block_count_x,
+                                        block_count_y,
+                                        threads_per_block,
+                                        dynamic_shared_memory_bytes,
+                                    },
+                                    kernel_parameters,
+                                )
+                                .map_err(|source| CudaKernelsError::KernelNotLaunched {
+                                    kernel,
+                                    source,
+                                })
                         })
                 },
             )
@@ -3211,7 +3156,7 @@ impl CudaKernels {
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         arguments
-            .tensor_maps(CudaTensorMap::encoded)
+            .tensor_maps(TensorMapLayout::encoded)
             .and_then(|tensor_maps| {
                 self.launch_fp8_e4m3_linear_rows(arguments, &tensor_maps, planned)
             })
@@ -3223,7 +3168,7 @@ impl CudaKernels {
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         arguments
-            .tensor_maps(CudaTensorMap::encoded)
+            .tensor_maps(TensorMapLayout::encoded)
             .and_then(|tensor_maps| {
                 self.launch_fp8_e4m3_split_output_linear_rows(arguments, &tensor_maps, planned)
             })
@@ -3298,7 +3243,7 @@ impl CudaKernels {
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         arguments
-            .tensor_maps_if_wide_enough_for_large_calls(CudaTensorMap::encoded)
+            .tensor_maps_if_wide_enough_for_large_calls(TensorMapLayout::encoded)
             .and_then(|tensor_maps| {
                 self.launch_linear_rows(arguments, tensor_maps.as_ref(), planned)
             })
@@ -3310,7 +3255,7 @@ impl CudaKernels {
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         arguments
-            .tensor_maps(CudaTensorMap::encoded)
+            .tensor_maps(TensorMapLayout::encoded)
             .and_then(|tensor_maps| {
                 self.launch_nvfp4_linear_rows(arguments, tensor_maps.as_ref(), planned)
             })
@@ -3322,7 +3267,7 @@ impl CudaKernels {
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         arguments
-            .tensor_maps(CudaTensorMap::encoded)
+            .tensor_maps(TensorMapLayout::encoded)
             .and_then(|tensor_maps| {
                 self.launch_paired_fp8_e4m3_and_bf16_projections(arguments, &tensor_maps, planned)
             })
@@ -3334,7 +3279,7 @@ impl CudaKernels {
         planned: PlannedKernelLaunch,
     ) -> Result<(), CudaKernelsError> {
         arguments
-            .tensor_maps_if_wide_enough_for_large_calls(CudaTensorMap::encoded)
+            .tensor_maps_if_wide_enough_for_large_calls(TensorMapLayout::encoded)
             .and_then(|tensor_maps| {
                 self.launch_split_output_linear_rows(arguments, tensor_maps.as_ref(), planned)
             })
@@ -3370,101 +3315,63 @@ impl CudaKernels {
         device: &CudaDevice,
         kernel: CudaKernel,
     ) -> Result<LoadedKernel, CudaKernelsError> {
-        let mut module: *mut c_void = ptr::null_mut();
-        let load_status = CudaStatus {
-            code: unsafe { cu_module_load_data(&raw mut module, kernel.cubin().as_ptr().cast()) },
-        };
-
-        load_status
-            .is_success()
-            .then_some(())
-            .ok_or(CudaKernelsError::KernelModuleNotLoaded {
-                kernel,
-                status: load_status,
-            })
-            .and_then(|()| {
-                let mut function: *mut c_void = ptr::null_mut();
-                let function_status = CudaStatus {
-                    code: unsafe {
-                        cu_module_get_function(
-                            &raw mut function,
+        CudaModule::loaded(kernel.cubin())
+            .map_err(|source| CudaKernelsError::KernelModuleNotLoaded { kernel, source })
+            .and_then(|module| {
+                module
+                    .function(kernel.function_name())
+                    .map_err(|source| CudaKernelsError::KernelFunctionNotFound { kernel, source })
+                    .and_then(|function| {
+                        match kernel.dynamic_shared_memory() {
+                            KernelDynamicSharedMemory::Unused => Ok(0),
+                            KernelDynamicSharedMemory::SizedByModuleSymbol => {
+                                Self::module_dynamic_shared_memory_bytes(device, kernel, &module)
+                                    .and_then(|bytes| {
+                                        Self::raise_dynamic_shared_memory_limit(
+                                            kernel, function, bytes,
+                                        )
+                                    })
+                            }
+                        }
+                        .map(|dynamic_shared_memory_bytes| LoadedKernel {
+                            kernel,
                             module,
-                            kernel.function_name().as_ptr(),
-                        )
-                    },
-                };
-
-                function_status.is_success().then_some(function).ok_or(
-                    CudaKernelsError::KernelFunctionNotFound {
-                        kernel,
-                        status: function_status,
-                    },
-                )
-            })
-            .and_then(|function| {
-                match kernel.dynamic_shared_memory() {
-                    KernelDynamicSharedMemory::Unused => Ok(0),
-                    KernelDynamicSharedMemory::SizedByModuleSymbol => {
-                        Self::module_dynamic_shared_memory_bytes(device, kernel, module).and_then(
-                            |bytes| {
-                                Self::raise_dynamic_shared_memory_limit(kernel, function, bytes)
-                            },
-                        )
-                    }
-                }
-                .map(|dynamic_shared_memory_bytes| LoadedKernel {
-                    kernel,
-                    module,
-                    function,
-                    dynamic_shared_memory_bytes,
-                })
+                            function,
+                            dynamic_shared_memory_bytes,
+                        })
+                    })
             })
     }
 
     fn module_dynamic_shared_memory_bytes(
         device: &CudaDevice,
         kernel: CudaKernel,
-        module: *mut c_void,
+        module: &CudaModule,
     ) -> Result<c_uint, CudaKernelsError> {
-        let mut device_pointer: u64 = 0;
-        let mut symbol_storage_byte_count: usize = 0;
         let mut size_bytes = [0_u8; size_of::<c_uint>()];
-        let status = CudaStatus {
-            code: unsafe {
-                cu_module_get_global(
-                    &raw mut device_pointer,
-                    &raw mut symbol_storage_byte_count,
-                    module,
-                    DYNAMIC_SHARED_MEMORY_BYTES_SYMBOL.as_ptr(),
-                )
-            },
-        };
 
-        status
-            .is_success()
-            .then_some(())
-            .ok_or(CudaKernelsError::DynamicSharedMemoryBytesSymbolNotFound { kernel, status })
-            .and_then(|()| {
-                (symbol_storage_byte_count == size_bytes.len())
-                    .then_some(())
+        module
+            .global(DYNAMIC_SHARED_MEMORY_BYTES_SYMBOL)
+            .map_err(
+                |source| CudaKernelsError::DynamicSharedMemoryBytesSymbolNotFound {
+                    kernel,
+                    source,
+                },
+            )
+            .and_then(|symbol| {
+                (symbol.byte_count == size_bytes.len())
+                    .then_some(symbol)
                     .ok_or(
                         CudaKernelsError::DynamicSharedMemoryBytesSymbolStorageSizeMismatch {
                             kernel,
-                            symbol_storage_byte_count,
+                            symbol_storage_byte_count: symbol.byte_count,
                             expected_symbol_storage_byte_count: size_bytes.len(),
                         },
                     )
             })
-            .and_then(|()| {
+            .and_then(|symbol| {
                 device
-                    .copy_from_device(
-                        &CudaDeviceRegion {
-                            device_pointer,
-                            byte_count: symbol_storage_byte_count,
-                        },
-                        0,
-                        &mut size_bytes,
-                    )
+                    .copy_from_device(&symbol, 0, &mut size_bytes)
                     .map_err(CudaKernelsError::DynamicSharedMemoryBytesNotRead)
             })
             .map(|()| c_uint::from_ne_bytes(size_bytes))
@@ -3472,7 +3379,7 @@ impl CudaKernels {
 
     fn raise_dynamic_shared_memory_limit(
         kernel: CudaKernel,
-        function: *mut c_void,
+        function: CudaFunction,
         bytes: c_uint,
     ) -> Result<c_uint, CudaKernelsError> {
         c_int::try_from(bytes)
@@ -3484,37 +3391,25 @@ impl CudaKernels {
                 },
             )
             .and_then(|attribute_value| {
-                let status = CudaStatus {
-                    code: unsafe {
-                        cu_func_set_attribute(
-                            function,
-                            MAX_DYNAMIC_SHARED_SIZE_BYTES_ATTRIBUTE_ID,
-                            attribute_value,
-                        )
-                    },
-                };
-
-                status.is_success().then_some(bytes).ok_or(
-                    CudaKernelsError::DynamicSharedMemoryLimitNotRaised {
-                        kernel,
-                        bytes,
-                        status,
-                    },
-                )
+                function
+                    .set_max_dynamic_shared_memory_bytes(attribute_value)
+                    .map(|()| bytes)
+                    .map_err(
+                        |source| CudaKernelsError::DynamicSharedMemoryLimitNotRaised {
+                            kernel,
+                            bytes,
+                            source,
+                        },
+                    )
             })
     }
 
     fn unload_kernel(
-        &LoadedKernel { kernel, module, .. }: &LoadedKernel,
+        LoadedKernel { kernel, module, .. }: LoadedKernel,
     ) -> Result<(), CudaKernelsError> {
-        let status = CudaStatus {
-            code: unsafe { cu_module_unload(module) },
-        };
-
-        status
-            .is_success()
-            .then_some(())
-            .ok_or(CudaKernelsError::KernelModuleNotUnloaded { kernel, status })
+        module
+            .unload()
+            .map_err(|source| CudaKernelsError::KernelModuleNotUnloaded { kernel, source })
     }
 
     fn validated_gptq_launch(&self, launch: GptqKernelLaunch) -> Result<(), CudaKernelsError> {

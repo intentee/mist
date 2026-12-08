@@ -1,6 +1,7 @@
+use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
+
 use crate::count_expression::CountExpression;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::cuda_tensor_map::CudaTensorMap;
 use crate::delta_rule_input_geometry::DeltaRuleInputGeometry;
 use crate::derive_delta_rule_inputs::DeriveDeltaRuleInputs;
 use crate::kernel_launch::KernelLaunch;
@@ -223,7 +224,7 @@ impl<TCountExpression: CountExpression> KernelLaunchListBuilder<TCountExpression
             .map(|&ListedTensorMap { tensor_map, .. }| tensor_map)
             .map_or_else(
                 || {
-                    CudaTensorMap::encoded(layout).inspect(|&tensor_map| {
+                    layout.encoded().inspect(|&tensor_map| {
                         self.listed_tensor_maps
                             .push(ListedTensorMap { layout, tensor_map });
                     })

@@ -7,11 +7,10 @@ use thiserror::Error;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
-use mist_cuda_driver_api::cuda_status::CudaStatus;
+use mist_cuda_driver_api::cuda_tensor_map_byte_rows::CudaTensorMapByteRows;
 
 use crate::cuda_kernel::CudaKernel;
 use crate::kernel_buffer_argument::KernelBufferArgument;
-use crate::tensor_map_layout::TensorMapLayout;
 
 #[derive(Debug, Error)]
 pub enum CudaKernelsError {
@@ -573,15 +572,15 @@ pub enum CudaKernelsError {
     Nvfp4QuantizationBlockCountExceedsU32 { row_count: u32, column_count: u32 },
     #[error("the token rows NVFP4 quantization reads or writes are not 16-byte aligned")]
     Nvfp4QuantizationRowsNotVectorAligned,
-    #[error("the {kernel:?} function is not in its module: CUDA status {}", .status.code)]
+    #[error("the {kernel:?} function is not in its module")]
     KernelFunctionNotFound {
         kernel: CudaKernel,
-        status: CudaStatus,
+        source: CudaDriverError,
     },
-    #[error("a tensor map of {layout:?} cannot be encoded: CUDA status {}", .status.code)]
+    #[error("a tensor map of {byte_rows:?} cannot be encoded")]
     TensorMapNotEncoded {
-        layout: TensorMapLayout,
-        status: CudaStatus,
+        byte_rows: CudaTensorMapByteRows,
+        source: CudaDriverError,
     },
     #[error("a tensor map region's byte count does not fit 64 bits")]
     TensorMapRegionByteCountExceedsU64(#[source] TryFromIntError),
@@ -607,10 +606,10 @@ pub enum CudaKernelsError {
     SplitOutputLinearRowsTensorMapsAbsent,
     #[error("the NVFP4 projection tiles staged by TMA were launched without their tensor maps")]
     Nvfp4LinearTensorMapsAbsent,
-    #[error("the {kernel:?} module has no dynamic shared memory size symbol: CUDA status {}", .status.code)]
+    #[error("the {kernel:?} module has no dynamic shared memory size symbol")]
     DynamicSharedMemoryBytesSymbolNotFound {
         kernel: CudaKernel,
-        status: CudaStatus,
+        source: CudaDriverError,
     },
     #[error(
         "the dynamic shared memory size symbol of the {kernel:?} module is stored in {symbol_storage_byte_count} bytes, not in the {expected_symbol_storage_byte_count} bytes of one size"
@@ -626,35 +625,32 @@ pub enum CudaKernelsError {
         "the dynamic shared memory size of {bytes} bytes of the {kernel:?} module does not fit a driver attribute value"
     )]
     DynamicSharedMemoryBytesNotRepresentableAsAttributeValue { kernel: CudaKernel, bytes: c_uint },
-    #[error(
-        "the {kernel:?} function cannot be allowed {bytes} bytes of dynamic shared memory: CUDA status {}",
-        .status.code
-    )]
+    #[error("the {kernel:?} function cannot be allowed {bytes} bytes of dynamic shared memory")]
     DynamicSharedMemoryLimitNotRaised {
         kernel: CudaKernel,
         bytes: c_uint,
-        status: CudaStatus,
+        source: CudaDriverError,
     },
-    #[error("the {kernel:?} module cannot be loaded: CUDA status {}", .status.code)]
+    #[error("the {kernel:?} module cannot be loaded")]
     KernelModuleNotLoaded {
         kernel: CudaKernel,
-        status: CudaStatus,
+        source: CudaDriverError,
     },
-    #[error("the {kernel:?} module cannot be unloaded: CUDA status {}", .status.code)]
+    #[error("the {kernel:?} module cannot be unloaded")]
     KernelModuleNotUnloaded {
         kernel: CudaKernel,
-        status: CudaStatus,
+        source: CudaDriverError,
     },
-    #[error("the queued kernels did not complete: CUDA status {}", .status.code)]
-    QueuedKernelsNotCompleted { status: CudaStatus },
-    #[error("{kernel:?} did not complete: CUDA status {}", .status.code)]
+    #[error("the queued kernels did not complete")]
+    QueuedKernelsNotCompleted { source: CudaDriverError },
+    #[error("{kernel:?} did not complete")]
     KernelNotCompleted {
         kernel: CudaKernel,
-        status: CudaStatus,
+        source: CudaDriverError,
     },
-    #[error("{kernel:?} cannot be launched: CUDA status {}", .status.code)]
+    #[error("{kernel:?} cannot be launched")]
     KernelNotLaunched {
         kernel: CudaKernel,
-        status: CudaStatus,
+        source: CudaDriverError,
     },
 }

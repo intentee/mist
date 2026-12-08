@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_driver_api::cuda_status::CudaStatus;
 use mist_cuda_kernels::cuda_kernel::CudaKernel;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
@@ -33,7 +34,7 @@ fn token_id_past_the_embedding_rows_fails_the_kernel() {
         },),
         Err(CudaKernelsError::KernelNotCompleted {
             kernel: CudaKernel::GatherEmbeddingRows,
-            status: CudaStatus { code: 719 }
+            source: CudaDriverError::ContextNotSynchronized(CudaStatus { code: 719 })
         })
     ));
 }

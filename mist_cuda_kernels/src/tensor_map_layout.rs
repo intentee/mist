@@ -1,3 +1,9 @@
+use std::num::NonZeroU64;
+
+use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
+use mist_cuda_driver_api::cuda_tensor_map_byte_rows::CudaTensorMapByteRows;
+
+use crate::cuda_kernels_error::CudaKernelsError;
 use crate::tensor_map_box::TensorMapBox;
 use crate::tensor_map_global_rows::TensorMapGlobalRows;
 
@@ -5,4 +11,36 @@ use crate::tensor_map_global_rows::TensorMapGlobalRows;
 pub struct TensorMapLayout {
     pub global: TensorMapGlobalRows,
     pub copied_box: TensorMapBox,
+}
+
+impl TensorMapLayout {
+    pub(crate) fn encoded(self) -> Result<CudaTensorMap, CudaKernelsError> {
+        let Self {
+            global: TensorMapGlobalRows { region, row_bytes },
+            copied_box:
+                TensorMapBox {
+                    row_bytes: box_row_bytes,
+                    rows: box_rows,
+                    swizzle,
+                },
+        } = self;
+
+        u64::try_from(region.byte_count)
+            .map_err(CudaKernelsError::TensorMapRegionByteCountExceedsU64)
+            .and_then(|region_byte_count| {
+                let row_byte_count = NonZeroU64::from(row_bytes);
+
+                let byte_rows = CudaTensorMapByteRows {
+                    device_pointer: region.device_pointer,
+                    row_byte_count,
+                    row_count: region_byte_count / row_byte_count,
+                    box_row_bytes,
+                    box_rows,
+                    swizzle,
+                };
+
+                CudaTensorMap::of_byte_rows(byte_rows)
+                    .map_err(|source| CudaKernelsError::TensorMapNotEncoded { byte_rows, source })
+            })
+    }
 }

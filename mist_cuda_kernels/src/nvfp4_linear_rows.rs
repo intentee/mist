@@ -3,6 +3,8 @@ use std::num::NonZeroU32;
 
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
+use mist_cuda_driver_api::cuda_tensor_map::CudaTensorMap;
+use mist_cuda_driver_api::cuda_tensor_map_swizzle::CudaTensorMapSwizzle;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::buffer_requirement::BufferRequirement;
@@ -11,7 +13,6 @@ use crate::constants::TENSOR_MAP_ROW_STRIDE_ALIGNMENT_BYTES;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
-use crate::cuda_tensor_map::CudaTensorMap;
 use crate::fixed_launch_shape::FixedLaunchShape;
 use crate::kernel_buffer_argument::KernelBufferArgument;
 use crate::mma_row_grid_tile::MmaRowGridTile;
@@ -23,7 +24,6 @@ use crate::planned_kernel_launch::PlannedKernelLaunch;
 use crate::tensor_map_box::TensorMapBox;
 use crate::tensor_map_global_rows::TensorMapGlobalRows;
 use crate::tensor_map_layout::TensorMapLayout;
-use crate::tensor_map_swizzle::TensorMapSwizzle;
 use crate::without_buffers::WithoutBuffers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -134,7 +134,7 @@ impl Nvfp4LinearRows {
             copied_box: TensorMapBox {
                 row_bytes: chunk_row_bytes,
                 rows: tile_rows,
-                swizzle: TensorMapSwizzle::Bytes128,
+                swizzle: CudaTensorMapSwizzle::Bytes128,
             },
         };
         let block_scales_of = |region: CudaDeviceRegion, tile_rows: c_uint| TensorMapLayout {
@@ -145,7 +145,7 @@ impl Nvfp4LinearRows {
             copied_box: TensorMapBox {
                 row_bytes: chunk_row_block_scale_bytes,
                 rows: tile_rows,
-                swizzle: TensorMapSwizzle::Unswizzled,
+                swizzle: CudaTensorMapSwizzle::Unswizzled,
             },
         };
 
