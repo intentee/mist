@@ -12,6 +12,7 @@ doctest = false
 cuda = [
   "dep:mist_backend_cuda",
   "dep:mist_checkpoint_file_paths",
+  "dep:mist_checkpoint_location",
   "dep:mist_cuda_device_release_check",
   "dep:mist_cuda_driver_api",
   "dep:mist_cuda_kernels",
@@ -45,6 +46,7 @@ cuda = [
 [dependencies]
 mist_backend_cuda = { workspace = true, optional = true }
 mist_checkpoint_file_paths = { workspace = true, optional = true }
+mist_checkpoint_location = { workspace = true, optional = true }
 mist_cuda_device_release_check = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }

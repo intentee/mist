@@ -16,7 +16,9 @@ use tokio::runtime::Builder;
 #[cfg(feature = "cuda")]
 use tokio::time;
 
+#[cfg(feature = "cuda")]
 use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
+use mist_checkpoint_location::checkpoint_location::CheckpointLocation;
 #[cfg(feature = "cuda")]
 use mist_cuda_model_server_tests::served_model::ServedModel;
 use mist_huggingface_checkpoint_pin::checkpoint_file_role::CheckpointFileRole;
@@ -167,7 +169,7 @@ impl ModelTrialPlan<'_> {
                     .map(|repository_pin| downloader.download_into_cache(repository_pin))
                     .collect::<Result<Vec<LocalCheckpointFiles>, HuggingFaceDownloadError>>()
             })
-            .map(CheckpointFilePaths::from)
+            .map(CheckpointLocation::file_paths_of_local_checkpoint_files)
             .map_err(|source| ModelTrialsError::CheckpointNotProvisioned {
                 served_model_id,
                 source,

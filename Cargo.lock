@@ -1878,6 +1878,7 @@ dependencies = [
  "mist_chat_prompt",
  "mist_chat_prompt_qwen",
  "mist_checkpoint_file_paths",
+ "mist_checkpoint_location",
  "mist_command_announcement",
  "mist_cuda_checkpoint_quantizer",
  "mist_cuda_device_release_check",
@@ -2113,6 +2114,15 @@ dependencies = [
 name = "mist_checkpoint_file_paths"
 version = "0.1.0"
 dependencies = [
+ "mist_huggingface_checkpoint_pin",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_checkpoint_location"
+version = "0.1.0"
+dependencies = [
+ "mist_checkpoint_file_paths",
  "mist_huggingface_cache_lookup",
  "mist_huggingface_checkpoint_pin",
  "mist_huggingface_download",
@@ -2146,6 +2156,7 @@ version = "0.1.0"
 dependencies = [
  "mist_backend_cuda",
  "mist_checkpoint_file_paths",
+ "mist_checkpoint_location",
  "mist_cuda_device_release_check",
  "mist_cuda_driver_api",
  "mist_cuda_kernels",
@@ -2167,6 +2178,40 @@ dependencies = [
  "mist_supported_devices",
  "mist_supported_models",
  "mist_tokenizer",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_decision_server"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "mist_backend_cuda",
+ "mist_checkpoint_file_paths",
+ "mist_cuda_kernels",
+ "mist_cuda_loaded_engine",
+ "mist_cuda_memory_layout",
+ "mist_decision",
+ "mist_decision_clef",
+ "mist_decision_decision2",
+ "mist_decision_gateway",
+ "mist_decision_kev",
+ "mist_decision_rows",
+ "mist_device_profile",
+ "mist_engine_thread",
+ "mist_http_native_decision",
+ "mist_huggingface_checkpoint_pin",
+ "mist_lora_adapter",
+ "mist_model_architecture",
+ "mist_model_architecture_qwen3_5",
+ "mist_model_variant",
+ "mist_readout_program",
+ "mist_safetensors_checkpoint",
+ "mist_server",
+ "mist_tensor_schema",
+ "mist_token_constraint_llguidance",
+ "mist_tokenizer",
+ "mist_tokenizer_json",
  "thiserror",
 ]
 
@@ -2201,6 +2246,36 @@ dependencies = [
  "mist_cuda_device_region",
  "mist_device_profile",
  "mist_device_profile_rtx_5090",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_generation_server"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "mist_backend_cuda",
+ "mist_chat_output",
+ "mist_chat_prompt",
+ "mist_chat_prompt_qwen",
+ "mist_cuda_kernels",
+ "mist_cuda_loaded_engine",
+ "mist_cuda_memory_layout",
+ "mist_device_profile",
+ "mist_end_of_generation_token_ids",
+ "mist_engine_thread",
+ "mist_generation_gateway",
+ "mist_http_native_generation",
+ "mist_http_openai",
+ "mist_inference_engine",
+ "mist_model_architecture",
+ "mist_model_variant",
+ "mist_safetensors_checkpoint",
+ "mist_server",
+ "mist_token_constraint_compiler_with_json_object_format",
+ "mist_token_constraint_llguidance",
+ "mist_token_sampler_greedy",
+ "mist_tokenizer",
  "thiserror",
 ]
 
@@ -2296,6 +2371,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_cuda_loaded_engine"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "mist_backend",
+ "mist_backend_cuda",
+ "mist_cuda_kernels",
+ "mist_cuda_memory_layout",
+ "mist_device_profile",
+ "mist_engine_thread",
+ "mist_http_native",
+ "mist_inference_engine",
+ "mist_model_variant",
+ "mist_serving_capacity_plan",
+ "mist_token_byte_table",
+ "mist_token_constraint_llguidance",
+ "mist_tokenizer_json",
+ "thiserror",
+]
+
+[[package]]
 name = "mist_cuda_memory_layout"
 version = "0.1.0"
 dependencies = [
@@ -2336,48 +2433,17 @@ dependencies = [
 name = "mist_cuda_model_server"
 version = "0.1.0"
 dependencies = [
- "axum",
- "futures-util",
- "mist_backend",
  "mist_backend_cuda",
- "mist_chat_output",
- "mist_chat_prompt",
- "mist_chat_prompt_qwen",
  "mist_checkpoint_file_paths",
+ "mist_cuda_decision_server",
+ "mist_cuda_generation_server",
  "mist_cuda_kernels",
- "mist_cuda_memory_layout",
- "mist_decision",
- "mist_decision_clef",
- "mist_decision_decision2",
- "mist_decision_gateway",
- "mist_decision_kev",
- "mist_decision_rows",
  "mist_device_profile",
- "mist_end_of_generation_token_ids",
- "mist_engine_thread",
- "mist_generation_gateway",
- "mist_http_native",
- "mist_http_native_decision",
- "mist_http_native_generation",
- "mist_http_openai",
  "mist_huggingface_checkpoint_pin",
- "mist_inference_engine",
- "mist_lora_adapter",
- "mist_model_architecture",
- "mist_model_architecture_qwen3_5",
- "mist_model_variant",
- "mist_readout_program",
- "mist_safetensors_checkpoint",
  "mist_server",
- "mist_serving_capacity_plan",
  "mist_supported_models",
- "mist_tensor_schema",
- "mist_token_byte_table",
- "mist_token_constraint_compiler_with_json_object_format",
  "mist_token_constraint_llguidance",
- "mist_token_sampler_greedy",
  "mist_tokenizer",
- "mist_tokenizer_json",
  "thiserror",
  "tokio",
 ]
@@ -3327,6 +3393,7 @@ dependencies = [
  "futures-util",
  "inventory",
  "mist_checkpoint_file_paths",
+ "mist_checkpoint_location",
  "mist_command_announcement",
  "mist_cuda_checkpoint_quantizer",
  "mist_cuda_model_server_tests",

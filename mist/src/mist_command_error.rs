@@ -6,6 +6,8 @@ use thiserror::Error;
 #[cfg(feature = "cuda")]
 use mist_checkpoint_file_paths::checkpoint_file_paths_error::CheckpointFilePathsError;
 #[cfg(feature = "cuda")]
+use mist_checkpoint_location::checkpoint_location_error::CheckpointLocationError;
+#[cfg(feature = "cuda")]
 use mist_cuda_checkpoint_quantizer::cuda_checkpoint_quantizer_error::CudaCheckpointQuantizerError;
 #[cfg(feature = "cuda")]
 use mist_cuda_model_server::cuda_model_server_error::CudaModelServerError;
@@ -26,7 +28,7 @@ pub enum MistCommandError {
     CheckpointNotLocated {
         served_model_id: String,
         #[source]
-        source: CheckpointFilePathsError,
+        source: CheckpointLocationError,
     },
     #[error("the model cannot be downloaded")]
     Download {
@@ -60,7 +62,7 @@ pub enum MistCommandError {
     #[error(
         "the source checkpoint and decision records are not in the Hugging Face cache; run `mist fetch` first"
     )]
-    QuantizationSourcesNotCached(#[source] CheckpointFilePathsError),
+    QuantizationSourcesNotCached(#[source] CheckpointLocationError),
     #[cfg(feature = "cuda")]
     #[error("the source checkpoint holds no single tokenizer to quantize with")]
     QuantizationTokenizerNotLocated(#[source] CheckpointFilePathsError),

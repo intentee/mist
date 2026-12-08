@@ -6,7 +6,7 @@ use mist_token_constraint_compiler_with_json_object_format::token_constraint_com
 use mist_token_constraint_llguidance::llguidance_token_constraint_factory::LlguidanceTokenConstraintFactory;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 
-use crate::loaded_cuda_engine::LoadedCudaEngine;
+use mist_cuda_loaded_engine::loaded_cuda_engine::LoadedCudaEngine;
 
 pub struct PreparedGenerationServer {
     pub loaded_engine: LoadedCudaEngine,

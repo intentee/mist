@@ -4,6 +4,8 @@ use futures_util::future;
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_loaded_engine::loaded_cuda_engine::LoadedCudaEngine;
+use mist_cuda_loaded_engine::ready_cuda_engine::ReadyCudaEngine;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_decision::decision_codec::DecisionCodec;
@@ -19,11 +21,9 @@ use mist_server::mist_server::MistServer;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
-use crate::cuda_model_server_error::CudaModelServerError;
-use crate::loaded_cuda_engine::LoadedCudaEngine;
-use crate::ready_cuda_engine::ReadyCudaEngine;
+use crate::cuda_decision_server_error::CudaDecisionServerError;
 
-pub struct CudaDecisionServer<'variant, TDecisionCodec> {
+pub struct CodecDecisionServer<'variant, TDecisionCodec> {
     pub variant: &'variant dyn ModelVariant,
     pub device_profile: &'variant dyn DeviceProfile,
     pub model_weights: CudaModelWeights,
@@ -33,17 +33,17 @@ pub struct CudaDecisionServer<'variant, TDecisionCodec> {
     pub warmup_token_id: u32,
 }
 
-impl<TDecisionCodec> CudaDecisionServer<'_, TDecisionCodec>
+impl<TDecisionCodec> CodecDecisionServer<'_, TDecisionCodec>
 where
     TDecisionCodec: DecisionCodec<Error: Send + Sync + 'static> + Send + Sync + 'static,
 {
     /// # Errors
     ///
-    /// Returns the [`CudaModelServerError`] of a token byte table that cannot be read, of embedding rows past usize, of a step capacity, cache capacity, backend or engine that cannot be derived, planned, reserved, loaded, built or started, or of an engine that stops while it warms up.
+    /// Returns the [`CudaDecisionServerError`] of an engine that cannot be loaded or started.
     pub async fn start(
         self,
         kernels: CudaKernels,
-    ) -> Result<MistServer<CudaBackend, LlguidanceTokenConstraint>, CudaModelServerError> {
+    ) -> Result<MistServer<CudaBackend, LlguidanceTokenConstraint>, CudaDecisionServerError> {
         let Self {
             variant,
             device_profile,
@@ -54,16 +54,23 @@ where
             warmup_token_id,
         } = self;
 
-        future::ready(LoadedCudaEngine::load(
-            variant,
-            device_profile,
-            &model_weights,
-            &tokenizer_json,
-            kernels,
-            CudaLogitReadout::Disabled,
-            &hidden_state_readout,
-        ))
-        .and_then(|loaded_engine| loaded_engine.start(Self::warmup(warmup_token_id)))
+        future::ready(
+            LoadedCudaEngine::load(
+                variant,
+                device_profile,
+                &model_weights,
+                &tokenizer_json,
+                kernels,
+                CudaLogitReadout::Disabled,
+                &hidden_state_readout,
+            )
+            .map_err(CudaDecisionServerError::EngineNotLoaded),
+        )
+        .and_then(|loaded_engine| {
+            loaded_engine
+                .start(Self::warmup(warmup_token_id))
+                .map_err(CudaDecisionServerError::EngineNotStarted)
+        })
         .map_ok(
             |ReadyCudaEngine {
                  status_router,

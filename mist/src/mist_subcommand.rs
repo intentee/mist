@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use clap::Subcommand;
 
 #[cfg(feature = "cuda")]
-use mist_checkpoint_file_paths::checkpoint_location::CheckpointLocation;
+use mist_checkpoint_location::checkpoint_location::CheckpointLocation;
 use mist_huggingface_download::huggingface_downloader::HuggingFaceDownloader;
 use mist_supported_models::supported_models::SupportedModels;
 

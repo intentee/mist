@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicBool;
 use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
-use mist_checkpoint_file_paths::checkpoint_location::CheckpointLocation;
+use mist_checkpoint_location::checkpoint_location::CheckpointLocation;
 use mist_cuda_device_release_check::device_release_verified_after::device_release_verified_after;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_serving_device::cuda_serving_device::CudaServingDevice;
@@ -761,10 +761,8 @@ impl CudaCheckpointQuantizer<'_> {
                 },
             )
             .and_then(|fidelity| {
-                CheckpointFilePaths::locate(
-                    &ModelCheckpoint::Quantized(quantized_checkpoint.clone()),
-                    &CheckpointLocation::Directory(checkpoint_directory.to_path_buf()),
-                )
+                CheckpointLocation::Directory(checkpoint_directory.to_path_buf())
+                    .checkpoint_file_paths(&ModelCheckpoint::Quantized(quantized_checkpoint.clone()))
                 .map_err(CudaCheckpointQuantizerError::QuantizedCheckpointNotLocated)
                 .map(|file_paths| MeasuredQuantizedCheckpoint {
                     file_paths,

@@ -27,7 +27,7 @@ use mist_token_byte_table::token_byte_table::TokenByteTable;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
 use mist_tokenizer_json::tokenizer_json::TokenizerJson;
 
-use crate::cuda_model_server_error::CudaModelServerError;
+use crate::loaded_cuda_engine_error::LoadedCudaEngineError;
 use crate::ready_cuda_engine::ReadyCudaEngine;
 
 pub struct LoadedCudaEngine {
@@ -37,6 +37,9 @@ pub struct LoadedCudaEngine {
 }
 
 impl LoadedCudaEngine {
+    /// # Errors
+    ///
+    /// Returns the [`LoadedCudaEngineError`] of embedding rows past usize, of a token byte table that cannot be read, or of a step capacity, cache capacity or backend that cannot be derived, reserved, planned or loaded.
     pub fn load(
         variant: &dyn ModelVariant,
         device_profile: &dyn DeviceProfile,
@@ -48,16 +51,16 @@ impl LoadedCudaEngine {
         kernels: CudaKernels,
         logit_readout: CudaLogitReadout,
         hidden_state_readout: &CudaHiddenStateReadout,
-    ) -> Result<Self, CudaModelServerError> {
+    ) -> Result<Self, LoadedCudaEngineError> {
         usize::try_from(decoder_layout.embedding.row_count.get())
-            .map_err(CudaModelServerError::EmbeddingRowsExceedUsize)
+            .map_err(LoadedCudaEngineError::EmbeddingRowsExceedUsize)
             .and_then(|logit_count| {
                 TokenByteTable::new(tokenizer_json, logit_count)
-                    .map_err(CudaModelServerError::TokenByteTableNotReadable)
+                    .map_err(LoadedCudaEngineError::TokenByteTableNotReadable)
             })
             .and_then(|token_byte_table| {
                 CudaBackendStepCapacity::of_max_context_tokens(variant.max_context_tokens())
-                    .map_err(CudaModelServerError::StepCapacityNotDerived)
+                    .map_err(LoadedCudaEngineError::StepCapacityNotDerived)
                     .and_then(|step_capacity| {
                         ReservedCudaBackend::reserve(
                             kernels,
@@ -68,10 +71,10 @@ impl LoadedCudaEngine {
                             &step_capacity,
                             CudaForwardPassPurpose::Serving,
                         )
-                        .map_err(CudaModelServerError::BackendMemoryNotReserved)
+                        .map_err(LoadedCudaEngineError::BackendMemoryNotReserved)
                         .and_then(|reserved_backend| {
                             PlannedCudaBackend::new(reserved_backend, variant, device_profile)
-                                .map_err(CudaModelServerError::BackendCapacityNotPlanned)
+                                .map_err(LoadedCudaEngineError::BackendCapacityNotPlanned)
                         })
                     })
                     .and_then(
@@ -80,7 +83,7 @@ impl LoadedCudaEngine {
                              capacity_plan,
                          }| {
                             CudaBackend::cache_capacity_of_plan(&capacity_plan)
-                                .map_err(CudaModelServerError::CacheCapacityNotDerived)
+                                .map_err(LoadedCudaEngineError::CacheCapacityNotDerived)
                                 .and_then(|cache_capacity| {
                                     CudaBackend::load(
                                         reserved_backend,
@@ -89,7 +92,7 @@ impl LoadedCudaEngine {
                                         Arc::new(token_byte_table.vocabulary_token_ids()),
                                         &mut WeightUploadEncodings::of_tensors_identical_in_every_loaded_checkpoint(BTreeSet::new()),
                                     )
-                                    .map_err(CudaModelServerError::BackendNotLoadable)
+                                    .map_err(LoadedCudaEngineError::BackendNotLoadable)
                                 })
                             .map(|backend| Self {
                                 backend,
@@ -101,10 +104,13 @@ impl LoadedCudaEngine {
             })
     }
 
+    /// # Errors
+    ///
+    /// Returns the [`LoadedCudaEngineError`] of a capacity plan that cannot be serialized, of an engine that cannot be planned, built or started, or of an engine that stops while it warms up.
     pub async fn start(
         self,
         warmup: EngineWarmup<LlguidanceTokenConstraint>,
-    ) -> Result<ReadyCudaEngine, CudaModelServerError> {
+    ) -> Result<ReadyCudaEngine, LoadedCudaEngineError> {
         let Self {
             backend,
             capacity_plan,
@@ -114,25 +120,25 @@ impl LoadedCudaEngine {
         future::ready(
             capacity_plan
                 .json()
-                .map_err(CudaModelServerError::CapacityPlanNotSerializable),
+                .map_err(LoadedCudaEngineError::CapacityPlanNotSerializable),
         )
         .and_then(|capacity_plan_json| {
             future::ready(
                 InferenceEnginePlan::new(&capacity_plan, &backend.profile())
-                    .map_err(CudaModelServerError::EngineNotPlanned)
+                    .map_err(LoadedCudaEngineError::EngineNotPlanned)
                     .and_then(|engine_plan| {
                         InferenceEngine::new(backend, &engine_plan)
-                            .map_err(CudaModelServerError::EngineNotBuildable)
+                            .map_err(LoadedCudaEngineError::EngineNotBuildable)
                     })
                     .and_then(|engine| {
                         EngineThread::start(engine, warmup)
-                            .map_err(CudaModelServerError::EngineNotStartable)
+                            .map_err(LoadedCudaEngineError::EngineNotStartable)
                     }),
             )
             .and_then(|engine_thread| {
                 engine_thread
                     .until_ready()
-                    .map_err(CudaModelServerError::EngineStoppedWhileWarmingUp)
+                    .map_err(LoadedCudaEngineError::EngineStoppedWhileWarmingUp)
             })
             .map_ok(|engine_thread| ReadyCudaEngine {
                 status_router: NativeStatusApi {

@@ -14,6 +14,8 @@ use mist_chat_prompt::chat_prompt_renderer::ChatPromptRenderer;
 use mist_chat_prompt::fixed_text_token_ids::FixedTextTokenIds;
 use mist_chat_prompt_qwen::qwen_chat_prompt_renderer::QwenChatPromptRenderer;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
+use mist_cuda_loaded_engine::loaded_cuda_engine::LoadedCudaEngine;
+use mist_cuda_loaded_engine::ready_cuda_engine::ReadyCudaEngine;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_device_profile::device_profile::DeviceProfile;
@@ -38,11 +40,10 @@ use mist_tokenizer::memoizing_tokenizer::MemoizingTokenizer;
 use mist_tokenizer::model_tokenizer::ModelTokenizer;
 use mist_tokenizer::opened_tokenizer::OpenedTokenizer;
 
-use crate::cuda_model_server_error::CudaModelServerError;
+use crate::cuda_generation_server_error::CudaGenerationServerError;
 use crate::generation_vocabulary::GenerationVocabulary;
-use crate::loaded_cuda_engine::LoadedCudaEngine;
+
 use crate::prepared_generation_server::PreparedGenerationServer;
-use crate::ready_cuda_engine::ReadyCudaEngine;
 
 pub struct CudaGenerationServer<'variant> {
     pub variant: &'variant dyn GenerationModelVariant,
@@ -54,11 +55,11 @@ pub struct CudaGenerationServer<'variant> {
 impl CudaGenerationServer<'_> {
     /// # Errors
     ///
-    /// Returns the [`CudaModelServerError`] of a weights checkpoint that does not validate or cannot be described, of an end-of-generation, chat marker or warm-up token outside the vocabulary, of a token byte table, grammar compiler or JSON-object output format that cannot be built, of embedding rows past usize, of a step capacity, cache capacity, backend or engine that cannot be derived, planned, reserved, loaded, built or started, or of an engine that stops while it warms up.
+    /// Returns the [`CudaGenerationServerError`] of a weights checkpoint that does not validate or cannot be described, of an end-of-generation, chat marker or warm-up token outside the vocabulary, of a grammar compiler or JSON-object output format that cannot be built, or of an engine that cannot be loaded or started.
     pub async fn start(
         self,
         kernels: CudaKernels,
-    ) -> Result<MistServer<CudaBackend, LlguidanceTokenConstraint>, CudaModelServerError> {
+    ) -> Result<MistServer<CudaBackend, LlguidanceTokenConstraint>, CudaGenerationServerError> {
         let served_model_id = self.variant.served_model_id();
         let chat_dialect = self.variant.chat_dialect();
 
@@ -84,6 +85,7 @@ impl CudaGenerationServer<'_> {
                             log_probability_request: LogProbabilityRequest::Omitted,
                         }))
                         .await
+                        .map_err(CudaGenerationServerError::EngineNotStarted)
                         .map(
                             |ReadyCudaEngine {
                                  status_router,
@@ -134,7 +136,7 @@ impl CudaGenerationServer<'_> {
     fn prepared(
         self,
         kernels: CudaKernels,
-    ) -> Result<PreparedGenerationServer, CudaModelServerError> {
+    ) -> Result<PreparedGenerationServer, CudaGenerationServerError> {
         let Self {
             variant,
             device_profile,
@@ -157,7 +159,7 @@ impl CudaGenerationServer<'_> {
                 variant
                     .architecture()
                     .checked_decoder_layout_and_tensor_schemas()
-                    .ok_or(CudaModelServerError::DecoderLayoutAndTensorSchemasNotDerivable)
+                    .ok_or(CudaGenerationServerError::DecoderLayoutAndTensorSchemasNotDerivable)
                     .and_then(
                         |DecoderLayoutAndTensorSchemas {
                              decoder_layout,
@@ -167,7 +169,7 @@ impl CudaGenerationServer<'_> {
                                 &tensor_schemas,
                                 &weight_shard_paths,
                             )
-                            .map_err(CudaModelServerError::WeightsCheckpointNotValidated)
+                            .map_err(CudaGenerationServerError::WeightsCheckpointNotValidated)
                             .map(|checkpoint| CudaModelWeights {
                                 decoder_layout,
                                 checkpoint,
@@ -184,18 +186,19 @@ impl CudaGenerationServer<'_> {
                             CudaLogitReadout::Enabled,
                             &CudaHiddenStateReadout::FinalHiddenStates,
                         )
+                        .map_err(CudaGenerationServerError::EngineNotLoaded)
                     })
                     .and_then(|loaded_engine| {
                         LlguidanceTokenConstraintFactory::new(
                             &loaded_engine.token_byte_table,
                             &end_of_generation_token_ids,
                         )
-                        .map_err(CudaModelServerError::GrammarCompilerNotCreatable)
+                        .map_err(CudaGenerationServerError::GrammarCompilerNotCreatable)
                         .and_then(|token_constraint_compiler| {
                             TokenConstraintCompilerWithJsonObjectFormat::new(
                                 token_constraint_compiler,
                             )
-                            .map_err(CudaModelServerError::JsonObjectFormatNotCompilable)
+                            .map_err(CudaGenerationServerError::JsonObjectFormatNotCompilable)
                             .map(
                                 |token_constraint_compiler_with_json_object_format| {
                                     PreparedGenerationServer {
@@ -219,7 +222,7 @@ impl CudaGenerationServer<'_> {
     fn vocabulary(
         variant: &dyn GenerationModelVariant,
         model_tokenizer: &ModelTokenizer,
-    ) -> Result<GenerationVocabulary, CudaModelServerError> {
+    ) -> Result<GenerationVocabulary, CudaGenerationServerError> {
         let EndOfGenerationTokenTexts {
             eos_token,
             further_tokens,
@@ -237,11 +240,11 @@ impl CudaGenerationServer<'_> {
                         EndOfGenerationTokenIds::new(eos_token_id, further_token_ids)
                     })
             })
-            .map_err(CudaModelServerError::EndOfGenerationTokenNotInVocabulary)
+            .map_err(CudaGenerationServerError::EndOfGenerationTokenNotInVocabulary)
             .and_then(|end_of_generation_token_ids| {
                 memoizing_tokenizer
                     .token_id(variant.warmup_token_text())
-                    .map_err(CudaModelServerError::WarmupTokenNotInVocabulary)
+                    .map_err(CudaGenerationServerError::WarmupTokenNotInVocabulary)
                     .and_then(|warmup_token_id| {
                         let chat_marker_token_ids =
                             ChatMarkerTokenIds::new(&mut memoizing_tokenizer);
@@ -255,7 +258,7 @@ impl CudaGenerationServer<'_> {
                         );
 
                         ChatOutputMarkerTokenIds::new(&chat_marker_token_ids)
-                            .map_err(CudaModelServerError::ChatOutputMarkersNotInVocabulary)
+                            .map_err(CudaGenerationServerError::ChatOutputMarkersNotInVocabulary)
                             .map(|chat_output_marker_token_ids| GenerationVocabulary {
                                 end_of_generation_token_ids,
                                 chat_marker_token_ids,

@@ -14,6 +14,7 @@ use tokio::signal::unix::SignalKind;
 use tokio::sync::Notify;
 
 use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
+use mist_checkpoint_location::checkpoint_location::CheckpointLocation;
 use mist_command_announcement::mist_command_announcement::MistCommandAnnouncement;
 use mist_cuda_checkpoint_quantizer::cuda_checkpoint_quantizer::CudaCheckpointQuantizer;
 use mist_cuda_checkpoint_quantizer::quantizable_model::QuantizableModel;
@@ -46,7 +47,7 @@ impl MistQuantize<'_> {
                     .map_err(|source| MistCommandError::ModelNotQuantizable(Box::new(source)))
             })
             .and_then(|model| {
-                CheckpointFilePaths::cached(&model.checkpoint().pins_to_download())
+                CheckpointLocation::cached_file_paths(&model.checkpoint().pins_to_download())
                     .map_err(MistCommandError::QuantizationSourcesNotCached)
                     .and_then(|source_files| {
                         source_files

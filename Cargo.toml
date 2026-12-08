@@ -17,18 +17,22 @@ members = [
   "mist_chat_prompt",
   "mist_chat_prompt_qwen",
   "mist_checkpoint_file_paths",
+  "mist_checkpoint_location",
   "mist_command_announcement",
   "mist_cuda_build",
   "mist_cuda_checkpoint_quantizer",
+  "mist_cuda_decision_server",
   "mist_cuda_device_region",
   "mist_cuda_device_release_check",
   "mist_cuda_device_release_check_tests",
   "mist_cuda_driver_api",
+  "mist_cuda_generation_server",
   "mist_cuda_gptq",
   "mist_cuda_gptq_kernels",
   "mist_cuda_gptq_tests",
   "mist_cuda_kernels",
   "mist_cuda_kernels_tests",
+  "mist_cuda_loaded_engine",
   "mist_cuda_memory_layout",
   "mist_cuda_memory_layout_tests",
   "mist_cuda_model_server",
@@ -197,16 +201,20 @@ mist_chat_output = { path = "mist_chat_output" }
 mist_chat_prompt = { path = "mist_chat_prompt" }
 mist_chat_prompt_qwen = { path = "mist_chat_prompt_qwen" }
 mist_checkpoint_file_paths = { path = "mist_checkpoint_file_paths" }
+mist_checkpoint_location = { path = "mist_checkpoint_location" }
 mist_command_announcement = { path = "mist_command_announcement" }
 mist_cuda_build = { path = "mist_cuda_build" }
 mist_cuda_checkpoint_quantizer = { path = "mist_cuda_checkpoint_quantizer" }
+mist_cuda_decision_server = { path = "mist_cuda_decision_server" }
 mist_cuda_device_region = { path = "mist_cuda_device_region" }
 mist_cuda_device_release_check = { path = "mist_cuda_device_release_check" }
 mist_cuda_driver_api = { path = "mist_cuda_driver_api" }
+mist_cuda_generation_server = { path = "mist_cuda_generation_server" }
 mist_cuda_gptq = { path = "mist_cuda_gptq" }
 mist_cuda_gptq_kernels = { path = "mist_cuda_gptq_kernels" }
 mist_cuda_kernels = { path = "mist_cuda_kernels" }
 mist_cuda_kernels_tests = { path = "mist_cuda_kernels_tests" }
+mist_cuda_loaded_engine = { path = "mist_cuda_loaded_engine" }
 mist_cuda_memory_layout = { path = "mist_cuda_memory_layout" }
 mist_cuda_model_server = { path = "mist_cuda_model_server" }
 mist_cuda_model_server_tests = { path = "mist_cuda_model_server_tests" }
@@ -444,7 +452,7 @@ test_crates = [
 ]
 
 [workspace.metadata.heisenberg.confined_packages]
-mist_huggingface_hub_client = ["mist", "mist_checkpoint_file_paths", "mist_cuda_checkpoint_quantizer", "mist_cuda_model_server", "mist_cuda_model_server_tests", "mist_huggingface_cache_lookup", "mist_huggingface_download", "mist_model_trials"]
+mist_huggingface_hub_client = ["mist", "mist_checkpoint_location", "mist_cuda_checkpoint_quantizer", "mist_huggingface_cache_lookup", "mist_huggingface_download", "mist_model_trials"]
 
 [workspace.metadata.heisenberg.out_dirs]
 

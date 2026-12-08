@@ -30,6 +30,7 @@ cuda = [
 futures-util = { workspace = true, optional = true, features = ["std"] }
 inventory = { workspace = true }
 mist_checkpoint_file_paths = { workspace = true }
+mist_checkpoint_location = { workspace = true }
 mist_command_announcement = { workspace = true, optional = true }
 mist_cuda_checkpoint_quantizer = { workspace = true, optional = true }
 mist_cuda_model_server_tests = { workspace = true, optional = true }

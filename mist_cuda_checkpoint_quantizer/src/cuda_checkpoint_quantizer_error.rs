@@ -4,6 +4,7 @@ use thiserror::Error;
 
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
 use mist_checkpoint_file_paths::checkpoint_file_paths_error::CheckpointFilePathsError;
+use mist_checkpoint_location::checkpoint_location_error::CheckpointLocationError;
 use mist_cuda_device_release_check::cuda_device_release_check_error::CudaDeviceReleaseCheckError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
@@ -77,7 +78,7 @@ pub enum CudaCheckpointQuantizerError {
     #[error("the quantization plan cannot be derived from the source and quantized architectures")]
     PlanNotDerived(#[source] QuantizationPlanError),
     #[error("the files of the quantized checkpoint cannot be located in its directory")]
-    QuantizedCheckpointNotLocated(#[source] CheckpointFilePathsError),
+    QuantizedCheckpointNotLocated(#[source] CheckpointLocationError),
     #[error("the model cannot be quantized")]
     QuantizationNotRun(#[source] CudaShardQuantizationError),
     #[error(

@@ -10,7 +10,7 @@ use tokio::signal::unix;
 use tokio::signal::unix::SignalKind;
 
 use mist_checkpoint_file_paths::checkpoint_file_paths::CheckpointFilePaths;
-use mist_checkpoint_file_paths::checkpoint_location::CheckpointLocation;
+use mist_checkpoint_location::checkpoint_location::CheckpointLocation;
 use mist_command_announcement::mist_command_announcement::MistCommandAnnouncement;
 use mist_cuda_device_release_check::device_release_verified_after::device_release_verified_after;
 use mist_cuda_model_server::cuda_model_server::CudaModelServer;
@@ -42,44 +42,42 @@ impl MistServe<'_> {
             .model(self.served_model_id)
             .map_err(|source| MistCommandError::ModelLookup { source })
             .and_then(|supported_model| {
-                CheckpointFilePaths::locate(
-                    &supported_model.variant().checkpoint(),
-                    &self.checkpoint_location,
-                )
-                .map_err(|source| MistCommandError::CheckpointNotLocated {
-                    served_model_id: self.served_model_id.to_owned(),
-                    source,
-                })
-                .and_then(|checkpoint_file_paths| {
-                    checkpoint_file_paths
-                        .single_path_for_role(CheckpointFileRole::Tokenizer)
-                        .map_err(MistCommandError::ServedTokenizerNotLocated)
-                        .and_then(|tokenizer_path| {
-                            OpenedTokenizer::open(&tokenizer_path)
-                                .map_err(MistCommandError::ServedTokenizerNotOpened)
-                        })
-                        .and_then(|tokenizer| {
-                            CudaServingDevice::open(&supported_devices)
-                                .map_err(MistCommandError::ServingDeviceNotOpenable)
-                                .and_then(|serving_device| {
-                                    device_release_verified_after(
-                                        Builder::new_multi_thread()
-                                            .enable_all()
-                                            .build()
-                                            .map_err(MistCommandError::RuntimeNotBuildable)
-                                            .and_then(|runtime| {
-                                                runtime.block_on(self.serve(
-                                                    supported_model,
-                                                    checkpoint_file_paths,
-                                                    tokenizer,
-                                                    serving_device,
-                                                ))
-                                            }),
-                                        MistCommandError::ServingDeviceReleaseNotVerified,
-                                    )
-                                })
-                        })
-                })
+                self.checkpoint_location
+                    .checkpoint_file_paths(&supported_model.variant().checkpoint())
+                    .map_err(|source| MistCommandError::CheckpointNotLocated {
+                        served_model_id: self.served_model_id.to_owned(),
+                        source,
+                    })
+                    .and_then(|checkpoint_file_paths| {
+                        checkpoint_file_paths
+                            .single_path_for_role(CheckpointFileRole::Tokenizer)
+                            .map_err(MistCommandError::ServedTokenizerNotLocated)
+                            .and_then(|tokenizer_path| {
+                                OpenedTokenizer::open(&tokenizer_path)
+                                    .map_err(MistCommandError::ServedTokenizerNotOpened)
+                            })
+                            .and_then(|tokenizer| {
+                                CudaServingDevice::open(&supported_devices)
+                                    .map_err(MistCommandError::ServingDeviceNotOpenable)
+                                    .and_then(|serving_device| {
+                                        device_release_verified_after(
+                                            Builder::new_multi_thread()
+                                                .enable_all()
+                                                .build()
+                                                .map_err(MistCommandError::RuntimeNotBuildable)
+                                                .and_then(|runtime| {
+                                                    runtime.block_on(self.serve(
+                                                        supported_model,
+                                                        checkpoint_file_paths,
+                                                        tokenizer,
+                                                        serving_device,
+                                                    ))
+                                                }),
+                                            MistCommandError::ServingDeviceReleaseNotVerified,
+                                        )
+                                    })
+                            })
+                    })
             })
     }
 
