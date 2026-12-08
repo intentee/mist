@@ -13,7 +13,7 @@ use mist_cuda_memory_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
 use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
 use mist_highest_vocabulary_logit_row::highest_vocabulary_logit_row_error::HighestVocabularyLogitRowError;
 use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
-use mist_weight_upload_encodings::weight_upload_encodings_error::WeightUploadEncodingsError;
+use mist_weight_upload_encoder::weight_upload_encoder_error::WeightUploadEncoderError;
 
 #[derive(Debug, Error)]
 pub enum CudaBackendError {
@@ -341,7 +341,7 @@ pub enum CudaBackendError {
         first_new_token_position: u32,
     },
     #[error("a weight upload cannot be encoded from the checkpoint")]
-    WeightNotEncoded(#[source] WeightUploadEncodingsError),
+    WeightNotEncoded(#[source] WeightUploadEncoderError),
     #[error(
         "the upload {upload_source:?} encodes {upload_byte_count} bytes for a region of {region_byte_count} bytes"
     )]

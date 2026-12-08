@@ -29,8 +29,6 @@ pub enum CudaDecisionServerError {
     EngineNotLoaded(#[source] LoadedCudaEngineError),
     #[error("the loaded engine cannot be started")]
     EngineNotStarted(#[source] ReadyCudaEngineError),
-    #[error("the LoRA backbone shards cannot be validated against its base architecture")]
-    LoraBackboneCheckpointNotValidated(#[source] SafetensorsCheckpointError),
     #[error("the Kev backbone and its adapter cannot be laid out")]
     KevBackboneNotLaidOut(#[source] KevError),
     #[error("the Kev decision codec cannot be read from the checkpoint")]
@@ -41,6 +39,8 @@ pub enum CudaDecisionServerError {
     LoraAdapterCheckpointNotValidated(#[source] SafetensorsCheckpointError),
     #[error("the LoRA adapter checkpoint cannot be joined to the backbone checkpoint")]
     LoraAdapterNotJoinedToBackbone(#[source] SafetensorsCheckpointError),
+    #[error("the LoRA backbone shards cannot be validated against its base architecture")]
+    LoraBackboneCheckpointNotValidated(#[source] SafetensorsCheckpointError),
     #[error("the warm-up token the model declares is not one token of its vocabulary")]
     WarmupTokenNotInVocabulary(#[source] TokenizerError),
     #[error("the weight shards cannot be validated against the model's architecture")]

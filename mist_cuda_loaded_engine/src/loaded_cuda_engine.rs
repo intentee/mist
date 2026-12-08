@@ -15,7 +15,7 @@ use mist_model_variant::model_variant::ModelVariant;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_token_byte_table::token_byte_table::TokenByteTable;
 use mist_tokenizer_json::tokenizer_json::TokenizerJson;
-use mist_weight_upload_encodings::weight_upload_encodings::WeightUploadEncodings;
+use mist_weight_upload_encoder::weight_upload_encoder::WeightUploadEncoder;
 
 use crate::loaded_cuda_engine_error::LoadedCudaEngineError;
 
@@ -45,7 +45,7 @@ impl LoadedCudaEngine {
 
         usize::try_from(row_count)
             .ok()
-            .ok_or(LoadedCudaEngineError::EmbeddingRowsExceedUsize { row_count })
+            .ok_or(LoadedCudaEngineError::EmbeddingRowCountExceedsUsize { row_count })
             .and_then(|logit_count| {
                 TokenByteTable::new(tokenizer_json, logit_count)
                     .map_err(LoadedCudaEngineError::TokenByteTableNotReadable)
@@ -82,7 +82,7 @@ impl LoadedCudaEngine {
                                         checkpoint,
                                         cache_capacity,
                                         Arc::new(token_byte_table.vocabulary_token_ids()),
-                                        &mut WeightUploadEncodings::of_tensors_identical_in_every_loaded_checkpoint(BTreeSet::new()),
+                                        &mut WeightUploadEncoder::reusing_tensors_identical_in_every_loaded_checkpoint(BTreeSet::new()),
                                     )
                                     .map_err(LoadedCudaEngineError::BackendNotLoadable)
                                 })

@@ -7,7 +7,7 @@ use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_model_architecture_qwen3::qwen3_architecture::Qwen3Architecture;
 use mist_model_architecture_qwen3::qwen3_checkpoint_weight_dtypes::Qwen3CheckpointWeightDtypes;
-use mist_weight_upload_encodings::weight_upload_encodings_error::WeightUploadEncodingsError;
+use mist_weight_upload_encoder::weight_upload_encoder_error::WeightUploadEncoderError;
 
 #[test]
 fn a_backend_that_fails_to_load_returns_its_device_memory() {
@@ -34,7 +34,7 @@ fn a_backend_that_fails_to_load_returns_its_device_memory() {
             failed,
             Err(CudaBackendTestsError::BackendNotLoaded(
                 CudaBackendError::WeightNotEncoded(
-                    WeightUploadEncodingsError::WeightNotExactInBf16 { .. }
+                    WeightUploadEncoderError::WeightNotExactInBf16 { .. }
                 )
             ))
         ) && reserved_again.is_ok(),

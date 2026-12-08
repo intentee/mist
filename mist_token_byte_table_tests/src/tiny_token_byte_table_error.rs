@@ -7,8 +7,8 @@ use mist_tokenizer_json::tokenizer_json_error::TokenizerJsonError;
 
 #[derive(Debug, Error)]
 pub enum TinyTokenByteTableError {
-    #[error("the tiny model's embedding rows do not fit in memory-sized integers")]
-    EmbeddingRowsExceedUsize(#[source] TryFromIntError),
+    #[error("the tiny model's embedding row count does not fit usize")]
+    EmbeddingRowCountExceedsUsize(#[source] TryFromIntError),
     #[error("the tiny tokenizer fixture cannot be read as byte-level tokens")]
     TokenByteTableNotLoadable(#[source] TokenByteTableError),
     #[error("the tiny tokenizer fixture cannot be read")]

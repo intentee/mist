@@ -38,7 +38,7 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_token_sampler::highest_logit::HighestLogit;
 use mist_token_sampler::token_logit::TokenLogit;
-use mist_weight_upload_encodings::weight_upload_encodings::WeightUploadEncodings;
+use mist_weight_upload_encoder::weight_upload_encoder::WeightUploadEncoder;
 
 use crate::arena_bound_cuda_backend_state::ArenaBoundCudaBackendState;
 use crate::cuda_backend_error::CudaBackendError;
@@ -94,7 +94,7 @@ impl CudaBackend {
         checkpoint: &ValidatedSafetensorsCheckpoint,
         cache_capacity: CudaCacheCapacity,
         vocabulary_token_ids: Arc<AllowedTokenIdSet>,
-        weight_upload_encodings: &mut WeightUploadEncodings,
+        weight_upload_encoder: &mut WeightUploadEncoder,
     ) -> Result<Self, CudaBackendError> {
         let ReservedCudaBackend {
             kernels,
@@ -132,7 +132,7 @@ impl CudaBackend {
                     checkpoint,
                     &memory,
                     &vocabulary_token_ids,
-                    weight_upload_encodings,
+                    weight_upload_encoder,
                 )
                 .map(|()| memory)
             })
@@ -199,7 +199,7 @@ impl CudaBackend {
             kernels_and_arena: CudaKernelsAndArena { kernels, arena },
         }: CudaBackendParts,
         checkpoint: &ValidatedSafetensorsCheckpoint,
-        weight_upload_encodings: &mut WeightUploadEncodings,
+        weight_upload_encoder: &mut WeightUploadEncoder,
     ) -> Result<Self, CudaBackendError> {
         (arena.device_pointer == arena_device_pointer)
             .then_some(())
@@ -213,7 +213,7 @@ impl CudaBackend {
                     checkpoint,
                     &memory,
                     &vocabulary_token_ids,
-                    weight_upload_encodings,
+                    weight_upload_encoder,
                 )
             })
             .map(|()| Self {
@@ -673,13 +673,13 @@ impl CudaBackend {
         checkpoint: &ValidatedSafetensorsCheckpoint,
         memory: &CudaMemoryLayout,
         vocabulary_token_ids: &AllowedTokenIdSet,
-        weight_upload_encodings: &mut WeightUploadEncodings,
+        weight_upload_encoder: &mut WeightUploadEncoder,
     ) -> Result<(), CudaBackendError> {
         Self::upload_weights(
             kernels,
             checkpoint,
             &memory.weight_uploads,
-            weight_upload_encodings,
+            weight_upload_encoder,
         )
         .and_then(|()| Self::upload_vocabulary_token_bits(kernels, memory, vocabulary_token_ids))
         .and_then(|()| {
@@ -1298,14 +1298,14 @@ impl CudaBackend {
         kernels: &CudaKernels,
         checkpoint: &ValidatedSafetensorsCheckpoint,
         weight_uploads: &[WeightUpload],
-        weight_upload_encodings: &mut WeightUploadEncodings,
+        weight_upload_encoder: &mut WeightUploadEncoder,
     ) -> Result<(), CudaBackendError> {
         let mut input_global_scale_by_its_tensor_name = BTreeMap::new();
 
         weight_uploads
             .iter()
             .try_for_each(|WeightUpload { region, source }| {
-                weight_upload_encodings
+                weight_upload_encoder
                     .encoded(
                         source,
                         region.byte_count,

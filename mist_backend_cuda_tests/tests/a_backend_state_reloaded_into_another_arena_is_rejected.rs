@@ -10,7 +10,7 @@ use mist_backend_cuda_tests::tiny_decoder_layout_and_tensor_schemas::tiny_decode
 use mist_backend_cuda_tests::tiny_synthetic_shard::TinySyntheticShard;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
-use mist_weight_upload_encodings::weight_upload_encodings::WeightUploadEncodings;
+use mist_weight_upload_encoder::weight_upload_encoder::WeightUploadEncoder;
 
 #[test]
 fn a_backend_state_reloaded_into_another_arena_is_rejected() {
@@ -54,7 +54,7 @@ fn a_backend_state_reloaded_into_another_arena_is_rejected() {
                 },
             },
             &checkpoint,
-            &mut WeightUploadEncodings::of_tensors_identical_in_every_loaded_checkpoint(
+            &mut WeightUploadEncoder::reusing_tensors_identical_in_every_loaded_checkpoint(
                 BTreeSet::new(),
             ),
         ),

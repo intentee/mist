@@ -35,7 +35,7 @@ use mist_model_variant::model_variant::ModelVariant;
 use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafetensorsCheckpoint;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_token_constraint_llguidance::llguidance_token_constraint::LlguidanceTokenConstraint;
-use mist_weight_upload_encodings::weight_upload_encodings::WeightUploadEncodings;
+use mist_weight_upload_encoder::weight_upload_encoder::WeightUploadEncoder;
 
 use crate::arena_and_cached_layer_backends::ArenaAndCachedLayerBackends;
 use crate::cached_layer_backend::CachedLayerBackend;
@@ -68,7 +68,7 @@ pub struct CudaSingleLayerRunner<'run> {
     activation_row_count: NonZeroU32,
     step_capacity: CudaBackendStepCapacity,
     row_index_token_ids: Arc<AllowedTokenIdSet>,
-    weight_upload_encodings: WeightUploadEncodings,
+    weight_upload_encoder: WeightUploadEncoder,
     engine_plan_and_cache_capacity_of_each_profile: Vec<EnginePlanAndCacheCapacity>,
     arena_and_cached_layer_backends: Option<ArenaAndCachedLayerBackends>,
 }
@@ -90,8 +90,8 @@ impl<'run> CudaSingleLayerRunner<'run> {
             row_index_token_ids: Arc::new(AllowedTokenIdSet::every_token_id_below(
                 activation_row_count,
             )),
-            weight_upload_encodings:
-                WeightUploadEncodings::of_tensors_identical_in_every_loaded_checkpoint(
+            weight_upload_encoder:
+                WeightUploadEncoder::reusing_tensors_identical_in_every_loaded_checkpoint(
                     tensors_identical_in_every_loaded_checkpoint,
                 ),
             engine_plan_and_cache_capacity_of_each_profile: Vec::new(),
@@ -413,7 +413,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
                         checkpoint,
                         cache_capacity,
                         Arc::clone(&self.row_index_token_ids),
-                        &mut self.weight_upload_encodings,
+                        &mut self.weight_upload_encoder,
                     )
                     .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotLoaded)
                 })
@@ -521,7 +521,7 @@ impl<'run> CudaSingleLayerRunner<'run> {
                         kernels_and_arena,
                     },
                     checkpoint,
-                    &mut self.weight_upload_encodings,
+                    &mut self.weight_upload_encoder,
                 )
                 .map_err(CudaSingleLayerStreamingError::SingleLayerBackendNotReloaded)
             })

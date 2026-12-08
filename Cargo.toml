@@ -168,8 +168,8 @@ members = [
   "mist_torch_checkpoint_tests",
   "mist_vector_operations",
   "mist_weight_quantization_grid",
-  "mist_weight_upload_encodings",
-  "mist_weight_upload_encodings_tests",
+  "mist_weight_upload_encoder",
+  "mist_weight_upload_encoder_tests",
   "mist_written_temporary_file",
 ]
 
@@ -348,7 +348,7 @@ mist_torch_checkpoint = { path = "mist_torch_checkpoint" }
 mist_torch_checkpoint_tests = { path = "mist_torch_checkpoint_tests" }
 mist_vector_operations = { path = "mist_vector_operations" }
 mist_weight_quantization_grid = { path = "mist_weight_quantization_grid" }
-mist_weight_upload_encodings = { path = "mist_weight_upload_encodings" }
+mist_weight_upload_encoder = { path = "mist_weight_upload_encoder" }
 mist_written_temporary_file = { path = "mist_written_temporary_file" }
 proc-macro2 = "1.0"
 quote = "1.0"
@@ -455,7 +455,7 @@ test_crates = [
   "mist_token_byte_table_tests",
   "mist_token_constraint_llguidance_tests",
   "mist_torch_checkpoint_tests",
-  "mist_weight_upload_encodings_tests",
+  "mist_weight_upload_encoder_tests",
   "mist_written_temporary_file",
 ]
 

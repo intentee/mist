@@ -20,7 +20,7 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_synthetic_safetensors_shard::safetensors_shard_contents::SafetensorsShardContents;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
-use mist_weight_upload_encodings::weight_upload_encodings::WeightUploadEncodings;
+use mist_weight_upload_encoder::weight_upload_encoder::WeightUploadEncoder;
 
 use crate::constants::TINY_MAX_CONTEXT_TOKENS;
 use crate::cuda_backend_tests_error::CudaBackendTestsError;
@@ -93,7 +93,7 @@ fn tiny_cuda_backend_of_shard_and_vocabulary(
                 &checkpoint,
                 cache_capacity,
                 Arc::new(vocabulary_token_ids),
-                &mut WeightUploadEncodings::of_tensors_identical_in_every_loaded_checkpoint(
+                &mut WeightUploadEncoder::reusing_tensors_identical_in_every_loaded_checkpoint(
                     BTreeSet::new(),
                 ),
             )

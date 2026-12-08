@@ -29,7 +29,7 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
     - `mist_cuda_generation_server`,
     - `mist_cuda_decision_server`,
     - a dispatching `mist_cuda_model_server`.
-  - `mist_weight_upload_encodings` is tested on the host for every upload source, format and failure.
+  - `mist_weight_upload_encoder` is tested on the host for every upload source, format and failure.
 - Driver failures of loading, launching and unloading kernels are tested:
   - in a context a kernel trapped or faulted in;
   - with modules that lack the function or symbol;
@@ -152,7 +152,7 @@ Done in the working tree (uncommitted; the user commits):
       - kev-27b quantizes to the same fidelity report in 2,275 s, down from 2,496 s at `dc97c2c`; most of the saving is the readouts.
       - Eos-0.8B quantizes to the same report in 104 s, down from 127 s.
     - Fixed after the audit (the four literal recomputations it left open):
-      - **Layer-independent work of every single-layer backend.** The step capacity is derived once per run (`CudaBackendStepCapacity`, `5fa47dc`). The rotary inverse frequencies and the scaled final norm are encoded once per run (`WeightUploadEncodings`, `cabb7b1`). The cache capacity is derived once per capacity plan, and the runner keeps it with the plan of each backend profile (`CudaBackend::cache_capacity_of_plan`, `6444a09`).
+      - **Layer-independent work of every single-layer backend.** The step capacity is derived once per run (`CudaBackendStepCapacity`, `5fa47dc`). The rotary inverse frequencies and the scaled final norm are encoded once per run (`WeightUploadEncoder`, `cabb7b1`). The cache capacity is derived once per capacity plan, and the runner keeps it with the plan of each backend profile (`CudaBackend::cache_capacity_of_plan`, `6444a09`).
       - **The engine validated the same requests at every pass of every layer.** A pass now validates each request once per validation context (`validated_decision_rows`, `submit_validated_decision_rows`, `DecisionRowsValidationContext`, `d54349a`). An engine whose vocabulary, embedding row count, KV page size or fork page count differs rejects a request validated for another one (`decision_rows_validated_for_another_vocabulary_are_rejected`).
       - **Copied layer-local tensors were encoded for upload twice per layer.** Uploads that read only tensors identical in every loaded checkpoint (the plan's copied tensors) are encoded once per run (`cabb7b1`).
       - **Tensor names were formatted from the same layout structs** by the plan, the writer, the upload encoder and the layout builder. `Fp8E4m3ProjectionWeights` and `Nvfp4ProjectionWeights` now carry their tensor names, formatted once when the layout is derived (`d566c5a`).

@@ -13,7 +13,7 @@ use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_device_profile::device_profile::DeviceProfile;
 use mist_device_profile_rtx_5090::rtx5090::Rtx5090;
-use mist_weight_upload_encodings::weight_upload_encodings::WeightUploadEncodings;
+use mist_weight_upload_encoder::weight_upload_encoder::WeightUploadEncoder;
 
 use crate::constants::TINY_MAX_CONTEXT_TOKENS;
 use crate::cuda_backend_tests_error::CudaBackendTestsError;
@@ -63,7 +63,7 @@ pub fn tiny_single_layer_backend(
                     Arc::new(AllowedTokenIdSet::every_token_id_below(
                         activation_row_count,
                     )),
-                    &mut WeightUploadEncodings::of_tensors_identical_in_every_loaded_checkpoint(
+                    &mut WeightUploadEncoder::reusing_tensors_identical_in_every_loaded_checkpoint(
                         BTreeSet::new(),
                     ),
                 )

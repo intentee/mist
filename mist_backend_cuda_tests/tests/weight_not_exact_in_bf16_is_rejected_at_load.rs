@@ -7,7 +7,7 @@ use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
 use mist_dtype_f32::f32_dtype::F32Dtype;
 use mist_model_architecture_qwen3::qwen3_architecture::Qwen3Architecture;
 use mist_model_architecture_qwen3::qwen3_checkpoint_weight_dtypes::Qwen3CheckpointWeightDtypes;
-use mist_weight_upload_encodings::weight_upload_encodings_error::WeightUploadEncodingsError;
+use mist_weight_upload_encoder::weight_upload_encoder_error::WeightUploadEncoderError;
 
 #[test]
 fn weight_not_exact_in_bf16_is_rejected_at_load() {
@@ -27,7 +27,7 @@ fn weight_not_exact_in_bf16_is_rejected_at_load() {
         ),
         Err(CudaBackendTestsError::BackendNotLoaded(
             CudaBackendError::WeightNotEncoded(
-                WeightUploadEncodingsError::WeightNotExactInBf16 { tensor_name }
+                WeightUploadEncoderError::WeightNotExactInBf16 { tensor_name }
             )
         )) if tensor_name == "layers.0.self_attn.q_proj.weight"
     ));

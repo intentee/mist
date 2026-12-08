@@ -1,0 +1,35 @@
+[package]
+name = "mist_weight_upload_encoder_tests"
+autotests = false
+edition.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mist_safetensors_checkpoint = { workspace = true }
+mist_synthetic_safetensors_shard = { workspace = true }
+mist_tensor_schema = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+mist_cuda_memory_layout = { workspace = true }
+mist_decoder_layout = { workspace = true }
+mist_dtype = { workspace = true }
+mist_dtype_bf16 = { workspace = true }
+mist_dtype_f32 = { workspace = true }
+mist_dtype_u8 = { workspace = true }
+mist_rotary_inverse_frequencies = { workspace = true }
+mist_weight_upload_encoder = { workspace = true }
+tempfile = { workspace = true }
+
+[[test]]
+name = "mist_weight_upload_encoder_tests"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

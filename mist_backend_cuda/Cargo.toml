@@ -31,7 +31,7 @@ cuda = [
   "dep:mist_segment_chunk",
   "dep:mist_serving_capacity_plan",
   "dep:mist_token_sampler",
-  "dep:mist_weight_upload_encodings",
+  "dep:mist_weight_upload_encoder",
   "dep:thiserror",
   "mist_attention_query_tile/cuda",
   "mist_cuda_driver_api/cuda",
@@ -62,7 +62,7 @@ mist_safetensors_checkpoint = { workspace = true, optional = true }
 mist_segment_chunk = { workspace = true, optional = true }
 mist_serving_capacity_plan = { workspace = true, optional = true }
 mist_token_sampler = { workspace = true, optional = true }
-mist_weight_upload_encodings = { workspace = true, optional = true }
+mist_weight_upload_encoder = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [lints]

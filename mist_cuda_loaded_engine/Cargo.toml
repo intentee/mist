@@ -19,7 +19,7 @@ cuda = [
   "dep:mist_serving_capacity_plan",
   "dep:mist_token_byte_table",
   "dep:mist_tokenizer_json",
-  "dep:mist_weight_upload_encodings",
+  "dep:mist_weight_upload_encoder",
   "dep:thiserror",
   "mist_backend_cuda/cuda",
   "mist_cuda_forward_pass_builder/cuda",
@@ -36,7 +36,7 @@ mist_model_variant = { workspace = true, optional = true }
 mist_serving_capacity_plan = { workspace = true, optional = true }
 mist_token_byte_table = { workspace = true, optional = true }
 mist_tokenizer_json = { workspace = true, optional = true }
-mist_weight_upload_encodings = { workspace = true, optional = true }
+mist_weight_upload_encoder = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [lints]

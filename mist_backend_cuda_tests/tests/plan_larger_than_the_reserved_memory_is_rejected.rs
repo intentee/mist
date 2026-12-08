@@ -21,7 +21,7 @@ use mist_safetensors_checkpoint::validated_safetensors_checkpoint::ValidatedSafe
 use mist_safetensors_checkpoint_tests::written_shard::WrittenShard;
 use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
-use mist_weight_upload_encodings::weight_upload_encodings::WeightUploadEncodings;
+use mist_weight_upload_encoder::weight_upload_encoder::WeightUploadEncoder;
 
 #[test]
 fn plan_larger_than_the_reserved_memory_is_rejected() {
@@ -77,7 +77,7 @@ fn plan_larger_than_the_reserved_memory_is_rejected() {
             Arc::new(AllowedTokenIdSet {
                 bit_words: Vec::new(),
             }),
-            &mut WeightUploadEncodings::of_tensors_identical_in_every_loaded_checkpoint(
+            &mut WeightUploadEncoder::reusing_tensors_identical_in_every_loaded_checkpoint(
                 BTreeSet::new()
             ),
         ),

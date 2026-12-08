@@ -14,7 +14,7 @@ pub fn fixture_token_byte_table(
     &Qwen3_5Architecture { embedding_rows, .. }: &Qwen3_5Architecture,
 ) -> Result<TokenByteTable, TinyTokenByteTableError> {
     usize::try_from(embedding_rows)
-        .map_err(TinyTokenByteTableError::EmbeddingRowsExceedUsize)
+        .map_err(TinyTokenByteTableError::EmbeddingRowCountExceedsUsize)
         .and_then(|logit_count| {
             TokenizerJson::read(tokenizer_path)
                 .map_err(TinyTokenByteTableError::TokenizerJsonNotReadable)

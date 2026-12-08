@@ -4,7 +4,7 @@ use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend_of_decoder_and
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5_tests::tiny_nvfp4_qwen3_5_architecture::tiny_nvfp4_qwen3_5_architecture;
 use mist_synthetic_safetensors_shard::synthetic_safetensors_shard::SyntheticSafetensorsShard;
-use mist_weight_upload_encodings::weight_upload_encodings_error::WeightUploadEncodingsError;
+use mist_weight_upload_encoder::weight_upload_encoder_error::WeightUploadEncoderError;
 
 #[test]
 fn nvfp4_projections_reading_one_input_with_different_input_global_scales_are_rejected() {
@@ -22,7 +22,7 @@ fn nvfp4_projections_reading_one_input_with_different_input_global_scales_are_re
         ),
         Err(CudaBackendTestsError::BackendNotLoaded(
             CudaBackendError::WeightNotEncoded(
-                WeightUploadEncodingsError::Nvfp4InputGlobalScalesDiffer { tensor_names, .. }
+                WeightUploadEncoderError::Nvfp4InputGlobalScalesDiffer { tensor_names, .. }
             )
         )) if tensor_names == [
             "layers.0.mlp.gate_proj.input_global_scale",
