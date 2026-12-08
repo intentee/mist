@@ -7,42 +7,49 @@ use crate::recurrent_state_fragment_packing::RecurrentStateFragmentPacking;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CudaRecurrentStateFragmentMap {
     pub placements: Vec<CudaRecurrentStateFragmentPlacement>,
+    pub fragment_count: u32,
     pub kv_pages_per_recurrent_state: usize,
 }
 
 impl CudaRecurrentStateFragmentMap {
     /// # Errors
     ///
-    /// Returns the [`CudaMemoryLayoutError`] of a fragment larger than a KV page, or of offsets or page ordinals that overflow.
+    /// Returns the [`CudaMemoryLayoutError`] of more fragments than u32 counts, of a fragment larger than a KV page, or of offsets or page ordinals that overflow.
     pub fn packed(
         fragment_byte_counts: &[u64],
         bytes_per_kv_page: NonZeroU64,
         fragment_alignment: NonZeroU64,
     ) -> Result<Self, CudaMemoryLayoutError> {
-        fragment_byte_counts
-            .iter()
-            .try_fold(
-                RecurrentStateFragmentPacking {
-                    placements: Vec::with_capacity(fragment_byte_counts.len()),
-                    first_free_byte_offsets_of_kv_pages: Vec::new(),
-                },
-                |packing, &fragment_byte_count| {
-                    packing.with_fragment(
-                        fragment_byte_count,
-                        bytes_per_kv_page,
-                        fragment_alignment,
+        u32::try_from(fragment_byte_counts.len())
+            .ok()
+            .ok_or(CudaMemoryLayoutError::RecurrentStateFragmentCountExceedsU32)
+            .and_then(|fragment_count| {
+                fragment_byte_counts
+                    .iter()
+                    .try_fold(
+                        RecurrentStateFragmentPacking {
+                            placements: Vec::with_capacity(fragment_byte_counts.len()),
+                            first_free_byte_offsets_of_kv_pages: Vec::new(),
+                        },
+                        |packing, &fragment_byte_count| {
+                            packing.with_fragment(
+                                fragment_byte_count,
+                                bytes_per_kv_page,
+                                fragment_alignment,
+                            )
+                        },
                     )
-                },
-            )
-            .map(
-                |RecurrentStateFragmentPacking {
-                     placements,
-                     first_free_byte_offsets_of_kv_pages,
-                 }| Self {
-                    placements,
-                    kv_pages_per_recurrent_state: first_free_byte_offsets_of_kv_pages.len(),
-                },
-            )
+                    .map(
+                        |RecurrentStateFragmentPacking {
+                             placements,
+                             first_free_byte_offsets_of_kv_pages,
+                         }| Self {
+                            placements,
+                            fragment_count,
+                            kv_pages_per_recurrent_state: first_free_byte_offsets_of_kv_pages.len(),
+                        },
+                    )
+            })
     }
 }
 
@@ -83,6 +90,7 @@ mod tests {
                         byte_offset_in_kv_page: 0,
                     },
                 ],
+                fragment_count: 3,
                 kv_pages_per_recurrent_state: 2,
             }
         );
@@ -107,6 +115,7 @@ mod tests {
                         byte_offset_in_kv_page: 48,
                     },
                 ],
+                fragment_count: 3,
                 kv_pages_per_recurrent_state: 2,
             }
         );
@@ -118,6 +127,7 @@ mod tests {
             packed(&[]).unwrap(),
             CudaRecurrentStateFragmentMap {
                 placements: Vec::new(),
+                fragment_count: 0,
                 kv_pages_per_recurrent_state: 0,
             }
         );

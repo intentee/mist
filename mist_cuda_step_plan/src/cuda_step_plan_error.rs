@@ -67,8 +67,6 @@ pub enum CudaStepPlanError {
         "the recurrent state fragment address row of a sequence slot cannot be carved out of the workspace"
     )]
     RecurrentStateFragmentAddressRowNotCarved(#[source] CudaDeviceRegionError),
-    #[error("the recurrent state fragments of one sequence cannot be numbered with u32")]
-    RecurrentStateFragmentCountExceedsU32(#[source] TryFromIntError),
     #[error(
         "the recurrent state page {recurrent_state_page} of sequence slot {sequence_slot} is outside the {kv_page_count} KV pages"
     )]

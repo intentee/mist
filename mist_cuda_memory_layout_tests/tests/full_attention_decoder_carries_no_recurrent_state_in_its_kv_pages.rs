@@ -29,6 +29,7 @@ fn full_attention_decoder_carries_no_recurrent_state_in_its_kv_pages() {
         layout.recurrent_state_fragment_map,
         CudaRecurrentStateFragmentMap {
             placements: Vec::new(),
+            fragment_count: 0,
             kv_pages_per_recurrent_state: 0,
         }
     );

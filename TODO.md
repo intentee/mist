@@ -41,7 +41,6 @@ The previous session ran on the desktop PC; this one continues on the benchmark 
 - Open from blind naming round 235:
   - `StepMetadataPastItsRegion` names the region only by its offset; encoding round metadata (`StepMetadataRegionWrite`, `upload_metadata_regions`, the snapshot address words) is host work that belongs with `RoundBatch` in `mist_cuda_step_plan`, where a typed region can name itself.
   - Readout launch construction (`CudaReadoutProgramLaunches`, `CudaHiddenStateReadoutLaunches`, their `Readout*` errors) is the readout counterpart of `mist_cuda_forward_pass_builder`.
-  - `RecurrentStateFragmentCountExceedsU32` is derived in both `mist_cuda_step_plan` and `mist_cuda_forward_pass_builder`; the memory layout can give the count once.
 - Next candidates:
   - `mist_backend_cuda` (the forward-pass builder and the step plan),
   - `mist_cuda_kernels` (per-family kernel crates),

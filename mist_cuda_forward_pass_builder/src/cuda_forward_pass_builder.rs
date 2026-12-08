@@ -182,7 +182,7 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
 
     /// # Errors
     ///
-    /// Returns the [`CudaForwardPassBuilderError`] of a kernel launch whose arguments are invalid at the capacity, of calibration statistics at a mixture-of-experts layer or at an NVFP4 down projection's input, of decay input rows not carved after the beta input rows, or of a decoder with delta-net layers whose per-sequence recurrent state fragment count is zero or past 32 bits.
+    /// Returns the [`CudaForwardPassBuilderError`] of a kernel launch whose arguments are invalid at the capacity, of calibration statistics at a mixture-of-experts layer or at an NVFP4 down projection's input, of decay input rows not carved after the beta input rows, or of a decoder with delta-net layers that lays out no recurrent state fragment.
     pub fn into_launch_list(
         self,
     ) -> Result<KernelLaunchList<ForwardPassCountExpression>, CudaForwardPassBuilderError> {
@@ -2428,13 +2428,8 @@ impl<'layout> CudaForwardPassBuilder<'layout> {
         &self,
         first_fragment: u32,
     ) -> Result<RecurrentStateFragments, CudaForwardPassBuilderError> {
-        u32::try_from(self.memory.recurrent_state_fragment_map.placements.len())
-            .map_err(CudaForwardPassBuilderError::RecurrentStateFragmentCountExceedsU32)
-            .and_then(|fragment_count| {
-                NonZeroU32::new(fragment_count).ok_or(
-                    CudaForwardPassBuilderError::DeltaNetDecoderWithoutRecurrentStateFragments,
-                )
-            })
+        NonZeroU32::new(self.memory.recurrent_state_fragment_map.fragment_count)
+            .ok_or(CudaForwardPassBuilderError::DeltaNetDecoderWithoutRecurrentStateFragments)
             .map(|fragments_per_sequence_slot| RecurrentStateFragments {
                 addresses: self.memory.workspace.recurrent_state_fragment_addresses,
                 sequence_slot_count: self.sequence_slot_count,

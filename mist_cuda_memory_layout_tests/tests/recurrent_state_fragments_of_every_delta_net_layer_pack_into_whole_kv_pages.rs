@@ -44,6 +44,7 @@ fn recurrent_state_fragments_of_every_delta_net_layer_pack_into_whole_kv_pages()
                 })
                 .map(placement)
                 .collect(),
+            fragment_count: 18,
             kv_pages_per_recurrent_state: 6,
         }
     );

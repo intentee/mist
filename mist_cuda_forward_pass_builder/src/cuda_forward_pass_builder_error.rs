@@ -1,5 +1,3 @@
-use std::num::TryFromIntError;
-
 use thiserror::Error;
 
 use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
@@ -23,6 +21,4 @@ pub enum CudaForwardPassBuilderError {
     DeltaNetDecoderWithoutRecurrentStateFragments,
     #[error("a kernel launch of the forward pass is invalid at the step capacity")]
     KernelLaunchInvalidAtStepCapacity(#[source] CudaKernelsError),
-    #[error("the recurrent state fragments of one sequence cannot be numbered with u32")]
-    RecurrentStateFragmentCountExceedsU32(#[source] TryFromIntError),
 }

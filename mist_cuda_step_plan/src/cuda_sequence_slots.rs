@@ -21,7 +21,7 @@ pub struct CudaSequenceSlots {
 impl CudaSequenceSlots {
     /// # Errors
     ///
-    /// Returns the [`CudaStepPlanError`] of a slot, KV page table offset or recurrent state fragment count past its integer type, or of a slot's KV page table or fragment address row whose bytes overflow or that cannot be carved out of the workspace.
+    /// Returns the [`CudaStepPlanError`] of a slot or KV page table offset past its integer type, or of a slot's KV page table or fragment address row whose bytes overflow or that cannot be carved out of the workspace.
     pub fn of_memory_layout(
         CudaMemoryLayout {
             workspace,
@@ -50,12 +50,11 @@ impl CudaSequenceSlots {
                     })
             };
 
-        u32::try_from(recurrent_state_fragment_map.placements.len())
-            .map_err(CudaStepPlanError::RecurrentStateFragmentCountExceedsU32)
-            .and_then(|fragment_count| {
-                checked_region_byte_count(&[fragment_count], size_of::<u64>())
-                    .ok_or(CudaStepPlanError::RecurrentStateFragmentAddressRowOverflow)
-            })
+        checked_region_byte_count(
+            &[recurrent_state_fragment_map.fragment_count],
+            size_of::<u64>(),
+        )
+        .ok_or(CudaStepPlanError::RecurrentStateFragmentAddressRowOverflow)
             .and_then(|fragment_address_row_byte_count| {
                 checked_region_byte_count(&[max_kv_pages_per_sequence.get()], size_of::<u32>())
                     .ok_or(CudaStepPlanError::KvPageTableRegionByteCountOverflow)
