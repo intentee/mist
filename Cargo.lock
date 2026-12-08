@@ -1975,6 +1975,7 @@ dependencies = [
  "mist_cuda_forward_pass_builder",
  "mist_cuda_kernels",
  "mist_cuda_memory_layout",
+ "mist_cuda_readout_launches",
  "mist_cuda_step_plan",
  "mist_decoder_layout",
  "mist_dense_float_dtype",
@@ -1984,7 +1985,6 @@ dependencies = [
  "mist_dtype_f32",
  "mist_highest_vocabulary_logit_row",
  "mist_model_variant",
- "mist_readout_program",
  "mist_safetensors_checkpoint",
  "mist_serving_capacity_plan",
  "mist_token_sampler",
@@ -2005,6 +2005,7 @@ dependencies = [
  "mist_cuda_kernels",
  "mist_cuda_kernels_tests",
  "mist_cuda_memory_layout",
+ "mist_cuda_readout_launches",
  "mist_cuda_step_plan",
  "mist_decision_clef",
  "mist_decoder_layout",
@@ -2483,6 +2484,17 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "mist_cuda_readout_launches"
+version = "0.1.0"
+dependencies = [
+ "mist_cuda_device_region",
+ "mist_cuda_kernels",
+ "mist_cuda_memory_layout",
+ "mist_readout_program",
+ "thiserror",
 ]
 
 [[package]]

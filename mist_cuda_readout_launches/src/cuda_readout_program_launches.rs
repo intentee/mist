@@ -15,7 +15,7 @@ use mist_cuda_memory_layout::cuda_readout_program_regions::CudaReadoutProgramReg
 use mist_readout_program::readout_plane::ReadoutPlane;
 use mist_readout_program::readout_plane_disposition::ReadoutPlaneDisposition;
 
-use crate::cuda_backend_error::CudaBackendError;
+use crate::cuda_readout_launches_error::CudaReadoutLaunchesError;
 use crate::cuda_readout_plane_rows::CudaReadoutPlaneRows;
 use crate::cuda_returned_readout_plane::CudaReturnedReadoutPlane;
 
@@ -29,6 +29,9 @@ pub struct CudaReadoutProgramLaunches {
 }
 
 impl CudaReadoutProgramLaunches {
+    /// # Errors
+    ///
+    /// Returns the [`CudaReadoutLaunchesError`] of an instruction that projects the final hidden states or reads a plane the program does not hold, of an invalid launch, or of a width or row capacity past usize.
     pub fn of_regions(
         CudaReadoutProgramRegions {
             final_hidden_state_rows,
@@ -36,7 +39,7 @@ impl CudaReadoutProgramLaunches {
             chunk_row_capacity,
             returned_width,
         }: &CudaReadoutProgramRegions,
-    ) -> Result<Self, CudaBackendError> {
+    ) -> Result<Self, CudaReadoutLaunchesError> {
         instructions
             .iter()
             .enumerate()
@@ -57,7 +60,7 @@ impl CudaReadoutProgramLaunches {
                     .and_then(|kernel_launch| {
                         launch_list_builder
                             .push(kernel_launch)
-                            .map_err(CudaBackendError::ReadoutProgramLaunchInvalid)
+                            .map_err(CudaReadoutLaunchesError::ProgramLaunchInvalid)
                     })
                     .map(|()| launch_list_builder)
                 },
@@ -83,16 +86,16 @@ impl CudaReadoutProgramLaunches {
                                     rows: *output_rows,
                                     width,
                                 })
-                                .map_err(CudaBackendError::ReadoutPlaneWidthExceedsUsize)
+                                .map_err(CudaReadoutLaunchesError::PlaneWidthExceedsUsize)
                         },
                     )
-                    .collect::<Result<Vec<CudaReturnedReadoutPlane>, CudaBackendError>>()
+                    .collect::<Result<Vec<CudaReturnedReadoutPlane>, CudaReadoutLaunchesError>>()
                     .and_then(|returned_planes| {
                         NonZeroUsize::try_from(*chunk_row_capacity)
-                            .map_err(CudaBackendError::ReadoutChunkRowCapacityExceedsUsize)
+                            .map_err(CudaReadoutLaunchesError::ChunkRowCapacityExceedsUsize)
                             .and_then(|chunk_row_capacity| {
                                 usize::try_from(returned_width.get())
-                                    .map_err(CudaBackendError::ReadoutReturnedWidthExceedsUsize)
+                                    .map_err(CudaReadoutLaunchesError::ReturnedWidthExceedsUsize)
                                     .map(|returned_width| Self {
                                         kernel_launch_list: launch_list_builder.finish(),
                                         final_hidden_state_rows: *final_hidden_state_rows,
@@ -115,7 +118,7 @@ impl CudaReadoutProgramLaunches {
             ..
         }: &CudaReadoutInstructionRegions,
         input_rows: CudaReadoutPlaneRows,
-    ) -> Result<KernelLaunch<ReadoutProgramCountExpression>, CudaBackendError> {
+    ) -> Result<KernelLaunch<ReadoutProgramCountExpression>, CudaReadoutLaunchesError> {
         match operation {
             CudaReadoutOperationRegions::Affine { weight, bias } => match input_rows {
                 CudaReadoutPlaneRows::F32(input_rows) => {
@@ -132,7 +135,7 @@ impl CudaReadoutProgramLaunches {
                     }))
                 }
                 CudaReadoutPlaneRows::Bf16(_) => Err(
-                    CudaBackendError::ReadoutAffineOfFinalHiddenStateUnsupported {
+                    CudaReadoutLaunchesError::AffineOfFinalHiddenStateUnsupported {
                         instruction_index,
                     },
                 ),
@@ -169,7 +172,7 @@ impl CudaReadoutProgramLaunches {
         instructions: &[CudaReadoutInstructionRegions],
         instruction_index: usize,
         plane: ReadoutPlane,
-    ) -> Result<CudaReadoutPlaneRows, CudaBackendError> {
+    ) -> Result<CudaReadoutPlaneRows, CudaReadoutLaunchesError> {
         match plane {
             ReadoutPlane::FinalHiddenStates => {
                 Ok(CudaReadoutPlaneRows::Bf16(final_hidden_state_rows))
@@ -181,7 +184,7 @@ impl CudaReadoutProgramLaunches {
                 .map(|CudaReadoutInstructionRegions { output_rows, .. }| {
                     CudaReadoutPlaneRows::F32(*output_rows)
                 })
-                .ok_or(CudaBackendError::ReadoutInstructionReadsUnwrittenPlane {
+                .ok_or(CudaReadoutLaunchesError::InstructionReadsUnwrittenPlane {
                     instruction_index,
                     read_instruction_index,
                 }),

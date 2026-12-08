@@ -10,9 +10,9 @@ use mist_cuda_kernels::readout_gather_count_expression::ReadoutGatherCountExpres
 use mist_cuda_kernels::readout_gather_counts::ReadoutGatherCounts;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_step_capacity::CudaStepCapacity;
+use mist_cuda_readout_launches::cuda_hidden_state_readout_launches::CudaHiddenStateReadoutLaunches;
 
 use crate::cuda_backend_error::CudaBackendError;
-use crate::cuda_hidden_state_readout_launches::CudaHiddenStateReadoutLaunches;
 use crate::cuda_logit_projection::CudaLogitProjection;
 
 #[derive(Clone, Debug)]
@@ -52,6 +52,7 @@ impl CudaRoundLaunches {
                                 CudaHiddenStateReadoutLaunches::of_regions(
                                     &memory.hidden_state_readout,
                                 )
+                                .map_err(CudaBackendError::ReadoutLaunchesNotBuilt)
                                 .map(|hidden_state_readout| Self {
                                     forward_pass,
                                     readout_gather: readout_gather.finish(),

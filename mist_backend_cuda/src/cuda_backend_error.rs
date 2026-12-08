@@ -10,6 +10,7 @@ use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_memory_layout::cuda_layout_scope::CudaLayoutScope;
 use mist_cuda_memory_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
 use mist_cuda_memory_layout::weight_upload_source::WeightUploadSource;
+use mist_cuda_readout_launches::cuda_readout_launches_error::CudaReadoutLaunchesError;
 use mist_cuda_step_plan::cuda_step_plan_error::CudaStepPlanError;
 use mist_highest_vocabulary_logit_row::highest_vocabulary_logit_row_error::HighestVocabularyLogitRowError;
 use mist_serving_capacity_plan::capacity_plan_error::CapacityPlanError;
@@ -85,8 +86,6 @@ pub enum CudaBackendError {
     LogitProjectionLaunchInvalid(#[source] CudaKernelsError),
     #[error("a readout gather launch is invalid at the step capacity")]
     ReadoutGatherLaunchInvalid(#[source] CudaKernelsError),
-    #[error("a readout program launch is invalid at the row capacity of a readout chunk")]
-    ReadoutProgramLaunchInvalid(#[source] CudaKernelsError),
     #[error("the kernels of the backend cannot be unloaded")]
     KernelsNotUnloaded(#[source] CudaKernelsError),
     #[error(
@@ -134,8 +133,6 @@ pub enum CudaBackendError {
         sequence_index: usize,
         request_index: usize,
     },
-    #[error("the width a readout program returns does not fit usize")]
-    ReadoutReturnedWidthExceedsUsize(#[source] TryFromIntError),
     #[error("a chunk of logit readouts holds no rows")]
     ReadoutChunkEmpty,
     #[error("the rows of a chunk of logit readouts do not fit 32 bits")]
@@ -159,25 +156,12 @@ pub enum CudaBackendError {
         mid_segment_snapshot_count: usize,
         mid_segment_snapshot_capacity: NonZeroU32,
     },
-    #[error(
-        "readout instruction {instruction_index} projects the BF16 final hidden states, which the readout kernels do not take"
-    )]
-    ReadoutAffineOfFinalHiddenStateUnsupported { instruction_index: usize },
+    #[error("the readout launches cannot be built from their regions")]
+    ReadoutLaunchesNotBuilt(#[source] CudaReadoutLaunchesError),
     #[error("a readout chunk cannot be carved from its rows")]
     ReadoutChunkNotCarved(#[source] CudaDeviceRegionError),
     #[error("a readout chunk cannot be copied to the readout program's input rows")]
     ReadoutChunkNotCopied(#[source] CudaDriverError),
-    #[error("the readout program's chunk row capacity does not fit usize")]
-    ReadoutChunkRowCapacityExceedsUsize(#[source] TryFromIntError),
-    #[error("a returned readout plane's width does not fit usize")]
-    ReadoutPlaneWidthExceedsUsize(#[source] TryFromIntError),
-    #[error(
-        "readout instruction {instruction_index} reads the output of instruction {read_instruction_index}, which the program does not hold"
-    )]
-    ReadoutInstructionReadsUnwrittenPlane {
-        instruction_index: usize,
-        read_instruction_index: usize,
-    },
     #[error("recurrent state cannot be copied within the device")]
     StateNotCopied(#[source] CudaDriverError),
     #[error(
