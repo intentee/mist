@@ -41,12 +41,12 @@ constexpr std::uint32_t mma_fragment_accumulators_per_lane = 4;
 constexpr std::uint32_t staged_row_vectors_per_k_group = mma_k_group_row_bytes / sizeof(cute::uint128_t);
 constexpr std::uint32_t row_grid_tile_staging_warps = MIST_MMA_ROW_GRID_TILE_STAGING_WARPS;
 constexpr std::uint32_t row_grid_tile_staging_threads = row_grid_tile_staging_warps * threads_per_warp;
-constexpr std::uint32_t row_grid_tile_tma_copying_threads = MIST_MMA_ROW_GRID_TILE_TMA_COPYING_WARPS * threads_per_warp;
-/// Registers per thread of the copying warpgroup and of the MMA warps of a row-grid tile staged by tensor maps, set by `setmaxnreg`: `LoadRegisterRequirement` and `MmaRegisterRequirement` of the vendored CUTLASS v4.8.1 `cutlass/gemm/kernel/sm120_gemm_tma_warpspecialized_cooperative_asymmetric_dma.hpp`.
-constexpr std::uint32_t row_grid_tile_tma_copying_registers_per_thread = 40;
+constexpr std::uint32_t row_grid_tile_tma_staging_threads = MIST_MMA_ROW_GRID_TILE_TMA_STAGING_WARPS * threads_per_warp;
+/// Registers per thread of the staging warpgroup and of the MMA warps of a row-grid tile staged by tensor maps, set by `setmaxnreg`: `LoadRegisterRequirement` and `MmaRegisterRequirement` of the vendored CUTLASS v4.8.1 `cutlass/gemm/kernel/sm120_gemm_tma_warpspecialized_cooperative_asymmetric_dma.hpp`.
+constexpr std::uint32_t row_grid_tile_tma_staging_registers_per_thread = 40;
 constexpr std::uint32_t row_grid_tile_tma_mma_registers_per_thread = 232;
 
-static_assert(row_grid_tile_tma_copying_threads == cutlass::NumThreadsPerWarpGroup);
+static_assert(row_grid_tile_tma_staging_threads == cutlass::NumThreadsPerWarpGroup);
 /// The shared-memory alignment of a tensor copy with the 128-byte swizzle, as the vendored CUTLASS v4.8.1 SM120 block-scaled mainloop aligns its TMA-staged operands (`alignas(1024)` in `cutlass/gemm/collective/sm120_blockscaled_mma_tma.hpp`).
 constexpr std::uint32_t swizzled_shared_destination_alignment_bytes = 1024;
 /// Rows of one `ldmatrix` matrix: `SM75_U32x4_LDSM_N` issues `ldmatrix.sync.aligned.x4.m8n8.shared.b16` (vendored CUTLASS v4.8.1 `cute/arch/copy_sm75.hpp`).
@@ -706,9 +706,9 @@ __device__ inline void accumulate_row_grid_tile(
         });
 }
 
-struct HeldProjectionOutputElement {
+struct TileClampedOutputElement {
     ProjectionOutputElement element;
-    bool is_held;
+    bool is_in_tile;
 };
 
 template <typename Shape, typename Store>
@@ -724,7 +724,7 @@ __device__ inline void store_row_grid_tile(
     const std::uint32_t warp = threadIdx.x / threads_per_warp;
     const std::uint32_t warp_first_output_column_in_tile = (warp % Shape::warps_along_output_columns) * Shape::columns_per_warp;
     const std::uint32_t warp_first_row = (warp / Shape::warps_along_output_columns) * Shape::rows_per_warp;
-    const auto held_element_of = [&](const std::uint32_t fragment, const std::uint32_t accumulator) {
+    const auto tile_clamped_element_of = [&](const std::uint32_t fragment, const std::uint32_t accumulator) {
         const std::uint32_t column_fragment = fragment / Shape::row_fragments;
         const std::uint32_t row_fragment = fragment % Shape::row_fragments;
         const std::uint32_t tile_output_column = warp_first_output_column_in_tile + (column_fragment * mma_output_columns_per_warp) +
@@ -734,7 +734,7 @@ __device__ inline void store_row_grid_tile(
         const std::uint32_t row = tile.first_row + lesser(tile_row, tile.row_count - 1);
         const std::uint32_t output_column = tile.first_column + lesser(tile_output_column, tile.column_count - 1);
 
-        return HeldProjectionOutputElement {
+        return TileClampedOutputElement {
             ProjectionOutputElement {(static_cast<std::uint64_t>(row) * output_column_count) + output_column, row, output_column},
             tile_row < tile.row_count && tile_output_column < tile.column_count,
         };
@@ -745,7 +745,7 @@ __device__ inline void store_row_grid_tile(
 #pragma unroll
         for (std::uint32_t accumulator = 0; accumulator < mma_fragment_accumulators_per_lane; ++accumulator) {
             accumulators[fragment][accumulator] =
-                store.output_value_of_sum(held_element_of(fragment, accumulator).element, accumulators[fragment][accumulator]);
+                store.output_value_of_sum(tile_clamped_element_of(fragment, accumulator).element, accumulators[fragment][accumulator]);
         }
     }
 
@@ -753,10 +753,10 @@ __device__ inline void store_row_grid_tile(
     for (std::uint32_t fragment = 0; fragment < Shape::column_fragments_per_warp * Shape::row_fragments; ++fragment) {
 #pragma unroll
         for (std::uint32_t accumulator = 0; accumulator < mma_fragment_accumulators_per_lane; ++accumulator) {
-            const HeldProjectionOutputElement held = held_element_of(fragment, accumulator);
+            const TileClampedOutputElement clamped = tile_clamped_element_of(fragment, accumulator);
 
-            if (held.is_held) {
-                store.write_output_value(held.element, accumulators[fragment][accumulator]);
+            if (clamped.is_in_tile) {
+                store.write_output_value(clamped.element, accumulators[fragment][accumulator]);
             }
         }
     }
@@ -1327,7 +1327,7 @@ __device__ inline void copy_row_grid_chunk_inputs(
 }
 
 template <typename Shape, std::uint32_t ChunkBytes, typename CopyChunkWeights, typename CopyChunkInputs>
-__device__ inline void copy_tma_staged_row_grid_chunks(
+__device__ inline void stage_row_grid_chunks_by_tma(
     const std::uint32_t chunk_count,
     typename Shape::Staging& staging,
     const CopyChunkWeights copy_chunk_weights,
@@ -1335,10 +1335,10 @@ __device__ inline void copy_tma_staged_row_grid_chunks(
 {
     const std::uint32_t prefetched_chunk_count = lesser(Shape::chunk_buffer_count, chunk_count);
 
-    static_assert(Shape::threads - Shape::mma_threads == row_grid_tile_tma_copying_threads);
+    static_assert(Shape::threads - Shape::mma_threads == row_grid_tile_tma_staging_threads);
     static_assert(multiprocessor_blocks_by_shared_memory(sizeof(typename Shape::Staging)) == 1);
 
-    cutlass::arch::warpgroup_reg_dealloc<row_grid_tile_tma_copying_registers_per_thread>();
+    cutlass::arch::warpgroup_reg_dealloc<row_grid_tile_tma_staging_registers_per_thread>();
 
     if (threadIdx.x != Shape::mma_threads) {
         return;
@@ -1400,7 +1400,7 @@ __device__ inline void project_row_grid_mma_tile_staged_by_tma(
     init_tma_staged_chunk_barriers<Shape>(staging);
 
     if (thread_is_in_row_grid_staging_warp<Shape>()) {
-        copy_tma_staged_row_grid_chunks<Shape, chunk_bytes>(
+        stage_row_grid_chunks_by_tma<Shape, chunk_bytes>(
             row_grid_input_column_chunk_count<Shape>(input_column_count),
             staging,
             [&](const std::uint32_t chunk) { copy_row_grid_chunk_weights<Shape>(tensor_maps, staging, tile, chunk); },
@@ -1527,7 +1527,7 @@ using Bf16MmaLargeRowGridTileShapeStagedByTma = MmaRowGridTileShape<
     MIST_MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS,
     MIST_MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES,
     MIST_MMA_BF16_AND_FP8_ROW_GRID_TILE_CHUNK_BUFFERS,
-    row_grid_tile_tma_copying_threads>;
+    row_grid_tile_tma_staging_threads>;
 using Fp8E4m3MmaRowGridTileShapeStagedByTma = MmaRowGridTileShape<
     __nv_fp8_e4m3,
     cute::SM120_16x8x32_TN<cute::float_e4m3_t, cute::float_e4m3_t, float>,
@@ -1537,7 +1537,7 @@ using Fp8E4m3MmaRowGridTileShapeStagedByTma = MmaRowGridTileShape<
     MIST_MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS,
     MIST_MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES,
     MIST_MMA_BF16_AND_FP8_ROW_GRID_TILE_CHUNK_BUFFERS,
-    row_grid_tile_tma_copying_threads>;
+    row_grid_tile_tma_staging_threads>;
 
 }
 

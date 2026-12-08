@@ -851,7 +851,7 @@ __device__ inline void project_nvfp4_mma_row_grid_tile_staged_by_tma(
     init_tma_staged_chunk_barriers<Shape>(staging);
 
     if (thread_is_in_row_grid_staging_warp<Shape>()) {
-        copy_tma_staged_row_grid_chunks<Shape, chunk_bytes>(
+        stage_row_grid_chunks_by_tma<Shape, chunk_bytes>(
             row_grid_input_column_chunk_count<Shape>(input_column_count),
             staging,
             [&](const std::uint32_t chunk) { copy_nvfp4_chunk_weights<Shape>(weight_maps, staging, tile, chunk); },
@@ -893,7 +893,7 @@ using Nvfp4MmaRowGridTileShapeStagedByTma = Nvfp4MmaRowGridTileShapeOf<
     MIST_MMA_LARGE_ROW_GRID_TILE_WARPS_ALONG_OUTPUT_COLUMNS,
     MIST_MMA_ROW_GRID_TILE_CHUNK_INPUT_COLUMN_BYTES,
     MIST_MMA_NVFP4_ROW_GRID_TILE_CHUNK_BUFFERS,
-    row_grid_tile_tma_copying_threads>;
+    row_grid_tile_tma_staging_threads>;
 
 }
 
