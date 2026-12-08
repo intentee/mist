@@ -36,7 +36,7 @@ pub enum CudaStepPlanError {
     #[error("the KV pages of one sequence do not fit usize")]
     MaxKvPagesPerSequenceExceedsUsize(#[source] TryFromIntError),
     #[error("the KV page table index of a token position does not fit usize")]
-    PageTableIndexExceedsUsize(#[source] TryFromIntError),
+    KvPageTableIndexExceedsUsize(#[source] TryFromIntError),
     #[error("sequence slot {sequence_slot} has no KV page table assigned to keep resident")]
     SequencePagesNotResident { sequence_slot: u32 },
     #[error(
@@ -91,8 +91,11 @@ pub enum CudaStepPlanError {
         new_token_offset: u32,
         new_token_count: u32,
     },
-    #[error("the new tokens of a sequence do not fit 32 bits")]
-    NewTokenCountExceedsU32(#[source] TryFromIntError),
+    #[error("the {new_token_count} new tokens of sequence slot {sequence_slot} do not fit 32 bits")]
+    NewTokenCountExceedsU32 {
+        sequence_slot: u32,
+        new_token_count: usize,
+    },
     #[error("the round {round_index} of a step holds no tokens")]
     RoundWithoutTokens { round_index: usize },
     #[error(
@@ -113,14 +116,18 @@ pub enum CudaStepPlanError {
         new_token_count: u32,
     },
     #[error(
-        "a snapshot holds {snapshot_kv_page_count} pages, but one recurrent state occupies {kv_pages_per_recurrent_state}"
+        "a snapshot of sequence slot {sequence_slot} holds {snapshot_kv_page_count} pages, but one recurrent state occupies {kv_pages_per_recurrent_state}"
     )]
     SnapshotPageCountDiffersFromRecurrentState {
+        sequence_slot: u32,
         snapshot_kv_page_count: usize,
         kv_pages_per_recurrent_state: usize,
     },
-    #[error("the state page {snapshot_kv_page} is outside the {kv_page_count} KV pages")]
+    #[error(
+        "the snapshot KV page {snapshot_kv_page} of sequence slot {sequence_slot} is outside the {kv_page_count} KV pages"
+    )]
     SnapshotKvPageOutsideCache {
+        sequence_slot: u32,
         snapshot_kv_page: u32,
         kv_page_count: u32,
     },

@@ -57,7 +57,7 @@ impl CudaReadoutProgramLaunches {
                     .and_then(|kernel_launch| {
                         launch_list_builder
                             .push(kernel_launch)
-                            .map_err(CudaBackendError::KernelLaunchInvalidAtStepCapacity)
+                            .map_err(CudaBackendError::ReadoutProgramLaunchInvalid)
                     })
                     .map(|()| launch_list_builder)
                 },

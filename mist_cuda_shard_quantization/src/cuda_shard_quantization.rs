@@ -499,18 +499,19 @@ impl CudaShardQuantization<'_> {
                     ),
                     purposes: LayerPassPurposes {
                         calibration_statistics: CudaForwardPassPurpose::CalibrationStatistics {
-                            placement: source_placement,
+                            activation_store_and_kv_page_size: source_placement,
                             statistics: statistics_and_gptq_solver.statistics.regions,
                         },
                         advance_through_source_layer:
                             CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
-                                placement: source_placement,
+                                activation_store_and_kv_page_size: source_placement,
                             },
                         advance_through_quantized_layer:
                             CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
-                                placement: store.with_whole_model_kv_page_size(
-                                    self.target_whole_model_bytes_per_kv_page,
-                                ),
+                                activation_store_and_kv_page_size: store
+                                    .with_whole_model_kv_page_size(
+                                        self.target_whole_model_bytes_per_kv_page,
+                                    ),
                             },
                     },
                     calibration_requests: CudaSingleLayerRequests::new(

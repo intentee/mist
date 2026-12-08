@@ -1,8 +1,6 @@
 #[cfg(feature = "cuda")]
 mod assigned_sequence_pages;
 #[cfg(feature = "cuda")]
-pub mod constants;
-#[cfg(feature = "cuda")]
 mod cuda_sequence_slot;
 #[cfg(feature = "cuda")]
 mod cuda_sequence_slot_pages;

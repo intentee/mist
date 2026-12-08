@@ -137,7 +137,7 @@ use crate::attention_shape::AttentionShape;
 use crate::cuda_calibration_statistic_regions::CudaCalibrationStatisticRegions;
 use crate::cuda_forward_pass_builder_error::CudaForwardPassBuilderError;
 use crate::cuda_forward_pass_purpose::CudaForwardPassPurpose;
-use crate::cuda_input_statistic_regions::CudaInputStatisticRegions;
+use crate::cuda_projection_input_statistic_regions::CudaProjectionInputStatisticRegions;
 use crate::projection_input::ProjectionInput;
 use crate::projection_output::ProjectionOutput;
 use crate::residual_addition_rows::ResidualAdditionRows;
@@ -149,24 +149,24 @@ const ROUND_TOKENS: ForwardPassCountExpression =
     ForwardPassCountExpression::TokensMultipliedBy(NonZeroU32::MIN);
 
 #[derive(Debug)]
-pub struct CudaForwardPassBuilder<'backend> {
-    memory: &'backend CudaMemoryLayout,
+pub struct CudaForwardPassBuilder<'layout> {
+    memory: &'layout CudaMemoryLayout,
     sequence_slot_count: NonZeroU32,
     kv_page_table_entry_count: NonZeroU32,
     attention_key_split_record_capacity: NonZeroU32,
     mid_segment_snapshot_capacity: NonZeroU32,
     launch_list_builder: RefCell<KernelLaunchListBuilder<ForwardPassCountExpression>>,
-    forward_pass_purpose: &'backend CudaForwardPassPurpose,
+    forward_pass_purpose: &'layout CudaForwardPassPurpose,
 }
 
-impl<'backend> CudaForwardPassBuilder<'backend> {
+impl<'layout> CudaForwardPassBuilder<'layout> {
     #[must_use]
     pub fn new(
-        memory: &'backend CudaMemoryLayout,
+        memory: &'layout CudaMemoryLayout,
         step_capacity: ForwardPassCounts,
         kv_page_table_entry_count: NonZeroU32,
         mid_segment_snapshot_capacity: NonZeroU32,
-        forward_pass_purpose: &'backend CudaForwardPassPurpose,
+        forward_pass_purpose: &'layout CudaForwardPassPurpose,
     ) -> Self {
         Self {
             memory,
@@ -2365,13 +2365,15 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
     fn record_input_statistics(
         &self,
-        input_statistics: fn(&CudaCalibrationStatisticRegions) -> CudaInputStatisticRegions,
+        input_statistics: fn(
+            &CudaCalibrationStatisticRegions,
+        ) -> CudaProjectionInputStatisticRegions,
         rows: &CudaDeviceRegion,
         column_count: NonZeroU32,
     ) -> Result<(), CudaForwardPassBuilderError> {
         match self.forward_pass_purpose {
             CudaForwardPassPurpose::CalibrationStatistics { statistics, .. } => {
-                let CudaInputStatisticRegions {
+                let CudaProjectionInputStatisticRegions {
                     gram,
                     absolute_maximum,
                 } = input_statistics(statistics);

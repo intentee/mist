@@ -50,7 +50,7 @@ impl CudaLogitProjection {
                 highest_logits,
             )
             .map(Self::Enabled)
-            .map_err(CudaBackendError::KernelLaunchInvalidAtStepCapacity),
+            .map_err(CudaBackendError::LogitProjectionLaunchInvalid),
             CudaLogitRegions::NotLaidOut => Ok(Self::Disabled),
         }
     }

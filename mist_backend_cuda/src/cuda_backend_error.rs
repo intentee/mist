@@ -21,8 +21,8 @@ pub enum CudaBackendError {
     HostStepCapacityNotDerived(#[source] CudaStepPlanError),
     #[error("the batch of a round of the step cannot be built")]
     RoundBatchNotBuilt(#[source] CudaStepPlanError),
-    #[error("the step's KV page assignments cannot be recorded in the sequence slots")]
-    SequenceSlotPagesNotAssigned(#[source] CudaStepPlanError),
+    #[error("the step's page assignments cannot be recorded in the sequence slots")]
+    SequenceSlotPageAssignmentsNotRecorded(#[source] CudaStepPlanError),
     #[error("the sequence slots cannot be laid out in the workspace")]
     SequenceSlotsNotLaidOut(#[source] CudaStepPlanError),
     #[error("the step cannot be planned")]
@@ -58,7 +58,7 @@ pub enum CudaBackendError {
         loaded_layout_scope: CudaLayoutScope,
         needed_layout_scope: CudaLayoutScope,
     },
-    #[error("the readout gather of a step fails")]
+    #[error("the readout gather of a round cannot be queued")]
     ReadoutGatherFailed(#[source] CudaKernelsError),
     #[error("the readout program of a step fails")]
     ReadoutProgramFailed(#[source] CudaKernelsError),
@@ -81,8 +81,12 @@ pub enum CudaBackendError {
     VocabularyTokenBitsNotUploaded(#[source] CudaDriverError),
     #[error("the launches of the forward pass cannot be built")]
     ForwardPassNotBuilt(#[source] CudaForwardPassBuilderError),
-    #[error("a kernel launch of the forward pass is invalid at the step capacity")]
-    KernelLaunchInvalidAtStepCapacity(#[source] CudaKernelsError),
+    #[error("a logit projection launch is invalid at the step capacity")]
+    LogitProjectionLaunchInvalid(#[source] CudaKernelsError),
+    #[error("a readout gather launch is invalid at the step capacity")]
+    ReadoutGatherLaunchInvalid(#[source] CudaKernelsError),
+    #[error("a readout program launch is invalid at the row capacity of a readout chunk")]
+    ReadoutProgramLaunchInvalid(#[source] CudaKernelsError),
     #[error("the kernels of the backend cannot be unloaded")]
     KernelsNotUnloaded(#[source] CudaKernelsError),
     #[error(
@@ -98,7 +102,7 @@ pub enum CudaBackendError {
     #[error("a recurrent state fragment address overflows the device address space")]
     RecurrentStateFragmentAddressOverflow,
     #[error(
-        "the recurrent state of a sequence slot holds no page of ordinal {ordinal_among_recurrent_state_pages}"
+        "the recurrent state pages hold no page of ordinal {ordinal_among_recurrent_state_pages}"
     )]
     RecurrentStatePageOrdinalPastAssignment {
         ordinal_among_recurrent_state_pages: u32,
@@ -168,7 +172,7 @@ pub enum CudaBackendError {
     #[error("a returned readout plane's width does not fit usize")]
     ReadoutPlaneWidthExceedsUsize(#[source] TryFromIntError),
     #[error(
-        "readout instruction {instruction_index} reads the output of instruction {read_instruction_index}, which it does not follow"
+        "readout instruction {instruction_index} reads the output of instruction {read_instruction_index}, which the program does not hold"
     )]
     ReadoutInstructionReadsUnwrittenPlane {
         instruction_index: usize,
@@ -185,7 +189,7 @@ pub enum CudaBackendError {
     },
     #[error("the fold counters of the attention key splits cannot be zeroed")]
     AttentionKeySplitFoldCountersNotZeroed(#[source] CudaDriverError),
-    #[error("a sequence slot cannot be zeroed")]
+    #[error("a recurrent state page cannot be zeroed")]
     RecurrentStatePageNotZeroed(#[source] CudaDriverError),
     #[error("the step metadata cannot be written to the device")]
     StepMetadataNotWritten(#[source] CudaDriverError),

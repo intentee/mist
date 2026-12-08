@@ -84,7 +84,7 @@ fn single_layers_advanced_in_turn_reproduce_the_final_hidden_states_of_serving()
             layer_index,
             activation_row_count,
             CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
-                placement: CudaActivationStoreAndKvPageSize {
+                activation_store_and_kv_page_size: CudaActivationStoreAndKvPageSize {
                     activation_store: *store,
                     whole_model_bytes_per_kv_page,
                 },

@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use mist_backend::backend_step::BackendStep;
 use mist_backend::scheduled_sequence::ScheduledSequence;
-use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
+use mist_cuda_memory_layout::cuda_kv_page_pool::CudaKvPagePool;
 
 use crate::cuda_sequence_slots::CudaSequenceSlots;
 use crate::cuda_step_plan_error::CudaStepPlanError;
@@ -27,7 +27,7 @@ impl<'step> StepPlan<'step> {
             max_kv_pages_per_sequence,
             ..
         }: &HostStepCapacity,
-        cache_capacity: CudaCacheCapacity,
+        kv_page_pool: &CudaKvPagePool,
         sequence_slots: &'step CudaSequenceSlots,
         kv_pages_per_recurrent_state: usize,
         delta_rule_chunking: DeltaRuleChunking,
@@ -68,7 +68,7 @@ impl<'step> StepPlan<'step> {
                     .map(|scheduled| {
                         PlannedSequence::new(
                             scheduled,
-                            cache_capacity,
+                            kv_page_pool,
                             max_kv_pages_per_sequence,
                             sequence_slots,
                             kv_pages_per_recurrent_state,

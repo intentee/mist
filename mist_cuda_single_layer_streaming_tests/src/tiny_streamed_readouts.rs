@@ -80,7 +80,8 @@ pub fn tiny_streamed_readouts_of_checkpoint(
     let mut store_row_request_set = CudaSingleLayerRequests::new(&store_row_requests);
     let mut advancing_pass = CudaSingleLayerPass::new(
         CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
-            placement: store.with_whole_model_kv_page_size(whole_model_bytes_per_kv_page),
+            activation_store_and_kv_page_size: store
+                .with_whole_model_kv_page_size(whole_model_bytes_per_kv_page),
         },
         &mut store_row_request_set,
     );

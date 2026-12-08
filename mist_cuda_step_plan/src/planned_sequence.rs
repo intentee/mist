@@ -6,10 +6,9 @@ use mist_backend::recurrent_state_source::RecurrentStateSource;
 use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_backend::sequence_pages_source::SequencePagesSource;
 use mist_backend::sequence_readout::SequenceReadout;
-use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
+use mist_cuda_memory_layout::cuda_kv_page_pool::CudaKvPagePool;
 
 use crate::assigned_sequence_pages::AssignedSequencePages;
-use crate::constants::TOKENS_PER_KV_PAGE;
 use crate::cuda_sequence_slot::CudaSequenceSlot;
 use crate::cuda_sequence_slot_pages::CudaSequenceSlotPages;
 use crate::cuda_sequence_slot_tables::CudaSequenceSlotTables;
@@ -41,7 +40,7 @@ impl<'step> PlannedSequence<'step> {
     /// Returns the [`CudaStepPlanError`] of a sequence slot, KV page, token id, position, snapshot or readout the backend cannot serve.
     pub fn new(
         scheduled: &'step ScheduledSequence,
-        cache_capacity: CudaCacheCapacity,
+        kv_page_pool: &CudaKvPagePool,
         max_kv_pages_per_sequence: usize,
         CudaSequenceSlots { sequence_slots }: &'step CudaSequenceSlots,
         kv_pages_per_recurrent_state: usize,
@@ -67,7 +66,7 @@ impl<'step> PlannedSequence<'step> {
                 sequence_slot_index,
                 kv_pages,
                 recurrent_state_pages,
-                cache_capacity,
+                kv_page_pool,
                 max_kv_pages_per_sequence,
                 kv_pages_per_recurrent_state,
             )?,
@@ -89,12 +88,16 @@ impl<'step> PlannedSequence<'step> {
 
         Self::ensure_each_snapshot_holds_one_recurrent_state(
             scheduled,
-            cache_capacity,
+            kv_page_pool,
             kv_pages_per_recurrent_state,
         )?;
 
         u32::try_from(scheduled.new_token_ids.len())
-            .map_err(CudaStepPlanError::NewTokenCountExceedsU32)
+            .ok()
+            .ok_or(CudaStepPlanError::NewTokenCountExceedsU32 {
+                sequence_slot: sequence_slot_index,
+                new_token_count: scheduled.new_token_ids.len(),
+            })
             .and_then(|new_token_count| {
                 Self::planned(
                     scheduled,
@@ -105,6 +108,7 @@ impl<'step> PlannedSequence<'step> {
                     },
                     new_token_count,
                     delta_rule_chunking,
+                    kv_page_pool.tokens_per_kv_page,
                 )
             })
     }
@@ -118,6 +122,7 @@ impl<'step> PlannedSequence<'step> {
         }: PlannedSequencePages<'step>,
         new_token_count: u32,
         delta_rule_chunking: DeltaRuleChunking,
+        tokens_per_kv_page: NonZeroU32,
     ) -> Result<Self, CudaStepPlanError> {
         Self::tokens(scheduled)
             .and_then(|tokens| {
@@ -128,6 +133,7 @@ impl<'step> PlannedSequence<'step> {
                             scheduled.sequence_slot,
                             kv_page_table_length,
                             position,
+                            tokens_per_kv_page,
                         )
                     })
                     .map(|()| tokens)
@@ -155,9 +161,7 @@ impl<'step> PlannedSequence<'step> {
         sequence_slot: u32,
         kv_pages: &[u32],
         recurrent_state_pages: &'pages [u32],
-        CudaCacheCapacity {
-            kv_pages: kv_page_count,
-        }: CudaCacheCapacity,
+        &CudaKvPagePool { kv_page_count, .. }: &CudaKvPagePool,
         max_kv_pages_per_sequence: usize,
         kv_pages_per_recurrent_state: usize,
     ) -> Result<PlannedSequencePages<'pages>, CudaStepPlanError> {
@@ -211,13 +215,12 @@ impl<'step> PlannedSequence<'step> {
 
     fn ensure_each_snapshot_holds_one_recurrent_state(
         ScheduledSequence {
+            sequence_slot,
             recurrent_state_source,
             recurrent_state_snapshot_saves,
             ..
         }: &ScheduledSequence,
-        CudaCacheCapacity {
-            kv_pages: kv_page_count,
-        }: CudaCacheCapacity,
+        &CudaKvPagePool { kv_page_count, .. }: &CudaKvPagePool,
         kv_pages_per_recurrent_state: usize,
     ) -> Result<(), CudaStepPlanError> {
         let resumed_snapshot = match recurrent_state_source {
@@ -236,6 +239,7 @@ impl<'step> PlannedSequence<'step> {
                 if snapshot_kv_pages.len() != kv_pages_per_recurrent_state {
                     return Err(
                         CudaStepPlanError::SnapshotPageCountDiffersFromRecurrentState {
+                            sequence_slot: *sequence_slot,
                             snapshot_kv_page_count: snapshot_kv_pages.len(),
                             kv_pages_per_recurrent_state,
                         },
@@ -247,6 +251,7 @@ impl<'step> PlannedSequence<'step> {
                     .find(|&&snapshot_kv_page| snapshot_kv_page >= kv_page_count.get())
                     .map_or(Ok(()), |&snapshot_kv_page| {
                         Err(CudaStepPlanError::SnapshotKvPageOutsideCache {
+                            sequence_slot: *sequence_slot,
                             snapshot_kv_page,
                             kv_page_count: kv_page_count.get(),
                         })
@@ -258,9 +263,10 @@ impl<'step> PlannedSequence<'step> {
         sequence_slot: u32,
         kv_page_table_length: usize,
         position: u32,
+        tokens_per_kv_page: NonZeroU32,
     ) -> Result<(), CudaStepPlanError> {
-        usize::try_from(position / TOKENS_PER_KV_PAGE)
-            .map_err(CudaStepPlanError::PageTableIndexExceedsUsize)
+        usize::try_from(position / tokens_per_kv_page)
+            .map_err(CudaStepPlanError::KvPageTableIndexExceedsUsize)
             .and_then(|page_table_index| {
                 (page_table_index < kv_page_table_length)
                     .then_some(())

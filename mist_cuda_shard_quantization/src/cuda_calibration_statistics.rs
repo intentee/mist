@@ -5,7 +5,7 @@ use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
 use mist_cuda_forward_pass_builder::cuda_calibration_statistic_regions::CudaCalibrationStatisticRegions;
-use mist_cuda_forward_pass_builder::cuda_input_statistic_regions::CudaInputStatisticRegions;
+use mist_cuda_forward_pass_builder::cuda_projection_input_statistic_regions::CudaProjectionInputStatisticRegions;
 
 use crate::calibration_statistic_widths::CalibrationStatisticWidths;
 use crate::cuda_shard_quantization_error::CudaShardQuantizationError;
@@ -91,25 +91,27 @@ impl CudaCalibrationStatistics {
                                         value_absolute_maximum,
                                     ]| Self {
                                         regions: CudaCalibrationStatisticRegions {
-                                            token_mixer_input: CudaInputStatisticRegions {
-                                                gram: token_mixer_input_gram,
-                                                absolute_maximum: token_mixer_input_maximum,
-                                            },
+                                            token_mixer_input:
+                                                CudaProjectionInputStatisticRegions {
+                                                    gram: token_mixer_input_gram,
+                                                    absolute_maximum: token_mixer_input_maximum,
+                                                },
                                             token_mixer_output_projection_input:
-                                                CudaInputStatisticRegions {
+                                                CudaProjectionInputStatisticRegions {
                                                     gram: output_projection_input_gram,
                                                     absolute_maximum:
                                                         output_projection_input_maximum,
                                                 },
                                             gate_and_up_projection_input:
-                                                CudaInputStatisticRegions {
+                                                CudaProjectionInputStatisticRegions {
                                                     gram: mlp_input_gram,
                                                     absolute_maximum: mlp_input_maximum,
                                                 },
-                                            down_projection_input: CudaInputStatisticRegions {
-                                                gram: down_projection_input_gram,
-                                                absolute_maximum: down_projection_input_maximum,
-                                            },
+                                            down_projection_input:
+                                                CudaProjectionInputStatisticRegions {
+                                                    gram: down_projection_input_gram,
+                                                    absolute_maximum: down_projection_input_maximum,
+                                                },
                                             key_absolute_maximum,
                                             value_absolute_maximum,
                                         },

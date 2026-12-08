@@ -43,7 +43,7 @@ fn a_single_layer_backend_repurposed_for_serving_is_rejected() {
         .device()
         .allocate_memory(usize::try_from(architecture.hidden_size).unwrap() * 2 * 8)
         .unwrap();
-    let placement = CudaActivationStoreAndKvPageSize {
+    let activation_store_and_kv_page_size = CudaActivationStoreAndKvPageSize {
         activation_store: *store,
         whole_model_bytes_per_kv_page: ReservedCudaBackend::whole_model_bytes_per_kv_page(
             &model_weights.decoder_layout,
@@ -58,7 +58,9 @@ fn a_single_layer_backend_repurposed_for_serving_is_rejected() {
         &model_weights,
         0,
         activation_row_count,
-        CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer { placement },
+        CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
+            activation_store_and_kv_page_size,
+        },
     )
     .unwrap();
 
@@ -67,6 +69,6 @@ fn a_single_layer_backend_repurposed_for_serving_is_rejected() {
         Err(CudaBackendError::ForwardPassPurposeNeedsOtherLayoutScope {
             loaded_layout_scope: CudaLayoutScope::SingleLayer(loaded_placement),
             needed_layout_scope: CudaLayoutScope::WholeModel,
-        }) if loaded_placement == placement
+        }) if loaded_placement == activation_store_and_kv_page_size
     ));
 }

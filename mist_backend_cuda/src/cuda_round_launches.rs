@@ -45,7 +45,7 @@ impl CudaRoundLaunches {
                         token_count: ReadoutGatherCountExpression::ReadoutRows,
                         gathered_rows: memory.workspace.readout_rows,
                     }))
-                    .map_err(CudaBackendError::KernelLaunchInvalidAtStepCapacity)
+                    .map_err(CudaBackendError::ReadoutGatherLaunchInvalid)
                     .and_then(|()| {
                         CudaLogitProjection::of_memory_layout(memory, step_capacity).and_then(
                             |logit_projection| {

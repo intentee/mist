@@ -73,7 +73,6 @@ pub struct CudaBackend {
     kernels: CudaKernels,
     arena: CudaDeviceAllocation,
     memory: CudaMemoryLayout,
-    cache_capacity: CudaCacheCapacity,
     profile: BackendProfile,
     readout_row_sizes: CudaReadoutRowSizes,
     sequence_slots: CudaSequenceSlots,
@@ -162,7 +161,6 @@ impl CudaBackend {
                                             .byte_count
                                     ],
                                     memory,
-                                    cache_capacity,
                                     profile,
                                     readout_row_sizes,
                                     sequence_slots,
@@ -186,7 +184,6 @@ impl CudaBackend {
                 ArenaBoundCudaBackendState {
                     arena_device_pointer,
                     memory,
-                    cache_capacity,
                     profile,
                     readout_row_sizes,
                     sequence_slots,
@@ -221,7 +218,6 @@ impl CudaBackend {
                 kernels,
                 arena,
                 memory,
-                cache_capacity,
                 profile,
                 readout_row_sizes,
                 sequence_slots,
@@ -322,7 +318,6 @@ impl CudaBackend {
             kernels,
             arena,
             memory,
-            cache_capacity,
             profile,
             readout_row_sizes,
             sequence_slots,
@@ -338,7 +333,6 @@ impl CudaBackend {
             state: ArenaBoundCudaBackendState {
                 arena_device_pointer: arena.device_pointer,
                 memory,
-                cache_capacity,
                 profile,
                 readout_row_sizes,
                 sequence_slots,
@@ -1393,7 +1387,7 @@ impl Backend for CudaBackend {
         let output = StepPlan::new(
             step,
             &self.step_capacity.host,
-            self.cache_capacity,
+            &self.memory.kv_page_pool,
             &self.sequence_slots,
             self.memory
                 .recurrent_state_fragment_map
@@ -1405,7 +1399,7 @@ impl Backend for CudaBackend {
         .and_then(|output| {
             self.sequence_slots
                 .set_slot_pages_to_new_assignments_of_successful_step(step)
-                .map_err(CudaBackendError::SequenceSlotPagesNotAssigned)
+                .map_err(CudaBackendError::SequenceSlotPageAssignmentsNotRecorded)
                 .map(|()| output)
         });
 

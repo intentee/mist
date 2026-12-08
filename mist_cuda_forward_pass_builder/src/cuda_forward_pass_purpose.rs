@@ -7,11 +7,11 @@ use crate::cuda_calibration_statistic_regions::CudaCalibrationStatisticRegions;
 pub enum CudaForwardPassPurpose {
     Serving,
     CalibrationStatistics {
-        placement: CudaActivationStoreAndKvPageSize,
+        activation_store_and_kv_page_size: CudaActivationStoreAndKvPageSize,
         statistics: CudaCalibrationStatisticRegions,
     },
     ActivationStoreAdvanceToNextLayer {
-        placement: CudaActivationStoreAndKvPageSize,
+        activation_store_and_kv_page_size: CudaActivationStoreAndKvPageSize,
     },
 }
 
@@ -20,10 +20,13 @@ impl CudaForwardPassPurpose {
     pub const fn layout_scope(&self) -> CudaLayoutScope {
         match self {
             Self::Serving => CudaLayoutScope::WholeModel,
-            Self::CalibrationStatistics { placement, .. }
-            | Self::ActivationStoreAdvanceToNextLayer { placement } => {
-                CudaLayoutScope::SingleLayer(*placement)
+            Self::CalibrationStatistics {
+                activation_store_and_kv_page_size,
+                ..
             }
+            | Self::ActivationStoreAdvanceToNextLayer {
+                activation_store_and_kv_page_size,
+            } => CudaLayoutScope::SingleLayer(*activation_store_and_kv_page_size),
         }
     }
 }

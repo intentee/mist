@@ -54,7 +54,7 @@ impl TinyStatisticWidths {
             layer_index,
             NonZeroU32::MIN,
             CudaForwardPassPurpose::CalibrationStatistics {
-                placement: CudaActivationStoreAndKvPageSize {
+                activation_store_and_kv_page_size: CudaActivationStoreAndKvPageSize {
                     activation_store: *store,
                     whole_model_bytes_per_kv_page,
                 },

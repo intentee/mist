@@ -3,7 +3,7 @@ use std::num::NonZeroU32;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
-use mist_cuda_forward_pass_builder::cuda_input_statistic_regions::CudaInputStatisticRegions;
+use mist_cuda_forward_pass_builder::cuda_projection_input_statistic_regions::CudaProjectionInputStatisticRegions;
 
 use crate::cuda_backend_tests_error::CudaBackendTestsError;
 
@@ -31,8 +31,8 @@ impl TinyInputStatistics {
     }
 
     #[must_use]
-    pub fn regions(&self) -> CudaInputStatisticRegions {
-        CudaInputStatisticRegions {
+    pub fn regions(&self) -> CudaProjectionInputStatisticRegions {
+        CudaProjectionInputStatisticRegions {
             gram: *self.gram,
             absolute_maximum: *self.absolute_maximum,
         }

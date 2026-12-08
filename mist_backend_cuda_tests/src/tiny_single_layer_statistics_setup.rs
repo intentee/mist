@@ -18,7 +18,7 @@ use crate::tiny_statistic_widths::TinyStatisticWidths;
 #[derive(Clone, Copy)]
 pub struct TinySingleLayerStatisticsSetup<'model> {
     pub model_weights: &'model CudaModelWeights,
-    pub placement: CudaActivationStoreAndKvPageSize,
+    pub activation_store_and_kv_page_size: CudaActivationStoreAndKvPageSize,
     pub activation_row_count: NonZeroU32,
     pub widths: TinyStatisticWidths,
 }
@@ -50,7 +50,7 @@ impl TinySingleLayerStatisticsSetup<'_> {
             layer_index,
             self.activation_row_count,
             CudaForwardPassPurpose::CalibrationStatistics {
-                placement: self.placement,
+                activation_store_and_kv_page_size: self.activation_store_and_kv_page_size,
                 statistics: statistics.regions(),
             },
         )?;

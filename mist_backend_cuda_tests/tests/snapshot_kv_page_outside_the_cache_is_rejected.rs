@@ -38,6 +38,7 @@ fn snapshot_kv_page_outside_the_cache_is_rejected() {
         Err(CudaBackendError::StepNotPlanned(CudaStepPlanError::SnapshotKvPageOutsideCache {
             snapshot_kv_page,
             kv_page_count: reported_kv_page_count,
+            ..
         })) if snapshot_kv_page == kv_page_count && reported_kv_page_count == kv_page_count
     ));
 }

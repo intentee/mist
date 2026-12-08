@@ -3,7 +3,6 @@ use std::sync::Arc;
 use mist_allowed_token_id_set::allowed_token_id_set::AllowedTokenIdSet;
 use mist_backend::backend_profile::BackendProfile;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
-use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_step_plan::cuda_sequence_slots::CudaSequenceSlots;
 use mist_cuda_step_plan::delta_rule_chunking::DeltaRuleChunking;
@@ -17,7 +16,6 @@ use crate::cuda_round_launches::CudaRoundLaunches;
 pub struct ArenaBoundCudaBackendState {
     pub(crate) arena_device_pointer: u64,
     pub(crate) memory: CudaMemoryLayout,
-    pub(crate) cache_capacity: CudaCacheCapacity,
     pub(crate) profile: BackendProfile,
     pub(crate) readout_row_sizes: CudaReadoutRowSizes,
     pub(crate) sequence_slots: CudaSequenceSlots,
