@@ -612,13 +612,13 @@ impl KernelCubins {
             .and_then(|()| self.write_generated_rust_constants_of_row_kernels())
             .and_then(|()| {
                 fs::write(
-                    self.out_dir.join("calibration_kernel_shapes.rs"),
+                    self.out_dir.join("column_gram_kernel_shapes.rs"),
                     format!(
-                        "CalibrationKernelShapes {{ gram_tile_columns: {GRAM_TILE_COLUMNS}, gram_threads_per_block: {} }}",
+                        "ColumnGramKernelShapes {{ tile_columns: {GRAM_TILE_COLUMNS}, threads_per_block: {} }}",
                         GRAM_THREADS_PER_TILE_SIDE.saturating_mul(GRAM_THREADS_PER_TILE_SIDE)
                     ),
                 )
-                .map_err(KernelBuildScriptError::CalibrationKernelShapesNotWritten)
+                .map_err(KernelBuildScriptError::ColumnGramKernelShapesNotWritten)
             })
     }
 

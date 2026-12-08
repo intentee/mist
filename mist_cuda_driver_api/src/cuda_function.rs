@@ -5,7 +5,7 @@ use std::ptr;
 
 use crate::cu_launch_config::CuLaunchConfig;
 use crate::cuda_driver_error::CudaDriverError;
-use crate::cuda_kernel_launch_dimensions::CudaKernelLaunchDimensions;
+use crate::cuda_kernel_execution_configuration::CudaKernelExecutionConfiguration;
 use crate::cuda_status::CudaStatus;
 use crate::programmatic_stream_serialization_attribute::ProgrammaticStreamSerializationAttribute;
 
@@ -40,14 +40,14 @@ impl CudaFunction {
     /// # Errors
     ///
     /// Returns the [`CudaDriverError`] of a launch the driver rejects.
-    pub fn launch(
+    pub fn launch_as_programmatic_dependent(
         self,
-        CudaKernelLaunchDimensions {
+        CudaKernelExecutionConfiguration {
             block_count_x,
             block_count_y,
             threads_per_block,
             dynamic_shared_memory_bytes,
-        }: CudaKernelLaunchDimensions,
+        }: CudaKernelExecutionConfiguration,
         kernel_parameters: &mut [*mut c_void],
     ) -> Result<(), CudaDriverError> {
         let mut programmatic_stream_serialization =

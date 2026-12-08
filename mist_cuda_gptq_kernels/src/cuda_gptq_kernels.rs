@@ -1,7 +1,7 @@
 use std::ffi::c_void;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_driver_api::cuda_kernel_launch_dimensions::CudaKernelLaunchDimensions;
+use mist_cuda_driver_api::cuda_kernel_execution_configuration::CudaKernelExecutionConfiguration;
 use mist_cuda_driver_api::cuda_module::CudaModule;
 
 use crate::accumulate_gptq_block_errors_into_pending_updates::AccumulateGptqBlockErrorsIntoPendingUpdates;
@@ -45,7 +45,7 @@ impl CudaGptqKernels {
         device: &CudaDevice,
         accumulate_gptq_block_errors_into_pending_updates: AccumulateGptqBlockErrorsIntoPendingUpdates,
     ) -> Result<(), CudaGptqKernelsError> {
-        self.validated_gptq_launch(
+        self.validate_launch_and_await(
             device,
             GptqKernelLaunch::AccumulateGptqBlockErrorsIntoPendingUpdates(
                 accumulate_gptq_block_errors_into_pending_updates,
@@ -61,7 +61,7 @@ impl CudaGptqKernels {
         device: &CudaDevice,
         factor_cholesky_diagonal_block: FactorCholeskyDiagonalBlock,
     ) -> Result<(), CudaGptqKernelsError> {
-        self.validated_gptq_launch(
+        self.validate_launch_and_await(
             device,
             GptqKernelLaunch::FactorCholeskyDiagonalBlock(factor_cholesky_diagonal_block),
         )
@@ -75,7 +75,7 @@ impl CudaGptqKernels {
         device: &CudaDevice,
         round_doubles_to_floats: RoundDoublesToFloats,
     ) -> Result<(), CudaGptqKernelsError> {
-        self.validated_gptq_launch(
+        self.validate_launch_and_await(
             device,
             GptqKernelLaunch::RoundDoublesToFloats(round_doubles_to_floats),
         )
@@ -89,7 +89,7 @@ impl CudaGptqKernels {
         device: &CudaDevice,
         block: CholeskyBlock,
     ) -> Result<(), CudaGptqKernelsError> {
-        self.validated_gptq_launch(device, GptqKernelLaunch::SolveCholeskyPanel(block))
+        self.validate_launch_and_await(device, GptqKernelLaunch::SolveCholeskyPanel(block))
     }
 
     /// # Errors
@@ -100,7 +100,7 @@ impl CudaGptqKernels {
         device: &CudaDevice,
         sweep_gptq_column_block: SweepGptqColumnBlock,
     ) -> Result<(), CudaGptqKernelsError> {
-        self.validated_gptq_launch(
+        self.validate_launch_and_await(
             device,
             GptqKernelLaunch::SweepGptqColumnBlock(sweep_gptq_column_block),
         )
@@ -132,7 +132,7 @@ impl CudaGptqKernels {
         device: &CudaDevice,
         block: CholeskyBlock,
     ) -> Result<(), CudaGptqKernelsError> {
-        self.validated_gptq_launch(device, GptqKernelLaunch::UpdateCholeskyTrailingRows(block))
+        self.validate_launch_and_await(device, GptqKernelLaunch::UpdateCholeskyTrailingRows(block))
     }
 
     fn launch(
@@ -149,8 +149,8 @@ impl CudaGptqKernels {
             .ok_or(CudaGptqKernelsError::KernelAbsentFromLoadedKernels { kernel })
             .and_then(|&LoadedGptqKernel { function, .. }| {
                 function
-                    .launch(
-                        CudaKernelLaunchDimensions {
+                    .launch_as_programmatic_dependent(
+                        CudaKernelExecutionConfiguration {
                             block_count_x: block_count,
                             block_count_y: 1,
                             threads_per_block,
@@ -376,7 +376,7 @@ impl CudaGptqKernels {
             })
     }
 
-    fn validated_gptq_launch(
+    fn validate_launch_and_await(
         &self,
         device: &CudaDevice,
         launch: GptqKernelLaunch,

@@ -13,7 +13,7 @@ pub mod cuda_driver_error;
 #[cfg(feature = "cuda")]
 pub mod cuda_function;
 #[cfg(feature = "cuda")]
-pub mod cuda_kernel_launch_dimensions;
+pub mod cuda_kernel_execution_configuration;
 #[cfg(feature = "cuda")]
 pub mod cuda_module;
 #[cfg(feature = "cuda")]

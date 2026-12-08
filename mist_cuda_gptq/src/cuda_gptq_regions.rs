@@ -1,7 +1,7 @@
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 
 use crate::cuda_gptq_error::CudaGptqError;
-use crate::cuda_gptq_workspace_size::CudaGptqWorkspaceSize;
+use crate::cuda_gptq_solver_capacity::CudaGptqSolverCapacity;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CudaGptqRegions<TRegion> {
@@ -15,7 +15,7 @@ pub struct CudaGptqRegions<TRegion> {
 }
 
 impl CudaGptqRegions<usize> {
-    pub fn byte_counts_of(capacity: CudaGptqWorkspaceSize) -> Result<Self, CudaGptqError> {
+    pub fn byte_counts_of(capacity: CudaGptqSolverCapacity) -> Result<Self, CudaGptqError> {
         let f32_byte_count = |element_count: usize| element_count.checked_mul(size_of::<f32>());
 
         usize::try_from(capacity.hessian_columns.get())
@@ -49,7 +49,7 @@ impl CudaGptqRegions<usize> {
 
     pub fn arena_byte_count(
         &self,
-        capacity: CudaGptqWorkspaceSize,
+        capacity: CudaGptqSolverCapacity,
     ) -> Result<usize, CudaGptqError> {
         self.byte_counts()
             .into_iter()

@@ -3,7 +3,7 @@ use std::ffi::c_uint;
 use std::num::NonZeroU32;
 
 use crate::attention_tiling::AttentionTiling;
-use crate::calibration_kernel_shapes::CalibrationKernelShapes;
+use crate::column_gram_kernel_shapes::ColumnGramKernelShapes;
 use crate::cuda_kernel::CudaKernel;
 use crate::fp8_e4m3_split_output_buffer_names::Fp8E4m3SplitOutputBufferNames;
 use crate::gather_kernel::GatherKernel;
@@ -38,8 +38,8 @@ const SPLIT_OUTPUT_LINEAR_LARGE_CALL_ROW_GRID_TILES: MmaLargeCallRowGridTiles =
 /// The most thread blocks along grid y: `max_grid_dim_y` = 64 × 1024 − 1 of the traits CUDA 13.2's CCCL gives compute capability 12.0 (`cuda/__device/arch_traits.h`, `__common_arch_traits`).
 pub(crate) const MAX_GRID_BLOCK_COUNT_Y: c_uint = 65_535;
 /// The build script's `GRAM_*` shape constants (`build/kernel_cubins.rs`), whose docs state their sources.
-pub(crate) const CALIBRATION_KERNEL_SHAPES: CalibrationKernelShapes =
-    include!(concat!(env!("OUT_DIR"), "/calibration_kernel_shapes.rs"));
+pub(crate) const COLUMN_GRAM_KERNEL_SHAPES: ColumnGramKernelShapes =
+    include!(concat!(env!("OUT_DIR"), "/column_gram_kernel_shapes.rs"));
 /// The build script's `MAX_THREADS_PER_BLOCK` (`build/kernel_cubins.rs`), whose doc states its source.
 pub(crate) const MAX_THREADS_PER_BLOCK: c_uint =
     include!(concat!(env!("OUT_DIR"), "/max_threads_per_block.rs"));

@@ -19,17 +19,17 @@ pub enum CudaShardQuantizationError {
     #[error("the activation store cannot be advanced through the quantized layer")]
     ActivationStoreNotAdvanced(#[source] CudaSingleLayerStreamingError),
     #[error(
-        "the device budget of {memory_budget_bytes} bytes cannot hold the activation store, statistics and GPTQ workspace"
+        "the device budget of {memory_budget_bytes} bytes cannot hold the activation store, statistics and GPTQ solver"
     )]
     BudgetCannotHoldCalibration { memory_budget_bytes: u64 },
     #[error("the GPTQ codes of the projection cannot be computed on the device")]
     CodesNotComputed(#[source] CudaGptqError),
     #[error("the GPTQ problem of the input cannot be posed")]
     GptqProblemNotPosed(#[source] GptqError),
-    #[error("the GPTQ workspace cannot be reserved")]
-    GptqWorkspaceNotReserved(#[source] CudaGptqError),
-    #[error("the GPTQ workspace cannot be released")]
-    GptqWorkspaceNotReleased(#[source] CudaGptqError),
+    #[error("the GPTQ solver cannot be reserved")]
+    GptqSolverNotReserved(#[source] CudaGptqError),
+    #[error("the GPTQ solver cannot be released")]
+    GptqSolverNotReleased(#[source] CudaGptqError),
     #[error("the Hessian of the input cannot be factored")]
     HessianNotFactored(#[source] CudaGptqError),
     #[error("the Hessian of the input cannot be rounded to f32")]
@@ -67,9 +67,9 @@ pub enum CudaShardQuantizationError {
     #[error("the output shard cannot be finished")]
     OutputShardNotFinished(#[source] SafetensorsShardWriterError),
     #[error(
-        "the GPTQ workspace of a {output_width} x {input_width} projection does not fit usize elements"
+        "the GPTQ solver capacity of a {output_width} x {input_width} projection does not fit usize elements"
     )]
-    ProjectionWorkspaceExceedsUsize {
+    ProjectionGptqSolverCapacityExceedsUsize {
         output_width: NonZeroU32,
         input_width: NonZeroU32,
     },

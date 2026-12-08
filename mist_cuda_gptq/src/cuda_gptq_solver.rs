@@ -17,22 +17,22 @@ use crate::constants::NO_FAILED_PIVOT_ROW;
 use crate::cuda_factored_hessian::CudaFactoredHessian;
 use crate::cuda_gptq_error::CudaGptqError;
 use crate::cuda_gptq_regions::CudaGptqRegions;
-use crate::cuda_gptq_workspace_size::CudaGptqWorkspaceSize;
+use crate::cuda_gptq_solver_capacity::CudaGptqSolverCapacity;
 
 #[derive(Debug)]
-pub struct CudaGptqWorkspace {
+pub struct CudaGptqSolver {
     arena: CudaDeviceAllocation,
     regions: CudaGptqRegions<CudaDeviceRegion>,
     kernels: CudaGptqKernels,
 }
 
-impl CudaGptqWorkspace {
+impl CudaGptqSolver {
     /// # Errors
     ///
-    /// Returns the [`CudaGptqError`] of a capacity whose arena does not fit usize bytes or that the device cannot allocate.
+    /// Returns the [`CudaGptqError`] of GPTQ kernels the device cannot load, or of a capacity whose arena does not fit usize bytes or that the device cannot allocate.
     pub fn reserve(
         device: &CudaDevice,
-        capacity: CudaGptqWorkspaceSize,
+        capacity: CudaGptqSolverCapacity,
     ) -> Result<Self, CudaGptqError> {
         CudaGptqKernels::load(device)
             .map_err(CudaGptqError::KernelsNotLoaded)
@@ -110,11 +110,11 @@ impl CudaGptqWorkspace {
     /// # Errors
     ///
     /// Returns the [`CudaGptqError`] of a Hessian that does not fit the arena, that is not positive definite after damping, or that the device cannot factor.
-    pub fn factored<'workspace>(
-        &'workspace mut self,
-        device: &'workspace CudaDevice,
-        problem: &'workspace GptqProblem,
-    ) -> Result<CudaFactoredHessian<'workspace>, CudaGptqError> {
+    pub fn factored<'solver>(
+        &'solver mut self,
+        device: &'solver CudaDevice,
+        problem: &'solver GptqProblem,
+    ) -> Result<CudaFactoredHessian<'solver>, CudaGptqError> {
         let kernels = &self.kernels;
         let regions = &mut self.regions;
 

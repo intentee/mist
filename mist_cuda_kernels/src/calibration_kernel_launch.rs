@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use crate::accumulate_running_absolute_maximum_of_rows::AccumulateRunningAbsoluteMaximumOfRows;
 use crate::accumulate_upper_triangle_of_column_gram::AccumulateUpperTriangleOfColumnGram;
-use crate::constants::CALIBRATION_KERNEL_SHAPES;
+use crate::constants::COLUMN_GRAM_KERNEL_SHAPES;
 use crate::count_expression::CountExpression;
 use crate::cuda_kernel::CudaKernel;
 use crate::cuda_kernels_error::CudaKernelsError;
@@ -39,7 +39,7 @@ impl CalibrationKernelLaunch {
         match self {
             Self::AccumulateGram(_) => FixedLaunchShape {
                 block_count_y: 1,
-                threads_per_block: CALIBRATION_KERNEL_SHAPES.gram_threads_per_block,
+                threads_per_block: COLUMN_GRAM_KERNEL_SHAPES.threads_per_block,
                 row_tiling: RowTiling::Unavailable,
             },
             Self::AccumulateRunningAbsoluteMaximum(AccumulateRunningAbsoluteMaximumOfRows {

@@ -10,8 +10,8 @@ use std::sync::atomic::Ordering;
 
 use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
-use mist_cuda_gptq::cuda_gptq_workspace::CudaGptqWorkspace;
-use mist_cuda_gptq::cuda_gptq_workspace_size::CudaGptqWorkspaceSize;
+use mist_cuda_gptq::cuda_gptq_solver::CudaGptqSolver;
+use mist_cuda_gptq::cuda_gptq_solver_capacity::CudaGptqSolverCapacity;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_single_layer_streaming::cuda_activation_store::CudaActivationStore;
 use mist_cuda_single_layer_streaming::cuda_decision_row_readouts::CudaDecisionRowReadouts;
@@ -34,7 +34,7 @@ use mist_safetensors_shard_writer::safetensors_shard_writer::SafetensorsShardWri
 use mist_tensor_schema::tensor_schema_entry::TensorSchemaEntry;
 
 use crate::calibration_statistic_widths::CalibrationStatisticWidths;
-use crate::calibration_statistics_and_gptq_workspace::CalibrationStatisticsAndGptqWorkspace;
+use crate::calibration_statistics_and_gptq_solver::CalibrationStatisticsAndGptqSolver;
 use crate::cuda_calibration_statistics::CudaCalibrationStatistics;
 use crate::cuda_evaluation_readouts::CudaEvaluationReadouts;
 use crate::cuda_kernels_and_evaluation_readouts::CudaKernelsAndEvaluationReadouts;
@@ -100,12 +100,12 @@ impl CudaShardQuantization<'_> {
                 )
                 .map_err(CudaShardQuantizationError::OutputCheckpointNotValidated)
                 .and_then(|output_checkpoint| {
-                    self.reserved_calibration_statistics_and_gptq_workspace(&kernels)
-                        .and_then(|mut statistics_and_gptq_workspace| {
+                    self.reserved_calibration_statistics_and_gptq_solver(&kernels)
+                        .and_then(|mut statistics_and_gptq_solver| {
                             self.quantize_layer_by_layer(
                                 kernels,
                                 &output_checkpoint,
-                                &mut statistics_and_gptq_workspace,
+                                &mut statistics_and_gptq_solver,
                                 &mut writer,
                             )
                             .and_then(|readouts| {
@@ -113,7 +113,7 @@ impl CudaShardQuantization<'_> {
                                     .finish()
                                     .map_err(CudaShardQuantizationError::OutputShardNotFinished)
                                     .and_then(|()| {
-                                        statistics_and_gptq_workspace
+                                        statistics_and_gptq_solver
                                             .released(readouts.kernels.device())
                                     })
                                     .map(|()| readouts)
@@ -176,7 +176,7 @@ impl CudaShardQuantization<'_> {
         &self,
         mut runner_purposes_and_requests: RunnerPurposesAndRequests<'_>,
         kernels: CudaKernels,
-        statistics_and_gptq_workspace: &mut CalibrationStatisticsAndGptqWorkspace,
+        statistics_and_gptq_solver: &mut CalibrationStatisticsAndGptqSolver,
         writer: &mut SafetensorsShardWriter,
         output_checkpoint: &ValidatedSafetensorsCheckpoint,
     ) -> Result<ReadoutsOfLayerPasses, CudaShardQuantizationError> {
@@ -194,7 +194,7 @@ impl CudaShardQuantization<'_> {
                         &mut runner_purposes_and_requests,
                         kernels,
                         layer,
-                        statistics_and_gptq_workspace,
+                        statistics_and_gptq_solver,
                         writer,
                         output_checkpoint,
                     )
@@ -209,18 +209,18 @@ impl CudaShardQuantization<'_> {
             })
     }
 
-    fn gptq_workspace_size(&self) -> Result<CudaGptqWorkspaceSize, CudaShardQuantizationError> {
+    fn gptq_solver_capacity(&self) -> Result<CudaGptqSolverCapacity, CudaShardQuantizationError> {
         self.plan
             .layers
             .iter()
             .flat_map(LayerQuantizationPlan::quantized_projections)
-            .map(Self::projection_workspace_size)
-            .collect::<Result<Vec<CudaGptqWorkspaceSize>, CudaShardQuantizationError>>()
+            .map(Self::projection_gptq_solver_capacity)
+            .collect::<Result<Vec<CudaGptqSolverCapacity>, CudaShardQuantizationError>>()
             .and_then(|sizes| {
                 sizes
                     .iter()
                     .map(
-                        |&CudaGptqWorkspaceSize {
+                        |&CudaGptqSolverCapacity {
                              hessian_columns, ..
                          }| hessian_columns,
                     )
@@ -229,7 +229,7 @@ impl CudaShardQuantization<'_> {
                         sizes
                             .iter()
                             .map(
-                                |&CudaGptqWorkspaceSize {
+                                |&CudaGptqSolverCapacity {
                                      tensor_weight_count,
                                      ..
                                  }| tensor_weight_count,
@@ -240,7 +240,7 @@ impl CudaShardQuantization<'_> {
                         sizes
                             .iter()
                             .map(
-                                |&CudaGptqWorkspaceSize {
+                                |&CudaGptqSolverCapacity {
                                      tensor_group_scale_count,
                                      ..
                                  }| tensor_group_scale_count,
@@ -249,7 +249,7 @@ impl CudaShardQuantization<'_> {
                     )
                     .map(
                         |((hessian_columns, tensor_weight_count), tensor_group_scale_count)| {
-                            CudaGptqWorkspaceSize {
+                            CudaGptqSolverCapacity {
                                 hessian_columns,
                                 tensor_weight_count,
                                 tensor_group_scale_count,
@@ -291,7 +291,7 @@ impl CudaShardQuantization<'_> {
         })
     }
 
-    fn projection_workspace_size(
+    fn projection_gptq_solver_capacity(
         QuantizedProjection {
             shape:
                 ProjectionShape {
@@ -301,7 +301,7 @@ impl CudaShardQuantization<'_> {
             target,
             ..
         }: &QuantizedProjection,
-    ) -> Result<CudaGptqWorkspaceSize, CudaShardQuantizationError> {
+    ) -> Result<CudaGptqSolverCapacity, CudaShardQuantizationError> {
         let input_width = projection_input_width.columns();
 
         match target {
@@ -325,14 +325,14 @@ impl CudaShardQuantization<'_> {
                         )
                 })
                 .map(
-                    |(tensor_weight_count, tensor_group_scale_count)| CudaGptqWorkspaceSize {
+                    |(tensor_weight_count, tensor_group_scale_count)| CudaGptqSolverCapacity {
                         hessian_columns: input_width,
                         tensor_weight_count,
                         tensor_group_scale_count,
                     },
                 )
                 .ok_or(
-                    CudaShardQuantizationError::ProjectionWorkspaceExceedsUsize {
+                    CudaShardQuantizationError::ProjectionGptqSolverCapacityExceedsUsize {
                         output_width: *output_width,
                         input_width,
                     },
@@ -356,10 +356,10 @@ impl CudaShardQuantization<'_> {
         }: &mut RunnerPurposesAndRequests<'_>,
         kernels: CudaKernels,
         layer: &LayerQuantizationPlan,
-        CalibrationStatisticsAndGptqWorkspace {
+        CalibrationStatisticsAndGptqSolver {
             statistics,
-            gptq_workspace,
-        }: &mut CalibrationStatisticsAndGptqWorkspace,
+            gptq_solver,
+        }: &mut CalibrationStatisticsAndGptqSolver,
         writer: &mut SafetensorsShardWriter,
         output_checkpoint: &ValidatedSafetensorsCheckpoint,
     ) -> Result<ReadoutsOfLayerPasses, CudaShardQuantizationError> {
@@ -415,7 +415,7 @@ impl CudaShardQuantization<'_> {
                                 statistics,
                                 source_checkpoint: self.source_checkpoint,
                             }
-                            .quantize(layer, gptq_workspace, writer)
+                            .quantize(layer, gptq_solver, writer)
                             .and_then(|()| {
                                 runner
                                     .single_layer_layout(&self.plan.target_layout, layer_index)
@@ -463,10 +463,10 @@ impl CudaShardQuantization<'_> {
         &self,
         kernels: CudaKernels,
         output_checkpoint: &ValidatedSafetensorsCheckpoint,
-        statistics_and_gptq_workspace: &mut CalibrationStatisticsAndGptqWorkspace,
+        statistics_and_gptq_solver: &mut CalibrationStatisticsAndGptqSolver,
         writer: &mut SafetensorsShardWriter,
     ) -> Result<ReadoutsOfLayerPasses, CudaShardQuantizationError> {
-        statistics_and_gptq_workspace
+        statistics_and_gptq_solver
             .single_layer_memory_budget_bytes(self.store, self.memory_budget_bytes)
             .and_then(|single_layer_memory_budget_bytes| {
                 let store = self.store;
@@ -500,7 +500,7 @@ impl CudaShardQuantization<'_> {
                     purposes: LayerPassPurposes {
                         calibration_statistics: CudaForwardPassPurpose::CalibrationStatistics {
                             placement: source_placement,
-                            statistics: statistics_and_gptq_workspace.statistics.regions,
+                            statistics: statistics_and_gptq_solver.statistics.regions,
                         },
                         advance_through_source_layer:
                             CudaForwardPassPurpose::ActivationStoreAdvanceToNextLayer {
@@ -532,28 +532,28 @@ impl CudaShardQuantization<'_> {
                 self.every_layer_quantized(
                     runner_purposes_and_requests,
                     kernels,
-                    statistics_and_gptq_workspace,
+                    statistics_and_gptq_solver,
                     writer,
                     output_checkpoint,
                 )
             })
     }
 
-    fn reserved_calibration_statistics_and_gptq_workspace(
+    fn reserved_calibration_statistics_and_gptq_solver(
         &self,
         kernels: &CudaKernels,
-    ) -> Result<CalibrationStatisticsAndGptqWorkspace, CudaShardQuantizationError> {
+    ) -> Result<CalibrationStatisticsAndGptqSolver, CudaShardQuantizationError> {
         self.statistic_widths()
             .and_then(|widths| CudaCalibrationStatistics::reserved(kernels.device(), widths))
             .and_then(|statistics| {
-                self.gptq_workspace_size()
+                self.gptq_solver_capacity()
                     .and_then(|size| {
-                        CudaGptqWorkspace::reserve(kernels.device(), size)
-                            .map_err(CudaShardQuantizationError::GptqWorkspaceNotReserved)
+                        CudaGptqSolver::reserve(kernels.device(), size)
+                            .map_err(CudaShardQuantizationError::GptqSolverNotReserved)
                     })
-                    .map(|gptq_workspace| CalibrationStatisticsAndGptqWorkspace {
+                    .map(|gptq_solver| CalibrationStatisticsAndGptqSolver {
                         statistics,
-                        gptq_workspace,
+                        gptq_solver,
                     })
             })
     }

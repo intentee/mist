@@ -23,11 +23,11 @@ struct GptqSweepShape {
 }
 
 #[derive(Debug)]
-pub struct CudaFactoredHessian<'workspace> {
-    pub(crate) kernels: &'workspace CudaGptqKernels,
-    pub(crate) device: &'workspace CudaDevice,
-    pub(crate) problem: &'workspace GptqProblem,
-    pub(crate) regions: &'workspace mut CudaGptqRegions<CudaDeviceRegion>,
+pub struct CudaFactoredHessian<'solver> {
+    pub(crate) kernels: &'solver CudaGptqKernels,
+    pub(crate) device: &'solver CudaDevice,
+    pub(crate) problem: &'solver GptqProblem,
+    pub(crate) regions: &'solver mut CudaGptqRegions<CudaDeviceRegion>,
     pub(crate) column_count: NonZeroU32,
 }
 

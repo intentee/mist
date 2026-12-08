@@ -6,8 +6,8 @@ use mist_cuda_build::cuda_build_error::CudaBuildError;
 #[derive(Debug, Error)]
 pub enum KernelBuildScriptError {
     #[cfg(target_os = "linux")]
-    #[error("the shapes of the calibration kernels cannot be written for the library")]
-    CalibrationKernelShapesNotWritten(#[source] std::io::Error),
+    #[error("the shapes of the column Gram kernel cannot be written for the library")]
+    ColumnGramKernelShapesNotWritten(#[source] std::io::Error),
     #[cfg(target_os = "linux")]
     #[error("the kernels cannot be built")]
     KernelPackageNotBuilt(#[source] CudaBuildError),

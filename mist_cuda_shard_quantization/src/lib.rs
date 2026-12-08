@@ -1,7 +1,7 @@
 #[cfg(feature = "cuda")]
 pub mod calibration_statistic_widths;
 #[cfg(feature = "cuda")]
-pub mod calibration_statistics_and_gptq_workspace;
+pub mod calibration_statistics_and_gptq_solver;
 #[cfg(feature = "cuda")]
 pub mod cuda_calibration_statistics;
 #[cfg(feature = "cuda")]

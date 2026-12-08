@@ -4,7 +4,7 @@ use mist_backend_cuda::cuda_input_statistic_regions::CudaInputStatisticRegions;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_gptq::cuda_factored_hessian::CudaFactoredHessian;
-use mist_cuda_gptq::cuda_gptq_workspace::CudaGptqWorkspace;
+use mist_cuda_gptq::cuda_gptq_solver::CudaGptqSolver;
 use mist_decoder_layout::fp8_e4m3_projection_weights::Fp8E4m3ProjectionWeights;
 use mist_decoder_layout::nvfp4_projection_weights::Nvfp4ProjectionWeights;
 use mist_fp8_e4m3_channel_scales::fp8_e4m3_channel_scales::Fp8E4m3ChannelScales;
@@ -70,7 +70,7 @@ impl CudaLayerQuantization<'_> {
             kv_cache_scales,
             ..
         }: &LayerQuantizationPlan,
-        gptq_workspace: &mut CudaGptqWorkspace,
+        gptq_solver: &mut CudaGptqSolver,
         writer: &mut SafetensorsShardWriter,
     ) -> Result<(), CudaShardQuantizationError> {
         let regions = &self.statistics.regions;
@@ -95,7 +95,7 @@ impl CudaLayerQuantization<'_> {
         ]
         .iter()
         .try_for_each(|input| {
-            self.quantize_projections_reading_one_input(input, gptq_workspace, writer)
+            self.quantize_projections_reading_one_input(input, gptq_solver, writer)
         })
         .and_then(|()| match kv_cache_scales {
             KvCacheScales::Absent => Ok(()),
@@ -271,7 +271,7 @@ impl CudaLayerQuantization<'_> {
                 },
             statistics,
         }: &ProjectionsReadingOneInputWithStatistics<'_>,
-        gptq_workspace: &mut CudaGptqWorkspace,
+        gptq_solver: &mut CudaGptqSolver,
         writer: &mut SafetensorsShardWriter,
     ) -> Result<(), CudaShardQuantizationError> {
         if projections.is_empty() {
@@ -316,7 +316,7 @@ impl CudaLayerQuantization<'_> {
         NonZeroUsize::try_from(*input_width)
             .map_err(CudaShardQuantizationError::InputWidthExceedsUsize)
             .and_then(|column_count| {
-                gptq_workspace
+                gptq_solver
                     .f32_square_hessian_holding_upper_triangle(
                         self.device,
                         &statistics.gram,
@@ -329,7 +329,7 @@ impl CudaLayerQuantization<'_> {
                     })
             })
             .and_then(|problem| {
-                gptq_workspace
+                gptq_solver
                     .factored(self.device, &problem)
                     .map_err(CudaShardQuantizationError::HessianNotFactored)
                     .and_then(|factored| {

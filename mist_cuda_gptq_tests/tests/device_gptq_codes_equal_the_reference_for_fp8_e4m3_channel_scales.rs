@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 use std::num::NonZeroUsize;
 
 use mist_cuda_driver_api::cuda_device::CudaDevice;
-use mist_cuda_gptq::cuda_gptq_workspace_size::CudaGptqWorkspaceSize;
+use mist_cuda_gptq::cuda_gptq_solver_capacity::CudaGptqSolverCapacity;
 use mist_cuda_gptq_tests::device_gptq_codes::device_gptq_codes;
 use mist_fp8_e4m3_channel_scales::fp8_e4m3_channel_scales::Fp8E4m3ChannelScales;
 use mist_gptq::gptq_problem::GptqProblem;
@@ -22,7 +22,7 @@ fn device_gptq_codes_equal_the_reference_for_fp8_e4m3_channel_scales() {
     let device = CudaDevice::open(0).unwrap();
     let codes = device_gptq_codes(
         &device,
-        CudaGptqWorkspaceSize {
+        CudaGptqSolverCapacity {
             hessian_columns: NonZeroU32::new(320).unwrap(),
             tensor_weight_count: NonZeroUsize::new(weights.values().len()).unwrap(),
             tensor_group_scale_count: NonZeroUsize::new(grid.group_scales.len()).unwrap(),

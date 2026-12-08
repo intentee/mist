@@ -25,11 +25,11 @@ mod buffer_requirement;
 #[cfg(feature = "cuda")]
 pub mod calibration_kernel_launch;
 #[cfg(feature = "cuda")]
-pub mod calibration_kernel_shapes;
-#[cfg(feature = "cuda")]
 pub mod causal_convolve_channels;
 #[cfg(feature = "cuda")]
 pub mod chunked_logit_projection;
+#[cfg(feature = "cuda")]
+pub mod column_gram_kernel_shapes;
 #[cfg(feature = "cuda")]
 pub mod combine_expert_outputs;
 #[cfg(feature = "cuda")]

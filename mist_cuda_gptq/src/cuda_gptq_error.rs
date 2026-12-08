@@ -7,12 +7,12 @@ use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
 use mist_cuda_gptq_kernels::cuda_gptq_kernels_error::CudaGptqKernelsError;
 
-use crate::cuda_gptq_workspace_size::CudaGptqWorkspaceSize;
+use crate::cuda_gptq_solver_capacity::CudaGptqSolverCapacity;
 
 #[derive(Debug, Error)]
 pub enum CudaGptqError {
     #[error("the GPTQ arena of {capacity:?} does not fit usize bytes")]
-    ArenaByteCountOverflow { capacity: CudaGptqWorkspaceSize },
+    ArenaByteCountOverflow { capacity: CudaGptqSolverCapacity },
     #[error("the GPTQ arena cannot hold its regions")]
     ArenaNotCarved(#[source] CudaDeviceRegionError),
     #[error("the device cannot allocate the GPTQ arena")]
