@@ -5,13 +5,13 @@ use mist_backend::backend_profile::BackendProfile;
 use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
+use mist_cuda_step_plan::cuda_sequence_slots::CudaSequenceSlots;
+use mist_cuda_step_plan::delta_rule_chunking::DeltaRuleChunking;
 use mist_decoder_layout::map_tensor_names::MapTensorNames;
 
 use crate::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use crate::cuda_readout_row_sizes::CudaReadoutRowSizes;
 use crate::cuda_round_launches::CudaRoundLaunches;
-use crate::cuda_sequence_slots::CudaSequenceSlots;
-use crate::delta_rule_chunking::DeltaRuleChunking;
 
 #[derive(Clone, Debug)]
 pub struct ArenaBoundCudaBackendState {

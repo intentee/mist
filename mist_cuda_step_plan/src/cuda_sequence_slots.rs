@@ -8,10 +8,10 @@ use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_step_capacity::CudaStepCapacity;
 
 use crate::assigned_sequence_pages::AssignedSequencePages;
-use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_sequence_slot::CudaSequenceSlot;
 use crate::cuda_sequence_slot_pages::CudaSequenceSlotPages;
 use crate::cuda_sequence_slot_tables::CudaSequenceSlotTables;
+use crate::cuda_step_plan_error::CudaStepPlanError;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CudaSequenceSlots {
@@ -19,6 +19,9 @@ pub struct CudaSequenceSlots {
 }
 
 impl CudaSequenceSlots {
+    /// # Errors
+    ///
+    /// Returns the [`CudaStepPlanError`] of a slot, KV page table offset or recurrent state fragment count past its integer type, or of a slot's KV page table or fragment address row whose bytes overflow or that cannot be carved out of the workspace.
     pub fn of_memory_layout(
         CudaMemoryLayout {
             workspace,
@@ -30,13 +33,13 @@ impl CudaSequenceSlots {
             max_kv_pages_per_sequence,
             ..
         }: &CudaStepCapacity,
-    ) -> Result<Self, CudaBackendError> {
+    ) -> Result<Self, CudaStepPlanError> {
         let slot_row_of_table =
             |table: &CudaDeviceRegion,
              slot_index: usize,
              row_byte_count: usize,
-             overflow: CudaBackendError,
-             not_carved: fn(CudaDeviceRegionError) -> CudaBackendError| {
+             overflow: CudaStepPlanError,
+             not_carved: fn(CudaDeviceRegionError) -> CudaStepPlanError| {
                 slot_index
                     .checked_mul(row_byte_count)
                     .ok_or(overflow)
@@ -48,41 +51,41 @@ impl CudaSequenceSlots {
             };
 
         u32::try_from(recurrent_state_fragment_map.placements.len())
-            .map_err(CudaBackendError::RecurrentStateFragmentCountExceedsU32)
+            .map_err(CudaStepPlanError::RecurrentStateFragmentCountExceedsU32)
             .and_then(|fragment_count| {
                 checked_region_byte_count(&[fragment_count], size_of::<u64>())
-                    .ok_or(CudaBackendError::RecurrentStateFragmentAddressRowOverflow)
+                    .ok_or(CudaStepPlanError::RecurrentStateFragmentAddressRowOverflow)
             })
             .and_then(|fragment_address_row_byte_count| {
                 checked_region_byte_count(&[max_kv_pages_per_sequence.get()], size_of::<u32>())
-                    .ok_or(CudaBackendError::KvPageTableRegionByteCountOverflow)
+                    .ok_or(CudaStepPlanError::KvPageTableRegionByteCountOverflow)
                     .and_then(|kv_page_table_row_byte_count| {
                         (0..batch_row_capacity.get())
                             .map(|sequence_slot| {
                                 let kv_page_table_offset = sequence_slot
                                     .checked_mul(max_kv_pages_per_sequence.get())
-                                    .ok_or(CudaBackendError::KvPageTableOffsetExceedsU32 {
+                                    .ok_or(CudaStepPlanError::KvPageTableOffsetExceedsU32 {
                                         sequence_slot,
                                     });
 
                                 usize::try_from(sequence_slot)
-                                    .map_err(CudaBackendError::SequenceSlotExceedsUsize)
+                                    .map_err(CudaStepPlanError::SequenceSlotExceedsUsize)
                                     .and_then(|slot_index| {
                                         kv_page_table_offset.and_then(|kv_page_table_offset| {
                                             slot_row_of_table(
                                                 &workspace.kv_page_tables,
                                                 slot_index,
                                                 kv_page_table_row_byte_count,
-                                                CudaBackendError::KvPageTableRegionByteCountOverflow,
-                                                CudaBackendError::KvPageTableRegionNotCarved,
+                                                CudaStepPlanError::KvPageTableRegionByteCountOverflow,
+                                                CudaStepPlanError::KvPageTableRegionNotCarved,
                                             )
                                             .and_then(|kv_page_table_region| {
                                                 slot_row_of_table(
                                                     &workspace.recurrent_state_fragment_addresses,
                                                     slot_index,
                                                     fragment_address_row_byte_count,
-                                                    CudaBackendError::RecurrentStateFragmentAddressRowOverflow,
-                                                    CudaBackendError::RecurrentStateFragmentAddressRowNotCarved,
+                                                    CudaStepPlanError::RecurrentStateFragmentAddressRowOverflow,
+                                                    CudaStepPlanError::RecurrentStateFragmentAddressRowNotCarved,
                                                 )
                                                 .map(|recurrent_state_fragment_addresses| {
                                                     CudaSequenceSlot {
@@ -98,16 +101,19 @@ impl CudaSequenceSlots {
                                         })
                                     })
                             })
-                            .collect::<Result<Vec<CudaSequenceSlot>, CudaBackendError>>()
+                            .collect::<Result<Vec<CudaSequenceSlot>, CudaStepPlanError>>()
                     })
             })
             .map(|sequence_slots| Self { sequence_slots })
     }
 
+    /// # Errors
+    ///
+    /// Returns [`CudaStepPlanError::SequenceSlotOutsideBackend`] for a sequence that assigns pages to a slot past the backend's.
     pub fn set_slot_pages_to_new_assignments_of_successful_step(
         &mut self,
         BackendStep { sequences }: &BackendStep,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaStepPlanError> {
         let sequence_slot_count = self.sequence_slots.len();
 
         sequences.iter().try_for_each(
@@ -128,7 +134,7 @@ impl CudaSequenceSlots {
                             recurrent_state_pages: recurrent_state_pages.clone(),
                         });
                     })
-                    .ok_or(CudaBackendError::SequenceSlotOutsideBackend {
+                    .ok_or(CudaStepPlanError::SequenceSlotOutsideBackend {
                         sequence_slot: *sequence_slot,
                         sequence_slot_count,
                     }),

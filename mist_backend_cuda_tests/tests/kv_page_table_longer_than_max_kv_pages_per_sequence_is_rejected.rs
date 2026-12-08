@@ -7,6 +7,7 @@ use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_a
 use mist_backend_cuda_tests::tiny_recurrent_state_pages::tiny_recurrent_state_pages;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
+use mist_cuda_step_plan::cuda_step_plan_error::CudaStepPlanError;
 
 #[test]
 fn kv_page_table_longer_than_max_kv_pages_per_sequence_is_rejected() {
@@ -28,12 +29,12 @@ fn kv_page_table_longer_than_max_kv_pages_per_sequence_is_rejected() {
                 vec![3]
             )],
         ),
-        Err(
-            CudaBackendError::KvPageTableLongerThanMaxKvPagesPerSequence {
+        Err(CudaBackendError::StepNotPlanned(
+            CudaStepPlanError::KvPageTableLongerThanMaxKvPagesPerSequence {
                 sequence_slot: 0,
                 kv_page_table_length: 3,
                 max_kv_pages_per_sequence: 2
             }
-        )
+        ))
     ));
 }

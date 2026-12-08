@@ -7,6 +7,7 @@ use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
+use mist_cuda_step_plan::cuda_step_plan_error::CudaStepPlanError;
 
 #[test]
 fn resident_pages_of_a_sequence_slot_never_assigned_any_are_rejected() {
@@ -23,6 +24,8 @@ fn resident_pages_of_a_sequence_slot_never_assigned_any_are_rejected() {
                 ..prefill_sequence(0, Vec::new(), Vec::new(), vec![3])
             }],
         ),
-        Err(CudaBackendError::SequencePagesNotResident { sequence_slot: 0 })
+        Err(CudaBackendError::StepNotPlanned(
+            CudaStepPlanError::SequencePagesNotResident { sequence_slot: 0 }
+        ))
     ));
 }

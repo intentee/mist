@@ -30,6 +30,19 @@ use mist_cuda_memory_layout::cuda_recurrent_state_fragment_placement::CudaRecurr
 use mist_cuda_memory_layout::cuda_step_metadata_regions::CudaStepMetadataRegions;
 use mist_cuda_memory_layout::region_copy::RegionCopy;
 use mist_cuda_memory_layout::weight_upload::WeightUpload;
+use mist_cuda_step_plan::cuda_sequence_slot_tables::CudaSequenceSlotTables;
+use mist_cuda_step_plan::cuda_sequence_slots::CudaSequenceSlots;
+use mist_cuda_step_plan::delta_rule_chunking::DeltaRuleChunking;
+use mist_cuda_step_plan::planned_sequence::PlannedSequence;
+use mist_cuda_step_plan::readout_key::ReadoutKey;
+use mist_cuda_step_plan::readout_kind::ReadoutKind;
+use mist_cuda_step_plan::readout_request::ReadoutRequest;
+use mist_cuda_step_plan::round_batch::RoundBatch;
+use mist_cuda_step_plan::round_metadata::RoundMetadata;
+use mist_cuda_step_plan::round_readout::RoundReadout;
+use mist_cuda_step_plan::round_segment::RoundSegment;
+use mist_cuda_step_plan::sequence_segment::SequenceSegment;
+use mist_cuda_step_plan::step_plan::StepPlan;
 use mist_dtype::dtype::Dtype;
 use mist_dtype_bf16::bf16_dtype::Bf16Dtype;
 use mist_dtype_f32::f32_dtype::F32Dtype;
@@ -52,21 +65,8 @@ use crate::cuda_readout_program_launches::CudaReadoutProgramLaunches;
 use crate::cuda_readout_row_sizes::CudaReadoutRowSizes;
 use crate::cuda_returned_readout_plane::CudaReturnedReadoutPlane;
 use crate::cuda_round_launches::CudaRoundLaunches;
-use crate::cuda_sequence_slot_tables::CudaSequenceSlotTables;
-use crate::cuda_sequence_slots::CudaSequenceSlots;
-use crate::delta_rule_chunking::DeltaRuleChunking;
-use crate::planned_sequence::PlannedSequence;
-use crate::readout_key::ReadoutKey;
-use crate::readout_kind::ReadoutKind;
-use crate::readout_request::ReadoutRequest;
 use crate::reserved_cuda_backend::ReservedCudaBackend;
-use crate::round_batch::RoundBatch;
-use crate::round_metadata::RoundMetadata;
-use crate::round_readout::RoundReadout;
-use crate::round_segment::RoundSegment;
-use crate::sequence_segment::SequenceSegment;
 use crate::step_metadata_region_write::StepMetadataRegionWrite;
-use crate::step_plan::StepPlan;
 
 #[derive(Debug)]
 pub struct CudaBackend {
@@ -140,6 +140,7 @@ impl CudaBackend {
                 CudaReadoutRowSizes::of_embedding_layout(&memory.embedding.layout).and_then(
                     |readout_row_sizes| {
                         CudaSequenceSlots::of_memory_layout(&memory, &step_capacity.device)
+                            .map_err(CudaBackendError::SequenceSlotsNotLaidOut)
                             .and_then(|sequence_slots| {
                                 CudaRoundLaunches::of_memory_layout(
                                     &memory,
@@ -447,6 +448,7 @@ impl CudaBackend {
                         round_index,
                         self.step_capacity.host.attention_key_split_record_capacity,
                     )
+                    .map_err(CudaBackendError::RoundBatchNotBuilt)
                     .and_then(|round| {
                         self.upload_metadata(&round, step_metadata_bytes)
                             .and_then(|()| {
@@ -1398,10 +1400,12 @@ impl Backend for CudaBackend {
                 .kv_pages_per_recurrent_state,
             self.delta_rule_chunking,
         )
+        .map_err(CudaBackendError::StepNotPlanned)
         .and_then(|plan| self.execute(&plan, &mut step_metadata_bytes))
         .and_then(|output| {
             self.sequence_slots
                 .set_slot_pages_to_new_assignments_of_successful_step(step)
+                .map_err(CudaBackendError::SequenceSlotPagesNotAssigned)
                 .map(|()| output)
         });
 

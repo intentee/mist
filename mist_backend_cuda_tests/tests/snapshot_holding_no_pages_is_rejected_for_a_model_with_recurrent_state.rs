@@ -9,6 +9,7 @@ use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_a
 use mist_backend_cuda_tests::tiny_recurrent_state_pages::tiny_recurrent_state_pages;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
+use mist_cuda_step_plan::cuda_step_plan_error::CudaStepPlanError;
 
 #[test]
 fn snapshot_holding_no_pages_is_rejected_for_a_model_with_recurrent_state() {
@@ -30,11 +31,11 @@ fn snapshot_holding_no_pages_is_rejected_for_a_model_with_recurrent_state() {
                 ..prefill_sequence(0, vec![0], recurrent_state_pages, vec![3])
             }],
         ),
-        Err(
-            CudaBackendError::SnapshotPageCountDiffersFromRecurrentState {
+        Err(CudaBackendError::StepNotPlanned(
+            CudaStepPlanError::SnapshotPageCountDiffersFromRecurrentState {
                 snapshot_kv_page_count: 0,
                 ..
             }
-        )
+        ))
     ));
 }

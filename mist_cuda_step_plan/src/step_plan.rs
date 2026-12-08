@@ -4,8 +4,8 @@ use mist_backend::backend_step::BackendStep;
 use mist_backend::scheduled_sequence::ScheduledSequence;
 use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 
-use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_sequence_slots::CudaSequenceSlots;
+use crate::cuda_step_plan_error::CudaStepPlanError;
 use crate::delta_rule_chunking::DeltaRuleChunking;
 use crate::host_step_capacity::HostStepCapacity;
 use crate::planned_sequence::PlannedSequence;
@@ -18,7 +18,7 @@ pub struct StepPlan<'step> {
 impl<'step> StepPlan<'step> {
     /// # Errors
     ///
-    /// Returns the [`CudaBackendError`] of a step past the backend's token budget or batch rows, of a sequence slot scheduled twice, or of a sequence the backend cannot serve.
+    /// Returns the [`CudaStepPlanError`] of a step past the backend's token budget or batch rows, of a sequence slot scheduled twice, or of a sequence the backend cannot serve.
     pub fn new(
         BackendStep { sequences }: &'step BackendStep,
         &HostStepCapacity {
@@ -31,7 +31,7 @@ impl<'step> StepPlan<'step> {
         sequence_slots: &'step CudaSequenceSlots,
         kv_pages_per_recurrent_state: usize,
         delta_rule_chunking: DeltaRuleChunking,
-    ) -> Result<Self, CudaBackendError> {
+    ) -> Result<Self, CudaStepPlanError> {
         let token_count = sequences
             .iter()
             .map(|ScheduledSequence { new_token_ids, .. }| new_token_ids.len())
@@ -39,13 +39,13 @@ impl<'step> StepPlan<'step> {
 
         (sequences.len() <= batch_row_capacity.get())
             .then_some(())
-            .ok_or(CudaBackendError::StepSequencesPastBatchRows {
+            .ok_or(CudaStepPlanError::StepSequencesPastBatchRows {
                 sequence_count: sequences.len(),
                 batch_row_capacity,
             })
             .and_then(|()| {
                 (token_count <= token_budget).then_some(()).ok_or(
-                    CudaBackendError::StepTokensPastBudget {
+                    CudaStepPlanError::StepTokensPastBudget {
                         token_count,
                         token_budget,
                     },
@@ -58,7 +58,7 @@ impl<'step> StepPlan<'step> {
                         scheduled_slots
                             .insert(sequence_slot)
                             .then_some(scheduled_slots)
-                            .ok_or(CudaBackendError::SequenceSlotScheduledTwice { sequence_slot })
+                            .ok_or(CudaStepPlanError::SequenceSlotScheduledTwice { sequence_slot })
                     },
                 )
             })
@@ -75,7 +75,7 @@ impl<'step> StepPlan<'step> {
                             delta_rule_chunking,
                         )
                     })
-                    .collect::<Result<Vec<PlannedSequence<'step>>, CudaBackendError>>()
+                    .collect::<Result<Vec<PlannedSequence<'step>>, CudaStepPlanError>>()
             })
             .map(|sequences| Self { sequences })
     }

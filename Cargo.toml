@@ -44,6 +44,7 @@ members = [
   "mist_cuda_shard_quantization_tests",
   "mist_cuda_single_layer_streaming",
   "mist_cuda_single_layer_streaming_tests",
+  "mist_cuda_step_plan",
   "mist_decision",
   "mist_decision_clef",
   "mist_decision_clef_tests",
@@ -228,6 +229,7 @@ mist_cuda_serving_device = { path = "mist_cuda_serving_device" }
 mist_cuda_shard_quantization = { path = "mist_cuda_shard_quantization" }
 mist_cuda_shard_quantization_tests = { path = "mist_cuda_shard_quantization_tests" }
 mist_cuda_single_layer_streaming = { path = "mist_cuda_single_layer_streaming" }
+mist_cuda_step_plan = { path = "mist_cuda_step_plan" }
 mist_decision = { path = "mist_decision" }
 mist_decision_clef = { path = "mist_decision_clef" }
 mist_decision_clef_tests = { path = "mist_decision_clef_tests" }

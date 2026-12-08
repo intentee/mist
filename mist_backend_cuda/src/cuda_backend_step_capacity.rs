@@ -2,12 +2,12 @@ use std::num::NonZeroU32;
 
 use mist_cuda_kernels::attend_heads::AttendHeads;
 use mist_cuda_memory_layout::cuda_step_capacity::CudaStepCapacity;
+use mist_cuda_step_plan::constants::TOKENS_PER_KV_PAGE;
+use mist_cuda_step_plan::host_step_capacity::HostStepCapacity;
 
 use crate::constants::MAX_BATCH_ROWS;
 use crate::constants::STEP_TOKEN_BUDGET;
-use crate::constants::TOKENS_PER_KV_PAGE;
 use crate::cuda_backend_error::CudaBackendError;
-use crate::host_step_capacity::HostStepCapacity;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CudaBackendStepCapacity {
@@ -45,7 +45,9 @@ impl CudaBackendStepCapacity {
                     })
             })
             .and_then(|device| {
-                HostStepCapacity::of_cuda_step_capacity(&device).map(|host| Self { device, host })
+                HostStepCapacity::of_cuda_step_capacity(&device)
+                    .map_err(CudaBackendError::HostStepCapacityNotDerived)
+                    .map(|host| Self { device, host })
             })
     }
     /// The engine saves snapshots at multiples of the snapshot interval, at least one KV page long; those strictly inside a round's segments number at most one per segment plus one per KV page of the round's token budget.

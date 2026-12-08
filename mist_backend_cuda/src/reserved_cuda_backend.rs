@@ -13,11 +13,11 @@ use mist_cuda_memory_layout::cuda_step_capacity::CudaStepCapacity;
 use mist_cuda_memory_layout::cuda_token_granularity::CudaTokenGranularity;
 use mist_cuda_memory_layout::unplaced_kv_page_pool::UnplacedKvPagePool;
 use mist_cuda_memory_layout::unplaced_layer_key_or_value_slice_of_every_kv_page::UnplacedLayerKeyOrValueSliceOfEveryKvPage;
+use mist_cuda_step_plan::constants::TOKENS_PER_KV_PAGE;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
 
 use crate::constants::MAX_BATCH_ROWS;
 use crate::constants::STEP_TOKEN_BUDGET;
-use crate::constants::TOKENS_PER_KV_PAGE;
 use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use crate::cuda_fixed_memory::CudaFixedMemory;

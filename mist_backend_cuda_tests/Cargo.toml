@@ -21,6 +21,7 @@ cuda = [
   "dep:mist_cuda_kernels",
   "dep:mist_cuda_kernels_tests",
   "dep:mist_cuda_memory_layout",
+  "dep:mist_cuda_step_plan",
   "dep:mist_decoder_layout",
   "dep:mist_dense_float_dtype",
   "dep:mist_device_profile",
@@ -46,6 +47,7 @@ cuda = [
   "mist_cuda_driver_api/cuda",
   "mist_cuda_forward_pass_builder/cuda",
   "mist_cuda_kernels/cuda",
+  "mist_cuda_step_plan/cuda",
   "mist_cuda_kernels_tests/cuda",
 ]
 
@@ -59,6 +61,7 @@ mist_cuda_forward_pass_builder = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
 mist_cuda_kernels_tests = { workspace = true, optional = true }
 mist_cuda_memory_layout = { workspace = true, optional = true }
+mist_cuda_step_plan = { workspace = true, optional = true }
 mist_decoder_layout = { workspace = true, optional = true }
 mist_dense_float_dtype = { workspace = true, optional = true }
 mist_device_profile = { workspace = true, optional = true }

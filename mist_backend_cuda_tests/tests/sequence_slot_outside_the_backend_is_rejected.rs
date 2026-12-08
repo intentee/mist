@@ -6,6 +6,7 @@ use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend;
 use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_architecture;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
+use mist_cuda_step_plan::cuda_step_plan_error::CudaStepPlanError;
 
 #[test]
 fn sequence_slot_outside_the_backend_is_rejected() {
@@ -23,10 +24,10 @@ fn sequence_slot_outside_the_backend_is_rejected() {
             &mut backend,
             vec![prefill_sequence(sequence_slot, vec![0], Vec::new(), vec![3])],
         ),
-        Err(CudaBackendError::SequenceSlotOutsideBackend {
+        Err(CudaBackendError::StepNotPlanned(CudaStepPlanError::SequenceSlotOutsideBackend {
             sequence_slot: reported_sequence_slot,
             sequence_slot_count,
-        }) if reported_sequence_slot == sequence_slot
+        })) if reported_sequence_slot == sequence_slot
             && u64::try_from(sequence_slot_count).unwrap() == batch_row_capacity
     ));
 }

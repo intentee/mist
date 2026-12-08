@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use mist_backend::recurrent_state_snapshot_save::RecurrentStateSnapshotSave;
 
-use crate::cuda_backend_error::CudaBackendError;
+use crate::cuda_step_plan_error::CudaStepPlanError;
 use crate::round_batch_builder::RoundBatchBuilder;
 use crate::round_key_splits::RoundKeySplits;
 use crate::round_metadata::RoundMetadata;
@@ -28,12 +28,12 @@ pub struct RoundBatch<'plan, 'step> {
 impl<'plan, 'step> RoundBatch<'plan, 'step> {
     /// # Errors
     ///
-    /// Returns [`CudaBackendError::RoundWithoutTokens`] when no sequence has tokens in the round.
+    /// Returns [`CudaStepPlanError::RoundWithoutTokens`] when no sequence has tokens in the round.
     pub fn new(
         StepPlan { sequences }: &'plan StepPlan<'step>,
         round_index: usize,
         attention_key_split_record_capacity: NonZeroU32,
-    ) -> Result<Self, CudaBackendError> {
+    ) -> Result<Self, CudaStepPlanError> {
         let segments: Vec<RoundSegment<'plan, 'step>> = sequences
             .iter()
             .enumerate()
@@ -76,24 +76,24 @@ impl<'plan, 'step> RoundBatch<'plan, 'step> {
         metadata.token_key_split_offsets = token_key_split_offsets;
 
         let nonzero_count = |count: u32| {
-            NonZeroU32::new(count).ok_or(CudaBackendError::RoundWithoutTokens { round_index })
+            NonZeroU32::new(count).ok_or(CudaStepPlanError::RoundWithoutTokens { round_index })
         };
 
         u32::try_from(segments.len())
-            .map_err(CudaBackendError::RoundSequenceCountExceedsU32)
+            .map_err(CudaStepPlanError::RoundSequenceCountExceedsU32)
             .and_then(nonzero_count)
             .and_then(|sequence_count| {
                 u32::try_from(metadata.attention_query_tiles.len())
-                    .map_err(CudaBackendError::RoundAttentionQueryTileCountExceedsU32)
+                    .map_err(CudaStepPlanError::RoundAttentionQueryTileCountExceedsU32)
                     .and_then(nonzero_count)
                     .and_then(|attention_query_tile_count| {
                         u32::try_from(metadata.delta_rule_chunks.len())
-                            .map_err(CudaBackendError::RoundDeltaRuleChunkCountExceedsU32)
+                            .map_err(CudaStepPlanError::RoundDeltaRuleChunkCountExceedsU32)
                             .and_then(nonzero_count)
                             .and_then(|delta_rule_chunk_count| {
                                 u32::try_from(metadata.convolution_token_chunks.len())
                                     .map_err(
-                                        CudaBackendError::RoundConvolutionTokenChunkCountExceedsU32,
+                                        CudaStepPlanError::RoundConvolutionTokenChunkCountExceedsU32,
                                     )
                                     .and_then(nonzero_count)
                                     .and_then(|convolution_token_chunk_count| {

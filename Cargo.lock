@@ -1967,13 +1967,13 @@ name = "mist_backend_cuda"
 version = "0.1.0"
 dependencies = [
  "mist_allowed_token_id_set",
- "mist_attention_query_tile",
  "mist_backend",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
  "mist_cuda_forward_pass_builder",
  "mist_cuda_kernels",
  "mist_cuda_memory_layout",
+ "mist_cuda_step_plan",
  "mist_decoder_layout",
  "mist_dense_float_dtype",
  "mist_device_profile",
@@ -1984,7 +1984,6 @@ dependencies = [
  "mist_model_variant",
  "mist_readout_program",
  "mist_safetensors_checkpoint",
- "mist_segment_chunk",
  "mist_serving_capacity_plan",
  "mist_token_sampler",
  "mist_weight_upload_encoder",
@@ -2004,6 +2003,7 @@ dependencies = [
  "mist_cuda_kernels",
  "mist_cuda_kernels_tests",
  "mist_cuda_memory_layout",
+ "mist_cuda_step_plan",
  "mist_decision_clef",
  "mist_decoder_layout",
  "mist_dense_float_dtype",
@@ -2607,6 +2607,19 @@ dependencies = [
  "mist_model_variant",
  "mist_safetensors_checkpoint",
  "mist_sequence_memory_reservations",
+ "thiserror",
+]
+
+[[package]]
+name = "mist_cuda_step_plan"
+version = "0.1.0"
+dependencies = [
+ "mist_attention_query_tile",
+ "mist_backend",
+ "mist_cuda_device_region",
+ "mist_cuda_kernels",
+ "mist_cuda_memory_layout",
+ "mist_segment_chunk",
  "thiserror",
 ]
 

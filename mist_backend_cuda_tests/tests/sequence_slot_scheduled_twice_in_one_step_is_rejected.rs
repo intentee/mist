@@ -7,6 +7,7 @@ use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_a
 use mist_backend_cuda_tests::tiny_recurrent_state_pages::tiny_recurrent_state_pages;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
 use mist_cuda_memory_layout::cuda_logit_readout::CudaLogitReadout;
+use mist_cuda_step_plan::cuda_step_plan_error::CudaStepPlanError;
 
 #[test]
 fn sequence_slot_scheduled_twice_in_one_step_is_rejected() {
@@ -26,6 +27,8 @@ fn sequence_slot_scheduled_twice_in_one_step_is_rejected() {
                 prefill_sequence(1, vec![1], recurrent_state_pages, vec![7]),
             ],
         ),
-        Err(CudaBackendError::SequenceSlotScheduledTwice { sequence_slot: 1 })
+        Err(CudaBackendError::StepNotPlanned(
+            CudaStepPlanError::SequenceSlotScheduledTwice { sequence_slot: 1 }
+        ))
     ));
 }
