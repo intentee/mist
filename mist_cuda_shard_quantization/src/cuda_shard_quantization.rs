@@ -9,7 +9,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
 use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
-use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
+use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_gptq::cuda_gptq_solver::CudaGptqSolver;
 use mist_cuda_gptq::cuda_gptq_solver_capacity::CudaGptqSolverCapacity;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;

@@ -134,9 +134,8 @@ use mist_dense_float_dtype::dense_float_dtype::DenseFloatDtype;
 use mist_nvfp4_row_bytes::nvfp4_row_bytes::Nvfp4RowBytes;
 
 use crate::attention_shape::AttentionShape;
-use crate::constants::TOKENS_PER_KV_PAGE;
-use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_calibration_statistic_regions::CudaCalibrationStatisticRegions;
+use crate::cuda_forward_pass_builder_error::CudaForwardPassBuilderError;
 use crate::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use crate::cuda_input_statistic_regions::CudaInputStatisticRegions;
 use crate::projection_input::ProjectionInput;
@@ -183,10 +182,10 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
 
     /// # Errors
     ///
-    /// Returns the [`CudaBackendError`] of a kernel launch whose arguments are invalid at the capacity, of calibration statistics at a mixture-of-experts layer or at an NVFP4 down projection's input, of decay input rows not carved after the beta input rows, or of a decoder with delta-net layers whose per-sequence recurrent state fragment count is zero or past 32 bits.
+    /// Returns the [`CudaForwardPassBuilderError`] of a kernel launch whose arguments are invalid at the capacity, of calibration statistics at a mixture-of-experts layer or at an NVFP4 down projection's input, of decay input rows not carved after the beta input rows, or of a decoder with delta-net layers whose per-sequence recurrent state fragment count is zero or past 32 bits.
     pub fn into_launch_list(
         self,
-    ) -> Result<KernelLaunchList<ForwardPassCountExpression>, CudaBackendError> {
+    ) -> Result<KernelLaunchList<ForwardPassCountExpression>, CudaForwardPassBuilderError> {
         let CudaMemoryLayout {
             embedding:
                 CudaEmbeddingRegions {
@@ -255,7 +254,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         hidden_width: NonZeroU32,
         normalized_rows: &'region CudaDeviceRegion,
         input_quantization: ProjectionInputQuantization,
-    ) -> Result<ProjectionInput<'region>, CudaBackendError> {
+    ) -> Result<ProjectionInput<'region>, CudaForwardPassBuilderError> {
         let norm = AddRmsNormRows {
             residual_rows,
             branch_rows,
@@ -315,7 +314,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         weights: &CudaAttentionNormAndOutputWeightRegions,
         cache: &CudaKeyValueRegions,
         shape: AttentionShape,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         self.normalize_and_rotate_heads(layout, weights, ROUND_TOKENS, shape)
             .and_then(|()| self.record_key_and_value_absolute_maxima(shape.key_value_width))
             .and_then(|()| self.write_and_attend(cache))
@@ -359,7 +358,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }: ExpertRouting,
         hidden_width: NonZeroU32,
         output_rows: &CudaDeviceRegion,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         let workspace = &self.memory.workspace.mixture_of_experts;
 
         self.push_launch(&KernelLaunch::CombineExpertOutputs(CombineExpertOutputs {
@@ -401,8 +400,10 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }: &CudaDeltaNetWeightRegions,
         gate_inputs: DeltaRuleTokenGateInputs,
         CudaRecurrentStateFragmentIndices { convolution, .. }: CudaRecurrentStateFragmentIndices,
-    ) -> Result<ConvolveChannelsAndDeriveTokenGates<ForwardPassCountExpression>, CudaBackendError>
-    {
+    ) -> Result<
+        ConvolveChannelsAndDeriveTokenGates<ForwardPassCountExpression>,
+        CudaForwardPassBuilderError,
+    > {
         self.recurrent_state_fragments(convolution)
             .map(|fragments| ConvolveChannelsAndDeriveTokenGates {
                 convolution: CausalConvolveChannels {
@@ -447,13 +448,13 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         CudaDeltaNetWeightRegions {
             input_projections, ..
         }: &CudaDeltaNetWeightRegions,
-    ) -> Result<DeltaRuleTokenGateInputs, CudaBackendError> {
+    ) -> Result<DeltaRuleTokenGateInputs, CudaForwardPassBuilderError> {
         let beta_width = beta_projection.shape.output_width;
         let beta_input_rows_byte_count = token_gate_inputs.byte_count / 2;
         let gate_inputs_in_separate_rows = || {
             token_gate_inputs
                 .sub_region(beta_input_rows_byte_count, beta_input_rows_byte_count)
-                .map_err(CudaBackendError::DecayInputRowsNotCarvedAfterBetaInputRows)
+                .map_err(CudaForwardPassBuilderError::DecayInputRowsNotCarvedAfterBetaInputRows)
                 .map(|decay_rows| DeltaRuleTokenGateInputs {
                     decay_inputs: TokenRowColumns {
                         rows: decay_rows,
@@ -513,7 +514,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             rotary_inverse_frequencies,
             ..
         }: &CudaAttentionRegions,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         let workspace = &self.memory.workspace;
 
         self.push_launch(&KernelLaunch::DeriveRotaryCosinesAndSines(
@@ -533,7 +534,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         input: ProjectionInput<'_>,
         row_count: ForwardPassCountExpression,
         input_column_count: NonZeroU32,
-    ) -> Result<Fp8E4m3TokenRows, CudaBackendError> {
+    ) -> Result<Fp8E4m3TokenRows, CudaForwardPassBuilderError> {
         match input {
             ProjectionInput::Bf16(rows)
             | ProjectionInput::Nvfp4 {
@@ -552,7 +553,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         row_count: ForwardPassCountExpression,
         row_bytes: Nvfp4RowBytes,
         input_global_scale: CudaDeviceRegion,
-    ) -> Result<Nvfp4QuantizedRows, CudaBackendError> {
+    ) -> Result<Nvfp4QuantizedRows, CudaForwardPassBuilderError> {
         match input {
             ProjectionInput::Nvfp4 {
                 nvfp4_quantized_rows,
@@ -595,7 +596,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         input_rows: &CudaDeviceRegion,
         row_count: ForwardPassCountExpression,
         column_count: NonZeroU32,
-    ) -> Result<Fp8E4m3TokenRows, CudaBackendError> {
+    ) -> Result<Fp8E4m3TokenRows, CudaForwardPassBuilderError> {
         let quantized_rows = self.fp8_e4m3_token_rows();
 
         self.push_launch(&KernelLaunch::QuantizeFp8E4m3TokenRows(
@@ -665,7 +666,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         input: ProjectionInput<'_>,
         hidden_width: NonZeroU32,
         attention_shape: AttentionShape,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         let workspace = &self.memory.workspace;
         let attention = &workspace.attention;
 
@@ -716,7 +717,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         hidden_width: NonZeroU32,
         attention_shape: AttentionShape,
         delta_net: &CudaDeltaNetRegions,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         let workspace = &self.memory.workspace;
         let attention = &workspace.attention;
 
@@ -852,7 +853,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         AttentionShape {
             rotated_pair_count, ..
         }: AttentionShape,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         let attention = &self.memory.workspace.attention;
         let CudaAttentionRegions {
             layout:
@@ -900,7 +901,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         hidden_width: NonZeroU32,
         normalized_rows: &'region CudaDeviceRegion,
         input_quantization: ProjectionInputQuantization,
-    ) -> Result<ProjectionInput<'region>, CudaBackendError> {
+    ) -> Result<ProjectionInput<'region>, CudaForwardPassBuilderError> {
         let workspace = &self.memory.workspace;
 
         match residual_stream_state {
@@ -952,7 +953,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         row_count: ForwardPassCountExpression,
         row_bytes: Nvfp4RowBytes,
         input_global_scale: CudaDeviceRegion,
-    ) -> Result<Nvfp4QuantizedRows, CudaBackendError> {
+    ) -> Result<Nvfp4QuantizedRows, CudaForwardPassBuilderError> {
         let quantized_rows = self.nvfp4_quantized_rows();
 
         self.push_launch(&KernelLaunch::QuantizeNvfp4TokenRows(
@@ -974,7 +975,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         row_count: ForwardPassCountExpression,
         input_column_count: NonZeroU32,
         outputs: [ProjectionOutput<'_>; PIECE_COUNT],
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         match weights {
             CudaProjectionWeights::Bf16(CudaBf16ProjectionWeights { pieces, adaptation }) => self
                 .project_bf16(
@@ -1041,7 +1042,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         AttentionShape {
             key_value_width, ..
         }: AttentionShape,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         let workspace = &self.memory.workspace;
         let attention = &workspace.attention;
 
@@ -1077,7 +1078,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         row_count: ForwardPassCountExpression,
         input_column_count: NonZeroU32,
         outputs: [ProjectionOutput<'_>; PIECE_COUNT],
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         match adaptation {
             CudaProjectionAdaptation::LowRank(low_rank_update) => {
                 let CudaLowRankUpdate {
@@ -1152,7 +1153,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         weight: &CudaDeviceRegion,
         hidden_width: NonZeroU32,
         output_segments: ProjectionOutputSegments,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         self.push_launch(&KernelLaunch::SplitOutputLinearRows(
             SplitOutputLinearRows {
                 input_rows: *input.bf16_rows(),
@@ -1178,7 +1179,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             beta_inputs,
         }: DeltaRuleTokenGateInputs,
         hidden_width: NonZeroU32,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         match beta_and_decay {
             CudaDeltaNetBetaAndDecayProjections::BetaThenDecayRows {
                 weight,
@@ -1235,7 +1236,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }: DeltaRuleTokenGateInputs,
         input: ProjectionInput<'_>,
         hidden_width: NonZeroU32,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         let [
             query_key_value_width,
             output_gate_width,
@@ -1360,7 +1361,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             norm_scale, output, ..
         }: &CudaDeltaNetWeightRegions,
         token_count: ForwardPassCountExpression,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         let workspace = &self.memory.workspace;
 
         self.push_launch(&KernelLaunch::GatedRmsNormRows(GatedRmsNormRows {
@@ -1405,7 +1406,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         token_gate_inputs @ DeltaRuleTokenGateInputs { beta_inputs, .. }: DeltaRuleTokenGateInputs,
         input: ProjectionInput<'_>,
         hidden_width: NonZeroU32,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         match beta_and_decay {
             CudaDeltaNetBetaAndDecayProjections::BetaThenDecayRows {
                 weight,
@@ -1450,7 +1451,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }: &CudaFp8E4m3WeightRows,
         hidden_width: NonZeroU32,
         output_segments: ProjectionOutputSegments,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         self.ensure_fp8_e4m3_token_rows(input, ROUND_TOKENS, hidden_width)
             .and_then(|fp8_e4m3_token_rows| {
                 self.push_launch(&KernelLaunch::Fp8E4m3SplitOutputLinearRows(
@@ -1478,7 +1479,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         hidden_width: NonZeroU32,
         output_segments: ProjectionOutputSegments,
         bf16: PairedBf16Projection,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         self.ensure_fp8_e4m3_token_rows(input, ROUND_TOKENS, hidden_width)
             .and_then(|fp8_e4m3_token_rows| {
                 self.push_launch(&KernelLaunch::PairedFp8E4m3AndBf16Projections(
@@ -1506,7 +1507,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         hidden_width: NonZeroU32,
         intermediate_width: NonZeroU32,
         output_column_count: NonZeroU32,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         let gate_and_up_rows = self.memory.workspace.mlp_intermediates.gate_and_up;
 
         match weights {
@@ -1564,7 +1565,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             key_value_width,
             ..
         }: AttentionShape,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         let attention = &self.memory.workspace.attention;
 
         match input_projections {
@@ -1659,7 +1660,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }: &ProjectionLayout,
         row_count: ForwardPassCountExpression,
         output_rows: &CudaDeviceRegion,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         self.project(
             ProjectionInput::Bf16(input_rows),
             weights,
@@ -1683,7 +1684,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }: &CudaNvfp4ProjectionWeights<PIECE_COUNT>,
         row_count: ForwardPassCountExpression,
         outputs: [ProjectionOutput<'_>; PIECE_COUNT],
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         pieces.iter().zip(outputs).try_for_each(
             |(
                 &CudaNvfp4WeightRows {
@@ -1718,7 +1719,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         row_count: ForwardPassCountExpression,
         column_count: NonZeroU32,
         input_quantization: ProjectionInputQuantization,
-    ) -> Result<ProjectionInput<'region>, CudaBackendError> {
+    ) -> Result<ProjectionInput<'region>, CudaForwardPassBuilderError> {
         match input_quantization {
             ProjectionInputQuantization::Bf16 => Ok(ProjectionInput::Bf16(input_rows)),
             ProjectionInputQuantization::Fp8E4m3 => self
@@ -1749,7 +1750,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         rows: &CudaDeviceRegion,
         column_count: NonZeroU32,
         running_maximum: CudaDeviceRegion,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         self.push_launch(&KernelLaunch::Calibration(
             CalibrationKernelLaunch::AccumulateRunningAbsoluteMaximum(
                 AccumulateRunningAbsoluteMaximumOfRows {
@@ -1768,7 +1769,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         final_norm: &CudaRmsNormRegions,
         hidden_width: NonZeroU32,
         attention_shape: AttentionShape,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         match layers {
             CudaDecoderStackRegions::FullAttention(layers) => self
                 .push_decoder_stack_with_token_mixer(
@@ -1822,7 +1823,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             input_quantization,
             mix_tokens,
         }: &TokenMixerSteps<'_, TTokenMixer>,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         let workspace = &self.memory.workspace;
 
         layers
@@ -1898,7 +1899,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             first_open_chunk_keys,
             ..
         }: CudaRecurrentStateFragmentIndices,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         let convolved_columns = |first_column: u32| TokenRowColumns {
             rows: delta_net.convolved_queries_keys_values,
             row_column_count: *queries_keys_values,
@@ -1970,11 +1971,11 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
     fn push_delta_rule_input_launches(
         &self,
         arguments: &DeriveDeltaRuleInputs<ForwardPassCountExpression>,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         self.launch_list_builder
             .borrow_mut()
             .push_delta_rule_input_launches(*arguments)
-            .map_err(CudaBackendError::KernelLaunchInvalidAtStepCapacity)
+            .map_err(CudaForwardPassBuilderError::KernelLaunchInvalidAtStepCapacity)
     }
 
     fn push_expert_projections(
@@ -1997,7 +1998,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         input: ProjectionInput<'_>,
         routing_with_shared_expert: ExpertRouting,
         assignment_rows: ForwardPassCountExpression,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         let workspace = &self.memory.workspace.mixture_of_experts;
         let expert_projection =
             |input_rows: Nvfp4ExpertInputRows<ForwardPassCountExpression>,
@@ -2085,11 +2086,11 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
     fn push_launch(
         &self,
         launch: &KernelLaunch<ForwardPassCountExpression>,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         self.launch_list_builder
             .borrow_mut()
             .push(*launch)
-            .map_err(CudaBackendError::KernelLaunchInvalidAtStepCapacity)
+            .map_err(CudaForwardPassBuilderError::KernelLaunchInvalidAtStepCapacity)
     }
 
     fn push_layer<TTokenMixer>(
@@ -2102,8 +2103,11 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         }: &CudaLayerRegions<TTokenMixer>,
         token_mixer_input: ProjectionInput<'_>,
         hidden_width: NonZeroU32,
-        mix_tokens: &dyn Fn(&TTokenMixer, ProjectionInput<'_>) -> Result<(), CudaBackendError>,
-    ) -> Result<(), CudaBackendError> {
+        mix_tokens: &dyn Fn(
+            &TTokenMixer,
+            ProjectionInput<'_>,
+        ) -> Result<(), CudaForwardPassBuilderError>,
+    ) -> Result<(), CudaForwardPassBuilderError> {
         let workspace = &self.memory.workspace;
 
         mix_tokens(token_mixer, token_mixer_input)
@@ -2134,7 +2138,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             .and_then(|mlp_input| match mlp {
                 CudaMlpRegions::MixtureOfExperts(mixture_of_experts) => self
                     .reject_unsupported_calibration_statistics(
-                        CudaBackendError::CalibrationStatisticsUnsupportedForMixtureOfExperts,
+                        CudaForwardPassBuilderError::CalibrationStatisticsUnsupportedForMixtureOfExperts,
                     )
                     .and_then(|()| {
                         self.push_mixture_of_experts(
@@ -2156,7 +2160,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         input: ProjectionInput<'_>,
         hidden_width: NonZeroU32,
         output_rows: &CudaDeviceRegion,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         let routing = ExpertRouting {
             expert_count: mixture_of_experts.routed_expert_count,
             experts_per_token: mixture_of_experts.routed_experts_per_token,
@@ -2196,7 +2200,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         down_weight: &CudaProjectionWeights<1>,
         down_layout: &ProjectionLayout,
         output_rows: &CudaDeviceRegion,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         let swiglu_rows = self.memory.workspace.mlp_intermediates.swiglu;
 
         match down_weight {
@@ -2204,7 +2208,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
                 let quantized_rows = self.nvfp4_quantized_rows();
 
                 self.reject_unsupported_calibration_statistics(
-                    CudaBackendError::CalibrationStatisticsUnsupportedAtNvfp4DownProjectionInput,
+                    CudaForwardPassBuilderError::CalibrationStatisticsUnsupportedAtNvfp4DownProjectionInput,
                 )
                 .and_then(|()| {
                     self.push_launch(&KernelLaunch::SwigluAndQuantizeNvfp4Rows(
@@ -2278,7 +2282,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         input: ProjectionInput<'_>,
         hidden_width: NonZeroU32,
         output_rows: &CudaDeviceRegion,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         let CudaMlpIntermediateRegions {
             gate_and_up: gate_and_up_rows,
             separate_gate: gate_rows,
@@ -2364,7 +2368,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         input_statistics: fn(&CudaCalibrationStatisticRegions) -> CudaInputStatisticRegions,
         rows: &CudaDeviceRegion,
         column_count: NonZeroU32,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         match self.forward_pass_purpose {
             CudaForwardPassPurpose::CalibrationStatistics { statistics, .. } => {
                 let CudaInputStatisticRegions {
@@ -2396,7 +2400,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
     fn record_key_and_value_absolute_maxima(
         &self,
         key_value_width: NonZeroU32,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         let attention = &self.memory.workspace.attention;
 
         match self.forward_pass_purpose {
@@ -2421,12 +2425,13 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
     fn recurrent_state_fragments(
         &self,
         first_fragment: u32,
-    ) -> Result<RecurrentStateFragments, CudaBackendError> {
+    ) -> Result<RecurrentStateFragments, CudaForwardPassBuilderError> {
         u32::try_from(self.memory.recurrent_state_fragment_map.placements.len())
-            .map_err(CudaBackendError::RecurrentStateFragmentCountExceedsU32)
+            .map_err(CudaForwardPassBuilderError::RecurrentStateFragmentCountExceedsU32)
             .and_then(|fragment_count| {
-                NonZeroU32::new(fragment_count)
-                    .ok_or(CudaBackendError::DeltaNetDecoderWithoutRecurrentStateFragments)
+                NonZeroU32::new(fragment_count).ok_or(
+                    CudaForwardPassBuilderError::DeltaNetDecoderWithoutRecurrentStateFragments,
+                )
             })
             .map(|fragments_per_sequence_slot| RecurrentStateFragments {
                 addresses: self.memory.workspace.recurrent_state_fragment_addresses,
@@ -2436,10 +2441,10 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             })
     }
 
-    fn reject_unsupported_calibration_statistics(
+    const fn reject_unsupported_calibration_statistics(
         &self,
-        rejection: CudaBackendError,
-    ) -> Result<(), CudaBackendError> {
+        rejection: CudaForwardPassBuilderError,
+    ) -> Result<(), CudaForwardPassBuilderError> {
         match self.forward_pass_purpose {
             CudaForwardPassPurpose::CalibrationStatistics { .. } => Err(rejection),
             CudaForwardPassPurpose::Serving
@@ -2454,7 +2459,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         row_count: ForwardPassCountExpression,
         column_count: NonZeroU32,
         output_rows: &CudaDeviceRegion,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         self.rms_norm_rows(
             input_rows,
             scale,
@@ -2473,7 +2478,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         row_count: ForwardPassCountExpression,
         column_count: NonZeroU32,
         output_rows: &CudaDeviceRegion,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         self.push_launch(&KernelLaunch::RmsNormRows(RmsNormRows {
             input_rows: *input_rows,
             scale: *scale,
@@ -2493,7 +2498,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
         routing: ExpertRouting,
         routing_with_shared_expert: ExpertRouting,
         hidden_width: NonZeroU32,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         let normalized = self.memory.workspace.normalized;
         let workspace = &self.memory.workspace.mixture_of_experts;
         let logit_columns = |first_column: u32| TokenRowColumns {
@@ -2552,7 +2557,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             values,
             scales,
         }: &CudaKeyValueRegions,
-    ) -> Result<(), CudaBackendError> {
+    ) -> Result<(), CudaForwardPassBuilderError> {
         let workspace = &self.memory.workspace;
         let attention = &workspace.attention;
         let metadata = &workspace.metadata;
@@ -2575,7 +2580,7 @@ impl<'backend> CudaForwardPassBuilder<'backend> {
             value_cells: values.pool_starting_at_slice_of_page_zero,
             kv_page_count: self.memory.kv_page_pool.kv_page_count,
             elements_per_kv_page: self.memory.kv_page_pool.elements_per_kv_page,
-            tokens_per_page: TOKENS_PER_KV_PAGE,
+            tokens_per_page: self.memory.kv_page_pool.tokens_per_kv_page,
             key_value_head_count: *key_value_head_count,
             head_dimension: *head_dimension,
             element: match *scales {

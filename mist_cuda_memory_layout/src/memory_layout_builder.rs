@@ -359,7 +359,10 @@ impl MemoryLayoutBuilder {
                         .map(|recurrent_state_fragment_map| FinishedMemoryLayout {
                             weight_uploads,
                             fixed_end_device_pointer,
-                            kv_page_pool: UnplacedKvPagePool { bytes_per_kv_page },
+                            kv_page_pool: UnplacedKvPagePool {
+                                bytes_per_kv_page,
+                                tokens_per_kv_page: self.token_granularity.tokens_per_kv_page,
+                            },
                             recurrent_state_fragment_map,
                         })
                 })

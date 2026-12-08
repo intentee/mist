@@ -1,7 +1,6 @@
 use std::num::NonZeroU32;
 
 use mist_backend::backend::Backend;
-use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda_tests::step_vectors::step_vectors;
 use mist_backend_cuda_tests::tiny_cuda_backend::tiny_cuda_backend_of_decoder_and_contents;
@@ -11,6 +10,7 @@ use mist_backend_cuda_tests::tiny_prefill_sequences::no_readout;
 use mist_backend_cuda_tests::tiny_prefill_sequences::tiny_prefill_sequences;
 use mist_backend_cuda_tests::tiny_single_layer_backend::tiny_single_layer_backend;
 use mist_backend_cuda_tests::tiny_synthetic_shard::TinySyntheticShard;
+use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_memory_layout::cuda_activation_store_and_kv_page_size::CudaActivationStoreAndKvPageSize;
 use mist_model_architecture::model_architecture::ModelArchitecture;
 use mist_model_architecture_qwen3_5::qwen3_5_tensor_name::Qwen3_5TensorName;

@@ -1,3 +1,5 @@
+use mist_cuda_forward_pass_builder::cuda_forward_pass_builder::CudaForwardPassBuilder;
+use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_kernels::forward_pass_count_expression::ForwardPassCountExpression;
 use mist_cuda_kernels::forward_pass_counts::ForwardPassCounts;
 use mist_cuda_kernels::gather_embedding_rows::GatherEmbeddingRows;
@@ -10,8 +12,6 @@ use mist_cuda_memory_layout::cuda_memory_layout::CudaMemoryLayout;
 use mist_cuda_memory_layout::cuda_step_capacity::CudaStepCapacity;
 
 use crate::cuda_backend_error::CudaBackendError;
-use crate::cuda_forward_pass_builder::CudaForwardPassBuilder;
-use crate::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use crate::cuda_hidden_state_readout_launches::CudaHiddenStateReadoutLaunches;
 use crate::cuda_logit_projection::CudaLogitProjection;
 
@@ -106,5 +106,6 @@ impl CudaRoundLaunches {
             forward_pass_purpose,
         )
         .into_launch_list()
+        .map_err(CudaBackendError::ForwardPassNotBuilt)
     }
 }

@@ -17,6 +17,7 @@ cuda = [
   "dep:mist_backend_cuda",
   "dep:mist_cuda_device_region",
   "dep:mist_cuda_driver_api",
+  "dep:mist_cuda_forward_pass_builder",
   "dep:mist_cuda_kernels",
   "dep:mist_cuda_kernels_tests",
   "dep:mist_cuda_memory_layout",
@@ -43,6 +44,7 @@ cuda = [
   "dep:thiserror",
   "mist_backend_cuda/cuda",
   "mist_cuda_driver_api/cuda",
+  "mist_cuda_forward_pass_builder/cuda",
   "mist_cuda_kernels/cuda",
   "mist_cuda_kernels_tests/cuda",
 ]
@@ -53,6 +55,7 @@ mist_backend = { workspace = true, optional = true }
 mist_backend_cuda = { workspace = true, optional = true }
 mist_cuda_device_region = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
+mist_cuda_forward_pass_builder = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
 mist_cuda_kernels_tests = { workspace = true, optional = true }
 mist_cuda_memory_layout = { workspace = true, optional = true }

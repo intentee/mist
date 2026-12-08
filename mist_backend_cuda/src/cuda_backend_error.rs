@@ -6,6 +6,7 @@ use thiserror::Error;
 
 use mist_cuda_device_region::cuda_device_region_error::CudaDeviceRegionError;
 use mist_cuda_driver_api::cuda_driver_error::CudaDriverError;
+use mist_cuda_forward_pass_builder::cuda_forward_pass_builder_error::CudaForwardPassBuilderError;
 use mist_cuda_kernels::cuda_kernels_error::CudaKernelsError;
 use mist_cuda_memory_layout::cuda_layout_scope::CudaLayoutScope;
 use mist_cuda_memory_layout::cuda_memory_layout_error::CudaMemoryLayoutError;
@@ -30,14 +31,6 @@ pub enum CudaBackendError {
     ArenaByteCountExceedsU64(#[source] TryFromIntError),
     #[error("the batch rows of a step do not fit usize")]
     BatchRowCapacityExceedsUsize(#[source] TryFromIntError),
-    #[error(
-        "calibration statistics need the BF16 rows of every projection input, but an NVFP4 down projection reads its input quantized"
-    )]
-    CalibrationStatisticsUnsupportedAtNvfp4DownProjectionInput,
-    #[error(
-        "calibration statistics of a mixture of experts are not collected: its experts read token rows grouped by expert"
-    )]
-    CalibrationStatisticsUnsupportedForMixtureOfExperts,
     #[error("the device budget cannot hold the backend's fixed costs and one page-long request")]
     CapacityNotPlanned(#[source] CapacityPlanError),
     #[error("the KV pages of the capacity plan do not fit 32 bits")]
@@ -78,6 +71,8 @@ pub enum CudaBackendError {
     },
     #[error("the vocabulary's token bits cannot be uploaded to the device")]
     VocabularyTokenBitsNotUploaded(#[source] CudaDriverError),
+    #[error("the launches of the forward pass cannot be built")]
+    ForwardPassNotBuilt(#[source] CudaForwardPassBuilderError),
     #[error("a kernel launch of the forward pass is invalid at the step capacity")]
     KernelLaunchInvalidAtStepCapacity(#[source] CudaKernelsError),
     #[error("the sequences of a round do not fit 32 bits")]
@@ -156,12 +151,6 @@ pub enum CudaBackendError {
         recurrent_state_page: u32,
         kv_page_count: u32,
     },
-    #[error("a decoder with gated DeltaNet layers lays out no recurrent state fragment")]
-    DeltaNetDecoderWithoutRecurrentStateFragments,
-    #[error(
-        "the decay input rows after the beta input rows cannot be carved out of the token gate input region"
-    )]
-    DecayInputRowsNotCarvedAfterBetaInputRows(#[source] CudaDeviceRegionError),
     #[error("the KV pages of one recurrent state do not fit u64")]
     KvPagesPerRecurrentStateExceedsU64(#[source] TryFromIntError),
     #[error("a sequence slot does not fit usize")]

@@ -1,9 +1,9 @@
 use std::num::NonZeroU32;
 
-use mist_backend_cuda::cuda_input_statistic_regions::CudaInputStatisticRegions;
 use mist_cuda_device_region::checked_region_byte_count::checked_region_byte_count;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
+use mist_cuda_forward_pass_builder::cuda_input_statistic_regions::CudaInputStatisticRegions;
 
 use crate::cuda_backend_tests_error::CudaBackendTestsError;
 

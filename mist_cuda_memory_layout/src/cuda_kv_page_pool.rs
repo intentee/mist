@@ -11,6 +11,7 @@ pub struct CudaKvPagePool {
     pub bytes_per_kv_page: NonZeroU64,
     pub kv_page_count: NonZeroU32,
     pub elements_per_kv_page: NonZeroU32,
+    pub tokens_per_kv_page: NonZeroU32,
 }
 
 impl CudaKvPagePool {

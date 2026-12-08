@@ -3,6 +3,7 @@ use std::num::NonZeroU64;
 use mist_backend::backend_memory_footprint::BackendMemoryFootprint;
 use mist_backend::backend_profile::BackendProfile;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
+use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_kernels::delta_rule_chunk_coefficients::DeltaRuleChunkCoefficients;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;
@@ -20,7 +21,6 @@ use crate::constants::TOKENS_PER_KV_PAGE;
 use crate::cuda_backend_error::CudaBackendError;
 use crate::cuda_backend_step_capacity::CudaBackendStepCapacity;
 use crate::cuda_fixed_memory::CudaFixedMemory;
-use crate::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use crate::cuda_kernels_and_arena::CudaKernelsAndArena;
 
 /// The device memory reserved for CUDA graphs: none, because the backend captures no CUDA graphs, which measured slower on the RTX 5090 (TODO.md, "E, CUDA graphs: closed by measurement").

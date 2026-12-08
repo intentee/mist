@@ -11,6 +11,7 @@ doctest = false
 [features]
 cuda = [
   "dep:mist_backend_cuda",
+  "dep:mist_cuda_forward_pass_builder",
   "dep:mist_cuda_kernels",
   "dep:mist_cuda_memory_layout",
   "dep:mist_device_profile",
@@ -21,11 +22,13 @@ cuda = [
   "dep:mist_weight_upload_encodings",
   "dep:thiserror",
   "mist_backend_cuda/cuda",
+  "mist_cuda_forward_pass_builder/cuda",
   "mist_cuda_kernels/cuda",
 ]
 
 [dependencies]
 mist_backend_cuda = { workspace = true, optional = true }
+mist_cuda_forward_pass_builder = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
 mist_cuda_memory_layout = { workspace = true, optional = true }
 mist_device_profile = { workspace = true, optional = true }

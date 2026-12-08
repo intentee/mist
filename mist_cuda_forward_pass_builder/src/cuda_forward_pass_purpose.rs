@@ -16,7 +16,8 @@ pub enum CudaForwardPassPurpose {
 }
 
 impl CudaForwardPassPurpose {
-    pub(crate) const fn layout_scope(&self) -> CudaLayoutScope {
+    #[must_use]
+    pub const fn layout_scope(&self) -> CudaLayoutScope {
         match self {
             Self::Serving => CudaLayoutScope::WholeModel,
             Self::CalibrationStatistics { placement, .. }

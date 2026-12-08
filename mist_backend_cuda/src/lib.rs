@@ -3,8 +3,6 @@ pub mod arena_bound_cuda_backend_state;
 #[cfg(feature = "cuda")]
 mod assigned_sequence_pages;
 #[cfg(feature = "cuda")]
-mod attention_shape;
-#[cfg(feature = "cuda")]
 mod constants;
 #[cfg(feature = "cuda")]
 pub mod cuda_backend;
@@ -15,17 +13,9 @@ pub mod cuda_backend_parts;
 #[cfg(feature = "cuda")]
 pub mod cuda_backend_step_capacity;
 #[cfg(feature = "cuda")]
-pub mod cuda_calibration_statistic_regions;
-#[cfg(feature = "cuda")]
 pub mod cuda_fixed_memory;
 #[cfg(feature = "cuda")]
-mod cuda_forward_pass_builder;
-#[cfg(feature = "cuda")]
-pub mod cuda_forward_pass_purpose;
-#[cfg(feature = "cuda")]
 mod cuda_hidden_state_readout_launches;
-#[cfg(feature = "cuda")]
-pub mod cuda_input_statistic_regions;
 #[cfg(feature = "cuda")]
 pub mod cuda_kernels_and_arena;
 #[cfg(feature = "cuda")]
@@ -63,10 +53,6 @@ mod planned_sequence;
 #[cfg(feature = "cuda")]
 mod planned_sequence_pages;
 #[cfg(feature = "cuda")]
-mod projection_input;
-#[cfg(feature = "cuda")]
-mod projection_output;
-#[cfg(feature = "cuda")]
 mod readout_key;
 #[cfg(feature = "cuda")]
 mod readout_kind;
@@ -74,10 +60,6 @@ mod readout_kind;
 mod readout_request;
 #[cfg(feature = "cuda")]
 pub mod reserved_cuda_backend;
-#[cfg(feature = "cuda")]
-mod residual_addition_rows;
-#[cfg(feature = "cuda")]
-mod residual_stream_state;
 #[cfg(feature = "cuda")]
 mod round_batch;
 #[cfg(feature = "cuda")]
@@ -102,5 +84,3 @@ mod snapshot_save_at_offset;
 mod step_metadata_region_write;
 #[cfg(feature = "cuda")]
 mod step_plan;
-#[cfg(feature = "cuda")]
-mod token_mixer_steps;

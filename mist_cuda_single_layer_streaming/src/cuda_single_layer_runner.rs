@@ -11,11 +11,11 @@ use mist_backend_cuda::arena_bound_cuda_backend_state::ArenaBoundCudaBackendStat
 use mist_backend_cuda::cuda_backend::CudaBackend;
 use mist_backend_cuda::cuda_backend_parts::CudaBackendParts;
 use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
-use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::cuda_kernels_and_arena::CudaKernelsAndArena;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
+use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_memory_layout::cuda_cache_capacity::CudaCacheCapacity;
 use mist_cuda_memory_layout::cuda_hidden_state_readout::CudaHiddenStateReadout;

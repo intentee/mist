@@ -138,7 +138,11 @@ impl CudaMemoryLayout<UnplacedLayerKeyOrValueSliceOfEveryKvPage, UnplacedKvPageP
             weight_uploads,
             workspace,
             weights_and_workspace_bytes,
-            kv_page_pool: UnplacedKvPagePool { bytes_per_kv_page },
+            kv_page_pool:
+                UnplacedKvPagePool {
+                    bytes_per_kv_page,
+                    tokens_per_kv_page,
+                },
             recurrent_state_fragment_map,
             end_device_pointer,
         } = self;
@@ -181,6 +185,7 @@ impl CudaMemoryLayout<UnplacedLayerKeyOrValueSliceOfEveryKvPage, UnplacedKvPageP
                                     bytes_per_kv_page,
                                     kv_page_count: kv_pages,
                                     elements_per_kv_page,
+                                    tokens_per_kv_page,
                                 },
                                 recurrent_state_fragment_map,
                                 end_device_pointer,

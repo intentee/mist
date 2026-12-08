@@ -1,8 +1,8 @@
 use std::num::NonZeroU32;
 
-use mist_backend_cuda::cuda_calibration_statistic_regions::CudaCalibrationStatisticRegions;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
 use mist_cuda_driver_api::cuda_device_allocation::CudaDeviceAllocation;
+use mist_cuda_forward_pass_builder::cuda_calibration_statistic_regions::CudaCalibrationStatisticRegions;
 
 use crate::cuda_backend_tests_error::CudaBackendTestsError;
 use crate::tiny_downloaded_statistics::TinyDownloadedStatistics;

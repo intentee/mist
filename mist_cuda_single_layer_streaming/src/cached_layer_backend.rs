@@ -1,5 +1,5 @@
 use mist_backend_cuda::arena_bound_cuda_backend_state::ArenaBoundCudaBackendState;
-use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
+use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_decoder_layout::decoder_layout::DecoderLayout;
 
 use crate::purpose_round_launches::PurposeRoundLaunches;

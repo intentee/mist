@@ -1971,6 +1971,7 @@ dependencies = [
  "mist_backend",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
+ "mist_cuda_forward_pass_builder",
  "mist_cuda_kernels",
  "mist_cuda_memory_layout",
  "mist_decoder_layout",
@@ -1981,7 +1982,6 @@ dependencies = [
  "mist_dtype_f32",
  "mist_highest_vocabulary_logit_row",
  "mist_model_variant",
- "mist_nvfp4_row_bytes",
  "mist_readout_program",
  "mist_safetensors_checkpoint",
  "mist_segment_chunk",
@@ -2000,6 +2000,7 @@ dependencies = [
  "mist_backend_cuda",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
+ "mist_cuda_forward_pass_builder",
  "mist_cuda_kernels",
  "mist_cuda_kernels_tests",
  "mist_cuda_memory_layout",
@@ -2251,6 +2252,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mist_cuda_forward_pass_builder"
+version = "0.1.0"
+dependencies = [
+ "mist_cuda_device_region",
+ "mist_cuda_kernels",
+ "mist_cuda_memory_layout",
+ "mist_decoder_layout",
+ "mist_dense_float_dtype",
+ "mist_nvfp4_row_bytes",
+ "thiserror",
+]
+
+[[package]]
 name = "mist_cuda_generation_server"
 version = "0.1.0"
 dependencies = [
@@ -2377,6 +2391,7 @@ name = "mist_cuda_loaded_engine"
 version = "0.1.0"
 dependencies = [
  "mist_backend_cuda",
+ "mist_cuda_forward_pass_builder",
  "mist_cuda_kernels",
  "mist_cuda_memory_layout",
  "mist_device_profile",
@@ -2503,6 +2518,7 @@ dependencies = [
  "mist_backend_cuda",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
+ "mist_cuda_forward_pass_builder",
  "mist_cuda_gptq",
  "mist_cuda_kernels",
  "mist_cuda_single_layer_streaming",
@@ -2559,6 +2575,7 @@ dependencies = [
  "mist_backend_cuda",
  "mist_cuda_device_region",
  "mist_cuda_driver_api",
+ "mist_cuda_forward_pass_builder",
  "mist_cuda_kernels",
  "mist_cuda_memory_layout",
  "mist_decision_rows",
@@ -2580,6 +2597,7 @@ dependencies = [
  "mist_admission_controller",
  "mist_backend_cuda",
  "mist_cuda_driver_api",
+ "mist_cuda_forward_pass_builder",
  "mist_cuda_kernels",
  "mist_cuda_shard_quantization_tests",
  "mist_cuda_single_layer_streaming",

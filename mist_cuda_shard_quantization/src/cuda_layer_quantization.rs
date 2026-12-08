@@ -1,8 +1,8 @@
 use std::num::NonZeroUsize;
 
-use mist_backend_cuda::cuda_input_statistic_regions::CudaInputStatisticRegions;
 use mist_cuda_device_region::cuda_device_region::CudaDeviceRegion;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_forward_pass_builder::cuda_input_statistic_regions::CudaInputStatisticRegions;
 use mist_cuda_gptq::cuda_factored_hessian::CudaFactoredHessian;
 use mist_cuda_gptq::cuda_gptq_solver::CudaGptqSolver;
 use mist_decoder_layout::fp8_e4m3_projection_weights::Fp8E4m3ProjectionWeights;

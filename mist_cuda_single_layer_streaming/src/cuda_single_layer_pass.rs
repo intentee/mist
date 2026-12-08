@@ -1,4 +1,4 @@
-use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
+use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 
 use crate::cuda_single_layer_requests::CudaSingleLayerRequests;
 

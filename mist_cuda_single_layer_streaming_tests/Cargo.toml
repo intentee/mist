@@ -15,6 +15,7 @@ cuda = [
   "dep:mist_admission_controller",
   "dep:mist_backend_cuda",
   "dep:mist_cuda_driver_api",
+  "dep:mist_cuda_forward_pass_builder",
   "dep:mist_cuda_kernels",
   "dep:mist_cuda_shard_quantization_tests",
   "dep:mist_cuda_single_layer_streaming",
@@ -27,6 +28,7 @@ cuda = [
   "dep:thiserror",
   "mist_backend_cuda/cuda",
   "mist_cuda_driver_api/cuda",
+  "mist_cuda_forward_pass_builder/cuda",
   "mist_cuda_kernels/cuda",
   "mist_cuda_shard_quantization_tests/cuda",
   "mist_cuda_single_layer_streaming/cuda",
@@ -36,6 +38,7 @@ cuda = [
 mist_admission_controller = { workspace = true, optional = true }
 mist_backend_cuda = { workspace = true, optional = true }
 mist_cuda_driver_api = { workspace = true, optional = true }
+mist_cuda_forward_pass_builder = { workspace = true, optional = true }
 mist_cuda_kernels = { workspace = true, optional = true }
 mist_cuda_shard_quantization_tests = { workspace = true, optional = true }
 mist_cuda_single_layer_streaming = { workspace = true, optional = true }

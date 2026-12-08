@@ -2,7 +2,6 @@ use std::num::NonZeroU32;
 
 use mist_backend_cuda::cuda_backend_error::CudaBackendError;
 use mist_backend_cuda::cuda_backend_step_capacity::CudaBackendStepCapacity;
-use mist_backend_cuda::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_backend_cuda::cuda_model_weights::CudaModelWeights;
 use mist_backend_cuda::reserved_cuda_backend::ReservedCudaBackend;
 use mist_backend_cuda_tests::constants::TINY_MAX_CONTEXT_TOKENS;
@@ -10,6 +9,7 @@ use mist_backend_cuda_tests::tiny_cuda_qwen3_5_architecture::tiny_cuda_qwen3_5_a
 use mist_backend_cuda_tests::tiny_single_layer_backend::tiny_single_layer_backend;
 use mist_backend_cuda_tests::tiny_synthetic_shard::TinySyntheticShard;
 use mist_cuda_driver_api::cuda_device::CudaDevice;
+use mist_cuda_forward_pass_builder::cuda_forward_pass_purpose::CudaForwardPassPurpose;
 use mist_cuda_kernels::cuda_kernels::CudaKernels;
 use mist_cuda_memory_layout::cuda_activation_store_and_kv_page_size::CudaActivationStoreAndKvPageSize;
 use mist_cuda_memory_layout::cuda_layout_scope::CudaLayoutScope;

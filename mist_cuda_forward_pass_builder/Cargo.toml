@@ -1,0 +1,33 @@
+[package]
+name = "mist_cuda_forward_pass_builder"
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+cuda = [
+  "dep:mist_cuda_device_region",
+  "dep:mist_cuda_kernels",
+  "dep:mist_cuda_memory_layout",
+  "dep:mist_decoder_layout",
+  "dep:mist_dense_float_dtype",
+  "dep:mist_nvfp4_row_bytes",
+  "dep:thiserror",
+  "mist_cuda_kernels/cuda",
+]
+
+[dependencies]
+mist_cuda_device_region = { workspace = true, optional = true }
+mist_cuda_kernels = { workspace = true, optional = true }
+mist_cuda_memory_layout = { workspace = true, optional = true }
+mist_decoder_layout = { workspace = true, optional = true }
+mist_dense_float_dtype = { workspace = true, optional = true }
+mist_nvfp4_row_bytes = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+
+[lints]
+workspace = true
