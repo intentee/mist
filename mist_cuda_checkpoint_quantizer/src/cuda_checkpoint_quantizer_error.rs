@@ -90,12 +90,10 @@ pub enum CudaCheckpointQuantizerError {
     TargetWholeModelKvPageNotSized(#[source] CudaBackendError),
     #[error("the source checkpoint does not validate against its architecture")]
     SourceCheckpointNotValidated(#[source] SafetensorsCheckpointError),
-    #[error(
-        "the source checkpoint does not hold one file of a role the quantized checkpoint copies"
-    )]
-    SourceCheckpointRoleNotExactlyOneFile(#[source] CheckpointFilePathsError),
-    #[error("the staged checkpoint cannot be moved into its directory")]
-    StagedCheckpointNotMoved(#[source] StagedDirectoryError),
+    #[error("a file the quantized checkpoint copies is not held by exactly one source file")]
+    CopiedSourceFileNotLocated(#[source] CheckpointFilePathsError),
+    #[error("the staged checkpoint cannot be renamed to its directory")]
+    StagedCheckpointNotRenamed(#[source] StagedDirectoryError),
     #[error("the quantized checkpoint declares {weights_shard_count} weights shards, not one")]
     WeightsShardNotExactlyOne { weights_shard_count: usize },
 }

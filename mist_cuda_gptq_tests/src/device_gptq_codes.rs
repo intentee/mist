@@ -18,7 +18,7 @@ pub fn device_gptq_codes(
 ) -> Result<Vec<u8>, CudaGptqError> {
     CudaGptqSolver::reserve(device, capacity).and_then(|mut solver| {
         let codes = solver
-            .factored(device, problem)
+            .factored_hessian(device, problem)
             .and_then(|factored| factored.quantized_codes(act_order_column_major_weights, grid));
 
         solver.released(device).and(codes)

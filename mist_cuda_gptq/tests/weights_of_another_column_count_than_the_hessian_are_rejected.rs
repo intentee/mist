@@ -34,17 +34,19 @@ fn weights_of_another_column_count_than_the_hessian_are_rejected() {
         },
     )
     .unwrap();
-    let codes = solver.factored(&device, &problem).and_then(|factored| {
-        factored.quantized_codes(
-            &one_column_weights,
-            &WeightQuantizationGrid {
-                group_scales: &[1.0, 1.0],
-                scales_per_row: NonZeroUsize::MIN,
-                columns_per_scale: NonZeroUsize::new(2).unwrap(),
-                element_format: WeightElementFormat::Fp8E4m3,
-            },
-        )
-    });
+    let codes = solver
+        .factored_hessian(&device, &problem)
+        .and_then(|factored| {
+            factored.quantized_codes(
+                &one_column_weights,
+                &WeightQuantizationGrid {
+                    group_scales: &[1.0, 1.0],
+                    scales_per_row: NonZeroUsize::MIN,
+                    columns_per_scale: NonZeroUsize::new(2).unwrap(),
+                    element_format: WeightElementFormat::Fp8E4m3,
+                },
+            )
+        });
 
     solver.released(&device).unwrap();
 

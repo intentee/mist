@@ -10,13 +10,13 @@ use mist_cuda_gptq_kernels::gptq_kernel::GptqKernel;
 use mist_cuda_gptq_kernels::round_doubles_to_floats::RoundDoublesToFloats;
 
 #[test]
-fn doubles_at_the_null_device_address_fail_the_rounding_kernel() {
+fn gptq_kernels_loaded_into_a_context_a_kernel_faulted_in_report_their_first_module_not_loaded() {
     let device = CudaDevice::open(0).unwrap();
     let kernels = CudaGptqKernels::load(&device).unwrap();
     let floats = device.allocate_memory(4).unwrap();
 
-    assert!(matches!(
-        kernels.round_doubles_to_floats(
+    kernels
+        .round_doubles_to_floats(
             &device,
             RoundDoublesToFloats {
                 doubles: CudaDeviceRegion {
@@ -25,11 +25,15 @@ fn doubles_at_the_null_device_address_fail_the_rounding_kernel() {
                 },
                 element_count: NonZeroU32::MIN,
                 floats: *floats,
-            }
-        ),
-        Err(CudaGptqKernelsError::KernelNotCompleted {
-            kernel: GptqKernel::RoundDoublesToFloats,
-            source: CudaDriverError::ContextNotSynchronized(CudaStatus { code: 700 })
-        })
+            },
+        )
+        .unwrap_err();
+
+    assert!(matches!(
+        CudaGptqKernels::load(&device),
+        Err(CudaGptqKernelsError::KernelModuleNotLoaded {
+            kernel,
+            source: CudaDriverError::ModuleNotLoaded(CudaStatus { code: 700 })
+        }) if kernel == GptqKernel::all()[0]
     ));
 }

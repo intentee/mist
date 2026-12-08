@@ -330,7 +330,7 @@ impl CudaLayerQuantization<'_> {
             })
             .and_then(|problem| {
                 gptq_solver
-                    .factored(self.device, &problem)
+                    .factored_hessian(self.device, &problem)
                     .map_err(CudaShardQuantizationError::HessianNotFactored)
                     .and_then(|factored| {
                         let input = GptqProblemAndFactoredHessian {

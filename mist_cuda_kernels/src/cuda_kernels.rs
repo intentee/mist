@@ -129,7 +129,7 @@ impl CudaKernels {
         &self,
         accumulate_running_absolute_maximum_of_rows: AccumulateRunningAbsoluteMaximumOfRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::Calibration(
+        self.validate_then_launch_and_await(&KernelLaunch::Calibration(
             CalibrationKernelLaunch::AccumulateRunningAbsoluteMaximum(
                 accumulate_running_absolute_maximum_of_rows,
             ),
@@ -143,7 +143,7 @@ impl CudaKernels {
         &self,
         accumulate_upper_triangle_of_column_gram: AccumulateUpperTriangleOfColumnGram,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::Calibration(
+        self.validate_then_launch_and_await(&KernelLaunch::Calibration(
             CalibrationKernelLaunch::AccumulateGram(accumulate_upper_triangle_of_column_gram),
         ))
     }
@@ -155,7 +155,7 @@ impl CudaKernels {
         &self,
         add_rms_norm_and_quantize_rows: AddRmsNormAndQuantizeRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::AddRmsNormAndQuantizeRows(
+        self.validate_then_launch_and_await(&KernelLaunch::AddRmsNormAndQuantizeRows(
             add_rms_norm_and_quantize_rows,
         ))
     }
@@ -167,14 +167,14 @@ impl CudaKernels {
         &self,
         add_rms_norm_rows: AddRmsNormRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::AddRmsNormRows(add_rms_norm_rows))
+        self.validate_then_launch_and_await(&KernelLaunch::AddRmsNormRows(add_rms_norm_rows))
     }
 
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of a head shape the launch cannot take, of query heads that do not divide among the key-value heads, of a buffer too small for its tokens, slots or page table, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete, which includes a page table entry or slot past its buffer.
     pub fn attend_heads(&self, attend_heads: &AttendHeads) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::AttendHeads(*attend_heads))
+        self.validate_then_launch_and_await(&KernelLaunch::AttendHeads(*attend_heads))
     }
 
     /// # Errors
@@ -198,7 +198,9 @@ impl CudaKernels {
         &self,
         combine_expert_outputs: CombineExpertOutputs,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::CombineExpertOutputs(combine_expert_outputs))
+        self.validate_then_launch_and_await(&KernelLaunch::CombineExpertOutputs(
+            combine_expert_outputs,
+        ))
     }
 
     /// # Errors
@@ -254,7 +256,7 @@ impl CudaKernels {
         &self,
         derive_rotary_cosines_and_sines: DeriveRotaryCosinesAndSines,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::DeriveRotaryCosinesAndSines(
+        self.validate_then_launch_and_await(&KernelLaunch::DeriveRotaryCosinesAndSines(
             derive_rotary_cosines_and_sines,
         ))
     }
@@ -268,7 +270,7 @@ impl CudaKernels {
     ///
     /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its F32 rows, weight, F32 bias or F32 output, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn f32_affine_rows(&self, f32_affine_rows: AffineRows) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::F32AffineRows(f32_affine_rows))
+        self.validate_then_launch_and_await(&KernelLaunch::F32AffineRows(f32_affine_rows))
     }
 
     /// # Errors
@@ -278,7 +280,7 @@ impl CudaKernels {
         &self,
         f32_layer_norm_rows: LayerNormRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::F32LayerNormRows(f32_layer_norm_rows))
+        self.validate_then_launch_and_await(&KernelLaunch::F32LayerNormRows(f32_layer_norm_rows))
     }
 
     /// # Errors
@@ -288,7 +290,9 @@ impl CudaKernels {
         &self,
         f32_weight_logit_rows: LinearRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::F32WeightLogitRows(f32_weight_logit_rows))
+        self.validate_then_launch_and_await(&KernelLaunch::F32WeightLogitRows(
+            f32_weight_logit_rows,
+        ))
     }
 
     /// # Errors
@@ -298,7 +302,7 @@ impl CudaKernels {
         &self,
         fp8_e4m3_linear_rows: Fp8E4m3LinearRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::Fp8E4m3LinearRows(fp8_e4m3_linear_rows))
+        self.validate_then_launch_and_await(&KernelLaunch::Fp8E4m3LinearRows(fp8_e4m3_linear_rows))
     }
 
     /// # Errors
@@ -308,7 +312,7 @@ impl CudaKernels {
         &self,
         fp8_e4m3_split_output_linear_rows: Fp8E4m3SplitOutputLinearRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::Fp8E4m3SplitOutputLinearRows(
+        self.validate_then_launch_and_await(&KernelLaunch::Fp8E4m3SplitOutputLinearRows(
             fp8_e4m3_split_output_linear_rows,
         ))
     }
@@ -320,7 +324,9 @@ impl CudaKernels {
         &self,
         gated_delta_rule_heads: &GatedDeltaRuleHeads,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::GatedDeltaRuleHeads(*gated_delta_rule_heads))
+        self.validate_then_launch_and_await(&KernelLaunch::GatedDeltaRuleHeads(
+            *gated_delta_rule_heads,
+        ))
     }
 
     /// # Errors
@@ -330,7 +336,7 @@ impl CudaKernels {
         &self,
         gated_rms_norm_rows: GatedRmsNormRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::GatedRmsNormRows(gated_rms_norm_rows))
+        self.validate_then_launch_and_await(&KernelLaunch::GatedRmsNormRows(gated_rms_norm_rows))
     }
 
     /// # Errors
@@ -340,7 +346,9 @@ impl CudaKernels {
         &self,
         gather_embedding_rows: GatherEmbeddingRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::GatherEmbeddingRows(gather_embedding_rows))
+        self.validate_then_launch_and_await(&KernelLaunch::GatherEmbeddingRows(
+            gather_embedding_rows,
+        ))
     }
 
     /// # Errors
@@ -350,7 +358,7 @@ impl CudaKernels {
         &self,
         gather_f32_embedding_rows: GatherEmbeddingRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::GatherF32EmbeddingRows(
+        self.validate_then_launch_and_await(&KernelLaunch::GatherF32EmbeddingRows(
             gather_f32_embedding_rows,
         ))
     }
@@ -362,7 +370,7 @@ impl CudaKernels {
         &self,
         group_expert_assignments: GroupExpertAssignments,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::GroupExpertAssignments(
+        self.validate_then_launch_and_await(&KernelLaunch::GroupExpertAssignments(
             group_expert_assignments,
         ))
     }
@@ -391,21 +399,21 @@ impl CudaKernels {
     ///
     /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, F32 weight, F32 bias or F32 output, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn layer_norm_rows(&self, layer_norm_rows: LayerNormRows) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::LayerNormRows(layer_norm_rows))
+        self.validate_then_launch_and_await(&KernelLaunch::LayerNormRows(layer_norm_rows))
     }
 
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its rows or weight, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn linear_rows(&self, linear_rows: LinearRows) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::LinearRows(linear_rows))
+        self.validate_then_launch_and_await(&KernelLaunch::LinearRows(linear_rows))
     }
 
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of output columns that need more blocks than the grid allows, of a buffer too small for its rows, weight or F32 logits, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn logit_rows(&self, logit_rows: LinearRows) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::LogitRows(logit_rows))
+        self.validate_then_launch_and_await(&KernelLaunch::LogitRows(logit_rows))
     }
 
     /// # Errors
@@ -415,7 +423,7 @@ impl CudaKernels {
         &self,
         low_rank_updated_linear_rows: LowRankUpdatedLinearRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::LowRankUpdatedLinearRows(
+        self.validate_then_launch_and_await(&KernelLaunch::LowRankUpdatedLinearRows(
             low_rank_updated_linear_rows,
         ))
     }
@@ -427,7 +435,7 @@ impl CudaKernels {
         &self,
         normalize_and_rotate_attention_heads: NormalizeAndRotateAttentionHeads,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::NormalizeAndRotateAttentionHeads(
+        self.validate_then_launch_and_await(&KernelLaunch::NormalizeAndRotateAttentionHeads(
             normalize_and_rotate_attention_heads,
         ))
     }
@@ -461,7 +469,7 @@ impl CudaKernels {
         &self,
         nvfp4_expert_linear_rows: Nvfp4ExpertLinearRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::Nvfp4ExpertLinearRows(
+        self.validate_then_launch_and_await(&KernelLaunch::Nvfp4ExpertLinearRows(
             nvfp4_expert_linear_rows,
         ))
     }
@@ -473,7 +481,7 @@ impl CudaKernels {
         &self,
         nvfp4_linear_rows: Nvfp4LinearRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::Nvfp4LinearRows(nvfp4_linear_rows))
+        self.validate_then_launch_and_await(&KernelLaunch::Nvfp4LinearRows(nvfp4_linear_rows))
     }
 
     /// # Errors
@@ -483,7 +491,7 @@ impl CudaKernels {
         &self,
         paired_fp8_e4m3_and_bf16_projections: PairedFp8E4m3AndBf16Projections,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::PairedFp8E4m3AndBf16Projections(
+        self.validate_then_launch_and_await(&KernelLaunch::PairedFp8E4m3AndBf16Projections(
             paired_fp8_e4m3_and_bf16_projections,
         ))
     }
@@ -495,7 +503,7 @@ impl CudaKernels {
         &self,
         quantize_fp8_e4m3_token_rows: QuantizeFp8E4m3TokenRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::QuantizeFp8E4m3TokenRows(
+        self.validate_then_launch_and_await(&KernelLaunch::QuantizeFp8E4m3TokenRows(
             quantize_fp8_e4m3_token_rows,
         ))
     }
@@ -507,7 +515,7 @@ impl CudaKernels {
         &self,
         quantize_nvfp4_token_rows: QuantizeNvfp4TokenRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::QuantizeNvfp4TokenRows(
+        self.validate_then_launch_and_await(&KernelLaunch::QuantizeNvfp4TokenRows(
             quantize_nvfp4_token_rows,
         ))
     }
@@ -516,21 +524,21 @@ impl CudaKernels {
     ///
     /// Returns the [`CudaKernelsError`] of a buffer too small for its rows or weight, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn rms_norm_rows(&self, rms_norm_rows: RmsNormRows) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::RmsNormRows(rms_norm_rows))
+        self.validate_then_launch_and_await(&KernelLaunch::RmsNormRows(rms_norm_rows))
     }
 
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of routing past the kernels' limits, of a buffer too small for its logits, experts or weights, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn route_tokens(&self, route_tokens: RouteTokens) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::RouteTokens(route_tokens))
+        self.validate_then_launch_and_await(&KernelLaunch::RouteTokens(route_tokens))
     }
 
     /// # Errors
     ///
     /// Returns the [`CudaKernelsError`] of a buffer too small for its rows, row indices or destination rows, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete, which includes a row index past the destination rows.
     pub fn scatter_rows(&self, scatter_rows: ScatterRows) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::Calibration(
+        self.validate_then_launch_and_await(&KernelLaunch::Calibration(
             CalibrationKernelLaunch::Scatter(scatter_rows),
         ))
     }
@@ -542,7 +550,9 @@ impl CudaKernels {
         &self,
         sigmoid_gate_elements: SigmoidGateElements,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::SigmoidGateElements(sigmoid_gate_elements))
+        self.validate_then_launch_and_await(&KernelLaunch::SigmoidGateElements(
+            sigmoid_gate_elements,
+        ))
     }
 
     /// # Errors
@@ -552,7 +562,7 @@ impl CudaKernels {
         &self,
         split_output_linear_rows: SplitOutputLinearRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::SplitOutputLinearRows(
+        self.validate_then_launch_and_await(&KernelLaunch::SplitOutputLinearRows(
             split_output_linear_rows,
         ))
     }
@@ -564,7 +574,7 @@ impl CudaKernels {
         &self,
         swiglu_and_quantize_nvfp4_grouped_rows: SwigluAndQuantizeNvfp4GroupedRows,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::SwigluAndQuantizeNvfp4GroupedRows(
+        self.validate_then_launch_and_await(&KernelLaunch::SwigluAndQuantizeNvfp4GroupedRows(
             swiglu_and_quantize_nvfp4_grouped_rows,
         ))
     }
@@ -576,7 +586,7 @@ impl CudaKernels {
         &self,
         swiglu_and_quantize_nvfp4_rows: SwigluAndQuantizeNvfp4Rows,
     ) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::SwigluAndQuantizeNvfp4Rows(
+        self.validate_then_launch_and_await(&KernelLaunch::SwigluAndQuantizeNvfp4Rows(
             swiglu_and_quantize_nvfp4_rows,
         ))
     }
@@ -585,7 +595,7 @@ impl CudaKernels {
     ///
     /// Returns the [`CudaKernelsError`] of a buffer too small for its elements, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete.
     pub fn swiglu_rows(&self, swiglu_rows: SwigluRows) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::SwigluRows(swiglu_rows))
+        self.validate_then_launch_and_await(&KernelLaunch::SwigluRows(swiglu_rows))
     }
 
     /// # Errors
@@ -607,7 +617,7 @@ impl CudaKernels {
     ///
     /// Returns the [`CudaKernelsError`] of a buffer too small for its tokens or slots, of a buffer whose required byte count overflows, of a context that cannot be made current, or of a kernel that is not loaded, cannot be launched or does not complete, which includes a token slot past the slots.
     pub fn write_kv_cells(&self, write_kv_cells: WriteKvCells) -> Result<(), CudaKernelsError> {
-        self.validate_launch_and_await(&KernelLaunch::WriteKvCells(write_kv_cells))
+        self.validate_then_launch_and_await(&KernelLaunch::WriteKvCells(write_kv_cells))
     }
 
     pub(crate) fn await_kernel(&self, kernel: CudaKernel) -> Result<(), CudaKernelsError> {
@@ -3147,7 +3157,10 @@ impl CudaKernels {
             .map_err(|source| CudaKernelsError::KernelModuleNotUnloaded { kernel, source })
     }
 
-    fn validate_launch_and_await(&self, launch: &KernelLaunch) -> Result<(), CudaKernelsError> {
+    fn validate_then_launch_and_await(
+        &self,
+        launch: &KernelLaunch,
+    ) -> Result<(), CudaKernelsError> {
         let fixed_shape = launch.fixed_launch_shape();
         let planned = launch.planned_launch(fixed_shape);
 

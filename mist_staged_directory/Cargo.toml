@@ -10,6 +10,7 @@ version.workspace = true
 doctest = false
 
 [dependencies]
+rustix = { workspace = true, features = ["fs", "std"] }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
 

@@ -110,7 +110,7 @@ impl CudaGptqSolver {
     /// # Errors
     ///
     /// Returns the [`CudaGptqError`] of a Hessian that does not fit the arena, that is not positive definite after damping, or that the device cannot factor.
-    pub fn factored<'solver>(
+    pub fn factored_hessian<'solver>(
         &'solver mut self,
         device: &'solver CudaDevice,
         problem: &'solver GptqProblem,

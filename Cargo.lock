@@ -3787,6 +3787,7 @@ version = "0.1.0"
 name = "mist_staged_directory"
 version = "0.1.0"
 dependencies = [
+ "rustix",
  "tempfile",
  "thiserror",
 ]

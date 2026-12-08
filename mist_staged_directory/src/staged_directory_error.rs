@@ -5,10 +5,10 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum StagedDirectoryError {
-    #[error("the source file {} cannot be copied to {}", source_path.display(), path.display())]
+    #[error("the source file {} cannot be copied to {}", source_path.display(), staged_path.display())]
     FileNotCopied {
         source_path: PathBuf,
-        path: PathBuf,
+        staged_path: PathBuf,
         #[source]
         source: io::Error,
     },
@@ -18,8 +18,8 @@ pub enum StagedDirectoryError {
         #[source]
         source: io::Error,
     },
-    #[error("the staging directory {} cannot be moved to {}", staging.display(), target_directory.display())]
-    StagingDirectoryNotMoved {
+    #[error("the staging directory {} cannot be renamed to {}, which must not exist", staging.display(), target_directory.display())]
+    StagingDirectoryNotRenamed {
         staging: PathBuf,
         target_directory: PathBuf,
         #[source]

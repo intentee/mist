@@ -46,7 +46,7 @@ impl CudaGptqKernels {
         device: &CudaDevice,
         accumulate_gptq_block_errors_into_pending_updates: AccumulateGptqBlockErrorsIntoPendingUpdates,
     ) -> Result<(), CudaGptqKernelsError> {
-        self.validate_launch_and_await(
+        self.validate_then_launch_and_await(
             device,
             GptqKernelLaunch::AccumulateGptqBlockErrorsIntoPendingUpdates(
                 accumulate_gptq_block_errors_into_pending_updates,
@@ -62,7 +62,7 @@ impl CudaGptqKernels {
         device: &CudaDevice,
         factor_cholesky_diagonal_block: FactorCholeskyDiagonalBlock,
     ) -> Result<(), CudaGptqKernelsError> {
-        self.validate_launch_and_await(
+        self.validate_then_launch_and_await(
             device,
             GptqKernelLaunch::FactorCholeskyDiagonalBlock(factor_cholesky_diagonal_block),
         )
@@ -76,7 +76,7 @@ impl CudaGptqKernels {
         device: &CudaDevice,
         round_doubles_to_floats: RoundDoublesToFloats,
     ) -> Result<(), CudaGptqKernelsError> {
-        self.validate_launch_and_await(
+        self.validate_then_launch_and_await(
             device,
             GptqKernelLaunch::RoundDoublesToFloats(round_doubles_to_floats),
         )
@@ -90,7 +90,7 @@ impl CudaGptqKernels {
         device: &CudaDevice,
         block: CholeskyBlock,
     ) -> Result<(), CudaGptqKernelsError> {
-        self.validate_launch_and_await(device, GptqKernelLaunch::SolveCholeskyPanel(block))
+        self.validate_then_launch_and_await(device, GptqKernelLaunch::SolveCholeskyPanel(block))
     }
 
     /// # Errors
@@ -101,7 +101,7 @@ impl CudaGptqKernels {
         device: &CudaDevice,
         sweep_gptq_column_block: SweepGptqColumnBlock,
     ) -> Result<(), CudaGptqKernelsError> {
-        self.validate_launch_and_await(
+        self.validate_then_launch_and_await(
             device,
             GptqKernelLaunch::SweepGptqColumnBlock(sweep_gptq_column_block),
         )
@@ -133,7 +133,10 @@ impl CudaGptqKernels {
         device: &CudaDevice,
         block: CholeskyBlock,
     ) -> Result<(), CudaGptqKernelsError> {
-        self.validate_launch_and_await(device, GptqKernelLaunch::UpdateCholeskyTrailingRows(block))
+        self.validate_then_launch_and_await(
+            device,
+            GptqKernelLaunch::UpdateCholeskyTrailingRows(block),
+        )
     }
 
     fn kernel_function(
@@ -380,7 +383,7 @@ impl CudaGptqKernels {
             })
     }
 
-    fn validate_launch_and_await(
+    fn validate_then_launch_and_await(
         &self,
         device: &CudaDevice,
         launch: GptqKernelLaunch,

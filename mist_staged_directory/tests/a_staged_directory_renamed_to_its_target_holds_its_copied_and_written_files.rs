@@ -7,7 +7,7 @@ use mist_staged_directory::staged_directory::StagedDirectory;
 use mist_staged_directory::staged_file_copy::StagedFileCopy;
 
 #[test]
-fn a_staged_directory_moves_into_its_target_with_its_copied_and_written_files() {
+fn a_staged_directory_renamed_to_its_target_holds_its_copied_and_written_files() {
     let parent = TempDir::new().unwrap();
     let source_head = parent.path().join("source_head.pt");
     let target_directory = parent.path().join("target");
@@ -23,8 +23,8 @@ fn a_staged_directory_moves_into_its_target_with_its_copied_and_written_files() 
     )
     .unwrap();
 
-    fs::write(staged.path().join("model.safetensors"), b"weights").unwrap();
-    staged.moved_into_target_directory().unwrap();
+    fs::write(staged.staging_path().join("model.safetensors"), b"weights").unwrap();
+    staged.renamed_to_target_directory().unwrap();
 
     assert_eq!(
         [

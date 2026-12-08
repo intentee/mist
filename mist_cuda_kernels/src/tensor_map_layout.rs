@@ -61,7 +61,7 @@ mod tests {
     use crate::tensor_map_global_rows::TensorMapGlobalRows;
 
     #[test]
-    fn rows_at_an_address_the_driver_cannot_map_are_named_by_the_error() {
+    fn rows_at_a_misaligned_address_are_named_by_the_error() {
         let device = CudaDevice::open(0).unwrap();
 
         device.make_current().unwrap();

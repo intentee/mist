@@ -10,7 +10,7 @@ use mist_cuda_gptq_kernels::gptq_kernel::GptqKernel;
 use mist_cuda_gptq_kernels::round_doubles_to_floats::RoundDoublesToFloats;
 
 #[test]
-fn a_gptq_kernel_launched_after_a_failed_one_is_not_launched() {
+fn a_gptq_kernel_launched_after_a_faulted_one_is_not_launched() {
     let device = CudaDevice::open(0).unwrap();
     let kernels = CudaGptqKernels::load(&device).unwrap();
     let floats = device.allocate_memory(4).unwrap();

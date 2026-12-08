@@ -2,6 +2,9 @@ use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
+use rustix::fs::CWD;
+use rustix::fs::RenameFlags;
+use rustix::fs::renameat_with;
 use tempfile::Builder;
 use tempfile::TempDir;
 
@@ -38,19 +41,25 @@ impl StagedDirectory {
 
     /// # Errors
     ///
-    /// Returns [`StagedDirectoryError::StagingDirectoryNotMoved`] when the staging directory cannot be renamed to the target directory, which removes the staging directory.
-    pub fn moved_into_target_directory(self) -> Result<(), StagedDirectoryError> {
-        fs::rename(self.staging.path(), &self.target_directory)
-            .map_err(|source| StagedDirectoryError::StagingDirectoryNotMoved {
-                staging: self.staging.path().to_path_buf(),
-                target_directory: self.target_directory.clone(),
-                source,
-            })
-            .map(|()| drop(self.staging.keep()))
+    /// Returns [`StagedDirectoryError::StagingDirectoryNotRenamed`] when the staging directory cannot be renamed to the target directory, which includes a target directory that exists by then, even an empty one; the staging directory is removed.
+    pub fn renamed_to_target_directory(self) -> Result<(), StagedDirectoryError> {
+        renameat_with(
+            CWD,
+            self.staging.path(),
+            CWD,
+            &self.target_directory,
+            RenameFlags::NOREPLACE,
+        )
+        .map_err(|source| StagedDirectoryError::StagingDirectoryNotRenamed {
+            staging: self.staging.path().to_path_buf(),
+            target_directory: self.target_directory.clone(),
+            source: source.into(),
+        })
+        .map(|()| drop(self.staging.keep()))
     }
 
     #[must_use]
-    pub fn path(&self) -> &Path {
+    pub fn staging_path(&self) -> &Path {
         self.staging.path()
     }
 
@@ -61,14 +70,15 @@ impl StagedDirectory {
             path_in_directory,
         }: &StagedFileCopy,
     ) -> Result<(), StagedDirectoryError> {
-        let path = staging.path().join(path_in_directory);
+        let staged_path = staging.path().join(path_in_directory);
 
-        path.parent()
+        staged_path
+            .parent()
             .map_or(Ok(()), fs::create_dir_all)
-            .and_then(|()| fs::copy(source_path, &path).map(drop))
+            .and_then(|()| fs::copy(source_path, &staged_path).map(drop))
             .map_err(|source| StagedDirectoryError::FileNotCopied {
                 source_path: source_path.clone(),
-                path,
+                staged_path,
                 source,
             })
     }

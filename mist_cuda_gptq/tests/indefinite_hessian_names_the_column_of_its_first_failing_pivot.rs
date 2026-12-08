@@ -24,7 +24,7 @@ fn indefinite_hessian_names_the_column_of_its_first_failing_pivot() {
         },
     )
     .unwrap();
-    let factored = solver.factored(&device, &problem).map(drop);
+    let factored = solver.factored_hessian(&device, &problem).map(drop);
 
     solver.released(&device).unwrap();
 

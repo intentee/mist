@@ -126,7 +126,7 @@ impl CudaCheckpointQuantizer<'_> {
             QuantizableModel::Decision2 {
                 variant,
                 checkpoint: quantized_checkpoint,
-            } => self.written_measured_and_moved_into_checkpoint_directory(
+            } => self.written_measured_and_renamed_to_checkpoint_directory(
                 *variant,
                 quantized_checkpoint,
                 checkpoint_directory,
@@ -135,7 +135,7 @@ impl CudaCheckpointQuantizer<'_> {
             QuantizableModel::Kev {
                 variant,
                 checkpoint: quantized_checkpoint,
-            } => self.written_measured_and_moved_into_checkpoint_directory(
+            } => self.written_measured_and_renamed_to_checkpoint_directory(
                 *variant,
                 quantized_checkpoint,
                 checkpoint_directory,
@@ -512,9 +512,7 @@ impl CudaCheckpointQuantizer<'_> {
                  }| {
                     source_paths
                         .single_path_for_role(role)
-                        .map_err(
-                            CudaCheckpointQuantizerError::SourceCheckpointRoleNotExactlyOneFile,
-                        )
+                        .map_err(CudaCheckpointQuantizerError::CopiedSourceFileNotLocated)
                         .map(|source_path| StagedFileCopy {
                             source_path,
                             path_in_directory: PathBuf::from(path_in_checkpoint),
@@ -603,7 +601,7 @@ impl CudaCheckpointQuantizer<'_> {
         .map_err(CudaCheckpointQuantizerError::QuantizationNotRun)
     }
 
-    fn written_into_staging_and_measured<
+    fn written_into_staging_measured_and_reported<
         TDecisionCodec: DecisionRenderingWithMemoizedTokenization,
     >(
         &self,
@@ -717,7 +715,7 @@ impl CudaCheckpointQuantizer<'_> {
         })
     }
 
-    fn written_measured_and_moved_into_checkpoint_directory<
+    fn written_measured_and_renamed_to_checkpoint_directory<
         TDecisionCodec: DecisionRenderingWithMemoizedTokenization,
     >(
         &self,
@@ -745,17 +743,17 @@ impl CudaCheckpointQuantizer<'_> {
                         .and_then(|staged_checkpoint| {
                             self.quantization_inputs(variant, quantized_checkpoint, codec_of)
                                 .and_then(|inputs| {
-                                    self.written_into_staging_and_measured(
+                                    self.written_into_staging_measured_and_reported(
                                         variant,
                                         &inputs,
-                                        &staged_checkpoint.path().join(path_in_checkpoint),
+                                        &staged_checkpoint.staging_path().join(path_in_checkpoint),
                                     )
                                 })
                                 .and_then(|fidelity| {
                                     staged_checkpoint
-                                        .moved_into_target_directory()
+                                        .renamed_to_target_directory()
                                         .map_err(
-                                            CudaCheckpointQuantizerError::StagedCheckpointNotMoved,
+                                            CudaCheckpointQuantizerError::StagedCheckpointNotRenamed,
                                         )
                                         .map(|()| fidelity)
                                 })
@@ -806,14 +804,12 @@ mod tests {
                 }],
                 &CheckpointFilePaths { files: Vec::new() },
             ),
-            Err(
-                CudaCheckpointQuantizerError::SourceCheckpointRoleNotExactlyOneFile(
-                    CheckpointFilePathsError::RoleNotExactlyOneFile {
-                        role: CheckpointFileRole::Tokenizer,
-                        file_count: 0,
-                    }
-                )
-            )
+            Err(CudaCheckpointQuantizerError::CopiedSourceFileNotLocated(
+                CheckpointFilePathsError::RoleNotExactlyOneFile {
+                    role: CheckpointFileRole::Tokenizer,
+                    file_count: 0,
+                }
+            ))
         ));
     }
 }

@@ -27,22 +27,24 @@ fn grid_without_its_scales_for_each_row_is_rejected() {
         },
     )
     .unwrap();
-    let codes = solver.factored(&device, &problem).and_then(|factored| {
-        factored.quantized_codes(
-            &problem
-                .act_order_column_major_weights(
-                    &WeightRows::of_whole_rows(vec![1.0; 4], NonZeroUsize::new(2).unwrap())
-                        .unwrap(),
-                )
-                .unwrap(),
-            &WeightQuantizationGrid {
-                group_scales: &[1.0],
-                scales_per_row: NonZeroUsize::MIN,
-                columns_per_scale: NonZeroUsize::new(2).unwrap(),
-                element_format: WeightElementFormat::Fp8E4m3,
-            },
-        )
-    });
+    let codes = solver
+        .factored_hessian(&device, &problem)
+        .and_then(|factored| {
+            factored.quantized_codes(
+                &problem
+                    .act_order_column_major_weights(
+                        &WeightRows::of_whole_rows(vec![1.0; 4], NonZeroUsize::new(2).unwrap())
+                            .unwrap(),
+                    )
+                    .unwrap(),
+                &WeightQuantizationGrid {
+                    group_scales: &[1.0],
+                    scales_per_row: NonZeroUsize::MIN,
+                    columns_per_scale: NonZeroUsize::new(2).unwrap(),
+                    element_format: WeightElementFormat::Fp8E4m3,
+                },
+            )
+        });
 
     solver.released(&device).unwrap();
 

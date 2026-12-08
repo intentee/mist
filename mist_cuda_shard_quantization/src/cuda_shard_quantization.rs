@@ -216,8 +216,8 @@ impl CudaShardQuantization<'_> {
             .flat_map(LayerQuantizationPlan::quantized_projections)
             .map(Self::projection_gptq_solver_capacity)
             .collect::<Result<Vec<CudaGptqSolverCapacity>, CudaShardQuantizationError>>()
-            .and_then(|sizes| {
-                sizes
+            .and_then(|capacities| {
+                capacities
                     .iter()
                     .map(
                         |&CudaGptqSolverCapacity {
@@ -226,7 +226,7 @@ impl CudaShardQuantization<'_> {
                     )
                     .max()
                     .zip(
-                        sizes
+                        capacities
                             .iter()
                             .map(
                                 |&CudaGptqSolverCapacity {
@@ -237,7 +237,7 @@ impl CudaShardQuantization<'_> {
                             .max(),
                     )
                     .zip(
-                        sizes
+                        capacities
                             .iter()
                             .map(
                                 |&CudaGptqSolverCapacity {
@@ -547,8 +547,8 @@ impl CudaShardQuantization<'_> {
             .and_then(|widths| CudaCalibrationStatistics::reserved(kernels.device(), widths))
             .and_then(|statistics| {
                 self.gptq_solver_capacity()
-                    .and_then(|size| {
-                        CudaGptqSolver::reserve(kernels.device(), size)
+                    .and_then(|capacity| {
+                        CudaGptqSolver::reserve(kernels.device(), capacity)
                             .map_err(CudaShardQuantizationError::GptqSolverNotReserved)
                     })
                     .map(|gptq_solver| CalibrationStatisticsAndGptqSolver {
