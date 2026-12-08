@@ -5,7 +5,7 @@ use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_serving_capacity_plan_tests::planning_backend_profile::planning_backend_profile;
 
 #[test]
-fn qwen3_6_35b_a3b_plans_sequences_of_its_full_serving_context() {
+fn qwen3_6_35b_a3b_capacity_plan_on_an_rtx_5090_serves_its_declared_context() {
     assert_eq!(
         CapacityPlan::new(
             &Qwen3_6_35bA3b::default(),

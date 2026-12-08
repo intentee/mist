@@ -36,14 +36,14 @@ pub enum CudaDecisionServerError {
     KevCodecNotReadable(#[source] KevError),
     #[error("the checkpoint does not hold exactly one Kev decision head file")]
     KevDecisionHeadNotLocated(#[source] CheckpointFilePathsError),
-    #[error("the OpenJev decision codec cannot be built from the tokenizer")]
-    OpenJevCodecNotBuilt(#[source] OpenJevError),
     #[error("the LoRA adapter shards cannot be validated against the adapter layout")]
     LoraAdapterCheckpointNotValidated(#[source] SafetensorsCheckpointError),
     #[error("the LoRA adapter checkpoint cannot be joined to the backbone checkpoint")]
     LoraAdapterNotJoinedToBackbone(#[source] SafetensorsCheckpointError),
     #[error("the LoRA backbone shards cannot be validated against its base architecture")]
     LoraBackboneCheckpointNotValidated(#[source] SafetensorsCheckpointError),
+    #[error("the OpenJev decision codec cannot be built from the tokenizer")]
+    OpenJevCodecNotBuilt(#[source] OpenJevError),
     #[error("the warm-up token the model declares is not one token of its vocabulary")]
     WarmupTokenNotInVocabulary(#[source] TokenizerError),
     #[error("the weight shards cannot be validated against the model's architecture")]

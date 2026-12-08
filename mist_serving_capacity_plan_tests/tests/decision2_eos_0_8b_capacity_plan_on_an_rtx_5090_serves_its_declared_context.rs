@@ -5,7 +5,7 @@ use mist_serving_capacity_plan::capacity_plan::CapacityPlan;
 use mist_serving_capacity_plan_tests::planning_backend_profile::planning_backend_profile;
 
 #[test]
-fn decision2_eos_0_8b_plans_sequences_of_its_full_serving_context() {
+fn decision2_eos_0_8b_capacity_plan_on_an_rtx_5090_serves_its_declared_context() {
     assert_eq!(
         CapacityPlan::new(
             &Decision2Eos0_8b::default(),
